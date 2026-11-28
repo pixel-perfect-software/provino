@@ -85,6 +85,24 @@ export interface RunnerConfigOptions {
   readonly jestConfig?: JestFixtureConfig
   /** The fixture's `config` overlay for this runner, applied last (`applyOverlay`). */
   readonly overlay?: Readonly<Record<string, unknown>>
+  /**
+   * Vitest only: the recorder's JSON results file. When the overlay sets `test.reporters`, the
+   * recorder's `['json', { outputFile }]` is added to that list (`vitestReportersInConfig`), since a
+   * command-line `--reporter` would replace it, and a command-line `--outputFile` would send every
+   * reporter's document to the one file.
+   */
+  readonly jsonOutputFile?: string
+}
+
+/**
+ * Whether a Vitest overlay names its own reporters, so the recorder's json reporter goes into the
+ * config beside them, not on the command line (B25g: a junit reporter's options, a custom module).
+ */
+export function vitestReportersInConfig(
+  overlay: Readonly<Record<string, unknown>> | undefined,
+): boolean {
+  const test = overlay?.test
+  return isPlainRecord(test) && Array.isArray(test.reporters)
 }
 
 /** The overlay arrays that add to the recorder's instead of replacing them, by dotted path. */
@@ -298,6 +316,19 @@ export function vitestConfigSource(
     },
   }
   const written = options.overlay === undefined ? config : applyOverlay(config, options.overlay)
+  const test = written.test
+  if (
+    options.jsonOutputFile !== undefined &&
+    vitestReportersInConfig(options.overlay) &&
+    isPlainRecord(test) &&
+    Array.isArray(test.reporters)
+  ) {
+    const reporters: unknown[] = [
+      ...test.reporters,
+      ['json', { outputFile: options.jsonOutputFile }],
+    ]
+    return `export default ${JSON.stringify({ ...written, test: { ...test, reporters } }, null, 2)}\n`
+  }
   return `export default ${JSON.stringify(written, null, 2)}\n`
 }
 

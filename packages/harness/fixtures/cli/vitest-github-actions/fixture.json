@@ -1,0 +1,15 @@
+{
+  "description": "Vitest 5.0.5's github-actions reporter, named on the command line, with GITHUB_ACTIONS set and GITHUB_STEP_SUMMARY a file in the work directory: an `::error` annotation per error of a failed test or suite (file, title, line and column of the nearest frame in the project, the printed error as the message, escaped), and the job summary appended to that file (file and test counts, skips and todos, a flaky test that passed on its second attempt). Only the annotation lines of stdout are kept. A black-box run; held by `provino vitest` (`vitest-github-actions.test.ts`).",
+  "runners": ["vitest"],
+  "env": {
+    "GITHUB_ACTIONS": "true",
+    "GITHUB_STEP_SUMMARY": ".harness-out/summary.md"
+  },
+  "run": {
+    "argv": {
+      "vitest": ["--reporter=github-actions"]
+    },
+    "capture": ["exitCode", "stdout", "file:.harness-out/summary.md"],
+    "keepLines": "^::"
+  }
+}

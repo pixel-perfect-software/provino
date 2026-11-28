@@ -13,6 +13,7 @@ import {
   traceSetupSource,
   vitestConfigSource,
   vitestMockCleanupOptions,
+  vitestReportersInConfig,
 } from './runner-config.ts'
 
 test('the Jest config runs *.test.ts except the Vitest-only files, with locations and a local cache', () => {
@@ -301,4 +302,27 @@ test('runnerEnv drops what makes std-env see an agent or GitHub Actions', () => 
   assert.equal('CLAUDECODE' in env, false)
   assert.equal('AI_AGENT' in env, false)
   assert.equal('GITHUB_ACTIONS' in env, false)
+})
+
+test("a Vitest overlay that names reporters gets the recorder's json reporter in the config, after its own", () => {
+  const overlay = { test: { reporters: [['junit', { outputFile: 'j.xml' }]] } }
+  assert.equal(vitestReportersInConfig(overlay), true)
+  assert.equal(vitestReportersInConfig({ test: { globals: false } }), false)
+  assert.equal(vitestReportersInConfig(undefined), false)
+  const source = vitestConfigSource('/work/x', '/s.ts', 'vitest', {
+    overlay,
+    jsonOutputFile: '/work/x/.harness-out/vitest.json',
+  })
+  const config = JSON.parse(source.replace(/^export default /, '')) as {
+    test: { reporters: unknown }
+  }
+  assert.deepEqual(config.test.reporters, [
+    ['junit', { outputFile: 'j.xml' }],
+    ['json', { outputFile: '/work/x/.harness-out/vitest.json' }],
+  ])
+  // Without reporters of its own, the json reporter stays on the command line.
+  const plain = vitestConfigSource('/work/x', '/s.ts', 'vitest', {
+    jsonOutputFile: '/work/x/.harness-out/vitest.json',
+  })
+  assert.doesNotMatch(plain, /"reporters"/)
 })
