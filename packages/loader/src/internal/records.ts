@@ -2,7 +2,7 @@
 // compiled once per worker, its static deps are resolved once, and shared externals are loaded
 // natively. Records never hold per-file state; that lives in a registry's instances.
 import { readFileSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
@@ -16,6 +16,7 @@ import { openV8Pack, type V8Pack } from '@provino/transform/v8cache'
 import type {
   CompiledModuleEvent,
   LoaderOptions,
+  ModuleHost,
   ModuleId,
   ResolveKind,
   ResolveResult,
@@ -224,6 +225,102 @@ export interface Records {
    * (`CODE_CACHE_WRITE_BATCH`) and when it is disposed.
    */
   readonly codeCache: V8Pack | null
+  /** The project's module host and what it answered (`LoaderOptions.moduleHost`), or `null` for none. */
+  readonly host: HostState | null
+}
+
+/**
+ * A module host's answers, gathered on the async path (`prepareHosted`) before the synchronous
+ * link and `recordFor` read them: the host's hooks are async, the loader's resolve and transform are
+ * not. So only what an `import` reaches meets the host; a `require` never does.
+ */
+export interface HostState {
+  readonly host: ModuleHost
+  /** By `importer\0specifier`: the target the host's `resolveId` gave, or a virtual importer's resolve from the root. */
+  readonly targets: Map<string, Found>
+  /** A user module's code as the host made it, until its record takes it; an error fails that record. */
+  readonly sources: Map<ModuleId, HostedSource>
+  /** The ids the host was asked to load and transform, once each per worker. */
+  readonly asked: Set<ModuleId>
+}
+
+type HostedSource =
+  | { readonly code: string; readonly map: SourceMapV3 | null }
+  | { readonly error: unknown }
+
+/** The extensions the pipeline routes as they are; a hosted module of any other (`.vue`) is JavaScript. */
+const PIPELINE_EXTENSIONS = /\.(?:[cm]?[jt]s|[jt]sx)$/
+
+/** An id only the host can load: a `\0` id or one that is no path (`virtual:x`). */
+function isHostVirtual(id: string): boolean {
+  return id.startsWith('\0') || !isAbsolute(id)
+}
+
+function edgeKey(importer: string, specifier: string): string {
+  return `${importer}\0${specifier}`
+}
+
+/**
+ * Asks the module host about an edge an `import` is about to link: its `resolveId` first (a
+ * virtual or `\0` id is a user module the host owns), then, for the user module the edge leads to,
+ * its `load` (else the file) through its `transform`. `resolveOrMissing` and `recordFor` read the
+ * answers. Nothing happens without a host.
+ */
+export async function prepareHosted(
+  state: Records,
+  specifier: string,
+  importer: string,
+): Promise<void> {
+  const hosted = state.host
+  if (hosted === null || specifier.startsWith(DATA)) return
+  const key = edgeKey(importer, specifier)
+  let target: Found | undefined = hosted.targets.get(key)
+  if (target === undefined) {
+    const answer = await hosted.host.resolveId(specifier, importer)
+    if (answer?.type === 'virtual') {
+      target = { kind: 'user', id: toModuleId(answer.id) }
+    } else if (answer?.type === 'file') {
+      target = isExternal(state, answer.path)
+        ? { kind: 'external', path: answer.path }
+        : { kind: 'user', id: toModuleId(answer.path) }
+    } else if (isHostVirtual(importer)) {
+      // A virtual module has no directory: what the host leaves alone resolves from the root.
+      const found = resolveOrMissing(
+        state,
+        specifier,
+        join(state.options.root, 'index.js'),
+        'import',
+      )
+      if (found.kind !== 'missing' && found.kind !== 'served') target = found
+    }
+    if (target !== undefined) hosted.targets.set(key, target)
+  }
+  const found = target ?? resolveOrMissing(state, specifier, importer, 'import')
+  if (found.kind === 'user') await prepareSource(state, hosted, found.id)
+}
+
+async function prepareSource(state: Records, hosted: HostState, id: ModuleId): Promise<void> {
+  if (hosted.asked.has(id) || state.records.has(id)) return
+  hosted.asked.add(id)
+  const path = fileOf(id)
+  // JSON, an addon and a node_modules file the loader inlines are never the host's (Vitest leaves
+  // dependencies to Node).
+  if (/\.(?:json|node|wasm)$/.test(path) || isThirdParty(path, state.inlineRules)) return
+  try {
+    const loaded = await hosted.host.load(id)
+    if (loaded === null && isHostVirtual(id)) {
+      throw new LoaderError(
+        'LOADER_MODULE_HOST_FAILED',
+        `a plugin resolved "${id}" and no plugin's load hook loaded it`,
+      )
+    }
+    const code = loaded === null ? readFileSync(path, 'utf8') : loaded.code
+    const transformed = await hosted.host.transform(code, id)
+    const source = transformed ?? loaded
+    if (source !== null) hosted.sources.set(id, source)
+  } catch (error) {
+    hosted.sources.set(id, { error })
+  }
 }
 
 /**
@@ -295,6 +392,10 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     importers: new Map(),
     graphsDirty: new Set(),
     codeCache: options.codeCache == null ? null : openV8Pack({ dir: options.codeCache }),
+    host:
+      options.moduleHost === undefined
+        ? null
+        : { host: options.moduleHost, targets: new Map(), sources: new Map(), asked: new Set() },
   }
   return state
 }
@@ -375,6 +476,9 @@ export function resolveOrMissing(
   written: ResolveKind,
   exact = false,
 ): Found | Extract<Target, { readonly kind: 'missing' | 'served' }> {
+  // What the module host's `resolveId` answered for this edge on the async path (`prepareHosted`).
+  const hosted = state.host?.targets.get(edgeKey(importer, specifier))
+  if (hosted !== undefined) return hosted
   const kind = exact ? written : edgeKind(state.edgeKinds, importer, written)
   // A module the dialect serves (`@jest/globals`) is never resolved or loaded: its edge reads the
   // scope's value first (`FileRegistry.#mockOf`), as Jest answers `@jest/globals` before the
@@ -479,6 +583,10 @@ export function externalKey(target: Target): string {
 export function recordFor(state: Records, id: ModuleId, isTest: boolean): ModuleRecord {
   const existing = state.records.get(id)
   if (existing !== undefined) return existing
+  // The module host's code for it (`prepareHosted`), or why the host failed it: kept, so every
+  // edge to it fails the same way.
+  const hosted = state.host?.sources.get(id)
+  if (hosted !== undefined && 'error' in hosted) throw hosted.error
   const path = fileOf(id)
   // A `data:` URL is a user module whose source is the URL itself: evaluated per registry, as
   // jest-runtime evaluates one per test file, where Node's own `import()` shares it (compat).
@@ -487,19 +595,32 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
   // Under `built-in` the loader makes the module of an asset or style file, unless a transform the
   // project configured takes it.
   const assetKind =
-    data === null && state.assetRoot !== null && state.options.transformer.handles?.(path) !== true
+    data === null &&
+    hosted === undefined &&
+    state.assetRoot !== null &&
+    state.options.transformer.handles?.(path) !== true
       ? assetKindOf(path)
       : null
   const query = assetKind === null ? null : assetQueryOf(id.slice(path.length))
   // An asset or style module is read only under `?raw`, as text: it may be binary.
   const text =
+    hosted !== undefined
+      ? hosted.code
+      : data !== null
+        ? data.text
+        : assetKind !== null && query !== 'raw'
+          ? ''
+          : readFileSync(path, 'utf8')
+  // What the transforms see: a data: module is JavaScript, named as a module in the root; so is a
+  // virtual one, and a hosted file whose extension the pipeline doesn't route (`.vue`) is JavaScript.
+  const filename =
     data !== null
-      ? data.text
-      : assetKind !== null && query !== 'raw'
-        ? ''
-        : readFileSync(path, 'utf8')
-  // What the transforms see: a data: module is JavaScript, named as a module in the root.
-  const filename = data === null ? path : join(state.options.root, '[data].mjs')
+      ? join(state.options.root, '[data].mjs')
+      : hosted === undefined || PIPELINE_EXTENSIONS.test(path)
+        ? path
+        : isHostVirtual(path)
+          ? join(state.options.root, '[virtual].mjs')
+          : `${path}.mjs`
   let record: ModuleRecord
   let transformKeyOf = ''
   if (assetKind !== null && state.assetRoot !== null) {
@@ -517,7 +638,7 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
       false,
     )
     record.builtIn = true
-  } else if (data?.json === true || path.endsWith('.json')) {
+  } else if (hosted === undefined && (data?.json === true || path.endsWith('.json'))) {
     record = makeRecord(id, path, 'json', text, () => null, [], [], false, false)
   } else if (/\.(?:wasm|node)$/.test(path)) {
     throw new LoaderError('LOADER_UNSUPPORTED_MODULE', `cannot load ${path} as a user module`)
@@ -601,6 +722,7 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
   }
   if (record.format !== 'json') record.transformKey = transformKeyOf
   state.records.set(id, record)
+  if (hosted !== undefined) state.host?.sources.delete(id)
   // A record that already names this id (a target resolved before its module was transformed, or a
   // module dropped and made again) now has a dep to read.
   const importers = state.importers.get(id)
@@ -765,6 +887,7 @@ export async function linkAsync(
     if (record === undefined || record.linked) continue
     record.linked = true
     for (const specifier of record.deps) {
+      if (record.format === 'esm') await prepareHosted(state, specifier, record.path)
       const target = linkDep(state, record, specifier, stack)
       if (record.format === 'esm') await preloadAsync(state, target, firstLoad)
     }

@@ -51,6 +51,7 @@ import {
   linkSync,
   type ModuleRecord,
   preloadAsync,
+  prepareHosted,
   type Records,
   recordFor,
   resolveOrMissing,
@@ -455,6 +456,7 @@ export class Registry {
     isTest: boolean,
     evaluated?: () => void,
   ): Promise<object> {
+    await prepareHosted(this.#state, specifier, importer)
     const target = this.#maybeInline(
       resolveTarget(this.#state, specifier, importer, 'import'),
       true,
@@ -493,6 +495,7 @@ export class Registry {
 
   /** An `import()` from `importer`, through the mock decision. */
   async importFrom(specifier: string, importer: string): Promise<object> {
+    await prepareHosted(this.#state, specifier, importer)
     const target = resolveOrMissing(this.#state, specifier, importer, 'import')
     let mocked: unknown
     try {

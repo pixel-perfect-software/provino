@@ -15,6 +15,7 @@ import type {
   ModuleScopeFactory,
   SerializedCoverageConfig,
   SerializedLoaderConfig,
+  SerializedModuleHost,
   SerializedModuleMapper,
   SerializedPolicy,
   SerializedProjectConfig,
@@ -214,6 +215,17 @@ function transformConfig(value: unknown): SerializedTransformConfig {
   }
 }
 
+/** The project's module host (a Vite project's plugins); the caller reads this only when the key is present. */
+function moduleHostConfig(value: unknown): SerializedModuleHost {
+  const host = record(value, 'loader.moduleHost')
+  if (!('options' in host)) invalid('loader.moduleHost.options', 'present (null for none)')
+  return {
+    factory: absoluteRef(host.factory, 'loader.moduleHost.factory'),
+    options: host.options as SerializedModuleHost['options'],
+    fingerprint: text(host.fingerprint, 'loader.moduleHost.fingerprint'),
+  }
+}
+
 /** The files the transforms take (B23e); the caller reads this only when the key is present. */
 function transformClaims(value: unknown): TransformClaims {
   const claims = record(value, 'loader.transformClaims')
@@ -276,6 +288,7 @@ function loaderConfig(value: unknown): SerializedLoaderConfig {
     mappers: mapperList(loader.mappers),
     typescript: typescript as SerializedLoaderConfig['typescript'],
     ...(loader.transform === undefined ? {} : { transform: transformConfig(loader.transform) }),
+    ...(loader.moduleHost === undefined ? {} : { moduleHost: moduleHostConfig(loader.moduleHost) }),
     ...(loader.transformClaims === undefined
       ? {}
       : { transformClaims: transformClaims(loader.transformClaims) }),

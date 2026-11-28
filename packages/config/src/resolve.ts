@@ -498,6 +498,7 @@ export async function resolveNeutralProject(
       randomize: neutral.randomize,
       resolution: neutral.resolution,
       coverage: neutral.coverage,
+      moduleHost: neutral.moduleHost,
     },
     {
       environments: options.environments,
@@ -590,6 +591,8 @@ interface ProjectInput {
   readonly tsconfig?: SerializedLoaderConfig['tsconfig'] | undefined
   /** `define`, as source text (a `provino.config.*` project's only). */
   readonly define?: SerializedLoaderConfig['define'] | undefined
+  /** The project's module host (a dialect reader's, `NeutralProject.moduleHost`); `undefined` for none. */
+  readonly moduleHost?: SerializedLoaderConfig['moduleHost'] | undefined
 }
 
 /** `record`, or `undefined` when it has no keys: an empty one is no setting. */
@@ -756,6 +759,7 @@ async function finishProject(
       typescript: 'oxc',
       ...(input.transform === undefined ? {} : { transform: input.transform }),
       ...(input.transformClaims === undefined ? {} : { transformClaims: input.transformClaims }),
+      ...(input.moduleHost === undefined ? {} : { moduleHost: input.moduleHost }),
       ...resolverKeys(input),
     },
   }
