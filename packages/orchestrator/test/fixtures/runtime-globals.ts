@@ -25,6 +25,19 @@ export function testGlobals(host: GlobalsHost): Probe {
     expect: host.expect,
     /** The run's seed, as the host has it (`jest.getSeed()` in the Jest dialect). */
     getSeed: () => host.seed,
+    /**
+     * The values the coordinator provided to this worker's project under `keys` (`inject` in the
+     * Vitest dialect), in that order, leaving out a key nothing provided.
+     */
+    provided: (keys: readonly string[]): Record<string, unknown> =>
+      Object.fromEntries(
+        keys.flatMap((key) => {
+          const value = host.injectValue(key)
+          return value === undefined ? [] : [[key, value]]
+        }),
+      ),
+    /** One provided value, as `inject(key)` reads it. */
+    inject: (key: string): unknown => host.injectValue(key),
     /** The path of the file whose registry the host serves now. */
     currentRegistryFile: () => host.registry().file,
     /**

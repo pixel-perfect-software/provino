@@ -728,7 +728,175 @@ describe('the neutral signature: setup(context), a returned teardown', () => {
       (error: unknown) =>
         error instanceof OrchestratorError &&
         error.code === 'ORCH_GLOBAL_SETUP_FAILED' &&
-        /provide\("fn"\)/.test(error.message),
+        /Cannot provide "fn" because it's not serializable\./.test(error.message),
     )
+  })
+
+  it("gives a worker the project's config values with what its setups provided over them", async () => {
+    const p = await makeProject({
+      'one.ts': [
+        'export default function setup(context: { provide(k: string, v: unknown): void }) {',
+        "  context.provide('fromSetup', 'setup')",
+        "  context.provide('overridden', 'setup')",
+        '}',
+      ].join('\n'),
+      'a.test.js':
+        "test('a', () => { __trace.push('provided ' + JSON.stringify(provided(['fromConfig','overridden','nested','fromSetup']))) })",
+    })
+    const project: ResolvedProject = {
+      ...withHooks(runtimeProject(p.dir), { setup: [p.path('one.ts')], teardown: [] }),
+      provide: { fromConfig: 'config', overridden: 'config', nested: { list: [1, { a: 'b' }] } },
+    }
+    const [, trace] = await traced((t) => runAll([project], t))
+    assert.deepEqual(
+      trace.filter((step) => step.startsWith('provided ')),
+      [
+        `provided ${JSON.stringify({
+          fromConfig: 'config',
+          overridden: 'setup',
+          nested: { list: [1, { a: 'b' }] },
+          fromSetup: 'setup',
+        })}`,
+      ],
+    )
+  })
+
+  it('gives a worker the config values of a run with no global setup', async () => {
+    const p = await makeProject({
+      'a.test.js':
+        "test('a', () => { __trace.push('provided ' + JSON.stringify(provided(['key']))) })",
+    })
+    const project: ResolvedProject = { ...runtimeProject(p.dir), provide: { key: 'value' } }
+    const [, trace] = await traced((t) => runAll([project], t))
+    assert.deepEqual(
+      trace.filter((step) => step.startsWith('provided ')),
+      ['provided {"key":"value"}'],
+    )
+  })
+
+  it('refuses a config value that cannot cross to a worker before the run starts', async () => {
+    const p = await makeProject({ 'a.test.js': "test('a', () => {})" })
+    const project: ResolvedProject = { ...runtimeProject(p.dir), provide: { callback: () => 1 } }
+    const [error, trace] = await traced(async (t) => {
+      try {
+        await runAll([project], t)
+      } catch (caught) {
+        return caught
+      }
+      return undefined
+    })
+    assert.ok(error instanceof Error)
+    assert.equal(error.message, 'Cannot provide "callback" because it\'s not serializable.')
+    assert.equal(error.cause instanceof Error && error.cause.name, 'DataCloneError')
+    assert.equal(trace.includes('run:start'), false)
+  })
+
+  it("keeps one project's values from another", async () => {
+    const p = await makeProject({
+      'a/a.test.js': "test('a', () => { __trace.push('a ' + JSON.stringify(provided(['own']))) })",
+      'b/b.test.js': "test('b', () => { __trace.push('b ' + JSON.stringify(provided(['own']))) })",
+    })
+    const a: ResolvedProject = {
+      ...runtimeProject(`${p.dir}/a`, { name: 'a' }),
+      provide: { own: 'a' },
+    }
+    const b: ResolvedProject = {
+      ...runtimeProject(`${p.dir}/b`, { name: 'b' }),
+      provide: { own: 'b' },
+    }
+    const [, trace] = await traced((t) => runAll([a, b], t))
+    assert.deepEqual(trace.filter((step) => /^[ab] /.test(step)).sort(), [
+      'a {"own":"a"}',
+      'b {"own":"b"}',
+    ])
+  })
+
+  it("gives every project the run's own values under its own: the run's provide, then what the run's hooks provided", async () => {
+    const p = await makeProject({
+      'root.ts': [
+        'export default function setup(context: { provide(k: string, v: unknown): void; name: string }) {',
+        "  context.provide('fromRootSetup', 'root setup for ' + JSON.stringify(context.name))",
+        '}',
+      ].join('\n'),
+      'a/a.test.js':
+        "test('a', () => { __trace.push('a ' + JSON.stringify(provided(['shared','overridden','fromRootSetup']))) })",
+      'b/b.test.js':
+        "test('b', () => { __trace.push('b ' + JSON.stringify(provided(['shared','overridden','fromRootSetup']))) })",
+    })
+    const a: ResolvedProject = {
+      ...runtimeProject(`${p.dir}/a`, { name: 'a' }),
+      provide: { overridden: 'a' },
+    }
+    const b = runtimeProject(`${p.dir}/b`, { name: 'b' })
+    const [, trace] = await traced((t) =>
+      runAll([a, b], t, undefined, {
+        globalSetup: {
+          setup: [p.path('root.ts')],
+          teardown: [],
+          provide: { shared: 'root', overridden: 'root' },
+          project: { name: '', root: p.dir },
+        },
+      }),
+    )
+    assert.deepEqual(trace.filter((step) => /^[ab] /.test(step)).sort(), [
+      'a {"shared":"root","overridden":"a","fromRootSetup":"root setup for \\"\\""}',
+      'b {"shared":"root","overridden":"root","fromRootSetup":"root setup for \\"\\""}',
+    ])
+  })
+
+  it('checks every config value before any setup runs, a project with no file to run included', async () => {
+    const p = await makeProject({
+      'one.ts': `export default function setup() { ${note('setup ran')} }`,
+      'a/a.test.js': "test('a', () => {})",
+      'b/readme.txt': 'no tests here',
+    })
+    const a = withHooks(runtimeProject(`${p.dir}/a`, { name: 'a' }), {
+      setup: [p.path('one.ts')],
+      teardown: [],
+    })
+    const b: ResolvedProject = {
+      ...runtimeProject(`${p.dir}/b`, { name: 'b' }),
+      provide: { callback: () => 1 },
+    }
+    const [error, trace] = await traced(async (t) => {
+      try {
+        await runAll([a, b], t)
+      } catch (caught) {
+        return caught
+      }
+      return undefined
+    })
+    assert.ok(error instanceof Error)
+    assert.equal(error.message, 'Cannot provide "callback" because it\'s not serializable.')
+    assert.deepEqual(trace, [])
+  })
+
+  it("runs a setup two projects list once for each under sharedPath 'per-project', with that project's context", async () => {
+    const p = await makeProject({
+      'shared.ts': [
+        'export default function setup(context: { provide(k: string, v: unknown): void; project: { name: string } }) {',
+        "  ;(globalThis as any).__trace.push('setup ' + context.project.name)",
+        "  context.provide('setupFor', context.project.name)",
+        '}',
+      ].join('\n'),
+      'a/a.test.js':
+        "test('a', () => { __trace.push('a ' + JSON.stringify(provided(['setupFor']))) })",
+      'b/b.test.js':
+        "test('b', () => { __trace.push('b ' + JSON.stringify(provided(['setupFor']))) })",
+    })
+    const hooks = { setup: [p.path('shared.ts')], teardown: [] }
+    for (const sharedPath of ['once', 'per-project'] as const) {
+      const policy = { orchestrator: { globalSetup: { sharedPath } } }
+      const a = withHooks(runtimeProject(`${p.dir}/a`, { name: 'a', policy }), hooks)
+      const b = withHooks(runtimeProject(`${p.dir}/b`, { name: 'b', policy }), hooks)
+      const [, trace] = await traced((t) => runAll([a, b], t))
+      assert.deepEqual(
+        trace.filter((step) => /^(setup|a|b) /.test(step)).sort(),
+        sharedPath === 'once'
+          ? ['a {"setupFor":"a"}', 'b {"setupFor":"a"}', 'setup a']
+          : ['a {"setupFor":"a"}', 'b {"setupFor":"b"}', 'setup a', 'setup b'],
+        sharedPath,
+      )
+    }
   })
 })

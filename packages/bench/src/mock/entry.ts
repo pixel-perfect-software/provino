@@ -44,6 +44,7 @@ function viHost(registry: MockRegistry, policy: Policy): VitestGlobalsHost {
     timers: unused,
     timersPolicy: policy.timers,
     seed: 0,
+    injectValue: () => undefined,
     environmentTornDown: () => false,
     setDefaultTimeout: unused,
     setDefaultRetry: unused,

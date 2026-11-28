@@ -1,0 +1,31 @@
+{
+  "description": "Vitest 5.0.5's junit reporter with every string option set: `suiteName`, `classnameTemplate`, `titleTemplate` and `suiteNameTemplate` with their placeholders, `ancestorSeparator`, `addFileAttribute`, `includeConsoleOutput: false` and `stackTrace: false`, on the tests of `cli/vitest-junit` and a file in a subdirectory, so `{filename}` (the path from the root) and `{basename}` differ. Times and timestamps are masked. A black-box run; held by `provino vitest` (`vitest-junit.test.ts`).",
+  "runners": ["vitest"],
+  "config": {
+    "vitest": {
+      "test": {
+        "reporters": [
+          [
+            "junit",
+            {
+              "outputFile": ".harness-out/junit.xml",
+              "hostname": "provino-host",
+              "suiteName": "custom suite",
+              "classnameTemplate": "{classname}|{basename}|{filename}|{suitename}|{displayName}",
+              "titleTemplate": "{title} ({suitename})",
+              "suiteNameTemplate": "{title} in {basename}",
+              "ancestorSeparator": " / ",
+              "addFileAttribute": true,
+              "includeConsoleOutput": false,
+              "stackTrace": false
+            }
+          ]
+        ]
+      }
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "file:.harness-out/junit.xml"],
+    "mask": ["time=\"[0-9]+(?:\\.[0-9]+)?\"", "timestamp=\"[^\"]+\""]
+  }
+}

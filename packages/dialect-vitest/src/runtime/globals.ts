@@ -123,16 +123,6 @@ export function vitestGlobals(host: VitestGlobalsHost): VitestGlobals {
   return built(host).globals
 }
 
-/** `inject` and `recordArtifact`: exported so a file that imports them loads; refused when called. */
-function notBuilt(name: string): () => never {
-  return () => {
-    throw new VitestDialectError(
-      'VITEST_DIALECT_NOT_BUILT',
-      `\`${name}\` from 'vitest' is not supported by Provino yet`,
-    )
-  }
-}
-
 /**
  * The Vitest dialect's per-module bindings (`vitestDialect.moduleScope`): each module whose source
  * names `vi` gets its own `vi`, which knows the module (`vi.mock` resolves from it),
@@ -169,8 +159,16 @@ export function vitestModuleScope(
             undefined,
             [],
           ),
-        inject: notBuilt('inject'),
-        recordArtifact: notBuilt('recordArtifact'),
+        // `integrations/inject.ts` L8-L11: `workerState.providedContext[key]`, so a key nothing
+        // provided is `undefined`; the host reads the file's own copy (`cli/vitest-provide-inject`).
+        inject: (key: string): unknown => host.injectValue(key),
+        // Exported so a file that imports it loads; refused when called (owner: T11.16).
+        recordArtifact: (): never => {
+          throw new VitestDialectError(
+            'VITEST_DIALECT_NOT_BUILT',
+            "`recordArtifact` from 'vitest' is not supported by Provino yet",
+          )
+        },
       }
     })
     served('@vitest/spy', () => ({

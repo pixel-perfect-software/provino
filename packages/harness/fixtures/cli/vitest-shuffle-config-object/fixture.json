@@ -1,0 +1,23 @@
+{
+  "description": "Vitest 5.0.5 ordering: sequence.shuffle as { files, tests } from the config file. One worker, so order.txt is the run order. Held by provino vitest (provino's vitest-shuffle.test.ts).",
+  "runners": ["vitest"],
+  "config": {
+    "vitest": {
+      "test": {
+        "sequence": {
+          "shuffle": {
+            "files": false,
+            "tests": true
+          },
+          "seed": 42
+        }
+      }
+    }
+  },
+  "run": {
+    "argv": {
+      "vitest": ["--maxWorkers=1"]
+    },
+    "capture": ["exitCode", "file:order.txt"]
+  }
+}

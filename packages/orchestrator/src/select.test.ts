@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { FileFilter } from '@provino/types'
 import { describe, it } from 'provino'
 import type { DiscoveredFile } from './discover.ts'
-import { selectFiles } from './select.ts'
+import { resolveLocations, selectFiles } from './select.ts'
 
 const rootDir = '/project'
 const file = (relativePath: string): DiscoveredFile => ({
@@ -50,11 +50,19 @@ describe('selectFiles', () => {
     ])
   })
 
-  it('rejects a pattern that is not a regular expression, and a filter kind not built yet', () => {
+  it('rejects a pattern that is not a regular expression', () => {
     assert.throws(() => keep([regex('(')]), { code: 'ORCH_BAD_PATTERN' })
-    assert.throws(() => keep([{ kind: 'pathLine', value: 'a.ts', line: 3 }]), {
-      code: 'ORCH_NOT_IMPLEMENTED',
+  })
+
+  it('selects the files a file:line filter names as a substring filter does (Vitest globs its path part alike)', () => {
+    const at = (value: string, line = 3): FileFilter => ({
+      kind: 'pathLine',
+      value,
+      line,
+      ignoreCase: true,
     })
+    assert.deepEqual(keep([at('src/alpha.test.ts')]), ['src/Alpha.test.ts'])
+    assert.deepEqual(keep([at('beta'), regex('gamma')]), ['src/beta.test.ts', 'lib/gamma.test.ts'])
   })
 
   it('keeps the files whose path from the root holds a substring, never the root itself', () => {
@@ -83,5 +91,73 @@ describe('selectFiles', () => {
       )
     assert.deepEqual(kept('src/'), ['src/Alpha.test.ts', 'src/beta.test.ts'])
     assert.deepEqual(kept('src'), ['src/Alpha.test.ts', 'src/beta.test.ts', 'srcx/b.test.ts'])
+  })
+})
+
+describe('resolveLocations', () => {
+  const at = (value: string, line: number): FileFilter => ({ kind: 'pathLine', value, line })
+  const paths = files.map((entry) => entry.path)
+
+  it('gives the lines of the filters whose path resolves to the file, each once', () => {
+    const lines = resolveLocations(
+      paths,
+      [
+        at('src/Alpha.test.ts', 4),
+        at('src/Alpha.test.ts', 9),
+        at('src/Alpha.test.ts', 4),
+        at('src/beta.test.ts', 2),
+        { kind: 'substring', value: 'gamma' },
+      ],
+      rootDir,
+    )
+    assert.deepEqual(
+      [...lines],
+      [
+        ['/project/src/Alpha.test.ts', [4, 9]],
+        ['/project/src/beta.test.ts', [2]],
+      ],
+    )
+  })
+
+  it('resolves a relative path from the working directory', () => {
+    assert.deepEqual(
+      [...resolveLocations(paths, [at('Alpha.test.ts', 7)], '/project/src')],
+      [['/project/src/Alpha.test.ts', [7]]],
+    )
+    assert.throws(() => resolveLocations(paths, [at('Alpha.test.ts', 7)], rootDir), {
+      code: 'ORCH_LOCATION_FILE_NOT_FOUND',
+      file: 'Alpha.test.ts',
+    })
+  })
+
+  it('refuses a filter whose file the run did not find, naming it from the working directory', () => {
+    assert.throws(() => resolveLocations(paths, [at('src/beta', 2)], rootDir), {
+      code: 'ORCH_LOCATION_FILE_NOT_FOUND',
+      file: 'src/beta',
+    })
+    assert.throws(
+      () => resolveLocations(paths, [at('gone.test.ts', 1), at('beta.test.ts', 2)], '/project/src'),
+      { file: 'gone.test.ts' },
+    )
+  })
+
+  it('reads the path case-sensitively, though selectFiles folds case (Vitest does both)', () => {
+    const folded: FileFilter = {
+      kind: 'pathLine',
+      value: 'src/alpha.test.ts',
+      line: 3,
+      ignoreCase: true,
+    }
+    assert.deepEqual(
+      selectFiles(files, [folded], { rootDir, cwd: rootDir }).map((entry) => entry.relativePath),
+      ['src/Alpha.test.ts'],
+    )
+    assert.throws(() => resolveLocations(paths, [folded], rootDir), {
+      code: 'ORCH_LOCATION_FILE_NOT_FOUND',
+    })
+  })
+
+  it('has nothing to say without a pathLine filter', () => {
+    assert.equal(resolveLocations(paths, [{ kind: 'substring', value: 'zzz' }], rootDir).size, 0)
   })
 })

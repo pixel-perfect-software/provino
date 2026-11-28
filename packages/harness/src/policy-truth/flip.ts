@@ -103,6 +103,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   ] satisfies readonly ShardFallback[],
   'orchestrator.globalSetup.signature': ['global-and-project-config', 'project-with-teardown'],
   'orchestrator.globalSetup.teardownOrder': ['in-order', 'reverse'],
+  'orchestrator.globalSetup.sharedPath': ['once', 'per-project'],
   'orchestrator.affected.invalidateAll': ['project-inputs', 'none'],
   'orchestrator.affected.graph': ['static', 'recorded-then-static'],
   'orchestrator.affected.conditions': ['environment', 'none'],

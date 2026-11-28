@@ -13,6 +13,7 @@ import type {
   ImportFile,
   LazyHost,
   LifecycleListener,
+  ShuffleFactory,
   TaskId,
   TaskNode,
   TaskResult,
@@ -357,7 +358,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   function shuffleFor(
     relativePath: string,
     fileOptions: RunFileOptions,
-  ): (<T>(items: T[]) => T[]) | undefined {
+  ): ReturnType<ShuffleFactory> | undefined {
     const { shuffleSeed } = fileOptions
     if (shuffleSeed === undefined) return undefined
     const invalid = (reason: string): CoreError =>
@@ -439,7 +440,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     try {
       let collected = false
       let tasks: TaskNode[] = []
-      let shuffle: (<T>(items: T[]) => T[]) | undefined
+      let shuffle: ReturnType<ShuffleFactory> | undefined
       try {
         // The filters are built before the import: an invalid per-file filter skips it. Whatever
         // throws here (that, or `finalize`), the file reports no tasks and the error, is not run,

@@ -253,9 +253,6 @@ export class Collector {
   addSuite(spec: SuiteSpec): void {
     const parent = this.#target('describe')
     if (parent === undefined) return
-    if (spec.flags.shuffle === true || spec.options.shuffle === true) {
-      throw new CoreError('CORE_NOT_IMPLEMENTED', '`describe.shuffle` is not implemented yet')
-    }
     const inherited = parent.options
     const declared = this.#declare(spec.flags, spec.options, inherited, spec.body)
     if (spec.body !== undefined && typeof spec.body !== 'function') {
@@ -283,6 +280,7 @@ export class Collector {
       // A describe inside a concurrent one is concurrent too, unless it says otherwise (Vitest), so
       // the executor groups it with its concurrent siblings.
       concurrent: options.concurrent,
+      shuffle: spec.flags.shuffle === true ? true : (spec.options.shuffle ?? parent.shuffle),
       body: spec.body as UserFn | undefined,
       bodyArgs: spec.each?.args ?? [],
     })

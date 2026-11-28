@@ -166,6 +166,12 @@ export interface NeutralProject {
    * first project.
    */
   readonly globalSetupArgs?: GlobalSetupArgs
+  /**
+   * Values every worker of this project can read (Vitest's `test.provide`, read in a test with
+   * `inject`), by key. They stay in the coordinator, which checks that each one can be cloned
+   * and layers a global setup's own `provide` over them. Absent for none.
+   */
+  readonly provide?: Readonly<Record<string, unknown>>
   /** The environment's neutral name (`node`, `jsdom`), or an absolute path to a custom one. */
   readonly environment: {
     readonly name: string
@@ -369,6 +375,14 @@ export interface GlobalsHost {
   readonly timersPolicy: TimersPolicy
   /** The run's random seed (`SerializedProjectConfig.seed`, else one drawn when the worker booted). */
   readonly seed: number
+  /**
+   * The value the coordinator provided to this worker's project under `key` (`WorkerInit.provided`),
+   * `undefined` for a key nothing provided. Read from the running file's own copy (a structured
+   * clone, made on the file's first read) unless the worker's isolation is `none`, whose files
+   * share the worker's: an object comes back as the same object within a file, and a change one
+   * file makes to it reaches no other, as Vitest's fresh worker per file gives.
+   */
+  injectValue(key: string): unknown
   /**
    * Whether the file's environment is gone: true once its teardown has run, for code that outlives
    * the file (a late callback). Read it when the global is called.

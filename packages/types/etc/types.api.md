@@ -1136,6 +1136,7 @@ export interface FileJob {
     readonly file: string;
     // (undocumented)
     readonly fileId: TaskId;
+    readonly lines?: readonly number[];
     readonly logHeapUsage?: true;
     readonly staleModules?: readonly string[];
     readonly testIds?: readonly TaskId[];
@@ -1279,6 +1280,7 @@ export interface GlobalSetupArgs {
 
 // @public
 export interface GlobalSetupContext {
+    readonly name: string;
     // (undocumented)
     onTestsRerun(callback: () => void | Promise<void>): void;
     // (undocumented)
@@ -1309,6 +1311,7 @@ export interface GlobalsHost {
     readonly api: object;
     environmentTornDown(): boolean;
     readonly expect: object;
+    injectValue(key: string): unknown;
     readonly mockPolicy: MockPolicy;
     mocks(): object;
     moduleMocks(): ModuleMockRegistry;
@@ -2422,6 +2425,7 @@ export interface NeutralProject {
     readonly moduleHost?: SerializedModuleHost;
     readonly name: string;
     readonly policy: PolicyOverrides;
+    readonly provide?: Readonly<Record<string, unknown>>;
     readonly randomize?: true;
     readonly resolution?: NeutralResolution;
     // (undocumented)
@@ -2579,6 +2583,7 @@ export interface OrchestratorPolicy {
     readonly globalSetup: {
         readonly signature: "global-and-project-config" | "project-with-teardown";
         readonly teardownOrder: "in-order" | "reverse";
+        readonly sharedPath: "once" | "per-project";
         readonly failure: Behaviour<GlobalSetupFailure>;
     };
     readonly globMatchesOn: "absolute-path" | "root-relative-path";
@@ -3349,7 +3354,15 @@ export type ShapeTestError = (error: unknown, options: {
 export type ShardFallback = "sha1-slice" | "rooted-sha1-slice" | "path-slice";
 
 // @public
-export type ShuffleFactory = (seed: number) => <T>(items: T[]) => T[];
+export type ShuffleFactory = (seed: number) => <T extends ShuffleItem>(items: T[]) => T[];
+
+// @public
+export interface ShuffleItem {
+    // (undocumented)
+    readonly concurrent?: boolean | undefined;
+    // (undocumented)
+    readonly type: "file" | "suite" | "test";
+}
 
 // @public
 export type SkipReason = "modifier" | "only-filter" | "name-filter" | "condition" | "dynamic" | "unknown";

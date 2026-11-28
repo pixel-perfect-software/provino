@@ -333,7 +333,6 @@ const REFUSED_COMMANDS: Readonly<Partial<Record<VitestCommandName, string>>> = {
   bench: 'not planned: benchmarks',
   init: 'not planned: browser mode',
   doctor: 'not built yet',
-  list: 'not built yet',
   complete: 'not planned: shell completions',
 }
 
@@ -411,7 +410,13 @@ function fileFilterOf(raw: unknown): FileFilter {
   const filename = filter.substring(0, colonIndex)
   const lineNumber = filter.substring(colonIndex + 1)
   if (/^\d+$/.test(lineNumber))
-    return { kind: 'pathLine', value: filename, line: Number.parseInt(lineNumber, 10) }
+    // The path part is globbed as a plain filter is (`globTestSpecifications`: `f.filename`), case folded.
+    return {
+      kind: 'pathLine',
+      value: filename,
+      line: Number.parseInt(lineNumber, 10),
+      ignoreCase: true,
+    }
   if (/^\d+-\d+$/.test(lineNumber)) {
     // errors.ts L48-L56 (RangeLocationFilterProvidedError).
     throw new VitestCliError(

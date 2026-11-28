@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-shuffle-suite-false",
+  "files": [
+    {
+      "file": "only.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "fixed",
+              "f1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 7,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "fixed",
+              "f2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 8,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "fixed",
+              "f3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 9,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "fixed",
+              "nested",
+              "n1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 11,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "fixed",
+              "nested",
+              "n2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 12,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "fixed",
+              "nested",
+              "n3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 13,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "free",
+              "r1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 17,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "free",
+              "r2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 18,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "free",
+              "r3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 19,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "free",
+              "r4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 20,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "top1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 22,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "top2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "top3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 24,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "files": {
+      "order.txt": "load only\nfixed f1\nfixed f2\nfixed f3\nnested n1\nnested n2\nnested n3\nfree r2\nfree r3\nfree r1\nfree r4\ntop2\ntop1\ntop3\n"
+    }
+  }
+}

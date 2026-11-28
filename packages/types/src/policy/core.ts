@@ -61,7 +61,17 @@ export type OrderHooks = <Hook>(hooks: readonly Hook[], kind: HookKind) => reado
  * they first run. Used when the run is randomized (Jest's `--randomize`).
  * @public
  */
-export type ShuffleFactory = (seed: number) => <T>(items: T[]) => T[]
+export type ShuffleFactory = (seed: number) => <T extends ShuffleItem>(items: T[]) => T[]
+
+/**
+ * What a shuffle may read of the items it reorders: a suite's children, each a file's or a
+ * suite's node or a test, and whether it runs concurrently (`undefined` when the code did not say).
+ * @public
+ */
+export interface ShuffleItem {
+  readonly type: 'file' | 'suite' | 'test'
+  readonly concurrent?: boolean | undefined
+}
 
 /**
  * Words the timeout of a test or a hook (`CorePolicy.timeouts.message`). Called when the deadline

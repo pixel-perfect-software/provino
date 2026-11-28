@@ -1,0 +1,14 @@
+{
+  "description": "Vitest 5.0.5's TestProject.provide of a value structuredClone refuses (a function): it throws `Cannot provide \"<key>\" because it's not serializable.` with the DataCloneError as its cause, and the key stays unprovided. The global setup writes what it caught to error.json. Held by provino vitest (provino's vitest-provide-inject.test.ts).",
+  "runners": ["vitest"],
+  "config": {
+    "vitest": {
+      "test": {
+        "globalSetup": ["./setup.ts"]
+      }
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "file:error.json"]
+  }
+}

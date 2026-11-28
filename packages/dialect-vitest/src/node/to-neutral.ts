@@ -17,6 +17,7 @@ import type {
 } from '@provino/types'
 import { environmentOptionsKey } from '../internal/environment-options-key.ts'
 import { VitestConfigError } from './errors.ts'
+import { vitestSequenceOf } from './file-order.ts'
 import { globToRegexSource } from './glob.ts'
 import type { VitestResolvedProject } from './normalize.ts'
 import { isRec, type Rec } from './util.ts'
@@ -36,7 +37,6 @@ const NOT_APPLIED: readonly (readonly [string, string])[] = [
   ['sequence.setupFiles', ''],
   ['onConsoleLog', ''],
   ['onStackTrace', ''],
-  ['provide', ''],
   ['execArgv', ''],
   ['server', ''],
   ['deps', ''],
@@ -83,6 +83,7 @@ export const VITEST_APPLIED_TEST_KEYS: ReadonlySet<string> = new Set([
   'snapshotFormat',
   'setupFiles',
   'globalSetup',
+  'provide',
   'reporters',
   'outputFile',
   'bail',
@@ -93,7 +94,7 @@ export const VITEST_APPLIED_TEST_KEYS: ReadonlySet<string> = new Set([
   'logHeapUsage',
 ])
 
-/** The `test.sequence` keys this reader applies (`shuffle.tests`, `seed`, `hooks`). */
+/** The `test.sequence` keys this reader applies (`shuffle`, `seed`, `hooks`). */
 const APPLIED_SEQUENCE_KEYS: ReadonlySet<string> = new Set(['shuffle', 'seed', 'hooks'])
 
 function read(record: Rec, path: string): unknown {
@@ -206,6 +207,44 @@ function hookOrder(hooks: unknown): PolicyOverrides['core'] | undefined {
 }
 
 /**
+ * What a Vitest root project gives the run under `test.projects` (Vitest's `coreWorkspaceProject`,
+ * which runs no file): its `globalSetup`, run once for it whether or not a child extends it
+ * (`core.ts` `initializeGlobalSetup` adds the root project), and its `provide`; every project
+ * gets both under its own (`project.ts` `getProvidedContext`). The paths are absolute.
+ * @public
+ */
+export interface VitestRootLayer {
+  readonly setup: readonly string[]
+  readonly teardown: readonly string[]
+  readonly provide?: Readonly<Record<string, unknown>>
+  /** The root project's `name` (`''` when the config gives none) and root, as its setup sees them. */
+  readonly project: { readonly name: string; readonly root: string }
+}
+
+/**
+ * The root project's layer when `test.projects` splits the config (`undefined` when the root is
+ * the run's one project, whose setup and values are its own). Recorded:
+ * `cli/vitest-provide-inject-projects`.
+ * @public
+ */
+export function vitestRootLayer(resolved: {
+  readonly root: VitestResolvedProject
+  readonly projects: readonly VitestResolvedProject[]
+}): VitestRootLayer | undefined {
+  const { root } = resolved
+  if (resolved.projects.includes(root)) return undefined
+  const { test } = root
+  return {
+    setup: list(test.globalSetup).map((entry) => absolute(entry, root.root, 'test.globalSetup')),
+    teardown: [],
+    ...(isRec(test.provide) && Object.keys(test.provide).length > 0
+      ? { provide: { ...test.provide } }
+      : {}),
+    project: { name: root.name, root: root.root },
+  }
+}
+
+/**
  * Turns a resolved project into a neutral one, with the warnings for what it reads and doesn't
  * apply.
  * @public
@@ -275,16 +314,9 @@ export function vitestProjectToNeutral(
     )
   }
   const sequence = isRec(test.sequence) ? test.sequence : {}
-  const shuffle = sequence.shuffle
-  const shuffleTests = shuffle === true || (isRec(shuffle) && shuffle.tests === true)
-  // `shuffle: true` shuffles the files too.
-  if (shuffle === true || (isRec(shuffle) && shuffle.files === true)) {
-    notApplied(
-      diagnostics,
-      'test.sequence.shuffle.files',
-      'test.sequence.shuffle.files is read and not applied',
-    )
-  }
+  // `shuffle: true` shuffles the files too; the file order is the command's (`vitestFileOrder`,
+  // read from the root's `test.sequence`), not a project's.
+  const shuffleTests = vitestSequenceOf(sequence).tests
   const environmentName = typeof test.environment === 'string' ? test.environment : 'node'
   const environmentOptions = isRec(test.environmentOptions) ? test.environmentOptions : {}
   const options = environmentOptions[environmentOptionsKey(environmentName)]
@@ -378,6 +410,9 @@ export function vitestProjectToNeutral(
     ),
     globalSetup: list(test.globalSetup).map((entry) => absolute(entry, root, 'test.globalSetup')),
     globalTeardown: [],
+    ...(isRec(test.provide) && Object.keys(test.provide).length > 0
+      ? { provide: { ...test.provide } }
+      : {}),
     environment: {
       name: environmentName,
       options: environmentJson as Record<string, JsonValue>,

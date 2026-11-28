@@ -82,6 +82,10 @@ ctx.provide('dbUrl', 'postgres://x')
 // @ts-expect-error wrong value type
 ctx.provide('port', '3000')
 expectTypeOf(inject('port')).toEqualTypeOf<number>()
+// The context names its project as Vitest's `TestProject.name` does, beside `project`.
+expectTypeOf(ctx.name).toEqualTypeOf<string>()
+// @ts-expect-error the name is read, not set
+ctx.name = 'other'
 
 expectTypeOf<RpcClient<CoordinatorMethods>['readTimings']>().returns.toEqualTypeOf<
   Promise<number | undefined>
@@ -225,6 +229,12 @@ const jobWithChecks: FileJob = {
 }
 // @ts-expect-error the flags are only ever `true`
 const jobWithoutChecks: FileJob = { ...jobWithChecks, detectLeaks: false }
+// `file:line` filters travel as plain numbers.
+const jobWithLines: FileJob = { ...jobWithChecks, lines: [3, 9] }
+expectTypeOf(jobWithLines.lines).toEqualTypeOf<readonly number[] | undefined>()
+// @ts-expect-error a line is a number
+const jobWithBadLines: FileJob = { ...jobWithChecks, lines: ['3'] }
+void jobWithBadLines
 
 // A worker's port is the mirror of the transport.
 expectTypeOf<Parameters<WorkerPort['send']>[0]>().toEqualTypeOf<WorkerToCoordinator>()

@@ -1,0 +1,33 @@
+{
+  "description": "Vitest 5.0.5's global setup when two projects list the same file: it runs once for each project, with that project as its argument (project.ts _initializeGlobalSetup loads and calls each project's own list), so what it provides from project.name reaches that project alone. Jest runs a shared path once (cli/global-setup-sequence). Backs orchestrator.globalSetup.sharedPath; held by provino vitest (provino's vitest-provide-inject.test.ts).",
+  "runners": ["vitest"],
+  "vitestProjects": true,
+  "config": {
+    "vitest": {
+      "test": {
+        "projects": [
+          {
+            "extends": false,
+            "test": {
+              "name": "p1",
+              "dir": "p1",
+              "globalSetup": ["./setup.ts"]
+            }
+          },
+          {
+            "extends": false,
+            "test": {
+              "name": "p2",
+              "dir": "p2",
+              "globalSetup": ["./setup.ts"]
+            }
+          }
+        ],
+        "fileParallelism": false
+      }
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "file:setups.txt", "file:p1.json", "file:p2.json"]
+  }
+}

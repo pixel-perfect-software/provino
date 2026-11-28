@@ -951,6 +951,28 @@ test('run.exact needs argv and a fixture that runs only Jest', () => {
   refused({ ...VALID, runners: ['jest'], run: { ...run, exact: false } })
 })
 
+test("run.command 'list' runs `vitest list`: only Vitest, and --json and --filesOnly are the run's own", () => {
+  const run = {
+    command: 'list',
+    argv: { vitest: ['--json=out/list.json', '--filesOnly'] },
+    capture: ['exitCode', 'stdout', 'file:out/list.json'],
+  }
+  const manifest = { ...VALID, runners: ['vitest'], run }
+  assert.deepEqual(parseFixtureManifest(JSON.stringify(manifest)).run, run)
+  const refused = (manifest: object) =>
+    assert.throws(
+      () => parseFixtureManifest(JSON.stringify(manifest)),
+      rejects('HARNESS_FIXTURE_BAD_RUN'),
+    )
+  // A run still owns its JSON and reporters: only a list is given the options a list takes.
+  const { command: _command, ...plain } = run
+  refused({ ...manifest, run: plain })
+  refused({ ...manifest, runners: ['jest', 'vitest'] })
+  refused({ ...manifest, run: { ...run, command: 'run' } })
+  // The config and the root are still the recorder's.
+  refused({ ...manifest, run: { ...run, argv: { vitest: ['--config=x.ts'] } } })
+})
+
 test('a null in env removes a variable', () => {
   const env = { NO_COLOR: null, CI: 'false' }
   assert.deepEqual(parseFixtureManifest(JSON.stringify({ ...VALID, env })).env, env)
