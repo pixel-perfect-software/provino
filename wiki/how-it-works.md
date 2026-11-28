@@ -6,7 +6,7 @@
 - a command-line parser;
 - those facades.
 
-`provino jest` is the Jest dialect on the neutral core.
+A native project names no dialect: it runs on the neutral policy with Provino's own API, and nothing from Jest or Vitest is loaded. `provino jest` is the Jest dialect on the same core: it supplies Jest's policy values, config reader, command-line parser and facades, so a Jest suite runs as it is.
 
 **A coordinator and a pool of workers.** The coordinator discovers the test files and orders them: Jest's order, or contiguous shards by recorded time. A pool of workers runs them. A worker is a child process, a worker thread, or the coordinator's own process. Behaviour crosses from the coordinator to a worker as a reference to a module, never as a function.
 
@@ -15,8 +15,8 @@
 **Lazy variables.** They are neutral, so every dialect gets them. A worker puts the lazy runtime in a slot on `globalThis` (a `Symbol.for` key, not a global name) and removes it when it stops. `lazy` from `provino` is a thin function that reads the slot when it is called, so it adds almost nothing to the cost of `import 'provino'`: that import loads `dist/index.js` and one small chunk (the error class, the call-site marker and the slot reader), and none of the engine, the loader or the coordinator. See [lazy variables](lazy-variables.md).
 
 **Transforms and caches.**
-- Oxc compiles TypeScript and JSX, unless the project's config names its own transformers, which run as Jest runs them.
-- `jest.mock` calls are hoisted at compile time and substituted when modules load.
+- Oxc compiles TypeScript and JSX. A Jest project's config can name its own transformers, which `provino jest` runs as Jest runs them.
+- `mock` calls (`jest.mock` under the Jest dialect) are hoisted at compile time and substituted when modules load.
 - Transformed code is cached on disk, and Node's compile cache and V8's code cache skip recompiling.
 
 **Ground truth.** The values Provino claims match Jest 30.5 or Vitest 5.0 are checked against fixtures recorded from the real runners; `pnpm test --filter @provino/harness` runs the checks. A few values are still waiting for a recording. The tests also run real Jest beside Provino on the same projects and compare each test's result.
