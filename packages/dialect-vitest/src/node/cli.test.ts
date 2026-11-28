@@ -121,7 +121,13 @@ describe('Provino on top of the parse', () => {
     assert.deepEqual(codes(['--coverage']), ['error:--coverage'])
     assert.deepEqual(codes(['--no-coverage']), [])
     assert.deepEqual(codes(['bench']), ['error:bench'])
-    assert.deepEqual(codes(['list']), ['error:list'])
+    // `list` is built (B25g): its own flags and the filters it shares with a run are read, not refused.
+    assert.deepEqual(codes(['list']), [])
+    assert.deepEqual(codes(['list', '--json', '--filesOnly', 'a.test.ts', '-t', 'x']), [])
+    assert.deepEqual(codes(['list', '--json=out/list.json']), [])
+    assert.deepEqual(codes(['list', '--changed']), ['error:--changed'])
+    // `sequence.shuffle.files` is applied by the command (the random file order), no longer refused.
+    assert.deepEqual(codes(['--sequence.shuffle.files']), [])
     // A key no row registers falls back to its parent's row (D183: never dropped).
     assert.deepEqual(codes(['--expect.soft']), ['error:--expect.soft'])
     assert.deepEqual(codes(['--retry.foo', '1']), ['error:--retry.foo'])
@@ -152,6 +158,8 @@ describe('Provino on top of the parse', () => {
       'includeTaskLocation', // the json report's locations
       'run', // provino vitest runs once
       'color', // RunRequest.colour
+      'json', // the list command's JSON output
+      'filesOnly', // the list command's file list
     ]
     // Each `config` row goes to the reader as `test`, which applies its top-level key.
     const configRows = [
@@ -167,6 +175,7 @@ describe('Provino on top of the parse', () => {
       'allowOnly',
       'sequence',
       'sequence.shuffle',
+      'sequence.shuffle.files', // the command's file order (`vitestFileOrder`)
       'sequence.shuffle.tests',
       'sequence.seed',
       'sequence.hooks',
@@ -186,7 +195,7 @@ describe('Provino on top of the parse', () => {
     for (const path of configRows) {
       assert.ok(VITEST_APPLIED_TEST_KEYS.has(path.split('.')[0] ?? ''), path)
     }
-    for (const path of ['repeats', 'diff.expand', 'expect.poll', 'retry', 'json']) {
+    for (const path of ['repeats', 'diff.expand', 'expect.poll', 'retry']) {
       assert.match(rows.find((row) => row.path === path)?.owner ?? '', /^not built yet$/, path)
     }
   })
@@ -226,7 +235,7 @@ describe('Provino on top of the parse', () => {
         json: false,
         fileFilters: [
           { kind: 'substring', value: 'src/a', ignoreCase: true },
-          { kind: 'pathLine', value: 'b.test.ts', line: 12 },
+          { kind: 'pathLine', value: 'b.test.ts', line: 12, ignoreCase: true },
         ],
         namePattern: 'adds',
         inBand: false,

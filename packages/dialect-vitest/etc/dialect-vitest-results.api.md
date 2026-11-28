@@ -5,9 +5,19 @@
 ```ts
 
 import { Reporter } from 'provino/internal/types';
+import { SerializedError } from 'provino/internal/types';
+
+// @public
+export function createVitestList(options: VitestListOptions): VitestListCollector;
 
 // @public
 export function createVitestResults(options: VitestResultsOptions): VitestResults;
+
+// @public
+export function fileLines(files: readonly VitestListedFile[], from: string): string[];
+
+// @public
+export function listJson(value: unknown): string;
 
 // @public
 export interface VitestJsonAssertionResult {
@@ -82,6 +92,48 @@ export interface VitestJsonTestResult {
     readonly startTime: number;
     // (undocumented)
     readonly status: "failed" | "passed";
+}
+
+// @public
+export interface VitestListCollector {
+    errors(): readonly {
+        readonly file: string;
+        readonly error: SerializedError;
+    }[];
+    lines(): readonly string[];
+    // (undocumented)
+    readonly reporter: Reporter;
+    tests(): readonly VitestListedTest[];
+}
+
+// @public
+export interface VitestListedFile {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly projectName?: string;
+}
+
+// @public
+export interface VitestListedTest {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly location?: {
+        readonly line: number;
+        readonly column: number;
+    };
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly projectName?: string;
+}
+
+// @public
+export interface VitestListOptions {
+    readonly includeTaskLocation: boolean;
+    readonly projectNames: readonly string[];
+    readonly roots: readonly string[];
 }
 
 // @public

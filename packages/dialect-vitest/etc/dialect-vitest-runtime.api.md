@@ -241,6 +241,9 @@ export interface VitestRuntimeOptions {
 export function vitestShapeTestError(error: unknown): unknown;
 
 // @public
+export function vitestShuffle(seed: number): <T>(items: T[]) => T[];
+
+// @public
 export function vitestSnapshotPrinter(): SnapshotPrinter;
 
 // @public

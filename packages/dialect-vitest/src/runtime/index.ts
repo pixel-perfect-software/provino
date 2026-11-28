@@ -11,6 +11,7 @@ export {
   vitestGlobals,
   vitestModuleScope,
 } from './globals.ts'
+export { vitestShuffle } from './shuffle.ts'
 export { vitestSnapshotPrinter } from './snapshot-printer.ts'
 export type {
   VitestFakeTimersConfig,

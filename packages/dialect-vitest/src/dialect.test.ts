@@ -104,10 +104,12 @@ test('a few divergences from the neutral policy are Vitest`s', () => {
     a: 'call',
     b: 'ignore-warn',
   })
-  // Vitest's own shuffle (`sequence.shuffle`) isn't built: `core.shuffle` stays the neutral `null`,
-  // while Jest's is a ref to jest-circus's.
-  assert.equal(row('core.shuffle'), undefined)
-  assert.equal(resolved.core.shuffle, null)
+  // Vitest's own shuffle (`sequence.shuffle`, `@vitest/utils`' PRNG over each suite's children) is a
+  // ref to `/runtime`'s `vitestShuffle`, where the neutral value is `null`.
+  assert.deepEqual(resolved.core.shuffle, {
+    module: import.meta.resolve('@provino/dialect-vitest/runtime'),
+    export: 'vitestShuffle',
+  })
   // A failed test's errors get the `diff` Vitest's runner adds (`processError`, B25b): a ref to
   // `/runtime`'s `vitestShapeTestError`, where the neutral value is `null`.
   assert.deepEqual(resolved.core.shapeTestError, {

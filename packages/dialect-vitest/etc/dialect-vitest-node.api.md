@@ -168,6 +168,9 @@ export function vitestEnvironmentRef(name: string, environmentOptions: {
 }, rootDir: string): EnvironmentRef;
 
 // @public
+export function vitestFileOrder(seed: number): (paths: readonly string[]) => readonly string[];
+
+// @public
 export const vitestFlags: readonly FlagSpec[];
 
 // @public
