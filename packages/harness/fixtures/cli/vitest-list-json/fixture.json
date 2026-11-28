@@ -1,0 +1,12 @@
+{
+  "description": "Vitest 5.0.5 `vitest list`: --json prints every collected test (name, file, projectName, location) to stdout. Held by provino vitest (provino's vitest-list.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "command": "list",
+    "argv": {
+      "vitest": ["--json"]
+    },
+    "capture": ["exitCode", "stdout"],
+    "raw": true
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-list-projects",
+  "files": [],
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stdout": "[one] a.test.ts > alpha > one\n[one] a.test.ts > alpha > inner > three slow\n[one] a.test.ts > top level\n[one] b.test.ts > beta > two\n[one] b.test.ts > beta > four slow\n[two] a.test.ts > alpha > one\n[two] a.test.ts > alpha > inner > three slow\n[two] a.test.ts > top level\n[two] b.test.ts > beta > two\n[two] b.test.ts > beta > four slow\n"
+  }
+}

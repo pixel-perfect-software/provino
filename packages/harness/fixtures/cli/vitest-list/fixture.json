@@ -1,0 +1,12 @@
+{
+  "description": "Vitest 5.0.5 `vitest list`: the collected tests as text, skipped and todo tests left out. Held by provino vitest (provino's vitest-list.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "command": "list",
+    "argv": {
+      "vitest": []
+    },
+    "capture": ["exitCode", "stdout"],
+    "raw": true
+  }
+}

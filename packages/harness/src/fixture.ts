@@ -298,6 +298,13 @@ export interface FixtureRun {
    * `file:` capture. Needs `runners: ["jest"]`.
    */
   readonly exact?: true
+  /**
+   * `'list'` runs `vitest list` in place of `vitest run` (B25g): the recorder passes `--config`
+   * and nothing else (no `--reporter`, `--outputFile`), so `argv.vitest` may give `--json`,
+   * `--filesOnly` and the filters, and the run's stdout and exit code are what the golden keeps.
+   * Needs a fixture that runs only Vitest.
+   */
+  readonly command?: 'list'
   readonly argv?: Readonly<Partial<Record<FixtureRunner, readonly string[]>>>
   /**
    * `exitCode`, `stdout`, `stderr`, `file:<path>` (the file's text) and `json:<path>` (the file
@@ -738,6 +745,7 @@ const RUN_STREAMS: readonly string[] = ['exitCode', 'stdout', 'stderr']
 const RUN_KEYS: readonly string[] = [
   'argv',
   'capture',
+  'command',
   'cwd',
   'emptyStreams',
   'exact',
@@ -769,6 +777,9 @@ const OWNED_FLAGS: ReadonlySet<string> = new Set([
   ...VITEST_MOCK_CLEANUP_OPTIONS.map((option) => option.slice('test.'.length)),
 ])
 
+/** What the recorder still passes to `vitest list` (`run.command: 'list'`): the config and the root. */
+const LIST_OWNED_FLAGS: ReadonlySet<string> = new Set(['c', 'config', 'r', 'root', 'rootDir'])
+
 /**
  * The option an argument sets, camel-cased, without a `no-` prefix, a `=value` or a `.sub` key
  * (`--no-output-file`, `--outputFile.json=x` and `--outputFile` are all `outputFile`); `undefined`
@@ -790,11 +801,13 @@ const addsTextReporter = (arg: string): boolean => /^--reporter=(?!json$)[a-z-]+
  * Under `run.exact` the recorder passes no flag of its own, so only the cleanup options
  * `mockCleanup` sets stay owned.
  */
-function ownedFlagIn(args: readonly string[], exact = false): string | undefined {
+function ownedFlagIn(args: readonly string[], exact = false, list = false): string | undefined {
   return args.find((arg) => {
     const option = optionOf(arg)
     if (option === undefined) return false
     if (exact) return JEST_MOCK_CLEANUP_OPTIONS.includes(option)
+    // `vitest list` is given the config alone: the JSON and reporter options are the run's own.
+    if (list) return LIST_OWNED_FLAGS.has(option)
     return OWNED_FLAGS.has(option) && !addsTextReporter(arg)
   })
 }
@@ -829,6 +842,7 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
   const {
     argv,
     capture,
+    command,
     cwd,
     emptyStreams,
     exact,
@@ -869,7 +883,15 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
     cwd?: string
     raw?: true
     exact?: true
+    command?: 'list'
   } = { capture }
+  if (command !== undefined) {
+    if (command !== 'list') throw bad('"command" must be "list" (leave it out for a run)')
+    if (runners.some((profile) => runnerOfProfile(profile) !== 'vitest')) {
+      throw bad('"command" needs a fixture that runs only Vitest')
+    }
+    out.command = 'list'
+  }
   if (exact !== undefined) {
     if (exact !== true) throw bad('"exact" must be true (leave it out for off)')
     if (runners.some((profile) => runnerOfProfile(profile) !== 'jest')) {
@@ -893,7 +915,7 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
       if (!Array.isArray(args) || !args.every((arg): arg is string => typeof arg === 'string')) {
         throw bad(`"argv" must give "${runner}" an array of strings`)
       }
-      const owned = ownedFlagIn(args, exact === true)
+      const owned = ownedFlagIn(args, exact === true, command === 'list')
       if (owned !== undefined) {
         throw bad(`"argv" gives "${owned}" to ${runner}, which the recorder or "mockCleanup" sets`)
       }

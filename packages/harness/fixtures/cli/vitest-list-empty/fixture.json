@@ -1,0 +1,12 @@
+{
+  "description": "Vitest 5.0.5 `vitest list`: a filter that matches no file lists nothing. Held by provino vitest (provino's vitest-list.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "command": "list",
+    "argv": {
+      "vitest": ["nothing-matches-this"]
+    },
+    "capture": ["exitCode", "stdout"],
+    "raw": true
+  }
+}

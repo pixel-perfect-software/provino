@@ -1,0 +1,12 @@
+{
+  "description": "Vitest 5.0.5 `vitest list`: -t keeps the tests whose full name matches. Held by provino vitest (provino's vitest-list.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "command": "list",
+    "argv": {
+      "vitest": ["-t", "slow"]
+    },
+    "capture": ["exitCode", "stdout"],
+    "raw": true
+  }
+}

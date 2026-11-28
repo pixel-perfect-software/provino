@@ -585,16 +585,20 @@ async function runUnderRunner(
   } else {
     const configFile = path.join(workDir, 'vitest.config.ts')
     await writeFile(configFile, vitestConfigSource(workDir, setupFile, profile, configOptions))
-    commandArgs = (extra) => [
-      install.bin,
-      'run',
-      '--config',
-      configFile,
-      '--reporter=json',
-      `--outputFile=${outputFile}`,
-      ...(captureDiff ? [`--reporter=${DIFF_REPORTER_PATH}`] : []),
-      ...extra,
-    ]
+    // `run.command: 'list'` (B25g): `vitest list`, which has no reporter, so no results file either.
+    commandArgs =
+      spec?.command === 'list'
+        ? (extra) => [install.bin, 'list', '--config', configFile, ...extra]
+        : (extra) => [
+            install.bin,
+            'run',
+            '--config',
+            configFile,
+            '--reporter=json',
+            `--outputFile=${outputFile}`,
+            ...(captureDiff ? [`--reporter=${DIFF_REPORTER_PATH}`] : []),
+            ...extra,
+          ]
   }
   // Git reads nothing from this machine, and a work directory with no repository of its own never
   // finds the checkout's (the ceiling is the work directory's parent).

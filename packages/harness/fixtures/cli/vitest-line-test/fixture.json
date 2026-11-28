@@ -1,0 +1,14 @@
+{
+  "description": "Vitest 5.0.5 file:line filters: a location on a test runs that test. Held by provino vitest (provino's vitest-file-line.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "argv": {
+      "vitest": ["a.test.ts:3"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/vitest.json"],
+    "timeKeys": ["startTime", "endTime", "duration"],
+    "missingJson": ["json:.harness-out/vitest.json"],
+    "keepLines": "Error|Couldn.t find|No test found|Found \"-\"|includeTaskLocation",
+    "emptyStreams": ["stderr"]
+  }
+}

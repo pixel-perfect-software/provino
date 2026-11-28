@@ -5,7 +5,7 @@ import { equal as assertEqual } from 'node:assert'
 import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util'
 import { formatTimeout, jestShuffle, shapeTestError } from '@provino/dialect-jest/runtime'
 import { vitestPolicy } from '@provino/dialect-vitest'
-import { vitestShapeTestError } from '@provino/dialect-vitest/runtime'
+import { vitestShapeTestError, vitestShuffle } from '@provino/dialect-vitest/runtime'
 import { neutralPolicy } from '@provino/policy'
 import type { Golden } from '../../golden.ts'
 import { type Claims, corpus, each, golden, own, pending } from '../evidence.ts'
@@ -52,6 +52,62 @@ const shuffleMatches = (g: Golden, value: unknown): boolean => {
   const ran = (results?.testResults?.[0]?.assertionResults ?? []).map((test) => test.title)
   if (ran.length !== 30) throw new Error(`${g.suite} (${g.runner}) did not run 30 tests`)
   return isDeepStrictEqual(jestShuffle(FLAT_SEED)(ran.toSorted()), ran)
+}
+
+/** The seed `cli/vitest-shuffle-seed-42` ran with (`--sequence.seed=42`). */
+const VITEST_SEED = 42
+
+/** A suite or a test of `cli/vitest-shuffle-seed-42`'s `alpha.test.ts`, in declaration order. */
+type Declared =
+  | { readonly test: string; readonly line: string }
+  | { readonly suite: string; readonly children: readonly Declared[] }
+
+const test = (line: string): Declared => ({ test: line.split(' ').at(-1) as string, line })
+const ALPHA: readonly Declared[] = [
+  {
+    suite: 's1',
+    children: [
+      test('alpha s1 t1'),
+      test('alpha s1 t2'),
+      {
+        suite: 'inner a',
+        children: [test('alpha inner-a ia1'), test('alpha inner-a ia2'), test('alpha inner-a ia3')],
+      },
+      test('alpha s1 t3'),
+      { suite: 'inner b', children: [test('alpha inner-b ib1'), test('alpha inner-b ib2')] },
+    ],
+  },
+  {
+    suite: 's2',
+    children: [test('alpha s2 u1'), test('alpha s2 u2'), test('alpha s2 u3')],
+  },
+  test('alpha top1'),
+  test('alpha top2'),
+]
+
+/** The lines the tree writes when each suite's children are put in the shuffle's order, as a runner runs them. */
+function shuffledRun(children: readonly Declared[], shuffle: <T>(items: T[]) => T[]): string[] {
+  const nodes = children.map((node) => ({ type: 'test' in node ? 'test' : 'suite', node }))
+  return shuffle(nodes).flatMap(({ node }) =>
+    'test' in node ? [node.line] : shuffledRun(node.children, shuffle),
+  )
+}
+
+/**
+ * Whether the ref (the dialect's `core.shuffle`) is Vitest's shuffle: `cli/vitest-shuffle-seed-42` ran
+ * `alpha.test.ts` (a describe with tests and two nested describes, a second describe, two tests at
+ * the top) under the seed, and what the ref makes of each suite's children, walked in the order a
+ * runner walks them, is the order the file wrote its lines in. `null`, or a ref to another function,
+ * shows nothing of the sort.
+ */
+const vitestShuffleMatches = (g: Golden, value: unknown): boolean => {
+  if (!refTo('@provino/dialect-vitest/runtime', 'vitestShuffle')(value)) return false
+  const order = observedOf(g).files?.['order.txt']
+  if (order === undefined || order === null) {
+    throw new Error(`${g.suite} (${g.runner}) recorded no order.txt`)
+  }
+  const recorded = order.split('\n').filter((line) => line.startsWith('alpha '))
+  return isDeepStrictEqual(shuffledRun(ALPHA, vitestShuffle(VITEST_SEED)), recorded)
 }
 
 /**
@@ -514,15 +570,12 @@ export const coreClaims: Claims = {
   }),
   // Jest's `--randomize --seed`: the order of 30 tests under a seed is what jest-circus's shuffle
   // gives (`cli/randomize-seed-flat`); `null`, the neutral value, shuffles nothing, so it fails.
-  // Vitest's own shuffle (`sequence.shuffle`, its own generator) isn't built.
+  // Vitest's `--sequence.shuffle --sequence.seed`: the order one file's suites and tests ran in under
+  // a seed is what Vitest's shuffle (its own generator, suites before or after tests) gives for each
+  // suite's children (`cli/vitest-shuffle-seed-42`).
   'core.shuffle': each(
     golden('cli/randomize-seed-flat', { matches: shuffleMatches }),
-    own(
-      'packages/dialect-vitest/src/dialect.test.ts',
-      'core.shuffle',
-      null,
-      "Vitest's `sequence.shuffle` uses its own generator and isn't built (Vitest dialect, T11.16): the neutral `null` stands",
-    ),
+    golden('cli/vitest-shuffle-seed-42', { matches: vitestShuffleMatches }),
   ),
   // A test that fails with `node:assert` reads as jest-circus's `formatNodeAssertErrors` has it
   // (`cli/node-assert`); `null`, the neutral value, leaves Node's `AssertionError [ERR_ASSERTION]`.

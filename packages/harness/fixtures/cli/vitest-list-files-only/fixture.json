@@ -1,0 +1,12 @@
+{
+  "description": "Vitest 5.0.5 `vitest list`: --filesOnly lists the test files, relative to the root. Held by provino vitest (provino's vitest-list.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "command": "list",
+    "argv": {
+      "vitest": ["--filesOnly"]
+    },
+    "capture": ["exitCode", "stdout"],
+    "raw": true
+  }
+}

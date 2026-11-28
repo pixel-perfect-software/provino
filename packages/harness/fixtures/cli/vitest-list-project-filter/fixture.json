@@ -1,0 +1,35 @@
+{
+  "description": "Vitest 5.0.5 `vitest list`: --project keeps one project. Held by provino vitest (provino's vitest-list.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "command": "list",
+    "argv": {
+      "vitest": ["--project", "two"]
+    },
+    "capture": ["exitCode", "stdout"],
+    "raw": true
+  },
+  "vitestProjects": true,
+  "config": {
+    "vitest": {
+      "test": {
+        "projects": [
+          {
+            "extends": true,
+            "test": {
+              "name": "one",
+              "include": ["a.test.ts"]
+            }
+          },
+          {
+            "extends": true,
+            "test": {
+              "name": "two",
+              "include": ["b.test.ts"]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

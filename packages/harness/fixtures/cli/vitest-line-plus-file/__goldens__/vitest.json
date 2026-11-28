@@ -1,0 +1,348 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-line-plus-file",
+  "files": [
+    {
+      "file": "a.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "a.test.ts",
+            "path": [
+              "alpha",
+              "one"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "location": {
+            "line": 2,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "a.test.ts",
+            "path": [
+              "alpha",
+              "two"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 3,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "a.test.ts",
+            "path": [
+              "alpha",
+              "inner",
+              "three"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "location": {
+            "line": 5,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "a.test.ts",
+            "path": [
+              "alpha",
+              "inner",
+              "four slow"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "location": {
+            "line": 6,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "a.test.ts",
+            "path": [
+              "top"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "location": {
+            "line": 10,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "a.test.ts",
+            "path": [
+              "multi"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "location": {
+            "line": 12,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "b.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "b.test.ts",
+            "path": [
+              "bee one"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 1,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "b.test.ts",
+            "path": [
+              "bee two"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 2,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "",
+    "json": {
+      ".harness-out/vitest.json": {
+        "numTotalTestSuites": 4,
+        "numPassedTestSuites": 4,
+        "numFailedTestSuites": 0,
+        "numPendingTestSuites": 0,
+        "numTotalTests": 8,
+        "numPassedTests": 3,
+        "numFailedTests": 0,
+        "numPendingTests": 5,
+        "numTodoTests": 0,
+        "snapshot": {
+          "added": 0,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0,
+          "didUpdate": false
+        },
+        "startTime": "<time>",
+        "success": true,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [
+                  "alpha"
+                ],
+                "fullName": "alpha one",
+                "status": "skipped",
+                "title": "one",
+                "failureMessages": [],
+                "location": {
+                  "line": 2,
+                  "column": 3
+                },
+                "meta": {},
+                "tags": [],
+                "benchmarks": []
+              },
+              {
+                "ancestorTitles": [
+                  "alpha"
+                ],
+                "fullName": "alpha two",
+                "status": "passed",
+                "title": "two",
+                "duration": "<time>",
+                "failureMessages": [],
+                "location": {
+                  "line": 3,
+                  "column": 3
+                },
+                "meta": {},
+                "tags": [],
+                "benchmarks": []
+              },
+              {
+                "ancestorTitles": [
+                  "alpha",
+                  "inner"
+                ],
+                "fullName": "alpha inner three",
+                "status": "skipped",
+                "title": "three",
+                "failureMessages": [],
+                "location": {
+                  "line": 5,
+                  "column": 5
+                },
+                "meta": {},
+                "tags": [],
+                "benchmarks": []
+              },
+              {
+                "ancestorTitles": [
+                  "alpha",
+                  "inner"
+                ],
+                "fullName": "alpha inner four slow",
+                "status": "skipped",
+                "title": "four slow",
+                "failureMessages": [],
+                "location": {
+                  "line": 6,
+                  "column": 5
+                },
+                "meta": {},
+                "tags": [],
+                "benchmarks": []
+              },
+              {
+                "ancestorTitles": [],
+                "fullName": "top",
+                "status": "skipped",
+                "title": "top",
+                "failureMessages": [],
+                "location": {
+                  "line": 10,
+                  "column": 1
+                },
+                "meta": {},
+                "tags": [],
+                "benchmarks": []
+              },
+              {
+                "ancestorTitles": [],
+                "fullName": "multi",
+                "status": "skipped",
+                "title": "multi",
+                "failureMessages": [],
+                "location": {
+                  "line": 12,
+                  "column": 1
+                },
+                "meta": {},
+                "tags": [],
+                "benchmarks": []
+              }
+            ],
+            "startTime": "<time>",
+            "endTime": "<time>",
+            "status": "passed",
+            "message": "",
+            "name": "<root>/a.test.ts"
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "fullName": "bee one",
+                "status": "passed",
+                "title": "bee one",
+                "duration": "<time>",
+                "failureMessages": [],
+                "location": {
+                  "line": 1,
+                  "column": 1
+                },
+                "meta": {},
+                "tags": [],
+                "benchmarks": []
+              },
+              {
+                "ancestorTitles": [],
+                "fullName": "bee two",
+                "status": "passed",
+                "title": "bee two",
+                "duration": "<time>",
+                "failureMessages": [],
+                "location": {
+                  "line": 2,
+                  "column": 1
+                },
+                "meta": {},
+                "tags": [],
+                "benchmarks": []
+              }
+            ],
+            "startTime": "<time>",
+            "endTime": "<time>",
+            "status": "passed",
+            "message": "",
+            "name": "<root>/b.test.ts"
+          }
+        ]
+      }
+    }
+  }
+}
