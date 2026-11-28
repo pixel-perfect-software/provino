@@ -1,7 +1,7 @@
 // U2/T11.13: a command line's file filters over the files a project's rules found. Jest's are
 // regular expressions (`TestPathPatterns`, jest-pattern 30.5.2) tested on the path, or exact paths
 // (`--runTestsByPath`); `substring` is Vitest's (project.ts L413-L423, T11.16), and so is `pathLine`
-// (`file:line`), which also names lines (`locationsOf`, `missingLocationFile`).
+// (`file:line`), which also names lines (`resolveLocations`).
 import { isAbsolute, relative, resolve } from 'node:path'
 import type { FileFilter } from '@provino/types'
 import type { DiscoveredFile } from './discover.ts'
@@ -46,7 +46,7 @@ function toRegex(pattern: string): RegExp {
  * one keeps the files below it. Never the absolute path, so a word of the root's own path selects
  * nothing. `ignoreCase` folds both sides. A `pathLine` filter selects files as a substring filter
  * does (Vitest's `globTestSpecifications` globs the path part of every filter alike); which lines
- * of a file run is `locationsOf`.
+ * of a file run is `resolveLocations`.
  * @public
  */
 export function selectFiles(
@@ -79,42 +79,38 @@ export function selectFiles(
 }
 
 /**
- * The lines of `path` that `pathLine` filters name: a filter counts for the file its path part
- * resolves to from `cwd` (the whole path, not a substring: `groupFilters`, `cli/filter.ts`
- * L40-L50, over `resolve(process.cwd(), filename)`, `specifications.ts` L51-L53). In the order the
- * filters came, each line once; none when no filter names the file.
+ * The lines each file runs at under `pathLine` filters, by the file's absolute path: a filter
+ * counts for the file its path part resolves to from `cwd` (the whole path, case-sensitive, as
+ * Vitest's `groupFilters` over `resolve(process.cwd(), filename)`, `specifications.ts` L51-L53), in
+ * the order the filters came, each line once. A filter whose file is none of `paths` (the files
+ * the run found, absolute) is `ORCH_LOCATION_FILE_NOT_FOUND`, as Vitest throws before any file
+ * runs (`specifications.ts` L82-L86); its `file` is the path from `cwd`. Which files are selected is
+ * `selectFiles`, which folds case for a filter that says so (Vitest's `filterFiles` folds both sides).
  * @public
  */
-export function locationsOf(
-  path: string,
+export function resolveLocations(
+  paths: Iterable<string>,
   filters: readonly FileFilter[],
   cwd: string,
-): readonly number[] {
-  const lines: number[] = []
-  for (const filter of filters) {
-    if (filter.kind !== 'pathLine' || filter.line === undefined) continue
-    if (resolve(cwd, filter.value) === path && !lines.includes(filter.line)) lines.push(filter.line)
-  }
-  return lines
-}
-
-/**
- * The first `pathLine` filter whose file is none of `paths` (the files the run found, absolute),
- * as its path from `cwd`, or `undefined` when each names a file that is there. Vitest throws on it
- * before any file runs (`specifications.ts` L82-L86): a location needs the file's full name.
- * @public
- */
-export function missingLocationFile(
-  paths: ReadonlySet<string>,
-  filters: readonly FileFilter[],
-  cwd: string,
-): string | undefined {
+): ReadonlyMap<string, readonly number[]> {
+  const found = new Set(paths)
+  const lines = new Map<string, number[]>()
   for (const filter of filters) {
     if (filter.kind !== 'pathLine') continue
-    const resolved = resolve(cwd, filter.value)
-    if (!paths.has(resolved)) return relative(cwd, resolved)
+    const path = resolve(cwd, filter.value)
+    if (!found.has(path)) {
+      const file = relative(cwd, path)
+      throw new OrchestratorError(
+        'ORCH_LOCATION_FILE_NOT_FOUND',
+        `no test file ${file} for the location filter`,
+        { file },
+      )
+    }
+    const own = lines.get(path) ?? []
+    lines.set(path, own)
+    if (filter.line !== undefined && !own.includes(filter.line)) own.push(filter.line)
   }
-  return undefined
+  return lines
 }
 
 /** A `substring` filter as a test of a file's absolute path and its path from the root. */

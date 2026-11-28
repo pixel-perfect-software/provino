@@ -11,6 +11,7 @@ import type {
   AffectedSelection,
   CoverageSummary,
   FileFilter,
+  FileHistory,
   FileInfo,
   FileJob,
   FileResult,
@@ -25,6 +26,7 @@ import type {
   RunInfo,
   RunSummary,
   ScheduleInput,
+  Sequencer,
   SerializedError,
   SerializedProjectConfig,
   TaskResult,
@@ -61,7 +63,7 @@ import {
   type PoolDeps,
   type PoolOutcome,
 } from './pool.ts'
-import { locationsOf, missingLocationFile, selectFiles } from './select.ts'
+import { resolveLocations, selectFiles } from './select.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import { checkShard, type ShardSpec, shardFiles } from './shard.ts'
 import {
@@ -190,12 +192,12 @@ export interface RunProjectOptions {
    */
   readonly fileFilters?: readonly FileFilter[]
   /**
-   * The order each project's files are queued in, in place of the sequencer's sort (Vitest's
-   * random file order, `sequence.shuffle.files`): it gets the files' paths from the root, in
-   * discovery order (sorted by path), and returns every one of them in the order to run. The
-   * results cache's history is not read for the order. Called once per project.
+   * The order each project's files are queued in, in place of the sequencer's `sort` (a dialect's
+   * random file order): it gets the project's files in discovery order (sorted by path) and must
+   * return each of them once, else the run is `ORCH_BAD_OPTION`. Called once per project, since
+   * workers change project only at a boundary.
    */
-  readonly fileOrder?: (paths: readonly string[]) => readonly string[]
+  readonly fileOrder?: Sequencer['sort']
   /**
    * A project's own say over which of its files run, after `fileFilters` and before the shard
    * (Jest's `--filter`): it gets the project (the object the caller passed, so it can key what it
@@ -1065,6 +1067,9 @@ export async function runProjectsOn(
     }
   }
 
+  /** The lines each file runs at under `file:line` filters, set once the files are discovered. */
+  let locations: ReadonlyMap<string, readonly number[]> = new Map()
+
   /** One file, from its turn in the queue to its `file:end`. */
   async function runFile(entry: QueuedFile): Promise<void> {
     const { member } = entry
@@ -1092,11 +1097,7 @@ export async function runProjectsOn(
         return table
       },
     })
-    const lines = locationsOf(
-      entry.file.path,
-      options.fileFilters ?? [],
-      resolve(options.cwd ?? process.cwd()),
-    )
+    const lines = locations.get(entry.file.path) ?? []
     const job: FileJob = {
       file: entry.file.path,
       fileId: entry.info.fileId,
@@ -1346,16 +1347,11 @@ export async function runProjectsOn(
     if (options.uniqueFiles === true && everyFile.length > 1) await assertNoSharedFiles(everyFile)
     // A location (`file:line`) needs the file's full name: one that names no file the run found is
     // refused before anything starts, as Vitest's `globTestSpecifications` does.
-    const missing = missingLocationFile(
-      new Set(everyFile.flatMap(({ discovered }) => discovered.map((file) => file.path))),
-      options.fileFilters ?? [],
-      cwd,
-    )
-    if (missing !== undefined) {
-      throw new OrchestratorError(
-        'ORCH_LOCATION_FILE_NOT_FOUND',
-        `no test file ${missing} for the location filter`,
-        { file: missing },
+    if (options.fileFilters?.some((filter) => filter.kind === 'pathLine') === true) {
+      locations = resolveLocations(
+        everyFile.flatMap(({ discovered }) => discovered.map((file) => file.path)),
+        options.fileFilters,
+        cwd,
       )
     }
     // Jest shards the one list of every project's files, after the file filters.
@@ -1630,20 +1626,42 @@ export async function runProjectsOn(
   }
 }
 
-/** The sequencer a project's policy asks for. */
-function sequencerFor(project: ResolvedProject) {
-  return createHistorySequencer({
+/** The sequencer a project's policy asks for; `fileOrder`, when given, is its `sort`. */
+function sequencerFor(project: ResolvedProject, fileOrder?: Sequencer['sort']): Sequencer {
+  const sequencer = createHistorySequencer({
     unknownFirst: project.policy.orchestrator.sequence.unknownFirst,
     shardFallback: project.policy.orchestrator.shard.fallback,
   })
+  if (fileOrder === undefined) return sequencer
+  return {
+    shard: sequencer.shard,
+    sort(files) {
+      const ordered = fileOrder(files)
+      const wanted = new Set(files.map((file) => file.path))
+      if (
+        ordered.length !== files.length ||
+        new Set(ordered.map((file) => file.path)).size !== files.length ||
+        ordered.some((file) => !wanted.has(file.path))
+      ) {
+        throw new OrchestratorError(
+          'ORCH_BAD_OPTION',
+          'fileOrder must return every file it was given, each once',
+        )
+      }
+      return ordered
+    },
+  }
 }
 
 /**
  * What the sequencer reads of a discovered file: its path, its size and its history. `key` names
  * the project the file belongs to, which the order breaks ties by.
  */
-function scheduleInputOf(member: Member, file: DiscoveredFile, key: string): ScheduleInput {
-  const history = member.cache?.get(member.cacheProject, file.relativePath)
+function scheduleInputOf(
+  file: DiscoveredFile,
+  key: string,
+  history: FileHistory | undefined,
+): ScheduleInput {
   return {
     path: file.relativePath,
     project: key,
@@ -1678,7 +1696,13 @@ function sequencedProjects(
     return withFiles.map(({ member }) => member.project)
   }
   const inputs: ScheduleInput[] = withFiles.flatMap(({ member, discovered }) =>
-    discovered.map((file) => scheduleInputOf(member, file, member.identity)),
+    discovered.map((file) =>
+      scheduleInputOf(
+        file,
+        member.identity,
+        member.cache?.get(member.cacheProject, file.relativePath),
+      ),
+    ),
   )
   const sorted = sequencerFor(first.member.project).sort(inputs)
   const byIdentity = new Map(withFiles.map(({ member }) => [member.identity, member.project]))
@@ -1742,7 +1766,7 @@ function planQueue(
   runRoot: string,
   keys: ReadonlyMap<string, WorkerKey>,
   timings: TimingsFile | undefined,
-  fileOrder: ((paths: readonly string[]) => readonly string[]) | undefined,
+  fileOrder: RunProjectOptions['fileOrder'],
 ): QueuedFile[] {
   const { project, cache, cacheProject } = member
   cache?.prune(cacheProject, new Set(everything.map((file) => file.relativePath)))
@@ -1752,9 +1776,8 @@ function planQueue(
     // How long the file is expected to take, for a reporter's time left: its last run's time from
     // the results cache the sequencer reads below, else its time in the timings file (read only
     // for a shard), else none.
-    const expectedMs =
-      member.cache?.get(member.cacheProject, file.relativePath)?.durationMs ??
-      timings?.files[runPath]
+    const history = cache?.get(cacheProject, file.relativePath)
+    const expectedMs = history?.durationMs ?? timings?.files[runPath]
     entries.set(file.relativePath, {
       member,
       file,
@@ -1769,14 +1792,9 @@ function planQueue(
         ...(expectedMs === undefined ? {} : { expectedMs }),
       },
     })
-    return scheduleInputOf(member, file, project.name)
+    return scheduleInputOf(file, project.name, history)
   })
-  if (fileOrder !== undefined) {
-    return fileOrder(discovered.map((file) => file.relativePath)).flatMap(
-      (path) => entries.get(path) ?? [],
-    )
-  }
-  const ordered = sequencerFor(project).sort(inputs)
+  const ordered = sequencerFor(project, fileOrder).sort(inputs)
   return ordered.flatMap((input) => entries.get(input.path) ?? [])
 }
 

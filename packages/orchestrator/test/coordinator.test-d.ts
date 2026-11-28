@@ -24,8 +24,6 @@ import {
   type InBandInput,
   isProvinoCacheDir,
   isRunSignal,
-  locationsOf,
-  missingLocationFile,
   type OpenHandleOptions,
   type OpenHandleTracker,
   OrchestratorError,
@@ -39,6 +37,7 @@ import {
   type RunProjectOptions,
   type RunSignal,
   relativePosix,
+  resolveLocations,
   runProject,
   runProjects,
   sameWorkerKey,
@@ -224,21 +223,15 @@ expectTypeOf<NonNullable<RunProjectOptions['fileFilter']>>().returns.toEqualType
 // @ts-expect-error a filter takes the project and its files, not paths
 const badFilter: RunProjectOptions['fileFilter'] = (paths: readonly string[]) => paths
 void badFilter
-// A queue order a dialect supplies replaces the sequencer's: paths in, paths out.
-expectTypeOf<NonNullable<RunProjectOptions['fileOrder']>>().parameters.toEqualTypeOf<
-  [paths: readonly string[]]
->()
-expectTypeOf<NonNullable<RunProjectOptions['fileOrder']>>().returns.toEqualTypeOf<
-  readonly string[]
->()
-// @ts-expect-error an order takes the files' paths, not the files
+// A queue order a dialect supplies is the sequencer's `sort`: schedule inputs in, schedule inputs out.
+expectTypeOf<NonNullable<RunProjectOptions['fileOrder']>>().toEqualTypeOf<Sequencer['sort']>()
+// @ts-expect-error an order takes the files' schedule inputs, not discovered files
 const badOrder: RunProjectOptions['fileOrder'] = (files: readonly DiscoveredFile[]) => files
 void badOrder
-// The lines a file:line filter names for a file, and the filter whose file the run did not find.
-expectTypeOf(locationsOf).returns.toEqualTypeOf<readonly number[]>()
-expectTypeOf(missingLocationFile).returns.toEqualTypeOf<string | undefined>()
+// The lines each file runs at under file:line filters, by absolute path.
+expectTypeOf(resolveLocations).returns.toEqualTypeOf<ReadonlyMap<string, readonly number[]>>()
 // @ts-expect-error the working directory the filters' paths resolve from is needed
-void locationsOf('/p/a.test.ts', [])
+void resolveLocations(['/p/a.test.ts'], [])
 expectTypeOf<'ORCH_LOCATION_FILE_NOT_FOUND'>().toExtend<OrchestratorErrorCode>()
 expectTypeOf<OrchestratorError['file']>().toEqualTypeOf<string | undefined>()
 expectTypeOf(shouldRunInBand).parameters.toEqualTypeOf<[InBandInput]>()
