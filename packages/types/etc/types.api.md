@@ -1842,6 +1842,7 @@ export interface LoaderOptions {
     // (undocumented)
     readonly leaks?: LeakOptions;
     readonly lockfileHash?: string | null;
+    readonly moduleHost?: ModuleHost;
     readonly moduleScope?: ModuleScopeNames;
     readonly onWarning?: (warning: LoaderWarning) => void;
     // (undocumented)
@@ -2140,6 +2141,46 @@ export type MockSpec<T = unknown> = {
 export type ModuleFormat = "esm" | "cjs" | "json" | "builtin" | "addon" | "wasm";
 
 // @public
+export interface ModuleHost {
+    readonly fingerprint: string;
+    load(id: string): Promise<ModuleHostSource | null>;
+    resolveId(specifier: string, importer: string | undefined): Promise<ModuleHostResolution | null>;
+    transform(code: string, id: string): Promise<ModuleHostSource | null>;
+}
+
+// @public
+export interface ModuleHostContext {
+    readonly options: JsonValue;
+    resolve(specifier: string, importer: string | undefined): string | null;
+    // (undocumented)
+    readonly root: string;
+}
+
+// @public
+export type ModuleHostFactory = (context: ModuleHostContext) => Promise<ModuleHost>;
+
+// @public
+export type ModuleHostResolution = {
+    readonly type: "file";
+    readonly path: string;
+} | {
+    readonly type: "virtual";
+    readonly id: string;
+    readonly owner: "vite-host";
+} | {
+    readonly type: "external";
+    readonly id: string;
+};
+
+// @public
+export interface ModuleHostSource {
+    // (undocumented)
+    readonly code: string;
+    // (undocumented)
+    readonly map: SourceMapV3 | null;
+}
+
+// @public
 export type ModuleId = string & {
     readonly __brand: "ModuleId";
 };
@@ -2378,6 +2419,7 @@ export interface NeutralProject {
     readonly globalValues?: Readonly<Record<string, JsonValue>>;
     readonly importMetaEnv?: Readonly<Record<string, string | boolean>>;
     readonly mappers?: readonly SerializedModuleMapper[];
+    readonly moduleHost?: SerializedModuleHost;
     readonly name: string;
     readonly policy: PolicyOverrides;
     readonly randomize?: true;
@@ -3220,6 +3262,7 @@ export interface SerializedLoaderConfig {
     readonly hoist: HoistPolicy | null;
     readonly mappers: readonly SerializedModuleMapper[];
     readonly moduleDirectories?: readonly string[];
+    readonly moduleHost?: SerializedModuleHost;
     readonly modulePaths?: readonly string[];
     readonly moduleScope: readonly string[];
     readonly reevaluate?: readonly string[];
@@ -3231,6 +3274,15 @@ export interface SerializedLoaderConfig {
     readonly transformClaims?: TransformClaims;
     readonly tsconfig: "auto" | false | string;
     readonly typescript: "oxc" | "blank" | "node-strip" | "off";
+}
+
+// @public
+export interface SerializedModuleHost {
+    readonly factory: ModuleRef<ModuleHostFactory>;
+    // (undocumented)
+    readonly fingerprint: string;
+    // (undocumented)
+    readonly options: JsonValue;
 }
 
 // @public

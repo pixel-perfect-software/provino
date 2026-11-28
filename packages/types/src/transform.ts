@@ -3,6 +3,7 @@
 // `Pipeline` and owns its options (`PipelineOptions`, `CacheOptions`, `ImportRewrite`). Track
 // 2's `TransformedModule` is folded into `TransformRecord` (its one extra field is
 // `hasTopLevelAwait`).
+import type { JsonValue } from './clone-safe.ts'
 import type { HoistPolicy } from './hoist.ts'
 
 /**
@@ -177,6 +178,62 @@ export interface ModuleTransformer {
    */
   handles?(filename: string): boolean
 }
+
+/**
+ * Where a module host's `resolveId` led: a file the loader reads, a module only the host can load
+ * (the resolver's `virtual` shape: a `\0` id, a bare id, an id with a query), or an external the
+ * host leaves to Node.
+ * @public
+ */
+export type ModuleHostResolution =
+  | { readonly type: 'file'; readonly path: string }
+  | { readonly type: 'virtual'; readonly id: string; readonly owner: 'vite-host' }
+  | { readonly type: 'external'; readonly id: string }
+
+/**
+ * A module host's code for one id, with its source map when it gave one.
+ * @public
+ */
+export interface ModuleHostSource {
+  readonly code: string
+  readonly map: SourceMapV3 | null
+}
+
+/**
+ * A project's own resolve, load and transform hooks, which the loader asks on every async edge
+ * before its resolver and its pipeline (a Vite project's plugins, through `@provino/transform/vite`).
+ * The loader holds one per worker, made by the factory a `SerializedModuleHost` names: the hooks
+ * are behaviour, so they never cross a thread (NN4).
+ * @public
+ */
+export interface ModuleHost {
+  /** What the host contributes to the transform cache's key (its plugins, their versions, their config). */
+  readonly fingerprint: string
+  /** `null`: no hook answered, the resolver decides. */
+  resolveId(specifier: string, importer: string | undefined): Promise<ModuleHostResolution | null>
+  /** `null`: no hook loaded it, the loader reads the file. */
+  load(id: string): Promise<ModuleHostSource | null>
+  /** `null`: no hook changed the code. */
+  transform(code: string, id: string): Promise<ModuleHostSource | null>
+}
+
+/**
+ * What a module host's factory is called with in the worker.
+ * @public
+ */
+export interface ModuleHostContext {
+  readonly root: string
+  /** `SerializedModuleHost.options`, as data. */
+  readonly options: JsonValue
+  /** The project's resolver, for a hook's `this.resolve` fallback: the path, or `null`. */
+  resolve(specifier: string, importer: string | undefined): string | null
+}
+
+/**
+ * The export a `SerializedModuleHost.factory` names.
+ * @public
+ */
+export type ModuleHostFactory = (context: ModuleHostContext) => Promise<ModuleHost>
 
 /**
  * The transform pipeline (`createPipeline` in `@provino/transform`).

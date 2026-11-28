@@ -25,6 +25,7 @@ import type {
   SnapshotPrinterFactory,
 } from './policy/index.ts'
 import type { SerializedModuleMapper } from './resolve.ts'
+import type { ModuleHostFactory } from './transform.ts'
 
 /** The keys `ProjectConfig` adds to `BaseConfig`, apart from dialect and plugin options. */
 interface ProjectKeys {
@@ -327,6 +328,19 @@ export interface SerializedTransformConfig {
 }
 
 /**
+ * A project's module host as it crosses coordinator → worker (`ModuleHost`): the factory's ref, the
+ * data it is called with, and the host's part of the transform cache's key, which the coordinator
+ * computes so that every worker of the run keys its entries alike.
+ * @public
+ */
+export interface SerializedModuleHost {
+  /** Its `module` absolute (D21). */
+  readonly factory: ModuleRef<ModuleHostFactory>
+  readonly options: JsonValue
+  readonly fingerprint: string
+}
+
+/**
  * The clone-safe resolver and transform settings a worker builds its loader from
  * (`createProjectLoader` in `@provino/loader`). Everything else a resolver or pipeline can take
  * (a Jest `custom` resolver, the transform cache) either has a closure in it or is not wired yet.
@@ -362,6 +376,11 @@ export interface SerializedLoaderConfig {
   readonly typescript: 'oxc' | 'blank' | 'node-strip' | 'off'
   /** User transformers (T3.8); absent for none, where every file takes the Oxc pipeline. */
   readonly transform?: SerializedTransformConfig
+  /**
+   * The project's module host (a Vite project's plugins): its hooks run on every module an async
+   * edge reaches, before the resolver and the pipeline. Absent for none, and nothing of a host loads.
+   */
+  readonly moduleHost?: SerializedModuleHost
   /**
    * The files the project's transforms take, the ones Provino's pipeline stands in for included
    * (`LoaderOptions.transformClaims`), so a `node_modules` file a transform takes is known even when

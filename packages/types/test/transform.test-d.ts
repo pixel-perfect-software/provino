@@ -81,3 +81,36 @@ imported.specifier = 'x'
 //    loader takes.
 expectTypeOf<Pipeline['transform']>().returns.toEqualTypeOf<TransformRecord>()
 expectTypeOf<Pipeline>().toExtend<ModuleTransformer>()
+
+// B25g: a module host (a Vite project's plugins in the worker) and how it crosses as data.
+import type {
+  ModuleHost,
+  ModuleHostFactory,
+  ModuleHostResolution,
+  SerializedLoaderConfig,
+  SerializedModuleHost,
+} from '@provino/types'
+
+declare const moduleHost: ModuleHost
+expectTypeOf(
+  moduleHost.resolveId('./a', undefined),
+).resolves.toEqualTypeOf<ModuleHostResolution | null>()
+expectTypeOf(moduleHost.transform('', '/a.ts')).resolves.toEqualTypeOf<{
+  readonly code: string
+  readonly map: import('@provino/types').SourceMapV3 | null
+} | null>()
+expectTypeOf<SerializedLoaderConfig['moduleHost']>().toEqualTypeOf<
+  SerializedModuleHost | undefined
+>()
+expectTypeOf<SerializedModuleHost['factory']['module']>().toBeString()
+export const virtualId: ModuleHostResolution = { type: 'virtual', id: '\0x', owner: 'vite-host' }
+// @ts-expect-error a virtual id names its owner
+export const ownerless: ModuleHostResolution = { type: 'virtual', id: '\0x' }
+export const inlineFactory: SerializedModuleHost = {
+  // @ts-expect-error the factory is a behaviour, which crosses as a ref, never as a function
+  factory: (async () => moduleHost) satisfies ModuleHostFactory,
+  options: null,
+  fingerprint: '',
+}
+// @ts-expect-error a host's code is a string
+export const badSource: Awaited<ReturnType<ModuleHost['load']>> = { code: 1, map: null }
