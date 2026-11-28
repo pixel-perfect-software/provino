@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto'
 import type { SourceMapV3 } from '@provino/types'
 import { parseSync } from 'oxc-parser'
+import { transformSync } from 'oxc-transform'
 import { composeMaps, toSourceMapV3 } from '../internal/maps.ts'
 import { ViteHostError } from './errors.ts'
 import { type HookFilter, passesFilter } from './filter.ts'
@@ -138,6 +139,12 @@ export interface ViteHostOptions {
     source: string,
     importer: string | undefined,
   ) => string | null | Promise<string | null>
+  /**
+   * The resolved Vite config (the bridge's), which `this.environment.config` reads through with
+   * `consumer: 'server'` on top: plugins call its functions (vite-plugin-svelte's `assetsInclude`).
+   * Absent: `{ consumer: 'server' }` alone.
+   */
+  readonly config?: object
 }
 
 /**
@@ -159,6 +166,25 @@ export interface ViteHost {
 }
 
 const REACT_PLUGIN = /^vite:react/
+
+/** The ids `vite:oxc` takes TypeScript out of (its default `include`, less plain `.jsx`). */
+const TYPESCRIPT_ID = /\.(?:[cm]?ts|tsx)$/
+
+/** An id's file: a query (`?vue&type=style`) or fragment dropped. */
+function fileOf(id: string): string {
+  const at = id.search(/[?#]/)
+  return at === -1 ? id : id.slice(0, at)
+}
+
+/** `vite:oxc`'s step for a TypeScript module: types out, JSX kept. */
+function stripTypeScript(id: string, code: string): ViteSource {
+  const result = transformSync(fileOf(id), code, { sourcemap: true, jsx: 'preserve' })
+  const first = result.errors[0]
+  if (first !== undefined) {
+    throw new ViteHostError('VITE_PLUGIN_FAILED', 'vite:oxc', `${id}: ${first.message}`)
+  }
+  return { code: result.code, map: result.map === undefined ? null : sourceMapOf(result.map) }
+}
 
 function handlerOf(hook: unknown): AnyHook | null {
   if (typeof hook === 'function') return hook as AnyHook
@@ -268,6 +294,10 @@ export function createViteHost(options: ViteHostOptions): ViteHost {
     ...kept.filter((plugin) => plugin.enforce === undefined),
     ...kept.filter((plugin) => plugin.enforce === 'post'),
   ]
+  const environmentConfig: { readonly consumer: 'server' } =
+    options.config === undefined
+      ? { consumer: 'server' }
+      : Object.create(options.config, { consumer: { value: 'server', enumerable: true } })
   const watchFiles = new Set<string>()
   const warnings: string[] = []
   const warn = (plugin: string, message: string): void => {
@@ -304,7 +334,7 @@ export function createViteHost(options: ViteHostOptions): ViteHost {
         watchFiles.add(file)
       },
       getCombinedSourcemap: currentMap,
-      environment: { name: 'ssr', mode: 'dev', config: { consumer: 'server' } },
+      environment: { name: 'ssr', mode: 'dev', config: environmentConfig },
       meta: { rollupVersion: '4.0.0', rolldownVersion: '1.0.0', watchMode: false },
     }
     return new Proxy(context, {
@@ -424,13 +454,25 @@ export function createViteHost(options: ViteHostOptions): ViteHost {
       // A step that changed the code and gave no map leaves positions we can't trace: composing the
       // others would point at the wrong lines, so the result then carries no map.
       let untraceable = false
+      // Vite runs its own `vite:oxc` between the `pre` plugins and the rest, so a normal or `post`
+      // plugin sees a TypeScript module as JavaScript (compat). JSX is left in (`preserve`): the
+      // pipeline compiles it after the host, with the project's JSX settings.
+      let stripped = !TYPESCRIPT_ID.test(fileOf(id))
       for (const plugin of ordered) {
         const hook = plugin.transform
         if (handlerOf(hook) === null) continue
         const filter = filterOf(hook)
-        if (!passesFilter(filter?.id, id) || !passesFilter(filter?.code, current)) {
-          continue
+        if (!passesFilter(filter?.id, id)) continue
+        // Only before the first normal or `post` plugin that takes the file: one whose filter
+        // leaves it out costs no strip.
+        if (!stripped && plugin.enforce !== 'pre') {
+          stripped = true
+          const out = stripTypeScript(id, current)
+          changed = true
+          current = out.code
+          maps.push(out.map)
         }
+        if (!passesFilter(filter?.code, current)) continue
         const result = await call(plugin, 'transform', [current, id, { ssr: true }], () => {
           return composeMaps(maps) ?? identityMap(id)
         })

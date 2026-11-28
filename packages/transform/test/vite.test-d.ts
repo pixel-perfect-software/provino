@@ -15,7 +15,9 @@ import {
 } from '@provino/transform/vite'
 import { expectTypeOf } from 'expect-type'
 
-expectTypeOf<ViteHostErrorCode>().toEqualTypeOf<'VITE_HOOK_UNSUPPORTED' | 'VITE_PLUGIN_FAILED'>()
+expectTypeOf<ViteHostErrorCode>().toEqualTypeOf<
+  'VITE_HOOK_UNSUPPORTED' | 'VITE_PLUGIN_FAILED' | 'VITE_HOST_INVALID_OPTIONS'
+>()
 expectTypeOf<ViteHostError['code']>().toEqualTypeOf<ViteHostErrorCode>()
 expectTypeOf<ViteHostError['plugin']>().toBeString()
 
@@ -42,3 +44,24 @@ createViteHost({ root: '/p', plugins: [], strict: 'yes' } satisfies ViteHostOpti
 createViteHost({ root: '/p', plugins: [{ enforce: 'pre' }] })
 // @ts-expect-error: `enforce` is `pre` or `post`
 createViteHost({ root: '/p', plugins: [{ name: 'p', enforce: 'mid' }] })
+
+import {
+  type ViteModuleHostOptions,
+  viteModuleHost,
+  viteModuleHostOptions,
+} from '@provino/transform/vite'
+// B25g: the worker's module host factory and its options.
+import type { ModuleHostFactory } from '@provino/types'
+
+expectTypeOf(viteModuleHost).toEqualTypeOf<ModuleHostFactory>()
+expectTypeOf(viteModuleHostOptions({})).toEqualTypeOf<ViteModuleHostOptions>()
+expectTypeOf<ViteModuleHostOptions['configFile']>().toEqualTypeOf<string | false>()
+// @ts-expect-error the options are data: a plugin object is not JSON
+viteModuleHostOptions({ plugins: [() => null] })
+export const bridgeFn: ViteModuleHostOptions = {
+  root: '/p',
+  configFile: false,
+  mode: 'test',
+  // @ts-expect-error the bridge is a ref, not a function
+  bridge: () => null,
+}

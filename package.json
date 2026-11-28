@@ -42,6 +42,7 @@
     "bench:excalidraw": "node --conditions=provino-source packages/transform/bench/excalidraw.ts",
     "bench:transform-cache": "node --conditions=provino-source packages/transform/bench/transform-cache.ts",
     "bench:v8-cache": "node --conditions=provino-source packages/transform/bench/v8-cache.ts",
+    "bench:vite-host": "node --conditions=provino-source packages/bench/src/vite-host/cli.ts",
     "bench:runner-fuzz": "node --conditions=provino-source packages/transform/bench/runner-fuzz.ts",
     "bench:runner-diff": "node --conditions=provino-source packages/transform/bench/runner-diff.ts",
     "bench:blank": "node --conditions=provino-source packages/transform/bench/blank.ts",

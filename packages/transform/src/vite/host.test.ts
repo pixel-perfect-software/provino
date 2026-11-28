@@ -123,6 +123,24 @@ describe('hooks', () => {
     assert.deepEqual(seen, ['/p/a.vue'])
   })
 
+  test('a TypeScript module reaches a normal plugin with its types out, a pre plugin with them in', async () => {
+    const seen: Record<string, string> = {}
+    const record = (name: string, enforce?: 'pre'): VitePlugin =>
+      plugin({
+        name,
+        ...(enforce === undefined ? {} : { enforce }),
+        transform: (code: string) => {
+          seen[name] = code
+          return null
+        },
+      })
+    const host = createViteHost({ root: '/p', plugins: [record('normal'), record('pre', 'pre')] })
+    const out = await host.transform('export const a: number = 1\n', '/p/x.ts')
+    assert.match(seen.pre ?? '', /: number/)
+    assert.doesNotMatch(seen.normal ?? '', /: number/)
+    assert.doesNotMatch(out?.code ?? '', /: number/)
+  })
+
   test('plugins run pre, normal, post; transforms thread the code', async () => {
     const step = (name: string, enforce?: 'pre' | 'post'): VitePlugin =>
       plugin({
@@ -135,7 +153,8 @@ describe('hooks', () => {
       plugins: [step('b'), step('c', 'post'), step('a', 'pre')],
     })
     assert.deepEqual(host.pluginNames, ['a', 'b', 'c'])
-    assert.equal((await host.transform('>', '/p/x.ts'))?.code, '>abc')
+    // A `.js` id: a TypeScript one is stripped before the normal plugins (the next test).
+    assert.equal((await host.transform('>', '/p/x.js'))?.code, '>abc')
   })
 
   test('the context carries parse, warn, addWatchFile, environment and getCombinedSourcemap', async () => {
@@ -263,7 +282,7 @@ describe('source maps', () => {
         plugin({ name: 'b', transform: (code: string) => `\n${code}b` }),
       ],
     })
-    const out = await host.transform('>', '/p/x.ts')
+    const out = await host.transform('>', '/p/x.js')
     assert.equal(out?.code, '\n>ab')
     assert.equal(out?.map, null)
   })
@@ -276,7 +295,7 @@ describe('source maps', () => {
         plugin({ name: 'b', transform: (code: string) => ({ code: `${code}b`, map }) }),
       ],
     })
-    assert.equal((await host.transform('>', '/p/x.ts'))?.map?.version, 3)
+    assert.equal((await host.transform('>', '/p/x.js'))?.map?.version, 3)
   })
 })
 

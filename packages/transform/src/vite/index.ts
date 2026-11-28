@@ -19,3 +19,8 @@ export {
   UNSUPPORTED_PLUGIN_HOOKS,
   viteHostFingerprint,
 } from './host.ts'
+export {
+  type ViteModuleHostOptions,
+  viteModuleHost,
+  viteModuleHostOptions,
+} from './module-host.ts'

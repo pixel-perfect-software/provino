@@ -100,6 +100,11 @@ export interface PipelineOptions {
    * a `COVERAGE_INSTRUMENT_FAILED` error diagnostic and its code unchanged.
    */
   readonly instrumenter?: CoverageInstrumenter
+  /**
+   * The fingerprint of the module host whose output this pipeline is given (`ModuleHost.fingerprint`),
+   * part of every entry's key: a plugin's version, its code or its config file changing misses.
+   */
+  readonly moduleHostFingerprint?: string
 }
 
 /**
@@ -292,6 +297,7 @@ export const createPipeline: CreatePipeline = (options) => {
     transformers: options.transformers?.fingerprint ?? null,
     runnerForm: options.runnerForm === true,
     instrumenter: options.instrumenter?.name ?? null,
+    moduleHost: options.moduleHostFingerprint,
   })
   const cache = options.cache === false ? undefined : createTransformCache(options.cache.dir)
   /**

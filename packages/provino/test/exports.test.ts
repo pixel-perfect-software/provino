@@ -587,6 +587,12 @@ describe('a Vitest worker (B25b, T1.10)', () => {
       vitest.filter((file) => !vitestOwn.includes(file)),
       jest.filter((file) => !jestOwn.includes(file)),
     )
+    // The Vite plugin host (B25g) is a chunk of its own, which only a worker whose project has
+    // plugins loads, by ref: no worker's start reaches it.
+    for (const set of [jest, vitest]) {
+      assert.ok(!set.includes('transform-vite.js'), set.join(', '))
+      assert.ok(!set.includes('worker/vite-host.js'), set.join(', '))
+    }
   })
 
   test("import { expect } from 'provino' and the Vitest worker's expect load no Chai", () => {
