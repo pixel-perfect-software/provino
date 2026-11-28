@@ -170,6 +170,10 @@ expectTypeOf(host.expect).toEqualTypeOf<object>()
 expectTypeOf(host.registry).toEqualTypeOf<() => FileRegistry>()
 expectTypeOf(host.mocks).toEqualTypeOf<() => object>()
 expectTypeOf(host.mockPolicy).toEqualTypeOf<MockPolicy>()
+// One provided value by key, as a dialect's `inject` reads it.
+expectTypeOf(host.injectValue).toEqualTypeOf<(key: string) => unknown>()
+// @ts-expect-error a key is a string
+host.injectValue(1)
 // The retry a file sets for its tests (`jest.retryTimes`), or none: a count and a delay, and the
 // policy's `timing` and `keepEarlierErrors` when the file sets them.
 expectTypeOf(host.setDefaultRetry).toEqualTypeOf<(retry: DefaultRetry | undefined) => void>()

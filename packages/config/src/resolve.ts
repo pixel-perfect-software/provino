@@ -132,7 +132,7 @@ export interface ResolvedProject {
   /** Global setup and teardown the coordinator runs for this project (T9.15); absent for none. */
   readonly globalSetup?: ResolvedGlobalSetup
   /** The values the project's config provides to its tests (`NeutralProject.provide`); absent for none. */
-  readonly provide?: NeutralProject['provide']
+  readonly provide?: Readonly<Record<string, unknown>>
   /**
    * What affected-test selection reads of the project itself (T9.12, T9.16): its own dependency
    * extractor (Jest's `dependencyExtractor`); absent when it names none.
@@ -568,7 +568,7 @@ interface ProjectInput {
   /** Global setup and teardown (T9.15); a neutral project's only. */
   readonly globalSetup?: ResolvedGlobalSetup | undefined
   /** The values the config provides to tests (`NeutralProject.provide`); a neutral project's only. */
-  readonly provide?: NeutralProject['provide'] | undefined
+  readonly provide?: Readonly<Record<string, unknown>> | undefined
   /** The project's own affected-selection settings (T9.16); a neutral project's only. */
   readonly affected?: ResolvedProject['affected'] | undefined
   /**

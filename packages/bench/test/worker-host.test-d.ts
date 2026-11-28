@@ -42,7 +42,7 @@ declare const moduleMocks: () => ModuleMockRegistry
 declare const timers: () => FakeClock
 declare const timersPolicy: TimersPolicy
 declare const seed: number
-declare const provided: () => Readonly<Record<string, unknown>>
+declare const injectValue: (key: string) => unknown
 declare const environmentTornDown: () => boolean
 declare const setDefaultTimeout: (ms: number) => void
 declare const setDefaultRetry: RuntimeGlobalsHost['setDefaultRetry']
@@ -53,27 +53,15 @@ declare const expectStatic: RuntimeGlobalsHost['expect']
 // A host with the wrong objects is not a `RuntimeGlobalsHost`, and so not what the dialect takes.
 // The parts each case keeps, so each case stays on the line its `@ts-expect-error` covers.
 const core = { api, expect: expectStatic, registry }
-const rest = {
-  mocks,
-  moduleMocks,
-  mockPolicy,
-  timers,
-  timersPolicy,
-  seed,
-  provided,
-  environmentTornDown,
-  setDefaultTimeout,
-  setDefaultRetry,
-  setDescribeRetry,
-}
 const tail = {
   seed,
-  provided,
+  injectValue,
   environmentTornDown,
   setDefaultTimeout,
   setDefaultRetry,
   setDescribeRetry,
 }
+const rest = { mocks, moduleMocks, mockPolicy, timers, timersPolicy, ...tail }
 // @ts-expect-error `api` must be core's, not any object
 const wrongApi: RuntimeGlobalsHost = { ...rest, api: {}, expect: expectStatic, registry }
 // @ts-expect-error `expect` must be the worker's `expect`, not any object
@@ -127,8 +115,8 @@ const noTimersPolicy: RuntimeGlobalsHost = {
 }
 // @ts-expect-error `seed` is part of the host (B17c)
 const noSeed: RuntimeGlobalsHost = { ...core, ...rest, seed: undefined }
-// @ts-expect-error `provided` is part of the host (B25g)
-const noProvided: RuntimeGlobalsHost = { ...core, ...rest, provided: undefined }
+// @ts-expect-error `injectValue` is part of the host (B25g)
+const noInjectValue: RuntimeGlobalsHost = { ...core, ...rest, injectValue: undefined }
 // @ts-expect-error `environmentTornDown` is part of the host (B17c)
 const noTornDown: RuntimeGlobalsHost = { ...core, ...rest, environmentTornDown: undefined }
 // @ts-expect-error `setDefaultTimeout` is part of the host (B17c)
@@ -149,6 +137,7 @@ export {
   noDefaultRetry,
   noDefaultTimeout,
   noDescribeRetry,
+  noInjectValue,
   noMockPolicy,
   noMocks,
   noModuleMocks,

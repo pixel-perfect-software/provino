@@ -121,7 +121,7 @@ function fakeHost(tier: FileRegistry['tier'] = 'registry'): {
     timers: () => clock,
     timersPolicy: neutralPolicy.timers,
     seed: 1,
-    provided: () => ({}),
+    injectValue: () => undefined,
     environmentTornDown: () => false,
     setDefaultTimeout: (_ms: number | undefined) => {},
     setDefaultRetry: (_retry: DefaultRetry | undefined) => {},

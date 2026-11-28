@@ -500,6 +500,8 @@ interface FileScope {
   tornDown: boolean
   /** The file's environment once it is set up: whose `globalReads` the external probe hears. */
   environment: EnvironmentInstance | undefined
+  /** The file's own copy of what the project was provided, made on its first read (not under `none`). */
+  provided: Readonly<Record<string, unknown>> | undefined
   /**
    * The one-shot work the file queued on the worker's timers, noted while its window is up
    * (`file-work.ts`): drained and cleared before the window closes. `undefined` for a file with no
@@ -841,13 +843,22 @@ export function createRuntimeRunner(): WorkerRunner {
         openSnapshots?.lifecycle.observe(event),
       ),
     )
-    // What the coordinator provided to this project (Vitest's `provide`): the same object for the
-    // worker's life, so what `inject` hands back is one value each time.
-    const provided: Readonly<Record<string, unknown>> = context.init.provided
+    // What the coordinator provided to this project (Vitest's `provide`). A file of an isolated
+    // worker reads its own copy, cloned on its first read and kept for the file, as Vitest's fresh
+    // worker per file deserializes its own; under `none` the files share the worker's, as Vitest's
+    // `isolate: false` worker does (`cli/vitest-provide-inject`, `-shared-worker`). Core's
+    // `injectValue` (an `injected` fixture) and the host's (the dialect's `inject`) are this one.
+    const workerProvided: Readonly<Record<string, unknown>> = context.init.provided
+    const injectValue = (key: string): unknown => {
+      if (parts.tier === 'none') return workerProvided[key]
+      const scope = fileScope.getStore() ?? fallback
+      if (scope === undefined) return workerProvided[key]
+      scope.provided ??= structuredClone(workerProvided)
+      return scope.provided[key]
+    }
     const coreRuntime = await createRuntime({
       policy: policy.core,
-      // An `injected` fixture reads its value here (core keeps the fixture's default for `undefined`).
-      injectValue: (key) => provided[key],
+      injectValue,
       behaviours,
       sink: lazyReport.sink,
       importFile,
@@ -968,7 +979,7 @@ export function createRuntimeRunner(): WorkerRunner {
       timers: activeClock,
       timersPolicy: policy.timers,
       seed: config.seed,
-      provided: () => provided,
+      injectValue,
       environmentTornDown: () => (fileScope.getStore() ?? fallback)?.tornDown ?? true,
       setDefaultTimeout: (ms) => coreRuntime.setDefaultTimeout(ms),
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
@@ -1174,6 +1185,7 @@ export function createRuntimeRunner(): WorkerRunner {
         tornDown: false,
         environment: undefined,
         work: undefined,
+        provided: undefined,
       }
       fallback = thisFile
       let environmentName = worker.environment.environment.name

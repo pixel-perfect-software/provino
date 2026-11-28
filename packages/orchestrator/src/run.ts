@@ -48,8 +48,9 @@ import { OrchestratorError } from './errors.ts'
 import { isRunSignal, RUN_SIGNALS } from './exit-code.ts'
 import { fileIdOf, relativePosix } from './file-id.ts'
 import {
+  configProvided,
   type GlobalSetupRun,
-  providedWithoutSetup,
+  providedFor,
   type RunGlobalHooks,
   runGlobalSetup,
 } from './global-setup.ts'
@@ -598,6 +599,11 @@ interface Member {
   keyInput: Omit<WorkerKeyInput, 'isolation'>
   /** The worker key of each tier a file of this project runs at. */
   readonly keys: Map<IsolationTier, WorkerKey>
+  /**
+   * What the project's workers are given (`WorkerInit.provided`): its own config values, checked
+   * before any global setup runs, then everything `providedFor` merges once the setup has run.
+   */
+  provided: Readonly<Record<string, unknown>>
 }
 
 /**
@@ -641,10 +647,11 @@ export interface RunHost {
   /** The changed paths a worker has not been told about, which go with its next file. */
   readonly staleModules: (workerId: number) => readonly string[]
   /**
-   * What this run's global setup provided (`{}` with none), before any file is asked for: a warm
-   * worker booted with an earlier run's values, so the session replaces the workers when they differ.
+   * What each project that runs files this run is provided (`WorkerInit.provided`), by the project's
+   * identity, before any file is asked for: a warm worker booted with an earlier run's values, so
+   * the session replaces a project's workers when its values differ.
    */
-  readonly onProvided: (provided: Readonly<Record<string, unknown>>) => void
+  readonly onProvided: (provided: ReadonlyMap<string, Readonly<Record<string, unknown>>>) => void
 }
 
 /**
@@ -899,6 +906,7 @@ export async function runProjectsOn(
         execArgv: execArgv ?? process.execArgv,
       },
       keys: new Map(),
+      provided: {},
     }
   })
   const byIdentity = new Map(members.map((member) => [member.identity, member]))
@@ -910,8 +918,6 @@ export async function runProjectsOn(
   const unhandled: SerializedError[] = []
   /** Global setup, once it has run (T9.15): its teardown comes after the run, whatever ends it. */
   let globalSetup: GlobalSetupRun | undefined
-  /** Per project, the values its workers get (`WorkerInit.provided`), by the project's identity. */
-  const providedBy = new Map<string, Readonly<Record<string, unknown>>>()
   /** The run ended in an error, so a failing teardown must not replace it. */
   let thrown = false
   /** Per worker, the file it ran last and when that file's `file:end` has been emitted. */
@@ -943,9 +949,8 @@ export async function runProjectsOn(
           key: workerKey,
           workerId,
           isolation: workerKey.isolation,
-          // The project's config values and what its global setup's `provide` collected; a worker
-          // starts only once setup has run, and the values were computed (and checked) then.
-          provided: providedBy.get(member.identity) ?? {},
+          // A worker starts only once global setup has run, when the values were merged.
+          provided: member.provided,
           config: member.project.config,
           // A worker started after others sent their V8 modules sends none of those again.
           ...(coverageStore === undefined || coverageStore.v8Modules.size === 0
@@ -1350,6 +1355,11 @@ export async function runProjectsOn(
             })),
             { shard, fallback: orchestrator.shard.fallback, runRoot, timings },
           )
+    // Every config value is checked before any setup runs, a project with no file to run included,
+    // as Vitest checks each one when it builds the project: one that can't cross to a worker is a
+    // startup error.
+    const inherited = configProvided(options.globalSetup?.provide)
+    for (const member of members) member.provided = configProvided(member.project.provide)
     // `onlyFailures` comes after the shard and the sort in Jest; as a filter it commutes with the sort.
     const found = everyFile.map((entry, index) => {
       const sharded = shards?.[index] ?? entry.discovered
@@ -1462,16 +1472,21 @@ export async function runProjectsOn(
         forceSignal: options.forceSignal,
       })
     }
-    // Checked here, before `run:start`: a value that can't cross to a worker is a startup error.
-    for (const { member } of found) {
-      providedBy.set(
-        member.identity,
-        globalSetup === undefined
-          ? providedWithoutSetup(member.project)
-          : globalSetup.providedFor(member.project),
+    for (const member of members) {
+      member.provided = providedFor(
+        member.project,
+        { inherited, own: member.provided },
+        globalSetup,
       )
     }
-    host?.onProvided(globalSetup?.provided ?? {})
+    // Only the projects that run files had their setups run: the others' values say nothing.
+    host?.onProvided(
+      new Map(
+        found
+          .filter((entry) => entry.discovered.length > 0)
+          .map(({ member }) => [member.identity, member.provided]),
+      ),
+    )
 
     announced = true
     await bus.emit(
