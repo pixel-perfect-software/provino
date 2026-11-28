@@ -1,0 +1,32 @@
+{
+  "description": "Vitest 5.0.5's provide under test.projects: a child project that extends the root sees the root's provided values merged with its own, and its own wins. Held by provino vitest (provino's vitest-provide-inject.test.ts).",
+  "runners": ["vitest"],
+  "vitestProjects": true,
+  "config": {
+    "vitest": {
+      "test": {
+        "provide": {
+          "shared": "root",
+          "overridden": "root"
+        },
+        "projects": [
+          {
+            "extends": true,
+            "test": {
+              "name": "extending",
+              "include": ["extending/*.test.ts"],
+              "provide": {
+                "own": "extending",
+                "overridden": "extending"
+              }
+            }
+          }
+        ],
+        "fileParallelism": false
+      }
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "file:runs.jsonl"]
+  }
+}

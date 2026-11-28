@@ -1,0 +1,30 @@
+{
+  "description": "Vitest 5.0.5's provide and inject: config `test.provide`, a global setup's project.provide (which wins over the config's value for the same key), inject of a key nothing provided (undefined), an injected: true fixture with and without a provided value, and two files on one worker. Held by provino vitest (provino's vitest-provide-inject.test.ts).",
+  "runners": ["vitest"],
+  "config": {
+    "vitest": {
+      "test": {
+        "provide": {
+          "fromConfig": "config",
+          "overridden": "config",
+          "nullish": null,
+          "nested": {
+            "list": [
+              1,
+              2,
+              {
+                "a": "b"
+              }
+            ]
+          }
+        },
+        "globalSetup": ["./setup.ts"],
+        "maxWorkers": 1,
+        "fileParallelism": false
+      }
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "file:a.json", "file:b.json"]
+  }
+}

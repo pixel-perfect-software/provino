@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-provide-inject",
+  "files": [
+    {
+      "file": "a.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "a.test.ts",
+            "path": [
+              "reads what was provided"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 17,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "b.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "b.test.ts",
+            "path": [
+              "reads what was provided"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 17,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "files": {
+      "a.json": "{\"injected\":{\"fromConfig\":\"config\",\"fromSetup\":\"setup\",\"overridden\":\"setup\",\"nullish\":\"null\",\"nested\":{\"list\":[1,2,{\"a\":\"b\"}]},\"missing\":\"undefined\",\"isSameObject\":true},\"fixtures\":{\"fromSetup\":\"setup\",\"fromConfig\":\"config\",\"absent\":\"default\",\"nullish\":\"default\"}}\n",
+      "b.json": "{\"injected\":{\"fromConfig\":\"config\",\"fromSetup\":\"setup\",\"overridden\":\"setup\",\"nullish\":\"null\",\"nested\":{\"list\":[1,2,{\"a\":\"b\"}]},\"missing\":\"undefined\",\"isSameObject\":true},\"fixtures\":{\"fromSetup\":\"setup\",\"fromConfig\":\"config\",\"absent\":\"default\",\"nullish\":\"default\"}}\n"
+    }
+  }
+}
