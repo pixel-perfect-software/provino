@@ -1,10 +1,12 @@
 # Troubleshooting
 
-- **A flag is refused.** Provino names the flag, and the run doesn't start. Drop the flag, or use Jest for that run. [Compatibility](compatibility.md#not-in-place-yet) lists every refused flag.
+- **A flag is a usage error (`provino run`, or bare `provino` in a native project).** These take the options `provino --help` lists. Any other flag ends the run with `Provino: Unknown option '--…'` and the usage text, exit 2. `--verbose`, `--clearCache`, `--showConfig` and `--listTests` are `provino jest` flags, not `provino run` ones. Drop the flag, or pick the option from `provino --help`.
+- **A flag is refused (`provino jest`).** Provino names the flag, and the run doesn't start. Drop the flag, or use Jest for that run. [Compatibility](compatibility.md#not-in-place-yet) lists every refused flag.
 - **`provino` exits naming `@oxc-…/binding-…` packages.** Your install is missing Oxc's native package for this platform, usually after `--no-optional` or `--omit=optional`. Reinstall with optional dependencies.
-- **A result differs from Jest's.** Run both on that one file, then [open an issue](https://github.com/pixel-perfect-software/provino/issues) with the test (or a minimal copy of it), both outputs, and the output of `provino jest --showConfig`.
-- **Something looks stale after a config change.** Run `provino jest --clearCache`, or pass `--no-cache` for one run. The cache is in `node_modules/.cache/provino`, or under the config's `cacheDirectory` if it sets one.
-- **The output looks different under an AI agent.** With no reporter named, Provino chooses the compact `agent` reporter (failures and totals) when it detects an agent (`CLAUDECODE`, `AI_AGENT`, …). Pass `--verbose`, or run outside the agent, to see Jest's text.
+- **A native test gives a wrong result.** Run that one file (`provino run <path>`), then [open an issue](https://github.com/pixel-perfect-software/provino/issues) with the test (or a minimal copy of it), its output and your `provino.config.*`.
+- **A result differs from Jest's under `provino jest`.** Run both on that one file, then [open an issue](https://github.com/pixel-perfect-software/provino/issues) with the test (or a minimal copy of it), both outputs, and the output of `provino jest --showConfig` (a `provino jest` flag only).
+- **Something looks stale after a config change.** Pass `--no-cache` for one run, under either command. Under `provino jest`, `provino jest --clearCache` removes the cache; a native project has no such command, so delete `node_modules/.cache/provino`. The cache is there, or under a Jest config's `cacheDirectory` when it sets one.
+- **The output looks different under an AI agent.** With no reporter named, Provino chooses the compact `agent` reporter (failures and totals) when it detects an agent (`CLAUDECODE`, `AI_AGENT`, …). To see the full text, run outside the agent, or name a reporter: `--reporter default` or `--reporter verbose` under `provino run`, `--reporters default` or `--reporters verbose` under `provino jest`. `--verbose` alone doesn't change it under `provino jest`: an agent still gets the `agent` reporter.
 
 ## Native projects
 

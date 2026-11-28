@@ -6,9 +6,9 @@
 - a command-line parser;
 - those facades.
 
-A native project names no dialect: it runs on the neutral policy with Provino's own API, and nothing from Jest or Vitest is loaded. `provino jest` is the Jest dialect on the same core: it supplies Jest's policy values, config reader, command-line parser and facades, so a Jest suite runs as it is.
+A native project names no dialect and runs on the neutral policy with Provino's own API. `provino jest` is the Jest dialect on the same core.
 
-**A coordinator and a pool of workers.** The coordinator discovers the test files and orders them: Jest's order, or contiguous shards by recorded time. A pool of workers runs them. A worker is a child process, a worker thread, or the coordinator's own process. Behaviour crosses from the coordinator to a worker as a reference to a module, never as a function.
+**A coordinator and a pool of workers.** The coordinator discovers the test files and orders them: files that failed last time first, then files with no history (the largest first), then the rest, longest first. That is Jest's order, and a native project uses it too. A shard is a contiguous cut by recorded time when there is a timings file. A pool of workers runs them. A worker is a child process, a worker thread, or the coordinator's own process. Behaviour crosses from the coordinator to a worker as a reference to a module, never as a function.
 
 **Isolation.** Each file gets a fresh registry for your own modules and its own test environment. Third-party modules under `node_modules` are evaluated once per worker and shared. A file can ask for a stricter tier with an `@provino-isolate` docblock, and the tier can be raised but never lowered. Under the `process` tier, the file gets a worker of its own.
 

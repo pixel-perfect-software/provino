@@ -1,6 +1,6 @@
 # Provino-native projects
 
-This is the main way to use Provino, and the fastest. A native project has a `provino.config.*` that names no dialect, and its tests import `describe`, `it`, `expect`, `fn` and the rest from `provino`. It runs on Provino's own policy: nothing from Jest or Vitest is installed or loaded, so a worker starts with less to load and no compatibility layer sits between your tests and the runner.
+This is the main way to use Provino. A native project has a `provino.config.*` that names no dialect, and its tests import `describe`, `it`, `expect`, `fn` and the rest from `provino`. It runs on Provino's own policy: nothing from Jest or Vitest is installed or loaded, so a worker starts with less to load and no compatibility layer sits between your tests and the runner. That makes it Provino's fastest path.
 
 Use native for a new project, and for any suite you can move. Already on Jest? [`provino jest`](compatibility.md) runs that suite as it is, with Jest's config, flags, matchers and snapshots, and [Coming from Jest](#coming-from-jest) says what changes when its files move to native. A repository can have both: the nearest config decides which kind a directory is.
 

@@ -15,7 +15,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
 </p>
 
-A Provino project has a `provino.config.ts` and tests that `import { describe, it, expect, fn } from 'provino'`. The matchers, mocks, module mocks, fake timers, snapshots and lazy variables are Provino's own, and nothing from Jest or Vitest is installed or loaded. That is the fast path: a worker starts with less to load, and Provino is built not to redo work for every test file. Already on Jest? `provino jest` runs that suite as it is, and is the way to move it to native. [Why Provino →](wiki/why-provino.md) · [Provino-native projects →](wiki/native.md)
+A Provino project has a `provino.config.ts` and tests that `import { describe, it, expect, fn } from 'provino'`. The matchers, mocks, module mocks, fake timers, snapshots and lazy variables are Provino's own, and nothing from Jest or Vitest is installed or loaded. That is the fast path: a worker starts with less to load, and Provino is built not to redo work for every test file. Already on Jest? `provino jest` runs the suite as it is, so it keeps running while you move it to native. [Why Provino →](wiki/why-provino.md) · [Provino-native projects →](wiki/native.md)
 
 <!-- capture: a real native run (a two-file project with a provino.config.ts and one snapshot), the final screen once the live footer is gone; taken with --reporter provino, since a pipe gets the default reporter -->
 ```console
@@ -28,21 +28,19 @@ $ pnpm exec provino
 snapshots: 1 passed
 ```
 
-On a terminal, Provino draws its own live view while the run goes. A pipe, CI, an editor and an AI agent get plain text, and a compact report under an agent. [The output, its flags and the HTML report →](wiki/output.md)
+On a terminal, Provino draws its own live view while the run goes. A pipe, CI and an editor get plain text, and an AI agent gets a compact report. [The output, its flags and the HTML report →](wiki/output.md)
 
 ## ✨ Features
 
-- ⚡ **Fast by design.** Provino doesn't redo work for every test file: workers are reused, transformed code is cached on disk, Node's compile cache and V8's code cache skip recompiling, and Oxc compiles TypeScript and JSX. [How it works →](wiki/how-it-works.md)
-- 🧩 **A typed native API.** `import { describe, it, expect, fn } from 'provino'`, a `defineConfig` for the config, typed mocks and `test.extend` fixtures. Nothing from Jest or Vitest is installed or loaded. [Provino-native projects →](wiki/native.md)
+- ⚡ **Built not to redo work:** workers are reused, transformed code is cached on disk, Node's compile cache and V8's code cache skip recompiling, and Oxc compiles TypeScript and JSX. [How it works →](wiki/how-it-works.md)
+- 🧩 **A typed native API.** `import { describe, it, expect, fn } from 'provino'`, a `defineConfig` for the config, typed mocks and `test.extend` fixtures, with nothing from Jest or Vitest installed or loaded. [Provino-native projects →](wiki/native.md)
 - 🦥 **Lazy variables,** RSpec style: `import { lazy } from 'provino'` for values that are built on first read, memoized per test and overridden in a nested `describe`. [Lazy variables →](wiki/lazy-variables.md)
 - 🎭 **Mocks, module mocks and fake timers:** `fn`, `spyOn` and `replaceProperty`, a hoisted `mock` for modules, and `timers`.
 - 📸 **Snapshots** in Jest's `.snap` format, with `-u`, `--ci` and inline snapshots.
 - 📊 **Coverage** with `--coverage`: V8 or Istanbul, with the reports and thresholds the config's `coverage` key names.
-- 👀 **Watch mode** that reruns the files a change reaches, on a pool that stays warm.
-- 🧵 **Sharding that balances:** `--shard i/n`, cut by recorded time with `--timings`.
+- 👀 **Watch mode and sharding:** `--watch` reruns the files a change reaches on a pool that stays warm, and `--shard i/n` splits the files, by recorded time with `--timings`.
 - 🤖 **Output for people, CI and agents:** Provino's own live view in a terminal (`--tree` and `--map` add a folder tree and a status map), annotations on GitHub Actions, a compact report under an AI agent, and a single-file HTML report.
-- 🔁 **Runs your Jest suite as it is.** `provino jest` takes Jest's command line, config, matchers, mocks and snapshot files unchanged, and exits with Jest's exit codes. A flag Provino can't run yet is refused by name, never silently ignored. [Jest compatibility →](wiki/compatibility.md)
-- ✏️ **Your editor,** for a Jest suite: vscode-jest and neotest-jest, with `provino jest` as the Jest command.
+- 🔁 **Runs your Jest suite as it is.** `provino jest` takes Jest's command line, config, matchers, mocks and snapshot files, works with vscode-jest and neotest-jest, and exits with Jest's exit codes. A flag it can't run yet is refused by name. [Jest compatibility →](wiki/compatibility.md)
 
 Lazy variables look like this:
 
@@ -64,7 +62,7 @@ describe('greeting', () => {
 ## 📋 Requirements
 
 - **Node.js** 22.15 or later, or 24 or later (24 recommended).
-- **For `provino jest` only:** a Jest project (Provino matches Jest 30.5's behaviour) and the `@provino/dialect-jest` add-on, which the next section installs. A native project needs neither.
+- **`provino jest` only:** a Jest project; Provino matches Jest 30.5's behaviour.
 
 ## 🚀 Install
 
@@ -119,49 +117,36 @@ pnpm exec provino jest src/cart.test.ts   # one file first
 pnpm exec provino jest                    # the whole suite
 ```
 
-| Your project has                                   | Under `provino jest`                                                    |
-| -------------------------------------------------- | ----------------------------------------------------------------------- |
-| `jest.config.ts` (or `.js`, `.json`, a `jest` key) | Read and validated as Jest reads it, presets and `projects` included    |
-| `jest --ci -t "checkout"`                          | `provino jest --ci -t "checkout"`                                       |
-| `expect`, `jest.fn`, `jest.mock`                   | Jest's matchers and mock semantics, hoisting included                   |
-| `__snapshots__/*.snap`                             | Read and written byte for byte as Jest writes them                      |
-| `babel-jest`, `ts-jest`, `@swc/jest`               | Run as Jest runs them; with none, Oxc compiles TypeScript and JSX       |
-
-To move the suite to native, edit its test files: there is no conversion command. Import `describe`, `it` and `expect` from `provino` (or set `globals: true` in the config), write `fn`, `spyOn` and `mock` where the tests had `jest.fn`, `jest.spyOn` and `jest.mock`, and use `timers.useFakeTimers()` for `jest.useFakeTimers()`. Snapshot files keep their format. [Coming from Jest →](wiki/native.md#coming-from-jest) has the whole mapping.
+It reads your `jest.config.*` and transformers, writes snapshot files as Jest does, and exits with Jest's codes. To move the suite to native, edit its test files: there is no conversion command. [Coming from Jest →](wiki/native.md#coming-from-jest) has the mapping, and [Jest compatibility →](wiki/compatibility.md) has what `provino jest` covers.
 
 ## ⌨️ Commands
 
-| Command                              | Description                                                         |
-| ------------------------------------ | ------------------------------------------------------------------- |
-| `provino` or `provino run [pattern…]` | Run a native project from its `provino.config.*`; a pattern is a regular expression tried on each test file's path |
-| `provino run --watch`               | Rerun the tests a change reaches; `--watchAll` reruns them all       |
-| `provino run --coverage`            | Collect coverage, as the config's `coverage` key says                |
-| `provino run -t <pattern>`          | Run only the tests whose full name matches                           |
-| `provino run --reporter <name>`     | `provino`, `default`, `verbose`, `dot`, `agent`, `json`, `junit`, `github-actions` or `html` |
-| `provino run --shard <i>/<n>`       | Run one shard; add `--timings <file>` to cut by recorded time        |
-| `provino run -u`                    | Rewrite the snapshots that differ                                    |
-| `provino --help`                    | Every command and option                                             |
-| `provino jest [flags] [patterns]`   | Run a Jest project, with Jest's command line and exit codes          |
-| `provino jest --listTests`          | List the test files without running them                             |
-| `provino jest --showConfig`         | Print the config as Provino resolved it                              |
-| `provino jest --clearCache`         | Remove Provino's cache                                               |
-| `provino jest --shard=i/n`          | Run one shard; add `--timings <file>` to cut by recorded time        |
-| `provino jest --watch`              | Rerun the tests a change reaches; `--watchAll` reruns them all       |
-| `provino jest -o`                   | Run only the tests for files changed since the last commit           |
+| Command                             | Description                                                                              |
+| ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| `provino [pattern…]`                | Run the project at the nearest config; a `provino.config.*` wins within a directory       |
+| `provino run [pattern…]`            | Run a native project from its `provino.config.*`; a pattern is a regular expression tried on each test file's path |
+| `provino run --watch`               | Rerun the tests a change reaches; `--watchAll` reruns them all                           |
+| `provino run --coverage`            | Collect coverage, as the config's `coverage` key says                                    |
+| `provino run --reporter <name>`     | Choose the output ([the list](wiki/output.md))                                           |
+| `provino run --shard <i>/<n>`       | Run one shard; add `--timings <file>` to cut by recorded time                            |
+| `provino --help`                    | Every command and option                                                                 |
+| `provino jest [flags] [patterns]`   | Run a Jest project, with Jest's command line and exit codes                              |
+| `provino jest --listTests`          | List the test files without running them                                                 |
+| `provino jest --watch`              | Rerun the tests a change reaches; `--watchAll` reruns them all                           |
 
 ## 🚧 Not in place yet
 
-In a native project, snapshot files with no test file aren't reported as obsolete, `snapshotResolver` and `toMatchFileSnapshot` don't exist, coverage from saved reports (`--merge-reports`) is planned, and so are the `happy-dom` environment and `isolation: 'realm'`. [Provino-native projects](wiki/native.md#not-there-yet) has the table.
+A native project has no `happy-dom` environment, no `isolation: 'realm'` and no coverage from saved reports (`--merge-reports`) yet (all Planned), and `snapshotResolver` and `toMatchFileSnapshot` are Not planned. [Provino-native projects](wiki/native.md#not-there-yet) has the table.
 
-Under `provino jest`, watch mode (`--watch`, `--watchAll`) works, except that `--coverage`, `--collectTests` and `--detectOpenHandles` are refused by name with it. [Jest compatibility](wiki/compatibility.md) has the full list. If a test passes under Jest and fails under `provino jest`, that's a bug: please [open an issue](https://github.com/pixel-perfect-software/provino/issues).
+Under `provino jest`, a flag Provino can't run yet is refused by name, and [Jest compatibility](wiki/compatibility.md) lists every gap. `provino vitest` runs much of a Vitest project's command line, but it isn't a supported path yet; a Vitest suite can move to [native](wiki/native.md).
 
-`provino vitest` is not available, and isn't planned yet: a Vitest project can move to native.
+If a native test gives a wrong result, or a test passes under Jest and fails under `provino jest`, please [open an issue](https://github.com/pixel-perfect-software/provino/issues).
 
 ## 📚 Learn more
 
 - [Provino-native projects](wiki/native.md): the config, the test API, mocks, watch mode, and what isn't there yet.
 - [Why Provino](wiki/why-provino.md): the problem, the goal, and the go/no-go bar.
-- [Jest compatibility](wiki/compatibility.md): running a Jest suite with `provino jest`: what works, and every gap.
+- [Jest compatibility](wiki/compatibility.md): what `provino jest` runs as it is, and every gap.
 - [Output](wiki/output.md): the terminal view, its flags, and the HTML report.
 - [Lazy variables](wiki/lazy-variables.md): `lazy`, scopes, shared examples.
 - [How it works](wiki/how-it-works.md)
