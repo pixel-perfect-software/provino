@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-junit",
+  "files": [
+    {
+      "file": "failing.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "failing.test.ts",
+            "path": [
+              "group",
+              "fails equality"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected 1 to be 2 // Object.is equality",
+              "userFrame": "<root>/failing.test.ts:3:15"
+            }
+          ],
+          "location": {
+            "line": 2,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "failing.test.ts",
+            "path": [
+              "group",
+              "throws <special> & \"chars\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "TypeError",
+              "message": "TypeError: bad value",
+              "userFrame": "<root>/failing.test.ts:7:11"
+            }
+          ],
+          "location": {
+            "line": 6,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "failing.test.ts",
+            "path": [
+              "hooked",
+              "never runs"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "location": {
+            "line": 16,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "file": "passing.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "passing.test.ts",
+            "path": [
+              "outer",
+              "inner",
+              "adds"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 3,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "passing.test.ts",
+            "path": [
+              "outer",
+              "skipped one"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "location": {
+            "line": 9,
+            "column": 6
+          }
+        },
+        {
+          "id": {
+            "file": "passing.test.ts",
+            "path": [
+              "outer",
+              "todo one"
+            ],
+            "dupIndex": 0
+          },
+          "status": "todo",
+          "errors": [],
+          "location": {
+            "line": 10,
+            "column": 6
+          }
+        },
+        {
+          "id": {
+            "file": "passing.test.ts",
+            "path": [
+              "top level"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 13,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "passing.test.ts",
+            "path": [
+              "annotates"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 15,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "passing.test.ts",
+            "path": [
+              "skips itself"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "location": {
+            "line": 20,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "stdout": "JUNIT report written to <root>/.harness-out/junit.xml",
+    "files": {
+      ".harness-out/junit.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<testsuites name=\"vitest tests\" tests=\"10\" failures=\"3\" errors=\"0\" <masked>>\n    <testsuite name=\"failing.test.ts\" <masked> hostname=\"provino-host\" tests=\"4\" failures=\"3\" errors=\"0\" skipped=\"1\" <masked>>\n        <testcase classname=\"failing.test.ts\" name=\"group &gt; fails equality\" <masked>>\n            <failure message=\"expected 1 to be 2 // Object.is equality\" type=\"AssertionError\">\nAssertionError: expected 1 to be 2 // Object.is equality\n\n- Expected\n+ Received\n\n- 2\n+ 1\n\n ❯ failing.test.ts:3:15\n            </failure>\n        </testcase>\n        <testcase classname=\"failing.test.ts\" name=\"group &gt; throws &lt;special&gt; &amp; &quot;chars&quot;\" <masked>>\n            <failure message=\"bad value\" type=\"TypeError\">\nTypeError: bad value\n ❯ failing.test.ts:7:11\n            </failure>\n        </testcase>\n        <testcase classname=\"failing.test.ts\" name=\"hooked &gt; never runs\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"failing.test.ts\" name=\"hooked\" <masked>>\n            <failure message=\"setup broke\" type=\"Error\">\nError: setup broke\n ❯ failing.test.ts:13:11\n            </failure>\n        </testcase>\n    </testsuite>\n    <testsuite name=\"passing.test.ts\" <masked> hostname=\"provino-host\" tests=\"6\" failures=\"0\" errors=\"0\" skipped=\"3\" <masked>>\n        <testcase classname=\"passing.test.ts\" name=\"outer &gt; inner &gt; adds\" <masked>>\n            <system-out>\nout &lt;tag&gt; &amp; &quot;quoted&quot;\n\n            </system-out>\n            <system-err>\nerr line\n\n            </system-err>\n        </testcase>\n        <testcase classname=\"passing.test.ts\" name=\"outer &gt; skipped one\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"passing.test.ts\" name=\"outer &gt; todo one\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"passing.test.ts\" name=\"top level\" <masked>>\n        </testcase>\n        <testcase classname=\"passing.test.ts\" name=\"annotates\" <masked>>\n            <properties>\n                <property name=\"notice\" value=\"a &lt;note&gt; &amp; &quot;more&quot;\">\n                </property>\n                <property name=\"custom-kind\" value=\"second one\">\n                </property>\n            </properties>\n        </testcase>\n        <testcase classname=\"passing.test.ts\" name=\"skips itself\" <masked>>\n            <skipped/>\n        </testcase>\n    </testsuite>\n</testsuites>\n"
+    }
+  }
+}

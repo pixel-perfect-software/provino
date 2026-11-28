@@ -5,12 +5,13 @@ import assert from 'node:assert/strict'
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { FIXTURES, underRoot } from './recorded.ts'
-import { type Spawned, spawnCli, withoutNodeNoise } from './support.ts'
+import { FIXTURES, type RecordedManifest, underRoot } from './recorded.ts'
+import { outputFree, type Spawned, spawnCli, withoutNodeNoise } from './support.ts'
 
 /** The parts of a `fixture.json` a Vitest replay reads. */
 export interface VitestManifest {
-  readonly env?: Readonly<Record<string, string>>
+  /** A `null` removes the variable, as the recorder's `runnerEnv` does. */
+  readonly env?: Readonly<Record<string, string | null>>
   /** Packages the recorder installs into the work directory's `node_modules/`, file by file. */
   readonly packages?: Readonly<Record<string, Readonly<Record<string, string>>>>
   readonly files?: { readonly vitest?: Readonly<Record<string, string>> }
@@ -103,7 +104,8 @@ export async function materializeVitest(
 
 /**
  * `provino vitest <command> <argv>` in the root (`run`, or the manifest's `run.command`: `list`),
- * under the recorder's `CI=1`, `TZ=UTC` and `NO_COLOR=1`.
+ * under the recorder's `CI=1`, `TZ=UTC` and `NO_COLOR=1` and the fixture's `env` (a `null`
+ * removing the variable).
  */
 export function provinoVitest(
   fixture: VitestFixture,
@@ -111,9 +113,15 @@ export function provinoVitest(
   extra: readonly string[] = [],
 ): Promise<Spawned> {
   const command = fixture.manifest.run?.command ?? 'run'
+  const entries = Object.entries(fixture.manifest.env ?? {})
+  const baseEnv = outputFree()
+  for (const [name, value] of entries) if (value === null) delete baseEnv[name]
+  const set: Record<string, string> = {}
+  for (const [name, value] of entries) if (value !== null) set[name] = value
   return spawnCli(['vitest', command, ...(fixture.manifest.run?.argv?.vitest ?? []), ...extra], {
     cwd: root,
-    env: { CI: '1', TZ: 'UTC', NO_COLOR: '1', ...fixture.manifest.env },
+    baseEnv,
+    env: { CI: '1', TZ: 'UTC', NO_COLOR: '1', ...set },
   })
 }
 
@@ -145,6 +153,16 @@ export async function reportedRun(
 ): Promise<string | null> {
   await recordedRun(fixture, root, ['--reporter=json', `--outputFile=${output}`, ...extra])
   return readFile(join(root, output), 'utf8').catch(() => null)
+}
+
+/** The fixture's `run`, as `recordedStream` and `recordedFile` read it. */
+export function fixtureRun(fixture: VitestFixture): RecordedManifest['run'] {
+  return (fixture.manifest as unknown as RecordedManifest).run
+}
+
+/** The work directory's `.harness-out/`, where a fixture's reporters write. */
+export async function prepareOut(root: string): Promise<void> {
+  await mkdir(join(root, '.harness-out'), { recursive: true })
 }
 
 /** A stream cut to the fixture's `keepLines`, as the golden records it. */

@@ -291,6 +291,16 @@ export interface OrchestratorPolicy {
      */
     readonly teardownOrder: 'in-order' | 'reverse'
     /**
+     * A setup path several owners list (projects, and the run's own hooks): run `once`, by the
+     * first owner that lists it, its provided values reaching every project that lists it; or
+     * once for each owner (`per-project`), each run with its own owner's context and provided to
+     * that owner alone. Jest: `once` (`runGlobalHook` makes a `Set` of the paths; recorded by
+     * `cli/global-setup-sequence`). Vitest: `per-project` (each `TestProject` runs its own list,
+     * `project.ts` `_initializeGlobalSetup`; recorded by `cli/vitest-global-setup-shared-path`).
+     * Neutral: `once`.
+     */
+    readonly sharedPath: 'once' | 'per-project'
+    /**
      * What a hook that throws, or is no function, is reported as. Jest: the thrown `Error` with
      * its message rewritten in place to `Jest: Got error running {hook} - {path}, reason:
      * {message}` (its class and frames kept); for a value that is no `Error`, or whose message

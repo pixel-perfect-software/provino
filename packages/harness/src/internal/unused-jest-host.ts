@@ -39,6 +39,7 @@ export function unusedJestHost(
       }),
     timersPolicy: timers?.policy ?? neutralPolicy.timers,
     seed: 0,
+    injectValue: () => undefined,
     environmentTornDown: () => false,
     setDefaultTimeout: () => {},
     setDefaultRetry: () => {},

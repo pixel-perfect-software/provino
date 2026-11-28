@@ -305,6 +305,12 @@ export interface FixtureRun {
    * Needs a fixture that runs only Vitest.
    */
   readonly command?: 'list'
+  /**
+   * `true` (Vitest only): the recorder adds no reporter of its own, so Vitest runs with its own
+   * default `reporters` (`github-actions` beside `default` under `GITHUB_ACTIONS=true`). No
+   * results JSON is written, so the golden has no `files`; capture what the run printed.
+   */
+  readonly defaultReporters?: true
   readonly argv?: Readonly<Partial<Record<FixtureRunner, readonly string[]>>>
   /**
    * `exitCode`, `stdout`, `stderr`, `file:<path>` (the file's text) and `json:<path>` (the file
@@ -747,6 +753,7 @@ const RUN_KEYS: readonly string[] = [
   'capture',
   'command',
   'cwd',
+  'defaultReporters',
   'emptyStreams',
   'exact',
   'keepLines',
@@ -844,6 +851,7 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
     capture,
     command,
     cwd,
+    defaultReporters,
     emptyStreams,
     exact,
     keepLines,
@@ -884,6 +892,7 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
     raw?: true
     exact?: true
     command?: 'list'
+    defaultReporters?: true
   } = { capture }
   if (command !== undefined) {
     if (command !== 'list') throw bad('"command" must be "list" (leave it out for a run)')
@@ -891,6 +900,14 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
       throw bad('"command" needs a fixture that runs only Vitest')
     }
     out.command = 'list'
+  }
+  if (defaultReporters !== undefined) {
+    if (defaultReporters !== true)
+      throw bad('"defaultReporters" must be true (leave it out for off)')
+    if (runners.some((profile) => runnerOfProfile(profile) === 'jest')) {
+      throw bad('"defaultReporters" needs a fixture that runs only Vitest')
+    }
+    out.defaultReporters = true
   }
   if (exact !== undefined) {
     if (exact !== true) throw bad('"exact" must be true (leave it out for off)')

@@ -1,0 +1,24 @@
+{
+  "description": "Vitest 5.0.5's junit reporter with its default options (but a fixed `hostname`): two files, nested describes, a passing test that writes to stdout and stderr (escaped), a skipped and a todo test, a failing assertion with its diff, a thrown TypeError whose title needs escaping, a describe whose beforeAll throws (the suite is reported as a failed testcase), a test with two `annotate()` calls (written as `<properties>`) and a test that skips itself with `context.skip()` (counted as skipped). The report goes to the reporter's own `outputFile`; the line Vitest prints about it is kept. Times and timestamps are masked. A black-box run; held by `provino vitest` (`vitest-junit.test.ts`).",
+  "runners": ["vitest"],
+  "config": {
+    "vitest": {
+      "test": {
+        "reporters": [
+          [
+            "junit",
+            {
+              "outputFile": ".harness-out/junit.xml",
+              "hostname": "provino-host"
+            }
+          ]
+        ]
+      }
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stdout", "file:.harness-out/junit.xml"],
+    "keepLines": "^JUNIT report",
+    "mask": ["time=\"[0-9]+(?:\\.[0-9]+)?\"", "timestamp=\"[^\"]+\""]
+  }
+}

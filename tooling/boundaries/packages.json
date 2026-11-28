@@ -521,7 +521,7 @@
       "runsIn": "coordinator",
       "deps": ["@provino/types"],
       "slices": "all",
-      "note": "B25 Phase 7 (T11.16, D171): Vitest 5.0.5's JSON and JUnit results, built from the run's events. Loaded only for --reporter=json or junit, never by a worker (D103's twin)."
+      "note": "B25 Phase 7 (T11.16, D171): Vitest 5.0.5's json, junit and github-actions reporters, built from the run's events, and the host for custom reporter modules. Loaded only when a run names one of them (or GITHUB_ACTIONS adds github-actions), never by a worker (D103's twin)."
     },
     "@provino/dialect-vitest/vite-bridge": {
       "dir": "packages/dialect-vitest/src/vite-bridge",

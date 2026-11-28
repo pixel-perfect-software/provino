@@ -265,7 +265,7 @@ async function projectFromInline(
   context: Context,
   entry: Rec,
   index: number,
-  root: { readonly vite: Rec; readonly dir: string },
+  root: { readonly vite: Rec; readonly dir: string; readonly file: string | null },
 ): Promise<VitestResolvedProject> {
   const { extends: base, ...own } = entry
   let vite: Rec = own
@@ -276,7 +276,9 @@ async function projectFromInline(
   } else if (typeof base === 'string') {
     const path = resolve(root.dir, base)
     const loaded = await loadFile(context, path)
-    vite = mergeConfig({ ...loaded.vite, test: loaded.fileTest }, own)
+    // The root config file named as the base is the root's: its `globalSetup` is stripped too.
+    const test = path === root.file ? withoutGlobalSetup(loaded.fileTest) : loaded.fileTest
+    vite = mergeConfig({ ...loaded.vite, test }, own)
   }
   // The project's own `test.root` (else `root`) from the declaring config's root, not the base's
   // (`resolveProjects.ts` L368-L374).
@@ -290,10 +292,19 @@ async function projectFromInline(
   })
 }
 
-/** The root config as a base for `extends: true`: its `test` without `projects`. */
+/**
+ * The root config as a base for `extends: true`: its `test` without `projects` and without
+ * `globalSetup`, which runs once per run as the root project's (`resolveProjects.ts` L808-L814,
+ * `cli/vitest-provide-inject-projects`: the root's setup ran once, for the root).
+ */
 function withTestKept(vite: Rec): Rec {
-  const { projects: _projects, ...test } = testOf(vite)
+  const { projects: _projects, ...test } = withoutGlobalSetup(testOf(vite))
   return { ...vite, test }
+}
+
+function withoutGlobalSetup(test: Rec): Rec {
+  const { globalSetup: _globalSetup, ...rest } = test
+  return rest
 }
 
 function projectEntries(test: Rec): readonly unknown[] {
@@ -339,7 +350,11 @@ export async function resolveVitestProjects(
       patterns.push(entry)
     } else if (isRec(entry)) {
       projects.push(
-        await projectFromInline(context, entry, index, { vite: rootVite, dir: rootDir }),
+        await projectFromInline(context, entry, index, {
+          vite: rootVite,
+          dir: rootDir,
+          file: rootFile,
+        }),
       )
     } else {
       throw new VitestConfigError(

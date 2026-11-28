@@ -3,17 +3,19 @@
 // file would, and calls it as the policy's `globalSetup.signature` says: `(globalConfig,
 // projectConfig)` (Jest), or `(context)` with a returned or exported teardown (Vitest).
 //
-// Setup runs once per distinct path, project by project in the order Jest's sequenced list reaches
-// them, then the run's own hooks (Jest's root `globalSetup`), and only for a project that has a
-// file to run. A teardown runs after the run, in the order the policy says.
-// `provide` collects the values workers get (`WorkerInit.provided`, read by `inject` once T11.16
-// builds it); `onTestsRerun` is kept for the watch loop (T9.11).
+// Setup runs project by project in the order Jest's sequenced list reaches them, then the run's own
+// hooks (Jest's root `globalSetup`, Vitest's root project's), and only for a project that has a file
+// to run: a path several owners list once (Jest) or once for each (Vitest), as the policy's
+// `sharedPath` says. A teardown runs after the run, in the order the policy says.
+// `provide` collects the values workers get (`WorkerInit.provided`, merged by `providedFor`, read by
+// the dialect's `inject` through `GlobalsHost.injectValue`); `onTestsRerun` is kept for the watch
+// loop (T9.11).
 import { interopDefault, type ResolvedGlobalSetup, type ResolvedProject } from '@provino/config'
 import type { CoordinatorLoader } from '@provino/loader'
 import { callBehaviour, createBehaviourLoader } from '@provino/policy'
-import type { GlobalSetupContext, ProvidedContext } from '@provino/types'
+import type { GlobalSetupContext } from '@provino/types'
 import { OrchestratorError } from './errors.ts'
-import { ABORTED, isRecord, messageOf, raceAbort } from './util.ts'
+import { ABORTED, isRecord, raceAbort } from './util.ts'
 
 /** One step to run after the run: a teardown module to import and call, or a function a setup returned. */
 interface TeardownStep {
@@ -23,6 +25,55 @@ interface TeardownStep {
 
 type HookName = 'globalSetup' | 'globalTeardown'
 
+/**
+ * Refuses a provided value that can't cross to a worker, with Vitest 5.0.5's text and error:
+ * `TestProject.provide` (`packages/vitest/src/node/project.ts` L124-L135) throws
+ * `Cannot provide "<key>" because it's not serializable.` with the clone's error as its cause.
+ * D115, `compat`: the neutral text is Vitest's because Jest has no `provide` to word it otherwise;
+ * a dialect with other words would add a policy key for them.
+ */
+function assertCloneable(key: string, value: unknown): void {
+  try {
+    structuredClone(value)
+  } catch (cause) {
+    throw new Error(`Cannot provide "${key}" because it's not serializable.`, { cause })
+  }
+}
+
+/**
+ * Config values (a project's `ResolvedProject.provide`, the run's `RunGlobalHooks.provide`), each
+ * checked as `provide()` checks: the run checks them all before any setup runs, as Vitest does when
+ * it builds each `TestProject` (`_provideObject`, `project.ts` L564-L569).
+ * @internal
+ */
+export function configProvided(
+  values: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> {
+  for (const [key, value] of Object.entries(values ?? {})) assertCloneable(key, value)
+  return values ?? {}
+}
+
+/** A run's checked config values: the run's own (`inherited`) and a project's (`own`). */
+export interface ProvidedLayers {
+  readonly inherited: Readonly<Record<string, unknown>>
+  readonly own: Readonly<Record<string, unknown>>
+}
+
+/**
+ * What a project's workers get (`WorkerInit.provided`): the run's config values, what the run's own
+ * hooks provided, the project's config values, then what its setups provided, each over the one
+ * before. Vitest 5.0.5's `getProvidedContext` (`project.ts` L138-L152): every project gets
+ * `{ ...root.getProvidedContext(), ...own }`, whether or not it extends the root.
+ * @internal
+ */
+export function providedFor(
+  project: ResolvedProject,
+  config: ProvidedLayers,
+  run: GlobalSetupRun | undefined,
+): Readonly<Record<string, unknown>> {
+  return { ...config.inherited, ...run?.forRun, ...config.own, ...run?.forProject(project) }
+}
+
 /** A hook's function: what a setup or teardown module exports. */
 type Hook = (...args: readonly unknown[]) => unknown
 
@@ -31,8 +82,13 @@ type Hook = (...args: readonly unknown[]) => unknown
  * @internal
  */
 export interface GlobalSetupRun {
-  /** What `provide` collected, for `WorkerInit.provided`. */
-  readonly provided: Readonly<Partial<ProvidedContext>>
+  /** What the run's own hooks provided: every project's, under its own values (`providedFor`). */
+  readonly forRun: Readonly<Record<string, unknown>>
+  /**
+   * What the setups `project` lists provided, in its order, each over the one before: under
+   * `sharedPath: 'once'` a path another project ran gives that run's values.
+   */
+  forProject(project: ResolvedProject): Readonly<Record<string, unknown>>
   /**
    * Runs every teardown, in the policy's order. Each runs even when an earlier one threw; the first
    * error is then thrown (Jest stops at the first). Disposes the loaders.
@@ -72,43 +128,64 @@ function named(namespace: unknown, key: string): Hook | undefined {
 }
 
 /**
- * The hooks the run itself names, beside the projects' own: Jest's root `globalSetup` and
- * `globalTeardown`, which a config with `projects` keeps in its global config. Every path is
- * absolute.
+ * What the run itself names beside the projects' own: Jest's root `globalSetup` and
+ * `globalTeardown`, which a config with `projects` keeps in its global config, or a Vitest root
+ * project's `globalSetup` and `provide` under `test.projects`. Every path is absolute.
  * @public
  */
-export type RunGlobalHooks = Pick<ResolvedGlobalSetup, 'setup' | 'teardown'>
+export interface RunGlobalHooks extends Pick<ResolvedGlobalSetup, 'setup' | 'teardown'> {
+  /**
+   * Values every project's workers get under the project's own (Vitest's root `test.provide`):
+   * checked before any setup runs, as a project's are.
+   */
+  readonly provide?: Readonly<Record<string, unknown>>
+  /**
+   * Who the run's own setups are for under the `project-with-teardown` signature: the context's
+   * `name` and `project` (Vitest's root project). Absent: the first project's.
+   */
+  readonly project?: { readonly name: string; readonly root: string }
+}
+
+/** One hook to run: its path, the project it loads with, and whose it is (`undefined`: the run's). */
+interface HookStep {
+  readonly path: string
+  readonly project: ResolvedProject
+  readonly owner: ResolvedProject | undefined
+}
 
 /**
- * The hooks of `key` across `projects`, each distinct path once, in project order, with the first
- * project that names it (its config and transform are the ones the module is loaded with), then
- * the run's own, each path not yet seen once, with the first project: Jest's `runGlobalHook` adds
+ * The hooks of `key` across `projects`, in project order, then the run's own with the first project
+ * (its config and transform are the ones the module is loaded with). Under `once` each distinct
+ * path runs once, with the first project that names it: Jest's `runGlobalHook` adds
  * `globalConfig[moduleName]` to the set of the projects' paths and, when no project names it,
- * calls it with the first test's config.
+ * calls it with the first test's config. Under `perOwner` each owner runs its own list.
  */
-function distinctHooks(
+function hookSteps(
   projects: readonly ResolvedProject[],
   key: 'setup' | 'teardown',
   runHooks: RunGlobalHooks | undefined,
-): { readonly path: string; readonly project: ResolvedProject }[] {
-  const seen = new Set<string>()
-  const hooks: { path: string; project: ResolvedProject }[] = []
-  for (const project of projects) {
-    for (const path of project.globalSetup?.[key] ?? []) {
-      if (seen.has(path)) continue
-      seen.add(path)
-      hooks.push({ path, project })
-    }
-  }
+  perOwner: boolean,
+): HookStep[] {
   const [first] = projects
-  if (first !== undefined) {
-    for (const path of runHooks?.[key] ?? []) {
+  if (first === undefined) return []
+  const owners: [ResolvedProject | undefined, readonly string[]][] = [
+    ...projects.map((project): [ResolvedProject, readonly string[]] => [
+      project,
+      project.globalSetup?.[key] ?? [],
+    ]),
+    [undefined, runHooks?.[key] ?? []],
+  ]
+  const steps: HookStep[] = []
+  let seen = new Set<string>()
+  for (const [owner, paths] of owners) {
+    if (perOwner) seen = new Set()
+    for (const path of paths) {
       if (seen.has(path)) continue
       seen.add(path)
-      hooks.push({ path, project: first })
+      steps.push({ path, project: owner ?? first, owner })
     }
   }
-  return hooks
+  return steps
 }
 
 /** What `runGlobalSetup` takes besides the projects. */
@@ -144,11 +221,18 @@ export async function runGlobalSetup(
   projects: readonly ResolvedProject[],
   options: GlobalSetupOptions = {},
 ): Promise<GlobalSetupRun | undefined> {
-  const setups = distinctHooks(projects, 'setup', options.hooks)
-  const teardowns = distinctHooks(projects, 'teardown', options.hooks)
+  const perOwner = projects[0]?.policy.orchestrator.globalSetup.sharedPath === 'per-project'
+  const setups = hookSteps(projects, 'setup', options.hooks, perOwner)
+  const teardowns = hookSteps(projects, 'teardown', options.hooks, perOwner)
   if (setups.length === 0 && teardowns.length === 0) return undefined
 
-  const provided: Partial<Record<keyof ProvidedContext, unknown>> = {}
+  /**
+   * What each setup provided, by `keyOf` its path and owner: under `once` a path runs once, so the
+   * path alone, and every project that lists it reads that run's values.
+   */
+  const providedBy = new Map<string, Record<string, unknown>>()
+  const keyOf = (owner: ResolvedProject | undefined, path: string): string =>
+    perOwner ? `${owner === undefined ? 'run' : projects.indexOf(owner)}\0${path}` : path
   /** The teardowns of what a setup returned or exported, in the order those setups ran. */
   const returned: TeardownStep[] = []
   const loaders = new Map<ResolvedProject, Promise<CoordinatorLoader>>()
@@ -174,23 +258,26 @@ export async function runGlobalSetup(
     }
   }
 
-  const contextOf = (project: ResolvedProject): GlobalSetupContext => ({
-    provide(key, value) {
-      try {
-        structuredClone(value)
-      } catch (cause) {
-        throw new TypeError(
-          `provide(${JSON.stringify(key)}): the value can't cross to a worker (${messageOf(cause)})`,
-          { cause },
-        )
-      }
-      provided[key] = value
-    },
-    onTestsRerun() {
-      // Kept for the watch loop (T9.11): nothing re-runs yet, so there is nothing to call.
-    },
-    project: { name: project.name, root: project.rootDir },
-  })
+  const contextOf = (step: HookStep): GlobalSetupContext => {
+    const own: Record<string, unknown> = {}
+    providedBy.set(keyOf(step.owner, step.path), own)
+    const project =
+      step.owner === undefined && options.hooks?.project !== undefined
+        ? options.hooks.project
+        : { name: step.project.name, root: step.project.rootDir }
+    return {
+      provide(key, value) {
+        const name = String(key)
+        assertCloneable(name, value)
+        own[name] = value
+      },
+      onTestsRerun() {
+        // Kept for the watch loop (T9.11): nothing re-runs yet, so there is nothing to call.
+      },
+      name: project.name,
+      project,
+    }
+  }
 
   /**
    * Runs `body` as `hook` of `path` would: what it throws (an import that fails, a module that
@@ -267,7 +354,8 @@ export async function runGlobalSetup(
   }
 
   /** One setup: the module imported, and called as the policy's signature says. */
-  async function setUp(path: string, project: ResolvedProject): Promise<void> {
+  async function setUp(step: HookStep): Promise<void> {
+    const { path, project } = step
     if (project.policy.orchestrator.globalSetup.signature === 'global-and-project-config') {
       await callJestHook('globalSetup', path, project)
       return
@@ -279,7 +367,7 @@ export async function runGlobalSetup(
       if (fn === undefined && exported === undefined) {
         throw new TypeError(`globalSetup file must export a function, setup or teardown at ${path}`)
       }
-      const result: unknown = fn === undefined ? undefined : await fn(contextOf(project))
+      const result: unknown = fn === undefined ? undefined : await fn(contextOf(step))
       const teardown = typeof result === 'function' ? result : exported
       if (teardown !== undefined) {
         returned.push({
@@ -296,9 +384,9 @@ export async function runGlobalSetup(
   /** A signal came while setting up: no more setups, and no teardown module (see below). */
   let interrupted = false
   try {
-    for (const { path, project } of setups) {
+    for (const step of setups) {
       // Each setup is waited for only until a signal comes (a hook that hangs can't be cancelled).
-      const outcome = await raceAbort(setUp(path, project), interrupt)
+      const outcome = await raceAbort(setUp(step), interrupt)
       if (outcome === ABORTED) {
         interrupted = true
         break
@@ -321,8 +409,19 @@ export async function runGlobalSetup(
     run: () => callJestHook('globalTeardown', path, project),
   }))
 
+  const forRun: Record<string, unknown> = {}
+  for (const step of setups) {
+    if (step.owner === undefined) Object.assign(forRun, providedBy.get(keyOf(undefined, step.path)))
+  }
   return {
-    provided,
+    forRun,
+    forProject(project) {
+      const values: Record<string, unknown> = {}
+      for (const path of project.globalSetup?.setup ?? []) {
+        Object.assign(values, providedBy.get(keyOf(project, path)))
+      }
+      return values
+    },
     async teardown() {
       try {
         // A run interrupted while setting up tears down what had set up (the functions setups

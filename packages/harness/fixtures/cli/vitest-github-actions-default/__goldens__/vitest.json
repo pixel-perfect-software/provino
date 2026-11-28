@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-github-actions-default",
+  "files": [],
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "stdout": "::error file=<root>/failing.test.ts,title=failing.test.ts > group > fails equality,line=3,column=15::AssertionError: expected 1 to be 2 // Object.is equality%0A%0A- Expected%0A+ Received%0A%0A- 2%0A+ 1%0A%0A ❯ failing.test.ts:3:15%0A%0A"
+  }
+}
