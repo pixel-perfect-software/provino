@@ -61,7 +61,7 @@ import {
   type PoolDeps,
   type PoolOutcome,
 } from './pool.ts'
-import { selectFiles } from './select.ts'
+import { locationsOf, missingLocationFile, selectFiles } from './select.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import { checkShard, type ShardSpec, shardFiles } from './shard.ts'
 import {
@@ -189,6 +189,13 @@ export interface RunProjectOptions {
    * files it did not run.
    */
   readonly fileFilters?: readonly FileFilter[]
+  /**
+   * The order each project's files are queued in, in place of the sequencer's sort (Vitest's
+   * random file order, `sequence.shuffle.files`): it gets the files' paths from the root, in
+   * discovery order (sorted by path), and returns every one of them in the order to run. The
+   * results cache's history is not read for the order. Called once per project.
+   */
+  readonly fileOrder?: (paths: readonly string[]) => readonly string[]
   /**
    * A project's own say over which of its files run, after `fileFilters` and before the shard
    * (Jest's `--filter`): it gets the project (the object the caller passed, so it can key what it
@@ -1085,11 +1092,17 @@ export async function runProjectsOn(
         return table
       },
     })
+    const lines = locationsOf(
+      entry.file.path,
+      options.fileFilters ?? [],
+      resolve(options.cwd ?? process.cwd()),
+    )
     const job: FileJob = {
       file: entry.file.path,
       fileId: entry.info.fileId,
       updateSnapshots: member.snapshots.update,
       ...(options.collectOnly === true ? { collectOnly: true as const } : {}),
+      ...(lines.length === 0 ? {} : { lines }),
       ...(member.detectLeaks ? { detectLeaks: true as const } : {}),
       ...(options.logHeapUsage === true ? { logHeapUsage: true as const } : {}),
       ...(options.testNamePattern === undefined
@@ -1331,6 +1344,20 @@ export async function runProjectsOn(
       }),
     )
     if (options.uniqueFiles === true && everyFile.length > 1) await assertNoSharedFiles(everyFile)
+    // A location (`file:line`) needs the file's full name: one that names no file the run found is
+    // refused before anything starts, as Vitest's `globTestSpecifications` does.
+    const missing = missingLocationFile(
+      new Set(everyFile.flatMap(({ discovered }) => discovered.map((file) => file.path))),
+      options.fileFilters ?? [],
+      cwd,
+    )
+    if (missing !== undefined) {
+      throw new OrchestratorError(
+        'ORCH_LOCATION_FILE_NOT_FOUND',
+        `no test file ${missing} for the location filter`,
+        { file: missing },
+      )
+    }
     // Jest shards the one list of every project's files, after the file filters.
     const shards =
       shard === undefined
@@ -1439,7 +1466,15 @@ export async function runProjectsOn(
     // Project by project, in the config's order: workers change project only at a boundary.
     queue = qualifyDuplicatePaths(
       found.flatMap(({ member, everything, discovered }, index) =>
-        planQueue(member, everything, discovered, runRoot, keys[index] ?? new Map(), timings),
+        planQueue(
+          member,
+          everything,
+          discovered,
+          runRoot,
+          keys[index] ?? new Map(),
+          timings,
+          options.fileOrder,
+        ),
       ),
     )
 
@@ -1707,6 +1742,7 @@ function planQueue(
   runRoot: string,
   keys: ReadonlyMap<string, WorkerKey>,
   timings: TimingsFile | undefined,
+  fileOrder: ((paths: readonly string[]) => readonly string[]) | undefined,
 ): QueuedFile[] {
   const { project, cache, cacheProject } = member
   cache?.prune(cacheProject, new Set(everything.map((file) => file.relativePath)))
@@ -1735,6 +1771,11 @@ function planQueue(
     })
     return scheduleInputOf(member, file, project.name)
   })
+  if (fileOrder !== undefined) {
+    return fileOrder(discovered.map((file) => file.relativePath)).flatMap(
+      (path) => entries.get(path) ?? [],
+    )
+  }
   const ordered = sequencerFor(project).sort(inputs)
   return ordered.flatMap((input) => entries.get(input.path) ?? [])
 }

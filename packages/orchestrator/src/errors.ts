@@ -17,6 +17,8 @@ export type OrchestratorErrorCode =
   | 'ORCH_BAD_OPTION'
   /** Two projects of a run that allows a file in one project only both discovered the same file. */
   | 'ORCH_OVERLAPPING_PROJECTS'
+  /** A `file:line` filter names a file the run did not find (the message gives its path). */
+  | 'ORCH_LOCATION_FILE_NOT_FOUND'
   /** `runProjects` was given no project. */
   | 'ORCH_NO_PROJECTS'
   /** A worker sent an event the coordinator can't place (a task id it never announced). */
@@ -35,15 +37,21 @@ export type OrchestratorErrorCode =
 export class OrchestratorError extends Error {
   readonly code: OrchestratorErrorCode
   readonly exit: WorkerExit | undefined
+  /** For `ORCH_LOCATION_FILE_NOT_FOUND`: the filter's path as the user wrote it, from the working directory. */
+  readonly file: string | undefined
 
   constructor(
     code: OrchestratorErrorCode,
     message: string,
-    options?: ErrorOptions & { readonly exit?: WorkerExit | undefined },
+    options?: ErrorOptions & {
+      readonly exit?: WorkerExit | undefined
+      readonly file?: string | undefined
+    },
   ) {
     super(message, options)
     this.name = 'OrchestratorError'
     this.code = code
     this.exit = options?.exit
+    this.file = options?.file
   }
 }

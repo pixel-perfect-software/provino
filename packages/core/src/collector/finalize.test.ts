@@ -648,6 +648,19 @@ describe('lines', () => {
     })
   }
 
+  test('a line no task is on fails the file and no test of it runs, the matched ones included', async () => {
+    const run = await collectLines(script, [lineOf('suite', 'describe('), 99_999])
+    assert.match(
+      (run.file.errors[0] as Error | undefined)?.message ?? '',
+      /No test found in .* in line 99999/,
+    )
+    assert.deepEqual(
+      [...new Set(Object.values(run.modes))],
+      ['skip'],
+      'every test is skipped, though the first line matched a describe',
+    )
+  })
+
   test('a matched test the name pattern leaves out is still skipped', async () => {
     const run = await collectLines(script, [lineOf('suite', 'describe(')], {
       finalize: { testNamePattern: /in suite 1/ },
@@ -692,7 +705,9 @@ describe('lines', () => {
   test('only the lines with no test are named, when others match', async () => {
     const run = await collectLines(script, [lineOf('first', 'test('), 1, 2])
     assert.match((run.file.errors[0] as Error | undefined)?.message ?? '', /lines 1, 2\b/)
-    assert.equal(run.modes.first, 'run')
+    // The file has failed, so the matched test does not run either (`cli/vitest-line-one-matches`:
+    // Vitest 5.0.5 ends the file `failed` with every test `skipped`).
+    assert.equal(run.modes.first, 'skip')
   })
 })
 

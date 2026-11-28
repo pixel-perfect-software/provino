@@ -336,6 +336,20 @@ function applyLineFilter(file: FileState, testFile: string, options: FinalizeOpt
     file.errors.push(
       new CoreError('CORE_INVALID_ARGUMENT', `No test found in ${file.relativePath} in ${which}`),
     )
+    // The file has failed, so no test of it runs, the ones a matched line selected included
+    // (Vitest's runner skips every task of a file that fails collection).
+    skipEveryTest(file.root)
+  }
+}
+
+/** Every test that would run is skipped (the name filter's reason); todo and skipped ones stay. */
+function skipEveryTest(suite: SuiteNode): void {
+  for (const child of suite.children) {
+    if (child.type !== 'test') skipEveryTest(child)
+    else if (child.mode === 'run' || child.mode === 'only') {
+      child.mode = 'skip'
+      child.skipReason = 'name-filter'
+    }
   }
 }
 

@@ -225,6 +225,12 @@ const jobWithChecks: FileJob = {
 }
 // @ts-expect-error the flags are only ever `true`
 const jobWithoutChecks: FileJob = { ...jobWithChecks, detectLeaks: false }
+// `file:line` filters travel as plain numbers.
+const jobWithLines: FileJob = { ...jobWithChecks, lines: [3, 9] }
+expectTypeOf(jobWithLines.lines).toEqualTypeOf<readonly number[] | undefined>()
+// @ts-expect-error a line is a number
+const jobWithBadLines: FileJob = { ...jobWithChecks, lines: ['3'] }
+void jobWithBadLines
 
 // A worker's port is the mirror of the transport.
 expectTypeOf<Parameters<WorkerPort['send']>[0]>().toEqualTypeOf<WorkerToCoordinator>()

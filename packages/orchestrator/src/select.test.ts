@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { FileFilter } from '@provino/types'
 import { describe, it } from 'provino'
 import type { DiscoveredFile } from './discover.ts'
-import { selectFiles } from './select.ts'
+import { locationsOf, missingLocationFile, selectFiles } from './select.ts'
 
 const rootDir = '/project'
 const file = (relativePath: string): DiscoveredFile => ({
@@ -50,11 +50,19 @@ describe('selectFiles', () => {
     ])
   })
 
-  it('rejects a pattern that is not a regular expression, and a filter kind not built yet', () => {
+  it('rejects a pattern that is not a regular expression', () => {
     assert.throws(() => keep([regex('(')]), { code: 'ORCH_BAD_PATTERN' })
-    assert.throws(() => keep([{ kind: 'pathLine', value: 'a.ts', line: 3 }]), {
-      code: 'ORCH_NOT_IMPLEMENTED',
+  })
+
+  it('selects the files a file:line filter names as a substring filter does (Vitest globs its path part alike)', () => {
+    const at = (value: string, line = 3): FileFilter => ({
+      kind: 'pathLine',
+      value,
+      line,
+      ignoreCase: true,
     })
+    assert.deepEqual(keep([at('src/alpha.test.ts')]), ['src/Alpha.test.ts'])
+    assert.deepEqual(keep([at('beta'), regex('gamma')]), ['src/beta.test.ts', 'lib/gamma.test.ts'])
   })
 
   it('keeps the files whose path from the root holds a substring, never the root itself', () => {
@@ -83,5 +91,49 @@ describe('selectFiles', () => {
       )
     assert.deepEqual(kept('src/'), ['src/Alpha.test.ts', 'src/beta.test.ts'])
     assert.deepEqual(kept('src'), ['src/Alpha.test.ts', 'src/beta.test.ts', 'srcx/b.test.ts'])
+  })
+})
+
+describe('locations', () => {
+  const at = (value: string, line: number): FileFilter => ({ kind: 'pathLine', value, line })
+  const filters = [
+    at('src/Alpha.test.ts', 4),
+    at('src/Alpha.test.ts', 9),
+    at('src/Alpha.test.ts', 4),
+    at('src/beta', 2),
+    { kind: 'substring', value: 'gamma' },
+  ] satisfies FileFilter[]
+
+  it('locationsOf gives the lines of the filters whose path resolves to the file, each once', () => {
+    assert.deepEqual(locationsOf('/project/src/Alpha.test.ts', filters, rootDir), [4, 9])
+    // A substring of the file's path names no file: only the whole path counts (`groupFilters`).
+    assert.deepEqual(locationsOf('/project/src/beta.test.ts', filters, rootDir), [])
+    assert.deepEqual(locationsOf('/project/lib/gamma.test.ts', filters, rootDir), [])
+  })
+
+  it('locationsOf resolves a relative path from the working directory', () => {
+    assert.deepEqual(
+      locationsOf('/project/src/Alpha.test.ts', [at('Alpha.test.ts', 7)], '/project/src'),
+      [7],
+    )
+    assert.deepEqual(
+      locationsOf('/project/src/Alpha.test.ts', [at('Alpha.test.ts', 7)], rootDir),
+      [],
+    )
+  })
+
+  it('missingLocationFile names the first filter whose file the run did not find, from the working directory', () => {
+    const found = new Set(files.map((entry) => entry.path))
+    assert.equal(missingLocationFile(found, [at('src/Alpha.test.ts', 1)], rootDir), undefined)
+    assert.equal(missingLocationFile(found, [at('src/beta', 2)], rootDir), 'src/beta')
+    assert.equal(
+      missingLocationFile(found, [at('gone.test.ts', 1), at('src/beta', 2)], '/project/src'),
+      'gone.test.ts',
+    )
+    // A plain filter is never missing.
+    assert.equal(
+      missingLocationFile(found, [{ kind: 'substring', value: 'zzz' }], rootDir),
+      undefined,
+    )
   })
 })

@@ -1136,6 +1136,7 @@ export interface FileJob {
     readonly file: string;
     // (undocumented)
     readonly fileId: TaskId;
+    readonly lines?: readonly number[];
     readonly logHeapUsage?: true;
     readonly staleModules?: readonly string[];
     readonly testIds?: readonly TaskId[];
