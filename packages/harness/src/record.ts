@@ -52,6 +52,7 @@ import {
   TRACE_ENV,
   traceSetupSource,
   vitestConfigSource,
+  vitestRecorderReporters,
 } from './internal/runner-config.ts'
 import { hermeticGitEnv, initRepo, runScmSteps, withoutGitVariables } from './internal/scm.ts'
 import { assertTraceFromOneFile, readTrace } from './internal/trace.ts'
@@ -584,15 +585,27 @@ async function runUnderRunner(
           ]
   } else {
     const configFile = path.join(workDir, 'vitest.config.ts')
-    await writeFile(configFile, vitestConfigSource(workDir, setupFile, profile, configOptions))
+    const reporters = vitestRecorderReporters({
+      overlay,
+      jsonOutputFile: outputFile,
+      ...(captureDiff ? { diffReporter: DIFF_REPORTER_PATH } : {}),
+      ...(spec?.defaultReporters === true ? { defaultReporters: true } : {}),
+    })
+    await writeFile(
+      configFile,
+      vitestConfigSource(workDir, setupFile, profile, {
+        ...configOptions,
+        ...(reporters.configReporters === undefined
+          ? {}
+          : { vitestReporters: reporters.configReporters }),
+      }),
+    )
     commandArgs = (extra) => [
       install.bin,
       'run',
       '--config',
       configFile,
-      '--reporter=json',
-      `--outputFile=${outputFile}`,
-      ...(captureDiff ? [`--reporter=${DIFF_REPORTER_PATH}`] : []),
+      ...reporters.args,
       ...extra,
     ]
   }

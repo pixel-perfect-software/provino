@@ -1,0 +1,18 @@
+{
+  "description": "Vitest 5.0.5's github-actions reporter, named on the command line, with GITHUB_ACTIONS set GITHUB_STEP_SUMMARY a file in the work directory, and the three variables its file links read (GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_WORKSPACE as `.`) pinned, so a CI runner's own values never reach the summary: an `::error` annotation per error of a failed test or suite (file, title, line and column of the nearest frame in the project, the printed error as the message, escaped), and the job summary appended to that file (file and test counts, skips and todos, a flaky test that passed on its second attempt). Only the annotation lines of stdout are kept. Three `annotate()` calls print a `::notice`, a `::warning` and a `::notice` titled with the custom type. A black-box run; held by `provino vitest` (`vitest-github-actions.test.ts`).",
+  "runners": ["vitest"],
+  "env": {
+    "GITHUB_ACTIONS": "true",
+    "GITHUB_STEP_SUMMARY": ".harness-out/summary.md",
+    "GITHUB_REPOSITORY": "provino-fixture/repo",
+    "GITHUB_SHA": "0123456789abcdef",
+    "GITHUB_WORKSPACE": "."
+  },
+  "run": {
+    "argv": {
+      "vitest": ["--reporter=github-actions"]
+    },
+    "capture": ["exitCode", "stdout", "file:.harness-out/summary.md"],
+    "keepLines": "^::"
+  }
+}

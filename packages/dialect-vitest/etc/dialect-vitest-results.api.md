@@ -4,10 +4,96 @@
 
 ```ts
 
+import { FileInfo } from 'provino/internal/types';
+import { FileResult } from 'provino/internal/types';
 import { Reporter } from 'provino/internal/types';
+import { RunSummary } from 'provino/internal/types';
+import { SerializedError } from 'provino/internal/types';
+import { SuiteTask } from 'provino/internal/types';
+import { TaskId } from 'provino/internal/types';
+import { TaskNode } from 'provino/internal/types';
+import { TaskResult } from 'provino/internal/types';
+import { TestTask } from 'provino/internal/types';
+import { UnhandledErrorOrigin } from 'provino/internal/types';
+
+// @public
+export function createVitestGitHubActions(run: VitestGitHubActionsRun, options?: VitestGitHubActionsOptions): Reporter;
+
+// @public
+export function createVitestJUnit(run: VitestJUnitRun, options?: VitestJUnitOptions): Reporter;
+
+// @public
+export function createVitestReporterHost(options: VitestReporterHostOptions): Reporter;
 
 // @public
 export function createVitestResults(options: VitestResultsOptions): VitestResults;
+
+// @public
+export function createVitestRunFold(roots: readonly string[], options?: {
+    readonly logs?: boolean;
+}): VitestRunFold;
+
+// @public
+export function loadVitestReporter(specifier: string, options: Readonly<Record<string, unknown>>, root: string): Promise<VitestReporter>;
+
+// @public
+export interface VitestAnnotation {
+    // (undocumented)
+    readonly location?: {
+        readonly file: string;
+        readonly line: number;
+        readonly column: number;
+    };
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly type: string;
+}
+
+// @public
+export interface VitestGitHubActionsOptions {
+    // (undocumented)
+    readonly displayAnnotations?: boolean;
+    // (undocumented)
+    readonly jobSummary?: {
+        readonly title?: string;
+        readonly enabled?: boolean;
+        readonly outputPath?: string | undefined;
+        readonly fileLinks?: VitestJobSummaryFileLinks;
+    };
+    // (undocumented)
+    readonly onWritePath?: (path: string) => string;
+}
+
+// @public
+export interface VitestGitHubActionsRun {
+    readonly env: Readonly<Record<string, string | undefined>>;
+    readonly fold?: VitestRunFold;
+    readonly log: (text: string) => void | Promise<void>;
+    readonly name?: string;
+    readonly root: string;
+    readonly roots: readonly string[];
+    readonly warn: (text: string) => void;
+}
+
+// @public
+export interface VitestHostedProject {
+    readonly config: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly root: string;
+}
+
+// @public
+export interface VitestJobSummaryFileLinks {
+    // (undocumented)
+    readonly commitHash?: string | undefined;
+    // (undocumented)
+    readonly repository?: string | undefined;
+    // (undocumented)
+    readonly workspacePath?: string | undefined;
+}
 
 // @public
 export interface VitestJsonAssertionResult {
@@ -85,6 +171,126 @@ export interface VitestJsonTestResult {
 }
 
 // @public
+export interface VitestJUnitClassnameVariables {
+    // (undocumented)
+    readonly basename: string;
+    // (undocumented)
+    readonly classname: string;
+    // (undocumented)
+    readonly displayName: string;
+    // (undocumented)
+    readonly filename: string;
+    // (undocumented)
+    readonly filepath: string;
+    // (undocumented)
+    readonly suitename: string;
+    // (undocumented)
+    readonly title: string;
+}
+
+// @public
+export interface VitestJUnitOptions {
+    // (undocumented)
+    readonly addFileAttribute?: boolean;
+    // (undocumented)
+    readonly ancestorSeparator?: string;
+    // (undocumented)
+    readonly classnameTemplate?: string | ((vars: VitestJUnitClassnameVariables) => string);
+    // (undocumented)
+    readonly hostname?: string;
+    // (undocumented)
+    readonly includeConsoleOutput?: boolean;
+    // (undocumented)
+    readonly outputFile?: string;
+    // (undocumented)
+    readonly stackTrace?: boolean;
+    // (undocumented)
+    readonly stdout?: boolean;
+    // (undocumented)
+    readonly suiteName?: string;
+    // (undocumented)
+    readonly suiteNameTemplate?: string | ((vars: VitestJUnitSuiteNameVariables) => string);
+    // (undocumented)
+    readonly titleTemplate?: string | ((vars: VitestJUnitClassnameVariables) => string);
+}
+
+// @public
+export interface VitestJUnitRun {
+    readonly fold?: VitestRunFold;
+    readonly now?: () => Date;
+    readonly root: string;
+    readonly roots: readonly string[];
+    readonly write: (xml: string) => void | Promise<void>;
+}
+
+// @public
+export interface VitestJUnitSuiteNameVariables {
+    // (undocumented)
+    readonly basename: string;
+    // (undocumented)
+    readonly displayName: string;
+    // (undocumented)
+    readonly filename: string;
+    // (undocumented)
+    readonly filepath: string;
+    // (undocumented)
+    readonly title: string;
+}
+
+// @public
+export interface VitestReportedHook {
+    // (undocumented)
+    readonly entity: VitestTestModule | VitestTestSuite | VitestTestCase;
+    // (undocumented)
+    readonly name: "beforeAll" | "afterAll" | "beforeEach" | "afterEach";
+}
+
+// @public
+export type VitestReporter = Readonly<Record<string, unknown>>;
+
+// @public
+export class VitestReporterHostError extends Error {
+    constructor(code: VitestReporterHostErrorCode, message: string, options?: {
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code: VitestReporterHostErrorCode;
+    // (undocumented)
+    override readonly name = "VitestReporterHostError";
+}
+
+// @public
+export type VitestReporterHostErrorCode = "VITEST_DIALECT_NOT_BUILT" | "VITEST_REPORTER_LOAD";
+
+// @public
+export interface VitestReporterHostOptions {
+    readonly config: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly error: (text: string) => void;
+    readonly log: (text: string) => void;
+    readonly projects: readonly VitestHostedProject[];
+    // (undocumented)
+    readonly reporters: readonly VitestReporter[];
+}
+
+// @public
+export function vitestReportFile(options: VitestReportFileOptions): {
+    readonly path: string | undefined;
+    readonly write: (text: string) => Promise<void>;
+};
+
+// @public
+export interface VitestReportFileOptions {
+    readonly extension: string;
+    readonly log: (text: string) => void | Promise<void>;
+    readonly name: string;
+    readonly outputFile: unknown;
+    readonly own?: unknown;
+    readonly root: string;
+    readonly stdout?: boolean;
+}
+
+// @public
 export interface VitestResults {
     // (undocumented)
     json(): VitestJsonResults;
@@ -98,6 +304,12 @@ export interface VitestResultsOptions {
     readonly now?: () => number;
     readonly passWithNoTests: boolean;
     readonly roots: readonly string[];
+}
+
+// @public
+export interface VitestRunFold {
+    // (undocumented)
+    readonly reporter: Reporter;
 }
 
 // @public
@@ -133,6 +345,168 @@ export interface VitestSnapshotSummary {
     readonly unmatched: number;
     // (undocumented)
     readonly updated: number;
+}
+
+// @public
+export class VitestTestCase extends ReportedTask<TestTask> {
+    // (undocumented)
+    annotations(): readonly VitestAnnotation[];
+    // (undocumented)
+    artifacts(): readonly unknown[];
+    benchmarks(): readonly unknown[];
+    // (undocumented)
+    diagnostic(): VitestTestDiagnostic | undefined;
+    // (undocumented)
+    protected get kind(): "TestCase";
+    // (undocumented)
+    ok(): boolean;
+    // (undocumented)
+    get options(): Readonly<Record<string, unknown>>;
+    // (undocumented)
+    result(): VitestTestResult;
+    // (undocumented)
+    skipped(): boolean;
+    // (undocumented)
+    get tags(): readonly string[];
+    // (undocumented)
+    toJSON(): {
+        readonly type: "test";
+        readonly fullName: string;
+    };
+    // (undocumented)
+    readonly type = "test";
+}
+
+// @public
+export interface VitestTestDiagnostic {
+    // (undocumented)
+    readonly duration: number;
+    // (undocumented)
+    readonly flaky: boolean;
+    // (undocumented)
+    readonly heap: number | undefined;
+    // (undocumented)
+    readonly repeatCount: number;
+    // (undocumented)
+    readonly retryCount: number;
+    // (undocumented)
+    readonly slow: boolean;
+    // (undocumented)
+    readonly startTime: number;
+}
+
+// @public
+export class VitestTestModule {
+    // @internal
+    constructor(entities: ReportedEntities, file: FileState);
+    // (undocumented)
+    get children(): VitestTestCollection;
+    // (undocumented)
+    diagnostic(): {
+        readonly environmentSetupDuration: number;
+        readonly prepareDuration: number;
+        readonly collectDuration: number;
+        readonly setupDuration: number;
+        readonly duration: number;
+        readonly heap: number | undefined;
+        readonly importDurations: Readonly<Record<string, never>>;
+    };
+    errors(): readonly SerializedError[];
+    // (undocumented)
+    get id(): TaskId;
+    // (undocumented)
+    get location(): undefined;
+    // (undocumented)
+    meta(): Readonly<Record<string, unknown>>;
+    // (undocumented)
+    get moduleId(): string;
+    // (undocumented)
+    ok(): boolean;
+    // (undocumented)
+    get project(): VitestTestProject;
+    // (undocumented)
+    get relativeModuleId(): string;
+    state(): "queued" | "pending" | "passed" | "failed" | "skipped";
+    // (undocumented)
+    get task(): never;
+    // (undocumented)
+    toJSON(): {
+        readonly type: "module";
+        readonly moduleId: string;
+    };
+    // (undocumented)
+    toTestSpecification(): never;
+    // (undocumented)
+    readonly type = "module";
+    // (undocumented)
+    get viteEnvironment(): never;
+}
+
+// @public
+export class VitestTestProject {
+    // @internal
+    constructor(name: string, config: Readonly<Record<string, unknown>>, globalConfig: Readonly<Record<string, unknown>>, vitest: () => unknown);
+    // (undocumented)
+    get browser(): undefined;
+    // (undocumented)
+    readonly config: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    getProvidedContext(): never;
+    // (undocumented)
+    readonly globalConfig: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    provide(): never;
+    // (undocumented)
+    get serializedConfig(): never;
+    // (undocumented)
+    toJSON(): {
+        readonly name: string;
+    };
+    // (undocumented)
+    get vite(): never;
+    // (undocumented)
+    get vitest(): unknown;
+}
+
+// @public
+export type VitestTestResult = {
+    readonly state: "pending";
+    readonly errors: undefined;
+} | {
+    readonly state: "passed";
+    readonly errors: readonly SerializedError[] | undefined;
+} | {
+    readonly state: "failed";
+    readonly errors: readonly SerializedError[];
+} | {
+    readonly state: "skipped";
+    readonly errors: undefined;
+    readonly note: string | undefined;
+};
+
+// @public
+export class VitestTestSuite extends ReportedTask<SuiteTask> {
+    // (undocumented)
+    get children(): VitestTestCollection;
+    // (undocumented)
+    errors(): readonly SerializedError[];
+    // (undocumented)
+    protected get kind(): "TestSuite";
+    // (undocumented)
+    ok(): boolean;
+    // (undocumented)
+    get options(): Readonly<Record<string, unknown>>;
+    // (undocumented)
+    state(): "pending" | "passed" | "failed" | "skipped";
+    // (undocumented)
+    toJSON(): {
+        readonly type: "suite";
+        readonly fullName: string;
+    };
+    // (undocumented)
+    readonly type = "suite";
 }
 
 // (No @packageDocumentation comment for this package)

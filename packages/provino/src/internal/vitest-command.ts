@@ -3,9 +3,7 @@
 // reader finds, run by the same coordinator as `provino run`, and ended with Vitest's exit codes.
 // It runs once, as `vitest run` does: `watch` and `--watch` are refused (D175).
 
-import { mkdir, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
-import { dirname, resolve } from 'node:path'
 import { type ResolvedProject, resolveNeutralProject } from '@provino/config'
 import {
   readVitestConfig,
@@ -16,12 +14,17 @@ import {
   vitestEnvironmentRef,
   vitestNodeDialect,
 } from '@provino/dialect-vitest/node'
+import type {
+  VitestGitHubActionsOptions,
+  VitestJUnitOptions,
+} from '@provino/dialect-vitest/results'
 import type { ShardSpec } from '@provino/orchestrator'
 import type { TextSink } from '@provino/reporters'
 import type { Diagnostic, EnvironmentRef, FileFilter, NeutralProject } from '@provino/types'
 import type { ReporterChoice } from '../types.ts'
 import { usageMessage } from './describe.ts'
 import { type ExecuteOptions, executeProject } from './execute.ts'
+import type { VitestReporterEntry } from './vitest-reporters.ts'
 
 /**
  * Where the command reads and writes.
@@ -76,14 +79,37 @@ const TEXT_REPORTERS: Readonly<Record<string, ReporterChoice | null>> = {
 
 /** Vitest's built-in reporter names Provino refuses by name, with why. */
 const REFUSED_REPORTERS: Readonly<Record<string, string>> = {
-  junit: 'not built yet',
-  'github-actions': 'not built yet',
   tap: 'not supported under provino vitest',
   'tap-flat': 'not supported under provino vitest',
   'hanging-process': 'not supported under provino vitest',
   blob: 'not supported: --merge-reports is not built',
   html: 'not supported: @vitest/ui is not run',
   tree: 'not supported under provino vitest',
+}
+
+/**
+ * The options Provino applies for each of Vitest's reporters it builds: every option of
+ * `JUnitOptions` and `GithubActionsReporterOptions` at v5.0.5 (junit.ts L51-L130,
+ * github-actions.ts L15-L27).
+ */
+const VITEST_REPORTER_OPTIONS = {
+  junit: [
+    'outputFile',
+    'stdout',
+    'classnameTemplate',
+    'titleTemplate',
+    'suiteNameTemplate',
+    'ancestorSeparator',
+    'suiteName',
+    'includeConsoleOutput',
+    'addFileAttribute',
+    'hostname',
+    'stackTrace',
+  ],
+  'github-actions': ['onWritePath', 'displayAnnotations', 'jobSummary'],
+} as const satisfies {
+  readonly junit: readonly (keyof VitestJUnitOptions)[]
+  readonly 'github-actions': readonly (keyof VitestGitHubActionsOptions)[]
 }
 
 class VitestCommandError extends Error {}
@@ -124,8 +150,14 @@ function report(diagnostics: readonly Diagnostic[], stderr: NodeJS.WritableStrea
 }
 
 /** A reporter entry of `--reporter` or `test.reporters`: its name and the keys of its options. */
-function reporterEntry(entry: unknown): { readonly name: string; readonly options: Rec } {
+function reporterEntry(
+  entry: unknown,
+): { readonly name: string; readonly options: Rec } | { readonly instance: Rec } {
   if (typeof entry === 'string') return { name: entry, options: {} }
+  // A reporter object or instance placed in the config (the config loads here, in the coordinator).
+  if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
+    return { instance: entry as Rec }
+  }
   if (Array.isArray(entry) && typeof entry[0] === 'string') {
     const options: unknown = entry[1]
     return {
@@ -133,7 +165,7 @@ function reporterEntry(entry: unknown): { readonly name: string; readonly option
       options: typeof options === 'object' && options !== null ? (options as Rec) : {},
     }
   }
-  throw new VitestCommandError('a reporter object or class is not supported under provino vitest')
+  throw new VitestCommandError('a reporter class or function is not supported under provino vitest')
 }
 
 type Rec = Readonly<Record<string, unknown>>
@@ -152,10 +184,20 @@ interface ReporterPlan {
   readonly json: boolean
   /** The json reporter's own `outputFile`, which comes before `test.outputFile` (JsonReporter). */
   readonly jsonOutputFile?: string
+  /** Vitest's own reporters: `junit`, `github-actions`, modules and instances, in their order. */
+  readonly vitest: readonly VitestReporterEntry[]
 }
 
-/** `--reporter` over `test.reporters` (the command line replaces the config's list, as in Vitest). */
-function reporterPlan(cli: unknown, config: unknown): ReporterPlan {
+/**
+ * `--reporter` over `test.reporters` (the command line replaces the config's list, as in Vitest).
+ * With neither, Vitest's default list adds `github-actions` under `GITHUB_ACTIONS=true`
+ * (defaults.ts L108-L111, `cli/vitest-github-actions-default`).
+ */
+function reporterPlan(
+  cli: unknown,
+  config: unknown,
+  env: Readonly<Record<string, string | undefined>>,
+): ReporterPlan {
   const given = cli ?? config
   // A name, a `[name, options]` pair, or a list of either.
   const pair =
@@ -167,13 +209,30 @@ function reporterPlan(cli: unknown, config: unknown): ReporterPlan {
     !Array.isArray(given[1])
   const list: readonly unknown[] =
     given === undefined ? [] : pair || !Array.isArray(given) ? [given] : given
-  if (list.length === 0) return { text: undefined, json: false }
+  if (list.length === 0) {
+    const vitest: readonly VitestReporterEntry[] =
+      env.GITHUB_ACTIONS === 'true' ? [{ kind: 'github-actions', options: {} }] : []
+    return { text: undefined, json: false, vitest }
+  }
   const text: ReporterChoice[] = []
+  const vitest: VitestReporterEntry[] = []
   let implicit = false
   let json = false
   let jsonOutputFile: string | undefined
   for (const entry of list) {
-    const { name, options } = reporterEntry(entry)
+    const parsed = reporterEntry(entry)
+    if ('instance' in parsed) {
+      vitest.push({ kind: 'instance', reporter: parsed.instance })
+      continue
+    }
+    const { name, options } = parsed
+    if (name === 'junit' || name === 'github-actions') {
+      refuseOptions(name, options, VITEST_REPORTER_OPTIONS[name])
+      vitest.push(
+        name === 'junit' ? { kind: 'junit', options } : { kind: 'github-actions', options },
+      )
+      continue
+    }
     if (name === 'json') {
       refuseOptions(name, options, ['outputFile'])
       json = true
@@ -188,27 +247,16 @@ function reporterPlan(cli: unknown, config: unknown): ReporterPlan {
       continue
     }
     const refused = REFUSED_REPORTERS[name]
-    throw new VitestCommandError(
-      refused === undefined
-        ? `the reporter "${name}" is not supported under provino vitest (a custom reporter module is not hosted yet)`
-        : `the reporter "${name}" is ${refused}`,
-    )
+    if (refused !== undefined) throw new VitestCommandError(`the reporter "${name}" is ${refused}`)
+    // Any other name is a module: a path from the root or a package (`createReporters`).
+    vitest.push({ kind: 'module', specifier: name, options })
   }
   return {
     text: implicit && text.length === 0 ? undefined : text,
     json,
     ...(jsonOutputFile === undefined ? {} : { jsonOutputFile }),
+    vitest,
   }
-}
-
-/** `outputFile`: a path for every reporter, or one per reporter name (`getOutputFile`). */
-function outputFileFor(outputFile: unknown, reporter: string): string | undefined {
-  if (typeof outputFile === 'string') return outputFile
-  if (typeof outputFile === 'object' && outputFile !== null) {
-    const own = (outputFile as Record<string, unknown>)[reporter]
-    return typeof own === 'string' ? own : undefined
-  }
-  return undefined
 }
 
 /** `--shard=<index>/<count>`, checked as `resolveConfig` does (resolveConfig.ts L351-L368). */
@@ -329,8 +377,9 @@ export async function runVitestCommand(
 
     const plan =
       io.reporters === undefined
-        ? reporterPlan(options.reporter, rootTest.reporters)
-        : { text: io.reporters, json: false }
+        ? // What the file gave, not `test`: the defaults hold `['default']`, which is no choice.
+          reporterPlan(options.reporter, read.root.given.reporters, env)
+        : { text: io.reporters, json: false, vitest: [] }
     // Only a json run reads the results module (D115, `speed`).
     const results = plan.json
       ? (await import('@provino/dialect-vitest/results')).createVitestResults({
@@ -340,6 +389,25 @@ export async function runVitestCommand(
             options.includeTaskLocation === true || rootTest.includeTaskLocation === true,
         })
       : undefined
+    // Only a run that names one of Vitest's own reporters loads them (D115, `speed`).
+    const vitestReporters =
+      plan.vitest.length === 0
+        ? undefined
+        : await (await import('./vitest-reporters.ts')).setUpVitestReporters(plan.vitest, {
+            // Each project's own `test` keys are not read back from the reader: its name and root
+            // over the root's.
+            projects: projects.map((each) => ({
+              name: each.name,
+              root: each.rootDir,
+              config: { ...rootTest, root: each.rootDir, name: each.name },
+            })),
+            root: read.root.root,
+            config: { ...rootTest, root: read.root.root },
+            outputFile: options.outputFile ?? rootTest.outputFile,
+            stdout,
+            stderr,
+            env,
+          })
     const maxWorkers = maxWorkersOf(rootTest.maxWorkers, rootTest.fileParallelism)
     const shard = shardOf(options.shard)
     const bail = typeof rootTest.bail === 'number' && rootTest.bail > 0 ? rootTest.bail : undefined
@@ -356,12 +424,20 @@ export async function runVitestCommand(
       cwd,
       stdout,
       stderr,
-      // Only `json`: no text at all, as Vitest prints only the report's line.
-      ...(plan.text === undefined
+      // Only `json` or Vitest's own reporters: no text at all, as Vitest prints only theirs.
+      ...(plan.text === undefined ? {} : { reporters: plan.text }),
+      ...(results === undefined && vitestReporters === undefined
         ? {}
-        : { reporters: plan.text.length === 0 && plan.json ? [] : plan.text }),
-      ...(results === undefined ? {} : { leadingReporters: [results.reporter] }),
-      env,
+        : {
+            leadingReporters: [
+              ...(results === undefined ? [] : [results.reporter]),
+              ...(vitestReporters ?? []),
+            ],
+          }),
+      // Vitest's own github-actions annotates the run: Provino's would say it again.
+      env: plan.vitest.some((entry) => entry.kind === 'github-actions')
+        ? { ...env, GITHUB_ACTIONS: undefined }
+        : env,
       display: {
         ...(silent === true ? { silent: true } : {}),
         ...(request.colour === undefined ? {} : { colour: request.colour }),
@@ -388,9 +464,8 @@ export async function runVitestCommand(
             ? undefined
             : {
                 text: JSON.stringify(results.json()),
-                outputFile:
-                  plan.jsonOutputFile ??
-                  outputFileFor(options.outputFile ?? rootTest.outputFile, 'json'),
+                outputFile: plan.jsonOutputFile,
+                runOutputFile: options.outputFile ?? rootTest.outputFile,
               },
         root: read.root.root,
         stdout,
@@ -407,6 +482,11 @@ export async function runVitestCommand(
       stderr.write(`Error: ${error.message}\n`)
       return VITEST_ERROR_EXIT
     }
+    if (isReporterLoadError(error)) {
+      // Vitest prints the start error and its cause (cli-api.ts L170-L194), exit 1.
+      stderr.write(`Error: ${error.message}\n${causeText(error.cause)}`)
+      return VITEST_ERROR_EXIT
+    }
     const message = usageMessage(error)
     if (message === undefined) throw error
     stderr.write(`${message}\n`)
@@ -414,12 +494,32 @@ export async function runVitestCommand(
   }
 }
 
+/** A reporter module that failed to load (`VITEST_REPORTER_LOAD`), without loading the results entry. */
+function isReporterLoadError(error: unknown): error is Error {
+  return (
+    error instanceof Error && (error as { readonly code?: unknown }).code === 'VITEST_REPORTER_LOAD'
+  )
+}
+
+/** `Caused by: <name>: <message>` for each cause down the chain. */
+function causeText(cause: unknown): string {
+  if (cause === undefined) return ''
+  if (!(cause instanceof Error)) return `Caused by: ${String(cause)}\n`
+  return `Caused by: ${cause.name}: ${cause.message}\n${causeText(cause.cause)}`
+}
+
 /** What a run prints after its reporters: Vitest's no-files line, then the json report. */
 async function afterRun(
   noFiles: boolean,
   then: {
     readonly passWithNoTests: boolean
-    readonly json: { readonly text: string; readonly outputFile: string | undefined } | undefined
+    readonly json:
+      | {
+          readonly text: string
+          readonly outputFile: string | undefined
+          readonly runOutputFile: unknown
+        }
+      | undefined
     readonly root: string
     readonly stdout: TextSink
     readonly stderr: NodeJS.WritableStream
@@ -432,25 +532,16 @@ async function afterRun(
     else then.stderr.write('No test files found, exiting with code 1\n\n')
   }
   if (then.json !== undefined) {
-    await writeJsonReport(then.json.text, then.json.outputFile, then.root, then.stdout)
+    const { vitestReportFile } = await import('@provino/dialect-vitest/results')
+    await vitestReportFile({
+      root: then.root,
+      name: 'json',
+      extension: 'json',
+      own: then.json.outputFile,
+      outputFile: then.json.runOutputFile,
+      log: async (text) => {
+        await then.stdout.write(`${text}\n`)
+      },
+    }).write(then.json.text)
   }
-}
-
-/**
- * `JsonReporter.writeReport` (reporters/json.ts L227-L246): to `outputFile` (from the root), else to
- * `<root>/.vitest/json/output.json` (`createReport('json')`), and Vitest's line on stdout.
- */
-async function writeJsonReport(
-  text: string,
-  outputFile: string | undefined,
-  root: string,
-  stdout: TextSink,
-): Promise<void> {
-  const reportFile =
-    outputFile === undefined
-      ? resolve(root, '.vitest', 'json', 'output.json')
-      : resolve(root, outputFile)
-  await mkdir(dirname(reportFile), { recursive: true })
-  await writeFile(reportFile, text, 'utf-8')
-  await stdout.write(`JSON report written to ${reportFile}\n`)
 }
