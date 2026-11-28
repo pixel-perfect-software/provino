@@ -38,6 +38,7 @@ export interface ViteBridgePlugin {
 export interface ViteBridgeResult {
   /** `resolveConfig(...).test`, after every plugin's `config` hook. */
   readonly test: Readonly<Record<string, unknown>>
+  /** The JSX settings, when they differ from what a resolve with no config file has; else `null`. */
   readonly jsx: ViteJsxSettings | null
   /**
    * `define` as Vitest 5.0.5 applies it: not a text replacement. A plain-identifier key with a JSON
@@ -48,9 +49,12 @@ export interface ViteBridgeResult {
    */
   readonly defines: Readonly<Record<string, unknown>>
   readonly scriptDefines: Readonly<Record<string, string>>
+  /** The `resolve.conditions` the config or its plugins add to what a resolve with no config file has. */
   readonly resolveConditions: readonly string[]
   /** The user's plugins, in Vite's hook order: Vite's and Vitest's own are left out. */
   readonly plugins: readonly ViteBridgePlugin[]
+  /** The names of Vite's and Vitest's own plugins (a resolve with no config file), repeats kept. */
+  readonly baseline: readonly string[]
   /** A hash of the config file's text, or `null` when there is no file. */
   readonly configHash: string | null
   readonly warnings: readonly string[]
@@ -67,6 +71,12 @@ export interface ViteBridgeOptions {
   readonly mode: string
   /** Command-line options, as `resolveConfig`'s first argument takes them. */
   readonly cliOptions?: Readonly<Record<string, unknown>>
+  /**
+   * The baseline's plugin names (`ViteBridgeResult.baseline`) when an earlier bridge found them: the
+   * second resolve with no config file is skipped (a worker's), and `jsx` and `resolveConditions`
+   * are then read without a baseline to compare with.
+   */
+  readonly baseline?: readonly string[]
 }
 
 /**
@@ -208,6 +218,7 @@ export async function loadViteBridge(options: ViteBridgeOptions): Promise<Loaded
       scriptDefines: {},
       resolveConditions: [],
       plugins: [],
+      baseline: [],
       configHash: null,
       warnings: [warning],
     },
@@ -231,19 +242,28 @@ export async function loadViteBridge(options: ViteBridgeOptions): Promise<Loaded
   })
   // Vite's and Vitest's own plugins are what a resolve with the same options and no config file
   // has: counted by name, so a user plugin that shares a built-in's name is still the user's.
+  const bare =
+    options.baseline === undefined
+      ? await resolveConfig({ ...options.cliOptions, root, config: false, mode })
+      : null
+  const baselineNames = bare === null ? (options.baseline ?? []) : pluginsOf(bare).map(nameOf)
   const baseline = new Map<string, number>()
-  for (const plugin of pluginsOf(
-    await resolveConfig({ ...options.cliOptions, root, config: false, mode }),
-  )) {
-    baseline.set(nameOf(plugin), (baseline.get(nameOf(plugin)) ?? 0) + 1)
-  }
+  for (const name of baselineNames) baseline.set(name, (baseline.get(name) ?? 0) + 1)
   const user = pluginsOf(resolved).filter((plugin) => {
     const left = baseline.get(nameOf(plugin)) ?? 0
     if (left === 0) return true
     baseline.set(nameOf(plugin), left - 1)
     return false
   })
-  const resolve = isRec(resolved.resolve) ? resolved.resolve : {}
+  const conditionsOf = (config: Rec | null): readonly string[] => {
+    const resolve = config !== null && isRec(config.resolve) ? config.resolve : {}
+    return Array.isArray(resolve.conditions)
+      ? resolve.conditions.filter((entry): entry is string => typeof entry === 'string')
+      : []
+  }
+  const bareConditions = new Set(conditionsOf(bare))
+  const jsx = viteJsxSettings(resolved)
+  const bareJsx = bare === null ? null : viteJsxSettings(bare)
   let configHash: string | null = null
   if (configFile !== false) {
     try {
@@ -255,17 +275,16 @@ export async function loadViteBridge(options: ViteBridgeOptions): Promise<Loaded
   return {
     result: {
       test: isRec(resolved.test) ? resolved.test : {},
-      jsx: viteJsxSettings(resolved),
+      jsx: JSON.stringify(jsx) === JSON.stringify(bareJsx) ? null : jsx,
       defines: isRec(resolved.test) && isRec(resolved.test.defines) ? resolved.test.defines : {},
       scriptDefines: scriptDefinesOf(resolved.test),
-      resolveConditions: Array.isArray(resolve.conditions)
-        ? resolve.conditions.filter((entry): entry is string => typeof entry === 'string')
-        : [],
+      resolveConditions: conditionsOf(resolved).filter((entry) => !bareConditions.has(entry)),
       plugins: user.map((plugin) => ({
         name: nameOf(plugin),
         version: versionOf(root, nameOf(plugin)),
         codeHash: codeHashOf(plugin),
       })),
+      baseline: baselineNames,
       configHash,
       warnings: [],
     },

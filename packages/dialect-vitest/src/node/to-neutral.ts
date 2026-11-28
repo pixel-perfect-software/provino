@@ -290,20 +290,37 @@ export function vitestProjectToNeutral(
   }
   // What the bridge applied (B25g): the plugins run in the worker, and a `define` whose every key
   // Vitest makes a global (a plain name with a JSON value) is `globalValues`.
+  const applied: readonly string[] = bridged === undefined ? [] : ['plugins', 'define']
   const scriptDefines = bridged === undefined ? [] : Object.keys(bridged.result.scriptDefines)
-  const applied = new Set<string>(
-    bridged === undefined ? [] : scriptDefines.length === 0 ? ['plugins', 'define'] : ['plugins'],
-  )
   if (scriptDefines.length > 0) {
     notApplied(
       diagnostics,
       'define',
       `define keys Vitest evaluates in the worker are read and not applied yet: ${scriptDefines.join(', ')}`,
     )
-    applied.add('define')
+  }
+  // What the bridge read and no neutral key carries: the JSX settings (the pipeline takes its own
+  // from the tsconfig) and the conditions the config or a plugin added.
+  if (bridged?.result.jsx != null) {
+    notApplied(
+      diagnostics,
+      'oxc.jsx',
+      'the JSX settings the Vite config resolves to are read and not applied yet',
+    )
+  }
+  if (
+    bridged !== undefined &&
+    bridged.result.resolveConditions.length > 0 &&
+    read(project.vite as Rec, 'resolve.conditions') === undefined
+  ) {
+    notApplied(
+      diagnostics,
+      'resolve.conditions',
+      `resolve.conditions a plugin adds are read and not applied yet: ${bridged.result.resolveConditions.join(', ')}`,
+    )
   }
   for (const key of ['define', 'resolve.conditions', 'plugins']) {
-    if (read(project.vite as Rec, key) === undefined || applied.has(key)) continue
+    if (read(project.vite as Rec, key) === undefined || applied.includes(key)) continue
     if (key === 'plugins' && !project.needsVite) continue
     notApplied(
       diagnostics,
