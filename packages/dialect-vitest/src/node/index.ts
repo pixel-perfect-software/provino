@@ -50,6 +50,7 @@ export {
 export { expandDotenv, loadVitestEnv, parseDotenv } from './env.ts'
 export { vitestEnvironmentRef } from './environment-ref.ts'
 export { VitestConfigError, type VitestConfigErrorCode } from './errors.ts'
+export { vitestFileOrder, vitestSequenceOf } from './file-order.ts'
 export {
   findViteConfigFile,
   findVitestConfig,

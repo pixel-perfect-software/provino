@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-line-file-not-found",
+  "files": [],
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "stderr": "Error: Couldn't find file missing.test.ts. Note when specifying the test location you have to specify the full test filename.",
+    "json": {
+      ".harness-out/vitest.json": null
+    }
+  }
+}

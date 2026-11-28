@@ -716,8 +716,7 @@ export const VITEST_CLI_OPTIONS: readonly VitestCliOption[] = [
     path: 'sequence.shuffle.files',
     description:
       'Run files in a random order. Long running tests will not start earlier if you enable this option. (default: false)',
-    support: 'refuse',
-    owner: PARKED,
+    support: 'config',
   },
   {
     flag: '--sequence.shuffle.tests',
@@ -1383,15 +1382,13 @@ export const VITEST_LIST_OPTIONS: readonly VitestCliOption[] = [
     flag: '--json [true/path]',
     path: 'json',
     description: 'Print collected tests as JSON or write to a file (Default: false)',
-    support: 'refuse',
-    owner: PARKED,
+    support: 'request',
   },
   {
     flag: '--filesOnly',
     path: 'filesOnly',
     description: 'Print only test files with out the test cases',
-    support: 'refuse',
-    owner: PARKED,
+    support: 'request',
   },
   {
     flag: '--staticParse',

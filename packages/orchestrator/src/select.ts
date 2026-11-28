@@ -1,6 +1,7 @@
 // U2/T11.13: a command line's file filters over the files a project's rules found. Jest's are
 // regular expressions (`TestPathPatterns`, jest-pattern 30.5.2) tested on the path, or exact paths
-// (`--runTestsByPath`); `substring` is Vitest's (project.ts L413-L423, T11.16).
+// (`--runTestsByPath`); `substring` is Vitest's (project.ts L413-L423, T11.16), and so is `pathLine`
+// (`file:line`), which also names lines (`resolveLocations`).
 import { isAbsolute, relative, resolve } from 'node:path'
 import type { FileFilter } from '@provino/types'
 import type { DiscoveredFile } from './discover.ts'
@@ -43,8 +44,9 @@ function toRegex(pattern: string): RegExp {
  * take over: Jest ignores its patterns then. A substring filter keeps a file whose path relative
  * to the root holds it, or holds it resolved from `cwd` and made relative to the root; an absolute
  * one keeps the files below it. Never the absolute path, so a word of the root's own path selects
- * nothing. `ignoreCase` folds both sides. A `pathLine` filter is not built yet
- * (`ORCH_NOT_IMPLEMENTED`).
+ * nothing. `ignoreCase` folds both sides. A `pathLine` filter selects files as a substring filter
+ * does (Vitest's `globTestSpecifications` globs the path part of every filter alike); which lines
+ * of a file run is `resolveLocations`.
  * @public
  */
 export function selectFiles(
@@ -53,14 +55,6 @@ export function selectFiles(
   options: SelectOptions,
 ): readonly DiscoveredFile[] {
   if (filters.length === 0) return files
-  for (const filter of filters) {
-    if (filter.kind === 'pathLine') {
-      throw new OrchestratorError(
-        'ORCH_NOT_IMPLEMENTED',
-        `a ${filter.kind} file filter is not supported yet`,
-      )
-    }
-  }
   const exact = filters.filter((filter) => filter.kind === 'path')
   if (exact.length > 0) {
     const wanted = new Set(exact.map((filter) => resolve(options.cwd, filter.value)))
@@ -70,7 +64,7 @@ export function selectFiles(
     .filter((filter) => filter.kind === 'regex')
     .map((filter) => ({ regex: toRegex(filter.value), absolute: isAbsolute(filter.value) }))
   const substrings = filters
-    .filter((filter) => filter.kind === 'substring')
+    .filter((filter) => filter.kind === 'substring' || filter.kind === 'pathLine')
     .map((filter) => substringMatcher(filter, options))
   return files.filter((file) => {
     const relativePath = relative(options.rootDir, file.path)
@@ -82,6 +76,41 @@ export function selectFiles(
       ) || substrings.some((matches) => matches(file.path, relativePath))
     )
   })
+}
+
+/**
+ * The lines each file runs at under `pathLine` filters, by the file's absolute path: a filter
+ * counts for the file its path part resolves to from `cwd` (the whole path, case-sensitive, as
+ * Vitest's `groupFilters` over `resolve(process.cwd(), filename)`, `specifications.ts` L51-L53), in
+ * the order the filters came, each line once. A filter whose file is none of `paths` (the files
+ * the run found, absolute) is `ORCH_LOCATION_FILE_NOT_FOUND`, as Vitest throws before any file
+ * runs (`specifications.ts` L82-L86); its `file` is the path from `cwd`. Which files are selected is
+ * `selectFiles`, which folds case for a filter that says so (Vitest's `filterFiles` folds both sides).
+ * @public
+ */
+export function resolveLocations(
+  paths: Iterable<string>,
+  filters: readonly FileFilter[],
+  cwd: string,
+): ReadonlyMap<string, readonly number[]> {
+  const found = new Set(paths)
+  const lines = new Map<string, number[]>()
+  for (const filter of filters) {
+    if (filter.kind !== 'pathLine') continue
+    const path = resolve(cwd, filter.value)
+    if (!found.has(path)) {
+      const file = relative(cwd, path)
+      throw new OrchestratorError(
+        'ORCH_LOCATION_FILE_NOT_FOUND',
+        `no test file ${file} for the location filter`,
+        { file },
+      )
+    }
+    const own = lines.get(path) ?? []
+    lines.set(path, own)
+    if (filter.line !== undefined && !own.includes(filter.line)) own.push(filter.line)
+  }
+  return lines
 }
 
 /** A `substring` filter as a test of a file's absolute path and its path from the root. */

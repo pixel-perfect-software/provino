@@ -1,0 +1,37 @@
+{
+  "description": "Vitest 5.0.5 `vitest list`: every project prefixes its tests with [name]. Held by provino vitest (provino's vitest-list.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "command": "list",
+    "argv": {
+      "vitest": []
+    },
+    "keepLines": "^(?!ERROR: failed to copy trust settings).+",
+    "emptyStreams": ["stdout", "stderr"],
+    "capture": ["exitCode", "stdout", "stderr"],
+    "raw": true
+  },
+  "vitestProjects": true,
+  "config": {
+    "vitest": {
+      "test": {
+        "projects": [
+          {
+            "extends": true,
+            "test": {
+              "name": "one",
+              "include": ["a.test.ts"]
+            }
+          },
+          {
+            "extends": true,
+            "test": {
+              "name": "two",
+              "include": ["b.test.ts"]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

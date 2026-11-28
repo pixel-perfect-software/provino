@@ -585,29 +585,35 @@ async function runUnderRunner(
           ]
   } else {
     const configFile = path.join(workDir, 'vitest.config.ts')
-    const reporters = vitestRecorderReporters({
-      overlay,
-      jsonOutputFile: outputFile,
-      ...(captureDiff ? { diffReporter: DIFF_REPORTER_PATH } : {}),
-      ...(spec?.defaultReporters === true ? { defaultReporters: true } : {}),
-    })
-    await writeFile(
-      configFile,
-      vitestConfigSource(workDir, setupFile, profile, {
-        ...configOptions,
-        ...(reporters.configReporters === undefined
-          ? {}
-          : { vitestReporters: reporters.configReporters }),
-      }),
-    )
-    commandArgs = (extra) => [
-      install.bin,
-      'run',
-      '--config',
-      configFile,
-      ...reporters.args,
-      ...extra,
-    ]
+    // `run.command: 'list'` (B25g): `vitest list`, which has no reporter, so no results file either.
+    if (spec?.command === 'list') {
+      await writeFile(configFile, vitestConfigSource(workDir, setupFile, profile, configOptions))
+      commandArgs = (extra) => [install.bin, 'list', '--config', configFile, ...extra]
+    } else {
+      const reporters = vitestRecorderReporters({
+        overlay,
+        jsonOutputFile: outputFile,
+        ...(captureDiff ? { diffReporter: DIFF_REPORTER_PATH } : {}),
+        ...(spec?.defaultReporters === true ? { defaultReporters: true } : {}),
+      })
+      await writeFile(
+        configFile,
+        vitestConfigSource(workDir, setupFile, profile, {
+          ...configOptions,
+          ...(reporters.configReporters === undefined
+            ? {}
+            : { vitestReporters: reporters.configReporters }),
+        }),
+      )
+      commandArgs = (extra) => [
+        install.bin,
+        'run',
+        '--config',
+        configFile,
+        ...reporters.args,
+        ...extra,
+      ]
+    }
   }
   // Git reads nothing from this machine, and a work directory with no repository of its own never
   // finds the checkout's (the ceiling is the work directory's parent).

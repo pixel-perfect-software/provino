@@ -14,6 +14,7 @@ import { FlagSpec } from 'provino/internal/types';
 import { JsonValue } from 'provino/internal/types';
 import { NeutralProject } from 'provino/internal/types';
 import { RunRequest } from 'provino/internal/types';
+import { ScheduleInput } from 'provino/internal/types';
 
 // @public
 export function createVitestConfigReader(options?: VitestReadOptions): ConfigReader<VitestRawConfig, VitestResolvedConfig>;
@@ -169,6 +170,9 @@ export function vitestEnvironmentRef(name: string, environmentOptions: {
 }, rootDir: string): EnvironmentRef;
 
 // @public
+export function vitestFileOrder(seed: number): (files: readonly ScheduleInput[]) => readonly ScheduleInput[];
+
+// @public
 export const vitestFlags: readonly FlagSpec[];
 
 // @public
@@ -244,6 +248,13 @@ export function vitestRootLayer(resolved: {
     readonly root: VitestResolvedProject;
     readonly projects: readonly VitestResolvedProject[];
 }): VitestRootLayer | undefined;
+
+// @public
+export function vitestSequenceOf(sequence: unknown): {
+    readonly files: boolean;
+    readonly tests: boolean;
+    readonly seed: number;
+};
 
 // (No @packageDocumentation comment for this package)
 

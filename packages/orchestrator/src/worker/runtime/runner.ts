@@ -1136,6 +1136,7 @@ export function createRuntimeRunner(): WorkerRunner {
     return {
       ...(job.testNamePattern === undefined ? {} : { testNamePattern: job.testNamePattern }),
       ...(job.testIds === undefined ? {} : { testIds: job.testIds }),
+      ...(job.lines === undefined ? {} : { lines: job.lines }),
       // Whatever the job carries is forwarded: core fails the file for a value that is not `true`.
       ...(job.collectOnly === undefined ? {} : { collectOnly: job.collectOnly }),
       // A randomized run shuffles every file with the run's seed.

@@ -17,7 +17,14 @@ import {
   runProject,
 } from '@provino/orchestrator'
 import { createReporterBus } from '@provino/reporters'
-import type { FileInfo, Reporter, ReporterBus, RunInfo, TaskId } from '@provino/types'
+import type {
+  FileInfo,
+  Reporter,
+  ReporterBus,
+  RunInfo,
+  ScheduleInput,
+  TaskId,
+} from '@provino/types'
 import { afterAll, describe, it } from 'provino'
 import {
   assertWorkersGone,
@@ -362,6 +369,35 @@ describe('runProject over inline workers', () => {
     const order = queuedOrder(second.seen)
     assert.equal(order[0], 'small-fails.test.js', 'the failed file runs first')
     assert.equal(order.length, 3)
+  })
+
+  it('queues the files in the order fileOrder gives, ignoring the sequencer, and refuses an order that is not a permutation', async () => {
+    const p = await makeProject({
+      'a.test.js': passing('a'.repeat(300)),
+      'b.test.js': passing('b'),
+      'c.test.js': passing('c'.repeat(100)),
+    })
+    const queuedOrder = (seen: readonly Seen[]): unknown[] =>
+      seen.filter((entry) => entry.name === 'file:queued').map((entry) => entry.detail.path)
+    const { seen } = await run(runtimeProject(p.dir), {
+      cache: false,
+      pool: { kind: 'inline', maxWorkers: 1 },
+      fileOrder: (files) => files.toReversed(),
+    })
+    assert.deepEqual(queuedOrder(seen), ['c.test.js', 'b.test.js', 'a.test.js'])
+    for (const bad of [
+      (files: readonly ScheduleInput[]) => files.slice(1),
+      (files: readonly ScheduleInput[]) => [...files.slice(1), files[1] as ScheduleInput],
+    ]) {
+      await assert.rejects(
+        run(runtimeProject(p.dir), {
+          cache: false,
+          pool: { kind: 'inline', maxWorkers: 1 },
+          fileOrder: bad,
+        }),
+        { code: 'ORCH_BAD_OPTION', message: /fileOrder/ },
+      )
+    }
   })
 
   it('runs and records nothing in the cache when it is off', async () => {

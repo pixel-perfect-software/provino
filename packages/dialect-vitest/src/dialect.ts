@@ -21,6 +21,7 @@ import type {
   ModuleScopeFactory,
   PolicyOverrides,
   ShapeTestError,
+  ShuffleFactory,
   SnapshotPrinterFactory,
 } from '@provino/types'
 import { VITEST_EACH_TITLE_TRUNCATE } from './each/title-truncate.ts'
@@ -62,6 +63,12 @@ export const vitestPolicy: PolicyOverrides = {
       'formatEachTitle',
     ),
     eachTitleTruncate: VITEST_EACH_TITLE_TRUNCATE,
+    // Vitest 5.0.5's `shuffle` over each suite's children (`src/runtime/shuffle.ts`): `--sequence.shuffle
+    // --sequence.seed=N` gives Vitest's order (`cli/vitest-shuffle-*` agree).
+    shuffle: moduleRef<ShuffleFactory>(
+      import.meta.resolve('@provino/dialect-vitest/runtime'),
+      'vitestShuffle',
+    ),
     // `functionCondition`: Vitest 5.0.5 never calls a function `retry.condition` and retries every
     // failure (runtime corpus `retry-condition-function` agrees). Honouring it here could turn a
     // green suite red, so this dialect keeps the outcome and warns (D7); neutral calls it.

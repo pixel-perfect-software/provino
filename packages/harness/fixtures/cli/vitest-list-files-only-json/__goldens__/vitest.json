@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-list-files-only-json",
+  "files": [],
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stdout": "[\n  {\n    \"file\": \"<root>/a.test.ts\"\n  },\n  {\n    \"file\": \"<root>/b.test.ts\"\n  }\n]",
+    "stderr": ""
+  }
+}

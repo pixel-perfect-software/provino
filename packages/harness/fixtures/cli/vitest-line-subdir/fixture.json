@@ -1,0 +1,14 @@
+{
+  "description": "Vitest 5.0.5 file:line filters: a path in a subdirectory with a location. Held by provino vitest (provino's vitest-file-line.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "argv": {
+      "vitest": ["sub/c.test.ts:2"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/vitest.json"],
+    "timeKeys": ["startTime", "endTime", "duration"],
+    "missingJson": ["json:.harness-out/vitest.json"],
+    "keepLines": "Error|Couldn.t find|No test found|Found \"-\"|includeTaskLocation",
+    "emptyStreams": ["stderr"]
+  }
+}

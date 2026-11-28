@@ -1,0 +1,14 @@
+{
+  "description": "Vitest 5.0.5 `vitest list`: a -t that matches no test lists nothing. Held by provino vitest (provino's vitest-list.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "command": "list",
+    "argv": {
+      "vitest": ["-t", "nothing matches this"]
+    },
+    "keepLines": "^(?!ERROR: failed to copy trust settings).+",
+    "emptyStreams": ["stdout", "stderr"],
+    "capture": ["exitCode", "stdout", "stderr"],
+    "raw": true
+  }
+}

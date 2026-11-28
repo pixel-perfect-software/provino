@@ -25,6 +25,14 @@ export {
   type VitestJUnitRun,
   type VitestJUnitSuiteNameVariables,
 } from './junit.ts'
+export {
+  createVitestList,
+  fileLines,
+  type VitestListCollector,
+  type VitestListedFile,
+  type VitestListedTest,
+  type VitestListOptions,
+} from './list.ts'
 export { loadVitestReporter } from './load-reporter.ts'
 export { type VitestReportFileOptions, vitestReportFile } from './report-file.ts'
 export {

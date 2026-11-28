@@ -685,11 +685,17 @@ describe('registration arguments', () => {
     )
   })
 
-  test('describe.shuffle fails with CORE_NOT_IMPLEMENTED', async () => {
-    const run = await runScript(({ describe }) => {
-      describe('d', { shuffle: true }, () => {})
+  test('the shuffle option of a describe is accepted: an unshuffled run keeps the declared order', async () => {
+    const run = await runScript(({ describe, test }, step) => {
+      describe('d', { shuffle: true }, () => {
+        test('a', () => step('a'))
+      })
+      describe('e', { shuffle: false }, () => {
+        test('b', () => step('b'))
+      })
     })
-    assert.deepEqual(fileCodes(run), ['CORE_NOT_IMPLEMENTED'])
+    assert.deepEqual(run.file.errors, [])
+    assert.deepEqual(run.trace, ['a', 'b'])
   })
 
   test('a class or function used as a name gives its own name', async () => {

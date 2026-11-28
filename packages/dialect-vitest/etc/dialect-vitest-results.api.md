@@ -23,6 +23,9 @@ export function createVitestGitHubActions(run: VitestGitHubActionsRun, options?:
 export function createVitestJUnit(run: VitestJUnitRun, options?: VitestJUnitOptions): Reporter;
 
 // @public
+export function createVitestList(options: VitestListOptions): VitestListCollector;
+
+// @public
 export function createVitestReporterHost(options: VitestReporterHostOptions): Reporter;
 
 // @public
@@ -32,6 +35,9 @@ export function createVitestResults(options: VitestResultsOptions): VitestResult
 export function createVitestRunFold(roots: readonly string[], options?: {
     readonly logs?: boolean;
 }): VitestRunFold;
+
+// @public
+export function fileLines(files: readonly VitestListedFile[], from: string): string[];
 
 // @public
 export function loadVitestReporter(specifier: string, options: Readonly<Record<string, unknown>>, root: string): Promise<VitestReporter>;
@@ -235,6 +241,48 @@ export interface VitestJUnitSuiteNameVariables {
     readonly filepath: string;
     // (undocumented)
     readonly title: string;
+}
+
+// @public
+export interface VitestListCollector {
+    errors(): readonly {
+        readonly file: string;
+        readonly error: SerializedError;
+    }[];
+    lines(): readonly string[];
+    // (undocumented)
+    readonly reporter: Reporter;
+    tests(): readonly VitestListedTest[];
+}
+
+// @public
+export interface VitestListedFile {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly projectName?: string;
+}
+
+// @public
+export interface VitestListedTest {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly location?: {
+        readonly line: number;
+        readonly column: number;
+    };
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly projectName?: string;
+}
+
+// @public
+export interface VitestListOptions {
+    readonly includeTaskLocation: boolean;
+    readonly projectNames: readonly string[];
+    readonly roots: readonly string[];
 }
 
 // @public

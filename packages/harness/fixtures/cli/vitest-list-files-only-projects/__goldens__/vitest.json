@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "cli/vitest-list-files-only-projects",
+  "files": [],
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stdout": "[one] a.test.ts\n[one] b.test.ts\n[two] a.test.ts\n[two] b.test.ts",
+    "stderr": ""
+  }
+}

@@ -172,6 +172,11 @@ export interface FileJob {
   readonly testNamePattern?: string
   /** Only these tests (slow-file splitting, IDE runs). */
   readonly testIds?: readonly TaskId[]
+  /**
+   * Only the tests and suites declared on these lines run, with everything under a suite on one
+   * (a `file:line` filter, `FileFilter` kind `pathLine`). A line no task is on fails the file.
+   */
+  readonly lines?: readonly number[]
   readonly updateSnapshots: 'all' | 'new' | 'none'
   /**
    * Collect the file and report what its tests would do (`queued`, `skip` or `todo`) without

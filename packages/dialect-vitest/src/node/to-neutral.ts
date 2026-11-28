@@ -17,6 +17,7 @@ import type {
 } from '@provino/types'
 import { environmentOptionsKey } from '../internal/environment-options-key.ts'
 import { VitestConfigError } from './errors.ts'
+import { vitestSequenceOf } from './file-order.ts'
 import { globToRegexSource } from './glob.ts'
 import type { VitestResolvedProject } from './normalize.ts'
 import { isRec, type Rec } from './util.ts'
@@ -92,7 +93,7 @@ export const VITEST_APPLIED_TEST_KEYS: ReadonlySet<string> = new Set([
   'logHeapUsage',
 ])
 
-/** The `test.sequence` keys this reader applies (`shuffle.tests`, `seed`, `hooks`). */
+/** The `test.sequence` keys this reader applies (`shuffle`, `seed`, `hooks`). */
 const APPLIED_SEQUENCE_KEYS: ReadonlySet<string> = new Set(['shuffle', 'seed', 'hooks'])
 
 function read(record: Rec, path: string): unknown {
@@ -281,16 +282,9 @@ export function vitestProjectToNeutral(project: VitestResolvedProject): {
     )
   }
   const sequence = isRec(test.sequence) ? test.sequence : {}
-  const shuffle = sequence.shuffle
-  const shuffleTests = shuffle === true || (isRec(shuffle) && shuffle.tests === true)
-  // `shuffle: true` shuffles the files too.
-  if (shuffle === true || (isRec(shuffle) && shuffle.files === true)) {
-    notApplied(
-      diagnostics,
-      'test.sequence.shuffle.files',
-      'test.sequence.shuffle.files is read and not applied',
-    )
-  }
+  // `shuffle: true` shuffles the files too; the file order is the command's (`vitestFileOrder`,
+  // read from the root's `test.sequence`), not a project's.
+  const shuffleTests = vitestSequenceOf(sequence).tests
   const environmentName = typeof test.environment === 'string' ? test.environment : 'node'
   const environmentOptions = isRec(test.environmentOptions) ? test.environmentOptions : {}
   const options = environmentOptions[environmentOptionsKey(environmentName)]

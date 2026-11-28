@@ -1,0 +1,10 @@
+{
+  "description": "Vitest 5.0.5 ordering: no shuffle: files in the sequencer's order, tests as declared. One worker, so order.txt is the run order. Held by provino vitest (provino's vitest-shuffle.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "argv": {
+      "vitest": ["--maxWorkers=1"]
+    },
+    "capture": ["exitCode", "file:order.txt"]
+  }
+}

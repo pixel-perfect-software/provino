@@ -20,6 +20,7 @@ import type {
   ProvinoPlugin,
   SerializedPolicy,
   ShuffleFactory,
+  ShuffleItem,
   SnapshotKey,
   SnapshotPolicy,
 } from '@provino/types'
@@ -66,7 +67,15 @@ expectTypeOf<SerializedPolicy['core']['formatEachTitle']>().toEqualTypeOf<
 >()
 // A randomized run's shuffle: built from the seed, it reorders an array in place; `null` cannot shuffle.
 expectTypeOf<CorePolicy['shuffle']>().toEqualTypeOf<Behaviour<ShuffleFactory> | null>()
-expectTypeOf<ShuffleFactory>().toEqualTypeOf<(seed: number) => <T>(items: T[]) => T[]>()
+expectTypeOf<ShuffleFactory>().toEqualTypeOf<
+  (seed: number) => <T extends ShuffleItem>(items: T[]) => T[]
+>()
+expectTypeOf<ShuffleItem['type']>().toEqualTypeOf<'file' | 'suite' | 'test'>()
+expectTypeOf<ShuffleItem['concurrent']>().toEqualTypeOf<boolean | undefined>()
+// A shuffle reads only the item's shape: a plain object of that shape is an item.
+expectTypeOf<{ type: 'test' }>().toExtend<ShuffleItem>()
+// @ts-expect-error an item with no type is not a suite's child
+expectTypeOf<{ concurrent: true }>().toExtend<ShuffleItem>()
 expectTypeOf<SerializedPolicy['core']['orderHooks']>().toEqualTypeOf<ModuleRef<
   NonNullable<CorePolicy['orderHooks']> extends Behaviour<infer F> ? F : never
 > | null>()

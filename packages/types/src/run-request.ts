@@ -10,7 +10,7 @@ export interface FileFilter {
   readonly kind: 'regex' | 'substring' | 'path' | 'pathLine'
   readonly value: string
   readonly line?: number
-  /** A `substring` filter matches without regard to case (the dialect says). */
+  /** A `substring` or `pathLine` filter's path part selects files without regard to case (the dialect says); the lines of a `pathLine` filter resolve its path case-sensitively. */
   readonly ignoreCase?: boolean
 }
 

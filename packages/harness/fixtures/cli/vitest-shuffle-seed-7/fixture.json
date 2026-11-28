@@ -1,0 +1,10 @@
+{
+  "description": "Vitest 5.0.5 ordering: --sequence.shuffle with seed 7. One worker, so order.txt is the run order. Held by provino vitest (provino's vitest-shuffle.test.ts).",
+  "runners": ["vitest"],
+  "run": {
+    "argv": {
+      "vitest": ["--maxWorkers=1", "--sequence.shuffle", "--sequence.seed=7"]
+    },
+    "capture": ["exitCode", "file:order.txt"]
+  }
+}
