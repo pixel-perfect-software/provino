@@ -60,7 +60,7 @@ function makeHost(provided: Readonly<Record<string, unknown>> = {}): {
     timers: () => clock,
     timersPolicy: neutralPolicy.timers,
     seed: 0,
-    provided: () => provided,
+    injectValue: (key) => provided[key],
     environmentTornDown: () => false,
     setDefaultTimeout: (ms) => {
       timeouts.push(ms)

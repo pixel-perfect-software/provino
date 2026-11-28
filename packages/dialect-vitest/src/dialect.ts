@@ -268,6 +268,9 @@ export const vitestPolicy: PolicyOverrides = {
       signature: 'project-with-teardown',
       // Vitest closes the projects last to first (core.ts); a fixture waits for T11.16
       teardownOrder: 'reverse',
+      // Each `TestProject` runs its own list (`project.ts` `_initializeGlobalSetup`), so a path two
+      // projects name runs for each (`cli/vitest-global-setup-shared-path`).
+      sharedPath: 'per-project',
       // `failure` stays the neutral behaviour: Vitest rethrows the setup's own error, which a
       // recording waits for T11.16 to show.
     },

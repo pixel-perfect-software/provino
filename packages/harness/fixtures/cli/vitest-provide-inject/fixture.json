@@ -1,5 +1,5 @@
 {
-  "description": "Vitest 5.0.5's provide and inject: config `test.provide`, a global setup's project.provide (which wins over the config's value for the same key), inject of a key nothing provided (undefined), an injected: true fixture with and without a provided value, and two files on one worker. Held by provino vitest (provino's vitest-provide-inject.test.ts).",
+  "description": "Vitest 5.0.5's provide and inject: config `test.provide`, a global setup's project.provide (which wins over the config's value for the same key), inject of a key nothing provided (undefined), null as a provided value, an injected: true fixture with and without a provided value (a null value gives the default too: `injectValue(name) ?? fn[0]`), and under the default isolation (`isolate: true`, one worker) each file reading its own copy: a change one file makes to an injected object is not seen by the other. Held by provino vitest (provino's vitest-provide-inject.test.ts).",
   "runners": ["vitest"],
   "config": {
     "vitest": {
@@ -16,6 +16,9 @@
                 "a": "b"
               }
             ]
+          },
+          "counter": {
+            "visits": 0
           }
         },
         "globalSetup": ["./setup.ts"],
@@ -25,6 +28,6 @@
     }
   },
   "run": {
-    "capture": ["exitCode", "file:a.json", "file:b.json"]
+    "capture": ["exitCode", "file:a.json", "file:b.json", "file:visit-0.txt", "file:visit-1.txt"]
   }
 }

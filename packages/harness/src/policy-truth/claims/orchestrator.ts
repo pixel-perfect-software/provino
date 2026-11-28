@@ -653,6 +653,32 @@ export const orchestratorClaims: Claims = {
       "Vitest's global setup runs with its config reader; its source closes the projects last to first",
     ),
   ),
+  // A setup path two projects list: Jest's `runGlobalHook` runs it once (`cli/global-setup-sequence`:
+  // b and c name one shared hook, and order.txt holds one `setup shared` line); Vitest runs it for
+  // each project, with that project (`cli/vitest-global-setup-shared-path`: setups.txt holds each
+  // project's name).
+  'orchestrator.globalSetup.sharedPath': each(
+    golden('cli/global-setup-sequence', {
+      read: (g) => {
+        const text = capturedFile(g, 'order.txt')
+        const runs = text.split('\n').filter((line) => line.startsWith('setup shared ')).length
+        return oneOf(text, [
+          ['once', runs === 1],
+          ['per-project', runs === 2],
+        ])
+      },
+    }),
+    golden('cli/vitest-global-setup-shared-path', {
+      read: (g) => {
+        const text = capturedFile(g, 'setups.txt')
+        const lines = text.split('\n').filter(Boolean)
+        return oneOf(text, [
+          ['once', lines.length === 1],
+          ['per-project', isDeepStrictEqual(lines, ['p1', 'p2'])],
+        ])
+      },
+    }),
+  ),
   // What a hook that throws is reported as. Jest's behaviour is held to the four recordings of a
   // setup that throws an Error, a TypeError whose message runs over two lines, an object and a
   // string: the header Jest's CLI printed (the class, then the message) is what the behaviour's

@@ -1,5 +1,5 @@
 {
-  "description": "Vitest 5.0.5's provide under test.projects: a child project that extends the root sees the root's provided values merged with its own, and its own wins. Held by provino vitest (provino's vitest-provide-inject.test.ts).",
+  "description": "Vitest 5.0.5's provide under test.projects: every project sees the root project's values under its own (project.ts getProvidedContext: the root's config provide and what the root's global setup provided), whether or not it extends the root, and its own win. The root's global setup runs for the root (core.ts initializeGlobalSetup adds the root project) and again for a child that extends the root and so lists it. Each child has its own dir, so no file runs in two projects. Held by provino vitest (provino's vitest-provide-inject.test.ts).",
   "runners": ["vitest"],
   "vitestProjects": true,
   "config": {
@@ -9,15 +9,26 @@
           "shared": "root",
           "overridden": "root"
         },
+        "globalSetup": ["./root-setup.ts"],
         "projects": [
           {
             "extends": true,
             "test": {
               "name": "extending",
-              "include": ["extending/*.test.ts"],
+              "dir": "extending",
               "provide": {
                 "own": "extending",
                 "overridden": "extending"
+              }
+            }
+          },
+          {
+            "extends": false,
+            "test": {
+              "name": "standalone",
+              "dir": "standalone",
+              "provide": {
+                "own": "standalone"
               }
             }
           }
@@ -27,6 +38,6 @@
     }
   },
   "run": {
-    "capture": ["exitCode", "file:runs.jsonl"]
+    "capture": ["exitCode", "file:setups.jsonl", "file:extending.json", "file:standalone.json"]
   }
 }

@@ -69,6 +69,7 @@ export function parseVitestCli(args: readonly string[]): {
 export function readVitestConfig(options?: VitestReadOptions): Promise<{
     readonly root: VitestResolvedProject;
     readonly projects: readonly NeutralProject[];
+    readonly rootLayer: VitestRootLayer | undefined;
     readonly diagnostics: readonly Diagnostic[];
     readonly needsVite: boolean;
 }>;
@@ -223,6 +224,26 @@ export interface VitestResolvedProject {
     readonly test: Readonly<Rec>;
     readonly vite: Readonly<Rec>;
 }
+
+// @public
+export interface VitestRootLayer {
+    readonly project: {
+        readonly name: string;
+        readonly root: string;
+    };
+    // (undocumented)
+    readonly provide?: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly setup: readonly string[];
+    // (undocumented)
+    readonly teardown: readonly string[];
+}
+
+// @public
+export function vitestRootLayer(resolved: {
+    readonly root: VitestResolvedProject;
+    readonly projects: readonly VitestResolvedProject[];
+}): VitestRootLayer | undefined;
 
 // (No @packageDocumentation comment for this package)
 

@@ -376,6 +376,9 @@ export async function runVitestCommand(
       ...(shard === undefined ? {} : { shard }),
       ...(io.signal === undefined ? {} : { signal: io.signal }),
       ...(io.forceSignal === undefined ? {} : { forceSignal: io.forceSignal }),
+      // Under `test.projects` the root project runs its own global setup and its values reach
+      // every project under the project's own.
+      ...(read.rootLayer === undefined ? {} : { globalSetup: read.rootLayer }),
     })
     if (result.summary !== null) {
       await afterRun(result.summary.files.length === 0, {
