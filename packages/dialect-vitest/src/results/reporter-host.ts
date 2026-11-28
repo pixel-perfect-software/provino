@@ -1,17 +1,18 @@
 // A host for Vitest 5.0.5 reporters (packages/vitest/src/node/types/reporter.ts, `Reporter`): the
 // bus's events become Vitest's hooks, in Vitest's order (`cli/vitest-custom-reporter` records it),
-// over the reported tasks of `reported-tasks.ts`. Each reporter's hook is awaited before the next
-// is called, so a reporter sees one event at a time. Watch-only hooks (`onWatcherStart`,
-// `onWatcherRerun`, `onTestRemoved`, `onServerRestart`), `onBrowserInit`, `onCoverage`,
-// `onTestCaseArtifactRecord`, `onTestCaseBenchmark`, `onProcessTimeout` and the internal
-// `onTaskUpdate` are never called.
-import type { Reporter, RunEndReason, TaskId, TaskNode } from '@provino/types'
+// over the reported tasks of `reported-tasks.ts`. Every reporter is called for every hook at once
+// and the hook awaits them all, as `Vitest.report` does (core.ts L1772-L1781); the first that
+// threw then fails the event, which the bus records and the run fails on. Watch-only hooks
+// (`onWatcherStart`, `onWatcherRerun`, `onTestRemoved`, `onServerRestart`), `onBrowserInit`,
+// `onCoverage`, `onTestCaseArtifactRecord`, `onTestCaseBenchmark`, `onProcessTimeout` and the
+// internal `onTaskUpdate` are never called.
+import type { Reporter, RunEndReason, RuntimeHookKind, TaskId, TaskNode } from '@provino/types'
 import {
   notHosted,
   ReportedEntities,
+  type VitestHostedProject,
   type VitestTestCase,
   type VitestTestModule,
-  type VitestTestProject,
   type VitestTestSuite,
 } from './reported-tasks.ts'
 import { createRunState } from './run-state.ts'
@@ -38,8 +39,8 @@ export interface VitestReportedHook {
  */
 export interface VitestReporterHostOptions {
   readonly reporters: readonly VitestReporter[]
-  /** Each project's root, by the project's place among the run's projects. */
-  readonly roots: readonly string[]
+  /** The run's projects, in the order of a file's `projectIndex`. */
+  readonly projects: readonly VitestHostedProject[]
   /** The resolved root config a reporter reads as `vitest.config` (with `root`). */
   readonly config: Readonly<Record<string, unknown>>
   /** Vitest's `logger.log` (stdout) and `logger.error`/`warn` (stderr). */
@@ -47,15 +48,26 @@ export interface VitestReporterHostOptions {
   readonly error: (text: string) => void
 }
 
-/** The hook names Vitest calls that this host calls too, in no order. */
-const HOSTED_HOOKS: ReadonlySet<string> = new Set([
-  'onInit',
-  'onTestRunStart',
-  'onTestRunEnd',
-  'onTestModuleQueued',
-  'onTestModuleCollected',
-  'onTestModuleStart',
-  'onTestModuleEnd',
+/** The hooks Vitest calls that this host calls too. */
+type HostedHook =
+  | 'onInit'
+  | 'onTestRunStart'
+  | 'onTestRunEnd'
+  | 'onTestModuleQueued'
+  | 'onTestModuleCollected'
+  | 'onTestModuleStart'
+  | 'onTestModuleEnd'
+  | 'onTestSuiteReady'
+  | 'onTestSuiteResult'
+  | 'onTestCaseReady'
+  | 'onTestCaseResult'
+  | 'onTestCaseAnnotate'
+  | 'onHookStart'
+  | 'onHookEnd'
+  | 'onUserConsoleLog'
+
+/** The hooks a task, hook or annotation event reaches: none of them implemented, those events cost nothing. */
+const TASK_HOOKS: readonly HostedHook[] = [
   'onTestSuiteReady',
   'onTestSuiteResult',
   'onTestCaseReady',
@@ -63,80 +75,95 @@ const HOSTED_HOOKS: ReadonlySet<string> = new Set([
   'onTestCaseAnnotate',
   'onHookStart',
   'onHookEnd',
-  'onUserConsoleLog',
-])
+]
 
 /** `TestRunEndReason`: an interrupted, terminated or hung-up run is `interrupted`. */
 function endReason(reason: RunEndReason): 'passed' | 'interrupted' | 'failed' {
   return reason === 'passed' || reason === 'failed' ? reason : 'interrupted'
 }
 
-const HOOK_NAMES: ReadonlySet<string> = new Set([
-  'beforeAll',
-  'afterAll',
-  'beforeEach',
-  'afterEach',
-])
+function isReportedHook(kind: RuntimeHookKind): kind is VitestReportedHook['name'] {
+  return (
+    kind === 'beforeAll' || kind === 'afterAll' || kind === 'beforeEach' || kind === 'afterEach'
+  )
+}
 
-/**
- * The `vitest` object `onInit` is given, as a stand-in (compat): `config`, `logger` (`log`,
- * `error`, `warn`, `printError` as a plain write), `state.getReportedEntityById`,
- * `projects`, `getRootProject()` and `getProjectByName()`; any other member throws
- * `VITEST_DIALECT_NOT_BUILT` naming it.
- */
-function vitestStandIn(
-  options: VitestReporterHostOptions,
-  entities: () => ReportedEntities,
-): Readonly<Record<string, unknown>> {
-  const config = options.config
-  const rootName = typeof config.name === 'string' ? config.name : ''
-  const base: Record<string, unknown> = {
-    config,
-    logger: {
-      log: (...args: unknown[]) => options.log(`${args.map(String).join(' ')}\n`),
-      error: (...args: unknown[]) => options.error(`${args.map(String).join(' ')}\n`),
-      warn: (...args: unknown[]) => options.error(`${args.map(String).join(' ')}\n`),
-      printError: (error: unknown) => {
-        const shown = error instanceof Error ? (error.stack ?? String(error)) : String(error)
-        options.error(`${shown}\n`)
-      },
-    },
-    state: {
-      getReportedEntityById: (id: string) => entities().byId(id as TaskId),
-    },
-    get projects(): readonly VitestTestProject[] {
-      return [entities().project(rootName)]
-    },
-    getRootProject: () => entities().project(rootName),
-    getProjectByName: (name: string) => entities().project(name),
-  }
-  return new Proxy(base, {
-    get(target, key, receiver) {
-      if (typeof key === 'symbol' || key === 'then' || key === 'toJSON' || key in target) {
-        return Reflect.get(target, key, receiver)
+/** A member the stand-in has, else `VITEST_DIALECT_NOT_BUILT` naming it. */
+function hosting<T extends object>(target: T, path: string): T {
+  return new Proxy(target, {
+    get(object, key, receiver) {
+      if (typeof key === 'symbol' || key === 'then' || key === 'toJSON' || key in object) {
+        return Reflect.get(object, key, receiver)
       }
-      return notHosted(`vitest.${key}`)
+      return notHosted(`${path}.${key}`)
     },
   })
 }
 
 /**
- * The bus reporter that drives Vitest reporters. Register it after nothing that needs its state:
- * it folds the run itself.
+ * The `vitest` object `onInit` is given, as a stand-in (compat): `config`, `logger` (`log`,
+ * `error`, `warn`, `printError` as a plain write), `state.getReportedEntityById`,
+ * `projects`, `getRootProject()` and `getProjectByName()`; any other member, of it, its
+ * `state` or its `logger`, throws `VITEST_DIALECT_NOT_BUILT` naming it.
+ */
+function vitestStandIn(
+  options: VitestReporterHostOptions,
+  entities: () => ReportedEntities,
+): Readonly<Record<string, unknown>> {
+  const line = (args: readonly unknown[]): string => `${args.map(String).join(' ')}\n`
+  return hosting(
+    {
+      config: options.config,
+      logger: hosting(
+        {
+          log: (...args: unknown[]) => options.log(line(args)),
+          error: (...args: unknown[]) => options.error(line(args)),
+          warn: (...args: unknown[]) => options.error(line(args)),
+          printError: (error: unknown) => {
+            const shown = error instanceof Error ? (error.stack ?? String(error)) : String(error)
+            options.error(`${shown}\n`)
+          },
+        },
+        'vitest.logger',
+      ),
+      state: hosting(
+        { getReportedEntityById: (id: string) => entities().byId(id as TaskId) },
+        'vitest.state',
+      ),
+      get projects() {
+        return entities().projects
+      },
+      getRootProject: () => entities().rootProject,
+      getProjectByName: (name: string) => entities().projectByName(name),
+    },
+    'vitest',
+  )
+}
+
+/**
+ * The bus reporter that drives Vitest reporters. It folds the run itself.
  * @public
  */
 export function createVitestReporterHost(options: VitestReporterHostOptions): Reporter {
-  const { state, reporter: fold } = createRunState(options.roots)
-  let entities = new ReportedEntities(state, options.config, () => vitest)
+  const { state, fold } = createRunState(options.projects.map((project) => project.root))
   const vitest = vitestStandIn(options, () => entities)
+  const entities = new ReportedEntities(state, options.projects, options.config, () => vitest)
   const started = new Set<TaskId>()
-  const call = async (hook: string, ...args: unknown[]): Promise<void> => {
-    if (!HOSTED_HOOKS.has(hook)) return
-    for (const reporter of options.reporters) {
-      const fn = reporter[hook]
-      if (typeof fn === 'function') await fn.apply(reporter, args)
-    }
+  /** Every reporter's hook at once; the first that threw or rejected is thrown once all settled. */
+  const call = async (hook: HostedHook, ...args: readonly unknown[]): Promise<void> => {
+    const settled = await Promise.allSettled(
+      options.reporters.map(async (reporter) => {
+        const fn = reporter[hook]
+        if (typeof fn === 'function') await fn.apply(reporter, args)
+      }),
+    )
+    for (const each of settled) if (each.status === 'rejected') throw each.reason
   }
+  // Known once `onInit` ran: whether a task, hook or annotation event has anything to call.
+  const implemented = (hook: HostedHook): boolean =>
+    options.reporters.some((reporter) => typeof reporter[hook] === 'function')
+  let taskHooks = false
+  let initialized = false
   const entityOf = (fileId: TaskId, node: TaskNode) => {
     const file = state.files.get(fileId)
     return file === undefined ? undefined : entities.entity(file, node)
@@ -148,91 +175,93 @@ export function createVitestReporterHost(options: VitestReporterHostOptions): Re
   const ready = async (task: TaskNode): Promise<void> => {
     if (started.has(task.id)) return
     started.add(task.id)
-    const entity = entityOf(task.fileId, task)
-    await call(task.type === 'suite' ? 'onTestSuiteReady' : 'onTestCaseReady', entity)
+    await call(
+      task.type === 'suite' ? 'onTestSuiteReady' : 'onTestCaseReady',
+      entityOf(task.fileId, task),
+    )
   }
   const hookContext = (
     owner: TaskNode,
     testId: TaskId | null,
-    kind: string,
+    kind: RuntimeHookKind,
   ): VitestReportedHook | undefined => {
-    if (!HOOK_NAMES.has(kind)) return undefined
+    if (!isReportedHook(kind)) return undefined
     const file = state.files.get(owner.fileId)
     if (file === undefined) return undefined
     const node = testId === null ? owner : (file.nodes.get(testId) ?? owner)
-    return { name: kind as VitestReportedHook['name'], entity: entities.entity(file, node) }
+    return { name: kind, entity: entities.entity(file, node) }
   }
-  let initialized = false
   return {
+    ...fold,
     name: 'vitest-reporter-host',
     'run:start': async (info, files) => {
-      fold['run:start']?.(info, files)
+      fold['run:start'](info, files)
       started.clear()
-      entities = new ReportedEntities(state, options.config, () => vitest)
+      entities.reset()
       if (!initialized) {
         initialized = true
+        taskHooks = TASK_HOOKS.some(implemented)
         await call('onInit', vitest)
       }
-      const project = (name: string) => entities.project(name)
       await call(
         'onTestRunStart',
-        files.map((file) => ({
-          moduleId: moduleOf(file.fileId)?.moduleId ?? file.path,
-          taskId: file.fileId,
-          project: project(file.project),
-          testLines: undefined,
-          toJSON: () => ({ moduleId: moduleOf(file.fileId)?.moduleId ?? file.path }),
-        })),
+        files.map((file) => {
+          const moduleId = moduleOf(file.fileId)?.moduleId ?? file.path
+          const project = state.files.get(file.fileId)
+          return {
+            moduleId,
+            taskId: file.fileId,
+            project: project === undefined ? entities.rootProject : entities.projectOf(project),
+            testLines: undefined,
+            toJSON: () => ({ moduleId }),
+          }
+        }),
       )
     },
     'file:queued': async (info) => {
-      fold['file:queued']?.(info)
+      fold['file:queued'](info)
       await call('onTestModuleQueued', moduleOf(info.fileId))
     },
-    'file:start': (info, workerId) => {
-      fold['file:start']?.(info, workerId)
-    },
     'file:collected': async (info, event) => {
-      fold['file:collected']?.(info, event)
+      fold['file:collected'](info, event)
       const module = moduleOf(info.fileId)
-      await call('onTestModuleCollected', module)
-      await call('onTestModuleStart', module)
+      // Both hooks run whichever threw; the first failure is the event's.
+      const settled = await Promise.allSettled([
+        call('onTestModuleCollected', module),
+        call('onTestModuleStart', module),
+      ])
+      for (const each of settled) if (each.status === 'rejected') throw each.reason
     },
-    'task:start': async (task) => {
-      await ready(task)
-    },
-    'test:attempt-end': (task, event) => {
-      fold['test:attempt-end']?.(task, event)
-    },
-    'hook:start': async (owner, event) => {
+    'task:start': (task) => (taskHooks ? ready(task) : undefined),
+    'hook:start': (owner, event) => {
+      if (!taskHooks) return undefined
       const hook = hookContext(owner, event.testId, event.kind)
-      if (hook !== undefined) await call('onHookStart', hook)
+      return hook === undefined ? undefined : call('onHookStart', hook)
     },
-    'hook:end': async (owner, event) => {
+    'hook:end': (owner, event) => {
+      if (!taskHooks) return undefined
       const hook = hookContext(owner, event.testId, event.kind)
-      if (hook !== undefined) await call('onHookEnd', hook)
+      return hook === undefined ? undefined : call('onHookEnd', hook)
     },
-    annotation: async (test, event) => {
-      const annotation = {
-        message: event.message,
-        type: event.kind,
-        ...(event.location === null ? {} : { location: event.location }),
-      }
-      entities.annotate(test.id, annotation)
-      await call('onTestCaseAnnotate', entityOf(test.fileId, test), annotation)
+    annotation: (test, event) => {
+      fold.annotation(test, event)
+      if (!taskHooks) return undefined
+      const annotation = state.files.get(test.fileId)?.annotations.get(test.id)?.at(-1)
+      return call('onTestCaseAnnotate', entityOf(test.fileId, test), annotation)
     },
     'task:end': async (task, event) => {
       // A skipped or todo test is ready and has its result at once (`cli/vitest-custom-reporter`).
-      await ready(task)
-      fold['task:end']?.(task, event)
+      if (taskHooks) await ready(task)
+      fold['task:end'](task, event)
+      if (!taskHooks) return
       await call(
         task.type === 'suite' ? 'onTestSuiteResult' : 'onTestCaseResult',
         entityOf(task.fileId, task),
       )
     },
-    console: async (info, event) => {
-      fold.console?.(info, event)
-      await call('onUserConsoleLog', {
+    console: (info, event) => {
+      fold.console(info, event)
+      return call('onUserConsoleLog', {
         content: event.text,
         type: event.stream,
         taskId: event.taskId ?? undefined,
@@ -241,19 +270,23 @@ export function createVitestReporterHost(options: VitestReporterHostOptions): Re
         browser: false,
       })
     },
-    unhandled: (file, event) => {
-      fold.unhandled?.(file, event)
-    },
     'file:end': async (result) => {
-      fold['file:end']?.(result)
+      fold['file:end'](result)
       await call('onTestModuleEnd', moduleOf(result.file.fileId))
     },
     'run:end': async (summary) => {
-      fold['run:end']?.(summary)
-      const modules = [...state.files.values()]
-        .filter((file) => file.result !== undefined)
-        .map((file) => entities.module(file))
-      await call('onTestRunEnd', modules, [...state.unhandled], endReason(summary.reason))
+      fold['run:end'](summary)
+      // Every queued module, in the queue's order (test-run.ts L143), whether it ran or not.
+      const modules = state.queue.flatMap((fileId) => {
+        const file = state.files.get(fileId)
+        return file === undefined ? [] : [entities.module(file)]
+      })
+      await call(
+        'onTestRunEnd',
+        modules,
+        state.unhandled.map((entry) => entry.error),
+        endReason(summary.reason),
+      )
     },
   }
 }

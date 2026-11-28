@@ -2,14 +2,21 @@
 // `GithubActionsReporter`), built from the run's events: an `::error` workflow command for each
 // error of a failed task and each unhandled error, a `::notice` (or the annotation's own type) for
 // each `annotate` with a location, and the job summary appended to `GITHUB_STEP_SUMMARY`.
-// Vitest 5.0.5 never adds it by itself: only a run that names it gets it (its `resolveConfig` reads
-// no `GITHUB_ACTIONS`).
+// Vitest 5.0.5's default `reporters` add it under `GITHUB_ACTIONS=true` (defaults.ts L108-L111), which
+// `provino vitest` does when neither the command line nor the config names reporters.
 import { writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import type { Reporter, TaskNode } from '@provino/types'
-import { printVitestError } from './print-error.ts'
-import { createRunState, type FileState, type RunState, rootOf } from './run-state.ts'
+import type { Reporter, SerializedError } from '@provino/types'
+import { printVitestError, type VitestErrorOrigin } from './print-error.ts'
+import {
+  namesOf,
+  type RunState,
+  rootOf,
+  runStateFor,
+  unhandledOrigin,
+  type VitestRunFold,
+} from './run-state.ts'
 
 /**
  * `JobSummaryOptions['fileLinks']` (github-actions.ts L50-L74).
@@ -43,6 +50,10 @@ export interface VitestGitHubActionsOptions {
 export interface VitestGitHubActionsRun {
   /** Each project's root, by the project's place among the run's projects. */
   readonly roots: readonly string[]
+  /** The root project's root (`ctx.config.root`): an unhandled error is printed from it. */
+  readonly root: string
+  /** A fold of the run registered before this reporter; without it the reporter folds its own. */
+  readonly fold?: VitestRunFold
   /** The root project's `name` (`config.name`), which the summary's title carries. */
   readonly name?: string
   /** Where Vitest's `logger.log` writes: stdout. */
@@ -63,7 +74,7 @@ export function createVitestGitHubActions(
   run: VitestGitHubActionsRun,
   options: VitestGitHubActionsOptions = {},
 ): Reporter {
-  const { state, reporter } = createRunState(run.roots)
+  const { state, fold } = runStateFor(run.fold, run.roots)
   const onWritePath = options.onWritePath ?? ((path: string) => path)
   const displayAnnotations = options.displayAnnotations ?? true
   // `deepMerge(defaultOptions, options)`: the defaults read the environment.
@@ -81,10 +92,11 @@ export function createVitestGitHubActions(
     },
   }
   return {
-    ...reporter,
+    ...fold,
     name: 'vitest-github-actions',
     // `onTestCaseAnnotate` (L114-L132).
-    annotation: async (_test, event) => {
+    annotation: async (test, event) => {
+      fold.annotation?.(test, event)
       if (event.location === null || !displayAnnotations) return
       const builtIn = BUILT_IN_TYPES.includes(event.kind)
       const formatted = formatMessage({
@@ -100,9 +112,9 @@ export function createVitestGitHubActions(
       await run.log(`\n${formatted}`)
     },
     'run:end': async (end) => {
-      reporter['run:end']?.(end)
+      fold['run:end']?.(end)
       await annotateErrors(state, run, onWritePath)
-      if (summary.enabled === true && summary.outputPath) {
+      if (summary.enabled && summary.outputPath) {
         const text = renderSummary(
           collectSummaryData(state, run.name),
           summary.title,
@@ -120,29 +132,40 @@ export function createVitestGitHubActions(
 
 const BUILT_IN_TYPES: readonly string[] = ['notice', 'error', 'warning']
 
-/** `onTestRunEnd`'s annotations (L134-L196). */
+/** `onTestRunEnd`'s annotations (L134-L196), written in one write. */
 async function annotateErrors(
   state: RunState,
   run: VitestGitHubActionsRun,
   onWritePath: (path: string) => string,
 ): Promise<void> {
-  const root = state.roots[0] ?? ''
-  const entries: { title: string; error: (typeof state.unhandled)[number]; root: string }[] = []
-  for (const error of state.unhandled) entries.push({ title: 'Unhandled error', error, root })
+  const entries: {
+    readonly title: string
+    readonly error: SerializedError
+    readonly root: string
+    readonly origin: VitestErrorOrigin
+  }[] = []
+  for (const entry of state.unhandled) {
+    const origin = unhandledOrigin(state, entry)
+    entries.push({ title: 'Unhandled error', error: entry.error, root: run.root, origin })
+  }
   for (const file of state.files.values()) {
-    const fileRoot = rootOf(state, file.info)
+    const root = rootOf(state, file.info)
     const project = file.info.project
-    for (const { node, names, errors, failed } of tasksOf(file)) {
-      if (!failed) continue
-      const title = names.join(' > ')
-      for (const error of errors) {
-        entries.push({ title: project ? `[${project}] ${title}` : title, error, root: fileRoot })
+    // `getTasks(file)`: the file, then every suite and test below it, named from the file down.
+    for (const id of file.order) {
+      const node = file.nodes.get(id)
+      if (node === undefined) continue
+      const own = node.type === 'file' ? file.result : file.results.get(id)
+      if (own?.state !== 'fail') continue
+      const title = [file.info.path, ...namesOf(file, id)].join(' > ')
+      for (const error of own.errors) {
+        entries.push({ title: project ? `[${project}] ${title}` : title, error, root, origin: {} })
       }
-      void node
     }
   }
-  for (const { title, error, root: errorRoot } of entries) {
-    const result = printVitestError(error, errorRoot)
+  const lines: string[] = []
+  for (const { title, error, root, origin } of entries) {
+    const result = printVitestError(error, root, origin)
     const stack = result.nearest
     if (stack === undefined) continue
     const formatted = formatMessage({
@@ -155,44 +178,15 @@ async function annotateErrors(
       },
       message: stripVTControlCharacters(result.output),
     })
-    await run.log(`\n${formatted}`)
+    lines.push(`\n${formatted}`)
   }
-}
-
-/** `getTasks(file)`: the file, then every suite and test below it, each with its names from the file. */
-function tasksOf(file: FileState): {
-  readonly node: TaskNode
-  readonly names: readonly string[]
-  readonly errors: readonly import('@provino/types').SerializedError[]
-  readonly failed: boolean
-}[] {
-  const out: {
-    node: TaskNode
-    names: string[]
-    errors: readonly import('@provino/types').SerializedError[]
-    failed: boolean
-  }[] = []
-  const names = new Map<string, string[]>()
-  for (const id of file.order) {
-    const node = file.nodes.get(id)
-    if (node === undefined) continue
-    const parent = node.parentId === null ? [] : (names.get(node.parentId) ?? [])
-    const own = node.type === 'file' ? [file.info.path] : [...parent, node.name]
-    names.set(id, own)
-    if (node.type === 'file') {
-      const errors = file.result?.errors ?? []
-      out.push({ node, names: own, errors, failed: file.result?.state === 'fail' })
-      continue
-    }
-    const result = file.results.get(id)
-    out.push({ node, names: own, errors: result?.errors ?? [], failed: result?.state === 'fail' })
-  }
-  return out
+  // One `logger.log` a line upstream; the same text in one write.
+  if (lines.length > 0) await run.log(lines.join('\n'))
 }
 
 /**
  * `formatMessage` (L227-L245): a workflow command, its properties and data escaped.
- * @public
+ * @internal
  */
 export function formatMessage({
   command,
@@ -264,16 +258,9 @@ function collectSummaryData(state: RunState, name: string | undefined): SummaryD
     }
     if (file.result.state === 'fail') data.fileStats.failed += 1
     if (file.result.state === 'pass') data.fileStats.passed += 1
-    const names = new Map<string, string[]>()
     for (const id of file.order) {
       const node = file.nodes.get(id)
-      if (node === undefined) continue
-      const own =
-        node.type === 'file'
-          ? []
-          : [...(node.parentId === null ? [] : (names.get(node.parentId) ?? [])), node.name]
-      names.set(id, own)
-      if (node.type !== 'test') continue
+      if (node?.type !== 'test') continue
       const result = file.results.get(id)
       if (node.mode === 'skip' || result?.state === 'skip') data.testsStats.skipped += 1
       else if (node.mode === 'todo' || result?.state === 'todo') data.testsStats.todo += 1
@@ -288,7 +275,7 @@ function collectSummaryData(state: RunState, name: string | undefined): SummaryD
         flaky.tests.push({
           retries: { allowed, count: retryCount, ratio: retryCount / allowed },
           line: node.location?.line,
-          testName: own.join(' > '),
+          testName: namesOf(file, id).join(' > '),
         })
       }
     }

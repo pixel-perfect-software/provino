@@ -3,72 +3,21 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { FileInfo, FileTask, SuiteTask, TaskId, TaskResult, TestTask } from '@provino/types'
+import type { TaskResult } from '@provino/types'
 import { describe, it } from 'provino'
 import { createVitestResults, type VitestJsonResults } from './json.ts'
+import { fileInfo, fileTask, id, suiteTask, taskResult, testTask } from './test-support.ts'
 
-const id = (text: string): TaskId => text as TaskId
-
-const info: FileInfo = { fileId: id('f'), path: 'src/a.test.ts', project: '', projectIndex: 0 }
-const base = { fileId: id('f'), mode: 'run', location: null, tags: [], meta: {} } as const
-const fileTask: FileTask = {
-  ...base,
-  id: id('f'),
-  parentId: null,
-  name: 'src/a.test.ts',
-  type: 'file',
-  path: 'src/a.test.ts',
-  projectName: '',
-  children: [id('s'), id('t3')],
-}
-const suite: SuiteTask = {
-  ...base,
-  id: id('s'),
-  parentId: id('f'),
-  name: 'math',
-  type: 'suite',
-  children: [id('t1'), id('t2')],
-  each: false,
-  concurrent: false,
-  shuffle: false,
-}
-const test = (
-  testId: TaskId,
-  name: string,
-  fullName: string[],
-  extra: Partial<TestTask> = {},
-): TestTask => ({
-  ...base,
-  id: testId,
-  parentId: id('s'),
-  name,
-  type: 'test',
-  fullName,
-  dupIndex: 0,
-  each: false,
-  concurrent: false,
-  expectFail: false,
-  timeoutMs: 5000,
-  retry: 0,
-  repeats: 0,
-  ...extra,
-})
-const t1 = test(id('t1'), 'adds', ['math', 'adds'], {
+const info = fileInfo('src/a.test.ts')
+const t1 = testTask('t1', 'adds', ['math', 'adds'], {
   location: { file: 'src/a.test.ts', line: 3, column: 5 },
 })
-const t2 = test(id('t2'), 'fails', ['math', 'fails'])
-const t3 = test(id('t3'), 'later', ['later'], { mode: 'todo', parentId: id('f') })
-const result = (state: TaskResult['state'], errors: TaskResult['errors'] = []): TaskResult => ({
-  state,
-  durationMs: 4,
-  startTime: 0,
-  errors,
-  retryErrors: [],
-  attempts: 1,
-  repeatIndex: 0,
-  assertions: 1,
-  passingAssertions: 1,
-})
+const t2 = testTask('t2', 'fails', ['math', 'fails'])
+const t3 = testTask('t3', 'later', ['later'], { mode: 'todo', parentId: id('f') })
+const fileNode = fileTask(info, [id('s'), id('t3')])
+const suite = suiteTask('s', 'math', [id('t1'), id('t2')])
+const result = (state: TaskResult['state'], errors: TaskResult['errors'] = []): TaskResult =>
+  taskResult(state, errors, { durationMs: 4, assertions: 1, passingAssertions: 1 })
 
 function drive(includeTaskLocation: boolean) {
   let clock = 1000
@@ -81,7 +30,7 @@ function drive(includeTaskLocation: boolean) {
   const r = results.reporter as unknown as Record<string, (...args: unknown[]) => void>
   r['run:start']?.({}, [info])
   r['file:start']?.(info)
-  r['file:collected']?.(info, { type: 'file-collect-end', tasks: [fileTask, suite, t1, t2, t3] })
+  r['file:collected']?.(info, { type: 'file-collect-end', tasks: [fileNode, suite, t1, t2, t3] })
   for (const [task, state] of [
     [t1, 'pass'],
     [t2, 'fail'],

@@ -4,7 +4,6 @@
 // them, never by a worker.
 export {
   createVitestGitHubActions,
-  formatMessage,
   type VitestGitHubActionsOptions,
   type VitestGitHubActionsRun,
   type VitestJobSummaryFileLinks,
@@ -21,29 +20,23 @@ export {
 } from './json.ts'
 export {
   createVitestJUnit,
-  escapeXML,
-  executionTime,
-  type VitestJUnit,
   type VitestJUnitClassnameVariables,
   type VitestJUnitOptions,
   type VitestJUnitRun,
   type VitestJUnitSuiteNameVariables,
 } from './junit.ts'
+export { loadVitestReporter } from './load-reporter.ts'
+export { type VitestReportFileOptions, vitestReportFile } from './report-file.ts'
 export {
-  printVitestError,
-  type VitestPrintedError,
-  type VitestStackFrame,
-} from './print-error.ts'
-export {
+  type VitestHostedProject,
   VitestReporterHostError,
   type VitestReporterHostErrorCode,
-  VitestTestCase,
-  VitestTestCollection,
+  type VitestTestCase,
   type VitestTestDiagnostic,
-  VitestTestModule,
-  VitestTestProject,
+  type VitestTestModule,
+  type VitestTestProject,
   type VitestTestResult,
-  VitestTestSuite,
+  type VitestTestSuite,
 } from './reported-tasks.ts'
 export {
   createVitestReporterHost,
@@ -51,3 +44,4 @@ export {
   type VitestReporter,
   type VitestReporterHostOptions,
 } from './reporter-host.ts'
+export { createVitestRunFold, type VitestAnnotation, type VitestRunFold } from './run-state.ts'
