@@ -17,6 +17,7 @@ import type {
 } from '@provino/types'
 import { environmentOptionsKey } from '../internal/environment-options-key.ts'
 import { VitestConfigError } from './errors.ts'
+import { vitestSequenceOf } from './file-order.ts'
 import { globToRegexSource } from './glob.ts'
 import type { VitestResolvedProject } from './normalize.ts'
 import { isRec, type Rec } from './util.ts'
@@ -243,10 +244,9 @@ export function vitestProjectToNeutral(project: VitestResolvedProject): {
     )
   }
   const sequence = isRec(test.sequence) ? test.sequence : {}
-  const shuffle = sequence.shuffle
   // `shuffle: true` shuffles the files too; the file order is the command's (`vitestFileOrder`,
   // read from the root's `test.sequence`), not a project's.
-  const shuffleTests = shuffle === true || (isRec(shuffle) && shuffle.tests === true)
+  const shuffleTests = vitestSequenceOf(sequence).tests
   const environmentName = typeof test.environment === 'string' ? test.environment : 'node'
   const environmentOptions = isRec(test.environmentOptions) ? test.environmentOptions : {}
   const options = environmentOptions[environmentOptionsKey(environmentName)]

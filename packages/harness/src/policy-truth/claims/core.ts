@@ -2,11 +2,15 @@
 // core under each value and compares with goldens recorded from both runners, so a flipped value
 // that changes a run is caught there; `fixtures/policy/core-*` record what it can't tell apart.
 import { equal as assertEqual } from 'node:assert'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util'
 import { formatTimeout, jestShuffle, shapeTestError } from '@provino/dialect-jest/runtime'
 import { vitestPolicy } from '@provino/dialect-vitest'
 import { vitestShapeTestError, vitestShuffle } from '@provino/dialect-vitest/runtime'
 import { neutralPolicy } from '@provino/policy'
+import type { ShuffleFactory } from '@provino/types'
+import { defaultFixturesRoot } from '../../fixture.ts'
 import type { Golden } from '../../golden.ts'
 import { type Claims, corpus, each, golden, own, pending } from '../evidence.ts'
 import {
@@ -54,60 +58,104 @@ const shuffleMatches = (g: Golden, value: unknown): boolean => {
   return isDeepStrictEqual(jestShuffle(FLAT_SEED)(ran.toSorted()), ran)
 }
 
-/** The seed `cli/vitest-shuffle-seed-42` ran with (`--sequence.seed=42`). */
-const VITEST_SEED = 42
+/** The seed each `cli/vitest-shuffle-*` fixture the claim reads ran with (`--sequence.seed`). */
+const VITEST_SEEDS: Readonly<Record<string, number>> = {
+  'cli/vitest-shuffle-seed-42': 42,
+  'cli/vitest-shuffle-seed-7': 7,
+  'cli/vitest-shuffle-seed-0': 0,
+  'cli/vitest-shuffle-concurrent': 42,
+  'cli/vitest-shuffle-concurrent-false': 42,
+  'cli/vitest-shuffle-suite-false': 42,
+}
 
-/** A suite or a test of `cli/vitest-shuffle-seed-42`'s `alpha.test.ts`, in declaration order. */
-type Declared =
-  | { readonly test: string; readonly line: string }
-  | { readonly suite: string; readonly children: readonly Declared[] }
+/** A suite or a test of a fixture's test file, in declaration order. */
+interface Declared {
+  readonly type: 'suite' | 'test'
+  readonly title: string
+  readonly concurrent: boolean | undefined
+  /** A suite that says `{ shuffle: false }` (its own suites inherit it). */
+  readonly fixed: boolean
+  readonly children: Declared[]
+}
 
-const test = (line: string): Declared => ({ test: line.split(' ').at(-1) as string, line })
-const ALPHA: readonly Declared[] = [
-  {
-    suite: 's1',
-    children: [
-      test('alpha s1 t1'),
-      test('alpha s1 t2'),
-      {
-        suite: 'inner a',
-        children: [test('alpha inner-a ia1'), test('alpha inner-a ia2'), test('alpha inner-a ia3')],
-      },
-      test('alpha s1 t3'),
-      { suite: 'inner b', children: [test('alpha inner-b ib1'), test('alpha inner-b ib2')] },
-    ],
-  },
-  {
-    suite: 's2',
-    children: [test('alpha s2 u1'), test('alpha s2 u2'), test('alpha s2 u3')],
-  },
-  test('alpha top1'),
-  test('alpha top2'),
-]
+/**
+ * The tree a fixture's test file declares, read from its source: one `describe(...)`, `test(...)`,
+ * `test.concurrent(...)` or `it(...)` call per line, nested by indentation (as the fixtures write
+ * them), a `{ concurrent: false }` option read as `false`.
+ */
+function declaredTree(source: string): Declared[] {
+  const root: Declared = {
+    type: 'suite',
+    title: '',
+    concurrent: undefined,
+    fixed: false,
+    children: [],
+  }
+  const stack: { readonly indent: number; readonly node: Declared }[] = [{ indent: -1, node: root }]
+  for (const line of source.split('\n')) {
+    const call =
+      /^(\s*)(describe|test|it)(\.concurrent)?\('([^']+)'(, \{ concurrent: false \})?(, \{ shuffle: false \})?/.exec(
+        line,
+      )
+    if (call === null) continue
+    const indent = (call[1] ?? '').length
+    while ((stack.at(-1)?.indent ?? -1) >= indent) stack.pop()
+    const type = call[2] === 'describe' ? 'suite' : 'test'
+    const concurrent = call[3] !== undefined ? true : call[5] !== undefined ? false : undefined
+    const parent = stack.at(-1)?.node
+    const fixed = call[6] !== undefined || parent?.fixed === true
+    const node: Declared = { type, title: call[4] as string, concurrent, fixed, children: [] }
+    parent?.children.push(node)
+    if (type === 'suite') stack.push({ indent, node })
+  }
+  return root.children
+}
 
-/** The lines the tree writes when each suite's children are put in the shuffle's order, as a runner runs them. */
-function shuffledRun(children: readonly Declared[], shuffle: <T>(items: T[]) => T[]): string[] {
-  const nodes = children.map((node) => ({ type: 'test' in node ? 'test' : 'suite', node }))
-  return shuffle(nodes).flatMap(({ node }) =>
-    'test' in node ? [node.line] : shuffledRun(node.children, shuffle),
+/** The titles a tree's tests run in when each suite's children are put in the shuffle's order. */
+function shuffledRun(
+  children: readonly Declared[],
+  shuffle: ReturnType<ShuffleFactory>,
+  fixed = false,
+): string[] {
+  return (fixed ? [...children] : shuffle([...children])).flatMap((node) =>
+    node.type === 'test' ? [node.title] : shuffledRun(node.children, shuffle, node.fixed),
   )
 }
 
 /**
- * Whether the ref (the dialect's `core.shuffle`) is Vitest's shuffle: `cli/vitest-shuffle-seed-42` ran
- * `alpha.test.ts` (a describe with tests and two nested describes, a second describe, two tests at
- * the top) under the seed, and what the ref makes of each suite's children, walked in the order a
- * runner walks them, is the order the file wrote its lines in. `null`, or a ref to another function,
- * shows nothing of the sort.
+ * Whether the ref (the dialect's `core.shuffle`) is Vitest's shuffle: a `cli/vitest-shuffle-*` fixture
+ * ran its test files under a seed, one worker, each test appending `<file> … <title>` to `order.txt`
+ * after a `load <file>` line. The tree each file's source declares, with each suite's children put in
+ * the ref's order and walked as a runner walks them, gives the titles in the order they ran.
+ * `null`, or a ref to another function, shows nothing of the sort.
  */
 const vitestShuffleMatches = (g: Golden, value: unknown): boolean => {
   if (!refTo('@provino/dialect-vitest/runtime', 'vitestShuffle')(value)) return false
+  const seed = VITEST_SEEDS[g.suite]
   const order = observedOf(g).files?.['order.txt']
-  if (order === undefined || order === null) {
-    throw new Error(`${g.suite} (${g.runner}) recorded no order.txt`)
+  if (seed === undefined || order === undefined || order === null) {
+    throw new Error(`${g.suite} (${g.runner}) has no seed or recorded order.txt`)
   }
-  const recorded = order.split('\n').filter((line) => line.startsWith('alpha '))
-  return isDeepStrictEqual(shuffledRun(ALPHA, vitestShuffle(VITEST_SEED)), recorded)
+  const dir = path.join(defaultFixturesRoot(), g.suite)
+  const shuffle = vitestShuffle(seed)
+  const recorded = new Map<string, string[]>()
+  let current: string[] = []
+  for (const line of order.split('\n').filter((entry) => entry !== '')) {
+    const loaded = /^load (\S+)$/.exec(line)
+    if (loaded === null) {
+      current.push(line.split(' ').at(-1) as string)
+      continue
+    }
+    current = []
+    recorded.set(loaded[1] as string, current)
+  }
+  if (recorded.size === 0) throw new Error(`${g.suite}: no file loaded`)
+  return [...recorded].every(([name, titles]) =>
+    isDeepStrictEqual(
+      shuffledRun(declaredTree(readFileSync(path.join(dir, `${name}.test.ts`), 'utf8')), shuffle),
+      titles,
+    ),
+  )
 }
 
 /**
@@ -575,7 +623,7 @@ export const coreClaims: Claims = {
   // suite's children (`cli/vitest-shuffle-seed-42`).
   'core.shuffle': each(
     golden('cli/randomize-seed-flat', { matches: shuffleMatches }),
-    golden('cli/vitest-shuffle-seed-42', { matches: vitestShuffleMatches }),
+    Object.keys(VITEST_SEEDS).map((fixture) => golden(fixture, { matches: vitestShuffleMatches })),
   ),
   // A test that fails with `node:assert` reads as jest-circus's `formatNodeAssertErrors` has it
   // (`cli/node-assert`); `null`, the neutral value, leaves Node's `AssertionError [ERR_ASSERTION]`.

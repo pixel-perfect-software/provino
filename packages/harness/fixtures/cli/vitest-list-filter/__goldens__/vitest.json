@@ -8,6 +8,7 @@
   "success": true,
   "observed": {
     "exitCode": 0,
-    "stdout": "b.test.ts > beta > two\nb.test.ts > beta > four slow\n"
+    "stdout": "b.test.ts > beta > two\nb.test.ts > beta > four slow",
+    "stderr": ""
   }
 }

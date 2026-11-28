@@ -6,7 +6,9 @@
     "argv": {
       "vitest": []
     },
-    "capture": ["exitCode", "stdout"],
+    "keepLines": "^(?!ERROR: failed to copy trust settings).+",
+    "emptyStreams": ["stdout", "stderr"],
+    "capture": ["exitCode", "stdout", "stderr"],
     "raw": true
   }
 }

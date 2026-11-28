@@ -17,9 +17,6 @@ export function createVitestResults(options: VitestResultsOptions): VitestResult
 export function fileLines(files: readonly VitestListedFile[], from: string): string[];
 
 // @public
-export function listJson(value: unknown): string;
-
-// @public
 export interface VitestJsonAssertionResult {
     // (undocumented)
     readonly ancestorTitles: readonly string[];

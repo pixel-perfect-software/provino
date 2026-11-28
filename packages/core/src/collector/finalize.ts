@@ -57,7 +57,7 @@ export function finalize(file: FileState, options: FinalizeOptions): TaskNode[] 
   parseLocations(file.root, nodes, testFile, options.policy.locationFrame === 'test-file')
   if (options.policy.focus.scope === 'file') interpretFileScope(file.root, options)
   else interpretSuiteScope(file.root, nodes, options)
-  applyLineFilter(file, testFile, options)
+  applyLineFilter(file, nodes, testFile, options)
   blockOnly(nodes, options)
   checkEmpty(file, nodes, options.policy)
   return toTasks(file, nodes, options.projectName, options.policy.timeouts.test)
@@ -309,7 +309,12 @@ function interpretSuiteScope(root: SuiteNode, nodes: Nodes, options: FinalizeOpt
  * skipped. Only locations in the test file count, and the walk never enters a skipped or todo
  * suite, so a line inside one is "not found".
  */
-function applyLineFilter(file: FileState, testFile: string, options: FinalizeOptions): void {
+function applyLineFilter(
+  file: FileState,
+  nodes: Nodes,
+  testFile: string,
+  options: FinalizeOptions,
+): void {
   const { lines } = options
   if (lines === undefined || lines.size === 0) return
   const matched = new Set<number>()
@@ -338,17 +343,11 @@ function applyLineFilter(file: FileState, testFile: string, options: FinalizeOpt
     )
     // The file has failed, so no test of it runs, the ones a matched line selected included
     // (Vitest's runner skips every task of a file that fails collection).
-    skipEveryTest(file.root)
-  }
-}
-
-/** Every test that would run is skipped (the name filter's reason); todo and skipped ones stay. */
-function skipEveryTest(suite: SuiteNode): void {
-  for (const child of suite.children) {
-    if (child.type !== 'test') skipEveryTest(child)
-    else if (child.mode === 'run' || child.mode === 'only') {
-      child.mode = 'skip'
-      child.skipReason = 'name-filter'
+    for (const node of nodes) {
+      if (node.type === 'test' && (node.mode === 'run' || node.mode === 'only')) {
+        node.mode = 'skip'
+        node.skipReason = 'name-filter'
+      }
     }
   }
 }
@@ -479,7 +478,7 @@ function toTasks(
         children: node.children.map((child) => child.id),
         each: node.each,
         concurrent: node.concurrent === true,
-        shuffle: node.shuffle,
+        shuffle: node.shuffle ?? false,
       }
       node.task = suite
       tasks.push(suite)

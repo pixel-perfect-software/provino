@@ -15,6 +15,7 @@ interface SuiteInit {
   readonly each: boolean
   readonly options: InheritedOptions
   readonly concurrent: boolean | undefined
+  readonly shuffle?: boolean | undefined
   readonly body: UserFn | undefined
   readonly bodyArgs: readonly unknown[]
 }
@@ -53,7 +54,7 @@ export function newSuiteNode(init: SuiteInit): SuiteNode {
     },
     options: init.options,
     concurrent: init.concurrent,
-    shuffle: false,
+    shuffle: init.shuffle,
     describeRetry: undefined,
     body: init.body,
     bodyArgs: init.bodyArgs,

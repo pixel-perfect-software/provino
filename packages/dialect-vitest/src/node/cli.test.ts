@@ -121,12 +121,12 @@ describe('Provino on top of the parse', () => {
     assert.deepEqual(codes(['--coverage']), ['error:--coverage'])
     assert.deepEqual(codes(['--no-coverage']), [])
     assert.deepEqual(codes(['bench']), ['error:bench'])
-    // `list` is built (B25g): its own flags and the filters it shares with a run are read, not refused.
+    // `list` takes its own flags and the filters it shares with a run.
     assert.deepEqual(codes(['list']), [])
     assert.deepEqual(codes(['list', '--json', '--filesOnly', 'a.test.ts', '-t', 'x']), [])
     assert.deepEqual(codes(['list', '--json=out/list.json']), [])
     assert.deepEqual(codes(['list', '--changed']), ['error:--changed'])
-    // `sequence.shuffle.files` is applied by the command (the random file order), no longer refused.
+    // `sequence.shuffle.files` is applied by the command (the random file order).
     assert.deepEqual(codes(['--sequence.shuffle.files']), [])
     // A key no row registers falls back to its parent's row (D183: never dropped).
     assert.deepEqual(codes(['--expect.soft']), ['error:--expect.soft'])

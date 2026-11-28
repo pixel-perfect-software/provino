@@ -3298,7 +3298,15 @@ export type ShapeTestError = (error: unknown, options: {
 export type ShardFallback = "sha1-slice" | "rooted-sha1-slice" | "path-slice";
 
 // @public
-export type ShuffleFactory = (seed: number) => <T>(items: T[]) => T[];
+export type ShuffleFactory = (seed: number) => <T extends ShuffleItem>(items: T[]) => T[];
+
+// @public
+export interface ShuffleItem {
+    // (undocumented)
+    readonly concurrent?: boolean | undefined;
+    // (undocumented)
+    readonly type: "file" | "suite" | "test";
+}
 
 // @public
 export type SkipReason = "modifier" | "only-filter" | "name-filter" | "condition" | "dynamic" | "unknown";

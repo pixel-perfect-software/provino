@@ -76,6 +76,7 @@ export type {
   OrderHooks,
   ShapeTestError,
   ShuffleFactory,
+  ShuffleItem,
 } from './core.ts'
 export type { CoveragePolicy } from './coverage.ts'
 export type { ExpectPolicy, MatcherTableFactory } from './expect.ts'

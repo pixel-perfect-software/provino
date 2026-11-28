@@ -1,10 +1,11 @@
 // B25g: a `cli/vitest-*` black-box fixture written out as the recorder writes it for Vitest 5.0.5
 // (`packages/harness/src/internal/runner-config.ts` `vitestConfigSource`, minus the trace setup),
 // and `provino vitest` run on it through the bin, in the recorder's environment.
+import assert from 'node:assert/strict'
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { FIXTURES } from './recorded.ts'
+import { FIXTURES, underRoot } from './recorded.ts'
 import { type Spawned, spawnCli } from './support.ts'
 
 /** The parts of a `fixture.json` a Vitest replay reads. */
@@ -27,6 +28,7 @@ export interface VitestGolden {
   readonly files?: readonly {
     readonly file: string
     readonly status: string
+    readonly fileError?: { readonly message: string }
     readonly tests?: readonly {
       readonly id: { readonly path: readonly string[] }
       readonly status: string
@@ -99,31 +101,47 @@ export async function materializeVitest(
   return { root, dispose: () => rm(root, { recursive: true, force: true }) }
 }
 
-/** `provino vitest run <argv>` in the root, under the recorder's `CI=1`, `TZ=UTC` and `NO_COLOR=1`. */
+/**
+ * `provino vitest <command> <argv>` in the root (`run`, or the manifest's `run.command`: `list`),
+ * under the recorder's `CI=1`, `TZ=UTC` and `NO_COLOR=1`.
+ */
 export function provinoVitest(
   fixture: VitestFixture,
   root: string,
   extra: readonly string[] = [],
 ): Promise<Spawned> {
-  return spawnCli(['vitest', 'run', ...(fixture.manifest.run?.argv?.vitest ?? []), ...extra], {
+  const command = fixture.manifest.run?.command ?? 'run'
+  return spawnCli(['vitest', command, ...(fixture.manifest.run?.argv?.vitest ?? []), ...extra], {
     cwd: root,
     env: { CI: '1', TZ: 'UTC', NO_COLOR: '1', ...fixture.manifest.env },
   })
 }
 
-/**
- * `provino vitest list <argv>` in the root (`run.command: 'list'`: the recorder gives `vitest list` the
- * config and the fixture's own argv alone), under the recorder's environment.
- */
-export function provinoVitestList(
+/** `provinoVitest`, held to the golden's exit code and its kept stderr (`keepLines`). */
+export async function recordedRun(
   fixture: VitestFixture,
   root: string,
   extra: readonly string[] = [],
 ): Promise<Spawned> {
-  return spawnCli(['vitest', 'list', ...(fixture.manifest.run?.argv?.vitest ?? []), ...extra], {
-    cwd: root,
-    env: { CI: '1', TZ: 'UTC', NO_COLOR: '1', ...fixture.manifest.env },
-  })
+  const ended = await provinoVitest(fixture, root, extra)
+  const expected = fixture.golden.observed
+  assert.equal(ended.code, expected?.exitCode, ended.stderr)
+  // Only a stream the recording captured is held to it.
+  if (expected?.stderr !== undefined) {
+    assert.equal(keptLines(fixture, underRoot(ended.stderr, root)), expected.stderr)
+  }
+  return ended
+}
+
+/** `recordedRun` with the json reporter writing to `output`: the file's documents' files, as the golden lists them. */
+export async function reportedRun(
+  fixture: VitestFixture,
+  root: string,
+  output: string,
+  extra: readonly string[] = [],
+): Promise<string | null> {
+  await recordedRun(fixture, root, ['--reporter=json', `--outputFile=${output}`, ...extra])
+  return readFile(join(root, output), 'utf8').catch(() => null)
 }
 
 /** A stream cut to the fixture's `keepLines`, as the golden records it. */

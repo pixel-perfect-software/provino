@@ -20,6 +20,7 @@ import { MockFactory } from 'provino/internal/types';
 import { MockRegistry } from 'provino/internal/vitest-runtime';
 import { MockTarget } from 'provino/internal/vitest-runtime';
 import { RuntimeApi } from 'provino/internal/vitest-runtime';
+import { ShuffleFactory } from 'provino/internal/types';
 import { SnapshotPrinter } from 'provino/internal/types';
 import { SpiedGetter } from 'provino/internal/vitest-runtime';
 import { SpiedMethod } from 'provino/internal/vitest-runtime';
@@ -241,7 +242,7 @@ export interface VitestRuntimeOptions {
 export function vitestShapeTestError(error: unknown): unknown;
 
 // @public
-export function vitestShuffle(seed: number): <T>(items: T[]) => T[];
+export const vitestShuffle: ShuffleFactory;
 
 // @public
 export function vitestSnapshotPrinter(): SnapshotPrinter;

@@ -136,7 +136,8 @@ export interface SuiteNode extends NodeBase {
   readonly options: InheritedOptions
   /** `true`, `false`, or `undefined` when the code didn't say. */
   readonly concurrent: boolean | undefined
-  readonly shuffle: boolean
+  /** The `shuffle` option as the suite resolves it (its own, else its parent's); `undefined` when no code said. */
+  readonly shuffle: boolean | undefined
   /** The retry of the whole block (`Runtime.setDescribeRetry`), set while it is collected. */
   describeRetry: DescribeRetry | undefined
   /** The body, kept until it runs (deferred bodies run after the file has loaded). */

@@ -8,6 +8,7 @@
   "success": true,
   "observed": {
     "exitCode": 0,
-    "stdout": "a.test.ts\nb.test.ts\n"
+    "stdout": "a.test.ts\nb.test.ts",
+    "stderr": ""
   }
 }

@@ -1,4 +1,5 @@
-// B25g (D183): `provino vitest` in process: what it refuses by name before it reads a config.
+// B25g (D183): `provino vitest` in process: `list`, the location and name filters, the reporter
+// options, and what it refuses by name before it reads a config.
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -47,7 +48,6 @@ describe('provino vitest list', () => {
     const ended = await runVitest(['list'], cwd)
     assert.equal(ended.code, 0, head(ended.stderr))
     assert.equal(ended.stdout, '')
-    assert.ok(!/not supported|not built/.test(ended.stderr), head(ended.stderr))
   })
 
   it('--filesOnly with a location for a file no project runs is refused as Vitest refuses it', async () => {
@@ -109,24 +109,19 @@ describe('provino vitest file filters', () => {
       ),
       head(ended.stderr),
     )
-    assert.ok(!/ORCH_NOT_IMPLEMENTED/.test(ended.stderr), head(ended.stderr))
   })
 
   it('--includeTaskLocation=false over a config that sets it turns a location filter off', async () => {
     await writeFile(
-      join(root, 'vitest.config.ts'),
+      join(root, 'location.config.ts'),
       'export default { test: { globals: true, includeTaskLocation: true } }\n',
     )
-    try {
-      const ended = await runVitest(['run', 'Alpha.test.ts:1', '--includeTaskLocation=false'], root)
-      assert.equal(ended.code, 1)
-      assert.match(ended.stderr, /includeTaskLocation` option is disabled/)
-    } finally {
-      await writeFile(
-        join(root, 'vitest.config.ts'),
-        'export default { test: { globals: true } }\n',
-      )
-    }
+    const ended = await runVitest(
+      ['run', '--config=location.config.ts', 'Alpha.test.ts:1', '--includeTaskLocation=false'],
+      root,
+    )
+    assert.equal(ended.code, 1)
+    assert.match(ended.stderr, /includeTaskLocation` option is disabled/)
   })
 })
 

@@ -23,6 +23,7 @@ import type {
   OrderHooks,
   RuntimeEvent,
   RuntimeHookKind,
+  ShuffleFactory,
   SkipReason,
   SourceLocation,
   SuiteHandle,
@@ -151,7 +152,7 @@ interface FileRun {
   /** Whether the file has had the warning for an ignored function `retry.condition` (once a file). */
   warnedIgnoredCondition: boolean
   /** The file's shuffle (a randomized run), one generator for all its suites; `undefined` for the declared order. */
-  readonly shuffle: (<T>(items: T[]) => T[]) | undefined
+  readonly shuffle: ReturnType<ShuffleFactory> | undefined
   /** The suites already shuffled, with the order of their children: each is shuffled once. */
   readonly shuffled: Map<SuiteNode, readonly TaskId[]>
 }
@@ -438,7 +439,7 @@ export class Executor {
    * Runs a collected (finalized) file. File-level errors land in `file.errors`; the root's outcome
    * is returned. The file's own teardowns (`FileHandle.teardowns`) are the caller's to run.
    */
-  async runFile(file: FileState, shuffle?: <T>(items: T[]) => T[]): Promise<Outcome> {
+  async runFile(file: FileState, shuffle?: ReturnType<ShuffleFactory>): Promise<Outcome> {
     const run: FileRun = {
       file,
       fileId: file.root.id,
@@ -850,8 +851,9 @@ export class Executor {
     const fileRetry = this.#config.retryDefaults.value
     const scope: Scope = fileRetry === outer.fileRetry ? outer : { ...outer, fileRetry }
     // circus shuffles a block the first time it runs, after its `beforeAll` hooks and before the
-    // concurrent tests are regrouped; a retried block keeps the order it was given.
-    if (run.shuffle !== undefined && !run.shuffled.has(suite)) {
+    // concurrent tests are regrouped; a retried block keeps the order it was given. A suite whose
+    // resolved `shuffle` option is `false` keeps its declared order (Vitest's `describe(..., { shuffle: false })`).
+    if (run.shuffle !== undefined && suite.shuffle !== false && !run.shuffled.has(suite)) {
       if (suite.children.length > 0) run.shuffle(suite.children)
       run.shuffled.set(
         suite,

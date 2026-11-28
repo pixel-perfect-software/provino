@@ -19,20 +19,25 @@ async function real(): Promise<Shuffle> {
   return realShuffle
 }
 
+/** A test's `concurrent` as its Vitest task has it: set only when true (`suite.ts` L397). */
+const taskConcurrent = (node: Node): boolean | undefined =>
+  node.type === 'test' && node.concurrent === false ? undefined : node.concurrent
+
 /** What Vitest's runner does to `tasks` with `suite.shuffle` on. */
 function runnerOrder(tasks: readonly Node[], seed: number, shuffle: Shuffle): string[] {
   const groups: Node[][] = []
   let group: Node[] = []
   for (const task of tasks) {
-    if (group.length === 0 || task.concurrent === group[0]?.concurrent) group.push(task)
-    else {
+    if (group.length === 0 || taskConcurrent(task) === taskConcurrent(group[0] as Node)) {
+      group.push(task)
+    } else {
       groups.push(group)
       group = [task]
     }
   }
   if (group.length > 0) groups.push(group)
   return groups.flatMap((tasksGroup) => {
-    if (tasksGroup[0]?.concurrent === true) return tasksGroup.map((task) => task.name)
+    if (taskConcurrent(tasksGroup[0] as Node) === true) return tasksGroup.map((task) => task.name)
     const suites = tasksGroup.filter((task) => task.type === 'suite')
     const tests = tasksGroup.filter((task) => task.type === 'test')
     return shuffle<Node[]>([suites, tests], seed)
@@ -60,7 +65,20 @@ const LAYOUTS: readonly (readonly Node[])[] = [
     { name: 'c3', type: 'suite', concurrent: true },
     { name: 'a4', type: 'test', concurrent: undefined },
   ],
+  // A test given `{ concurrent: false }` is no concurrent test: it groups with the plain ones.
+  [
+    { name: 'a1', type: 'test', concurrent: undefined },
+    { name: 'a2', type: 'test', concurrent: false },
+    { name: 'c1', type: 'test', concurrent: true },
+    { name: 's1', type: 'test', concurrent: false },
+    { name: 'c2', type: 'test', concurrent: true },
+    { name: 'a3', type: 'test', concurrent: undefined },
+    { name: 'a4', type: 'test', concurrent: false },
+    { name: 'd1', type: 'suite', concurrent: undefined },
+  ],
 ]
+
+const MIXED = LAYOUTS[2] ?? []
 
 describe('vitestShuffle', () => {
   it('orders a suite as Vitest 5.0.5 orders it, over many seeds and layouts', async () => {
@@ -75,14 +93,14 @@ describe('vitestShuffle', () => {
   })
 
   it('reorders in place and returns the same array', () => {
-    const items = LAYOUTS[2]?.map((node) => ({ ...node })) ?? []
+    const items = MIXED.map((node) => ({ ...node }))
     expect(vitestShuffle(42)(items)).toBe(items)
   })
 
   it('keeps no state between calls: the same seed gives the same order every time', () => {
     const shuffle = vitestShuffle(42)
-    const first = shuffle((LAYOUTS[2] ?? []).map((node) => ({ ...node }))).map((n) => n.name)
-    const second = shuffle((LAYOUTS[2] ?? []).map((node) => ({ ...node }))).map((n) => n.name)
+    const first = shuffle(MIXED.map((node) => ({ ...node }))).map((n) => n.name)
+    const second = shuffle(MIXED.map((node) => ({ ...node }))).map((n) => n.name)
     expect(second).toEqual(first)
   })
 })

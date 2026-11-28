@@ -4,7 +4,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'provino'
-import { provinoVitestList, withVitestFixture } from './vitest-recorded.ts'
+import { underRoot } from './recorded.ts'
+import { keptLines, recordedRun, withVitestFixture } from './vitest-recorded.ts'
 
 const FIXTURES: readonly string[] = [
   'cli/vitest-list',
@@ -27,12 +28,11 @@ describe('provino vitest list against Vitest 5.0.5', () => {
     it(id, async () => {
       await withVitestFixture(id, async (fixture, root) => {
         const expected = fixture.golden.observed
-        const ended = await provinoVitestList(fixture, root)
-        expect(ended.code, ended.stderr).toBe(expected?.exitCode)
-        expect(ended.stdout.replaceAll(root, '<root>')).toBe(expected?.stdout)
+        const ended = await recordedRun(fixture, root)
+        expect(keptLines(fixture, underRoot(ended.stdout, root))).toBe(expected?.stdout)
         for (const [path, text] of Object.entries(expected?.files ?? {})) {
           const written = await readFile(join(root, path), 'utf8').catch(() => null)
-          expect(written?.replaceAll(root, '<root>').trim() ?? null).toBe(text)
+          expect(written === null ? null : underRoot(written, root).trim()).toBe(text)
         }
       })
     })

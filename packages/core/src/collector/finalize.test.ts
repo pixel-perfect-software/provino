@@ -643,7 +643,7 @@ describe('lines', () => {
       assert.equal(run.modes['skipped > t'], 'skip')
       assert.match(
         (run.file.errors[0] as Error | undefined)?.message ?? '',
-        /No test found in .* in line \d+/,
+        /^No test found in .+ in line \d+$/,
       )
     })
   }
@@ -652,7 +652,7 @@ describe('lines', () => {
     const run = await collectLines(script, [lineOf('suite', 'describe('), 99_999])
     assert.match(
       (run.file.errors[0] as Error | undefined)?.message ?? '',
-      /No test found in .* in line 99999/,
+      /^No test found in .+ in line 99999$/,
     )
     assert.deepEqual(
       [...new Set(Object.values(run.modes))],

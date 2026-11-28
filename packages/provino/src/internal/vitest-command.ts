@@ -9,6 +9,7 @@ import { dirname, resolve } from 'node:path'
 import { type ResolvedProject, resolveNeutralProject } from '@provino/config'
 import {
   readVitestConfig,
+  type VitestArgv,
   VitestCliError,
   VitestConfigError,
   vitestArgvToTestConfig,
@@ -16,16 +17,18 @@ import {
   vitestEnvironmentRef,
   vitestFileOrder,
   vitestNodeDialect,
+  vitestSequenceOf,
 } from '@provino/dialect-vitest/node'
+import type { VitestListedFile } from '@provino/dialect-vitest/results'
 import {
   discoverProject,
-  missingLocationFile,
   OrchestratorError,
+  resolveLocations,
   type ShardSpec,
   selectFiles,
 } from '@provino/orchestrator'
 import type { TextSink } from '@provino/reporters'
-import type { Diagnostic, EnvironmentRef, NeutralProject } from '@provino/types'
+import type { Diagnostic, EnvironmentRef, NeutralProject, RunRequest } from '@provino/types'
 import type { ReporterChoice } from '../types.ts'
 import { usageMessage } from './describe.ts'
 import { type ExecuteOptions, executeProject } from './execute.ts'
@@ -145,6 +148,10 @@ function reporterEntry(entry: unknown): { readonly name: string; readonly option
 
 type Rec = Readonly<Record<string, unknown>>
 
+/** Whether `test.sequence` names a `sequencer` of its own. */
+const namesSequencer = (sequence: unknown): boolean =>
+  typeof sequence === 'object' && sequence !== null && 'sequencer' in sequence
+
 /** A reporter that takes options Provino doesn't apply: refused by name. */
 function refuseOptions(name: string, options: Rec, allowed: readonly string[]): void {
   const keys = Object.keys(options).filter((key) => !allowed.includes(key))
@@ -244,9 +251,6 @@ function maxWorkersOf(value: unknown, fileParallelism: unknown): number | undefi
   return undefined
 }
 
-const isRec = (value: unknown): value is Rec =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /**
  * `includeTaskLocation`, the command line over the config (`--includeTaskLocation=false` turns a
  * config's `true` off). A `file:line` filter needs it (`specifications.ts` L40-L49: Vitest's own text).
@@ -260,33 +264,6 @@ const LOCATION_DISABLED =
   'Received line number filters while `includeTaskLocation` option is disabled'
 const locationNotFound = (file: string): string =>
   `Couldn't find file ${file}. Note when specifying the test location you have to specify the full test filename.`
-
-/**
- * A project's name as Vitest shows it (`project.name`): what a config of `projects` names or
- * defaults each to (the package's name, else the directory's), and for the one root project only
- * the `name` it gives, else empty.
- */
-function shownProjectNames(neutrals: readonly NeutralProject[], rootTest: Rec): readonly string[] {
-  if (Array.isArray(rootTest.projects) && rootTest.projects.length > 0) {
-    return neutrals.map((neutral) => neutral.name)
-  }
-  const { name } = rootTest
-  const declared = typeof name === 'string' ? name : isRec(name) ? name.label : undefined
-  return neutrals.map(() => (typeof declared === 'string' ? declared : ''))
-}
-
-/** `sequence.shuffle` as `resolveConfig` reads it (resolveConfig.ts L834-L845): which of files and tests shuffle. */
-function shuffleOf(sequence: unknown): {
-  readonly files: boolean
-  readonly seed: number | undefined
-} {
-  const given = isRec(sequence) ? sequence : {}
-  const { shuffle } = given
-  return {
-    files: shuffle === true || (isRec(shuffle) && shuffle.files === true),
-    seed: typeof given.seed === 'number' ? given.seed : undefined,
-  }
-}
 
 /**
  * `--project` names as `matchesProjectFilter` reads them (resolveConfig.ts L1258-L1287): `*`
@@ -365,8 +342,7 @@ export async function runVitestCommand(
     }
     // `sequence.shuffle` and `sequence.seed`: one seed for the files and the tests (Vitest draws
     // `Date.now()` once when none is given), so a project with no seed of its own shares it.
-    const shuffle = shuffleOf(rootTest.sequence)
-    const seed = shuffle.seed ?? Date.now()
+    const { files: shuffleFiles, seed } = vitestSequenceOf(rootTest.sequence)
     const chosen = chooseProjects(read.projects, options.project)
     const neutrals = chosen.map((neutral) =>
       neutral.randomize === true && neutral.seed === undefined ? { ...neutral, seed } : neutral,
@@ -388,18 +364,28 @@ export async function runVitestCommand(
       ...(rootTest.pool === 'threads' ? { kind: 'threads' as const } : {}),
       ...(maxWorkers === undefined ? {} : { maxWorkers }),
     }
+    const shared: SharedOptions = {
+      project,
+      others,
+      root: read.root.root,
+      cwd,
+      stdout,
+      stderr,
+      env,
+      pool,
+      testNamePattern: request.namePattern,
+      fileFilters: request.fileFilters,
+      ...(io.signal === undefined ? {} : { signal: io.signal }),
+      ...(io.forceSignal === undefined ? {} : { forceSignal: io.forceSignal }),
+    }
     if (request.mode === 'list-files') {
       return await listCommand({
         argv,
         request,
-        read,
-        rootTest,
+        shared,
         projects,
-        projectNames: shownProjectNames(neutrals, rootTest),
+        projectNames: neutrals.map((neutral) => neutral.name),
         includeTaskLocation,
-        pool,
-        env,
-        io,
       })
     }
 
@@ -419,34 +405,26 @@ export async function runVitestCommand(
     const bail = typeof rootTest.bail === 'number' && rootTest.bail > 0 ? rootTest.bail : undefined
     const passWithNoTests = request.passWithNoTests ?? rootTest.passWithNoTests === true
     const result = await executeProject({
-      project,
-      others,
-      root: read.root.root,
-      cwd,
-      stdout,
-      stderr,
+      ...shared,
       // Only `json`: no text at all, as Vitest prints only the report's line.
       ...(plan.text === undefined
         ? {}
         : { reporters: plan.text.length === 0 && plan.json ? [] : plan.text }),
       ...(results === undefined ? {} : { leadingReporters: [results.reporter] }),
-      env,
       display: {
         ...(silent === true ? { silent: true } : {}),
         ...(request.colour === undefined ? {} : { colour: request.colour }),
       },
-      pool,
-      testNamePattern: request.namePattern,
       update: request.update,
-      fileFilters: request.fileFilters,
-      // `sequence.shuffle.files`: Vitest's RandomSequencer, in place of its size and history sort.
-      ...(shuffle.files ? { fileOrder: vitestFileOrder(seed) } : {}),
+      // `sequence.shuffle.files`: Vitest's RandomSequencer, in place of its size and history sort,
+      // unless the config names a sequencer of its own (`resolveConfig.ts` L834-L841 only defaults it).
+      ...(shuffleFiles && !namesSequencer(rootTest.sequence)
+        ? { fileOrder: vitestFileOrder(seed) }
+        : {}),
       passWithNoTests,
       ...(bail === undefined ? {} : { bail: { count: bail } }),
       ...(rootTest.logHeapUsage === true ? { logHeapUsage: true } : {}),
       ...(shard === undefined ? {} : { shard }),
-      ...(io.signal === undefined ? {} : { signal: io.signal }),
-      ...(io.forceSignal === undefined ? {} : { forceSignal: io.forceSignal }),
     })
     if (result.summary !== null) {
       await afterRun(result.summary.files.length === 0, {
@@ -486,66 +464,67 @@ export async function runVitestCommand(
   }
 }
 
+/** What both commands hand `executeProject`: the projects, the filters and where output goes. */
+type SharedOptions = Pick<
+  ExecuteOptions,
+  | 'project'
+  | 'others'
+  | 'root'
+  | 'cwd'
+  | 'stdout'
+  | 'stderr'
+  | 'env'
+  | 'pool'
+  | 'testNamePattern'
+  | 'fileFilters'
+  | 'signal'
+  | 'forceSignal'
+>
+
 interface ListInput {
-  readonly argv: ReturnType<typeof vitestCli.parse>['argv']
-  readonly request: ReturnType<typeof vitestCli.toRunRequest>
-  readonly read: Awaited<ReturnType<typeof readVitestConfig>>
-  readonly rootTest: Rec
+  readonly argv: VitestArgv
+  readonly request: RunRequest
+  readonly shared: SharedOptions
   readonly projects: readonly ResolvedProject[]
   readonly projectNames: readonly string[]
   readonly includeTaskLocation: boolean
-  readonly pool: ExecuteOptions['pool']
-  readonly env: NonNullable<VitestCommandIo['env']>
-  readonly io: VitestCommandIo
 }
+
+/** The text of `--json`: `JSON.stringify(value, null, 2)` (cli-api.ts L295, L301). */
+const jsonText = (value: unknown): string => JSON.stringify(value, null, 2)
+
+/** `--json` and the text go to the file `--json=<file>` names (L295-L305), else to stdout. */
+async function printList(input: ListInput, text: string): Promise<void> {
+  const { json } = input.argv.options
+  if (typeof json === 'string') await writeText(resolve(rootOf(input), json), text)
+  else await input.shared.stdout.write(`${text}\n`)
+}
+
+const rootOf = ({ argv, shared }: ListInput): string =>
+  typeof argv.options.root === 'string' ? argv.options.root : shared.cwd
 
 /**
  * `vitest list` (cac.ts L346-L394, cli-api.ts L252-L333): the tests a collect-only run finds, one
  * line each (or JSON, to stdout or to the file `--json=<file>` names), or with `--filesOnly` the test
- * files. Exit 0 for an empty list; a file that fails to collect lists nothing and exits 1.
- * Nothing runs a test body or a hook (D115, `speed`: a file is imported, Vitest's `list` parses it
- * without running it: a difference for a test whose name or existence depends on running code).
+ * files. Exit 0 for an empty list; a run that fails (a file that fails to collect, a worker that
+ * crashes) lists nothing and returns its exit code, as Vitest's `processCollected` does.
+ * Divergence (D115, `speed`): a file is imported and its setup files run, where Vitest's `list`
+ * parses it statically: a test whose name or existence depends on running code differs.
  */
 async function listCommand(input: ListInput): Promise<number> {
-  const { argv, request, read, projects, io } = input
-  const { options } = argv
-  const { stdout, stderr, cwd } = io
-  const [project, ...others] = projects
-  if (project === undefined) throw new VitestCommandError('the config has no project to run')
-  const root = typeof options.root === 'string' ? options.root : cwd
-  const json = options.json !== undefined
-  /** What `--json` and the text go to: `--json=<file>` writes the file (L295-L305), else stdout. */
-  const print = async (text: string): Promise<void> => {
-    if (typeof options.json === 'string') {
-      const path = resolve(root, options.json)
-      await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, text)
-    } else await stdout.write(`${text}\n`)
-  }
-  const { createVitestList, fileLines, listJson } = await import('@provino/dialect-vitest/results')
-  if (options.filesOnly === true) {
-    // `getRelevantTestSpecifications`: the files the filters keep, project by project, none run.
-    const found: { readonly file: string; readonly projectName?: string }[] = []
-    const every = new Set<string>()
-    for (const [index, each] of projects.entries()) {
-      const name = input.projectNames[index] ?? ''
-      for (const file of selectFiles(await discoverProject(each), request.fileFilters, {
-        rootDir: each.rootDir,
-        cwd,
-      })) {
-        every.add(file.path)
-        found.push({ file: file.path, ...(name === '' ? {} : { projectName: name }) })
-      }
-    }
-    const missing = missingLocationFile(every, request.fileFilters, cwd)
-    if (missing !== undefined) throw new VitestCommandError(locationNotFound(missing))
-    if (json) await printJson(print, listJson, found)
-    else if (found.length > 0)
+  const { argv, shared, projects } = input
+  const { stdout, stderr } = shared
+  const { createVitestList, fileLines } = await import('@provino/dialect-vitest/results')
+  if (argv.options.filesOnly === true) {
+    const found = await listFiles(input)
+    if (argv.options.json !== undefined) await printList(input, jsonText(found))
+    else if (found.length > 0) {
       await stdout.write(
-        fileLines(found, root)
-          .map((l) => `${l}\n`)
+        fileLines(found, rootOf(input))
+          .map((line) => `${line}\n`)
           .join(''),
       )
+    }
     return 0
   }
   const collector = createVitestList({
@@ -554,23 +533,12 @@ async function listCommand(input: ListInput): Promise<number> {
     includeTaskLocation: input.includeTaskLocation,
   })
   const result = await executeProject({
-    project,
-    others,
-    root: read.root.root,
-    cwd,
-    stdout,
-    stderr,
+    ...shared,
     reporters: [],
     leadingReporters: [collector.reporter],
-    env: input.env,
-    pool: input.pool,
     collectOnly: true,
-    testNamePattern: request.namePattern,
-    fileFilters: request.fileFilters,
     // An empty list is a list: exit 0 (`collect` returns no modules when no file matched).
     passWithNoTests: true,
-    ...(io.signal === undefined ? {} : { signal: io.signal }),
-    ...(io.forceSignal === undefined ? {} : { forceSignal: io.forceSignal }),
   })
   const errors = collector.errors()
   if (errors.length > 0) {
@@ -578,20 +546,46 @@ async function listCommand(input: ListInput): Promise<number> {
     for (const { file, error } of errors) stderr.write(`Error: ${file}: ${error.message}\n`)
     return VITEST_ERROR_EXIT
   }
-  if (json) await printJson(print, listJson, collector.tests())
+  if (result.exitCode !== 0) return result.exitCode
+  if (argv.options.json !== undefined) await printList(input, jsonText(collector.tests()))
   else {
     const lines = collector.lines()
     if (lines.length > 0) await stdout.write(lines.map((line) => `${line}\n`).join(''))
   }
-  return result.exitCode
+  return 0
 }
 
-async function printJson(
-  print: (text: string) => Promise<void>,
-  format: (value: unknown) => string,
-  value: unknown,
-): Promise<void> {
-  await print(format(value))
+/**
+ * `--filesOnly` (`getRelevantTestSpecifications`): the files the filters keep, project by project,
+ * none run; a `file:line` filter whose file none of them is, is refused.
+ */
+async function listFiles(input: ListInput): Promise<VitestListedFile[]> {
+  const { request, shared, projects } = input
+  const perProject = await Promise.all(
+    projects.map(async (each, index) => {
+      const name = input.projectNames[index] ?? ''
+      const files = selectFiles(await discoverProject(each), request.fileFilters, {
+        rootDir: each.rootDir,
+        cwd: shared.cwd,
+      })
+      return files.map((file) => ({
+        file: file.path,
+        ...(name === '' ? {} : { projectName: name }),
+      }))
+    }),
+  )
+  const found = perProject.flat()
+  resolveLocations(
+    found.map(({ file }) => file),
+    request.fileFilters,
+    shared.cwd,
+  )
+  return found
+}
+
+async function writeText(path: string, text: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, text, 'utf-8')
 }
 
 /** What a run prints after its reporters: Vitest's no-files line, then the json report. */
@@ -630,7 +624,6 @@ async function writeJsonReport(
     outputFile === undefined
       ? resolve(root, '.vitest', 'json', 'output.json')
       : resolve(root, outputFile)
-  await mkdir(dirname(reportFile), { recursive: true })
-  await writeFile(reportFile, text, 'utf-8')
+  await writeText(reportFile, text)
   await stdout.write(`JSON report written to ${reportFile}\n`)
 }

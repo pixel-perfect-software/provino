@@ -8,6 +8,7 @@
   "success": true,
   "observed": {
     "exitCode": 0,
-    "stdout": "a.test.ts > alpha > one\na.test.ts > alpha > inner > three slow\na.test.ts > top level\nb.test.ts > beta > two\nb.test.ts > beta > four slow\n"
+    "stdout": "a.test.ts > alpha > one\na.test.ts > alpha > inner > three slow\na.test.ts > top level\nb.test.ts > beta > two\nb.test.ts > beta > four slow",
+    "stderr": ""
   }
 }

@@ -50,6 +50,11 @@ interface Collected {
   readonly states: Map<TaskId, string>
 }
 
+interface ListEntry {
+  readonly test: VitestListedTest
+  readonly path: string
+}
+
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 /**
@@ -79,35 +84,34 @@ export function createVitestList(options: VitestListOptions): VitestListCollecto
       files.set(result.file.fileId, file)
     },
   }
-  const ordered = (): Collected[] =>
+  /** What one file lists: the tests that would run, each with its name from the project. */
+  const entryFor = ({ info, tasks, states }: Collected): ListEntry[] => {
+    const index = info.projectIndex ?? 0
+    const file = join(options.roots[index] ?? options.roots[0] ?? '', info.path)
+    const projectName = options.projectNames[index] ?? ''
+    return tasks.flatMap((task) => {
+      // `test.result().state === 'skipped'` is left out: a test that would run is `queued`.
+      const state = states.get(task.id)
+      if (task.type !== 'test' || (state === undefined ? task.mode !== 'run' : state !== 'queued'))
+        return []
+      const test: VitestListedTest = {
+        name: task.fullName.join(' > '),
+        file,
+        ...(projectName === '' ? {} : { projectName }),
+        ...(options.includeTaskLocation && task.location !== null
+          ? { location: { line: task.location.line, column: task.location.column } }
+          : {}),
+      }
+      return [{ test, path: info.path }]
+    })
+  }
+  /** Every file in the project's order, then by path: sorted once, after the run. */
+  const sorted = (): Collected[] =>
     [...files.values()].sort(
       (a, b) =>
         (a.info.projectIndex ?? 0) - (b.info.projectIndex ?? 0) || byText(a.info.path, b.info.path),
     )
-  const listed = (): { readonly test: VitestListedTest; readonly path: string }[] =>
-    ordered().flatMap(({ info, tasks, states }) => {
-      const index = info.projectIndex ?? 0
-      const root = options.roots[index] ?? options.roots[0] ?? ''
-      const projectName = options.projectNames[index] ?? ''
-      return tasks.flatMap((task) => {
-        // `test.result().state === 'skipped'` is left out: a test that would run is `queued`.
-        const state = states.get(task.id)
-        if (
-          task.type !== 'test' ||
-          (state === undefined ? task.mode !== 'run' : state !== 'queued')
-        )
-          return []
-        const test: VitestListedTest = {
-          name: task.fullName.join(' > '),
-          file: join(root, info.path),
-          ...(projectName === '' ? {} : { projectName }),
-          ...(options.includeTaskLocation && task.location !== null
-            ? { location: { line: task.location.line, column: task.location.column } }
-            : {}),
-        }
-        return [{ test, path: info.path }]
-      })
-    })
+  const listed = (): ListEntry[] => sorted().flatMap(entryFor)
   return {
     reporter,
     tests: () => listed().map(({ test }) => test),
@@ -118,13 +122,8 @@ export function createVitestList(options: VitestListOptions): VitestListCollecto
           `${test.projectName === undefined ? '' : `[${test.projectName}] `}${path} > ${test.name}`,
       ),
     errors: () =>
-      ordered().flatMap(({ info, failed }) => failed.map((error) => ({ file: info.path, error }))),
+      sorted().flatMap(({ info, failed }) => failed.map((error) => ({ file: info.path, error }))),
   }
-}
-
-/** The text of `--json`: `JSON.stringify(value, null, 2)` (L295, L301). @public */
-export function listJson(value: unknown): string {
-  return JSON.stringify(value, null, 2)
 }
 
 /**

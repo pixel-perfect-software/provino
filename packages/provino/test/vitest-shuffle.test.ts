@@ -4,7 +4,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'provino'
-import { provinoVitest, withVitestFixture } from './vitest-recorded.ts'
+import { recordedRun, withVitestFixture } from './vitest-recorded.ts'
 
 const FIXTURES: readonly string[] = [
   'cli/vitest-sequence-default',
@@ -17,6 +17,8 @@ const FIXTURES: readonly string[] = [
   'cli/vitest-shuffle-config',
   'cli/vitest-shuffle-config-object',
   'cli/vitest-shuffle-concurrent',
+  'cli/vitest-shuffle-concurrent-false',
+  'cli/vitest-shuffle-suite-false',
 ]
 
 describe('provino vitest shuffle against Vitest 5.0.5', () => {
@@ -24,8 +26,7 @@ describe('provino vitest shuffle against Vitest 5.0.5', () => {
     it(id, async () => {
       await withVitestFixture(id, async (fixture, root) => {
         const expected = fixture.golden.observed
-        const ended = await provinoVitest(fixture, root)
-        expect(ended.code, ended.stderr).toBe(expected?.exitCode)
+        await recordedRun(fixture, root)
         const order = await readFile(join(root, 'order.txt'), 'utf8')
         expect(order.trim().split('\n')).toEqual(expected?.files?.['order.txt']?.trim().split('\n'))
       })

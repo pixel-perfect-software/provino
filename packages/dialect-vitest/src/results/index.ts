@@ -14,7 +14,6 @@ export {
 export {
   createVitestList,
   fileLines,
-  listJson,
   type VitestListCollector,
   type VitestListedFile,
   type VitestListedTest,

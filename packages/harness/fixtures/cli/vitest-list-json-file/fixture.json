@@ -6,7 +6,9 @@
     "argv": {
       "vitest": ["--json=out/list.json"]
     },
-    "capture": ["exitCode", "stdout", "file:out/list.json"],
+    "keepLines": "^(?!ERROR: failed to copy trust settings).+",
+    "emptyStreams": ["stdout", "stderr"],
+    "capture": ["exitCode", "stdout", "stderr", "file:out/list.json"],
     "raw": true
   }
 }

@@ -106,6 +106,35 @@ describe('shuffle', () => {
     assert.deepEqual(run.trace, ['c1', 'c2', 'b', 'a'])
   })
 
+  test('a suite whose resolved shuffle option is false keeps its order, its nested suites included; one that says true is shuffled again', async () => {
+    const { factory } = rotating()
+    const run = await runScript(
+      ({ describe, test }, step) => {
+        describe('fixed', { shuffle: false }, () => {
+          test('x', () => step('x'))
+          test('y', () => step('y'))
+          describe('inner', () => {
+            test('p', () => step('p'))
+            test('q', () => step('q'))
+          })
+          describe('back', { shuffle: true }, () => {
+            test('m', () => step('m'))
+            test('n', () => step('n'))
+          })
+        })
+        describe('free', () => {
+          test('u', () => step('u'))
+          test('v', () => step('v'))
+        })
+      },
+      { shuffle: factory },
+      { shuffleSeed: 1 },
+    )
+    // The file [fixed, free] becomes [free, fixed]; `free` [u, v] becomes [v, u]; `fixed` and
+    // `inner` keep their order (the option is inherited); `back` is shuffled: [m, n] becomes [n, m].
+    assert.deepEqual(run.trace, ['v', 'u', 'x', 'y', 'p', 'q', 'n', 'm'])
+  })
+
   test('a policy with no shuffle refuses a seed before importing the file', async () => {
     const run = await runScript(
       ({ test }, step) => {
