@@ -8,42 +8,39 @@ import { isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { JsonValue, ModuleHost, ModuleHostContext, ModuleHostFactory } from '@provino/types'
 import { ViteHostError } from './errors.ts'
-import {
-  createViteHost,
-  type VitePlugin,
-  type VitePluginIdentity,
-  viteHostFingerprint,
-} from './host.ts'
+import { createViteHost, type VitePlugin } from './host.ts'
 
 /**
  * What `loader.moduleHost.options` holds for a Vite project (data only).
  * @public
  */
 export interface ViteModuleHostOptions {
-  /** The project's root, which its `vitest/node` is resolved from. */
-  readonly root: string
   /** The config file, or `false` for none. */
   readonly configFile: string | false
   readonly mode: string
   /** The bridge's module (absolute, D21) and the export that is `loadViteBridge`. */
   readonly bridge: { readonly module: string; readonly export: string }
-  /** Run `@vitejs/plugin-react` too (Oxc already does JSX, so it is left out by default). */
-  readonly includeReact?: boolean
+  /**
+   * The names of Vite's and Vitest's own plugins (a resolve with no config file), as the
+   * coordinator's bridge found them, so the worker's bridge doesn't resolve that again. Absent: the
+   * worker's bridge resolves them itself.
+   */
+  readonly baseline?: readonly string[]
 }
 
-/** `loadViteBridge`'s shape, as far as the worker reads it. */
-type LoadBridge = (options: {
+/**
+ * `loadViteBridge`'s shape, as far as the worker reads it (`@provino/dialect-vitest/vite-bridge`'s
+ * type test holds that `loadViteBridge` is one).
+ * @public
+ */
+export type ViteBridgeLoader = (options: {
   readonly root: string
   readonly configFile: string | false
   readonly mode: string
+  readonly baseline?: readonly string[]
 }) => Promise<{
-  readonly result: {
-    readonly plugins: readonly VitePluginIdentity[]
-    readonly configHash: string | null
-    readonly warnings: readonly string[]
-  }
   readonly plugins: readonly unknown[]
-  readonly config?: unknown
+  readonly config: unknown
 }>
 
 function isRecord(value: JsonValue | unknown): value is Readonly<Record<string, unknown>> {
@@ -57,8 +54,7 @@ function invalid(message: string): never {
 /** The options, checked: they crossed a link. */
 export function viteModuleHostOptions(value: JsonValue): ViteModuleHostOptions {
   if (!isRecord(value)) return invalid('must be an object')
-  const { root, configFile, mode, bridge, includeReact } = value
-  if (typeof root !== 'string' || !isAbsolute(root)) return invalid('root must be an absolute path')
+  const { configFile, mode, bridge, baseline } = value
   if (configFile !== false && (typeof configFile !== 'string' || !isAbsolute(configFile))) {
     return invalid('configFile must be an absolute path or false')
   }
@@ -66,26 +62,28 @@ export function viteModuleHostOptions(value: JsonValue): ViteModuleHostOptions {
   if (!isRecord(bridge) || typeof bridge.module !== 'string' || typeof bridge.export !== 'string') {
     return invalid('bridge must be a { module, export } ref')
   }
-  if (includeReact !== undefined && typeof includeReact !== 'boolean') {
-    return invalid('includeReact must be a boolean')
+  if (
+    baseline !== undefined &&
+    (!Array.isArray(baseline) || !baseline.every((name) => typeof name === 'string'))
+  ) {
+    return invalid('baseline must be a list of plugin names')
   }
   return {
-    root,
     configFile,
     mode,
     bridge: { module: bridge.module, export: bridge.export },
-    ...(includeReact === undefined ? {} : { includeReact }),
+    ...(baseline === undefined ? {} : { baseline: baseline as readonly string[] }),
   }
 }
 
-async function importBridge(ref: ViteModuleHostOptions['bridge']): Promise<LoadBridge> {
+async function importBridge(ref: ViteModuleHostOptions['bridge']): Promise<ViteBridgeLoader> {
   const url = isAbsolute(ref.module) ? pathToFileURL(ref.module).href : ref.module
   const module: unknown = await import(url)
   const exported = isRecord(module) ? module[ref.export] : undefined
   if (typeof exported !== 'function') {
     return invalid(`bridge ${ref.module} has no function export "${ref.export}"`)
   }
-  return exported as LoadBridge
+  return exported as ViteBridgeLoader
 }
 
 /**
@@ -99,14 +97,14 @@ export const viteModuleHost: ModuleHostFactory = async (
   const options = viteModuleHostOptions(context.options)
   const loadBridge = await importBridge(options.bridge)
   const loaded = await loadBridge({
-    root: options.root,
+    root: context.root,
     configFile: options.configFile,
     mode: options.mode,
+    ...(options.baseline === undefined ? {} : { baseline: options.baseline }),
   })
   const host = createViteHost({
-    root: options.root,
+    root: context.root,
     plugins: loaded.plugins as readonly VitePlugin[],
-    ...(options.includeReact === undefined ? {} : { includeReact: options.includeReact }),
     resolve: context.resolve,
     ...(typeof loaded.config === 'object' && loaded.config !== null
       ? { config: loaded.config }
@@ -114,10 +112,5 @@ export const viteModuleHost: ModuleHostFactory = async (
     warn: (message) => process.emitWarning(message, { code: 'PROVINO_VITE_PLUGIN_WARNING' }),
   })
   await host.buildStart()
-  return {
-    fingerprint: viteHostFingerprint(loaded.result.plugins, loaded.result.configHash),
-    resolveId: (specifier, importer) => host.resolveId(specifier, importer),
-    load: (id) => host.load(id),
-    transform: (code, id) => host.transform(code, id),
-  }
+  return { resolveId: host.resolveId, load: host.load, transform: host.transform }
 }

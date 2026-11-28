@@ -3,8 +3,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'provino'
 import { ViteHostError } from './errors.ts'
-import { passesFilter } from './filter.ts'
-import { createViteHost, type VitePlugin, viteHostFingerprint } from './host.ts'
+import { createCodeFilter, createIdFilter, type FilterValue } from './filter.ts'
+import { createViteHost, type VitePlugin } from './host.ts'
 import { fixturePlugins } from './test-plugins.ts'
 
 const resolveFile = (specifier: string): string | null =>
@@ -78,7 +78,7 @@ describe('virtual modules and ids', () => {
     assert.deepEqual(await host.resolveId('virtual:answer', '/p/a.ts'), {
       type: 'virtual',
       id: '\0virtual:answer',
-      owner: 'vite-host',
+      file: false,
     })
     assert.equal((await host.load('\0virtual:answer'))?.code, 'export default 42')
     assert.equal(await host.resolveId('./other', '/p/a.ts'), null)
@@ -95,7 +95,11 @@ describe('virtual modules and ids', () => {
         }),
       ],
     })
-    assert.equal((await host.resolveId('q:1', undefined))?.type, 'virtual')
+    assert.deepEqual(await host.resolveId('q:1', undefined), {
+      type: 'virtual',
+      id: '/p/x.vue?q:1',
+      file: true,
+    })
     assert.deepEqual(await host.resolveId('plain', undefined), { type: 'file', path: '/p/x.ts' })
   })
 })
@@ -226,18 +230,16 @@ describe('what a test run has no use for', () => {
   })
 
   for (const hook of ['configureServer', 'handleHotUpdate', 'transformIndexHtml']) {
-    test(`a strict host refuses a plugin with ${hook}; a default host leaves it uncalled`, () => {
+    test(`a plugin with ${hook} is taken and the hook is never called, as Vite's build never calls it`, async () => {
       const called: string[] = []
-      const withHook = plugin({ name: 'dev-only', [hook]: () => called.push(hook) })
-      assert.throws(
-        () => createViteHost({ root: '/p', plugins: [withHook], strict: true }),
-        (error: unknown) =>
-          error instanceof ViteHostError &&
-          error.code === 'VITE_HOOK_UNSUPPORTED' &&
-          error.plugin === 'dev-only' &&
-          error.message.includes(hook),
-      )
-      createViteHost({ root: '/p', plugins: [withHook] })
+      const withHook = plugin({
+        name: 'dev-only',
+        [hook]: () => called.push(hook),
+        transform: (code: string) => `${code}!`,
+      })
+      const host = createViteHost({ root: '/p', plugins: [withHook] })
+      await host.buildStart()
+      assert.equal((await host.transform('a', '/p/x.js'))?.code, 'a!')
       assert.deepEqual(called, [])
     })
   }
@@ -247,18 +249,6 @@ describe('what a test run has no use for', () => {
     assert.deepEqual(createViteHost({ root: '/p', plugins: [react] }).skipped, ['vite:react-babel'])
     const kept = createViteHost({ root: '/p', plugins: [react], includeReact: true })
     assert.deepEqual(kept.pluginNames, ['vite:react-babel'])
-  })
-})
-
-describe('the cache fingerprint', () => {
-  const identity = { name: 'p', version: '1.0.0', codeHash: 'h' }
-  test('a plugin version, its code or the config file each move it', () => {
-    const base = viteHostFingerprint([identity], 'c1')
-    assert.equal(viteHostFingerprint([identity], 'c1'), base)
-    assert.notEqual(viteHostFingerprint([{ ...identity, version: '1.0.1' }], 'c1'), base)
-    assert.notEqual(viteHostFingerprint([{ ...identity, codeHash: 'h2' }], 'c1'), base)
-    assert.notEqual(viteHostFingerprint([identity], 'c2'), base)
-    assert.notEqual(viteHostFingerprint([], 'c1'), base)
   })
 })
 
@@ -297,7 +287,31 @@ describe('source maps', () => {
     })
     assert.equal((await host.transform('>', '/p/x.js'))?.map?.version, 3)
   })
+
+  test('a TypeScript module: a normal plugin that gives a map after the strip composes a v3 map', async () => {
+    const host = createViteHost({
+      root: '/p',
+      plugins: [plugin({ name: 'a', transform: (code: string) => ({ code: `${code}a`, map }) })],
+    })
+    const out = await host.transform('export const x: number = 1\n', '/p/x.ts')
+    assert.doesNotMatch(out?.code ?? '', /: number/)
+    assert.equal(out?.map?.version, 3)
+  })
+
+  test('a TypeScript module: a normal plugin that changes the code and gives no map drops the map', async () => {
+    const host = createViteHost({
+      root: '/p',
+      plugins: [plugin({ name: 'b', transform: (code: string) => `\n${code}b` })],
+    })
+    const out = await host.transform('export const x: number = 1\n', '/p/x.ts')
+    assert.match(out?.code ?? '', /b$/)
+    assert.equal(out?.map, null)
+  })
 })
+
+/** Whether `text` passes an id filter whose relative globs are under `/r`. */
+const passesFilter = (value: FilterValue | undefined, text: string): boolean =>
+  createIdFilter(value, '/r')?.(text) ?? true
 
 describe('hook filters', () => {
   test('regular expressions, globs, lists and include/exclude', () => {
@@ -326,5 +340,125 @@ describe('hook filters', () => {
   test('a string with no glob character is the exact id', () => {
     assert.equal(passesFilter('/exact/id.ts', '/exact/id.ts'), true)
     assert.equal(passesFilter('/exact/id.ts', '/exact/id.tsx'), false)
+  })
+
+  test("a relative glob is joined onto the root, as Vite's getMatcherString does; ids compare with / slashes", () => {
+    assert.equal(passesFilter('src/*.vue', '/r/src/a.vue'), true)
+    assert.equal(passesFilter('./src/*.vue', '/r/src/a.vue'), true)
+    assert.equal(passesFilter('src/*.vue', '/other/src/a.vue'), false)
+    assert.equal(passesFilter(/^\/r\/a\.ts$/, '\\r\\a.ts'), true)
+  })
+
+  test('a code filter matches code that contains the string, or that a RegExp tests', () => {
+    const contains = createCodeFilter('MARK')
+    assert.equal(contains?.('const a = MARK + 1'), true)
+    assert.equal(contains?.('const a = 1'), false)
+    const sticky = /MARK/g
+    const tested = createCodeFilter(sticky)
+    assert.equal(tested?.('MARK'), true)
+    assert.equal(tested?.('MARK'), true)
+    assert.equal(createCodeFilter({ include: 'a', exclude: 'b' })?.('ab'), false)
+  })
+})
+
+describe('Vite 8 hook behaviour', () => {
+  test('a transform filtered by code runs on code that contains the string', async () => {
+    const host = createViteHost({
+      root: '/p',
+      plugins: [
+        plugin({
+          name: 'by-code',
+          transform: {
+            filter: { code: '__MARK__' },
+            handler: (code: string) => code.replace('__MARK__', '1'),
+          },
+        }),
+      ],
+    })
+    assert.equal((await host.transform('const a = __MARK__', '/p/x.js'))?.code, 'const a = 1')
+    assert.equal(await host.transform('const a = 2', '/p/x.js'), null)
+  })
+
+  test("a transform filtered by a relative id glob runs on the root's files", async () => {
+    const host = createViteHost({
+      root: '/p',
+      plugins: [
+        plugin({
+          name: 'by-id',
+          transform: { filter: { id: 'src/**/*.js' }, handler: (code: string) => `${code}!` },
+        }),
+      ],
+    })
+    assert.equal((await host.transform('a', '/p/src/deep/x.js'))?.code, 'a!')
+    assert.equal(await host.transform('a', '/q/src/x.js'), null)
+  })
+
+  test("this.resolve skips the plugin's own resolveId by default, so a plugin can re-resolve its id", async () => {
+    let calls = 0
+    const host = createViteHost({
+      root: '/p',
+      resolve: (source) => (source === 'self' ? '/p/self.js' : null),
+      plugins: [
+        plugin({
+          name: 'again',
+          async resolveId(
+            this: { resolve(source: string, importer?: string): Promise<{ id: string } | null> },
+            source: string,
+            importer?: string,
+          ) {
+            calls++
+            if (calls > 3) throw new Error('resolveId recursed')
+            return source === 'self' ? this.resolve(source, importer) : null
+          },
+        }),
+      ],
+    })
+    assert.deepEqual(await host.resolveId('self', '/p/a.js'), { type: 'file', path: '/p/self.js' })
+    assert.equal(calls, 1)
+  })
+
+  test("a hook's order sorts it after enforce: order 'pre' runs before a normal plugin's", async () => {
+    const host = createViteHost({
+      root: '/p',
+      plugins: [
+        plugin({ name: 'b', transform: (code: string) => `${code}b` }),
+        plugin({ name: 'a', transform: { order: 'pre', handler: (code: string) => `${code}a` } }),
+        plugin({
+          name: 'c',
+          enforce: 'pre',
+          transform: { order: 'post', handler: (code: string) => `${code}c` },
+        }),
+      ],
+    })
+    assert.equal((await host.transform('>', '/p/x.js'))?.code, '>abc')
+  })
+
+  test('the TypeScript step reads the whole id: a .vue block with lang.ts reaches a normal plugin stripped', async () => {
+    let seen = ''
+    const host = createViteHost({
+      root: '/p',
+      plugins: [
+        plugin({
+          name: 'sees',
+          transform: (code: string) => {
+            seen = code
+            return null
+          },
+        }),
+      ],
+    })
+    await host.transform(
+      'export const a: number = 1\n',
+      '/p/A.vue?vue&type=script&setup=true&lang.ts',
+    )
+    assert.doesNotMatch(seen, /: number/)
+  })
+
+  test('when no plugin after the strip changes the code, the host gives nothing, so the pipeline strips once', async () => {
+    const host = createViteHost({
+      root: '/p',
+      plugins: [plugin({ name: 'reader', transform: () => null })],
+    })
+    assert.equal(await host.transform('export const a: number = 1\n', '/p/x.ts'), null)
   })
 })

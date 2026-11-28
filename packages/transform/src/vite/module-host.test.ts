@@ -1,14 +1,14 @@
 // B25g (T3.9): `viteModuleHost`, the module host a worker of a project with plugins makes, over the
 // fixtures' real plugins: the config read again through the bridge (the project's own
 // `vitest/node`), each plugin's output rendered, a virtual module, a hook the host can't serve, and
-// the transform cache's key moving with a plugin's version.
+// the transform cache meeting a plugin whose output changed.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { JsonValue, ModuleHost } from '@provino/types'
 import { afterAll, describe, expect, test } from 'provino'
 import { createPipeline } from '../pipeline.ts'
-import { viteHostFingerprint } from './host.ts'
+import { createViteHost, type VitePlugin } from './host.ts'
 import { viteModuleHost } from './module-host.ts'
 
 const FIXTURES = join(import.meta.dirname, '../../fixtures/vite')
@@ -27,7 +27,6 @@ function resolveFile(specifier: string, importer: string | undefined): string | 
 function hostFor(name: string, config = 'vite.config.mjs'): Promise<ModuleHost> {
   const root = join(FIXTURES, name)
   const options: JsonValue = {
-    root,
     configFile: join(root, config),
     mode: 'test',
     bridge: { module: BRIDGE, export: 'loadViteBridge' },
@@ -118,7 +117,7 @@ describe('virtual modules and what the host refuses', () => {
   test("a \\0 id a plugin resolves is the host's virtual module, which it loads", async () => {
     const host = await hostFor('virtual', 'vite.config.ts')
     const found = await host.resolveId('virtual:fixture', join(FIXTURES, 'virtual/a.ts'))
-    expect(found).toEqual({ type: 'virtual', id: '\0virtual:fixture', owner: 'vite-host' })
+    expect(found).toEqual({ type: 'virtual', id: '\0virtual:fixture', file: false })
     const module = await evaluate((await host.load('\0virtual:fixture'))?.code ?? '')
     expect(module.value).toBe(42)
   })
@@ -132,32 +131,51 @@ describe('virtual modules and what the host refuses', () => {
     })
   })
 
-  test('a normal plugin sees a TypeScript module as JavaScript, as after vite:oxc', async () => {
+  test('a TypeScript module no plugin changes after the strip comes back unchanged, for the pipeline to strip once', async () => {
     const host = await hostFor('virtual', 'vite.config.ts')
-    // The graph plugin is the only transform; it throws on graph.ts, so another id shows the strip.
+    // The graph plugin is the only transform; it throws on graph.ts and leaves any other id alone.
     const out = await host.transform(
       'const a: number = 1\nexport { a }\n',
       join(FIXTURES, 'virtual/b.ts'),
     )
-    expect(out?.code).not.toContain(': number')
+    expect(out).toBeNull()
   })
 })
 
 describe('the transform cache', () => {
-  test("a plugin's version moves the pipeline's key", () => {
-    const fingerprintFor = (version: string): string =>
-      createPipeline({
-        root: FIXTURES,
+  test('a plugin whose output changes gets a new entry, never a stale hit; the same output hits', async () => {
+    const cacheDir = join(WORK, 'cache')
+    const id = join(WORK, 'marked.ts')
+    const source = 'export const marked: string = __MARK__\n'
+    const hostOf = (value: string) =>
+      createViteHost({
+        root: WORK,
+        plugins: [
+          {
+            name: 'fixture-marker',
+            transform: (code: string) => code.replace('__MARK__', JSON.stringify(value)),
+          } as unknown as VitePlugin,
+        ],
+      })
+    const through = async (value: string): Promise<string> => {
+      const hosted = await hostOf(value).transform(source, id)
+      const pipeline = createPipeline({
+        root: WORK,
         typescript: 'oxc',
         tsconfig: false,
         hoist: null,
-        cache: false,
-        moduleHostFingerprint: viteHostFingerprint(
-          [{ name: 'vite:vue', version, codeHash: 'same' }],
-          'config',
-        ),
-      }).fingerprint
-    expect(fingerprintFor('6.0.11')).not.toBe(fingerprintFor('6.0.12'))
-    expect(fingerprintFor('6.0.11')).toBe(fingerprintFor('6.0.11'))
+        cache: { dir: cacheDir },
+      })
+      return pipeline.transform({
+        filename: id,
+        source: hosted?.code ?? source,
+        role: 'source',
+        consumer: 'import',
+        instrument: false,
+      }).code
+    }
+    expect(await through('one')).toContain('"one"')
+    expect(await through('two')).toContain('"two"')
+    expect(await through('one')).toContain('"one"')
   })
 })

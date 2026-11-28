@@ -13,13 +13,9 @@ export type {
   ViteResolvedId,
   ViteSource,
 } from './host.ts'
+export { classifyViteId, createViteHost } from './host.ts'
 export {
-  classifyViteId,
-  createViteHost,
-  UNSUPPORTED_PLUGIN_HOOKS,
-  viteHostFingerprint,
-} from './host.ts'
-export {
+  type ViteBridgeLoader,
   type ViteModuleHostOptions,
   viteModuleHost,
   viteModuleHostOptions,
