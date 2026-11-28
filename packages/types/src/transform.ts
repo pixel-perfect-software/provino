@@ -180,15 +180,15 @@ export interface ModuleTransformer {
 }
 
 /**
- * Where a module host's `resolveId` led: a file the loader reads, a module only the host can load
- * (the resolver's `virtual` shape: a `\0` id, a bare id, an id with a query), or an external the
- * host leaves to Node.
+ * Where a module host's `resolveId` led: a file the loader reads (an external if it is one), or a
+ * module the host names by an id of its own (a `\0` id, a bare id, an id with a query). `file` says
+ * whether a file is behind that id (its path is the id without its query): when the host's `load`
+ * gives nothing, the loader reads that file, and an id with none is an error.
  * @public
  */
 export type ModuleHostResolution =
   | { readonly type: 'file'; readonly path: string }
-  | { readonly type: 'virtual'; readonly id: string; readonly owner: 'vite-host' }
-  | { readonly type: 'external'; readonly id: string }
+  | { readonly type: 'virtual'; readonly id: string; readonly file: boolean }
 
 /**
  * A module host's code for one id, with its source map when it gave one.
@@ -207,10 +207,8 @@ export interface ModuleHostSource {
  * @public
  */
 export interface ModuleHost {
-  /** What the host contributes to the transform cache's key (its plugins, their versions, their config). */
-  readonly fingerprint: string
   /** `null`: no hook answered, the resolver decides. */
-  resolveId(specifier: string, importer: string | undefined): Promise<ModuleHostResolution | null>
+  resolveId(specifier: string, importer: string): Promise<ModuleHostResolution | null>
   /** `null`: no hook loaded it, the loader reads the file. */
   load(id: string): Promise<ModuleHostSource | null>
   /** `null`: no hook changed the code. */

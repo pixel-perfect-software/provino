@@ -61,12 +61,6 @@ export interface FingerprintInputs {
    * `instrument` gets its output; the name says which instrumenter, at which revision.
    */
   readonly instrumenter: string | null
-  /**
-   * The module host's fingerprint (`ModuleHost.fingerprint`: a Vite project's plugin names, their
-   * versions, their hooks' code and the config file's hash), or absent for none. Left out of the
-   * hash when absent, so a project without one keeps its keys.
-   */
-  readonly moduleHost?: string | undefined
 }
 
 /**
@@ -91,7 +85,6 @@ export function pipelineFingerprint(inputs: FingerprintInputs): string {
       transformers: inputs.transformers,
       runnerForm: inputs.runnerForm,
       instrumenter: inputs.instrumenter,
-      ...(inputs.moduleHost === undefined ? {} : { moduleHost: inputs.moduleHost }),
     }),
   ])
 }

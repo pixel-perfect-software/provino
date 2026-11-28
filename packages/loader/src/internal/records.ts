@@ -2,10 +2,11 @@
 // compiled once per worker, its static deps are resolved once, and shared externals are loaded
 // natively. Records never hold per-file state; that lives in a registry's instances.
 import { readFileSync } from 'node:fs'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
+  isPipelineFile,
   LATE_IMPORT,
   type ModuleRunnerOutput,
   TransformError,
@@ -17,9 +18,12 @@ import type {
   CompiledModuleEvent,
   LoaderOptions,
   ModuleHost,
+  ModuleHostResolution,
+  ModuleHostSource,
   ModuleId,
   ResolveKind,
   ResolveResult,
+  Resolver,
   SourceMapV3,
   TransformRecord,
 } from '@provino/types'
@@ -47,6 +51,7 @@ import {
 import { loaderMessage } from './messages.ts'
 import { DATA, fileOf, HOOKED_URL } from './module-id.ts'
 import { createReevaluateState, type ReevaluateState } from './reevaluate.ts'
+import { NEVER_SOURCE } from './require-esm.ts'
 import { blankHashbang, CJS_PARAMS, CJS_WRAPPER, dataSource } from './source.ts'
 import { type InlineRules, isEvaluableExternal, isThirdParty, NO_RULES } from './third-party.ts'
 
@@ -232,95 +237,176 @@ export interface Records {
 /**
  * A module host's answers, gathered on the async path (`prepareHosted`) before the synchronous
  * link and `recordFor` read them: the host's hooks are async, the loader's resolve and transform are
- * not. So only what an `import` reaches meets the host; a `require` never does.
+ * not. So only what an `import` reaches meets the host; a `require` never does, and one that reaches
+ * a module the host owns or transforms throws (`requireRefused`).
  */
 export interface HostState {
   readonly host: ModuleHost
-  /** By `importer\0specifier`: the target the host's `resolveId` gave, or a virtual importer's resolve from the root. */
-  readonly targets: Map<string, Found>
-  /** A user module's code as the host made it, until its record takes it; an error fails that record. */
-  readonly sources: Map<ModuleId, HostedSource>
+  /**
+   * By importer, then specifier: the target the host's `resolveId` gave (a virtual importer's
+   * resolve from the root included), or `null` when it left the edge to the resolver.
+   */
+  readonly targets: Map<string, Map<string, Found | null>>
+  /** A user module's code as the host made it, or the file's text it left alone, until its record takes it. */
+  readonly sources: Map<ModuleId, PreparedSource>
   /** The ids the host was asked to load and transform, once each per worker. */
   readonly asked: Set<ModuleId>
+  /** The paths (ids without a query) with no file behind them (`ModuleHostResolution`'s `file: false`). */
+  readonly noFile: Set<string>
+  /** The ids whose record took the host's code: a `require` of one is refused. */
+  readonly hosted: Set<ModuleId>
 }
 
-type HostedSource =
-  | { readonly code: string; readonly map: SourceMapV3 | null }
-  | { readonly error: unknown }
+/** What `prepareSource` left for `recordFor`: the host's code, the file's text unchanged, or why it failed. */
+type PreparedSource = ModuleHostSource | { readonly text: string } | { readonly error: unknown }
 
-/** The extensions the pipeline routes as they are; a hosted module of any other (`.vue`) is JavaScript. */
-const PIPELINE_EXTENSIONS = /\.(?:[cm]?[jt]s|[jt]sx)$/
-
-/** An id only the host can load: a `\0` id or one that is no path (`virtual:x`). */
-function isHostVirtual(id: string): boolean {
-  return id.startsWith('\0') || !isAbsolute(id)
+/** The importer a lookup from the root uses (a virtual module has no directory). */
+export function rootImporter(root: string): string {
+  return join(root, 'index.js')
 }
 
-function edgeKey(importer: string, specifier: string): string {
-  return `${importer}\0${specifier}`
+function hostFailed(hook: string, id: string, importer: string, cause: unknown): LoaderError {
+  return new LoaderError('LOADER_MODULE_HOST_FAILED', `${hook} failed for ${id} from ${importer}`, {
+    cause,
+  })
+}
+
+/**
+ * A `require` (or the sync path under one) reached a module the host owns or transforms: the
+ * plugins only run on the async path, so loading it as written would be wrong silently.
+ */
+export function requireRefused(id: string, why: 'hosted' | 'virtual' | 'first'): LoaderError {
+  const text =
+    why === 'first'
+      ? `${id} was required before an import reached it, so it was loaded without the plugins that transform it: import it instead`
+      : why === 'virtual'
+        ? `${id} is a module only a plugin can load, and it was required: a require never runs the plugins, import it instead`
+        : `${id} is a module the project's plugins transform, and it was required: a require never runs the plugins, import it instead`
+  return new LoaderError('LOADER_MODULE_HOST_FAILED', text)
+}
+
+/** A host's answer as a target: a module with no file behind it is a user module only the host loads. */
+function targetOfAnswer(state: Records, hosted: HostState, answer: ModuleHostResolution): Found {
+  if (answer.type === 'file') {
+    return isExternal(state, answer.path)
+      ? { kind: 'external', path: answer.path }
+      : { kind: 'user', id: toModuleId(answer.path) }
+  }
+  const id = toModuleId(answer.id)
+  if (!answer.file) hosted.noFile.add(fileOf(id))
+  return { kind: 'user', id }
+}
+
+/**
+ * The resolver a module-mock registry gets under a module host: an edge the host answered
+ * (`prepareHosted`) resolves to the host's target, so a registration's id is the edge's; any other
+ * goes to the resolver.
+ */
+export function hostAwareResolver(host: HostState, resolver: Resolver): Resolver {
+  return {
+    fingerprint: resolver.fingerprint,
+    invalidate: (paths) => {
+      resolver.invalidate(paths)
+    },
+    resolve: (specifier, context) => {
+      const target = host.targets.get(context.importer)?.get(specifier)
+      if (target == null) return resolver.resolve(specifier, context)
+      const path =
+        target.kind === 'user' ? target.id : target.kind === 'external' ? target.path : null
+      if (path === null) return resolver.resolve(specifier, context)
+      return { type: 'file', path, format: 'unknown', packageJson: null, mappedBy: null }
+    },
+  }
 }
 
 /**
  * Asks the module host about an edge an `import` is about to link: its `resolveId` first (a
  * virtual or `\0` id is a user module the host owns), then, for the user module the edge leads to,
  * its `load` (else the file) through its `transform`. `resolveOrMissing` and `recordFor` read the
- * answers. Nothing happens without a host.
+ * answers. Only called with a host: a caller checks `state.host` first, so a run without one pays
+ * no `await` for it.
  */
 export async function prepareHosted(
   state: Records,
+  hosted: HostState,
   specifier: string,
   importer: string,
 ): Promise<void> {
-  const hosted = state.host
-  if (hosted === null || specifier.startsWith(DATA)) return
-  const key = edgeKey(importer, specifier)
-  let target: Found | undefined = hosted.targets.get(key)
+  if (specifier.startsWith(DATA)) return
+  let byImporter = hosted.targets.get(importer)
+  if (byImporter === undefined) {
+    byImporter = new Map()
+    hosted.targets.set(importer, byImporter)
+  }
+  let target = byImporter.get(specifier)
   if (target === undefined) {
-    const answer = await hosted.host.resolveId(specifier, importer)
-    if (answer?.type === 'virtual') {
-      target = { kind: 'user', id: toModuleId(answer.id) }
-    } else if (answer?.type === 'file') {
-      target = isExternal(state, answer.path)
-        ? { kind: 'external', path: answer.path }
-        : { kind: 'user', id: toModuleId(answer.path) }
-    } else if (isHostVirtual(importer)) {
-      // A virtual module has no directory: what the host leaves alone resolves from the root.
-      const found = resolveOrMissing(
-        state,
-        specifier,
-        join(state.options.root, 'index.js'),
-        'import',
-      )
-      if (found.kind !== 'missing' && found.kind !== 'served') target = found
+    let answer: ModuleHostResolution | null
+    try {
+      answer = await hosted.host.resolveId(specifier, importer)
+    } catch (cause) {
+      throw hostFailed('resolveId', specifier, importer, cause)
     }
-    if (target !== undefined) hosted.targets.set(key, target)
+    if (answer !== null) {
+      target = targetOfAnswer(state, hosted, answer)
+    } else if (hosted.noFile.has(importer)) {
+      // A virtual module has no directory: what the host leaves alone resolves from the root.
+      const found = resolveOrMissing(state, specifier, rootImporter(state.options.root), 'import')
+      target = found.kind === 'missing' || found.kind === 'served' ? null : found
+    } else {
+      target = null
+    }
+    byImporter.set(specifier, target)
   }
   const found = target ?? resolveOrMissing(state, specifier, importer, 'import')
-  if (found.kind === 'user') await prepareSource(state, hosted, found.id)
+  if (found.kind === 'user') await prepareSource(state, hosted, found.id, importer)
 }
 
-async function prepareSource(state: Records, hosted: HostState, id: ModuleId): Promise<void> {
-  if (hosted.asked.has(id) || state.records.has(id)) return
+async function prepareSource(
+  state: Records,
+  hosted: HostState,
+  id: ModuleId,
+  importer: string,
+): Promise<void> {
+  if (hosted.asked.has(id)) return
   hosted.asked.add(id)
   const path = fileOf(id)
   // JSON, an addon and a node_modules file the loader inlines are never the host's (Vitest leaves
   // dependencies to Node).
-  if (/\.(?:json|node|wasm)$/.test(path) || isThirdParty(path, state.inlineRules)) return
+  if (NEVER_SOURCE.test(path) || isThirdParty(path, state.inlineRules)) return
+  // A record made before the host was asked (a `require`'s): it can't take the host's code now.
+  const made = state.records.get(id)
+  let loaded: ModuleHostSource | null
   try {
-    const loaded = await hosted.host.load(id)
-    if (loaded === null && isHostVirtual(id)) {
-      throw new LoaderError(
+    loaded = await hosted.host.load(id)
+  } catch (cause) {
+    hosted.sources.set(id, { error: hostFailed('load', id, importer, cause) })
+    return
+  }
+  if (loaded === null && hosted.noFile.has(path)) {
+    hosted.sources.set(id, {
+      error: new LoaderError(
         'LOADER_MODULE_HOST_FAILED',
         `a plugin resolved "${id}" and no plugin's load hook loaded it`,
-      )
-    }
-    const code = loaded === null ? readFileSync(path, 'utf8') : loaded.code
-    const transformed = await hosted.host.transform(code, id)
-    const source = transformed ?? loaded
-    if (source !== null) hosted.sources.set(id, source)
-  } catch (error) {
-    hosted.sources.set(id, { error })
+      ),
+    })
+    return
   }
+  let text: string | undefined
+  let transformed: ModuleHostSource | null
+  try {
+    if (loaded === null) text = readFileSync(path, 'utf8')
+    transformed = await hosted.host.transform(loaded?.code ?? text ?? '', id)
+  } catch (cause) {
+    hosted.sources.set(id, { error: hostFailed('transform', id, importer, cause) })
+    return
+  }
+  const source = transformed ?? loaded
+  if (made !== undefined) {
+    if (source !== null) throw requireRefused(id, 'first')
+    return
+  }
+  if (source !== null) hosted.sources.set(id, source)
+  else if (text !== undefined) hosted.sources.set(id, { text })
 }
 
 /**
@@ -395,7 +481,14 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     host:
       options.moduleHost === undefined
         ? null
-        : { host: options.moduleHost, targets: new Map(), sources: new Map(), asked: new Set() },
+        : {
+            host: options.moduleHost,
+            targets: new Map(),
+            sources: new Map(),
+            asked: new Set(),
+            noFile: new Set(),
+            hosted: new Set(),
+          },
   }
   return state
 }
@@ -477,8 +570,10 @@ export function resolveOrMissing(
   exact = false,
 ): Found | Extract<Target, { readonly kind: 'missing' | 'served' }> {
   // What the module host's `resolveId` answered for this edge on the async path (`prepareHosted`).
-  const hosted = state.host?.targets.get(edgeKey(importer, specifier))
-  if (hosted !== undefined) return hosted
+  if (state.host !== null) {
+    const hosted = state.host.targets.get(importer)?.get(specifier)
+    if (hosted != null) return hosted
+  }
   const kind = exact ? written : edgeKind(state.edgeKinds, importer, written)
   // A module the dialect serves (`@jest/globals`) is never resolved or loaded: its edge reads the
   // scope's value first (`FileRegistry.#mockOf`), as Jest answers `@jest/globals` before the
@@ -579,15 +674,38 @@ export function externalKey(target: Target): string {
   throw new Error(`${target.kind} is not an external`)
 }
 
+/**
+ * What the transforms see of a module the host made: a file whose extension the pipeline routes
+ * keeps its path; any other (`.vue`) is JavaScript (`<file>.mjs`), and one with no file behind it a
+ * module in the root.
+ */
+function hostedFilename(root: string, host: HostState, path: string): string {
+  if (isPipelineFile(path)) return path
+  return host.noFile.has(path) ? join(root, '[virtual].mjs') : `${path}.mjs`
+}
+
 /** Transforms a user module once per worker. */
 export function recordFor(state: Records, id: ModuleId, isTest: boolean): ModuleRecord {
   const existing = state.records.get(id)
   if (existing !== undefined) return existing
-  // The module host's code for it (`prepareHosted`), or why the host failed it: kept, so every
-  // edge to it fails the same way.
-  const hosted = state.host?.sources.get(id)
-  if (hosted !== undefined && 'error' in hosted) throw hosted.error
   const path = fileOf(id)
+  // The module host's code for it (`prepareHosted`), the file's text it read and left alone, or
+  // why the host failed it (kept, so every edge to it fails the same way).
+  const host = state.host
+  let hosted: ModuleHostSource | undefined
+  let readText: string | undefined
+  if (host !== null) {
+    const prepared = host.sources.get(id)
+    if (prepared === undefined) {
+      if (host.noFile.has(path)) throw requireRefused(id, 'virtual')
+    } else if ('error' in prepared) {
+      throw prepared.error
+    } else if ('text' in prepared) {
+      readText = prepared.text
+    } else {
+      hosted = prepared
+    }
+  }
   // A `data:` URL is a user module whose source is the URL itself: evaluated per registry, as
   // jest-runtime evaluates one per test file, where Node's own `import()` shares it (compat).
   const data = path.startsWith(DATA) ? dataSource(path) : null
@@ -610,17 +728,15 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
         ? data.text
         : assetKind !== null && query !== 'raw'
           ? ''
-          : readFileSync(path, 'utf8')
+          : (readText ?? readFileSync(path, 'utf8'))
   // What the transforms see: a data: module is JavaScript, named as a module in the root; so is a
   // virtual one, and a hosted file whose extension the pipeline doesn't route (`.vue`) is JavaScript.
   const filename =
     data !== null
       ? join(state.options.root, '[data].mjs')
-      : hosted === undefined || PIPELINE_EXTENSIONS.test(path)
+      : host === null || hosted === undefined
         ? path
-        : isHostVirtual(path)
-          ? join(state.options.root, '[virtual].mjs')
-          : `${path}.mjs`
+        : hostedFilename(state.options.root, host, path)
   let record: ModuleRecord
   let transformKeyOf = ''
   if (assetKind !== null && state.assetRoot !== null) {
@@ -638,7 +754,7 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
       false,
     )
     record.builtIn = true
-  } else if (hosted === undefined && (data?.json === true || path.endsWith('.json'))) {
+  } else if (data?.json === true || path.endsWith('.json')) {
     record = makeRecord(id, path, 'json', text, () => null, [], [], false, false)
   } else if (/\.(?:wasm|node)$/.test(path)) {
     throw new LoaderError('LOADER_UNSUPPORTED_MODULE', `cannot load ${path} as a user module`)
@@ -722,7 +838,10 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
   }
   if (record.format !== 'json') record.transformKey = transformKeyOf
   state.records.set(id, record)
-  if (hosted !== undefined) state.host?.sources.delete(id)
+  if (host !== null) {
+    if (hosted !== undefined) host.hosted.add(id)
+    host.sources.delete(id)
+  }
   // A record that already names this id (a target resolved before its module was transformed, or a
   // module dropped and made again) now has a dep to read.
   const importers = state.importers.get(id)
@@ -881,18 +1000,51 @@ export async function linkAsync(
   root: ModuleRecord,
   firstLoad: FirstLoad | undefined,
 ): Promise<void> {
+  const host = state.host
   const stack = [root]
   while (stack.length > 0) {
     const record = stack.pop()
     if (record === undefined || record.linked) continue
     record.linked = true
+    if (host !== null) {
+      await linkHosted(state, host, record, stack, firstLoad)
+      continue
+    }
     for (const specifier of record.deps) {
-      if (record.format === 'esm') await prepareHosted(state, specifier, record.path)
       const target = linkDep(state, record, specifier, stack)
       if (record.format === 'esm') await preloadAsync(state, target, firstLoad)
     }
   }
   markAsyncGraphs(state)
+}
+
+/**
+ * `linkAsync`'s step for one record under a module host: each edge of an ES module asks the host
+ * first, and so do its late deps (D38), so a mock registered before they load resolves as their
+ * edges will. A failure leaves the record unlinked, so the next file asks again and meets the
+ * same error rather than an edge that was never resolved.
+ */
+async function linkHosted(
+  state: Records,
+  host: HostState,
+  record: ModuleRecord,
+  stack: ModuleRecord[],
+  firstLoad: FirstLoad | undefined,
+): Promise<void> {
+  const esm = record.format === 'esm'
+  try {
+    for (const specifier of record.deps) {
+      if (esm) await prepareHosted(state, host, specifier, record.path)
+      const target = linkDep(state, record, specifier, stack)
+      if (esm) await preloadAsync(state, target, firstLoad)
+    }
+    if (esm)
+      for (const specifier of record.lateDeps)
+        await prepareHosted(state, host, specifier, record.path)
+  } catch (error) {
+    record.linked = false
+    throw error
+  }
 }
 
 export function linkSync(state: Records, root: ModuleRecord): void {
@@ -1091,6 +1243,7 @@ function wrapperScript(
  * importers for `markAsyncGraphs`.
  */
 export function dropRecords(state: Records, paths: readonly string[]): void {
+  if (state.host !== null) forgetHosted(state, state.host, paths)
   for (const path of paths) {
     const id = toModuleId(path)
     const record = state.records.get(id)
@@ -1101,5 +1254,35 @@ export function dropRecords(state: Records, paths: readonly string[]): void {
       if (target.kind === 'user') state.importers.get(target.id)?.delete(record)
     }
     state.graphsDirty.delete(record)
+  }
+}
+
+/**
+ * What the module host answered about these modules, forgotten with their records (watch mode): the
+ * next import asks its hooks again, and every module that reaches one is linked again, so the
+ * async path (which alone asks the host) meets the edge.
+ */
+function forgetHosted(state: Records, host: HostState, paths: readonly string[]): void {
+  const ids = new Set<ModuleId>()
+  for (const path of paths) {
+    const id = toModuleId(path)
+    ids.add(id)
+    host.asked.delete(id)
+    host.sources.delete(id)
+    host.hosted.delete(id)
+    host.targets.delete(path)
+  }
+  for (const byImporter of host.targets.values()) {
+    for (const [specifier, target] of byImporter) {
+      if (target?.kind === 'user' && ids.has(target.id)) byImporter.delete(specifier)
+    }
+  }
+  const work = [...ids]
+  for (let id = work.pop(); id !== undefined; id = work.pop()) {
+    for (const importer of state.importers.get(id) ?? []) {
+      if (!importer.linked) continue
+      importer.linked = false
+      work.push(importer.id)
+    }
   }
 }

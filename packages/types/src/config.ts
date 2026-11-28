@@ -328,16 +328,16 @@ export interface SerializedTransformConfig {
 }
 
 /**
- * A project's module host as it crosses coordinator → worker (`ModuleHost`): the factory's ref, the
- * data it is called with, and the host's part of the transform cache's key, which the coordinator
- * computes so that every worker of the run keys its entries alike.
+ * A project's module host as it crosses coordinator → worker (`ModuleHost`): the factory's ref and
+ * the data it is called with. The host's output is not cached as such: the pipeline's key hashes
+ * the code the host gave it, so a plugin whose output changes never meets a stale entry.
  * @public
  */
 export interface SerializedModuleHost {
   /** Its `module` absolute (D21). */
   readonly factory: ModuleRef<ModuleHostFactory>
+  /** Structured-clone data (the worker's config check refuses anything else). */
   readonly options: JsonValue
-  readonly fingerprint: string
 }
 
 /**

@@ -24,6 +24,7 @@ import type {
 import { LoaderError } from './errors.ts'
 import { initLexer } from './graph/index.ts'
 import { divergingConditions } from './internal/inline.ts'
+import { rootImporter } from './internal/records.ts'
 import { createLoader } from './loader.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
 
@@ -115,14 +116,15 @@ async function loadModuleHost(
   resolver: Resolver,
   conditions: readonly string[],
 ): Promise<ModuleHost> {
+  let host: unknown
   try {
     const factory = (await behaviours.load(config.factory)) as ModuleHostFactory
-    return await factory({
+    host = await factory({
       root,
       options: config.options,
       resolve: (specifier, importer) => {
         const found = resolver.resolve(specifier, {
-          importer: importer ?? resolve(root, 'index.js'),
+          importer: importer ?? rootImporter(root),
           kind: 'import',
           conditions,
         })
@@ -136,6 +138,19 @@ async function loadModuleHost(
       { cause },
     )
   }
+  for (const hook of ['resolveId', 'load', 'transform'] as const) {
+    if (
+      typeof host !== 'object' ||
+      host === null ||
+      typeof Reflect.get(host, hook) !== 'function'
+    ) {
+      throw new LoaderError(
+        'LOADER_MODULE_HOST_FAILED',
+        `loader.moduleHost: the module host from ${config.factory.module} has no ${hook} function`,
+      )
+    }
+  }
+  return host as ModuleHost
 }
 
 /**
@@ -242,9 +257,6 @@ export async function buildProjectLoader(
     ...(config.codeIdentity === undefined ? {} : { codeIdentity: config.codeIdentity }),
     ...(transformers === undefined ? {} : { transformers }),
     ...(options.coverage === undefined ? {} : { instrumenter: options.coverage.instrumenter }),
-    ...(config.moduleHost === undefined
-      ? {}
-      : { moduleHostFingerprint: config.moduleHost.fingerprint }),
   })
   const resolver = createResolver({
     root,

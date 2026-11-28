@@ -221,9 +221,24 @@ function moduleHostConfig(value: unknown): SerializedModuleHost {
   if (!('options' in host)) invalid('loader.moduleHost.options', 'present (null for none)')
   return {
     factory: absoluteRef(host.factory, 'loader.moduleHost.factory'),
-    options: host.options as SerializedModuleHost['options'],
-    fingerprint: text(host.fingerprint, 'loader.moduleHost.fingerprint'),
+    options: jsonData(host.options, 'loader.moduleHost.options'),
   }
+}
+
+/** `value` as data the factory can read (`JsonValue`): plain objects, arrays and primitives only. */
+function jsonData(value: unknown, path: string): JsonValue {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) invalid(path, 'a finite number')
+    return value
+  }
+  if (Array.isArray(value)) return value.map((item, index) => jsonData(item, `${path}[${index}]`))
+  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, JsonValue> = {}
+    for (const [key, item] of Object.entries(value)) out[key] = jsonData(item, `${path}.${key}`)
+    return out
+  }
+  return invalid(path, 'plain data (objects, arrays, strings, numbers, booleans, null)')
 }
 
 /** The files the transforms take (B23e); the caller reads this only when the key is present. */

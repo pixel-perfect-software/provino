@@ -121,6 +121,9 @@ export function assertWorkerConfig(config: Omit<SerializedProjectConfig, 'seed'>
   config.loader.transform?.rules.forEach((rule, index) => {
     checkRef(rule.transformer, `loader.transform.rules[${index}].transformer`)
   })
+  if (config.loader.moduleHost !== undefined) {
+    checkRef(config.loader.moduleHost.factory, 'loader.moduleHost.factory')
+  }
   try {
     structuredClone(config)
   } catch (cause) {
