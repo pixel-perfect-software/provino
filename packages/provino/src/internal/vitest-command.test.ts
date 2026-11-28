@@ -35,7 +35,7 @@ async function runVitest(
 /** The first 300 characters, so a run that should not have started prints little. */
 const head = (text: string): string => text.slice(0, 300)
 
-describe('provino vitest refuses by name', () => {
+describe('provino vitest list', () => {
   // An empty directory: a command that runs anyway finds no test file.
   let cwd = ''
   beforeAll(async () => {
@@ -43,14 +43,20 @@ describe('provino vitest refuses by name', () => {
   })
   afterAll(() => rm(cwd, { recursive: true, force: true }))
 
-  it('vitest list is refused: it runs no suite', async () => {
+  it('lists nothing and ends 0 where no test file is found (it is a list, not a run)', async () => {
     const ended = await runVitest(['list'], cwd)
-    assert.equal(ended.code, 1, head(ended.stderr))
-    assert.ok(
-      /vitest list is not supported \(not built yet\)/.test(ended.stderr),
-      head(ended.stderr),
-    )
+    assert.equal(ended.code, 0, head(ended.stderr))
     assert.equal(ended.stdout, '')
+    assert.ok(!/not supported|not built/.test(ended.stderr), head(ended.stderr))
+  })
+
+  it('--filesOnly with a location for a file no project runs is refused as Vitest refuses it', async () => {
+    const ended = await runVitest(
+      ['list', '--filesOnly', 'missing.test.ts:1', '--includeTaskLocation'],
+      cwd,
+    )
+    assert.equal(ended.code, 1, head(ended.stderr))
+    assert.match(ended.stderr, /Couldn't find file missing\.test\.ts\. Note when specifying/)
   })
 })
 
@@ -94,11 +100,33 @@ describe('provino vitest file filters', () => {
     assert.equal(process.env.VITEST_MODE, undefined)
   })
 
-  it('refuse a file:line filter with a printed error', async () => {
+  it('a file:line filter needs includeTaskLocation, and says so (specifications.ts L43-L49)', async () => {
     const ended = await runVitest(['run', 'Alpha.test.ts:1'], root)
     assert.equal(ended.code, 1)
-    assert.ok(/Alpha\.test\.ts:1 is not supported/.test(ended.stderr), head(ended.stderr))
+    assert.ok(
+      /Error: Received line number filters while `includeTaskLocation` option is disabled/.test(
+        ended.stderr,
+      ),
+      head(ended.stderr),
+    )
     assert.ok(!/ORCH_NOT_IMPLEMENTED/.test(ended.stderr), head(ended.stderr))
+  })
+
+  it('--includeTaskLocation=false over a config that sets it turns a location filter off', async () => {
+    await writeFile(
+      join(root, 'vitest.config.ts'),
+      'export default { test: { globals: true, includeTaskLocation: true } }\n',
+    )
+    try {
+      const ended = await runVitest(['run', 'Alpha.test.ts:1', '--includeTaskLocation=false'], root)
+      assert.equal(ended.code, 1)
+      assert.match(ended.stderr, /includeTaskLocation` option is disabled/)
+    } finally {
+      await writeFile(
+        join(root, 'vitest.config.ts'),
+        'export default { test: { globals: true } }\n',
+      )
+    }
   })
 })
 

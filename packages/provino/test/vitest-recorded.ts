@@ -15,6 +15,7 @@ export interface VitestManifest {
   readonly files?: { readonly vitest?: Readonly<Record<string, string>> }
   readonly config?: { readonly vitest?: { readonly test?: Readonly<Record<string, unknown>> } }
   readonly run?: {
+    readonly command?: 'list'
     readonly argv?: { readonly vitest?: readonly string[] }
     readonly keepLines?: string
   }
@@ -105,6 +106,21 @@ export function provinoVitest(
   extra: readonly string[] = [],
 ): Promise<Spawned> {
   return spawnCli(['vitest', 'run', ...(fixture.manifest.run?.argv?.vitest ?? []), ...extra], {
+    cwd: root,
+    env: { CI: '1', TZ: 'UTC', NO_COLOR: '1', ...fixture.manifest.env },
+  })
+}
+
+/**
+ * `provino vitest list <argv>` in the root (`run.command: 'list'`: the recorder gives `vitest list` the
+ * config and the fixture's own argv alone), under the recorder's environment.
+ */
+export function provinoVitestList(
+  fixture: VitestFixture,
+  root: string,
+  extra: readonly string[] = [],
+): Promise<Spawned> {
+  return spawnCli(['vitest', 'list', ...(fixture.manifest.run?.argv?.vitest ?? []), ...extra], {
     cwd: root,
     env: { CI: '1', TZ: 'UTC', NO_COLOR: '1', ...fixture.manifest.env },
   })

@@ -66,6 +66,8 @@ export interface ExecuteOptions {
   /** Rewrite the snapshots that differ (`-u`). */
   readonly update?: boolean | undefined
   readonly fileFilters?: readonly FileFilter[]
+  /** The order each project's files are queued in, in place of the sequencer's (`RunProjectOptions.fileOrder`). */
+  readonly fileOrder?: RunProjectOptions['fileOrder']
   /** Select in place of the file filters (`-o`, `--findRelatedTests`). */
   readonly selection?: RunProjectOptions['selection']
   /** Keep only the files whose last run failed (`--onlyFailures`). */
@@ -223,6 +225,7 @@ function run(
     ...(options.passWithNoTests === undefined ? {} : { passWithNoTests: options.passWithNoTests }),
     ...(options.collectOnly === true ? { collectOnly: true } : {}),
     ...(options.fileFilters === undefined ? {} : { fileFilters: options.fileFilters }),
+    ...(options.fileOrder === undefined ? {} : { fileOrder: options.fileOrder }),
     ...(options.selection === undefined ? {} : { selection: options.selection }),
     ...(options.onlyFailures === undefined ? {} : { onlyFailures: options.onlyFailures }),
     ...(options.fileFilter === undefined ? {} : { fileFilter: options.fileFilter }),
