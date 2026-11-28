@@ -335,6 +335,8 @@ export const neutralPolicy: Policy = deepFreeze({
     globalSetup: {
       signature: 'project-with-teardown',
       teardownOrder: 'reverse',
+      // Ours: a shared path runs once, as the coordinator has always run it.
+      sharedPath: 'once',
       failure: moduleRef<GlobalSetupFailure>(BEHAVIOURS, 'globalSetupFailure'),
     },
   },

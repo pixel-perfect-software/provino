@@ -35,7 +35,6 @@ const NOT_APPLIED: readonly (readonly [string, string])[] = [
   ['sequence.setupFiles', ''],
   ['onConsoleLog', ''],
   ['onStackTrace', ''],
-  ['provide', ''],
   ['execArgv', ''],
   ['server', ''],
   ['deps', ''],
@@ -82,6 +81,7 @@ export const VITEST_APPLIED_TEST_KEYS: ReadonlySet<string> = new Set([
   'snapshotFormat',
   'setupFiles',
   'globalSetup',
+  'provide',
   'reporters',
   'outputFile',
   'bail',
@@ -188,6 +188,44 @@ function hookOrder(hooks: unknown): PolicyOverrides['core'] | undefined {
   if (typeof hooks !== 'string' || !Object.hasOwn(HOOK_ORDERS, hooks)) return undefined
   const [before, after] = HOOK_ORDERS[hooks as keyof typeof HOOK_ORDERS]
   return { hookOrder: { beforeAll: before, beforeEach: before, afterEach: after, afterAll: after } }
+}
+
+/**
+ * What a Vitest root project gives the run under `test.projects` (Vitest's `coreWorkspaceProject`,
+ * which runs no file): its `globalSetup`, run once for it whether or not a child extends it
+ * (`core.ts` `initializeGlobalSetup` adds the root project), and its `provide`; every project
+ * gets both under its own (`project.ts` `getProvidedContext`). The paths are absolute.
+ * @public
+ */
+export interface VitestRootLayer {
+  readonly setup: readonly string[]
+  readonly teardown: readonly string[]
+  readonly provide?: Readonly<Record<string, unknown>>
+  /** The root project's `name` (`''` when the config gives none) and root, as its setup sees them. */
+  readonly project: { readonly name: string; readonly root: string }
+}
+
+/**
+ * The root project's layer when `test.projects` splits the config (`undefined` when the root is
+ * the run's one project, whose setup and values are its own). Recorded:
+ * `cli/vitest-provide-inject-projects`.
+ * @public
+ */
+export function vitestRootLayer(resolved: {
+  readonly root: VitestResolvedProject
+  readonly projects: readonly VitestResolvedProject[]
+}): VitestRootLayer | undefined {
+  const { root } = resolved
+  if (resolved.projects.includes(root)) return undefined
+  const { test } = root
+  return {
+    setup: list(test.globalSetup).map((entry) => absolute(entry, root.root, 'test.globalSetup')),
+    teardown: [],
+    ...(isRec(test.provide) && Object.keys(test.provide).length > 0
+      ? { provide: { ...test.provide } }
+      : {}),
+    project: { name: root.name, root: root.root },
+  }
 }
 
 /**
@@ -346,6 +384,9 @@ export function vitestProjectToNeutral(project: VitestResolvedProject): {
     ),
     globalSetup: list(test.globalSetup).map((entry) => absolute(entry, root, 'test.globalSetup')),
     globalTeardown: [],
+    ...(isRec(test.provide) && Object.keys(test.provide).length > 0
+      ? { provide: { ...test.provide } }
+      : {}),
     environment: {
       name: environmentName,
       options: environmentJson as Record<string, JsonValue>,

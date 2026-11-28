@@ -5,7 +5,6 @@
 // file goes with its next one (`stale.ts`). Which files a run selects, and when one starts, is the
 // caller's: Jest's driver lives in `@provino/dialect-jest/node` and reaches this through `provino`.
 import { basename, resolve, sep } from 'node:path'
-import { serialize } from 'node:v8'
 import type { ResolvedProject } from '@provino/config'
 import type { PoolKind, RunSummary, Transport, TransportFactory, WorkerEvent } from '@provino/types'
 import { type AffectedIndex, createAffectedIndex } from '../affected/index.ts'
@@ -24,6 +23,7 @@ import {
 } from '../run.ts'
 import { messageOf } from '../util.ts'
 import { type CoalesceClock, createCoalescer, type WatchEvent } from './coalesce.ts'
+import { changedProvided } from './provided.ts'
 import { createStaleModules, retirementFor } from './stale.ts'
 import { createWatcher } from './watcher.ts'
 
@@ -269,8 +269,8 @@ export async function createWatchSession(
     )
     return next
   }
-  /** The global setup's `provided` the workers alive now booted with. */
-  let provided: Buffer | undefined
+  /** Per project (by identity), the provided values its workers alive now booted with. */
+  const provided = new Map<string, Buffer>()
 
   function indexOf(
     projectIndex: number,
@@ -329,10 +329,10 @@ export async function createWatchSession(
       return stale.take(workerId)
     },
     onProvided: (values) => {
-      // A warm worker keeps what the setup provided when it booted: new values need new workers.
-      const bytes = serialize(values)
-      if (provided !== undefined && !bytes.equals(provided)) pool.retire(() => true)
-      provided = bytes
+      // A warm worker keeps what its project was provided when it booted: new values need new
+      // workers, for that project alone.
+      const changed = changedProvided(provided, values)
+      if (changed.size > 0) pool.retire((key) => changed.has(key.project))
     },
     openRecordedGraph: (path) => {
       let graph = graphs.get(path)

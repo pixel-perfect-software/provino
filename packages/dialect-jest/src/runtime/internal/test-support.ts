@@ -12,18 +12,12 @@ import {
   type StateSource,
 } from '@provino/expect'
 import { createBehaviourLoader, neutralPolicy, resolvePolicy } from '@provino/policy'
-import { createFakeClock, type FakeClock, type FakeClockOptions } from '@provino/timers'
-import type {
-  DefaultRetry,
-  DescribeRetry,
-  DescribeRetryResult,
-  ExpectStatic,
-  RuntimeEvent,
-  TimersPolicy,
-} from '@provino/types'
+import { createFakeClock, type FakeClockOptions } from '@provino/timers'
+import type { ExpectStatic, RuntimeEvent } from '@provino/types'
 import { jestPolicy } from '../../dialect.ts'
 import { jestExpectPolicy } from '../../expect-policy.ts'
 import { jestExpectTable } from '../expect-table.ts'
+import type { JestGlobalsHost } from '../globals.ts'
 
 /**
  * Loads one of Jest 30.5.2's own packages as an oracle, as Jest's runner reaches it: through
@@ -209,21 +203,14 @@ export function standInGlobal(warnings: string[] = []): typeof globalThis {
 export function timerHost(
   global: typeof globalThis = standInGlobal(),
   options: FakeClockOptions = {},
-): {
-  timers: () => FakeClock
-  timersPolicy: TimersPolicy
-  seed: number
-  environmentTornDown: () => boolean
-  setDefaultTimeout: (ms: number | undefined) => void
-  setDefaultRetry: (retry: DefaultRetry | undefined) => void
-  setDescribeRetry: (retry: DescribeRetry) => DescribeRetryResult
-} {
+): Omit<JestGlobalsHost, 'api' | 'expect' | 'registry' | 'mocks' | 'moduleMocks' | 'mockPolicy'> {
   const timersPolicy = resolvePolicy(jestPolicy).timers
   const clock = createFakeClock(global, timersPolicy, options)
   return {
     timers: () => clock,
     timersPolicy,
     seed: 0,
+    injectValue: () => undefined,
     environmentTornDown: () => false,
     setDefaultTimeout: () => {},
     setDefaultRetry: () => {},

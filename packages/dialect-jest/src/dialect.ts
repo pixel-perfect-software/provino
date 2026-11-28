@@ -525,6 +525,9 @@ export const jestPolicy: PolicyOverrides = {
     globalSetup: {
       signature: 'global-and-project-config',
       teardownOrder: 'in-order',
+      // `runGlobalHook` makes a `Set` of the paths: one two projects name runs once
+      // (`cli/global-setup-sequence`).
+      sharedPath: 'once',
       // `runGlobalHook` rewrites a thrown Error's message in place and prints anything else with
       // `prettyFormat(error, { maxDepth: 3 })`. The coordinator loads it, so it is a leaf of its
       // own and not the worker's whole `/runtime` entry.

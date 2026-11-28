@@ -1279,6 +1279,7 @@ export interface GlobalSetupArgs {
 
 // @public
 export interface GlobalSetupContext {
+    readonly name: string;
     // (undocumented)
     onTestsRerun(callback: () => void | Promise<void>): void;
     // (undocumented)
@@ -1309,6 +1310,7 @@ export interface GlobalsHost {
     readonly api: object;
     environmentTornDown(): boolean;
     readonly expect: object;
+    injectValue(key: string): unknown;
     readonly mockPolicy: MockPolicy;
     mocks(): object;
     moduleMocks(): ModuleMockRegistry;
@@ -2380,6 +2382,7 @@ export interface NeutralProject {
     readonly mappers?: readonly SerializedModuleMapper[];
     readonly name: string;
     readonly policy: PolicyOverrides;
+    readonly provide?: Readonly<Record<string, unknown>>;
     readonly randomize?: true;
     readonly resolution?: NeutralResolution;
     // (undocumented)
@@ -2537,6 +2540,7 @@ export interface OrchestratorPolicy {
     readonly globalSetup: {
         readonly signature: "global-and-project-config" | "project-with-teardown";
         readonly teardownOrder: "in-order" | "reverse";
+        readonly sharedPath: "once" | "per-project";
         readonly failure: Behaviour<GlobalSetupFailure>;
     };
     readonly globMatchesOn: "absolute-path" | "root-relative-path";

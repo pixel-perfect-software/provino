@@ -129,7 +129,6 @@ These sections are in [`NOTES.md`](NOTES.md), under their own headings: sharding
 | Jest's `roots` reaching the module-mock registry (`roots` is `[rootDir]` in the worker; `mod-roots-multiple` and `mod-unmocked-patterns` stay in-process) | B17c |
 | The `workers` count from `process.constrainedMemory()` (only the default memory limit reads it), Jest's `--openHandlesTimeout` | T9.5 (not in B21a's scope) |
 | Cancelling a running file instead of killing its worker (`bail`, SIGINT: a killed file is lost), and a test-level bail that stops the failing file | T5.12 |
-| Worker-side `inject` | T11.16 |
 | Global setup from a `provino.config.*` project (no config key yet) and Vitest's reader | T1.4, T11.16 |
 | Jest's watch loop, keys and plugins over the session; `provino run --watch` | B23c Phases 8–9, T11.16 |
 | What reads `FileDispatch.deps`, the `workers` count from `process.constrainedMemory()` | T9.12, T9.5 |

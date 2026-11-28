@@ -28,7 +28,7 @@ import {
   type VitestResolvedConfig,
   type VitestResolvedProject,
 } from './normalize.ts'
-import { vitestProjectToNeutral } from './to-neutral.ts'
+import { type VitestRootLayer, vitestProjectToNeutral, vitestRootLayer } from './to-neutral.ts'
 
 export {
   parseVitestArgv,
@@ -64,7 +64,7 @@ export {
   type VitestResolvedConfig,
   type VitestResolvedProject,
 } from './normalize.ts'
-export { vitestProjectToNeutral } from './to-neutral.ts'
+export { type VitestRootLayer, vitestProjectToNeutral, vitestRootLayer } from './to-neutral.ts'
 export { mergeAlias, mergeConfig, normalizeAlias } from './vite-merge.ts'
 export {
   configDefaults as vitestConfigDefaults,
@@ -135,6 +135,8 @@ export async function readVitestConfig(options: VitestReadOptions = {}): Promise
   /** The root config as one project: the run-wide keys (`bail`, `reporters`, `outputFile`, `maxWorkers`) are read from its `test`. */
   readonly root: VitestResolvedProject
   readonly projects: readonly NeutralProject[]
+  /** The root project's `globalSetup` and `provide` under `test.projects` (`vitestRootLayer`). */
+  readonly rootLayer: VitestRootLayer | undefined
   readonly diagnostics: readonly Diagnostic[]
   readonly needsVite: boolean
 }> {
@@ -147,6 +149,7 @@ export async function readVitestConfig(options: VitestReadOptions = {}): Promise
   return {
     root: resolved.value.root,
     projects: neutral.value,
+    rootLayer: vitestRootLayer(resolved.value),
     diagnostics: [...resolved.diagnostics, ...neutral.diagnostics],
     needsVite: resolved.value.projects.some((project) => project.needsVite),
   }

@@ -82,6 +82,10 @@ ctx.provide('dbUrl', 'postgres://x')
 // @ts-expect-error wrong value type
 ctx.provide('port', '3000')
 expectTypeOf(inject('port')).toEqualTypeOf<number>()
+// The context names its project as Vitest's `TestProject.name` does, beside `project`.
+expectTypeOf(ctx.name).toEqualTypeOf<string>()
+// @ts-expect-error the name is read, not set
+ctx.name = 'other'
 
 expectTypeOf<RpcClient<CoordinatorMethods>['readTimings']>().returns.toEqualTypeOf<
   Promise<number | undefined>

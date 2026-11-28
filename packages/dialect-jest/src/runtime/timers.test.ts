@@ -9,7 +9,12 @@ import { createFakeClock, type FakeClock } from '@provino/timers'
 import type { MockPolicy } from '@provino/types'
 import { jestPolicy } from '../dialect.ts'
 import { type JestGlobalsHost, type JestObject, jestGlobals, jestModuleScope } from './globals.ts'
-import { runRegistered, setUpJestExpect, standInGlobal } from './internal/test-support.ts'
+import {
+  runRegistered,
+  setUpJestExpect,
+  standInGlobal,
+  timerHost,
+} from './internal/test-support.ts'
 
 const policy = resolvePolicy(jestPolicy)
 
@@ -40,13 +45,8 @@ async function jestOver(t: Parameters<typeof setUpJestExpect>[0]): Promise<{
         throw new Error('this test does not use the module-mock registry')
       },
       mockPolicy: policy.mock as MockPolicy,
+      ...timerHost(env),
       timers: () => clock,
-      timersPolicy: policy.timers,
-      seed: 0,
-      environmentTornDown: () => false,
-      setDefaultTimeout: () => {},
-      setDefaultRetry: () => {},
-      setDescribeRetry: () => 'set',
     }
     jest = jestGlobals(host).jest
   }, policy.core)

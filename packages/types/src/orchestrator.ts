@@ -118,7 +118,13 @@ export interface WorkerInit {
   readonly key: WorkerKey
   readonly workerId: number
   readonly isolation: IsolationTier
-  /** Values from global setup's `provide()`. */
+  /**
+   * What the worker's project was provided, by key: the run's own values (a root project's), then
+   * the project's config values, then what its global setups' `provide()` gave, each over the one
+   * before. A test reads them with the dialect's `inject` (`GlobalsHost.injectValue`). Typed by the
+   * user's `ProvidedContext` so the init stays `CloneSafe` (an `unknown` value is not); the
+   * coordinator checks each value with `structuredClone` before any worker starts.
+   */
   readonly provided: Readonly<Partial<ProvidedContext>>
   /** The worker's one project. */
   readonly config: SerializedProjectConfig
@@ -802,6 +808,8 @@ export interface ProvidedContext {}
 export interface GlobalSetupContext {
   provide<K extends keyof ProvidedContext>(key: K, value: ProvidedContext[K]): void
   onTestsRerun(callback: () => void | Promise<void>): void
+  /** The project's name (Vitest's `TestProject.name`): the same as `project.name`. */
+  readonly name: string
   readonly project: { readonly name: string; readonly root: string }
 }
 
@@ -814,7 +822,7 @@ export type GlobalSetupFn = (
 ) => void | (() => void | Promise<void>) | Promise<void | (() => void | Promise<void>)>
 
 /**
- * The signature of the worker-side `inject`: reads a value global setup provided.
+ * The signature of the worker-side `inject`: reads a value the project was provided (by its config or a global setup).
  * @public
  */
 export type Inject = <K extends keyof ProvidedContext>(key: K) => ProvidedContext[K]
