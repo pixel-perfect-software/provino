@@ -6,7 +6,7 @@ import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { FIXTURES, underRoot } from './recorded.ts'
-import { type Spawned, spawnCli } from './support.ts'
+import { type Spawned, spawnCli, withoutNodeNoise } from './support.ts'
 
 /** The parts of a `fixture.json` a Vitest replay reads. */
 export interface VitestManifest {
@@ -128,7 +128,10 @@ export async function recordedRun(
   assert.equal(ended.code, expected?.exitCode, ended.stderr)
   // Only a stream the recording captured is held to it.
   if (expected?.stderr !== undefined) {
-    assert.equal(keptLines(fixture, underRoot(ended.stderr, root)), expected.stderr)
+    assert.equal(
+      keptLines(fixture, underRoot(withoutNodeNoise(ended.stderr), root)),
+      expected.stderr,
+    )
   }
   return ended
 }
