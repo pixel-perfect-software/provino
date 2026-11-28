@@ -1,5 +1,5 @@
 {
-  "description": "A custom reporter module named in Vitest 5.0.5's config (`reporters: [['./log-reporter.ts', options]]`) that logs every hook it receives, in order, with selected fields of the reported tasks (TestModule, TestSuite, TestCase, hooks, the run's end reason) and the console logs it was given: the ground truth for the hook order and the object shapes Provino hosts. One file. A black-box run; held by `provino vitest` (`vitest-custom-reporter.test.ts`).",
+  "description": "A custom reporter module named in Vitest 5.0.5's config (`reporters: [['./log-reporter.ts', options]]`) that logs every hook it receives, in order, with selected fields of the reported tasks (TestModule, TestSuite, TestCase, hooks, the run's end reason) and the console logs it was given, over a retried test that passes on its second attempt, a test with `meta` and one that calls `annotate()` (`onTestCaseAnnotate`, `annotations()`): the ground truth for the hook order and the object shapes Provino hosts. One file. A black-box run; held by `provino vitest` (`vitest-custom-reporter.test.ts`).",
   "runners": ["vitest"],
   "config": {
     "vitest": {

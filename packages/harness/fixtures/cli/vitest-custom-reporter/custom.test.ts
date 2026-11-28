@@ -17,3 +17,16 @@ describe('suite a', () => {
 })
 
 it('top', () => {})
+
+let calls = 0
+
+it('flaky', { retry: 2 }, () => {
+  calls++
+  expect(calls).toBe(2)
+})
+
+it('with meta', { meta: { owner: 'team-a' } }, () => {})
+
+it('annotated', async ({ annotate }) => {
+  await annotate('a note', 'notice')
+})

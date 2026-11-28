@@ -65,6 +65,7 @@ export default class LogReporter {
       errors: result.errors?.map((e: Entity) => `${e.name}: ${e.message}`),
       ok: t.ok(),
       meta: t.meta(),
+      annotations: t.annotations().map((a: Entity) => `${a.type}: ${a.message}`),
       retryCount: diagnostic?.retryCount,
       flaky: diagnostic?.flaky,
     }
@@ -133,6 +134,13 @@ export default class LogReporter {
     this.hook('onHookEnd', {
       name: h.name,
       entity: `${h.entity.type}:${h.entity.name ?? h.entity.relativeModuleId}`,
+    })
+  }
+
+  onTestCaseAnnotate(t: Entity, annotation: Entity): void {
+    this.hook('onTestCaseAnnotate', {
+      test: t.fullName,
+      annotation: { type: annotation.type, message: annotation.message },
     })
   }
 

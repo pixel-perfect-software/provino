@@ -93,6 +93,57 @@
             "line": 19,
             "column": 1
           }
+        },
+        {
+          "id": {
+            "file": "custom.test.ts",
+            "path": [
+              "flaky"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected 1 to be 2 // Object.is equality",
+              "userFrame": "<root>/custom.test.ts:25:17"
+            }
+          ],
+          "location": {
+            "line": 23,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "custom.test.ts",
+            "path": [
+              "with meta"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 28,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "custom.test.ts",
+            "path": [
+              "annotated"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 30,
+            "column": 1
+          }
         }
       ]
     }
@@ -163,14 +214,20 @@
               "project": "",
               "children": [
                 "suite:suite a",
-                "test:top"
+                "test:top",
+                "test:flaky",
+                "test:with meta",
+                "test:annotated"
               ],
               "allTests": [
                 "suite a > passes",
                 "suite a > fails",
                 "suite a > skipped",
                 "suite a > todo",
-                "top"
+                "top",
+                "flaky",
+                "with meta",
+                "annotated"
               ],
               "errors": []
             }
@@ -186,14 +243,20 @@
               "project": "",
               "children": [
                 "suite:suite a",
-                "test:top"
+                "test:top",
+                "test:flaky",
+                "test:with meta",
+                "test:annotated"
               ],
               "allTests": [
                 "suite a > passes",
                 "suite a > fails",
                 "suite a > skipped",
                 "suite a > todo",
-                "top"
+                "top",
+                "flaky",
+                "with meta",
+                "annotated"
               ],
               "errors": []
             }
@@ -252,6 +315,7 @@
               "state": "passed",
               "ok": true,
               "meta": {},
+              "annotations": [],
               "retryCount": 0,
               "flaky": false
             }
@@ -300,6 +364,7 @@
               "state": "passed",
               "ok": true,
               "meta": {},
+              "annotations": [],
               "retryCount": 0,
               "flaky": false
             }
@@ -323,6 +388,7 @@
               ],
               "ok": false,
               "meta": {},
+              "annotations": [],
               "retryCount": 0,
               "flaky": false
             }
@@ -374,6 +440,7 @@
               ],
               "ok": false,
               "meta": {},
+              "annotations": [],
               "retryCount": 0,
               "flaky": false
             }
@@ -393,7 +460,8 @@
               "mode": "skip",
               "state": "skipped",
               "ok": true,
-              "meta": {}
+              "meta": {},
+              "annotations": []
             }
           },
           {
@@ -411,7 +479,8 @@
               "mode": "skip",
               "state": "skipped",
               "ok": true,
-              "meta": {}
+              "meta": {},
+              "annotations": []
             }
           },
           {
@@ -429,7 +498,8 @@
               "mode": "todo",
               "state": "skipped",
               "ok": true,
-              "meta": {}
+              "meta": {},
+              "annotations": []
             }
           },
           {
@@ -447,7 +517,8 @@
               "mode": "todo",
               "state": "skipped",
               "ok": true,
-              "meta": {}
+              "meta": {},
+              "annotations": []
             }
           },
           {
@@ -504,6 +575,7 @@
               "state": "passed",
               "ok": true,
               "meta": {},
+              "annotations": [],
               "retryCount": 0,
               "flaky": false
             }
@@ -524,6 +596,155 @@
               "state": "passed",
               "ok": true,
               "meta": {},
+              "annotations": [],
+              "retryCount": 0,
+              "flaky": false
+            }
+          },
+          {
+            "hook": "onTestCaseReady",
+            "value": {
+              "type": "test",
+              "name": "flaky",
+              "fullName": "flaky",
+              "location": {
+                "line": 23,
+                "column": 1
+              },
+              "parent": "module",
+              "module": "custom.test.ts",
+              "mode": "run",
+              "state": "passed",
+              "errors": [
+                "AssertionError: expected 1 to be 2 // Object.is equality"
+              ],
+              "ok": true,
+              "meta": {},
+              "annotations": [],
+              "retryCount": 1,
+              "flaky": true
+            }
+          },
+          {
+            "hook": "onTestCaseResult",
+            "value": {
+              "type": "test",
+              "name": "flaky",
+              "fullName": "flaky",
+              "location": {
+                "line": 23,
+                "column": 1
+              },
+              "parent": "module",
+              "module": "custom.test.ts",
+              "mode": "run",
+              "state": "passed",
+              "errors": [
+                "AssertionError: expected 1 to be 2 // Object.is equality"
+              ],
+              "ok": true,
+              "meta": {},
+              "annotations": [],
+              "retryCount": 1,
+              "flaky": true
+            }
+          },
+          {
+            "hook": "onTestCaseReady",
+            "value": {
+              "type": "test",
+              "name": "with meta",
+              "fullName": "with meta",
+              "location": {
+                "line": 28,
+                "column": 1
+              },
+              "parent": "module",
+              "module": "custom.test.ts",
+              "mode": "run",
+              "state": "passed",
+              "ok": true,
+              "meta": {
+                "owner": "team-a"
+              },
+              "annotations": [],
+              "retryCount": 0,
+              "flaky": false
+            }
+          },
+          {
+            "hook": "onTestCaseResult",
+            "value": {
+              "type": "test",
+              "name": "with meta",
+              "fullName": "with meta",
+              "location": {
+                "line": 28,
+                "column": 1
+              },
+              "parent": "module",
+              "module": "custom.test.ts",
+              "mode": "run",
+              "state": "passed",
+              "ok": true,
+              "meta": {
+                "owner": "team-a"
+              },
+              "annotations": [],
+              "retryCount": 0,
+              "flaky": false
+            }
+          },
+          {
+            "hook": "onTestCaseReady",
+            "value": {
+              "type": "test",
+              "name": "annotated",
+              "fullName": "annotated",
+              "location": {
+                "line": 30,
+                "column": 1
+              },
+              "parent": "module",
+              "module": "custom.test.ts",
+              "mode": "run",
+              "state": "pending",
+              "ok": true,
+              "meta": {},
+              "annotations": [],
+              "retryCount": 0,
+              "flaky": false
+            }
+          },
+          {
+            "hook": "onTestCaseAnnotate",
+            "value": {
+              "test": "annotated",
+              "annotation": {
+                "type": "notice",
+                "message": "a note"
+              }
+            }
+          },
+          {
+            "hook": "onTestCaseResult",
+            "value": {
+              "type": "test",
+              "name": "annotated",
+              "fullName": "annotated",
+              "location": {
+                "line": 30,
+                "column": 1
+              },
+              "parent": "module",
+              "module": "custom.test.ts",
+              "mode": "run",
+              "state": "passed",
+              "ok": true,
+              "meta": {},
+              "annotations": [
+                "notice: a note"
+              ],
               "retryCount": 0,
               "flaky": false
             }
@@ -539,14 +760,20 @@
               "project": "",
               "children": [
                 "suite:suite a",
-                "test:top"
+                "test:top",
+                "test:flaky",
+                "test:with meta",
+                "test:annotated"
               ],
               "allTests": [
                 "suite a > passes",
                 "suite a > fails",
                 "suite a > skipped",
                 "suite a > todo",
-                "top"
+                "top",
+                "flaky",
+                "with meta",
+                "annotated"
               ],
               "errors": []
             }
@@ -564,14 +791,20 @@
                   "project": "",
                   "children": [
                     "suite:suite a",
-                    "test:top"
+                    "test:top",
+                    "test:flaky",
+                    "test:with meta",
+                    "test:annotated"
                   ],
                   "allTests": [
                     "suite a > passes",
                     "suite a > fails",
                     "suite a > skipped",
                     "suite a > todo",
-                    "top"
+                    "top",
+                    "flaky",
+                    "with meta",
+                    "annotated"
                   ],
                   "errors": []
                 }

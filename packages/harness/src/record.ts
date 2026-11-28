@@ -52,7 +52,7 @@ import {
   TRACE_ENV,
   traceSetupSource,
   vitestConfigSource,
-  vitestReportersInConfig,
+  vitestRecorderReporters,
 } from './internal/runner-config.ts'
 import { hermeticGitEnv, initRepo, runScmSteps, withoutGitVariables } from './internal/scm.ts'
 import { assertTraceFromOneFile, readTrace } from './internal/trace.ts'
@@ -585,13 +585,19 @@ async function runUnderRunner(
           ]
   } else {
     const configFile = path.join(workDir, 'vitest.config.ts')
-    // A fixture that names its own reporters gets the json one in its config (B25g).
-    const inConfig = vitestReportersInConfig(overlay)
+    const reporters = vitestRecorderReporters({
+      overlay,
+      jsonOutputFile: outputFile,
+      ...(captureDiff ? { diffReporter: DIFF_REPORTER_PATH } : {}),
+      ...(spec?.defaultReporters === true ? { defaultReporters: true } : {}),
+    })
     await writeFile(
       configFile,
       vitestConfigSource(workDir, setupFile, profile, {
         ...configOptions,
-        ...(inConfig ? { jsonOutputFile: outputFile } : {}),
+        ...(reporters.configReporters === undefined
+          ? {}
+          : { vitestReporters: reporters.configReporters }),
       }),
     )
     commandArgs = (extra) => [
@@ -599,8 +605,7 @@ async function runUnderRunner(
       'run',
       '--config',
       configFile,
-      ...(inConfig ? [] : ['--reporter=json', `--outputFile=${outputFile}`]),
-      ...(captureDiff ? [`--reporter=${DIFF_REPORTER_PATH}`] : []),
+      ...reporters.args,
       ...extra,
     ]
   }

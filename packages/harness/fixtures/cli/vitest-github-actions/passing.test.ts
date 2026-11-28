@@ -11,3 +11,9 @@ describe('outer', () => {
 })
 
 it('top level', () => {})
+
+it('annotates', async ({ annotate }) => {
+  await annotate('a notice', 'notice')
+  await annotate('a warning', 'warning')
+  await annotate('a custom one', 'custom-kind')
+})

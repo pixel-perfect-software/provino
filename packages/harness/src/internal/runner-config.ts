@@ -86,23 +86,39 @@ export interface RunnerConfigOptions {
   /** The fixture's `config` overlay for this runner, applied last (`applyOverlay`). */
   readonly overlay?: Readonly<Record<string, unknown>>
   /**
-   * Vitest only: the recorder's JSON results file. When the overlay sets `test.reporters`, the
-   * recorder's `['json', { outputFile }]` is added to that list (`vitestReportersInConfig`), since a
-   * command-line `--reporter` would replace it, and a command-line `--outputFile` would send every
-   * reporter's document to the one file.
+   * Vitest only: the config's whole `test.reporters` list, from `vitestRecorderReporters`, in place
+   * of the overlay's.
    */
-  readonly jsonOutputFile?: string
+  readonly vitestReporters?: readonly unknown[]
 }
 
 /**
- * Whether a Vitest overlay names its own reporters, so the recorder's json reporter goes into the
- * config beside them, not on the command line (B25g: a junit reporter's options, a custom module).
+ * Where the recorder's Vitest reporters go: its `json` results (and a `captureDiff` fixture's diff
+ * reporter) on the command line, or, when the overlay names reporters of its own, after them in
+ * the config (a command-line `--reporter` replaces the config's list, and a plain `--outputFile`
+ * would send every reporter's document to the one file). A `run.defaultReporters` fixture gets
+ * none: Vitest's own default list is what it records (`cli/vitest-github-actions-default`).
  */
-export function vitestReportersInConfig(
-  overlay: Readonly<Record<string, unknown>> | undefined,
-): boolean {
-  const test = overlay?.test
-  return isPlainRecord(test) && Array.isArray(test.reporters)
+export function vitestRecorderReporters(options: {
+  readonly overlay: Readonly<Record<string, unknown>> | undefined
+  readonly jsonOutputFile: string
+  readonly diffReporter?: string
+  readonly defaultReporters?: boolean
+}): { readonly configReporters?: readonly unknown[]; readonly args: readonly string[] } {
+  if (options.defaultReporters === true) return { args: [] }
+  const json = ['json', { outputFile: options.jsonOutputFile }]
+  const diff = options.diffReporter === undefined ? [] : [options.diffReporter]
+  const test = options.overlay?.test
+  if (isPlainRecord(test) && Array.isArray(test.reporters)) {
+    return { configReporters: [...test.reporters, json, ...diff], args: [] }
+  }
+  return {
+    args: [
+      '--reporter=json',
+      `--outputFile=${options.jsonOutputFile}`,
+      ...diff.map((path) => `--reporter=${path}`),
+    ],
+  }
 }
 
 /** The overlay arrays that add to the recorder's instead of replacing them, by dotted path. */
@@ -317,16 +333,8 @@ export function vitestConfigSource(
   }
   const written = options.overlay === undefined ? config : applyOverlay(config, options.overlay)
   const test = written.test
-  if (
-    options.jsonOutputFile !== undefined &&
-    vitestReportersInConfig(options.overlay) &&
-    isPlainRecord(test) &&
-    Array.isArray(test.reporters)
-  ) {
-    const reporters: unknown[] = [
-      ...test.reporters,
-      ['json', { outputFile: options.jsonOutputFile }],
-    ]
+  if (options.vitestReporters !== undefined && isPlainRecord(test)) {
+    const reporters = options.vitestReporters
     return `export default ${JSON.stringify({ ...written, test: { ...test, reporters } }, null, 2)}\n`
   }
   return `export default ${JSON.stringify(written, null, 2)}\n`

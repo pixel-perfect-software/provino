@@ -11,3 +11,12 @@ describe('outer', () => {
 })
 
 it('top level', () => {})
+
+it('annotates', async ({ annotate }) => {
+  await annotate('a <note> & "more"', 'notice')
+  await annotate('second one', 'custom-kind')
+})
+
+it('skips itself', (context) => {
+  context.skip()
+})

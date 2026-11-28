@@ -1,0 +1,16 @@
+{
+  "description": "Vitest 5.0.5 with no reporter named on the command line or in the config, under GITHUB_ACTIONS=true: its default `reporters` are `['default', 'github-actions']` (defaults.ts L108-L111), so the failure is annotated with no reporter asked for. `run.defaultReporters` keeps the recorder's json reporter off, so Vitest's own default list is what runs. GITHUB_STEP_SUMMARY, GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_WORKSPACE are removed, so no CI runner's values reach the run. Only the annotation lines of stdout are kept. A black-box run; held by `provino vitest` (`vitest-github-actions.test.ts`).",
+  "runners": ["vitest"],
+  "env": {
+    "GITHUB_ACTIONS": "true",
+    "GITHUB_STEP_SUMMARY": null,
+    "GITHUB_REPOSITORY": null,
+    "GITHUB_SHA": null,
+    "GITHUB_WORKSPACE": null
+  },
+  "run": {
+    "defaultReporters": true,
+    "capture": ["exitCode", "stdout"],
+    "keepLines": "^::"
+  }
+}

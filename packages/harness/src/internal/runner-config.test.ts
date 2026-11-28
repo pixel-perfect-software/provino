@@ -13,7 +13,7 @@ import {
   traceSetupSource,
   vitestConfigSource,
   vitestMockCleanupOptions,
-  vitestReportersInConfig,
+  vitestRecorderReporters,
 } from './runner-config.ts'
 
 test('the Jest config runs *.test.ts except the Vitest-only files, with locations and a local cache', () => {
@@ -304,25 +304,37 @@ test('runnerEnv drops what makes std-env see an agent or GitHub Actions', () => 
   assert.equal('GITHUB_ACTIONS' in env, false)
 })
 
-test("a Vitest overlay that names reporters gets the recorder's json reporter in the config, after its own", () => {
+test("the recorder's Vitest reporters: on the command line, after the overlay's own in the config, or none", () => {
+  const jsonOutputFile = '/work/x/.harness-out/vitest.json'
+  const json = ['json', { outputFile: jsonOutputFile }]
+  // No reporters of the fixture's own: json (and the diff reporter) on the command line.
+  assert.deepEqual(vitestRecorderReporters({ overlay: undefined, jsonOutputFile }), {
+    args: ['--reporter=json', `--outputFile=${jsonOutputFile}`],
+  })
+  assert.deepEqual(
+    vitestRecorderReporters({ overlay: undefined, jsonOutputFile, diffReporter: '/d.ts' }).args,
+    ['--reporter=json', `--outputFile=${jsonOutputFile}`, '--reporter=/d.ts'],
+  )
+  // The fixture's own: every reporter in the config, the command line naming none, so a
+  // `captureDiff` fixture's diff reporter can't replace them.
   const overlay = { test: { reporters: [['junit', { outputFile: 'j.xml' }]] } }
-  assert.equal(vitestReportersInConfig(overlay), true)
-  assert.equal(vitestReportersInConfig({ test: { globals: false } }), false)
-  assert.equal(vitestReportersInConfig(undefined), false)
+  const placed = vitestRecorderReporters({ overlay, jsonOutputFile, diffReporter: '/d.ts' })
+  assert.deepEqual(placed, {
+    configReporters: [['junit', { outputFile: 'j.xml' }], json, '/d.ts'],
+    args: [],
+  })
   const source = vitestConfigSource('/work/x', '/s.ts', 'vitest', {
     overlay,
-    jsonOutputFile: '/work/x/.harness-out/vitest.json',
+    ...(placed.configReporters === undefined ? {} : { vitestReporters: placed.configReporters }),
   })
   const config = JSON.parse(source.replace(/^export default /, '')) as {
     test: { reporters: unknown }
   }
-  assert.deepEqual(config.test.reporters, [
-    ['junit', { outputFile: 'j.xml' }],
-    ['json', { outputFile: '/work/x/.harness-out/vitest.json' }],
-  ])
-  // Without reporters of its own, the json reporter stays on the command line.
-  const plain = vitestConfigSource('/work/x', '/s.ts', 'vitest', {
-    jsonOutputFile: '/work/x/.harness-out/vitest.json',
-  })
-  assert.doesNotMatch(plain, /"reporters"/)
+  assert.deepEqual(config.test.reporters, placed.configReporters)
+  // `run.defaultReporters`: Vitest's own list, nothing of the recorder's.
+  assert.deepEqual(
+    vitestRecorderReporters({ overlay: undefined, jsonOutputFile, defaultReporters: true }),
+    { args: [] },
+  )
+  assert.doesNotMatch(vitestConfigSource('/work/x', '/s.ts', 'vitest', {}), /"reporters"/)
 })

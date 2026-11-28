@@ -141,6 +141,28 @@
           }
         }
       ]
+    },
+    {
+      "file": "sub/nested.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "sub/nested.test.ts",
+            "path": [
+              "nested group",
+              "runs in a subdirectory"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 2,
+            "column": 3
+          }
+        }
+      ]
     }
   ],
   "snapshots": {
@@ -163,7 +185,7 @@
   "observed": {
     "exitCode": 1,
     "files": {
-      ".harness-out/junit.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<testsuites name=\"custom suite\" tests=\"8\" failures=\"3\" errors=\"0\" <masked>>\n    <testsuite name=\"group in failing.test.ts\" <masked> hostname=\"provino-host\" tests=\"4\" failures=\"3\" errors=\"0\" skipped=\"1\" <masked>>\n        <testcase classname=\"group|failing.test.ts|failing.test.ts|group|\" file=\"failing.test.ts\" name=\"fails equality (group)\" <masked>>\n            <failure message=\"expected 1 to be 2 // Object.is equality\" type=\"AssertionError\">\n            </failure>\n        </testcase>\n        <testcase classname=\"group|failing.test.ts|failing.test.ts|group|\" file=\"failing.test.ts\" name=\"throws &lt;special&gt; &amp; &quot;chars&quot; (group)\" <masked>>\n            <failure message=\"bad value\" type=\"TypeError\">\n            </failure>\n        </testcase>\n        <testcase classname=\"hooked|failing.test.ts|failing.test.ts|hooked|\" file=\"failing.test.ts\" name=\"never runs (hooked)\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"|failing.test.ts|failing.test.ts||\" file=\"failing.test.ts\" name=\"hooked ()\" <masked>>\n            <failure message=\"setup broke\" type=\"Error\">\n            </failure>\n        </testcase>\n    </testsuite>\n    <testsuite name=\"outer in passing.test.ts\" <masked> hostname=\"provino-host\" tests=\"4\" failures=\"0\" errors=\"0\" skipped=\"2\" <masked>>\n        <testcase classname=\"outer / inner|passing.test.ts|passing.test.ts|outer|\" file=\"passing.test.ts\" name=\"adds (outer)\" <masked>>\n        </testcase>\n        <testcase classname=\"outer|passing.test.ts|passing.test.ts|outer|\" file=\"passing.test.ts\" name=\"skipped one (outer)\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"outer|passing.test.ts|passing.test.ts|outer|\" file=\"passing.test.ts\" name=\"todo one (outer)\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"|passing.test.ts|passing.test.ts||\" file=\"passing.test.ts\" name=\"top level ()\" <masked>>\n        </testcase>\n    </testsuite>\n</testsuites>\n"
+      ".harness-out/junit.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<testsuites name=\"custom suite\" tests=\"9\" failures=\"3\" errors=\"0\" <masked>>\n    <testsuite name=\"group in failing.test.ts\" <masked> hostname=\"provino-host\" tests=\"4\" failures=\"3\" errors=\"0\" skipped=\"1\" <masked>>\n        <testcase classname=\"group|failing.test.ts|failing.test.ts|group|\" file=\"failing.test.ts\" name=\"fails equality (group)\" <masked>>\n            <failure message=\"expected 1 to be 2 // Object.is equality\" type=\"AssertionError\">\n            </failure>\n        </testcase>\n        <testcase classname=\"group|failing.test.ts|failing.test.ts|group|\" file=\"failing.test.ts\" name=\"throws &lt;special&gt; &amp; &quot;chars&quot; (group)\" <masked>>\n            <failure message=\"bad value\" type=\"TypeError\">\n            </failure>\n        </testcase>\n        <testcase classname=\"hooked|failing.test.ts|failing.test.ts|hooked|\" file=\"failing.test.ts\" name=\"never runs (hooked)\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"|failing.test.ts|failing.test.ts||\" file=\"failing.test.ts\" name=\"hooked ()\" <masked>>\n            <failure message=\"setup broke\" type=\"Error\">\n            </failure>\n        </testcase>\n    </testsuite>\n    <testsuite name=\"nested group in nested.test.ts\" <masked> hostname=\"provino-host\" tests=\"1\" failures=\"0\" errors=\"0\" skipped=\"0\" <masked>>\n        <testcase classname=\"nested group|nested.test.ts|sub/nested.test.ts|nested group|\" file=\"sub/nested.test.ts\" name=\"runs in a subdirectory (nested group)\" <masked>>\n        </testcase>\n    </testsuite>\n    <testsuite name=\"outer in passing.test.ts\" <masked> hostname=\"provino-host\" tests=\"4\" failures=\"0\" errors=\"0\" skipped=\"2\" <masked>>\n        <testcase classname=\"outer / inner|passing.test.ts|passing.test.ts|outer|\" file=\"passing.test.ts\" name=\"adds (outer)\" <masked>>\n        </testcase>\n        <testcase classname=\"outer|passing.test.ts|passing.test.ts|outer|\" file=\"passing.test.ts\" name=\"skipped one (outer)\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"outer|passing.test.ts|passing.test.ts|outer|\" file=\"passing.test.ts\" name=\"todo one (outer)\" <masked>>\n            <skipped/>\n        </testcase>\n        <testcase classname=\"|passing.test.ts|passing.test.ts||\" file=\"passing.test.ts\" name=\"top level ()\" <masked>>\n        </testcase>\n    </testsuite>\n</testsuites>\n"
     }
   }
 }
