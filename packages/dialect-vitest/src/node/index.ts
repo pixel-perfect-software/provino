@@ -29,6 +29,7 @@ import {
   type VitestResolvedProject,
 } from './normalize.ts'
 import { vitestProjectToNeutral } from './to-neutral.ts'
+import { bridgeVitestProject } from './vite-plugins.ts'
 
 export {
   parseVitestArgv,
@@ -66,6 +67,7 @@ export {
 } from './normalize.ts'
 export { vitestProjectToNeutral } from './to-neutral.ts'
 export { mergeAlias, mergeConfig, normalizeAlias } from './vite-merge.ts'
+export { bridgeVitestProject, type VitestBridged } from './vite-plugins.ts'
 export {
   configDefaults as vitestConfigDefaults,
   coverageConfigDefaults as vitestCoverageConfigDefaults,
@@ -143,11 +145,19 @@ export async function readVitestConfig(options: VitestReadOptions = {}): Promise
   const source = await reader.find(cwd)
   const raw = source === undefined ? undefined : await reader.load(source)
   const resolved = await reader.resolve(raw, source ?? { kind: 'file', path: cwd })
-  const neutral = reader.toNeutral(resolved.value)
+  // A project with plugins goes through the Vite bridge (B25g): its plugins run in the worker.
+  const diagnostics: Diagnostic[] = [...resolved.diagnostics]
+  const projects: NeutralProject[] = []
+  for (const project of resolved.value.projects) {
+    const bridged = await bridgeVitestProject(project, diagnostics)
+    const neutral = vitestProjectToNeutral(project, bridged)
+    diagnostics.push(...neutral.diagnostics)
+    projects.push(neutral.project)
+  }
   return {
     root: resolved.value.root,
-    projects: neutral.value,
-    diagnostics: [...resolved.diagnostics, ...neutral.diagnostics],
+    projects,
+    diagnostics,
     needsVite: resolved.value.projects.some((project) => project.needsVite),
   }
 }

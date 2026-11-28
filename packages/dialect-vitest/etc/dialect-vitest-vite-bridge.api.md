@@ -6,6 +6,7 @@
 
 // @public
 export interface LoadedViteBridge {
+    readonly config: unknown;
     // (undocumented)
     readonly plugins: readonly unknown[];
     // (undocumented)

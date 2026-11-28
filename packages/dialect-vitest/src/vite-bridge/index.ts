@@ -76,6 +76,8 @@ export interface ViteBridgeOptions {
 export interface LoadedViteBridge {
   readonly result: ViteBridgeResult
   readonly plugins: readonly unknown[]
+  /** The resolved Vite config the plugins' `configResolved` saw (`this.environment.config` reads it), or `null` without Vite. */
+  readonly config: unknown
 }
 
 type Rec = Record<string, unknown>
@@ -210,6 +212,7 @@ export async function loadViteBridge(options: ViteBridgeOptions): Promise<Loaded
       warnings: [warning],
     },
     plugins: [],
+    config: null,
   })
   let resolveConfig: ResolveConfig
   try {
@@ -267,5 +270,6 @@ export async function loadViteBridge(options: ViteBridgeOptions): Promise<Loaded
       warnings: [],
     },
     plugins: user,
+    config: resolved,
   }
 }

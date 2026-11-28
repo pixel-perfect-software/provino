@@ -14,6 +14,10 @@ import { FlagSpec } from 'provino/internal/types';
 import { JsonValue } from 'provino/internal/types';
 import { NeutralProject } from 'provino/internal/types';
 import { RunRequest } from 'provino/internal/types';
+import { SerializedModuleHost } from 'provino/internal/types';
+
+// @public
+export function bridgeVitestProject(project: VitestResolvedProject, diagnostics: Diagnostic[]): Promise<VitestBridged | undefined>;
 
 // @public
 export function createVitestConfigReader(options?: VitestReadOptions): ConfigReader<VitestRawConfig, VitestResolvedConfig>;
@@ -106,6 +110,13 @@ export function vitestArgvToRunRequest(argv: VitestArgv): RunRequest;
 export function vitestArgvToTestConfig(argv: VitestArgv): Record<string, unknown>;
 
 // @public
+export interface VitestBridged {
+    readonly moduleHost: SerializedModuleHost | undefined;
+    // (undocumented)
+    readonly result: ViteBridgeResult;
+}
+
+// @public
 export const vitestCli: CliDialect<VitestArgv>;
 
 // @public
@@ -182,7 +193,7 @@ export interface VitestLoadedConfig {
 export const vitestNodeDialect: Dialect<"vitest">;
 
 // @public
-export function vitestProjectToNeutral(project: VitestResolvedProject): {
+export function vitestProjectToNeutral(project: VitestResolvedProject, bridged?: VitestBridged): {
     readonly project: NeutralProject;
     readonly diagnostics: readonly Diagnostic[];
 };
