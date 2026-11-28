@@ -6,14 +6,15 @@
 // Setup runs once per distinct path, project by project in the order Jest's sequenced list reaches
 // them, then the run's own hooks (Jest's root `globalSetup`), and only for a project that has a
 // file to run. A teardown runs after the run, in the order the policy says.
-// `provide` collects the values workers get (`WorkerInit.provided`, read by `inject` once T11.16
-// builds it); `onTestsRerun` is kept for the watch loop (T9.11).
+// `provide` collects the values workers get (`WorkerInit.provided`: a project's config values, then
+// what its setups provided, read by the dialect's `inject` through `GlobalsHost.provided()`);
+// `onTestsRerun` is kept for the watch loop (T9.11).
 import { interopDefault, type ResolvedGlobalSetup, type ResolvedProject } from '@provino/config'
 import type { CoordinatorLoader } from '@provino/loader'
 import { callBehaviour, createBehaviourLoader } from '@provino/policy'
 import type { GlobalSetupContext, ProvidedContext } from '@provino/types'
 import { OrchestratorError } from './errors.ts'
-import { ABORTED, isRecord, messageOf, raceAbort } from './util.ts'
+import { ABORTED, isRecord, raceAbort } from './util.ts'
 
 /** One step to run after the run: a teardown module to import and call, or a function a setup returned. */
 interface TeardownStep {
@@ -23,6 +24,39 @@ interface TeardownStep {
 
 type HookName = 'globalSetup' | 'globalTeardown'
 
+/**
+ * Refuses a provided value that can't cross to a worker, with Vitest 5.0.5's text and error:
+ * `TestProject.provide` (`packages/vitest/src/node/project.ts` L124-L135) throws
+ * `Cannot provide "<key>" because it's not serializable.` with the clone's error as its cause. The
+ * words are the neutral behaviour too (D115, `speed`: no policy key for a message).
+ */
+function assertCloneable(key: string, value: unknown): void {
+  try {
+    structuredClone(value)
+  } catch (cause) {
+    throw new Error(`Cannot provide "${key}" because it's not serializable.`, { cause })
+  }
+}
+
+/** The values a project's config provides (`NeutralProject.provide`), each checked as `provide()` checks. */
+function configProvided(project: ResolvedProject): Record<string, unknown> {
+  const values: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(project.provide ?? {})) {
+    assertCloneable(key, value)
+    values[key] = value
+  }
+  return values
+}
+
+/**
+ * The values a project's workers get when no setup ran (a run with no global setup has no
+ * `GlobalSetupRun`): its config's own.
+ * @internal
+ */
+export function providedWithoutSetup(project: ResolvedProject): Readonly<Record<string, unknown>> {
+  return configProvided(project)
+}
+
 /** A hook's function: what a setup or teardown module exports. */
 type Hook = (...args: readonly unknown[]) => unknown
 
@@ -31,8 +65,13 @@ type Hook = (...args: readonly unknown[]) => unknown
  * @internal
  */
 export interface GlobalSetupRun {
-  /** What `provide` collected, for `WorkerInit.provided`. */
+  /** What every setup's `provide` collected, whichever project it was for (the watch session compares it between runs). */
   readonly provided: Readonly<Partial<ProvidedContext>>
+  /**
+   * The values a project's workers get (`WorkerInit.provided`): the project's own config values,
+   * then what the setups it lists provided, each over the one before.
+   */
+  providedFor(project: ResolvedProject): Readonly<Record<string, unknown>>
   /**
    * Runs every teardown, in the policy's order. Each runs even when an earlier one threw; the first
    * error is then thrown (Jest stops at the first). Disposes the loaders.
@@ -149,6 +188,8 @@ export async function runGlobalSetup(
   if (setups.length === 0 && teardowns.length === 0) return undefined
 
   const provided: Partial<Record<keyof ProvidedContext, unknown>> = {}
+  /** What each setup module provided, by path: a path shared by projects runs once, for all of them. */
+  const providedByPath = new Map<string, Record<string, unknown>>()
   /** The teardowns of what a setup returned or exported, in the order those setups ran. */
   const returned: TeardownStep[] = []
   const loaders = new Map<ResolvedProject, Promise<CoordinatorLoader>>()
@@ -174,17 +215,13 @@ export async function runGlobalSetup(
     }
   }
 
-  const contextOf = (project: ResolvedProject): GlobalSetupContext => ({
+  const contextOf = (project: ResolvedProject, path: string): GlobalSetupContext => ({
     provide(key, value) {
-      try {
-        structuredClone(value)
-      } catch (cause) {
-        throw new TypeError(
-          `provide(${JSON.stringify(key)}): the value can't cross to a worker (${messageOf(cause)})`,
-          { cause },
-        )
-      }
+      assertCloneable(String(key), value)
       provided[key] = value
+      const own = providedByPath.get(path) ?? {}
+      own[String(key)] = value
+      providedByPath.set(path, own)
     },
     onTestsRerun() {
       // Kept for the watch loop (T9.11): nothing re-runs yet, so there is nothing to call.
@@ -279,7 +316,7 @@ export async function runGlobalSetup(
       if (fn === undefined && exported === undefined) {
         throw new TypeError(`globalSetup file must export a function, setup or teardown at ${path}`)
       }
-      const result: unknown = fn === undefined ? undefined : await fn(contextOf(project))
+      const result: unknown = fn === undefined ? undefined : await fn(contextOf(project, path))
       const teardown = typeof result === 'function' ? result : exported
       if (teardown !== undefined) {
         returned.push({
@@ -323,6 +360,13 @@ export async function runGlobalSetup(
 
   return {
     provided,
+    providedFor(project) {
+      const values = configProvided(project)
+      for (const path of project.globalSetup?.setup ?? []) {
+        Object.assign(values, providedByPath.get(path))
+      }
+      return values
+    },
     async teardown() {
       try {
         // A run interrupted while setting up tears down what had set up (the functions setups

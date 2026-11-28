@@ -25,6 +25,8 @@ export function testGlobals(host: GlobalsHost): Probe {
     expect: host.expect,
     /** The run's seed, as the host has it (`jest.getSeed()` in the Jest dialect). */
     getSeed: () => host.seed,
+    /** The values the coordinator provided to this worker's project (`inject` in the Vitest dialect). */
+    provided: () => host.provided(),
     /** The path of the file whose registry the host serves now. */
     currentRegistryFile: () => host.registry().file,
     /**

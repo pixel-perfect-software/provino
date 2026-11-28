@@ -213,6 +213,7 @@ export function timerHost(
   timers: () => FakeClock
   timersPolicy: TimersPolicy
   seed: number
+  provided: () => Readonly<Record<string, unknown>>
   environmentTornDown: () => boolean
   setDefaultTimeout: (ms: number | undefined) => void
   setDefaultRetry: (retry: DefaultRetry | undefined) => void
@@ -224,6 +225,7 @@ export function timerHost(
     timers: () => clock,
     timersPolicy,
     seed: 0,
+    provided: () => ({}),
     environmentTornDown: () => false,
     setDefaultTimeout: () => {},
     setDefaultRetry: () => {},

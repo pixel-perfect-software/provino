@@ -47,7 +47,12 @@ import { createFileDispatch, createIdleDispatch } from './dispatch.ts'
 import { OrchestratorError } from './errors.ts'
 import { isRunSignal, RUN_SIGNALS } from './exit-code.ts'
 import { fileIdOf, relativePosix } from './file-id.ts'
-import { type GlobalSetupRun, type RunGlobalHooks, runGlobalSetup } from './global-setup.ts'
+import {
+  type GlobalSetupRun,
+  providedWithoutSetup,
+  type RunGlobalHooks,
+  runGlobalSetup,
+} from './global-setup.ts'
 import { shouldRunInBand } from './in-band.ts'
 import { createInlineSnapshotWrites, withInlineSnapshots } from './inline-snapshots.ts'
 import { configHash, hashOf, type WorkerKeyInput, workerKeyOf } from './key.ts'
@@ -905,6 +910,8 @@ export async function runProjectsOn(
   const unhandled: SerializedError[] = []
   /** Global setup, once it has run (T9.15): its teardown comes after the run, whatever ends it. */
   let globalSetup: GlobalSetupRun | undefined
+  /** Per project, the values its workers get (`WorkerInit.provided`), by the project's identity. */
+  const providedBy = new Map<string, Readonly<Record<string, unknown>>>()
   /** The run ended in an error, so a failing teardown must not replace it. */
   let thrown = false
   /** Per worker, the file it ran last and when that file's `file:end` has been emitted. */
@@ -936,8 +943,9 @@ export async function runProjectsOn(
           key: workerKey,
           workerId,
           isolation: workerKey.isolation,
-          // What global setup's `provide` collected; a worker starts only once setup has run.
-          provided: globalSetup?.provided ?? {},
+          // The project's config values and what its global setup's `provide` collected; a worker
+          // starts only once setup has run, and the values were computed (and checked) then.
+          provided: providedBy.get(member.identity) ?? {},
           config: member.project.config,
           // A worker started after others sent their V8 modules sends none of those again.
           ...(coverageStore === undefined || coverageStore.v8Modules.size === 0
@@ -1453,6 +1461,15 @@ export async function runProjectsOn(
         signal,
         forceSignal: options.forceSignal,
       })
+    }
+    // Checked here, before `run:start`: a value that can't cross to a worker is a startup error.
+    for (const { member } of found) {
+      providedBy.set(
+        member.identity,
+        globalSetup === undefined
+          ? providedWithoutSetup(member.project)
+          : globalSetup.providedFor(member.project),
+      )
     }
     host?.onProvided(globalSetup?.provided ?? {})
 

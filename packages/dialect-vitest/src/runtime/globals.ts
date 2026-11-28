@@ -123,7 +123,7 @@ export function vitestGlobals(host: VitestGlobalsHost): VitestGlobals {
   return built(host).globals
 }
 
-/** `inject` and `recordArtifact`: exported so a file that imports them loads; refused when called. */
+/** `recordArtifact`: exported so a file that imports it loads; refused when called (owner: T11.16). */
 function notBuilt(name: string): () => never {
   return () => {
     throw new VitestDialectError(
@@ -169,7 +169,9 @@ export function vitestModuleScope(
             undefined,
             [],
           ),
-        inject: notBuilt('inject'),
+        // `integrations/inject.ts` L8-L11: `workerState.providedContext[key]`, so a key nothing
+        // provided is `undefined`. The same record every call: an object comes back as the same object.
+        inject: (key: string): unknown => host.provided()[key],
         recordArtifact: notBuilt('recordArtifact'),
       }
     })

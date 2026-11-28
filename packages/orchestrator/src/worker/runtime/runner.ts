@@ -841,8 +841,13 @@ export function createRuntimeRunner(): WorkerRunner {
         openSnapshots?.lifecycle.observe(event),
       ),
     )
+    // What the coordinator provided to this project (Vitest's `provide`): the same object for the
+    // worker's life, so what `inject` hands back is one value each time.
+    const provided: Readonly<Record<string, unknown>> = context.init.provided
     const coreRuntime = await createRuntime({
       policy: policy.core,
+      // An `injected` fixture reads its value here (core keeps the fixture's default for `undefined`).
+      injectValue: (key) => provided[key],
       behaviours,
       sink: lazyReport.sink,
       importFile,
@@ -963,6 +968,7 @@ export function createRuntimeRunner(): WorkerRunner {
       timers: activeClock,
       timersPolicy: policy.timers,
       seed: config.seed,
+      provided: () => provided,
       environmentTornDown: () => (fileScope.getStore() ?? fallback)?.tornDown ?? true,
       setDefaultTimeout: (ms) => coreRuntime.setDefaultTimeout(ms),
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),

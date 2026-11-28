@@ -43,6 +43,7 @@ async function jestOver(t: Parameters<typeof setUpJestExpect>[0]): Promise<{
       timers: () => clock,
       timersPolicy: policy.timers,
       seed: 0,
+      provided: () => ({}),
       environmentTornDown: () => false,
       setDefaultTimeout: () => {},
       setDefaultRetry: () => {},

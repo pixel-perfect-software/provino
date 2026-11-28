@@ -1312,6 +1312,7 @@ export interface GlobalsHost {
     readonly mockPolicy: MockPolicy;
     mocks(): object;
     moduleMocks(): ModuleMockRegistry;
+    provided(): Readonly<Record<string, unknown>>;
     registry(): FileRegistry;
     readonly seed: number;
     setDefaultRetry(retry: DefaultRetry | undefined): void;
@@ -2380,6 +2381,7 @@ export interface NeutralProject {
     readonly mappers?: readonly SerializedModuleMapper[];
     readonly name: string;
     readonly policy: PolicyOverrides;
+    readonly provide?: Readonly<Record<string, unknown>>;
     readonly randomize?: true;
     readonly resolution?: NeutralResolution;
     // (undocumented)

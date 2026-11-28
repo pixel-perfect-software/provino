@@ -35,7 +35,6 @@ const NOT_APPLIED: readonly (readonly [string, string])[] = [
   ['sequence.setupFiles', ''],
   ['onConsoleLog', ''],
   ['onStackTrace', ''],
-  ['provide', ''],
   ['execArgv', ''],
   ['server', ''],
   ['deps', ''],
@@ -82,6 +81,7 @@ export const VITEST_APPLIED_TEST_KEYS: ReadonlySet<string> = new Set([
   'snapshotFormat',
   'setupFiles',
   'globalSetup',
+  'provide',
   'reporters',
   'outputFile',
   'bail',
@@ -346,6 +346,9 @@ export function vitestProjectToNeutral(project: VitestResolvedProject): {
     ),
     globalSetup: list(test.globalSetup).map((entry) => absolute(entry, root, 'test.globalSetup')),
     globalTeardown: [],
+    ...(isRec(test.provide) && Object.keys(test.provide).length > 0
+      ? { provide: { ...test.provide } }
+      : {}),
     environment: {
       name: environmentName,
       options: environmentJson as Record<string, JsonValue>,

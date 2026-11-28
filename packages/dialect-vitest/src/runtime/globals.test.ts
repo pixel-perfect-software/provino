@@ -25,7 +25,7 @@ interface Registered {
   readonly hoisted: boolean | undefined
 }
 
-function makeHost(): {
+function makeHost(provided: Readonly<Record<string, unknown>> = {}): {
   host: VitestGlobalsHost
   registered: Registered[]
   unregistered: [string, string | null][]
@@ -60,6 +60,7 @@ function makeHost(): {
     timers: () => clock,
     timersPolicy: neutralPolicy.timers,
     seed: 0,
+    provided: () => provided,
     environmentTornDown: () => false,
     setDefaultTimeout: (ms) => {
       timeouts.push(ms)
@@ -308,4 +309,19 @@ test('vi.when, isWhenChain, waitFor and waitUntil give what Vitest 5.0.5 recorde
     assert.ok(run)
     assert.deepEqual(reduced(await run()), entry.value, entry.id)
   }
+})
+
+test("the served vitest module's inject reads what the host was provided", () => {
+  const nested = { list: [1, { a: 'b' }] }
+  const { host } = makeHost({ fromConfig: 'config', nested })
+  const served = vitestModuleScope(host)('/a.ts').vitest as {
+    inject(key: string): unknown
+    recordArtifact(): never
+  }
+  assert.equal(served.inject('fromConfig'), 'config')
+  // Vitest's `inject` is `workerState.providedContext[key]` (`integrations/inject.ts`): the same
+  // object each call, and `undefined` for a key nothing provided.
+  assert.equal(served.inject('nested'), nested)
+  assert.equal(served.inject('missing'), undefined)
+  assert.throws(() => served.recordArtifact(), /recordArtifact.*not supported by Provino yet/)
 })

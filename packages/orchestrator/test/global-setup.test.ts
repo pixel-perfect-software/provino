@@ -728,7 +728,84 @@ describe('the neutral signature: setup(context), a returned teardown', () => {
       (error: unknown) =>
         error instanceof OrchestratorError &&
         error.code === 'ORCH_GLOBAL_SETUP_FAILED' &&
-        /provide\("fn"\)/.test(error.message),
+        /Cannot provide "fn" because it's not serializable\./.test(error.message),
     )
+  })
+
+  it("gives a worker the project's config values with what its setups provided over them", async () => {
+    const p = await makeProject({
+      'one.ts': [
+        'export default function setup(context: { provide(k: string, v: unknown): void }) {',
+        "  context.provide('fromSetup', 'setup')",
+        "  context.provide('overridden', 'setup')",
+        '}',
+      ].join('\n'),
+      'a.test.js': "test('a', () => { __trace.push('provided ' + JSON.stringify(provided())) })",
+    })
+    const project: ResolvedProject = {
+      ...withHooks(runtimeProject(p.dir), { setup: [p.path('one.ts')], teardown: [] }),
+      provide: { fromConfig: 'config', overridden: 'config', nested: { list: [1, { a: 'b' }] } },
+    }
+    const [, trace] = await traced((t) => runAll([project], t))
+    assert.deepEqual(
+      trace.filter((step) => step.startsWith('provided ')),
+      [
+        `provided ${JSON.stringify({
+          fromConfig: 'config',
+          overridden: 'setup',
+          nested: { list: [1, { a: 'b' }] },
+          fromSetup: 'setup',
+        })}`,
+      ],
+    )
+  })
+
+  it('gives a worker the config values of a run with no global setup', async () => {
+    const p = await makeProject({
+      'a.test.js': "test('a', () => { __trace.push('provided ' + JSON.stringify(provided())) })",
+    })
+    const project: ResolvedProject = { ...runtimeProject(p.dir), provide: { key: 'value' } }
+    const [, trace] = await traced((t) => runAll([project], t))
+    assert.deepEqual(
+      trace.filter((step) => step.startsWith('provided ')),
+      ['provided {"key":"value"}'],
+    )
+  })
+
+  it('refuses a config value that cannot cross to a worker before the run starts', async () => {
+    const p = await makeProject({ 'a.test.js': "test('a', () => {})" })
+    const project: ResolvedProject = { ...runtimeProject(p.dir), provide: { callback: () => 1 } }
+    const [error, trace] = await traced(async (t) => {
+      try {
+        await runAll([project], t)
+      } catch (caught) {
+        return caught
+      }
+      return undefined
+    })
+    assert.ok(error instanceof Error)
+    assert.equal(error.message, 'Cannot provide "callback" because it\'s not serializable.')
+    assert.equal(error.cause instanceof Error && error.cause.name, 'DataCloneError')
+    assert.equal(trace.includes('run:start'), false)
+  })
+
+  it("keeps one project's values from another", async () => {
+    const p = await makeProject({
+      'a/a.test.js': "test('a', () => { __trace.push('a ' + JSON.stringify(provided())) })",
+      'b/b.test.js': "test('b', () => { __trace.push('b ' + JSON.stringify(provided())) })",
+    })
+    const a: ResolvedProject = {
+      ...runtimeProject(`${p.dir}/a`, { name: 'a' }),
+      provide: { own: 'a' },
+    }
+    const b: ResolvedProject = {
+      ...runtimeProject(`${p.dir}/b`, { name: 'b' }),
+      provide: { own: 'b' },
+    }
+    const [, trace] = await traced((t) => runAll([a, b], t))
+    assert.deepEqual(trace.filter((step) => /^[ab] /.test(step)).sort(), [
+      'a {"own":"a"}',
+      'b {"own":"b"}',
+    ])
   })
 })
