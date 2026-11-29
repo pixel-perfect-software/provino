@@ -30,45 +30,41 @@ const shardOne = [...SPLIT_PACKAGES, ...SHARD_ONE]
 const packages = [...shardOne, '@provino/core']
 
 /**
- * Seconds each package's `node --test` summary reported on Node 22.15.0 in one CI run (44796424257,
- * 2026-11-20, the run that put `provino`'s halves in both shards). Packages run side by side, so
- * a duration is contended; a shard's sum is what its job took, at about 2.3 summed seconds per
- * second of wall time in both jobs (1840 s in 814 s, 1121 s in 474 s). A split package lists what
- * each half took, in shard order: Node deals files out by position, so the halves differ. A
- * package not listed weighs nothing here; add it when it is measured.
- *
- * `provino` is re-measured on Provino (run 45255242571, 2026-11-23, Node 22.15.0, the first with
- * its tests on Provino): each shard's number is the two summaries its script prints added up, the
- * Provino half's `Time:` and the bootstrap files' `duration_ms` (shard 1: 434.0 + 196.2 s,
- * shard 2: 377.1 + 55.8 s). The other packages' numbers are still the node:test run's.
+ * Seconds each package's test summary reported on Node 22.15.0 in one CI run (46201969954,
+ * 2026-11-28, main). CI-runner times, not benchmarks. Packages run side by side, so a duration is
+ * contended; a shard's job takes about 0.54 s of wall time per summed second in shard 1 and about
+ * 0.47 in shard 2 (520 s for 958, 673 s for 1413), which also held on Node 24 and 26 and on a PR
+ * run of the same code (635 s for 1155, 874 s for 1858). `provino` lists what each half took, in
+ * shard order, its Provino half's `Time:` (its bootstrap files add under a second). A package not
+ * listed weighs nothing here; add it when it is measured.
  */
 const WEIGHTS: Readonly<Record<string, number | readonly number[]>> = {
-  provino: [630, 433],
-  '@provino/harness': 447,
-  '@provino/orchestrator': 437,
+  provino: [495, 614],
+  '@provino/orchestrator': 258,
+  '@provino/harness': 244,
   '@provino/bench': 133,
-  '@provino/dialect-jest': 129,
-  '@provino/transform': 124,
-  '@provino/reporters': 103,
-  'provino-boundaries': 74,
-  'provino-packaging': 71,
-  '@provino/loader': 58,
-  '@provino/lazy': 47,
-  '@provino/core': 28,
-  '@provino/coverage': 19,
-  '@provino/env-shared': 18,
-  '@provino/dialect-vitest': 18,
-  '@provino/env-jsdom': 16,
-  '@provino/mock': 15,
-  '@provino/timers': 12,
-  '@provino/expect': 11,
-  '@provino/config': 8,
-  '@provino/snapshot': 8,
-  '@provino/policy': 5,
-  '@provino/env-node': 5,
-  '@provino/resolver': 4,
+  '@provino/transform': 115,
+  'provino-packaging': 95,
+  'provino-boundaries': 62,
+  '@provino/dialect-jest': 61,
+  '@provino/dialect-vitest': 60,
+  '@provino/reporters': 60,
+  '@provino/loader': 38,
+  '@provino/lazy': 23,
+  '@provino/env-jsdom': 21,
+  '@provino/core': 20,
+  '@provino/timers': 15,
+  '@provino/env-shared': 12,
+  '@provino/coverage': 12,
+  '@provino/expect': 7,
+  '@provino/mock': 7,
+  '@provino/config': 6,
+  '@provino/snapshot': 4,
+  '@provino/api': 3,
+  '@provino/resolver': 2,
   '@provino/rpc': 2,
-  '@provino/types': 2,
+  '@provino/policy': 2,
+  '@provino/types': 1,
 }
 
 /** What each shard should cost in the weights' unit: the packages it runs, its half of a split one. */
