@@ -317,7 +317,8 @@ function byFileThenTests(a: NormalizedFile, b: NormalizedFile): number {
     compareStrings(
       JSON.stringify(a.tests.map((t) => t.id)),
       JSON.stringify(b.tests.map((t) => t.id)),
-    )
+    ) ||
+    compareStrings(JSON.stringify(a), JSON.stringify(b))
   )
 }
 

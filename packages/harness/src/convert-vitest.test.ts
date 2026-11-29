@@ -238,3 +238,12 @@ test('two entries for one path (a file that runs in several projects) convert th
   assert.equal(forward.files.length, 2)
   assert.deepEqual(reversed, forward)
 })
+
+test('two entries for one path with the same test ids and different statuses convert the same in any order', () => {
+  const passing = file([assertion('same title', 'passed')])
+  const failing = file([assertion('same title', 'failed', { failureMessages: [failure] })])
+  const forward = convertVitest(run([passing, failing]), convertOptions())
+  const reversed = convertVitest(run([failing, passing]), convertOptions())
+  assert.equal(forward.files.length, 2)
+  assert.deepEqual(reversed, forward)
+})
