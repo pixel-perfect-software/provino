@@ -132,7 +132,7 @@ Flow: check `config` and `maxWorkers` → `loadConfigFile`, then `resolveProject
 
 ## Not built yet
 
-- The rest of `provino/node` (`createProvino()`, `resolveConfig()`, event types, a `provino/node` form of `provino jest`), `/plugin`, `defineProject` in `/config` (T1.4). `provino vitest` (B25g) is built in part: see `src/internal/vitest-command.ts`'s header; the Vite bridge's plugins in a worker are not.
+- The rest of `provino/node` (`createProvino()`, `resolveConfig()`, event types, a `provino/node` form of `provino jest`), `/plugin`, `defineProject` in `/config` (T1.4). `provino vitest` (B25g) is built in part: see `src/internal/vitest-command.ts`'s header. A config's Vite plugins run in the workers (B25g: the dialect's bridge and `@provino/transform/vite`'s module host; `test/vitest-vite-plugins.test.ts` holds a virtual module, a transform and a `define` to `cli/vitest-vite-plugin`, with the workspace's `vitest` linked into the copy as an install would have it).
 - `blob` (T9.8); `--coverage`, `--collectTests` and `--detectOpenHandles` with `--watch` (refused by name; `provino run --watch` refuses `--coverage`, `--shard` and `--detectOpenHandles`; a config's `coverage.enabled` under native watch prints `COVERAGE_NOTICE` once and collects none); `provino run --watch` has no pty-relay test (the terminal's restore is held in this process); `--coverage` with `--findRelatedTests` collects as a full run does, and with `-o`/`--changedSince`/`--lastCommit` it is restricted to the changed files (B23c Phase 6).
 
 ## Coverage (B23b)

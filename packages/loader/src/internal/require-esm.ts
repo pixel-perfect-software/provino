@@ -7,7 +7,7 @@ import { loaderMessage } from './messages.ts'
 import { readSource } from './source.ts'
 
 /** Files that are never source text: an addon or WebAssembly module (binary), JSON (data). */
-const NEVER_SOURCE: RegExp = /\.(?:node|wasm|json)$/
+export const NEVER_SOURCE: RegExp = /\.(?:node|wasm|json)$/
 
 /**
  * The error for a shared external whose native load threw (`require-esm`), as jest-runtime's

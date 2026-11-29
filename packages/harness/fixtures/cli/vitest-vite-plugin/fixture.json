@@ -1,0 +1,15 @@
+{
+  "description": "B25g (T3.9, T11.15's bridge): a project whose Vite config has plugins: one serves a virtual module (resolveId to a \\0 id, then load), one gives a bare name as an alias of a file (this.resolve), one rewrites a marker in a module it transforms, and a define with a plain key and a JSON value. A second file mocks the virtual module and the alias with vi.mock factories. Each test's title holds what the module saw, so the golden records what Vitest 5.0.5's plugins and mocks gave. Held by provino vitest (provino's vitest-vite-plugins.test.ts).",
+  "runners": ["vitest"],
+  "vitestProjects": true,
+  "config": {
+    "vitest": {
+      "test": {
+        "projects": ["app"]
+      }
+    }
+  },
+  "run": {
+    "capture": ["exitCode"]
+  }
+}

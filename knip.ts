@@ -131,6 +131,9 @@ const config: KnipConfig = {
         'vite-plugin-svgr',
         'vite-tsconfig-paths',
         'vue',
+        // The module host's render test imports them by a variable name (the workspace has no React types).
+        'react',
+        'react-dom',
       ],
     },
     'packages/dialect-jest': {

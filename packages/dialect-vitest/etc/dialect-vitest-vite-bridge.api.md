@@ -6,6 +6,7 @@
 
 // @public
 export interface LoadedViteBridge {
+    readonly config: unknown;
     // (undocumented)
     readonly plugins: readonly unknown[];
     // (undocumented)
@@ -17,6 +18,7 @@ export function loadViteBridge(options: ViteBridgeOptions): Promise<LoadedViteBr
 
 // @public
 export interface ViteBridgeOptions {
+    readonly baseline?: readonly string[];
     readonly cliOptions?: Readonly<Record<string, unknown>>;
     readonly configFile: string | false;
     // (undocumented)
@@ -37,12 +39,11 @@ export interface ViteBridgePlugin {
 
 // @public
 export interface ViteBridgeResult {
+    readonly baseline: readonly string[];
     readonly configHash: string | null;
     readonly defines: Readonly<Record<string, unknown>>;
-    // (undocumented)
     readonly jsx: ViteJsxSettings | null;
     readonly plugins: readonly ViteBridgePlugin[];
-    // (undocumented)
     readonly resolveConditions: readonly string[];
     // (undocumented)
     readonly scriptDefines: Readonly<Record<string, string>>;

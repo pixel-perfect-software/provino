@@ -11,6 +11,8 @@ import type {
   CoverageInstrumenter,
   JestCustomResolver,
   Loader,
+  ModuleHost,
+  ModuleHostFactory,
   ModuleMapper,
   ModuleMapperFactory,
   ModulePolicy,
@@ -22,6 +24,7 @@ import type {
 import { LoaderError } from './errors.ts'
 import { initLexer } from './graph/index.ts'
 import { divergingConditions } from './internal/inline.ts'
+import { rootImporter } from './internal/records.ts'
 import { createLoader } from './loader.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
 
@@ -99,6 +102,55 @@ async function loadCustomResolver(
     'LOADER_INVALID_MAPPER',
     `loader.resolver: the module must export a function or an object with sync/async`,
   )
+}
+
+/**
+ * The project's module host, made once per worker from its factory's ref (a Vite project's plugins,
+ * which can't cross a thread: the factory imports the project's config again). A factory that
+ * fails to load or throws is `LOADER_MODULE_HOST_FAILED`, which fails every file of the worker.
+ */
+async function loadModuleHost(
+  behaviours: ReturnType<typeof createBehaviourLoader>,
+  root: string,
+  config: NonNullable<SerializedLoaderConfig['moduleHost']>,
+  resolver: Resolver,
+  conditions: readonly string[],
+): Promise<ModuleHost> {
+  let host: unknown
+  try {
+    const factory = (await behaviours.load(config.factory)) as ModuleHostFactory
+    host = await factory({
+      root,
+      options: config.options,
+      resolve: (specifier, importer) => {
+        const found = resolver.resolve(specifier, {
+          importer: importer ?? rootImporter(root),
+          kind: 'import',
+          conditions,
+        })
+        return found.type === 'file' ? found.path : null
+      },
+    })
+  } catch (cause) {
+    throw new LoaderError(
+      'LOADER_MODULE_HOST_FAILED',
+      `loader.moduleHost: the module host from ${config.factory.module} could not be made: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause },
+    )
+  }
+  for (const hook of ['resolveId', 'load', 'transform'] as const) {
+    if (
+      typeof host !== 'object' ||
+      host === null ||
+      typeof Reflect.get(host, hook) !== 'function'
+    ) {
+      throw new LoaderError(
+        'LOADER_MODULE_HOST_FAILED',
+        `loader.moduleHost: the module host from ${config.factory.module} has no ${hook} function`,
+      )
+    }
+  }
+  return host as ModuleHost
 }
 
 /**
@@ -217,6 +269,10 @@ export async function buildProjectLoader(
     ...(config.modulePaths === undefined ? {} : { modulePaths: config.modulePaths }),
     ...(custom === undefined ? {} : { custom }),
   })
+  const moduleHost =
+    config.moduleHost === undefined
+      ? undefined
+      : await loadModuleHost(behaviours, root, config.moduleHost, resolver, config.conditions)
   const loader = createLoader({
     root,
     engine: 'runner',
@@ -233,6 +289,7 @@ export async function buildProjectLoader(
     resolver,
     transformer: pipeline,
     policy,
+    ...(moduleHost === undefined ? {} : { moduleHost }),
     ...(options.coverage === undefined
       ? {}
       : { shouldInstrument: options.coverage.shouldInstrument }),

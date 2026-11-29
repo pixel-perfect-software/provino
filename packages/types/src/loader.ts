@@ -6,7 +6,7 @@ import type { Pragmas } from './environment.ts'
 import type { IsolationTier } from './isolation.ts'
 import type { FormatMapperMiss, ModulePolicy } from './policy/module.ts'
 import type { Resolver } from './resolve.ts'
-import type { ModuleTransformer, SourceMapV3 } from './transform.ts'
+import type { ModuleHost, ModuleTransformer, SourceMapV3 } from './transform.ts'
 
 /**
  * How modules are evaluated: Provino's module runner (vm) or Node's own loader hooks.
@@ -194,6 +194,13 @@ export interface LoaderOptions {
    * nothing is instrumented.
    */
   readonly shouldInstrument?: (path: string) => boolean
+  /**
+   * The project's module host (`ModuleHost`, made in the worker from `loader.moduleHost`): on the
+   * async path (an `import`, `import()`, and every edge an `import` links), its `resolveId` is
+   * asked before the resolver, and a user module's code is its `load` (else the file) through its
+   * `transform` before the pipeline. A `require` and the sync path never ask it. Absent: none.
+   */
+  readonly moduleHost?: ModuleHost
 }
 
 /**

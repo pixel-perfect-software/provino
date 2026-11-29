@@ -21,6 +21,8 @@ import {
   CODE_CACHE_WRITE_BATCH,
   createRecords,
   dropRecords,
+  hostAwareResolver,
+  prepareHosted,
   resolveOrMissing,
   toModuleId,
 } from './internal/records.ts'
@@ -48,6 +50,10 @@ export const createLoader: CreateLoader = (options) => {
   const state = createRecords(options)
   // A registration resolves as an edge of its kind does (`ModulePolicy.moduleSyncCondition`).
   const conditions = edgeConditions(state.edgeKinds, options.policy.mockResolveKind)
+  // A registration resolves an edge the module host answered as that edge does (`virtual:x`, a
+  // plugin's alias), so its id is the one the edge asks about.
+  const mockResolver =
+    state.host === null ? options.resolver : hostAwareResolver(state.host, options.resolver)
   // The `none` tier: one instance map for every file in the worker.
   const shared = new Registry(state, true)
 
@@ -72,7 +78,7 @@ export const createLoader: CreateLoader = (options) => {
       return registry.actualAsync(id, scratch, actualOptions?.moduleValue === true)
     }
     const mocks: ModuleMockRegistry | null =
-      registryOptions.moduleMocks?.({ loadActual, resolver: options.resolver, conditions }) ?? null
+      registryOptions.moduleMocks?.({ loadActual, resolver: mockResolver, conditions }) ?? null
     const context: FileContext = { mocks, scope: registryOptions.moduleScope ?? null }
     registry.context = context
     // The shared registry outlives the file: it counts what this file asks for (`loadedModules`).
@@ -120,8 +126,11 @@ export const createLoader: CreateLoader = (options) => {
         (parent == null
           ? registry.loadSync(specifier, testFile, specifier === testFile)
           : registry.requireFrom(specifier, parent)) as T,
-      importActual: async <T>(specifier: string, parent?: ModuleId | null) =>
-        (await registry.actualAsync(actualId(specifier, importer(parent)))) as T,
+      importActual: async <T>(specifier: string, parent?: ModuleId | null) => {
+        const from = importer(parent)
+        if (state.host !== null) await prepareHosted(state, state.host, specifier, from)
+        return (await registry.actualAsync(actualId(specifier, from))) as T
+      },
       requireActual: <T>(specifier: string, parent?: ModuleId | null) =>
         registry.actualSync(actualId(specifier, importer(parent))) as T,
       registerMock: (specifier, parent, spec, mockOptions) => {

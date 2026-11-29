@@ -25,10 +25,10 @@ import { loadVitestConfig, type VitestLoadedConfig } from './load.ts'
 import {
   resolveVitestProjects,
   type VitestReadOptions,
-  type VitestResolvedConfig,
   type VitestResolvedProject,
 } from './normalize.ts'
 import { type VitestRootLayer, vitestProjectToNeutral, vitestRootLayer } from './to-neutral.ts'
+import { bridgeVitestProjects, type VitestBridgedConfig } from './vite-plugins.ts'
 
 export {
   parseVitestArgv,
@@ -68,6 +68,12 @@ export {
 export { type VitestRootLayer, vitestProjectToNeutral, vitestRootLayer } from './to-neutral.ts'
 export { mergeAlias, mergeConfig, normalizeAlias } from './vite-merge.ts'
 export {
+  bridgeVitestProject,
+  bridgeVitestProjects,
+  type VitestBridged,
+  type VitestBridgedConfig,
+} from './vite-plugins.ts'
+export {
   configDefaults as vitestConfigDefaults,
   coverageConfigDefaults as vitestCoverageConfigDefaults,
   vitestConfigStandIn,
@@ -86,7 +92,7 @@ export type VitestRawConfig = VitestLoadedConfig | undefined
  */
 export function createVitestConfigReader(
   options: VitestReadOptions = {},
-): ConfigReader<VitestRawConfig, VitestResolvedConfig> {
+): ConfigReader<VitestRawConfig, VitestBridgedConfig> {
   const rootOf = (cwd: string): string =>
     options.root === undefined ? cwd : resolvePath(cwd, options.root)
   return {
@@ -112,12 +118,14 @@ export function createVitestConfigReader(
         ...options,
         cwd: options.cwd ?? process.cwd(),
       })
-      return { value, diagnostics }
+      // A project with plugins goes through the Vite bridge (B25g): its plugins run in the worker.
+      const bridged = await bridgeVitestProjects(value.projects, diagnostics)
+      return { value: { ...value, bridged }, diagnostics }
     },
-    toNeutral(resolved: VitestResolvedConfig) {
+    toNeutral(resolved: VitestBridgedConfig) {
       const diagnostics: Diagnostic[] = []
-      const value: NeutralProject[] = resolved.projects.map((project) => {
-        const neutral = vitestProjectToNeutral(project)
+      const value: NeutralProject[] = resolved.projects.map((project, index) => {
+        const neutral = vitestProjectToNeutral(project, resolved.bridged[index])
         diagnostics.push(...neutral.diagnostics)
         return neutral.project
       })
@@ -160,7 +168,7 @@ export async function readVitestConfig(options: VitestReadOptions = {}): Promise
  * The Vitest config reader with the defaults: the process's working directory and no command line.
  * @public
  */
-export const vitestConfigReader: ConfigReader<VitestRawConfig, VitestResolvedConfig> =
+export const vitestConfigReader: ConfigReader<VitestRawConfig, VitestBridgedConfig> =
   createVitestConfigReader()
 
 /**

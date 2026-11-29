@@ -1,5 +1,6 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { JsonValue } from './clone-safe.ts'
+import type { SerializedModuleHost } from './config.ts'
 import type { SerializedCoverageConfig } from './coverage.ts'
 import type { EnvironmentResolver } from './environment.ts'
 import type { HoistPolicy } from './hoist.ts'
@@ -249,6 +250,12 @@ export interface NeutralProject {
    * as data. Absent: the runner provides none.
    */
   readonly importMetaEnv?: Readonly<Record<string, string | boolean>>
+  /**
+   * The project's module host (a Vite config's plugins, read by the dialect's bridge): its factory
+   * ref and data, which the neutral config hands to the worker's loader as `loader.moduleHost`.
+   * Absent: none.
+   */
+  readonly moduleHost?: SerializedModuleHost
   /** The config's keys that map onto the policy, as overrides over the dialect's own. */
   readonly policy: PolicyOverrides
 }
