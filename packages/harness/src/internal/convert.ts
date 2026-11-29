@@ -15,7 +15,7 @@ import type {
 import type { ConvertOptions } from '../convert-options.ts'
 import { createNormalizer, type Normalizer, testKey } from '../normalize.ts'
 import { SCHEMA_VERSION } from '../schema.ts'
-import { byFile, finiteNumber } from './guards.ts'
+import { byFile, compareStrings, finiteNumber } from './guards.ts'
 import { pathText } from './keys.ts'
 import { WINDOWS_ABSOLUTE } from './paths.ts'
 import type { SidecarEntry } from './sidecar-format.ts'
@@ -306,7 +306,22 @@ export function countersOf(totals: SnapshotCounters): SnapshotCounters {
   }
 }
 
-/** Files sorted by path (runners list them in completion order); tests keep declaration order. */
+/**
+ * Orders files by path, then, for entries that share a path (a Vitest file that runs in several
+ * projects: its JSON carries no project name), by their tests' ids, so the order does not depend on
+ * which run finished first. No entry is merged or dropped.
+ */
+function byFileThenTests(a: NormalizedFile, b: NormalizedFile): number {
+  return (
+    byFile(a, b) ||
+    compareStrings(
+      JSON.stringify(a.tests.map((t) => t.id)),
+      JSON.stringify(b.tests.map((t) => t.id)),
+    )
+  )
+}
+
+/** Files sorted by path, ties by their tests (runners list them in completion order); tests keep declaration order. */
 export function runOf(
   parts: {
     readonly runner: string
@@ -325,7 +340,7 @@ export function runOf(
     suite: options.suite,
     startedAt: options.startedAt ?? new Date(parts.startTime).toISOString(),
     env: options.env,
-    files: parts.files.toSorted(byFile),
+    files: parts.files.toSorted(byFileThenTests),
     snapshots: {
       counters: parts.counters,
       files: (options.snapshotFiles ?? []).toSorted(byFile),

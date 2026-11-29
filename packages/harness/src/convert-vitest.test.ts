@@ -229,3 +229,12 @@ test('a describe path and a title that print the same get distinct test keys', (
     ['a/b#0', 'a › b#0'],
   )
 })
+
+test('two entries for one path (a file that runs in several projects) convert the same in any order', () => {
+  const inline = file([assertion('name="inline"', 'passed')])
+  const extended = file([assertion('name="extended"', 'passed')])
+  const forward = convertVitest(run([inline, extended]), convertOptions())
+  const reversed = convertVitest(run([extended, inline]), convertOptions())
+  assert.equal(forward.files.length, 2)
+  assert.deepEqual(reversed, forward)
+})
