@@ -15,9 +15,16 @@ import { JsonValue } from 'provino/internal/types';
 import { NeutralProject } from 'provino/internal/types';
 import { RunRequest } from 'provino/internal/types';
 import { ScheduleInput } from 'provino/internal/types';
+import { SerializedModuleHost } from 'provino/internal/types';
 
 // @public
-export function createVitestConfigReader(options?: VitestReadOptions): ConfigReader<VitestRawConfig, VitestResolvedConfig>;
+export function bridgeVitestProject(project: VitestResolvedProject, diagnostics: Diagnostic[], failedRoots?: Set<string>): Promise<VitestBridged | undefined>;
+
+// @public
+export function bridgeVitestProjects(projects: readonly VitestResolvedProject[], diagnostics: Diagnostic[]): Promise<(VitestBridged | undefined)[]>;
+
+// @public
+export function createVitestConfigReader(options?: VitestReadOptions): ConfigReader<VitestRawConfig, VitestBridgedConfig>;
 
 // @public
 export function expandDotenv(parsed: Readonly<Record<string, string>>, processEnv: Readonly<Record<string, string | undefined>>): Record<string, string>;
@@ -108,6 +115,19 @@ export function vitestArgvToRunRequest(argv: VitestArgv): RunRequest;
 export function vitestArgvToTestConfig(argv: VitestArgv): Record<string, unknown>;
 
 // @public
+export interface VitestBridged {
+    readonly moduleHost: SerializedModuleHost | undefined;
+    // (undocumented)
+    readonly result: ViteBridgeResult;
+}
+
+// @public
+export interface VitestBridgedConfig extends VitestResolvedConfig {
+    // (undocumented)
+    readonly bridged: readonly (VitestBridged | undefined)[];
+}
+
+// @public
 export const vitestCli: CliDialect<VitestArgv>;
 
 // @public
@@ -156,7 +176,7 @@ export class VitestConfigError extends Error {
 export type VitestConfigErrorCode = "VITEST_CONFIG_NOT_FOUND" | "VITEST_CONFIG_LOAD_FAILED" | "VITEST_CONFIG_INVALID" | "VITEST_CONFIG_UNSUPPORTED";
 
 // @public
-export const vitestConfigReader: ConfigReader<VitestRawConfig, VitestResolvedConfig>;
+export const vitestConfigReader: ConfigReader<VitestRawConfig, VitestBridgedConfig>;
 
 // @public
 export const vitestConfigStandIn: VitestConfigStandIn;
@@ -187,7 +207,7 @@ export interface VitestLoadedConfig {
 export const vitestNodeDialect: Dialect<"vitest">;
 
 // @public
-export function vitestProjectToNeutral(project: VitestResolvedProject): {
+export function vitestProjectToNeutral(project: VitestResolvedProject, bridged?: VitestBridged): {
     readonly project: NeutralProject;
     readonly diagnostics: readonly Diagnostic[];
 };

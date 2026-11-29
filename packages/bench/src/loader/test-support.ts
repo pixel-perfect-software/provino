@@ -112,6 +112,7 @@ export function loaderFor(
     readonly lockfileHash?: string | null
     readonly inlineBudget?: number
     readonly onWarning?: LoaderOptions['onWarning']
+    readonly moduleHost?: LoaderOptions['moduleHost']
   } = {},
 ): Loader {
   return createLoader({
@@ -136,6 +137,7 @@ export function loaderFor(
     ...(options.lockfileHash === undefined ? {} : { lockfileHash: options.lockfileHash }),
     ...(options.inlineBudget === undefined ? {} : { inlineBudget: options.inlineBudget }),
     ...(options.onWarning === undefined ? {} : { onWarning: options.onWarning }),
+    ...(options.moduleHost === undefined ? {} : { moduleHost: options.moduleHost }),
   })
 }
 

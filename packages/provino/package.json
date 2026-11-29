@@ -114,6 +114,12 @@
       "import": "./dist/internal/vite-alias.js",
       "default": "./dist/internal/vite-alias.js"
     },
+    "./internal/vite-host": {
+      "provino-source": "./src/internal/engine/vite-host.ts",
+      "types": "./dist/internal/vite-host.d.ts",
+      "import": "./dist/internal/vite-host.js",
+      "default": "./dist/internal/vite-host.js"
+    },
     "./internal/types": {
       "provino-source": "./src/internal/engine/types.ts",
       "types": "./dist/internal/types.d.ts",

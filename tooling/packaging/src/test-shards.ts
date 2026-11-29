@@ -56,6 +56,8 @@ export const SHARD_ONE: readonly string[] = [
   '@provino/config',
   '@provino/policy',
   '@provino/env-node',
+  '@provino/transform',
+  '@provino/loader',
 ]
 
 /** @internal */

@@ -51,8 +51,10 @@ import {
   linkSync,
   type ModuleRecord,
   preloadAsync,
+  prepareHosted,
   type Records,
   recordFor,
+  requireRefused,
   resolveOrMissing,
   resolveTarget,
   scopeOf,
@@ -455,6 +457,8 @@ export class Registry {
     isTest: boolean,
     evaluated?: () => void,
   ): Promise<object> {
+    const host = this.#state.host
+    if (host !== null) await prepareHosted(this.#state, host, specifier, importer)
     const target = this.#maybeInline(
       resolveTarget(this.#state, specifier, importer, 'import'),
       true,
@@ -485,6 +489,7 @@ export class Registry {
     if (target.kind !== 'user') return this.#requireExternal(target)
     this.#touched?.add(target.id)
     const record = recordFor(this.#state, target.id, isTest)
+    if (this.#state.host?.hosted.has(record.id) === true) throw requireRefused(record.id, 'hosted')
     linkSync(this.#state, record)
     return this.#requireRecord(record)
   }
@@ -493,6 +498,8 @@ export class Registry {
 
   /** An `import()` from `importer`, through the mock decision. */
   async importFrom(specifier: string, importer: string): Promise<object> {
+    const host = this.#state.host
+    if (host !== null) await prepareHosted(this.#state, host, specifier, importer)
     const target = resolveOrMissing(this.#state, specifier, importer, 'import')
     let mocked: unknown
     try {
@@ -528,6 +535,7 @@ export class Registry {
     // A target the record linked is an edge the closure walk follows already.
     if (record?.resolved.get(specifier) !== target) this.#noteLoad(importer, found.id)
     const dep = recordFor(this.#state, found.id, false)
+    if (this.#state.host?.hosted.has(dep.id) === true) throw requireRefused(dep.id, 'hosted')
     linkSync(this.#state, dep)
     return this.#requireRecord(dep)
   }
