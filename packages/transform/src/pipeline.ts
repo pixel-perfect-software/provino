@@ -116,6 +116,15 @@ interface Route {
   readonly sourceType: SourceType
 }
 
+/**
+ * Whether the pipeline routes `filename` by its extension as it is (TypeScript, JSX or JavaScript):
+ * the loader names a module a host made from any other file (`.vue`) as JavaScript.
+ * @public
+ */
+export function isPipelineFile(filename: string): boolean {
+  return route(filename) !== null
+}
+
 function route(filename: string): Route | null {
   if (/\.d\.[cm]?ts$/.test(filename)) return { lang: 'dts', sourceType: 'module' }
   const ext = /\.[cm]?[jt]sx?$/.exec(filename)?.[0]

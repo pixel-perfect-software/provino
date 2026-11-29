@@ -22,6 +22,7 @@ import { globToRegexSource } from './glob.ts'
 import type { VitestResolvedProject } from './normalize.ts'
 import { isRec, type Rec } from './util.ts'
 import { mergeAlias, normalizeAlias } from './vite-merge.ts'
+import type { VitestBridged } from './vite-plugins.ts'
 
 const SOURCE_EXTENSIONS: readonly string[] = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs', 'tsx', 'jsx']
 
@@ -118,6 +119,20 @@ function jsonOf(value: unknown, key: string, diagnostics: Diagnostic[]): JsonVal
     })
     return undefined
   }
+}
+
+/**
+ * `define`'s plain keys as Vitest 5.0.5 applies them: each JSON value is a global of the worker,
+ * set before the setup files (`test.defines`; the bridge reads it from `resolveConfig`).
+ */
+function definedGlobals(
+  bridged: VitestBridged | undefined,
+  diagnostics: Diagnostic[],
+): { readonly globalValues: Readonly<Record<string, JsonValue>> } | undefined {
+  const defines = bridged?.result.defines
+  if (defines === undefined || Object.keys(defines).length === 0) return undefined
+  const values = jsonOf(defines, 'define', diagnostics)
+  return isRec(values) ? { globalValues: values as Record<string, JsonValue> } : undefined
 }
 
 function list(value: unknown): string[] {
@@ -234,7 +249,10 @@ export function vitestRootLayer(resolved: {
  * apply.
  * @public
  */
-export function vitestProjectToNeutral(project: VitestResolvedProject): {
+export function vitestProjectToNeutral(
+  project: VitestResolvedProject,
+  bridged?: VitestBridged,
+): {
   readonly project: NeutralProject
   readonly diagnostics: readonly Diagnostic[]
 } {
@@ -270,8 +288,39 @@ export function vitestProjectToNeutral(project: VitestResolvedProject): {
       )
     }
   }
+  // What the bridge applied (B25g): the plugins run in the worker, and a `define` whose every key
+  // Vitest makes a global (a plain name with a JSON value) is `globalValues`.
+  const applied: readonly string[] = bridged === undefined ? [] : ['plugins', 'define']
+  const scriptDefines = bridged === undefined ? [] : Object.keys(bridged.result.scriptDefines)
+  if (scriptDefines.length > 0) {
+    notApplied(
+      diagnostics,
+      'define',
+      `define keys Vitest evaluates in the worker are read and not applied yet: ${scriptDefines.join(', ')}`,
+    )
+  }
+  // What the bridge read and no neutral key carries: the JSX settings (the pipeline takes its own
+  // from the tsconfig) and the conditions the config or a plugin added.
+  if (bridged?.result.jsx != null) {
+    notApplied(
+      diagnostics,
+      'oxc.jsx',
+      'the JSX settings the Vite config resolves to are read and not applied yet',
+    )
+  }
+  if (
+    bridged !== undefined &&
+    bridged.result.resolveConditions.length > 0 &&
+    read(project.vite as Rec, 'resolve.conditions') === undefined
+  ) {
+    notApplied(
+      diagnostics,
+      'resolve.conditions',
+      `resolve.conditions a plugin adds are read and not applied yet: ${bridged.result.resolveConditions.join(', ')}`,
+    )
+  }
   for (const key of ['define', 'resolve.conditions', 'plugins']) {
-    if (read(project.vite as Rec, key) === undefined) continue
+    if (read(project.vite as Rec, key) === undefined || applied.includes(key)) continue
     if (key === 'plugins' && !project.needsVite) continue
     notApplied(
       diagnostics,
@@ -395,6 +444,8 @@ export function vitestProjectToNeutral(project: VitestResolvedProject): {
     transformIgnorePatterns: [],
     snapshotSerializers: serializers,
     importMetaEnv: project.importMetaEnv,
+    ...(bridged?.moduleHost === undefined ? {} : { moduleHost: bridged.moduleHost }),
+    ...(definedGlobals(bridged, diagnostics) ?? {}),
     ...(seed === undefined ? {} : { seed }),
     ...(shuffleTests ? { randomize: true as const } : {}),
     policy,

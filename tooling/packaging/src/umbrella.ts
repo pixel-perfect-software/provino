@@ -171,6 +171,13 @@ const BIN_LIGHT = new RegExp(
 const LOADING = /[\\/]packages[\\/](?:transform|resolver|loader)[\\/]src[\\/]/
 
 /**
+ * The Vite plugin host (`@provino/transform/vite`, T3.9, B25g): a worker makes it only when its
+ * project has plugins (`loader.moduleHost`), so it is a chunk of its own that only that worker's
+ * loader reaches, by ref. Inside `loading.js` every worker would read it.
+ */
+const TRANSFORM_VITE = /[\\/]packages[\\/]transform[\\/]src[\\/]vite[\\/]/
+
+/**
  * The coverage package (B23b): the Istanbul instrumenter, the collectors and the filter, with the
  * parser and the code writer they import. A worker loads it only when its project asks for
  * coverage, so it is a chunk no other code reaches without a dynamic import.
@@ -383,6 +390,13 @@ export function umbrellaPasses(dir: string): UserConfig[] {
               // The compile cache's files are the bin's (`BIN_LIGHT`, the one list of them).
               test: (id: string) => LOADING.test(id) && !BIN_LIGHT.test(id),
               priority: 3,
+              includeDependenciesRecursively: false,
+            },
+            // The Vite plugin host: loaded by ref, by a worker whose project has plugins only.
+            {
+              name: 'transform-vite',
+              test: TRANSFORM_VITE,
+              priority: 5,
               includeDependenciesRecursively: false,
             },
             // The `provino` reporter: loaded by a dynamic import when it is chosen only.

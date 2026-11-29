@@ -37,6 +37,7 @@ export const INTERNAL_ENTRIES: Readonly<Record<string, Readonly<Record<string, s
     '@provino/resolver': 'provino/internal/vitest-runtime',
     '@provino/resolver/vite-alias': 'provino/internal/vite-alias',
     '@provino/timers': 'provino/internal/vitest-runtime',
+    '@provino/transform/vite': 'provino/internal/vite-host',
     '@provino/types': 'provino/internal/types',
   },
 }

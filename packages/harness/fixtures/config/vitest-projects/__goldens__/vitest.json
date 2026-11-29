@@ -12,7 +12,7 @@
           "id": {
             "file": "inline-ext/b.test.ts",
             "path": [
-              "name=\"inline\""
+              "name=\"extended\""
             ],
             "dupIndex": 0
           },
@@ -42,7 +42,7 @@
           "id": {
             "file": "inline-ext/b.test.ts",
             "path": [
-              "testTimeout=11"
+              "testTimeout=22"
             ],
             "dupIndex": 0
           },
@@ -108,7 +108,7 @@
           "id": {
             "file": "inline-ext/b.test.ts",
             "path": [
-              "name=\"extended\""
+              "name=\"inline\""
             ],
             "dupIndex": 0
           },
@@ -138,7 +138,7 @@
           "id": {
             "file": "inline-ext/b.test.ts",
             "path": [
-              "testTimeout=22"
+              "testTimeout=11"
             ],
             "dupIndex": 0
           },
@@ -182,6 +182,102 @@
         {
           "id": {
             "file": "inline-ext/b.test.ts",
+            "path": [
+              "isolate=true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "file": "inline/a.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "inline/a.test.ts",
+            "path": [
+              "name=\"extended\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "inline/a.test.ts",
+            "path": [
+              "rootName=\"<root>\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "inline/a.test.ts",
+            "path": [
+              "testTimeout=22"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "inline/a.test.ts",
+            "path": [
+              "hookTimeout=33"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "inline/a.test.ts",
+            "path": [
+              "globals=true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "inline/a.test.ts",
             "path": [
               "isolate=true"
             ],
@@ -293,12 +389,12 @@
       ]
     },
     {
-      "file": "inline/a.test.ts",
+      "file": "packages/a/a.test.ts",
       "status": "passed",
       "tests": [
         {
           "id": {
-            "file": "inline/a.test.ts",
+            "file": "packages/a/a.test.ts",
             "path": [
               "name=\"extended\""
             ],
@@ -313,7 +409,7 @@
         },
         {
           "id": {
-            "file": "inline/a.test.ts",
+            "file": "packages/a/a.test.ts",
             "path": [
               "rootName=\"<root>\""
             ],
@@ -328,7 +424,7 @@
         },
         {
           "id": {
-            "file": "inline/a.test.ts",
+            "file": "packages/a/a.test.ts",
             "path": [
               "testTimeout=22"
             ],
@@ -343,7 +439,7 @@
         },
         {
           "id": {
-            "file": "inline/a.test.ts",
+            "file": "packages/a/a.test.ts",
             "path": [
               "hookTimeout=33"
             ],
@@ -358,7 +454,7 @@
         },
         {
           "id": {
-            "file": "inline/a.test.ts",
+            "file": "packages/a/a.test.ts",
             "path": [
               "globals=true"
             ],
@@ -373,7 +469,103 @@
         },
         {
           "id": {
-            "file": "inline/a.test.ts",
+            "file": "packages/a/a.test.ts",
+            "path": [
+              "isolate=true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "file": "packages/a/a.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "packages/a/a.test.ts",
+            "path": [
+              "name=\"inline\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/a/a.test.ts",
+            "path": [
+              "rootName=\"<root>\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/a/a.test.ts",
+            "path": [
+              "testTimeout=11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/a/a.test.ts",
+            "path": [
+              "hookTimeout=33"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/a/a.test.ts",
+            "path": [
+              "globals=true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/a/a.test.ts",
             "path": [
               "isolate=true"
             ],
@@ -457,198 +649,6 @@
             "file": "packages/a/a.test.ts",
             "path": [
               "globals=false"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "isolate=true"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        }
-      ]
-    },
-    {
-      "file": "packages/a/a.test.ts",
-      "status": "passed",
-      "tests": [
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "name=\"inline\""
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "rootName=\"<root>\""
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "testTimeout=11"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "hookTimeout=33"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "globals=true"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "isolate=true"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        }
-      ]
-    },
-    {
-      "file": "packages/a/a.test.ts",
-      "status": "passed",
-      "tests": [
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "name=\"extended\""
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "rootName=\"<root>\""
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "testTimeout=22"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "hookTimeout=33"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "packages/a/a.test.ts",
-            "path": [
-              "globals=true"
             ],
             "dupIndex": 0
           },
@@ -780,6 +780,102 @@
           "id": {
             "file": "packages/b/b.test.ts",
             "path": [
+              "name=\"extended\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/b/b.test.ts",
+            "path": [
+              "rootName=\"<root>\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/b/b.test.ts",
+            "path": [
+              "testTimeout=22"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/b/b.test.ts",
+            "path": [
+              "hookTimeout=33"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/b/b.test.ts",
+            "path": [
+              "globals=true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "packages/b/b.test.ts",
+            "path": [
+              "isolate=true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "file": "packages/b/b.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "packages/b/b.test.ts",
+            "path": [
               "name=\"inline\""
             ],
             "dupIndex": 0
@@ -869,12 +965,12 @@
       ]
     },
     {
-      "file": "packages/b/b.test.ts",
+      "file": "tools/t.test.ts",
       "status": "passed",
       "tests": [
         {
           "id": {
-            "file": "packages/b/b.test.ts",
+            "file": "tools/t.test.ts",
             "path": [
               "name=\"extended\""
             ],
@@ -889,7 +985,7 @@
         },
         {
           "id": {
-            "file": "packages/b/b.test.ts",
+            "file": "tools/t.test.ts",
             "path": [
               "rootName=\"<root>\""
             ],
@@ -904,7 +1000,7 @@
         },
         {
           "id": {
-            "file": "packages/b/b.test.ts",
+            "file": "tools/t.test.ts",
             "path": [
               "testTimeout=22"
             ],
@@ -919,7 +1015,7 @@
         },
         {
           "id": {
-            "file": "packages/b/b.test.ts",
+            "file": "tools/t.test.ts",
             "path": [
               "hookTimeout=33"
             ],
@@ -934,7 +1030,7 @@
         },
         {
           "id": {
-            "file": "packages/b/b.test.ts",
+            "file": "tools/t.test.ts",
             "path": [
               "globals=true"
             ],
@@ -949,7 +1045,103 @@
         },
         {
           "id": {
-            "file": "packages/b/b.test.ts",
+            "file": "tools/t.test.ts",
+            "path": [
+              "isolate=true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "file": "tools/t.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "tools/t.test.ts",
+            "path": [
+              "name=\"inline\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "tools/t.test.ts",
+            "path": [
+              "rootName=\"<root>\""
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "tools/t.test.ts",
+            "path": [
+              "testTimeout=11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "tools/t.test.ts",
+            "path": [
+              "hookTimeout=33"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "tools/t.test.ts",
+            "path": [
+              "globals=true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 23,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "tools/t.test.ts",
             "path": [
               "isolate=true"
             ],
@@ -1033,198 +1225,6 @@
             "file": "tools/t.test.ts",
             "path": [
               "globals=false"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "isolate=true"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        }
-      ]
-    },
-    {
-      "file": "tools/t.test.ts",
-      "status": "passed",
-      "tests": [
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "name=\"inline\""
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "rootName=\"<root>\""
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "testTimeout=11"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "hookTimeout=33"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "globals=true"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "isolate=true"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        }
-      ]
-    },
-    {
-      "file": "tools/t.test.ts",
-      "status": "passed",
-      "tests": [
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "name=\"extended\""
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "rootName=\"<root>\""
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "testTimeout=22"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "hookTimeout=33"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "location": {
-            "line": 23,
-            "column": 3
-          }
-        },
-        {
-          "id": {
-            "file": "tools/t.test.ts",
-            "path": [
-              "globals=true"
             ],
             "dupIndex": 0
           },

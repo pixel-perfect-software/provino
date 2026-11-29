@@ -63,6 +63,8 @@
     "@vitejs/plugin-vue": "catalog:",
     "babel-jest": "catalog:",
     "jest": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
     "svelte": "catalog:",
     "ts-jest": "catalog:",
     "typescript": "npm:typescript@5.9.3",
