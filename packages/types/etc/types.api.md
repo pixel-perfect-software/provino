@@ -2145,9 +2145,8 @@ export type ModuleFormat = "esm" | "cjs" | "json" | "builtin" | "addon" | "wasm"
 
 // @public
 export interface ModuleHost {
-    readonly fingerprint: string;
     load(id: string): Promise<ModuleHostSource | null>;
-    resolveId(specifier: string, importer: string | undefined): Promise<ModuleHostResolution | null>;
+    resolveId(specifier: string, importer: string): Promise<ModuleHostResolution | null>;
     transform(code: string, id: string): Promise<ModuleHostSource | null>;
 }
 
@@ -2169,10 +2168,7 @@ export type ModuleHostResolution = {
 } | {
     readonly type: "virtual";
     readonly id: string;
-    readonly owner: "vite-host";
-} | {
-    readonly type: "external";
-    readonly id: string;
+    readonly file: boolean;
 };
 
 // @public
@@ -3284,9 +3280,6 @@ export interface SerializedLoaderConfig {
 // @public
 export interface SerializedModuleHost {
     readonly factory: ModuleRef<ModuleHostFactory>;
-    // (undocumented)
-    readonly fingerprint: string;
-    // (undocumented)
     readonly options: JsonValue;
 }
 

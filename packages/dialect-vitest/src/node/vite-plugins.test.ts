@@ -42,8 +42,9 @@ describe('a config with plugins', () => {
       bridge: { export: 'loadViteBridge' },
     })
     // The names of Vite's and Vitest's own plugins, so the worker resolves the config once.
-    const { baseline } = neutral?.moduleHost?.options as { readonly baseline: readonly string[] }
-    expect(baseline).toContain('vite:oxc')
+    expect(neutral?.moduleHost?.options).toMatchObject({
+      baseline: expect.arrayContaining(['vite:oxc']),
+    })
     expect(neutral?.globalValues).toEqual({ __FLAG__: true, __NAME__: 'x' })
     expect(read.diagnostics.map((d) => d.key)).not.toContain('plugins')
     expect(read.diagnostics.map((d) => d.key)).not.toContain('define')

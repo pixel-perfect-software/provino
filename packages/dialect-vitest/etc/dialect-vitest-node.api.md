@@ -18,10 +18,13 @@ import { ScheduleInput } from 'provino/internal/types';
 import { SerializedModuleHost } from 'provino/internal/types';
 
 // @public
-export function bridgeVitestProject(project: VitestResolvedProject, diagnostics: Diagnostic[]): Promise<VitestBridged | undefined>;
+export function bridgeVitestProject(project: VitestResolvedProject, diagnostics: Diagnostic[], failedRoots?: Set<string>): Promise<VitestBridged | undefined>;
 
 // @public
-export function createVitestConfigReader(options?: VitestReadOptions): ConfigReader<VitestRawConfig, VitestResolvedConfig>;
+export function bridgeVitestProjects(projects: readonly VitestResolvedProject[], diagnostics: Diagnostic[]): Promise<(VitestBridged | undefined)[]>;
+
+// @public
+export function createVitestConfigReader(options?: VitestReadOptions): ConfigReader<VitestRawConfig, VitestBridgedConfig>;
 
 // @public
 export function expandDotenv(parsed: Readonly<Record<string, string>>, processEnv: Readonly<Record<string, string | undefined>>): Record<string, string>;
@@ -119,6 +122,12 @@ export interface VitestBridged {
 }
 
 // @public
+export interface VitestBridgedConfig extends VitestResolvedConfig {
+    // (undocumented)
+    readonly bridged: readonly (VitestBridged | undefined)[];
+}
+
+// @public
 export const vitestCli: CliDialect<VitestArgv>;
 
 // @public
@@ -167,7 +176,7 @@ export class VitestConfigError extends Error {
 export type VitestConfigErrorCode = "VITEST_CONFIG_NOT_FOUND" | "VITEST_CONFIG_LOAD_FAILED" | "VITEST_CONFIG_INVALID" | "VITEST_CONFIG_UNSUPPORTED";
 
 // @public
-export const vitestConfigReader: ConfigReader<VitestRawConfig, VitestResolvedConfig>;
+export const vitestConfigReader: ConfigReader<VitestRawConfig, VitestBridgedConfig>;
 
 // @public
 export const vitestConfigStandIn: VitestConfigStandIn;

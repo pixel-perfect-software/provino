@@ -592,6 +592,8 @@ describe('a Vitest worker (B25b, T1.10)', () => {
     for (const set of [jest, vitest]) {
       assert.ok(!set.includes('transform-vite.js'), set.join(', '))
       assert.ok(!set.includes('worker/vite-host.js'), set.join(', '))
+      // The file the shim (`src/internal/engine/vite-host.ts`) builds to, which the ref names.
+      assert.ok(!set.includes('internal/vite-host.js'), set.join(', '))
     }
   })
 

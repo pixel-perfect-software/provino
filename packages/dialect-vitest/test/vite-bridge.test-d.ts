@@ -41,3 +41,10 @@ expectTypeOf<VitestBridged['moduleHost']>().toEqualTypeOf<
 >()
 // @ts-expect-error the diagnostics are a list the step appends to
 bridgeVitestProject(resolvedProject)
+
+import type { VitestBridgedConfig } from '@provino/dialect-vitest/node'
+
+expectTypeOf<ViteBridgeResult['baseline']>().toEqualTypeOf<readonly string[]>()
+expectTypeOf<VitestBridgedConfig['bridged'][number]>().toEqualTypeOf<VitestBridged | undefined>()
+// @ts-expect-error the baseline is plugin names
+loadViteBridge({ root: '/p', configFile: false, mode: 'test', baseline: [1] })
