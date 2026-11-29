@@ -6,17 +6,17 @@
 - a command-line parser;
 - those facades.
 
-`provino jest` is the Jest dialect on the neutral core.
+A native project names no dialect and runs on the neutral policy with Provino's own API. `provino jest` is the Jest dialect on the same core.
 
-**A coordinator and a pool of workers.** The coordinator discovers the test files and orders them: Jest's order, or contiguous shards by recorded time. A pool of workers runs them. A worker is a child process, a worker thread, or the coordinator's own process. Behaviour crosses from the coordinator to a worker as a reference to a module, never as a function.
+**A coordinator and a pool of workers.** The coordinator discovers the test files and orders them: files that failed last time first, then files with no history (the largest first), then the rest, longest first. That is Jest's order, and a native project uses it too. A shard is a contiguous cut by recorded time when there is a timings file. A pool of workers runs them. A worker is a child process, a worker thread, or the coordinator's own process. Behaviour crosses from the coordinator to a worker as a reference to a module, never as a function.
 
 **Isolation.** Each file gets a fresh registry for your own modules and its own test environment. Third-party modules under `node_modules` are evaluated once per worker and shared. A file can ask for a stricter tier with an `@provino-isolate` docblock, and the tier can be raised but never lowered. Under the `process` tier, the file gets a worker of its own.
 
 **Lazy variables.** They are neutral, so every dialect gets them. A worker puts the lazy runtime in a slot on `globalThis` (a `Symbol.for` key, not a global name) and removes it when it stops. `lazy` from `provino` is a thin function that reads the slot when it is called, so it adds almost nothing to the cost of `import 'provino'`: that import loads `dist/index.js` and one small chunk (the error class, the call-site marker and the slot reader), and none of the engine, the loader or the coordinator. See [lazy variables](lazy-variables.md).
 
 **Transforms and caches.**
-- Oxc compiles TypeScript and JSX, unless the project's config names its own transformers, which run as Jest runs them.
-- `jest.mock` calls are hoisted at compile time and substituted when modules load.
+- Oxc compiles TypeScript and JSX. A Jest project's config can name its own transformers, which `provino jest` runs as Jest runs them.
+- `mock` calls (`jest.mock` under the Jest dialect) are hoisted at compile time and substituted when modules load.
 - Transformed code is cached on disk, and Node's compile cache and V8's code cache skip recompiling.
 
 **Ground truth.** The values Provino claims match Jest 30.5 or Vitest 5.0 are checked against fixtures recorded from the real runners; `pnpm test --filter @provino/harness` runs the checks. A few values are still waiting for a recording. The tests also run real Jest beside Provino on the same projects and compare each test's result.

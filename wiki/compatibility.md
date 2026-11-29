@@ -1,6 +1,8 @@
 # Jest compatibility
 
-What `provino jest` does and doesn't do today. Provino matches the behaviour of Jest 30.5.
+What `provino jest` does and doesn't do today: it runs an existing Jest suite as it is, with Jest's config, command line, matchers, mocks and snapshot files, so the suite runs on Provino without a rewrite. Provino matches the behaviour of Jest 30.5.
+
+`provino jest` is the compatibility path. A [native project](native.md) loads nothing from Jest; [Coming from Jest](native.md#coming-from-jest) says what changes when a suite's files move over.
 
 `provino jest` needs the Jest dialect installed beside `provino`, at `provino`'s own version: `pnpm add -D @provino/dialect-jest@<the provino version>` (for a release candidate, `pnpm add -D provino@rc @provino/dialect-jest@rc`). Without it, or with an add-on of another version, the command prints that install line with the version filled in and exits 1, with no stack. The add-on is found from the project's own install. The dialect carries the Jest packages its matchers use, so a project that runs only `provino.config` installs none of them.
 
@@ -102,7 +104,7 @@ These are the gaps the code itself names. Any other difference from Jest is a bu
 | A `node_modules` package's module state across a worker's files | Jest evaluates every package again in every test file. Provino loads one once per worker, and evaluates it again for each file when it reads a per-file global as it loads (`expect`, a test hook, the environment's `document`) or adds or replaces a key of the global as it loads (`msw`'s interceptors), along with the packages that import it and the dependencies only those import. What is still shared across a worker's files: a package with a singleton store that writes no global as it loads, a write to a global after the load finished, an accessor backed by a closure, and a deleted key. The first file in a worker that does this, with no results cache yet, keeps the shared copy; later runs start from the cache. A dependency such as `react` that a shared package imports too stays shared | Not planned |
 | An imported function's call position | A code frame's caret and a test's `location.column` sit at the start of the function's name. Jest's sit at the call's `(`, because babel-jest's output calls an import as `(0, _dom.waitFor)(…)`. That shows as a caret under `waitFor` where Jest's is under the `(` (`@testing-library/user-event` with fake timers), and as `location.column` 1 where Jest's is 5 for a `test` imported from `@jest/globals` (`@testing-library/jest-dom/jest-globals`; its exit code, stderr lines and statuses equal Jest's) | Not planned |
 | `instanceof Object` on a jsdom node | False: test code runs in the worker's realm, and a jsdom node's prototype chain ends in the window's own `Object.prototype`. Jest runs the test inside the window, so it is true there | Planned |
-| `provino vitest` | Refused | Next |
+| `provino vitest` | Runs much of a Vitest project's command line, but isn't a supported path yet. A Vitest suite can move to a [native project](native.md) | Not yet planned as a supported path |
 | RSpec-style lazy variables | A Provino extra, not a Jest feature: `import { lazy } from 'provino'` in a test file. It is never a global, and works with `injectGlobals: false` ([lazy variables](lazy-variables.md)) | Built |
 | Yarn Plug'n'Play (`nodeLinker: pnp`) | Not supported. Provino installs and `provino --version` answers, but every test file fails with "The worker finished <file> without reporting its result". Use Yarn's `nodeLinker: node-modules`, or npm, pnpm or bun | Planned |
 

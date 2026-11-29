@@ -1,8 +1,8 @@
 # Provino-native projects
 
-A native project has a `provino.config.*` that names no dialect, and its tests import `describe`, `it`, `expect`, `fn` and the rest from `provino`. It runs on Provino's own policy: nothing from Jest or Vitest is installed or loaded.
+This is the main way to use Provino. A native project has a `provino.config.*` that names no dialect, and its tests import `describe`, `it`, `expect`, `fn` and the rest from `provino`. It runs on Provino's own policy: nothing from Jest or Vitest is installed or loaded, so a worker starts with less to load and no compatibility layer sits between your tests and the runner. That makes it Provino's fastest path.
 
-Pick native for a new project, or for a suite you are willing to port. Pick [`provino jest`](compatibility.md) to run a Jest suite as it is: Jest's config, flags, matchers and snapshots. A repository can have both: the nearest config decides which kind a directory is.
+Use native for a new project, and for any suite you can move. Already on Jest? [`provino jest`](compatibility.md) runs that suite as it is, with Jest's config, flags, matchers and snapshots, and [Coming from Jest](#coming-from-jest) says what changes when its files move to native. A repository can have both: the nearest config decides which kind a directory is.
 
 ## Install
 
@@ -540,6 +540,24 @@ Off a terminal (CI, a pipe, an agent) it reruns on change and reads no keys. The
 | `plugins`, `alsoServe` | A non-empty list is refused by name | Planned |
 | `environment: 'happy-dom'` | Not available: a native project's environments are `node` and `jsdom`, and any other name is refused (`unknown environment "happy-dom"; the known environments are "node", "jsdom"`) | Planned |
 | `isolation: 'realm'` | Not available yet: asking for it fails the file with "the realm tier is not implemented yet". A `jsdom` project runs on the `registry` tier like any other | Planned |
+
+## Coming from Jest
+
+There is no conversion command: a suite moves by editing its test files and config. `provino jest` keeps running a Jest project as it is while you do, and a repository can hold both kinds of project.
+
+| In a Jest test | In a native test |
+| --- | --- |
+| `describe`, `it`, `test`, `expect` and the hooks as injected globals, or imported from `@jest/globals` | `import { describe, it, expect } from 'provino'`, or `globals: true` in the config ([Globals](#globals)) |
+| `jest.fn()`, `jest.spyOn()`, `jest.replaceProperty()`, `jest.isMockFunction()` | `fn()`, `spyOn()`, `replaceProperty()`, `isMockFunction()` ([Mocks](#mocks)) |
+| `jest.clearAllMocks()`, `jest.resetAllMocks()`, `jest.restoreAllMocks()` | `mocks.clearAll()`, `mocks.resetAll()`, `mocks.restoreAll()` |
+| `jest.mock(path, factory)`, `jest.unmock(path)`, `jest.requireActual(path)` | `mock(path, factory)`, `unmock(path)`, `requireActual(path)`, and `importActual(path)` as the async form. A top-level `mock` is hoisted as `jest.mock` is ([Module mocks](#module-mocks)) |
+| `jest.mocked(value)`, and `@types/jest`'s mock types | `mocked(value)`, and the `Mock`, `MockInstance` and `Mocked*` types from `provino` ([Typing mocks](#typing-mocks)) |
+| `jest.resetModules()`, `jest.isolateModules(fn)` | `resetModules()`, `isolateModules(fn)` ([Resetting modules](#resetting-modules)) |
+| `jest.useFakeTimers()`, `jest.advanceTimersByTime(ms)`, … | `timers.useFakeTimers()`, `timers.advanceTimersByTime(ms)`, … ([Timers](#timers)) |
+| `__snapshots__/*.snap` | The same files: the format is Jest 30.5's, and a native run leaves unchanged ones alone ([Snapshots](#snapshots)) |
+| `jest.config` keys | The config's keys: `include`, `exclude`, `environment`, `setupFiles`, `timeouts`, `resolve`, `coverage` and `projects` are the nearest ones ([The config](#the-config)). A key Provino doesn't know is a usage error that names the nearest one |
+
+The matchers keep their names and `expect` keeps Jest's failure layout. What a Jest project had that a native one doesn't yet is in [Not there yet](#not-there-yet).
 
 ## Coming from node:test
 

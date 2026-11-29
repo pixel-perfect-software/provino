@@ -5,55 +5,34 @@
 <h1 align="center">provino</h1>
 
 <p align="center">
-  A fast test runner for JavaScript and TypeScript: run the Jest suite you already have, as it is, or start native with no Jest at all.
+  A fast, type-safe test runner for JavaScript and TypeScript.
 </p>
 
-`provino jest` runs a Jest project as it is: the same `jest.config` and Jest's flags, matchers and mocks. It writes snapshot files byte for byte as Jest does, and exits with Jest's exit codes. There's nothing to migrate: you change the command. A project with no Jest uses a `provino.config.ts` and `import { describe, it, expect } from 'provino'`, gets Provino's own matchers, mocks, timers and lazy variables, and installs and loads nothing from Jest or Vitest. [Why Provino →](https://github.com/pixel-perfect-software/provino/blob/main/wiki/why-provino.md) · [Provino-native projects →](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md)
+A Provino project has a `provino.config.ts` and tests that `import { describe, it, expect, fn } from 'provino'`. The matchers, mocks, module mocks, fake timers, snapshots and lazy variables are Provino's own, and nothing from Jest or Vitest is installed or loaded. That is the fast path: a worker starts with less to load, and Provino is built not to redo work for every test file. Already on Jest? `provino jest` runs the suite as it is, so it keeps running while you move it to native. [Why Provino →](https://github.com/pixel-perfect-software/provino/blob/main/wiki/why-provino.md) · [Provino-native projects →](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md)
 
-This package is the one you install. It holds Provino's engine in one bundle, with the `provino` command. `provino jest` also needs the Jest dialect, [`@provino/dialect-jest`](https://www.npmjs.com/package/@provino/dialect-jest), installed beside it at the same version.
+This package is the one you install. It holds Provino's engine in one bundle, with the `provino` command. `provino jest` is optional: it also needs the Jest dialect, [`@provino/dialect-jest`](https://www.npmjs.com/package/@provino/dialect-jest), installed beside it at the same version.
 
 ## 🚀 Install
 
-A release candidate. It needs Node 22.15 or later, or 24. For a Jest project, add it with its Jest dialect (with `-w` at a pnpm workspace root):
+A release candidate. It needs Node 22.15 or later, or 24. Add it to the project (with `-w` at a pnpm workspace root):
+
+```bash
+pnpm add -D provino@rc
+```
+
+That is all a native project needs. To run a Jest suite with `provino jest`, add the Jest dialect beside it:
 
 ```bash
 pnpm add -D provino@rc @provino/dialect-jest@rc
 ```
 
-Without the dialect, or with one of another version, `provino jest` prints the command that installs the matching one and exits 1. A project with only a `provino.config` needs `provino` alone.
+Without the dialect, or with one of another version, `provino jest` prints the command that installs the matching one and exits 1.
 
 ## 🧭 Getting started
 
-### A Jest project
+### A native project
 
-```bash
-pnpm exec provino jest --listTests        # the files it would run
-pnpm exec provino jest path/to/a.test.ts  # one file first
-pnpm exec provino jest                    # the whole suite
-```
-
-<!-- capture: a real `provino jest` run on a terminal, the final screen once the live footer is gone -->
-```console
-$ pnpm exec provino jest
-✅ src/cart.test.ts · 3 tests · 6ms
-✅ src/checkout.test.ts · 1 test · 1ms
-
-🎉 4 tests passed in 2 files · 44ms
-🐢 slowest: src/cart.test.ts 6ms · src/checkout.test.ts 1ms
-snapshots: 1 passed
-```
-
-On a terminal, Provino draws its own live view while the run goes. A pipe, CI, an editor, an AI agent, `--verbose` and `--watch` get Jest's text, byte for byte. [The output, its flags and the HTML report →](https://github.com/pixel-perfect-software/provino/blob/main/wiki/output.md)
-
-A flag Provino can't run yet is refused by name. `provino vitest` comes next. Watch mode (`--watch`, `--watchAll`) works, except that `--coverage`, `--collectTests` and `--detectOpenHandles` are refused by name with it, and coverage from saved reports (`--merge-reports`) is planned. [Jest compatibility](https://github.com/pixel-perfect-software/provino/blob/main/wiki/compatibility.md) has the full list. If a test passes under Jest and fails under Provino, please [open an issue](https://github.com/pixel-perfect-software/provino/issues).
-
-### A new project, without Jest
-
-Add Provino, a `provino.config.ts` and a test that imports from `provino`. A `.ts` config needs Node 22.18 or later; on 22.15 to 22.17 use `provino.config.mjs` ([why](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md#the-config)).
-
-```bash
-pnpm add -D provino@rc
-```
+Add a `provino.config.ts` and a test that imports from `provino`. A `.ts` config needs Node 22.18 or later; on 22.15 to 22.17 use `provino.config.mjs` ([why](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md#the-config)).
 
 ```ts
 // provino.config.ts
@@ -75,10 +54,35 @@ it('records a call', () => {
 
 ```bash
 pnpm exec provino          # run it
-pnpm exec provino run --watch
+pnpm exec provino --watch  # rerun the files a change reaches
 ```
 
-[Provino-native projects →](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md): the config, the test API, mocks, watch mode, and what isn't there yet.
+<!-- capture: a real native run (a two-file project with a provino.config.ts and one snapshot), the final screen once the live footer is gone; taken with --reporter provino, since a pipe gets the default reporter -->
+```console
+$ pnpm exec provino
+✅ src/checkout.test.ts · 1 test · 9ms
+✅ src/cart.test.ts · 3 tests · 11ms
+
+🎉 4 tests passed in 2 files · 115ms
+🐢 slowest: src/cart.test.ts 11ms · src/checkout.test.ts 9ms
+snapshots: 1 passed
+```
+
+On a terminal, Provino draws its own live view while the run goes. A pipe, CI and an editor get plain text, and an AI agent gets a compact report. More: [the output, its flags and the HTML report](https://github.com/pixel-perfect-software/provino/blob/main/wiki/output.md), and [Provino-native projects](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md) for the config, the test API, mocks, watch mode and what isn't there yet.
+
+### Coming from Jest
+
+`provino jest` runs your Jest project as it is. Change the command, not the project:
+
+```bash
+pnpm exec provino jest --listTests        # the files it would run
+pnpm exec provino jest path/to/a.test.ts  # one file first
+pnpm exec provino jest                    # the whole suite
+```
+
+A flag Provino can't run yet is refused by name. [Jest compatibility](https://github.com/pixel-perfect-software/provino/blob/main/wiki/compatibility.md) says what works and lists every gap. If a test passes under Jest and fails under `provino jest`, please [open an issue](https://github.com/pixel-perfect-software/provino/issues).
+
+To move the suite to native, edit its test files: there is no conversion command. [Coming from Jest →](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md#coming-from-jest) has the mapping.
 
 ## 📝 License
 

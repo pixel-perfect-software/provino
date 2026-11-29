@@ -12,14 +12,18 @@ The faster runners each ask you to change something first:
 - **Bun's test runner** needs the Bun runtime.
 - **Node's built-in `node:test`** has no `expect`, and its module mocks are still experimental.
 
-**Provino aims to be the faster runner you don't migrate to.** You point it at the Jest project you have, and you keep your config, command line, matchers, snapshot files and exit codes. It aims to be faster through the way it's built, without giving up isolation:
+**Provino aims to be a fast runner, and a way for the suites you already have to get there.** A project runs on Provino natively: a `provino.config.ts`, `import { describe, it, expect, fn } from 'provino'`, and Provino's own matchers, mocks, timers, snapshots and lazy variables, with nothing from Jest or Vitest installed or loaded. It has a typed API, a config that names the key you mistyped, a watch mode that stays warm, and output built for people, CI and agents. [Provino-native projects](native.md) is the guide.
+
+A suite already on Jest doesn't have to port first. `provino jest` runs it as it is: you keep your config, command line, matchers, snapshot files and exit codes, and the suite gets onto the same engine. Moving its tests to native is then an edit you make when you choose to ([Coming from Jest](native.md#coming-from-jest)), not a condition of using Provino. [Jest compatibility](compatibility.md) says what `provino jest` covers.
+
+Provino aims to be faster through the way it's built, without giving up isolation:
 
 - **Your modules are fresh in every test file; `node_modules` isn't.** Each file gets a new registry for your own code, while third-party modules are evaluated once per worker and shared. A file that needs everything fresh can ask for a stricter isolation tier with an `@provino-isolate` docblock.
 - **Warm work is kept:**
   - workers are reused across files;
   - transformed code goes into a persistent cache;
   - Node's compile cache and V8's code cache skip recompiling.
-- **Oxc compiles TypeScript and JSX instead of Babel.** Oxc is a Rust toolchain. Your project's own transformers (`babel-jest`, `ts-jest`, `@swc/jest`) still run when its config names them.
+- **Oxc compiles TypeScript and JSX instead of Babel.** Oxc is a Rust toolchain. Under `provino jest`, your project's own transformers (`babel-jest`, `ts-jest`, `@swc/jest`) still run when its config names them.
 - **Matching Jest is checked, not assumed.** Every place where Jest and Vitest behave differently is a typed policy value. Each value is checked against goldens recorded from the real Jest 30.5 and Vitest 5.0, and every deliberate difference is recorded.
 
 ## The bar
@@ -33,6 +37,5 @@ That bar is a target, not a result. Results will come from benchmarks on pinned 
 
 ## After the bar
 
-- `provino vitest` for Vitest projects.
 - RSpec-style lazy variables as the default way to define test values.
 - A Rust core for discovery, resolution, transforms and scheduling.

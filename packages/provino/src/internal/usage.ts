@@ -8,7 +8,7 @@ export const USAGE: string = `Usage: provino <command> [options]
 
 Commands:
   jest     Run a Jest project with Jest's command line: provino jest [--config <file>] [patterns]
-  vitest   Run a Vitest project (not available yet)
+  vitest   Run a Vitest project (not supported yet)
   run      Run a project from a provino config file: provino run [options] [pattern…]
 
 A pattern is a regular expression, tried case-insensitively on each test file's path (from the

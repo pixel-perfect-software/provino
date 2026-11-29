@@ -66,7 +66,7 @@ Keep this table current: a wrong command here costs every session. Run everythin
 
 ## README
 
-The README stays short and follows the house style of the other Pixel Perfect READMEs (always-up-to-date, env-router): a centered square logo, `<h1>`, one-line tagline and badge row; a short intro and something real shown working (run `provino jest` outside an agent environment, or the `agent` reporter hides the PASS lines); then emoji section headers in the same order, ending with Contributing, Support and License. Long explanations (why, the compatibility table, how it works, troubleshooting) go in `wiki/` and are linked, never grown back into the README. No private task numbers (T8.8 and the like) and no `local` benchmark numbers presented as results; use Planned, Not yet planned or Not planned.
+The README stays short and follows the house style of the other Pixel Perfect READMEs (always-up-to-date, env-router): a centered square logo, `<h1>`, one-line tagline and badge row; a short intro and something real shown working (a real native run: `provino` on a native project, captured outside an agent environment, or the `agent` reporter hides the PASS lines); then emoji section headers in the same order, ending with Contributing, Support and License. The README leads with the native runner: Jest compatibility (`provino jest`) is one feature bullet and one Getting started subsection, never the headline or the shown run. Long explanations (why, the compatibility table, how it works, troubleshooting) go in `wiki/` and are linked, never grown back into the README. No private task numbers (T8.8 and the like) and no `local` benchmark numbers presented as results; use Planned, Not yet planned or Not planned.
 
 ## Git
 

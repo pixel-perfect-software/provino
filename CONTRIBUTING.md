@@ -1,6 +1,6 @@
 # Contributing to Provino
 
-Thanks for helping. Provino is a release candidate: the README says what works and what doesn't, and an issue that shows Provino and Jest disagreeing on a real test is the most useful thing you can send.
+Thanks for helping. Provino is a release candidate: the README says what works and what doesn't, and an issue that shows Provino getting a real test wrong, or disagreeing with Jest under `provino jest`, is the most useful thing you can send.
 
 ## Set up
 
@@ -28,7 +28,7 @@ Run everything from the repository root.
 | Package boundaries | `pnpm boundaries` |
 | Build | `pnpm build` |
 | Package checks | `pnpm hygiene`: builds, packs every public package and checks the tarballs, the API reports and the changesets |
-| Try it on a Jest project | see the README; `pnpm smoke:install` installs the packed `provino` into an empty directory and runs it |
+| Try it on a project | see the README; `pnpm smoke:install` installs the packed `provino` into an empty directory and runs it |
 
 The full command list, with every bench and corpus command, is in the Commands table of [`CLAUDE.md`](CLAUDE.md). That file is written for coding agents, but its table is current.
 

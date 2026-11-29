@@ -1,8 +1,8 @@
 # Output
 
-What Provino prints while a run goes and when it ends, when it prints Jest's text instead, and the flags and environment variables that change either. This applies to `provino jest` and to `provino run`. [Jest compatibility](compatibility.md) lists what Jest's own text covers.
+What Provino prints while a run goes and when it ends, when `provino jest` prints Jest's text, and the flags and environment variables that change either. This applies to `provino run` and to `provino jest`. [Jest compatibility](compatibility.md) lists what Jest's own text covers.
 
-Provino has two looks. On an interactive terminal it draws its own: a live footer of the busy workers, one line for each file as it ends, failures as they happen, and an end card. Everywhere else it prints Jest's text, byte for byte. The exit code, the file `--json` writes and the snapshot files are the same either way.
+Provino has two looks. On an interactive terminal it draws its own: a live footer of the busy workers, one line for each file as it ends, failures as they happen, and an end card. Everywhere else `provino run` prints its `default` reporter's text, and `provino jest` prints Jest's text, byte for byte. The exit code, the file `--json` writes and the snapshot files are the same either way.
 
 The examples on this page are the renderer's output on the fixture run its tests use: a run with passing, failing, skipped and todo files, console output, a snapshot mismatch and a file that fails to load. Each is a golden file committed with the code in `packages/reporters/src/__goldens__/`, with the escape codes taken out where a line says so. They are not captures of a real project.
 
