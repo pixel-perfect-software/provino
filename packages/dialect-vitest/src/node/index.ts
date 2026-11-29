@@ -25,7 +25,6 @@ import { loadVitestConfig, type VitestLoadedConfig } from './load.ts'
 import {
   resolveVitestProjects,
   type VitestReadOptions,
-  type VitestResolvedConfig,
   type VitestResolvedProject,
 } from './normalize.ts'
 import { type VitestRootLayer, vitestProjectToNeutral, vitestRootLayer } from './to-neutral.ts'
