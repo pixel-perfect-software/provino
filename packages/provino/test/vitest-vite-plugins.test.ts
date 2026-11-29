@@ -27,12 +27,20 @@ it('cli/vitest-vite-plugin', () =>
         readonly assertionResults: readonly { readonly title: string; readonly status: string }[]
       }[]
     }
-    const seen = json.testResults.flatMap((file) =>
-      file.assertionResults.map(({ title, status }) => ({ title, status })),
-    )
-    const expected = (fixture.golden.files ?? []).flatMap((file) =>
-      (file.tests ?? []).map((test) => ({ title: test.id.path.join(' > '), status: test.status })),
-    )
+    // By title: the files run in parallel, so the document's order is the order they finished.
+    const byTitle = (a: { readonly title: string }, b: { readonly title: string }): number =>
+      a.title.localeCompare(b.title)
+    const seen = json.testResults
+      .flatMap((file) => file.assertionResults.map(({ title, status }) => ({ title, status })))
+      .sort(byTitle)
+    const expected = (fixture.golden.files ?? [])
+      .flatMap((file) =>
+        (file.tests ?? []).map((test) => ({
+          title: test.id.path.join(' > '),
+          status: test.status,
+        })),
+      )
+      .sort(byTitle)
     assert.deepEqual(seen, expected, ended.stderr)
     // What the bridge applies is no longer "read and not applied".
     assert.doesNotMatch(

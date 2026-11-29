@@ -16,6 +16,17 @@ export default defineConfig({
       },
     },
     {
+      // A plugin's alias: the bare name resolves to a file next to the importer.
+      name: 'fixture-alias',
+      resolveId(
+        this: { resolve(source: string, importer?: string): Promise<unknown> },
+        id: string,
+        importer?: string,
+      ) {
+        return id === 'fixture-alias' ? this.resolve('./aliased.ts', importer) : undefined
+      },
+    },
+    {
       name: 'fixture-replace-marker',
       transform(code: string, id: string) {
         if (!id.endsWith('/marked.ts')) return undefined
