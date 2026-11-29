@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, describe, it } from 'provino'
@@ -92,6 +92,20 @@ function logged(log: string): { file: string; pid: number; value: number }[] {
 const VALUE_1 = 'module.exports = { value: 1 }\n'
 const VALUE_2 = 'module.exports = { value: 2 }\n'
 const HANGS = "test('hangs', () => new Promise((resolve) => setTimeout(resolve, 60_000)))\n"
+
+/**
+ * A project of `hang.test.js` and `ok.test.js` in a directory whose path holds both names' words:
+ * a regex filter is matched against the absolute path too (Jest's `TestPathPatterns`), so one that
+ * does not keep to the file's own name would select both files here, as it does in any temp dir
+ * whose random part happens to hold the word.
+ */
+async function hangAndOk(): Promise<string> {
+  const dir = join((await makeProject({})).dir, 'hang-ok')
+  await mkdir(dir)
+  await writeFile(join(dir, 'hang.test.js'), HANGS)
+  await writeFile(join(dir, 'ok.test.js'), "test('ok', () => {})\n")
+  return dir
+}
 
 for (const kind of ['forks', 'inline'] as const) {
   describe(`a watch session over ${kind}`, () => {
@@ -262,11 +276,17 @@ describe('a watch session over forks', () => {
   it('an interrupt ends the run as interrupted, charges the running file, and the next run is clean', async () => {
     const { reports } = await session(
       'forks',
-      { 'hang.test.js': HANGS, 'ok.test.js': "test('ok', () => {})\n" },
+      {},
       [
-        { do: 'run', fileFilters: [{ kind: 'regex', value: 'hang' }], interruptAt: 'hangs' },
-        { do: 'run', fileFilters: [{ kind: 'regex', value: 'ok' }] },
+        {
+          do: 'run',
+          fileFilters: [{ kind: 'regex', value: '/hang\\.test\\.js$' }],
+          interruptAt: 'hangs',
+        },
+        { do: 'run', fileFilters: [{ kind: 'regex', value: '/ok\\.test\\.js$' }] },
       ],
+      {},
+      await hangAndOk(),
     )
     const [interrupted, clean] = reports
     assert.equal(interrupted?.reason, 'interrupted')
@@ -286,14 +306,20 @@ describe('a watch session over forks', () => {
   it('close() during a run interrupts it and leaves no worker; closing twice is fine, and nothing runs or listens after', async () => {
     const { reports, heardAfterClose } = await session(
       'forks',
-      { 'hang.test.js': HANGS, 'ok.test.js': "test('ok', () => {})\n" },
+      {},
       [
-        { do: 'run', fileFilters: [{ kind: 'regex', value: 'hang' }], closeAt: 'hangs' },
+        {
+          do: 'run',
+          fileFilters: [{ kind: 'regex', value: '/hang\\.test\\.js$' }],
+          closeAt: 'hangs',
+        },
         { do: 'close' },
         { do: 'close' },
         { do: 'run' },
         { do: 'change-after-close', path: 'ok.test.js' },
       ],
+      {},
+      await hangAndOk(),
     )
     const [closed, after] = reports
     assert.equal(closed?.reason, 'interrupted')
