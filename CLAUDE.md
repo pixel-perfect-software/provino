@@ -56,7 +56,7 @@ Keep this table current: a wrong command here costs every session. Run everythin
 | Run Provino           | `pnpm provino run --config <file> [--maxWorkers n] [--pool forks\|threads\|inline] [--reporter …]`; every flag: `commands.md`, Run Provino section |
 | Run a Jest project | `pnpm provino jest [jest flags and test path patterns]`; details: `commands.md`, Run Provino section |
 | Boundaries            | `pnpm boundaries` (manifest check, then dependency-cruiser); after editing `tooling/boundaries/packages.json`, `pnpm boundaries:write`. A manifest node's `bannedPackages` (T7.12: `expect`, `@vitest/expect`, `jest-snapshot`, `@vitest/snapshot`, `@babel/*` for `@provino/expect` and `@provino/snapshot`) becomes a `banned-packages-*` rule: a runtime import fails, a type import and a test don't |
-| Benches, corpora, goldens, harness | `pnpm bench:*`, `pnpm provino-bench …`, `pnpm provino-harness …`, `pnpm drift`: read `.claude/context/ai-context/commands.md` before running one |
+| Benches, corpora, goldens, harness | `pnpm bench:*`, `pnpm provino-bench …` (including `profile`), `pnpm provino-harness …`, `pnpm drift`: read `.claude/context/ai-context/commands.md` before running one |
 | Dependency updates    | `pnpm check-deps` (report only); `pnpm update-deps` runs only when Tyler asks (autd, D14) |
 
 - **Node below 22.18** (the 22.15 floor) needs `NODE_OPTIONS=--experimental-strip-types` for `pnpm test` and `pnpm boundaries`; CI's 22.15 leg sets it. Node 24+ strips types by default.
