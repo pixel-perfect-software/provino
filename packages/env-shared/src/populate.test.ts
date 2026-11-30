@@ -198,9 +198,9 @@ describe('the key list', () => {
     }
   }
 
-  it('is computed once for two windows of one kind, and again for another kind', () => {
+  it('is computed once for windows with the same own names, and again for other names', () => {
     const first = kind(['alpha', 'beta'])
-    const second = kind(['alpha', 'beta'])
+    const second = kind(['alpha', 'gamma'])
     const before = windowKeyComputations.count
     for (const make of [first, first]) populateGlobal(freshGlobal(), make()).restore()
     assert.equal(windowKeyComputations.count - before, 1)
@@ -226,6 +226,33 @@ describe('the key list', () => {
     assert.equal(populatedB.keys.has('two'), true)
     populateGlobal(freshGlobal(), b, { additionalKeys: ['three'] }).restore()
     assert.equal(windowKeyComputations.count - before, 3)
+  })
+
+  it('is computed once for two real jsdom windows, again for other names or other additional keys', () => {
+    const open = (): object =>
+      new JSDOM('', { url: 'http://localhost/' }).window as unknown as object
+    const before = windowKeyComputations.count
+    populateGlobal(freshGlobal(), open()).restore()
+    populateGlobal(freshGlobal(), open()).restore()
+    assert.equal(windowKeyComputations.count - before, 1)
+    const other = open() as Loose
+    other.extraName = 1
+    populateGlobal(freshGlobal(), other).restore()
+    assert.equal(windowKeyComputations.count - before, 2)
+    populateGlobal(freshGlobal(), open(), { additionalKeys: ['more'] }).restore()
+    assert.equal(windowKeyComputations.count - before, 3)
+  })
+
+  it('recomputes when a reused additionalKeys array was mutated between calls', () => {
+    class Win {}
+    const additional = ['one']
+    const before = windowKeyComputations.count
+    populateGlobal(freshGlobal(), new Win(), { additionalKeys: additional }).restore()
+    additional.push('two')
+    const populated = populateGlobal(freshGlobal(), new Win(), { additionalKeys: additional })
+    assert.equal(windowKeyComputations.count - before, 2)
+    assert.equal(populated.keys.has('two'), true)
+    populated.restore()
   })
 
   it('still asks the global per window whether a key is on it', () => {

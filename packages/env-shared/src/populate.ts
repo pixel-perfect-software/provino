@@ -4,7 +4,8 @@
 // functions, `window`/`self`/`top`/`parent` as the global, `document.defaultView`. Two changes
 // make the restore exact: descriptors are captured (as Vitest does for the keys it overrides)
 // for every key it touches, `window` and its three siblings included, and `restore` puts back
-// exactly those and deletes the rest.
+// exactly those and deletes the rest. A third difference changes no result: the list of keys is
+// computed once for a run of windows with the same own names, not for every window.
 import type { GlobalReadWatch } from '@provino/types'
 import { KEYS } from './vendor/vitest/jsdom-keys.ts'
 
@@ -87,9 +88,12 @@ interface Candidates {
   readonly listed: readonly boolean[]
 }
 
-/** The candidates by window prototype: every jsdom window of a worker shares one. */
-const candidatesByPrototype = new WeakMap<object, Candidates[]>()
-const NO_PROTOTYPE: object = {}
+/**
+ * The last list computed. The output depends only on the window's own names, the additional keys
+ * and the key list, not on the window's prototype (jsdom builds a new one per window), so one
+ * entry serves every window of a kind and memory stays bounded.
+ */
+let last: Candidates | undefined
 
 /**
  * How many times a window's key list was computed from scratch in this worker (tests read it).
@@ -118,35 +122,31 @@ function computeCandidates(
     keys.push(key)
     listed.push(additional.has(key) || VENDORED_KEYS.has(key))
   }
-  return { names, additional: additionalKeys, keys, listed }
+  return { names, additional: [...additionalKeys], keys, listed }
 }
 
 /**
  * The keys to copy: the built-in and additional lists plus the window's own names. What the
- * window and options decide is computed once per kind of window (same prototype, same own names
- * in the same order, same additional keys, checked every time, so a different window never gets
- * another's list); only `key in global` is asked per window.
+ * window and options decide is computed once for a run of windows with the same own names (in the
+ * same order) and the same additional keys, checked every time, so a different window never gets
+ * another's list; only `key in global` is asked per window.
  */
 function windowKeys(global: Loose, win: Loose, additionalKeys: readonly string[]): Set<string> {
   const names = Object.getOwnPropertyNames(win)
-  const prototype: object = Object.getPrototypeOf(win) ?? NO_PROTOTYPE
-  let entries = candidatesByPrototype.get(prototype)
-  if (entries === undefined) {
-    entries = []
-    candidatesByPrototype.set(prototype, entries)
-  }
-  let found = entries.find(
-    (entry) => sameStrings(entry.additional, additionalKeys) && sameStrings(entry.names, names),
-  )
-  if (found === undefined) {
+  let found = last
+  if (
+    found === undefined ||
+    !sameStrings(found.names, names) ||
+    !sameStrings(found.additional, additionalKeys)
+  ) {
     found = computeCandidates(names, additionalKeys)
-    entries.push(found)
+    last = found
   }
   const { keys: candidates, listed } = found
   const keys = new Set<string>()
   for (let at = 0; at < candidates.length; at++) {
     const key = candidates[at] as string
-    if (!(key in global) || listed[at] === true) keys.add(key)
+    if (listed[at] === true || !(key in global)) keys.add(key)
   }
   return keys
 }
