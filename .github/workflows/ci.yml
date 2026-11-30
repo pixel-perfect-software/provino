@@ -70,9 +70,13 @@ jobs:
           echo core | sudo tee /proc/sys/kernel/core_pattern || echo "::warning::could not change core_pattern; crash tests will be slow"
       # Stream each task's output as it comes (Turborepo groups it per task on CI by default), so a
       # job cut off at its time limit still shows which test files ran and how long each took.
+      # `PROVINO_TEST_COMPILE_CACHE` is one compile cache for every `provino` process the tests start
+      # (`startCli` in `packages/provino/test/support.ts` turns it into `NODE_COMPILE_CACHE`): each
+      # of them otherwise loads the source from a cold cache of its own.
       - run: ulimit -c 0 && pnpm test:shard run ${{ matrix.shard }} --log-order=stream
         env:
           NODE_OPTIONS: ${{ matrix.node-options }}
+          PROVINO_TEST_COMPILE_CACHE: ${{ runner.temp }}/provino-test-compile-cache
 
   type-tests:
     name: Type tests (TypeScript ${{ matrix.typescript }})
