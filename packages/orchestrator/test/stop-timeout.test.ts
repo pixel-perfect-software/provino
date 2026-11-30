@@ -60,7 +60,9 @@ describe('a worker that runs out its teardown timeout', () => {
         `Worker 1 exited while it ran no file \\(timed out during stop \\(${TEARDOWN_TIMEOUT_MS} ms; stop sent, stopped received, link closed, process not exited\\)\\)`,
       ),
     )
-    assert.doesNotMatch(stderr.text, /warning/)
+    // Provino's own warning only: on Node 22 the worker also prints Node's type-stripping
+    // ExperimentalWarning to the same stream.
+    assert.doesNotMatch(stderr.text, /Provino: warning/)
   })
 
   it('never answered its stop: the run fails, and the error says the stop was sent and not answered', async () => {
