@@ -431,3 +431,43 @@ test('profile refuses what it cannot run', () => {
   }
   usageError(['check', 'app-5', '--runner', 'jest', '--self'])
 })
+
+test('--isolation and --pool repeat on check and run, once each, for the Provino runners', () => {
+  const run = parseCli([
+    'run',
+    'app-5',
+    '--runner',
+    'jest',
+    '--runner',
+    'provino-native',
+    '--isolation',
+    'registry',
+    '--isolation',
+    'none',
+    '--isolation',
+    'none',
+    '--pool',
+    'threads',
+  ])
+  assert.equal(run.command === 'run' && run.isolations.join(), 'registry,none')
+  assert.equal(run.command === 'run' && run.pools.join(), 'threads')
+  const check = parseCli(['check', 'app-5', '--runner', 'provino', '--pool', 'forks'])
+  assert.equal(check.command === 'check' && check.isolations.length, 0)
+  assert.equal(check.command === 'check' && check.pools.join(), 'forks')
+  const plain = parseCli(['run', 'app-5', '--runner', 'provino-native'])
+  assert.deepEqual(plain.command === 'run' && [plain.isolations, plain.pools], [[], []])
+  assert.match(USAGE, /--isolation registry\|none/)
+  assert.match(USAGE, /--pool forks\|threads/)
+})
+
+test('--isolation and --pool are refused for a run of only jest or vitest, and for bad values', () => {
+  for (const command of ['run', 'check']) {
+    usageError([command, 'app-5', '--runner', 'jest', '--pool', 'threads'])
+    usageError([command, 'app-5', '--runner', 'vitest', '--runner', 'jest', '--isolation', 'none'])
+    usageError([command, 'app-5', '--runner', 'provino', '--pool', 'inline'])
+    usageError([command, 'app-5', '--runner', 'provino', '--isolation', 'realm'])
+  }
+  usageError(['kill-check', '--isolation', 'none'])
+  usageError(['profile', 'app-5', '--runner', 'provino', '--pool', 'forks', '--pool', 'threads'])
+  usageError(['profile', 'app-5', '--runner', 'provino', '--isolation', 'none'])
+})

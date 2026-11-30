@@ -38,13 +38,15 @@ import {
   type BenchPaths,
   DEFAULT_PATHS,
   describeWrite,
-  PROVINO_RUNNERS,
+  expandVariants,
+  isProvinoRunner,
   parseSuiteName,
   planRunner,
   type RunnerName,
   type RunnerPlan,
   type SuiteSpec,
   toSubjectSpec,
+  variantName,
   writeSuite,
 } from './suites.ts'
 
@@ -138,8 +140,14 @@ async function runCommand(
 ): Promise<number> {
   const { suite, label } = command
   const { ref, out } = await prepareRun(command, suite.name, deps, paths)
-  const plans = command.runners.map((runner) =>
-    planRunner(suite, runner, { paths, bin: command.bin }),
+  const plans = expandVariants(command.runners, command.isolations, command.pools).map(
+    ({ runner, isolation, pool }) =>
+      planRunner(suite, runner, {
+        paths,
+        bin: command.bin,
+        ...(isolation === undefined ? {} : { isolation }),
+        ...(pool === undefined ? {} : { pool }),
+      }),
   )
   const environment = readRunEnvironment(
     Object.fromEntries(plans.map((plan) => [plan.runner, plan.version])),
@@ -343,19 +351,22 @@ async function checkCommand(
 ): Promise<number> {
   await generated(command.suite, io, paths.suitesRoot)
   let failed = false
-  const results = new Map<RunnerName, CheckResult>()
-  for (const runner of command.runners) {
+  const results: CheckResult[] = []
+  for (const variant of expandVariants(command.runners, command.isolations, command.pools)) {
+    const { runner } = variant
     const result = await checkRunner(command.suite, runner, {
       paths,
       timeoutMs: command.timeoutMs,
       bin: command.bin,
+      ...(variant.isolation === undefined ? {} : { isolation: variant.isolation }),
+      ...(variant.pool === undefined ? {} : { pool: variant.pool }),
     })
-    results.set(runner, result)
+    results.push(result)
     const { summary } = result
     const counts =
       summary === undefined ? 'no report' : `${summary.passed}/${summary.total} tests passed`
     io.out(
-      `${result.ok ? 'PASS' : 'FAIL'} ${runner} ${result.version} ${command.suite.name}: ${counts} in ${seconds(result.wallMs)} (local, one run: not a result)`,
+      `${result.ok ? 'PASS' : 'FAIL'} ${variantName(variant)} ${result.version} ${command.suite.name}: ${counts} in ${seconds(result.wallMs)} (local, one run: not a result)`,
     )
     for (const note of result.notes) io.out(`  ${note}`)
     if (!result.ok) {
@@ -365,13 +376,13 @@ async function checkCommand(
     }
   }
   // Each Provino runner against Jest, once both have passed: every test the same status.
-  const jest = results.get('jest')
+  const jest = results.find((result) => result.runner === 'jest')
   let reference: NormalizedRun | StatusParity['unavailable']
-  for (const candidate of PROVINO_RUNNERS) {
-    const provino = results.get(candidate)
-    if (jest === undefined || provino === undefined) continue
+  for (const provino of results) {
+    const candidate = provino.runner
+    if (jest === undefined || !isProvinoRunner(candidate)) continue
     if (!jest.ok || !provino.ok) {
-      io.out(`status parity (${candidate}): not compared, because a run above failed`)
+      io.out(`status parity (${provino.label}): not compared, because a run above failed`)
       continue
     }
     const versions = { jest: jest.version, provino: provino.version }
@@ -398,6 +409,8 @@ async function checkCommand(
               ? {}
               : { reports: { provino: provino.parsed.provino } }),
           })
+    // Variants of one runner share its parity line's wording, so name the one it is about.
+    if (provino.label !== candidate) io.out(`status parity for ${provino.label}:`)
     for (const line of parityLines(parity)) io.out(line)
     if (!parity.ok) failed = true
   }
