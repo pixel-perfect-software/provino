@@ -1,5 +1,15 @@
 # @provino/expect
 
+## 0.1.0-rc.15
+
+### Patch Changes
+
+- Updated dependencies [a0569b8]
+- Updated dependencies [d43672a]
+- Updated dependencies [beec654]
+  - @provino/types@0.1.0-rc.15
+  - @provino/snapshot@0.1.0-rc.15
+
 ## 0.1.0-rc.14
 
 ### Patch Changes
