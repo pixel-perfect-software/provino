@@ -411,6 +411,7 @@ test('Provino-native runs the native tree of a generated suite through the sourc
   for (const [name, tests] of [
     ['app-2', 16],
     ['mock-heavy-2', 8],
+    ['jsdom-2', 12],
   ] as const) {
     const spec = parseSuiteName(name)
     await writeSuite(spec, root)

@@ -165,6 +165,17 @@ export const NATIVE_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
   none: 'provino.none.config.ts',
 }
 
+/**
+ * The environment a suite's tests run in.
+ * @public
+ */
+export type SuiteEnvironment = 'node' | 'jsdom'
+
+/**
+ * The origin both trees of a jsdom suite use.
+ */
+const JSDOM_URL = 'http://localhost/'
+
 const PROVINO_ISOLATIONS = Object.keys(PROVINO_CONFIG) as ProvinoIsolation[]
 
 /**
@@ -188,9 +199,17 @@ const PROVINO_ISOLATIONS = Object.keys(PROVINO_CONFIG) as ProvinoIsolation[]
  * Jest and Vitest trees; the native tree's has one `import` line from `provino` first, then the
  * same body. The native config is `provino.config.ts` (`provino.none.config.ts` for the `none`
  * tier), a plain object.
+ *
+ * `environment` is `node` (every suite but `jsdom-N`) or `jsdom`. A jsdom suite gives Jest's and
+ * Provino's trees the same origin, `http://localhost/` (`jest-environment-jsdom` defaults to it and
+ * `@provino/env-jsdom` to `http://localhost:3000`), so no test's status can differ by origin.
  * @public
  */
-export function commonFiles(suite: string, flavour: Flavour): readonly GeneratedFile[] {
+export function commonFiles(
+  suite: string,
+  flavour: Flavour,
+  environment: SuiteEnvironment = 'node',
+): readonly GeneratedFile[] {
   const dir = FLAVOUR_DIR[flavour]
   const file = (name: string, contents: string): GeneratedFile => ({
     path: `${dir}/${name}`,
@@ -228,6 +247,7 @@ export function commonFiles(suite: string, flavour: Flavour): readonly Generated
         'export default {',
         "  dialect: 'jest',",
         `  isolation: '${isolation}',`,
+        ...(environment === 'jsdom' ? ["  environment: 'jsdom',"] : []),
         "  include: ['tests/**/*.test.js'],",
         "  setupFiles: ['./setup.js'],",
         '}',
@@ -239,7 +259,8 @@ export function commonFiles(suite: string, flavour: Flavour): readonly Generated
       file(
         'jest.config.json',
         json({
-          testEnvironment: 'node',
+          testEnvironment: environment,
+          ...(environment === 'jsdom' ? { testEnvironmentOptions: { url: JSDOM_URL } } : {}),
           testMatch: ['<rootDir>/tests/**/*.test.js'],
           setupFilesAfterEnv: ['<rootDir>/setup.js'],
           cacheDirectory: '<rootDir>/../.cache/jest',
@@ -256,6 +277,9 @@ export function commonFiles(suite: string, flavour: Flavour): readonly Generated
         lines([
           'export default {',
           `  isolation: '${isolation}',`,
+          ...(environment === 'jsdom'
+            ? ["  environment: 'jsdom',", `  environmentOptions: { url: '${JSDOM_URL}' },`]
+            : []),
           "  include: ['tests/**/*.test.js'],",
           "  setupFiles: ['./setup.js'],",
           '}',
@@ -276,7 +300,7 @@ export function commonFiles(suite: string, flavour: Flavour): readonly Generated
         "  cacheDir: '../.cache/vite',",
         '  test: {',
         '    globals: true,',
-        "    environment: 'node',",
+        `    environment: '${environment}',`,
         "    include: ['tests/**/*.test.js'],",
         "    setupFiles: ['./setup.js'],",
         '  },',

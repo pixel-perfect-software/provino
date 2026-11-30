@@ -76,9 +76,11 @@ const config: KnipConfig = {
       ignoreDependencies: [
         '@swc/core',
         '@swc/jest',
+        '@testing-library/dom',
         'date-fns',
         'es-module-lexer',
         'jest',
+        'jest-environment-jsdom',
         'lodash',
         'magic-string',
         'pretty-format',

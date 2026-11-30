@@ -288,7 +288,7 @@ test('an option that does not apply to the command is rejected rather than ignor
 })
 
 test('an unknown suite is reported as such', () => {
-  assert.throws(() => parseCli(['generate', 'jsdom-5']), code('BENCH_UNKNOWN_SUITE'))
+  assert.throws(() => parseCli(['generate', 'jsdom']), code('BENCH_UNKNOWN_SUITE'))
 })
 
 test('runCli prints usage for help and exits 2 on a usage error, without running anything', async () => {

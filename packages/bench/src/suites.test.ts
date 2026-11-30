@@ -59,6 +59,9 @@ test('suite names parse to a shape and an expected test count', () => {
     files: 30,
     testsPerFile: 3,
   })
+  assert.deepEqual(suite('jsdom-5'), { name: 'jsdom-5', kind: 'jsdom', files: 5, testsPerFile: 6 })
+  assert.equal(suite('jsdom-9999').files, 9999)
+  assert.equal(expectedTests(suite('jsdom-500')), 3000)
   assert.equal(expectedTests(suite('app-500')), 4000)
   assert.equal(expectedTests(suite('mock-heavy-500')), 2000)
   assert.equal(expectedTests(suite('isolate-heavy')), 90)
@@ -80,7 +83,9 @@ test('names that are not a suite are rejected with a stable code', () => {
     'App-5',
     'mock-heavy',
     'isolate-heavy-3',
-    'jsdom-5',
+    'jsdom',
+    'jsdom-0',
+    'jsdom-10000',
     'app-5 ',
   ]) {
     assert.throws(() => parseSuiteName(name), code('BENCH_UNKNOWN_SUITE'), JSON.stringify(name))
@@ -100,6 +105,56 @@ test('generation is deterministic: building twice gives identical bytes', () => 
       )
     }
   }
+})
+
+test('jsdom-N is deterministic, is the same bodies in all three trees, and runs in jsdom at one origin', () => {
+  const files = buildSuite(suite('jsdom-3'))
+  const again = buildSuite(suite('jsdom-3'))
+  assert.deepEqual(files, again)
+  const trees = { jest: 'cjs', vitest: 'esm', native: 'native' }
+  const tests = Object.keys(trees).map((tree) => under(files, `${tree}/tests/`))
+  for (const tree of tests) assert.equal(tree.length, 3)
+  for (const [index, jestTest] of (tests[0] ?? []).entries()) {
+    for (const other of [tests[1], tests[2]]) {
+      assert.ok(body(jestTest.contents) === body(other?.[index]?.contents ?? ''), jestTest.path)
+    }
+    assert.equal(countMatches(body(jestTest.contents), /^ {2}test\(/gm), 6)
+    assert.match(jestTest.contents, /require\('@testing-library\/dom'\)/)
+  }
+  for (const dir of Object.keys(trees)) {
+    assert.equal(under(files, `${dir}/src/widgets/`).length, 12)
+  }
+  assert.match(
+    file(files, 'native/tests/jsdom-0000.test.js'),
+    /^import \{ afterEach, describe, expect, test \} from 'provino'/,
+  )
+  assert.match(
+    file(files, 'vitest/tests/jsdom-0000.test.js'),
+    /^import \{ fireEvent, screen, within \} from '@testing-library\/dom'/m,
+  )
+
+  const jestConfig = JSON.parse(file(files, 'jest/jest.config.json'))
+  assert.equal(jestConfig.testEnvironment, 'jsdom')
+  assert.deepEqual(jestConfig.testEnvironmentOptions, { url: 'http://localhost/' })
+  assert.match(file(files, 'jest/provino.config.mjs'), /^ {2}environment: 'jsdom',$/m)
+  assert.match(file(files, 'jest/provino.none.config.mjs'), /^ {2}environment: 'jsdom',$/m)
+  assert.equal(
+    file(files, 'native/provino.config.ts'),
+    [
+      'export default {',
+      "  isolation: 'registry',",
+      "  environment: 'jsdom',",
+      "  environmentOptions: { url: 'http://localhost/' },",
+      "  include: ['tests/**/*.test.js'],",
+      "  setupFiles: ['./setup.js'],",
+      '}',
+      '',
+    ].join('\n'),
+  )
+  assert.match(file(files, 'vitest/vitest.config.ts'), /environment: 'jsdom'/)
+  const plain = buildSuite(suite('app-2'))
+  assert.equal(JSON.parse(file(plain, 'jest/jest.config.json')).testEnvironmentOptions, undefined)
+  assert.doesNotMatch(file(plain, 'native/provino.config.ts'), /environment/)
 })
 
 test('writing a suite twice leaves every file untouched the second time', async (t) => {

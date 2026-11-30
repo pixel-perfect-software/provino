@@ -12,6 +12,7 @@ import {
   ISOLATE_HEAVY_TESTS_PER_FILE,
   isolateHeavyFiles,
 } from './generators/isolate-heavy.ts'
+import { JSDOM_TESTS_PER_FILE, jsdomFiles } from './generators/jsdom.ts'
 import { MOCK_HEAVY_TESTS_PER_FILE, mockHeavyFiles } from './generators/mock-heavy.ts'
 import {
   FLAVOUR_DIR,
@@ -71,7 +72,7 @@ export const DEFAULT_PATHS: BenchPaths = {
  * The shapes of synthetic suite.
  * @public
  */
-export type SuiteKind = 'app' | 'mock-heavy' | 'isolate-heavy'
+export type SuiteKind = 'app' | 'mock-heavy' | 'isolate-heavy' | 'jsdom'
 
 /**
  * A parsed suite name and what it generates.
@@ -86,7 +87,7 @@ export interface SuiteSpec {
 }
 
 /**
- * Parses `app-N`, `mock-heavy-N` (N from 1 up to `MAX_SUITE_FILES`) or `isolate-heavy`.
+ * Parses `app-N`, `mock-heavy-N`, `jsdom-N` (N from 1 up to `MAX_SUITE_FILES`) or `isolate-heavy`.
  * @public
  */
 export function parseSuiteName(name: string): SuiteSpec {
@@ -98,7 +99,7 @@ export function parseSuiteName(name: string): SuiteSpec {
       testsPerFile: ISOLATE_HEAVY_TESTS_PER_FILE,
     }
   }
-  const match = /^(app|mock-heavy)-([1-9]\d*)$/.exec(name)
+  const match = /^(app|mock-heavy|jsdom)-([1-9]\d*)$/.exec(name)
   const kind = match?.[1]
   const files = Number(match?.[2])
   if (kind === 'app' && files <= MAX_SUITE_FILES) {
@@ -107,9 +108,12 @@ export function parseSuiteName(name: string): SuiteSpec {
   if (kind === 'mock-heavy' && files <= MAX_SUITE_FILES) {
     return { name, kind, files, testsPerFile: MOCK_HEAVY_TESTS_PER_FILE }
   }
+  if (kind === 'jsdom' && files <= MAX_SUITE_FILES) {
+    return { name, kind, files, testsPerFile: JSDOM_TESTS_PER_FILE }
+  }
   throw new BenchError(
     'BENCH_UNKNOWN_SUITE',
-    `unknown suite ${JSON.stringify(name)}; expected app-N, mock-heavy-N (N 1 to ${MAX_SUITE_FILES}) or isolate-heavy`,
+    `unknown suite ${JSON.stringify(name)}; expected app-N, mock-heavy-N, jsdom-N (N 1 to ${MAX_SUITE_FILES}) or isolate-heavy`,
   )
 }
 
@@ -131,6 +135,8 @@ export function buildSuite(spec: SuiteSpec): readonly GeneratedFile[] {
       return FLAVOURS.flatMap((flavour) => appFiles(spec.name, spec.files, flavour))
     case 'mock-heavy':
       return FLAVOURS.flatMap((flavour) => mockHeavyFiles(spec.name, spec.files, flavour))
+    case 'jsdom':
+      return FLAVOURS.flatMap((flavour) => jsdomFiles(spec.name, spec.files, flavour))
     case 'isolate-heavy': {
       const records = bigRecords()
       return FLAVOURS.flatMap((flavour) => isolateHeavyFiles(spec.name, flavour, records))
