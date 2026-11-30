@@ -3,7 +3,6 @@
 // composition, then the record's import facts from one oxc-parser parse. Sync only: the async oxc
 // API would use libuv threads inside our own worker pool.
 import { readFileSync } from 'node:fs'
-import { findPackageJSON } from 'node:module'
 import { dirname } from 'node:path'
 import type {
   CoverageInstrumenter,
@@ -24,6 +23,7 @@ import { TransformError } from './errors.ts'
 import { hoistMocks } from './hoist/index.ts'
 import { formatOf, moduleFacts } from './internal/imports.ts'
 import { composeMaps, toSourceMapV3 } from './internal/maps.ts'
+import { packageVersionOf } from './internal/package-version.ts'
 import { positionOf } from './internal/position.ts'
 import {
   createTsconfigFinder,
@@ -147,13 +147,6 @@ function route(filename: string): Route | null {
     default:
       return null
   }
-}
-
-function packageVersion(specifier: string): string {
-  const path = findPackageJSON(specifier, import.meta.url)
-  if (path === undefined) return 'unknown'
-  const pkg: { readonly version?: unknown } = JSON.parse(readFileSync(path, 'utf8'))
-  return typeof pkg.version === 'string' ? pkg.version : 'unknown'
 }
 
 function ownVersion(): string {
@@ -289,8 +282,9 @@ export const createPipeline: CreatePipeline = (options) => {
     versions: {
       transform: ownVersion(),
       code: options.codeIdentity ?? transformCodeIdentity(),
-      oxcTransform: packageVersion('oxc-transform'),
-      oxcParser: packageVersion('oxc-parser'),
+      // Found as this module's own import of each is (`packageVersionOf`).
+      oxcTransform: packageVersionOf(() => import.meta.resolve('oxc-transform/package.json')),
+      oxcParser: packageVersionOf(() => import.meta.resolve('oxc-parser/package.json')),
     },
     typescript: options.typescript,
     nodeVersion: process.version,
