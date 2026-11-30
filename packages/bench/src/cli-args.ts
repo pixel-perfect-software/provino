@@ -118,9 +118,10 @@ Runners: jest, vitest, and provino, which runs the provino bin on the suite's je
   but one, the default) at isolation registry, with its results cache kept (it only orders files).
   provino-native runs the same bin on the suite's native/ tree, which uses Provino's own API
   (\`import { test, expect } from 'provino'\`), with its own config (provino.config.ts).
-  --bin picks which Provino bin the provino and provino-native runners run: source (the default,
+  --bin picks which Provino bin the Provino runners (not Jest or Vitest) run: source (the default,
   \`src/cli.ts\` under --conditions=provino-source, no build needed) or built (\`dist/cli.js\`, what a
-  user runs; it needs \`pnpm build\` first). Jest and Vitest ignore it.
+  user runs; it needs \`pnpm build\` first). \`check\` and \`run\` ignore it for Jest and Vitest;
+  \`profile --runner jest\` refuses it.
   provino-vitest (check only) runs \`provino vitest run\` on the suite's vitest/ tree, judged on
   Vitest's JSON report; nothing times it yet.
   \`check\` requires every test to pass; with --runner jest in the same check it also requires
@@ -195,10 +196,19 @@ const options = {
 
 type OptionName = keyof typeof options
 
-// Which options each command reads. Anything else on the command line is an error, not ignored.
+// Which options each command reads (`profile` by its target: --self, Jest, or a Provino runner).
+// Anything else on the command line is an error, not ignored.
 const COMMAND_OPTIONS: Readonly<
   Record<
-    'generate' | 'list-tests' | 'check' | 'run' | 'kill-check' | 'instructions' | 'profile',
+    | 'generate'
+    | 'list-tests'
+    | 'check'
+    | 'run'
+    | 'kill-check'
+    | 'instructions'
+    | 'profile'
+    | 'profile jest'
+    | 'profile --self',
     readonly OptionName[]
   >
 > = {
@@ -206,7 +216,9 @@ const COMMAND_OPTIONS: Readonly<
   'list-tests': [],
   check: ['runner', 'bin', 'timeout'],
   run: ['runner', 'bin', 'warm', 'cold', 'label', 'out', 'machine-id', 'timeout'],
-  profile: ['runner', 'bin', 'cache', 'pool', 'maxWorkers', 'interval', 'self', 'out', 'timeout'],
+  profile: ['runner', 'bin', 'cache', 'pool', 'maxWorkers', 'interval', 'out', 'timeout'],
+  'profile jest': ['runner', 'cache', 'maxWorkers', 'interval', 'out', 'timeout'],
+  'profile --self': ['self', 'interval', 'out', 'timeout'],
   'kill-check': ['label', 'dry-run', 'out', 'machine-id', 'timeout'],
   instructions: [
     'legs',
@@ -271,27 +283,17 @@ function onlyOptions(
   }
 }
 
-function binKind(value: string | undefined): BinKind {
-  if (value === undefined) return 'source'
-  const bin = BIN_KINDS.find((candidate) => candidate === value)
-  if (bin === undefined) throw usage(`--bin must be ${BIN_KINDS.join(' or ')}; got ${value}`)
-  return bin
-}
-
-function runners<Allowed extends RunnerName>(
-  values: readonly string[] | undefined,
+// One of `allowed`, or a usage error naming the flag; `undefined` when the flag was not given.
+function oneOf<const Allowed extends string>(
+  value: string,
   allowed: readonly Allowed[],
-): readonly Allowed[] {
-  if (values === undefined || values.length === 0) throw usage('pass at least one --runner')
-  const parsed: Allowed[] = []
-  for (const value of values) {
-    const runner = allowed.find((candidate) => candidate === value)
-    if (runner === undefined) throw usage(`--runner must be ${allowed.join(' or ')}; got ${value}`)
-    if (!parsed.includes(runner)) parsed.push(runner)
-  }
-  return parsed
-}
-
+  flag: string,
+): Allowed
+function oneOf<const Allowed extends string>(
+  value: string | undefined,
+  allowed: readonly Allowed[],
+  flag: string,
+): Allowed | undefined
 function oneOf<const Allowed extends string>(
   value: string | undefined,
   allowed: readonly Allowed[],
@@ -301,6 +303,23 @@ function oneOf<const Allowed extends string>(
   const found = allowed.find((candidate) => candidate === value)
   if (found === undefined) throw usage(`${flag} must be ${allowed.join(' or ')}; got ${value}`)
   return found
+}
+
+function binKind(value: string | undefined): BinKind {
+  return oneOf(value, BIN_KINDS, '--bin') ?? 'source'
+}
+
+function runners<Allowed extends RunnerName>(
+  values: readonly string[] | undefined,
+  allowed: readonly Allowed[],
+): readonly Allowed[] {
+  if (values === undefined || values.length === 0) throw usage('pass at least one --runner')
+  const parsed: Allowed[] = []
+  for (const value of values) {
+    const runner = oneOf(value, allowed, '--runner')
+    if (!parsed.includes(runner)) parsed.push(runner)
+  }
+  return parsed
 }
 
 // What both forms of `profile` share: the sampling interval, the output directory and the timeout.
@@ -387,10 +406,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
   }
   if (command === 'profile' && values.self === true) {
     if (suiteName !== undefined) throw usage(`profile --self takes no suite; got ${suiteName}`)
-    onlyOptions(command, values)
-    for (const flag of ['runner', 'bin', 'cache', 'pool', 'maxWorkers'] as const) {
-      if (values[flag] !== undefined) throw usage(`--${flag} does not apply to profile --self`)
-    }
+    onlyOptions('profile --self', values)
     return { command, target: { kind: 'self' }, ...profileOptions(values) }
   }
   if (command === 'list-tests') {
@@ -434,14 +450,10 @@ export function parseCli(argv: readonly string[]): CliCommand {
       }
     }
     case 'profile': {
-      onlyOptions(command, values)
       const [runner, ...more] = values.runner ?? []
       if (runner === undefined || more.length > 0) throw usage('profile takes exactly one --runner')
-      const [only] = runners([runner], PROFILE_RUNNERS)
-      if (only === undefined) throw usage('profile takes exactly one --runner')
-      if (only === 'jest' && values.pool !== undefined) {
-        throw usage('--pool applies to the provino runners; Jest picks its own workers')
-      }
+      const only = oneOf(runner, PROFILE_RUNNERS, '--runner')
+      onlyOptions(only === 'jest' ? 'profile jest' : 'profile', values)
       return {
         command,
         target: {

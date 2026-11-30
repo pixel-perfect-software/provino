@@ -414,6 +414,7 @@ test('profile refuses what it cannot run', () => {
     ['profile', 'app-5', '--runner', 'vitest'],
     ['profile', 'app-5', '--runner', 'provino', '--runner', 'jest'],
     ['profile', 'app-5', '--runner', 'jest', '--pool', 'forks'],
+    ['profile', 'app-5', '--runner', 'jest', '--bin', 'built'],
     ['profile', 'app-5', '--runner', 'provino', '--pool', 'inline'],
     ['profile', 'app-5', '--runner', 'provino', '--cache', 'hot'],
     ['profile', 'app-5', '--runner', 'provino', '--interval', '0'],
