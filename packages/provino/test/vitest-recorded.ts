@@ -5,7 +5,13 @@ import assert from 'node:assert/strict'
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
-import { FIXTURES, type RecordedManifest, underRoot } from './recorded.ts'
+import {
+  FIXTURES,
+  type RecordedManifest,
+  sortedByProject,
+  sortedByProjectJson,
+  underRoot,
+} from './recorded.ts'
 import { outputFree, type Spawned, spawnCli, withoutNodeNoise } from './support.ts'
 
 /** The parts of a `fixture.json` a Vitest replay reads. */
@@ -20,7 +26,7 @@ export interface VitestManifest {
     readonly command?: 'list'
     readonly argv?: { readonly vitest?: readonly string[] }
     readonly keepLines?: string
-    readonly sortStdout?: 'project'
+    readonly sortStdout?: 'project' | 'project-json'
   }
 }
 
@@ -173,11 +179,10 @@ export function keptLines(fixture: VitestFixture, text: string): string {
   const lines = text
     .split('\n')
     .filter((line) => line !== '' && (keep === undefined || keep.test(line)))
-  // `sortStdout: 'project'`, as the recorder applies it: Vitest's project order is not fixed.
-  if (fixture.manifest.run?.sortStdout === 'project') {
-    const tag = (line: string): string => /^\[([^\]]*)\]/.exec(line)?.[1] ?? ''
-    lines.sort((a, b) => (tag(a) < tag(b) ? -1 : tag(a) > tag(b) ? 1 : 0))
-  }
+  // `sortStdout`, as the recorder applies it: the order of Vitest's projects is not fixed.
+  const mode = fixture.manifest.run?.sortStdout
+  if (mode === 'project') return sortedByProject(lines).join('\n')
+  if (mode === 'project-json') return sortedByProjectJson(lines).join('\n')
   return lines.join('\n')
 }
 

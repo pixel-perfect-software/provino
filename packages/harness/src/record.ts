@@ -236,10 +236,49 @@ function isPathList(text: string): boolean {
   }
 }
 
-/** `sortStdout: 'project'`: lines grouped by their leading `[project]` tag, each group in its own order. */
+/**
+ * `sortStdout: 'project'`: lines grouped by their leading `[project]` tag, each group in its own
+ * order. A line with no tag (a warning, a continuation) stays with the tagged line before it; one
+ * before any tag keeps its place at the top.
+ * Copied in `packages/provino/test/recorded.ts`: change both (a test holds them equal).
+ */
 function sortedByProject(lines: readonly string[]): string[] {
-  const tag = (line: string): string => /^\[([^\]]*)\]/.exec(line)?.[1] ?? ''
-  return lines.toSorted((a, b) => compareStrings(tag(a), tag(b)))
+  let current = ''
+  const keyed = lines.map((line) => {
+    const tagged = /^\[([^\]]*)\]/.exec(line)
+    if (tagged !== null) current = tagged[1] ?? ''
+    return { line, tag: current }
+  })
+  return keyed.toSorted((a, b) => compareStrings(a.tag, b.tag)).map((entry) => entry.line)
+}
+
+/**
+ * `sortStdout: 'project-json'`: the one JSON array `lines` make up, its entries stably sorted by
+ * their `projectName` (each project's entries keep their order), printed with two-space
+ * indentation. Blank or no lines stay as they are.
+ * Copied in `packages/provino/test/recorded.ts`: change both (a test holds them equal).
+ */
+function sortedByProjectJson(lines: readonly string[], stream: string, source: string): string[] {
+  if (lines.every((line) => line === '')) return [...lines]
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(lines.join('\n'))
+  } catch {
+    parsed = undefined
+  }
+  if (!Array.isArray(parsed)) {
+    throw new HarnessError(
+      'HARNESS_FIXTURE_BAD_RUN',
+      `${source}: "run" "sortStdout" is "project-json", but the kept lines of ${stream} are not one JSON array`,
+      { path: source },
+    )
+  }
+  const name = (entry: unknown): string => {
+    const value = (entry as { projectName?: unknown } | null)?.projectName
+    return typeof value === 'string' ? value : ''
+  }
+  const sorted = parsed.toSorted((a, b) => compareStrings(name(a), name(b)))
+  return [JSON.stringify(sorted, null, 2)]
 }
 
 /** The elements of the JSON array of strings `lines` make up, sorted (`sortStdout: 'json'`). */
@@ -388,6 +427,7 @@ export function observedOf(
     if (spec.sortStdout === true) lines = lines.toSorted(compareStrings)
     if (spec.sortStdout === 'json') lines = sortedJsonArray(lines, name, source)
     if (spec.sortStdout === 'project') lines = sortedByProject(lines)
+    if (spec.sortStdout === 'project-json') lines = sortedByProjectJson(lines, name, source)
     return mask(lines.join('\n'))
   }
   const captured = (name: string): boolean => spec.capture.includes(name)

@@ -17,6 +17,8 @@ import {
   materialize,
   type RecordedFixture,
   type RecordedManifest,
+  sortedByProject,
+  sortedByProjectJson,
 } from './recorded.ts'
 import { outputFree, spawnCli, testRunner } from './support.ts'
 
@@ -93,8 +95,7 @@ type RunSpec = NonNullable<RecordedManifest['run']>
 
 /**
  * The recorder's `sortStdout`, on kept lines (a stream) or on a whole file (as one line).
- * `'project'` is the recorder's `sortedByProject` (`record.ts`), repeated here because `provino`
- * may not import the harness: a stable sort by the leading `[project]` tag.
+ * `'project'` and `'project-json'` are `recorded.ts`'s copies of the recorder's own.
  */
 function sortedLines(
   lines: readonly string[],
@@ -102,10 +103,8 @@ function sortedLines(
   what: string,
 ): string {
   if (mode === true) return lines.toSorted(byCodePoint).join('\n')
-  if (mode === 'project') {
-    const tag = (line: string): string => /^\[([^\]]*)\]/.exec(line)?.[1] ?? ''
-    return lines.toSorted((a, b) => byCodePoint(tag(a), tag(b))).join('\n')
-  }
+  if (mode === 'project') return sortedByProject(lines).join('\n')
+  if (mode === 'project-json') return sortedByProjectJson(lines).join('\n')
   let parsed: unknown
   try {
     parsed = JSON.parse(lines.join('\n'))
@@ -137,7 +136,8 @@ function normalizedForRecording(
 /**
  * A captured stream as the recorder records it (`observedOf`): normalized as the recorder did
  * (`normalizedForRecording`), the lines `keepLines` keeps, `sortStdout` (`true` sorts the lines, `'json'` the elements of the one array
- * they make), then `mask`.
+ * they make, `'project'` groups them by `[project]` tag, `'project-json'` sorts a JSON array's
+ * entries by `projectName`), then `mask`.
  */
 export function recordedStream(
   text: string,

@@ -300,6 +300,47 @@ test('sortStdout "project" groups lines by their [project] tag and keeps each pr
   assert.equal(observe(`${two}\n${one}`).stdout, `${one}\n${two}`)
 })
 
+test('sortStdout "project" keeps an untagged line with the tagged line before it', () => {
+  const observe = (stdout: string) =>
+    observedOf(
+      { capture: ['stdout'], sortStdout: 'project' },
+      { exitCode: 0, stdout, stderr: '' },
+      {},
+      (text) => text,
+      'fixture.json',
+    )
+  assert.equal(observe('[two] a\nwarning\n[one] b').stdout, '[one] b\n[two] a\nwarning')
+  assert.equal(observe('lead\n[two] a\n[one] b').stdout, 'lead\n[one] b\n[two] a')
+})
+
+test('sortStdout "project-json" sorts a JSON array by projectName and keeps each project’s order', () => {
+  const observe = (stdout: string) =>
+    observedOf(
+      { capture: ['stdout', 'stderr'], sortStdout: 'project-json' },
+      { exitCode: 0, stdout, stderr: '' },
+      {},
+      (text) => text,
+      'fixture.json',
+    )
+  const list = [
+    { name: 'x', projectName: 'two' },
+    { name: 'y', projectName: 'one' },
+    { name: 'a', projectName: 'two' },
+    { name: 'b', projectName: 'one' },
+  ]
+  const text = JSON.stringify(list, null, 2)
+  const want = JSON.stringify([list[1], list[3], list[0], list[2]], null, 2)
+  assert.equal(observe(text).stdout, want)
+  assert.equal(observe(text).stderr, '')
+  assert.throws(
+    () => observe('{"projectName":"a"}'),
+    (error: unknown) =>
+      error instanceof HarnessError &&
+      error.code === 'HARNESS_FIXTURE_BAD_RUN' &&
+      /not one JSON array/.test(error.message),
+  )
+})
+
 test('a json: capture is parsed, with times, the root, frame runs and masks normalized', () => {
   const file = JSON.stringify({
     startTime: 1700000000000,
