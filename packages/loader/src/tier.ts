@@ -7,7 +7,15 @@
 // docblock (`@jest-environment` and the rest) when it sets the file's environment up; this one runs
 // in the coordinator before the file is queued, so it reads as little as it can.
 import { open, readFile } from 'node:fs/promises'
-import type { IsolationTier, Pragmas, TierChoice, TierSource, TierSources } from '@provino/types'
+import { mayHoldMockCalls } from '@provino/transform'
+import type {
+  HoistPolicy,
+  IsolationTier,
+  Pragmas,
+  TierChoice,
+  TierSource,
+  TierSources,
+} from '@provino/types'
 
 /** The docblock pragma that raises a file's tier: `@provino-isolate realm`. */
 export const ISOLATE_PRAGMA = 'provino-isolate'
@@ -125,5 +133,43 @@ export async function readIsolatePragma(path: string): Promise<Pragmas | undefin
     return isolatePragmaOf(await readFile(path, 'utf8'))
   } catch {
     return undefined
+  }
+}
+
+/**
+ * What the coordinator reads of a test file in a project at isolation `none` (D223): its
+ * `@provino-isolate` pragma, and whether it may declare a module mock.
+ * @public
+ */
+export interface NoneTierScan {
+  readonly docblock: Pragmas | undefined
+  /**
+   * The file may hold a call `hoist` acts on (`mock`, `unmock`, a dialect's `jest.mock`): the
+   * hoister's own prefilter, so a hit in a comment or a string counts, and a miss means no call the
+   * hoister would move. Such a file runs at `registry`: under `none` its mock would miss a module
+   * an earlier file of the worker loaded, and the modules loaded against it would stay for later ones.
+   */
+  readonly moduleMocks: boolean
+}
+
+/**
+ * `NoneTierScan` of the file at `path`, in one read of the whole file (the scan needs all of it, so
+ * the pragma comes from the same text). A `null` policy hoists nothing, so no file mocks. A file
+ * that can't be read has neither: the worker reports it when it loads the file.
+ * @public
+ */
+export async function scanNoneTierFile(
+  path: string,
+  hoist: HoistPolicy | null,
+): Promise<NoneTierScan> {
+  let source: string
+  try {
+    source = await readFile(path, 'utf8')
+  } catch {
+    return { docblock: undefined, moduleMocks: false }
+  }
+  return {
+    docblock: isolatePragmaOf(source),
+    moduleMocks: hoist !== null && mayHoldMockCalls(source, hoist),
   }
 }
