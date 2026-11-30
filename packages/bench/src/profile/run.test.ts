@@ -5,7 +5,7 @@ import { BenchError } from '../errors.ts'
 import { scratch, scratchSuites } from '../internal/test-helpers.ts'
 import { makeRepo } from '../internal/test-repo.ts'
 import { type BenchPaths, DEFAULT_PATHS, parseSuiteName } from '../suites.ts'
-import { profileCommand, selfCommand } from './run.ts'
+import { profileCommand, profiledArgs, selfCommand } from './run.ts'
 import type { ProfileSummary } from './summary.ts'
 
 test('profile runs a native suite through the source bin and summarizes the coordinator and a worker', async (t) => {
@@ -149,4 +149,29 @@ test('profile --self runs the root test:provino script: node, the runner bin, ru
   expect(args.slice(0, 2)).toEqual(['run', '--config'])
   expect(args[2]).toMatch(/\.config\.ts$/)
   expect(args).toHaveLength(3)
+})
+
+test('Jest is profiled in band unless --maxWorkers asks for workers; Provino keeps its pool flags', () => {
+  const suite = parseSuiteName('app-2')
+  const target = (runner: 'jest' | 'provino-native', maxWorkers: number | undefined) =>
+    ({
+      kind: 'suite',
+      suite,
+      runner,
+      bin: 'source',
+      cache: 'warm',
+      pool: 'threads',
+      maxWorkers,
+    }) as const
+  // V8's CPU sampler deadlocks some of Jest's forked workers when --cpu-prof reaches them, so a
+  // default profile of Jest keeps no worker processes.
+  expect(profiledArgs(target('jest', undefined))).toEqual(['--runInBand'])
+  expect(profiledArgs(target('jest', 4))).toEqual(['--maxWorkers=4'])
+  expect(profiledArgs(target('provino-native', undefined))).toEqual(['--pool', 'threads'])
+  expect(profiledArgs(target('provino-native', 2))).toEqual([
+    '--pool',
+    'threads',
+    '--maxWorkers',
+    '2',
+  ])
 })

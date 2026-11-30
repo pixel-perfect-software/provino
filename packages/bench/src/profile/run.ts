@@ -79,11 +79,22 @@ export function selfCommand(repoRoot: string): {
   return { cli: join(repoRoot, bin), args }
 }
 
-function runnerArgs(
+/**
+ * The runner's own flags for a profiled run. Jest runs in band unless `--maxWorkers` asks for
+ * workers: with `--cpu-prof` on its forked workers (they inherit the parent's `execArgv`), V8's
+ * CPU sampler leaves some of them stuck in native code on macOS (their event loops stop, no test of
+ * theirs ever reports, and Jest waits for them for ever). The hang is not Jest's or the bench's:
+ * on Node 24.22.1 an 11-worker run hung in every one of 5 tries at the default 1000 us interval, and
+ * a bare `node --cpu-prof jest` with workers hangs the same way. In band there is no worker to
+ * lose, and the profile is of the same code (it is summarized by package, not by phase).
+ * @public
+ */
+export function profiledArgs(
   command: Extract<ProfileCommand['target'], { kind: 'suite' }>,
 ): readonly string[] {
   const { runner, pool, maxWorkers } = command
-  if (runner === 'jest') return maxWorkers === undefined ? [] : [`--maxWorkers=${maxWorkers}`]
+  if (runner === 'jest')
+    return maxWorkers === undefined ? ['--runInBand'] : [`--maxWorkers=${maxWorkers}`]
   return [
     ...(pool === undefined ? [] : ['--pool', pool]),
     ...(maxWorkers === undefined ? [] : ['--maxWorkers', String(maxWorkers)]),
@@ -212,7 +223,7 @@ export async function profileCommand(
       planRunner(target.suite, runner, {
         paths,
         bin: target.bin,
-        extraArgs: [...reportArgs(runner, file), ...runnerArgs(target)],
+        extraArgs: [...reportArgs(runner, file), ...profiledArgs(target)],
       })
     const planned = plan(reportPath)
     bin = runner === 'jest' ? 'n/a' : planned.bin
@@ -243,6 +254,11 @@ export async function profileCommand(
   await prepareOutput(outDir, 'directory')
   await mkdir(cpuDir, { recursive: true })
   const notes: string[] = []
+  if (target.kind === 'suite' && runner === 'jest' && target.maxWorkers === undefined) {
+    notes.push(
+      'jest ran in band (--runInBand): its forked workers can hang under --cpu-prof; pass --maxWorkers to profile them',
+    )
+  }
   if (target.kind === 'suite') {
     io.err(describeWrite(target.suite, await writeSuite(target.suite, paths.suitesRoot)))
     if (target.cache === 'cold') {

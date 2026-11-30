@@ -151,7 +151,9 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
   reporting), the structural rows, per-worker boot, and the top self-time functions. --cache warm
   (the default) first does one unprofiled run to fill the caches; cold deletes them. --self profiles
   this repository's own test run (pnpm test:provino's command; needs pnpm build) and takes no suite
-  or --runner. --runner jest is summarized by package only. The profiler slows the run: compare
+  or --runner. --runner jest is summarized by package only, and runs in
+  band (no worker profiles) unless --maxWorkers is given: its forked workers can hang under
+  --cpu-prof. The profiler slows the run: compare
   shares, never its ms with a timed run. It is never a result. Default --out is
   .results/profiles/<time>-<suite>-<runner>-<bin>-<sha7>/ and must not exist.
 list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\` in a project directory
