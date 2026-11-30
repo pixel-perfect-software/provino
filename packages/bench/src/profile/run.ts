@@ -1,13 +1,12 @@
-import { existsSync, realpathSync } from 'node:fs'
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { constants, existsSync, realpathSync } from 'node:fs'
+import { access, lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { parseJestJson, parseNormalizedRun, readRunEnvironment, runProcess } from '@provino/harness'
 import type { CliCommand } from '../cli-args.ts'
 import { readRunRef } from '../environment.ts'
 import { BenchError } from '../errors.ts'
 import { exitCodeOf, TIMEOUT_EXIT_CODE } from '../exec.ts'
 import { errorMessage, hasCode } from '../internal/guards.ts'
-import { prepareOutput } from '../output.ts'
 import { cacheDirProblem } from '../run-bench.ts'
 import { type BenchPaths, DEFAULT_PATHS, planRunner, writeSuite } from '../suites.ts'
 import { type CpuProfile, parseCpuProfile } from './cpuprofile.ts'
@@ -42,6 +41,31 @@ export interface ProfileDeps {
 const TAIL_CHARS = 6000
 const SELF_CONFIG = 'tooling/provino/all.config.ts'
 const SELF_BIN = join('node_modules', 'provino-runner', 'dist', 'cli.js')
+
+// A profile's output is a new directory: nothing exists at `dir` (a previous profile is never
+// overwritten) and its parent can be made and written. Unlike a record file's check, `dir` is a
+// directory by design.
+async function prepareProfileDir(dir: string): Promise<void> {
+  const invalid = (message: string, cause?: unknown): BenchError =>
+    new BenchError(
+      'BENCH_OUT_INVALID',
+      `${dir} ${message}`,
+      cause === undefined ? undefined : { cause },
+    )
+  try {
+    await lstat(dir)
+    throw invalid('already exists; --out names a directory that must not exist yet')
+  } catch (cause) {
+    if (cause instanceof BenchError) throw cause
+    if (!hasCode(cause, 'ENOENT')) throw invalid(`cannot be checked: ${errorMessage(cause)}`, cause)
+  }
+  try {
+    await mkdir(dirname(dir), { recursive: true })
+    await access(dirname(dir), constants.W_OK)
+  } catch (cause) {
+    throw invalid(`cannot be written: ${errorMessage(cause)}`, cause)
+  }
+}
 
 type ProfileCommand = Extract<CliCommand, { readonly command: 'profile' }>
 
@@ -160,12 +184,14 @@ export async function profileCommand(
   let launch: Launch
   let warmup: Launch | undefined
   let caches: readonly { readonly path: string }[] = []
+  // The name's bin is the summary's: `n/a` for Jest (no `/` in a directory name).
+  const binName = self ? 'self' : runner === 'jest' ? 'n-a' : target.bin
   const outDir = resolve(
     command.out ??
       join(
         paths.resultsDir,
         'profiles',
-        `${stamp(ref)}-${name}-${self ? 'self' : runner}-${self ? 'self' : target.bin}-${ref.sha.slice(0, 7)}`,
+        `${stamp(ref)}-${name}-${self ? 'self' : runner}-${binName}-${ref.sha.slice(0, 7)}`,
       ),
   )
   const reportPath = join(outDir, 'report.json')
@@ -228,7 +254,7 @@ export async function profileCommand(
     }
   }
 
-  await prepareOutput(outDir)
+  await prepareProfileDir(outDir)
   await mkdir(outDir)
   await mkdir(cpuDir)
   const notes: string[] = []
@@ -252,6 +278,12 @@ export async function profileCommand(
   const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
   const profiles = await readProfiles(cpuDir)
   if (profiles.length === 0) {
+    if (run.timedOut) {
+      throw new BenchError(
+        'BENCH_PROFILE_INVALID',
+        `the run timed out after ${command.timeoutMs} ms, so no profile was flushed in ${cpuDir}. Output tail:\n${run.output}`,
+      )
+    }
     throw new BenchError(
       'BENCH_PROFILE_INVALID',
       `the run wrote no .cpuprofile in ${cpuDir}: --cpu-prof was not applied (exit ${exitCode}). Output tail:\n${run.output}`,

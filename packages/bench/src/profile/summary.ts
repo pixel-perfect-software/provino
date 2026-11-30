@@ -338,6 +338,8 @@ export function summarizeProfiles(
   const roles = profiles.map((profile) => roleOf(profile, roots))
   const workerTotals = emptyTotals()
   const coordinatorTotals = emptyTotals()
+  // A profile that is neither is listed in `processes` and kept out of both totals.
+  const otherTotals = emptyTotals()
   const selfByKey = new Map<string, { frame: CpuFrame; phase: Phase | undefined; ms: number }>()
   const groups = new Map<string, number>()
   const processes: ProcessSummary[] = []
@@ -367,7 +369,9 @@ export function summarizeProfiles(
     const role = roles[index] ?? 'other'
     const durations = sampleDurations(profile)
     const times = sampleTimes(profile)
-    const totals = role === 'coordinator' ? coordinatorTotals : workerTotals
+    const isWorker = role === 'worker' || role === 'inline'
+    const totals =
+      role === 'coordinator' ? coordinatorTotals : isWorker ? workerTotals : otherTotals
     const stacks = new Map<number, readonly CpuFrame[]>()
     const stackOf = (id: number): readonly CpuFrame[] => {
       let stack = stacks.get(id)
@@ -400,8 +404,6 @@ export function summarizeProfiles(
       const ms = (durations[sample] ?? 0) / 1000
       const frame = stackOf(id)[0]
       if (frame === undefined) continue
-      const group = groupOf(frame, repoRoot)
-      groups.set(group, (groups.get(group) ?? 0) + ms)
       let phase: Phase | undefined
       if (roots !== undefined) {
         const inStartWindow =
@@ -411,7 +413,7 @@ export function summarizeProfiles(
         const key = `${id}:${inStartWindow}`
         let result = classified.get(key)
         if (result === undefined) {
-          result = classifySample(stackOf(id), roots, { inStartWindow })
+          result = classifySample(stackOf(id), roots, { inStartWindow, worker: role === 'worker' })
           classified.set(key, result)
         }
         phase = result.phase
@@ -421,6 +423,10 @@ export function summarizeProfiles(
         }
         if (phase !== 'idle') totals.cpuMs += ms
       }
+      // Idle is a row of its own; it is no function and no package, whatever the runner.
+      if (frame.functionName === '(idle)') continue
+      const group = groupOf(frame, repoRoot)
+      groups.set(group, (groups.get(group) ?? 0) + ms)
       const key = `${frame.functionName}|${frame.url}|${frame.lineNumber}|${phase ?? ''}`
       const entry = selfByKey.get(key)
       if (entry === undefined) selfByKey.set(key, { frame, phase, ms })
@@ -441,7 +447,6 @@ export function summarizeProfiles(
   const files = facts?.files ?? []
   const filesRun = files.length
   const topSelf = [...selfByKey.values()]
-    .filter((entry) => entry.phase !== 'idle')
     .sort((a, b) => b.ms - a.ms)
     .slice(0, TOP_SELF)
     .map(({ frame, phase, ms }) => ({
@@ -554,7 +559,13 @@ export function formatProfileSummary(summary: ProfileSummary): readonly string[]
       process.startOffsetMs === undefined
         ? ''
         : `, starts ${ms(process.startOffsetMs)} after the coordinator`
-    lines.push(`  ${process.role.padEnd(11)} lifetime ${ms(process.lifetimeMs)}${boot}${offset}`)
+    const left =
+      process.role === 'other' && summary.workerPhases.length + summary.coordinatorPhases.length > 0
+        ? ', left out of the phase totals'
+        : ''
+    lines.push(
+      `  ${process.role.padEnd(11)} lifetime ${ms(process.lifetimeMs)}${boot}${offset}${left}`,
+    )
   }
   if (summary.offsetsNote !== undefined)
     lines.push(`  start offsets dropped: ${summary.offsetsNote}`)

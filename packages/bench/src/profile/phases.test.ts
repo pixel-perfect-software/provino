@@ -143,6 +143,40 @@ test('a worker is running a file when runFile is on its stack', () => {
   expect(isFileRun(dist('worker/main.js', 'runFile$1'), BUILT)).toBe(true)
 })
 
+test('a runner frame no rule places is the coordinator in the coordinator and unattributed in a worker', () => {
+  const stack = [src('config/src/load.ts', 'load')]
+  expect(classifySample(stack, SOURCE).phase).toBe('coordinator')
+  expect(classifySample(stack, SOURCE, { worker: false }).phase).toBe('coordinator')
+  expect(classifySample(stack, SOURCE, { worker: true }).phase).toBe('unattributed')
+  // The built roots agree: a chunk no rule names.
+  const chunk = [dist('cli.js', 'main')]
+  expect(classifySample(chunk, BUILT).phase).toBe('coordinator')
+  expect(classifySample(chunk, BUILT, { worker: true }).phase).toBe('unattributed')
+  // Placed frames are the same in both.
+  const placed = [src('core/src/index.ts', 'x')]
+  expect(classifySample(placed, SOURCE, { worker: true }).phase).toBe('test-runtime')
+})
+
+test("the dialects' and the umbrella's worker-side source is test-runtime, as the built shared chunk is", () => {
+  for (const file of [
+    'dialect-jest/src/runtime/vendor/matchers.ts',
+    'dialect-jest/src/each/vendor/each.ts',
+    'dialect-vitest/src/vendor/chai.ts',
+    'dialect-jest/src/expect-policy.ts',
+    'dialect-jest/src/mock-policy.ts',
+    'dialect-jest/src/jest-require.ts',
+    'provino/src/globals.ts',
+    'provino/src/globals-native/index.ts',
+  ]) {
+    expect(phaseOf([src(file, 'x')]), file).toBe('test-runtime')
+    expect(classifySample([src(file, 'x')], SOURCE, { worker: true }).phase, file).toBe(
+      'test-runtime',
+    )
+  }
+  // The coordinator's own umbrella files stay the coordinator's.
+  expect(phaseOf([src('provino/src/cli.ts', 'main')])).toBe('coordinator')
+})
+
 test('built chunks map to phases by chunk name', () => {
   expect(phaseOf([dist('coordinator.js', 'runProject')], BUILT)).toBe('coordinator')
   expect(phaseOf([dist('cli.js', 'main')], BUILT)).toBe('coordinator')

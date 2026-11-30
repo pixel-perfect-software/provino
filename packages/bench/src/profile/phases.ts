@@ -173,7 +173,11 @@ const SOURCE_PATHS: readonly (readonly [RegExp, Phase])[] = [
   [/^orchestrator\/src\/transport\//, 'messaging'],
   [/^orchestrator\/src\/dispatch\.ts$/, 'reporting'],
   [/^provino\/src\/internal\/(?:engine\/|runtime)/, 'test-runtime'],
-  [/^dialect-[^/]+\/src\/runtime\//, 'test-runtime'],
+  // The dialects' worker side: the runtime (with its vendored matchers), the `each` tables and the
+  // policy behaviours, which the built `shared.js` and `worker/policy-behaviours.js` hold.
+  [/^dialect-[^/]+\/src\/(?:runtime|each|vendor)\//, 'test-runtime'],
+  [/^dialect-[^/]+\/src\/(?:expect-policy|mock-policy|jest-require)\.ts$/, 'test-runtime'],
+  [/^provino\/src\/(?:globals-native\/|globals\.ts$)/, 'test-runtime'],
 ]
 
 const PACKAGE_PHASES: Readonly<Record<string, Phase>> = {
@@ -215,14 +219,21 @@ const CHUNKS: readonly (readonly [RegExp, Phase, weak: boolean])[] = [
     'test-runtime',
     true,
   ],
-  [/./, 'coordinator', false],
 ]
 
 interface Found extends Match {
   readonly weak: boolean
 }
 
-function ruleFor(owned: OwnedFrame, roots: PhaseRoots): Found | undefined {
+/**
+ * What a runner-owned frame no rule places counts to: the coordinator's own code in the coordinator
+ * process, and nothing known in a worker, where it could be worker-side code a rule is missing.
+ */
+function unplaced(worker: boolean): Found {
+  return { phase: worker ? 'unattributed' : 'coordinator', weak: false }
+}
+
+function ruleFor(owned: OwnedFrame, roots: PhaseRoots, worker: boolean): Found {
   const source = roots.kind === 'source'
   for (const rule of FUNCTION_RULES) {
     if (!rule.fn.test(owned.fn)) continue
@@ -240,12 +251,12 @@ function ruleFor(owned: OwnedFrame, roots: PhaseRoots): Found | undefined {
       if (pattern.test(owned.where)) return { phase, weak: false }
     }
     const phase = PACKAGE_PHASES[owned.where.slice(0, owned.where.indexOf('/'))]
-    return { phase: phase ?? 'coordinator', weak: false }
+    return phase === undefined ? unplaced(worker) : { phase, weak: false }
   }
   for (const [pattern, phase, weak] of CHUNKS) {
     if (pattern.test(owned.where)) return { phase, weak }
   }
-  return undefined
+  return unplaced(worker)
 }
 
 /**
@@ -286,15 +297,17 @@ export function isFileRun(frame: CpuFrame, roots: PhaseRoots): boolean {
  * natives, count to that frame, except where its rule names a `below` phase. A frame that only a
  * chunk's default places (`weak`) gives way to a function rule of the same chunk further out.
  * `inStartWindow` is true for a sample taken before the worker's first file ran: it counts to
- * `worker-start` and nowhere else.
+ * `worker-start` and nowhere else. `worker` is true in a worker process, where a runner-owned
+ * frame no rule places is `unattributed`, not `coordinator`.
  * @public
  */
 export function classifySample(
   stack: readonly CpuFrame[],
   roots: PhaseRoots,
-  options?: { readonly inStartWindow?: boolean },
+  options?: { readonly inStartWindow?: boolean; readonly worker?: boolean },
 ): Classified {
   const inWindow = options?.inStartWindow === true
+  const inWorker = options?.worker === true
   const special = SPECIAL[stack[0]?.functionName ?? '']
   const owned = stack.map((frame) => ownedOf(frame, roots))
   const structural = new Set<Structural>()
@@ -316,8 +329,7 @@ export function classifySample(
     const frame = owned[depth]
     if (frame === undefined) continue
     if (weak !== undefined && frame.where !== weak.where) break
-    const found = ruleFor(frame, roots)
-    if (found === undefined) continue
+    const found = ruleFor(frame, roots, inWorker)
     if (found.weak) {
       weak ??= { phase: found.phase, where: frame.where }
       continue

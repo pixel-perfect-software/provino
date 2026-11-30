@@ -301,6 +301,9 @@ export function commonFiles(
         '  test: {',
         '    globals: true,',
         `    environment: '${environment}',`,
+        ...(environment === 'jsdom'
+          ? [`    environmentOptions: { jsdom: { url: '${JSDOM_URL}' } },`]
+          : []),
         "    include: ['tests/**/*.test.js'],",
         "    setupFiles: ['./setup.js'],",
         '  },',

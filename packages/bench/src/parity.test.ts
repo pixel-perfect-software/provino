@@ -323,7 +323,7 @@ test('a provino-native report is compared with Jest’s by the candidate’s own
     paths: { ...DEFAULT_PATHS, suitesRoot },
     candidate: 'provino-native',
   })
-  assert.equal(parity.ok, parity.unavailable === undefined ? parity.ok : false, parity.unavailable)
+  assert.equal(parity.ok, true, parity.unavailable)
   assert.equal(parity.unavailable, undefined)
   assert.equal(parity.statusMatched, 1)
   // the default candidate reads provino.json, which is not there

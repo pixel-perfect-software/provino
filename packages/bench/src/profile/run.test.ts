@@ -66,6 +66,56 @@ test('profile runs a native suite through the source bin and summarizes the coor
   )
 })
 
+const suiteCommand = (
+  runner: 'jest' | 'provino-native',
+  extra: { out: string | undefined; timeoutMs: number },
+) =>
+  ({
+    command: 'profile',
+    target: {
+      kind: 'suite',
+      suite: parseSuiteName('app-2'),
+      runner,
+      bin: 'source',
+      cache: 'cold',
+      pool: undefined,
+      maxWorkers: 1,
+    },
+    intervalUs: 1000,
+    ...extra,
+  }) as const
+
+test('a suite run is refused when its output directory exists, naming the directory rule', async (t) => {
+  const suitesRoot = await scratchSuites(t)
+  const dir = await scratch(t, 'bench-profile-')
+  const error = await profileCommand(
+    suiteCommand('provino-native', { out: dir, timeoutMs: 60_000 }),
+    { out: () => undefined, err: () => undefined },
+    { paths: { ...DEFAULT_PATHS, suitesRoot, resultsDir: join(dir, 'results') } },
+  ).catch((cause: unknown) => cause)
+  expect(error).toBeInstanceOf(BenchError)
+  expect((error as BenchError).code).toBe('BENCH_OUT_INVALID')
+  expect((error as BenchError).message).toContain('must not exist yet')
+  expect((error as BenchError).message).not.toContain('names a file')
+})
+
+test('a run that timed out before it flushed a profile says so, in a directory named for its bin', async (t) => {
+  const suitesRoot = await scratchSuites(t)
+  const dir = await scratch(t, 'bench-profile-')
+  const error = await profileCommand(
+    suiteCommand('jest', { out: undefined, timeoutMs: 1 }),
+    { out: () => undefined, err: () => undefined },
+    { paths: { ...DEFAULT_PATHS, suitesRoot, resultsDir: join(dir, 'results') } },
+  ).catch((cause: unknown) => cause)
+  expect(error).toBeInstanceOf(BenchError)
+  const message = (error as BenchError).message
+  expect((error as BenchError).code).toBe('BENCH_PROFILE_INVALID')
+  expect(message).toContain('timed out after 1 ms, so no profile was flushed')
+  expect(message).not.toContain('--cpu-prof was not applied')
+  // Jest has no bin: the name carries the summary's `n/a`, not the default `source`.
+  expect(message).toMatch(/-app-2-jest-n-a-/)
+})
+
 test('an output directory that exists is refused before anything runs', async (t) => {
   const suitesRoot = await scratchSuites(t)
   const dir = await scratch(t, 'bench-profile-')

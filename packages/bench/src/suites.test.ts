@@ -152,9 +152,14 @@ test('jsdom-N is deterministic, is the same bodies in all three trees, and runs 
     ].join('\n'),
   )
   assert.match(file(files, 'vitest/vitest.config.ts'), /environment: 'jsdom'/)
+  assert.match(
+    file(files, 'vitest/vitest.config.ts'),
+    /^ {4}environmentOptions: \{ jsdom: \{ url: 'http:\/\/localhost\/' \} \},$/m,
+  )
   const plain = buildSuite(suite('app-2'))
   assert.equal(JSON.parse(file(plain, 'jest/jest.config.json')).testEnvironmentOptions, undefined)
   assert.doesNotMatch(file(plain, 'native/provino.config.ts'), /environment/)
+  assert.doesNotMatch(file(plain, 'vitest/vitest.config.ts'), /environmentOptions/)
 })
 
 test('writing a suite twice leaves every file untouched the second time', async (t) => {

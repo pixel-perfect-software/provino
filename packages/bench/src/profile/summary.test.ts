@@ -247,6 +247,34 @@ test('a runner with no phase rows is summarized by package only', () => {
   expect(summary.byGroup.length).toBeGreaterThan(0)
 })
 
+test('idle is no function and no package, with phase rows or without', () => {
+  for (const roots of [ROOTS, undefined]) {
+    const summary = summarizeProfiles([coordinator(), worker()], facts, 1, { ...meta, roots })
+    expect(summary.topSelf.map((row) => row.name)).not.toContain('(idle)')
+    expect(summary.byGroup.map((row) => row.name)).not.toContain('(idle)')
+  }
+  // The idle row of a phase table is still counted.
+  const withPhases = summarizeProfiles([coordinator(), worker()], facts, 1, meta)
+  expect(withPhases.workerPhases.find((row) => row.phase === 'idle')?.totalMs).toBe(1)
+})
+
+test('a profile that is neither coordinator nor worker is listed and kept out of the phase totals', () => {
+  const stray = fake({
+    source: 'stray.cpuprofile',
+    start: 1000,
+    end: 5000,
+    paths: [[USER]],
+    samples: [[0, 1000]],
+  })
+  const base = summarizeProfiles([coordinator(), worker()], facts, 1, meta)
+  const summary = summarizeProfiles([coordinator(), worker(), stray], facts, 1, meta)
+  expect(summary.processes.map((entry) => entry.role)).toEqual(['coordinator', 'worker', 'other'])
+  expect(summary.workerPhases).toEqual(base.workerPhases)
+  expect(summary.coordinatorPhases).toEqual(base.coordinatorPhases)
+  expect(summary.workers).toBe(1)
+  expect(formatProfileSummary(summary).join('\n')).toContain('left out of the phase totals')
+})
+
 test('the text starts with the profiler header, then the tables and the failure when there is one', () => {
   const summary = summarizeProfiles([coordinator(), worker()], facts, 99, {
     ...meta,
