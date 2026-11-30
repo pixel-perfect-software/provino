@@ -22,14 +22,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runProcess } from '@provino/harness'
 import { median } from '../stats.ts'
-import { writePackage } from './packages.ts'
-import {
-  linkJsdomEnvironment,
-  type Subject,
-  subjectArgs,
-  subjectLabel,
-  writeTree,
-} from './subjects.ts'
+import { linkPackage, writePackage, writeTree } from './packages.ts'
+import { type Subject, subjectArgs, subjectLabel } from './subjects.ts'
 
 /** Test files in the project, by default: well past the polymorphic limit of 4 maps. */
 export const MEGAMORPHIC_TESTS = 24
@@ -136,7 +130,7 @@ async function writeProject(root: string, testFiles: number): Promise<void> {
   )
   files.set('package.json', '{"name":"megamorphic","private":true}\n')
   await writeTree(root, files)
-  linkJsdomEnvironment(root)
+  linkPackage(root, 'jest-environment-jsdom')
 }
 
 /** One file of a run, in the order the files ran: its time, and its hot loop's. */
