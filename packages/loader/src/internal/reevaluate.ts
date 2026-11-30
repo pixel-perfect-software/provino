@@ -34,6 +34,8 @@ export interface ReevaluateState {
   readonly perFile: PerFileGraph
   /** Whether a watched load is running: a load inside it is part of it, never a window of its own. */
   watching: boolean
+  /** How much of what the process learned (`learnedInProcess`) this worker has adopted. */
+  adopted: number
 }
 
 /**
@@ -434,6 +436,7 @@ export function createReevaluateState(): ReevaluateState {
     watchers: new Set(),
     perFile: createPerFileGraph(),
     watching: false,
+    adopted: 0,
   }
 }
 
@@ -442,11 +445,41 @@ export function activate(state: ReevaluateState, paths: Iterable<string>): void 
   for (const path of paths) state.active.add(path)
 }
 
+/**
+ * Every file a worker of this process learned, in the order it did. Node's module cache is the
+ * process's, not a worker's: under `--pool inline`, or several projects in band, a later worker's
+ * native load of a file an earlier worker learned gets the copy Node evaluated for the earlier
+ * worker's file, so no window sees it read or write anything and the file would stay shared with a
+ * stale copy. Each worker adopts this list as its files start (`adoptLearnedInProcess`). A worker
+ * thread or a child process has a module instance, and a Node cache, of its own.
+ */
+const learnedInProcess: string[] = []
+const learnedInProcessSet = new Set<string>()
+
 /** Learns `file`, unless it is evaluated per file already: pending, and one more for `takeLearned`. */
 function learn(state: ReevaluateState, file: string): void {
   if (state.active.has(file) || state.pending.has(file)) return
   state.pending.add(file)
   state.learned.push(file)
+  if (learnedInProcessSet.has(file)) return
+  learnedInProcessSet.add(file)
+  learnedInProcess.push(file)
+}
+
+/**
+ * Makes active what any worker of this process learned since this one last looked, each file that
+ * `keep` accepts (the loader can evaluate it): Node holds that file evaluated for another worker's
+ * file, so this worker evaluates it per file from the file starting now. Called as a file's
+ * registry is created; none of it is handed out by `takeLearned` (it is not this worker's to keep).
+ */
+export function adoptLearnedInProcess(
+  state: ReevaluateState,
+  keep: (path: string) => boolean,
+): void {
+  for (; state.adopted < learnedInProcess.length; state.adopted++) {
+    const file = learnedInProcess[state.adopted]
+    if (file !== undefined && !state.pending.has(file) && keep(file)) state.active.add(file)
+  }
 }
 
 const NOTHING_LEARNED: readonly string[] = []

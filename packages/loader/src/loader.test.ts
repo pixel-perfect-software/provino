@@ -2723,6 +2723,52 @@ test('reevaluatePatchingExternals: under interopDefault node, an external alread
   }
 })
 
+test('reevaluatePatchingExternals: a later loader in the same process evaluates per file, from its first file, what an earlier loader learned, as Node holds the earlier evaluation', async () => {
+  // --pool inline, or several projects in band: each worker's loader in one process, one Node cache.
+  const source = "import writes from 'writes-cjs'\nexport default writes\n"
+  const root = writeTree({
+    ...pkg('writes-cjs', counted('__pcProcess', 'module.exports = { token: {} }\n')),
+    'a.test.mjs': source,
+    'b.test.mjs': source,
+  })
+  const count = (): unknown => Reflect.get(globalThis, '__pcProcess')
+  const earlier = loaderFor(root, NODE_INTEROP)
+  earlier.watchExternalLoads(writeProbe([]))
+  try {
+    const first = await importFrom<{ readonly default: { readonly token: object } }>(
+      earlier,
+      root,
+      'a.test.mjs',
+    )
+    assert.equal(count(), 1)
+    assert.deepEqual(relative(root, earlier.takeLearnedExternals()), [
+      'node_modules/writes-cjs/index.js',
+    ])
+    earlier[Symbol.dispose]()
+
+    const later = loaderFor(root, NODE_INTEROP)
+    const watched: string[] = []
+    later.watchExternalLoads(writeProbe(watched))
+    const own = await importFrom<{ readonly default: { readonly token: object } }>(
+      later,
+      root,
+      'a.test.mjs',
+    )
+    assert.equal(count(), 2, 'the later loader’s first file evaluates it, not Node’s earlier copy')
+    assert.notEqual(own.default.token, first.default.token)
+    assert.deepEqual(watched, [], 'and loads it through the registry, never natively')
+    await importFrom(later, root, 'b.test.mjs')
+    assert.equal(count(), 3, 'and so does each later file')
+    assert.deepEqual(
+      later.takeLearnedExternals(),
+      [],
+      'what another loader learned is not handed back as this one’s',
+    )
+  } finally {
+    Reflect.deleteProperty(globalThis, '__pcProcess')
+  }
+})
+
 test('reevaluateHookingExternals: a package whose closure Node would resolve to another build under the environment’s conditions goes through the registry from the first file', () => {
   // `split` maps a `browser` build, the DOM environment's; Node's own `require` finds the other.
   const source =
