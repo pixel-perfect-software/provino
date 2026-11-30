@@ -20,6 +20,10 @@ const DECLARED: Readonly<Record<string, readonly string[]>> = {
   'env/realm-window-script': [
     'a script sees a div as an instance of its Object',
     'a script sees a DOMException as an instance of its Error',
+    'a script sees the window as an instance of its Object',
+    'a script patching its Object.prototype is seen on the window and on nodes',
+    "a script's own Object.prototype methods are the window's",
+    'an iterator of a jsdom collection is an instance of the test Object',
   ],
 }
 

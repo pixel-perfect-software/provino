@@ -226,8 +226,12 @@ export interface OrchestratorPolicy {
    * built-ins (`EventTarget.prototype` and `DOMException.prototype`; every other jsdom class is
    * built in the worker's realm) to the worker's, so `document.createElement('div') instanceof
    * Object` and `new DOMException() instanceof Error` hold in a test, as in Jest, where the test
-   * runs inside the window. Code jsdom runs inside the window (a `<script>`) then sees those nodes
-   * rooted outside its own `Object`. `window`: nothing is re-linked. Jest: `worker` (recorded:
+   * runs inside the window. Limits, all in code jsdom runs inside the window (a `<script>`,
+   * `window.eval`), where Jest says the opposite: `Object.prototype` patches made there don't reach
+   * the window or its nodes, the window and nodes get the worker's `hasOwnProperty`, `toString` and
+   * `isPrototypeOf`, and `window instanceof Object` and `node instanceof Object` are false. Also
+   * not re-linked: jsdom's iterator objects (`NodeList#entries()` and similar), which are still no
+   * `instanceof Object` in a test, where Jest gives true. `window`: nothing is re-linked. Jest: `worker` (recorded:
    * `env/realm-instanceof`, `env/realm-domexception`). Vitest: `window` (its jsdom environment
    * populates the worker's global as Provino's does and re-links nothing; not recorded yet).
    * Neutral: `worker`.
