@@ -6,12 +6,15 @@
 import { existsSync } from 'node:fs'
 import type {
   CreateLoader,
+  ExternalLoadWatcher,
   FileRegistry,
   FileRegistryOptions,
   LoadActual,
   Loader,
   ModuleId,
   ModuleMockRegistry,
+  SharedModule,
+  SharedModules,
 } from '@provino/types'
 import { LoaderError } from './errors.ts'
 import { edgeConditions } from './internal/edge-kind.ts'
@@ -32,7 +35,6 @@ import { blankHashbang } from './internal/source.ts'
 import { isEvaluableExternal } from './internal/third-party.ts'
 import { pathOfUrl } from './internal/url.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
-import { registerSharedModules, type SharedModule } from './shared-modules.ts'
 import { tierFor } from './tier.ts'
 
 function notYet(what: string): LoaderError {
@@ -199,6 +201,56 @@ export const createLoader: CreateLoader = (options) => {
     return fileRegistry
   }
 
+  // The `none` tier's shared instances, for the worker's shared-state check (B29b). The registry
+  // calls a listener only while one is set, so a worker that never asks pays nothing per module.
+  const evaluatedListeners = new Set<(module: SharedModule) => void>()
+  const tellEvaluated = (module: SharedModule): void => {
+    for (const listener of evaluatedListeners) listener(module)
+  }
+  // Its windows around an external's first native load: what a package writes as it loads is no
+  // file's. Each watcher's throw is its own, and every window is closed.
+  const externalWatchers = new Set<ExternalLoadWatcher>()
+  const openExternal = (path: string): (() => void) | null => {
+    const ends: (() => boolean)[] = []
+    for (const watcher of externalWatchers) {
+      try {
+        const end = watcher(path)
+        if (end !== null) ends.push(end)
+      } catch {
+        // A watcher that fails watches nothing.
+      }
+    }
+    if (ends.length === 0) return null
+    return () => {
+      for (const end of ends) {
+        try {
+          end()
+        } catch {
+          // The load happened whatever a watcher's end did.
+        }
+      }
+    }
+  }
+  const sharedModules: SharedModules = {
+    get: (id) => shared.sharedModule(id),
+    watchExternalLoads: (watcher) => {
+      externalWatchers.add(watcher)
+      shared.onExternalLoad = openExternal
+      return () => {
+        externalWatchers.delete(watcher)
+        if (externalWatchers.size === 0) shared.onExternalLoad = null
+      }
+    },
+    onEvaluated: (listener) => {
+      evaluatedListeners.add(listener)
+      shared.onEvaluated = tellEvaluated
+      return () => {
+        evaluatedListeners.delete(listener)
+        if (evaluatedListeners.size === 0) shared.onEvaluated = null
+      }
+    },
+  }
+
   const loader: Loader = {
     engine: 'runner',
     createFileRegistry: fileRegistry,
@@ -236,6 +288,7 @@ export const createLoader: CreateLoader = (options) => {
       }
     },
     takeLearnedExternals: () => takeLearned(state.reevaluate),
+    sharedModules: () => sharedModules,
     reevaluateExternals: (paths) => {
       if (!reevaluatesExternals(options.policy)) return
       // A set from an earlier run may name a file a reinstall removed, or one the loader can't
@@ -259,25 +312,10 @@ export const createLoader: CreateLoader = (options) => {
       shared.reset()
       shared.context = NO_FILE
       shared.onEvaluated = null
+      shared.onExternalLoad = null
       evaluatedListeners.clear()
+      externalWatchers.clear()
     },
   }
-  // The `none` tier's shared instances, for the worker's shared-state check (B29b). The registry
-  // calls a listener only while one is set, so a worker that never asks pays nothing per module.
-  const evaluatedListeners = new Set<(module: SharedModule) => void>()
-  const tellEvaluated = (module: SharedModule): void => {
-    for (const listener of evaluatedListeners) listener(module)
-  }
-  registerSharedModules(loader, {
-    current: () => shared.sharedModules(),
-    onEvaluated: (listener) => {
-      evaluatedListeners.add(listener)
-      shared.onEvaluated = tellEvaluated
-      return () => {
-        evaluatedListeners.delete(listener)
-        if (evaluatedListeners.size === 0) shared.onEvaluated = null
-      }
-    },
-  })
   return loader
 }
