@@ -9,9 +9,14 @@ import { errorMessage, hasCode } from './internal/guards.ts'
  * Checks, before a bench starts, that a record can be written to `path`: nothing exists there (a
  * record is never overwritten, and an existing directory is no place for one) and the directory
  * holding it can be created and written. Creates that directory. Throws `BENCH_OUT_INVALID`.
+ * With `kind` `directory`, `path` is itself a directory to be made (a profile's output): nothing
+ * may exist there, and its parent is created and checked.
  * @public
  */
-export async function prepareOutput(path: string): Promise<void> {
+export async function prepareOutput(
+  path: string,
+  kind: 'file' | 'directory' = 'file',
+): Promise<void> {
   const invalid = (message: string, cause?: unknown): BenchError =>
     new BenchError(
       'BENCH_OUT_INVALID',
@@ -24,8 +29,15 @@ export async function prepareOutput(path: string): Promise<void> {
   } catch (cause) {
     if (!hasCode(cause, 'ENOENT')) throw invalid(`cannot be checked: ${errorMessage(cause)}`, cause)
   }
-  if (existing?.isDirectory()) throw invalid('is a directory; --out names a file')
-  if (existing !== undefined) throw invalid('already exists; a record is never overwritten')
+  if (kind === 'directory') {
+    if (existing !== undefined) {
+      throw invalid('already exists; --out names a directory that must not exist yet')
+    }
+  } else if (existing?.isDirectory()) {
+    throw invalid('is a directory; --out names a file')
+  } else if (existing !== undefined) {
+    throw invalid('already exists; a record is never overwritten')
+  }
   const dir = dirname(path)
   try {
     await mkdir(dir, { recursive: true })

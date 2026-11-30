@@ -1,7 +1,7 @@
 import { constants } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import { Readable } from 'node:stream'
-import { type GroupExit, spawnInGroup } from '@provino/harness'
+import { type GroupExit, type ProcessResult, runProcess, spawnInGroup } from '@provino/harness'
 import { BenchError } from './errors.ts'
 import { errorMessage } from './internal/guards.ts'
 import { startRssSampler } from './tree-rss.ts'
@@ -24,6 +24,12 @@ export const MAX_RUN_TIMEOUT_MS: number = 2 ** 31 - 1
  * @public
  */
 export const TIMEOUT_EXIT_CODE = 124
+
+/**
+ * How much of a run's output `runPlanned` keeps, from the end, for a message.
+ * @public
+ */
+export const TAIL_CHARS = 6000
 
 /**
  * One process to run. `env` is added on top of the bench process's own environment.
@@ -216,5 +222,30 @@ export const execProcess: ExecProcess = async (request) => {
     ...(times === undefined ? {} : { cpuUserMs: times.userMs, cpuSysMs: times.sysMs }),
     ...(rss?.peakMib === undefined ? {} : { peakRssMb: rss.peakMib }),
     ...(warnings.length === 0 ? {} : { warnings }),
+  }
+}
+
+/**
+ * Runs a planned process to its end, untimed and unmeasured (the check and the profile read its
+ * report, not its numbers): the process group is killed after `timeoutMs`, and the last
+ * `tailChars` of its output are kept. A process that can't be started is `BENCH_EXEC_FAILED`.
+ * @public
+ */
+export async function runPlanned(
+  request: Pick<ExecRequest, 'argv' | 'cwd' | 'env'>,
+  timeoutMs: number,
+  tailChars: number = TAIL_CHARS,
+): Promise<ProcessResult> {
+  const [command, ...args] = request.argv
+  if (command === undefined) throw new BenchError('BENCH_EXEC_FAILED', 'empty command')
+  try {
+    return await runProcess(command, args, {
+      cwd: request.cwd,
+      env: { ...process.env, ...request.env },
+      timeoutMs,
+      tailChars,
+    })
+  } catch (cause) {
+    throw new BenchError('BENCH_EXEC_FAILED', `could not run ${command}`, { cause })
   }
 }

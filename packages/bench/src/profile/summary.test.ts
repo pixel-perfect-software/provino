@@ -185,7 +185,7 @@ test("the workers' phases are totalled, shared out of their CPU, and averaged ov
   expect(summary.tests).toEqual({ passed: 4 })
   expect(summary.fileDuration).toEqual({
     medianMs: 20,
-    p90Ms: 30,
+    p90Ms: 28,
     maxMs: 30,
     slowest: [
       { file: 'b.test.js', durationMs: 30 },

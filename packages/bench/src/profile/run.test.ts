@@ -5,7 +5,7 @@ import { BenchError } from '../errors.ts'
 import { scratch, scratchSuites } from '../internal/test-helpers.ts'
 import { makeRepo } from '../internal/test-repo.ts'
 import { DEFAULT_PATHS, parseSuiteName } from '../suites.ts'
-import { profileCommand } from './run.ts'
+import { profileCommand, selfCommand } from './run.ts'
 import type { ProfileSummary } from './summary.ts'
 
 test('profile runs a native suite through the source bin and summarizes the coordinator and a worker', async (t) => {
@@ -135,4 +135,12 @@ test('an output directory that exists is refused before anything runs', async (t
   // The self run needs the installed runner under the repository root, which a scratch repo lacks.
   expect(error).toBeInstanceOf(BenchError)
   expect((error as BenchError).code).toBe('BENCH_RUNNER_NOT_FOUND')
+})
+
+test('profile --self runs the root test:provino script: node, the runner bin, run --config <file>', () => {
+  const { cli, args } = selfCommand(DEFAULT_PATHS.repoRoot)
+  expect(cli).toBe(join(DEFAULT_PATHS.repoRoot, 'node_modules', 'provino-runner', 'dist', 'cli.js'))
+  expect(args.slice(0, 2)).toEqual(['run', '--config'])
+  expect(args[2]).toMatch(/\.config\.ts$/)
+  expect(args).toHaveLength(3)
 })

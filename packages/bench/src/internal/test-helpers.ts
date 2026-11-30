@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runProcess } from '@provino/harness'
+import type { ProcessResult } from '@provino/harness'
 import type {
   BenchLabel,
   BenchRecord,
@@ -12,6 +12,7 @@ import type {
   TestContext,
 } from '@provino/types'
 import { BenchError, type BenchErrorCode } from '../errors.ts'
+import { runPlanned } from '../exec.ts'
 import type { StatusParity } from '../parity.ts'
 import { buildRecord } from '../report.ts'
 import { PACKAGE_DIR, type RunnerPlan } from '../suites.ts'
@@ -308,12 +309,7 @@ export function testRecord(
  * its exit (`exitCode`, `output`). A plan with no command is a failed assertion.
  * @internal
  */
-export async function execPlan(plan: RunnerPlan): Promise<Awaited<ReturnType<typeof runProcess>>> {
-  const [command, ...args] = plan.argv
-  assert.ok(command)
-  return await runProcess(command, args, {
-    cwd: plan.cwd,
-    env: { ...process.env, ...plan.env },
-    timeoutMs: 120_000,
-  })
+export async function execPlan(plan: RunnerPlan): Promise<ProcessResult> {
+  assert.ok(plan.argv[0])
+  return await runPlanned(plan, 120_000)
 }

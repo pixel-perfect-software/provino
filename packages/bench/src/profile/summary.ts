@@ -1,4 +1,5 @@
 import type { NormalizedRun, RunEnvironment, RunRef } from '@provino/types'
+import { max, median, quantile } from '../stats.ts'
 import {
   type CpuFrame,
   type CpuProfile,
@@ -238,26 +239,16 @@ export interface ProfileSummary {
 const TOP_SELF = 25
 const TOP_GROUPS = 15
 
-function quantile(sorted: readonly number[], q: number): number {
-  if (sorted.length === 0) return 0
-  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))
-  return sorted[index] ?? 0
-}
-
 function fileStats(facts: RunFacts | undefined): ProfileSummary['fileDuration'] {
   const timed = (facts?.files ?? []).flatMap((file) =>
     file.durationMs === undefined ? [] : [{ file: file.file, durationMs: file.durationMs }],
   )
   if (timed.length === 0) return undefined
-  const sorted = timed.map((file) => file.durationMs).sort((a, b) => a - b)
-  const median =
-    sorted.length % 2 === 1
-      ? (sorted[(sorted.length - 1) / 2] ?? 0)
-      : ((sorted[sorted.length / 2 - 1] ?? 0) + (sorted[sorted.length / 2] ?? 0)) / 2
+  const durations = timed.map((file) => file.durationMs)
   return {
-    medianMs: median,
-    p90Ms: quantile(sorted, 0.9),
-    maxMs: sorted.at(-1) ?? 0,
+    medianMs: median(durations),
+    p90Ms: quantile(durations, 0.9),
+    maxMs: max(durations),
     slowest: timed.toSorted((a, b) => b.durationMs - a.durationMs).slice(0, 5),
   }
 }
