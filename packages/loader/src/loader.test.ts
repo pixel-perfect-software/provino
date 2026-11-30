@@ -2660,21 +2660,29 @@ test('reevaluatePatchingExternals: under interopDefault node, first loads that r
   }
 })
 
-test('reevaluatePatchingExternals: under interopDefault node, an external with top-level await loads once, unwatched and not learned, and a later first load in the file still has its window (#233)', async () => {
+test('reevaluatePatchingExternals: under interopDefault node, an external with top-level await, which no synchronous window can watch, loads once in its first file and per file from the next, and a later first load in the file still has its window', async () => {
+  const source =
+    "import * as tla from 'tla'\nimport writes from 'writes-cjs'\nexport { tla, writes }\n"
   const root = writeTree({
     ...esmPackage('tla', counted('__pcTla', 'await Promise.resolve()\nexport const token = {}\n')),
     ...pkg('writes-cjs', counted('__pcAfter', 'module.exports = { token: {} }\n')),
-    'a.test.mjs':
-      "import * as tla from 'tla'\nimport writes from 'writes-cjs'\nexport { tla, writes }\n",
+    'a.test.mjs': source,
+    'b.test.mjs': source,
   })
+  type Tla = { readonly tla: { readonly token: object } }
   const loader = loaderFor(root, NODE_INTEROP)
   loader.watchExternalLoads(writeProbe([]))
   try {
-    await importFrom(loader, root, 'a.test.mjs')
+    const first = await importFrom<Tla>(loader, root, 'a.test.mjs')
     assert.equal(Reflect.get(globalThis, '__pcTla'), 1, 'evaluated once')
-    assert.deepEqual(relative(root, loader.takeLearnedExternals()), [
-      'node_modules/writes-cjs/index.js',
-    ])
+    assert.deepEqual(
+      relative(root, loader.takeLearnedExternals()),
+      ['node_modules/tla/index.js', 'node_modules/writes-cjs/index.js'],
+      'learned unwatched: what it reads or writes as it loads cannot be seen',
+    )
+    const second = await importFrom<Tla>(loader, root, 'b.test.mjs')
+    assert.equal(Reflect.get(globalThis, '__pcTla'), 2, 'the next file evaluates it again')
+    assert.notEqual(second.tla.token, first.tla.token)
   } finally {
     Reflect.deleteProperty(globalThis, '__pcTla')
     Reflect.deleteProperty(globalThis, '__pcAfter')
@@ -2816,6 +2824,31 @@ test('reevaluatePatchingExternals: an ES-module-only dependency a learned packag
   } finally {
     Reflect.deleteProperty(globalThis, '__pcEsmDepWrites')
     Reflect.deleteProperty(globalThis, '__pcEsmDep')
+  }
+})
+
+test('reevaluatePatchingExternals: under interopDefault node, an external with top-level await given by an earlier run is evaluated once per file from the first, through a helper both files import', async () => {
+  const root = writeTree({
+    ...esmPackage(
+      'tla',
+      counted('__pcTlaSeeded', 'await Promise.resolve()\nexport const token = {}\n'),
+    ),
+    'helper.mjs': "export * as tla from 'tla'\n",
+    'a.test.mjs': "export { tla } from './helper.mjs'\n",
+    'b.test.mjs': "export { tla } from './helper.mjs'\n",
+  })
+  type Tla = { readonly tla: { readonly token: object } }
+  const loader = loaderFor(root, NODE_INTEROP)
+  loader.watchExternalLoads(writeProbe([]))
+  loader.reevaluateExternals([join(root, 'node_modules/tla/index.js')])
+  try {
+    const first = await importFrom<Tla>(loader, root, 'a.test.mjs')
+    assert.equal(Reflect.get(globalThis, '__pcTlaSeeded'), 1, 'file 1 evaluates it once')
+    const second = await importFrom<Tla>(loader, root, 'b.test.mjs')
+    assert.equal(Reflect.get(globalThis, '__pcTlaSeeded'), 2, 'file 2 evaluates it once')
+    assert.notEqual(second.tla.token, first.tla.token)
+  } finally {
+    Reflect.deleteProperty(globalThis, '__pcTlaSeeded')
   }
 })
 

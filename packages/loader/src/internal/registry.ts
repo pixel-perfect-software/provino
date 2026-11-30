@@ -63,7 +63,7 @@ import {
   targetOfId,
   toModuleId,
 } from './records.ts'
-import { watchedLoad } from './reevaluate.ts'
+import { learnUnwatchable, watchedLoad } from './reevaluate.ts'
 import { requireEsmError } from './require-esm.ts'
 
 /** How the edge loads: `import` (a namespace) or `require` (the value itself). */
@@ -826,16 +826,24 @@ export class Registry {
    * The preload's first load of an external (`FirstLoad`): not one already loaded or not
    * evaluable here. Node's own error codes are kept: a graph `require` cannot evaluate (top-level
    * await, or `require(esm)` off) is `import()`'s, unwatched, and any other error is the load's,
-   * since `import()` would evaluate a CommonJS module that threw a second time.
+   * since `import()` would evaluate a CommonJS module that threw a second time. A graph with
+   * top-level await can't be watched, so it is learned unseen (`learnUnwatchable`).
    */
-  #watchedFirstLoad(path: string): void {
+  #watchedFirstLoad(path: string): boolean {
     const state = this.#state
-    if (state.required.has(path) || !state.evaluable(path)) return
+    if (state.required.has(path) || !state.evaluable(path)) return false
     try {
       this.#loadNative(path, (error) => error)
+      return false
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code
       if (code !== 'ERR_REQUIRE_ASYNC_MODULE' && code !== 'ERR_REQUIRE_ESM') throw error
+      if (code !== 'ERR_REQUIRE_ASYNC_MODULE') return false
+      // No synchronous window can watch a graph that awaits, so it is taken to be per file.
+      learnUnwatchable(state.reevaluate, path, state.evaluable, (file) =>
+        packageClosure(state.inline, state.options, file),
+      )
+      return true
     }
   }
 

@@ -584,6 +584,26 @@ export function watchedLoad<T>(
 }
 
 /**
+ * Learns `path` without a window, when anyone watches: its graph has top-level await, so no
+ * synchronous `require` can load it inside a window (`ERR_REQUIRE_ASYNC_MODULE`, thrown before
+ * anything is evaluated), and an asynchronous window would take in whatever else runs while it
+ * awaits (D221). What it reads or writes as it loads can't be seen, so it is taken to be per file:
+ * the file loading it now keeps Node's evaluation, made for it, and the next file evaluates it
+ * again, with the files of its own package its static closure reaches (`ownPackage`); its other
+ * dependencies follow by D132's join.
+ */
+export function learnUnwatchable(
+  state: ReevaluateState,
+  path: string,
+  keep: (file: string) => boolean,
+  ownPackage: (file: string) => readonly string[],
+): void {
+  if (state.watchers.size === 0 || state.active.has(path)) return
+  learn(state, path)
+  for (const file of ownPackage(path)) if (keep(file)) learn(state, file)
+}
+
+/**
  * Makes what the last file learned active, and what joined the per-file set while it ran a member:
  * called as a file's registry is created.
  */
