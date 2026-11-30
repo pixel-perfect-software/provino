@@ -57,3 +57,13 @@ export function prefilterFor(policy: HoistPolicy): Prefilter | null {
   cache.set(policy, prefilter)
   return prefilter
 }
+
+/**
+ * Whether `code` may hold a call `policy` hoists, reads or rewrites: the hoister's own check before it
+ * parses, so it over-approximates (a hit in a comment or a string is a hit) and a miss means no call
+ * the hoister would act on. `code` may be the file as written: a type annotation hides no call.
+ * @public
+ */
+export function mayHoldMockCalls(code: string, policy: HoistPolicy): boolean {
+  return prefilterFor(policy)?.test(code) ?? false
+}
