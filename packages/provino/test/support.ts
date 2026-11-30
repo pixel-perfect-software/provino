@@ -347,6 +347,14 @@ export interface CliOptions {
    * added to). For a replay that builds its own, as the recorder builds the runner's.
    */
   readonly baseEnv?: NodeJS.ProcessEnv
+  /**
+   * Whether a `PROVINO_TEST_COMPILE_CACHE` this process has (CI sets it) becomes the child's
+   * `NODE_COMPILE_CACHE`: every bin process of a test job shares one compile cache, so a child that
+   * loads Provino's TypeScript source compiles it once per job and not once per child. Default
+   * true; off for a test that asserts on the bin's own cache, and never added to `baseEnv` or to
+   * an `env` that names `NODE_COMPILE_CACHE`.
+   */
+  readonly sharedCompileCache?: boolean
 }
 
 /** A bin process that is running, and how to follow it. */
@@ -386,7 +394,9 @@ export function startCli(args: readonly string[], options: CliOptions = {}): Liv
     env = {},
     nodeArgs = [],
     baseEnv,
+    sharedCompileCache = true,
   } = options
+  const shared = process.env.PROVINO_TEST_COMPILE_CACHE
   const child = spawn(
     process.execPath,
     ['--conditions=provino-source', ...nodeArgs, CLI, ...args],
@@ -394,7 +404,13 @@ export function startCli(args: readonly string[], options: CliOptions = {}): Liv
       cwd,
       detached,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...(baseEnv ?? outputFree()), ...env },
+      env: {
+        ...(baseEnv ?? outputFree()),
+        ...(sharedCompileCache && baseEnv === undefined && shared && !('NODE_COMPILE_CACHE' in env)
+          ? { NODE_COMPILE_CACHE: shared }
+          : {}),
+        ...env,
+      },
     },
   )
   let stdout = ''

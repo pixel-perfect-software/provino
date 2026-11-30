@@ -214,6 +214,7 @@ describe('the compile cache and the tests the bin runs (D7: Jest sets no such va
       const project = await makeProject({ 'tests/env.test.js': sees(undefined) })
       const ended = await spawnCli(['run', '--config', project.config, '--pool', pool], {
         cwd: project.dir,
+        sharedCompileCache: false,
       })
       assert.equal(ended.code, 0, ended.stderr)
       assert.match(ended.stderr, /PASS tests\/env\.test\.js/)
