@@ -239,6 +239,10 @@ test('windowFileWork is outlives-file: the dialect cancels a window file’s tim
   assert.equal(resolved.orchestrator.windowFileWork, 'outlives-file')
 })
 
+test('windowIntrinsics is worker: a jsdom node ends in the test’s Object, as in Jest (recorded: env/realm-instanceof)', () => {
+  assert.equal(resolved.orchestrator.windowIntrinsics, 'worker')
+})
+
 test('the default isolation tier is registry (DECISIONS D6), the DOM environments included (D207)', () => {
   assert.deepEqual(resolved.orchestrator.isolationDefault, {
     default: 'registry',

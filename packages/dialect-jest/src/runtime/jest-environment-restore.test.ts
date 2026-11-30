@@ -218,7 +218,7 @@ test("with processObject per-file, the file sees the class's own `process`, and 
 
 test("with windowIntrinsics worker, a window's roots end in the worker's Object and Error", async () => {
   // A window whose built-ins are a vm context's, with classes made outside it and rooted in them,
-  // as jsdom links `EventTarget` and `DOMException`.
+  // as jsdom links `EventTarget` and `DOMException`, which it keeps in a constructor registry.
   const realm = runInContext('globalThis', createContext({})) as Record<string, unknown>
   const windowObject = realm.Object as ObjectConstructor
   const windowError = realm.Error as ErrorConstructor
@@ -237,6 +237,7 @@ test("with windowIntrinsics worker, a window's roots end in the worker's Object 
         Error: windowError,
         EventTarget,
         DOMException,
+        [Symbol.for('[webidl2js] constructor registry')]: { EventTarget, DOMException },
       }
       async setup(): Promise<void> {}
       async teardown(): Promise<void> {}

@@ -3,7 +3,12 @@
 export type * from '@provino/core'
 export { USER_CALL_FRAME } from '@provino/core'
 export type * from '@provino/env-shared'
-export { leakReport, populateGlobal, snapshotProperties } from '@provino/env-shared'
+export {
+  leakReport,
+  linkWindowRoots,
+  populateGlobal,
+  snapshotProperties,
+} from '@provino/env-shared'
 export type * from '@provino/expect'
 export { matcherCallStack, snapshotMatchers } from '@provino/expect'
 export type * from '@provino/mock'

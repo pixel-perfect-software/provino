@@ -74,18 +74,36 @@ describe('linkWindowRoots', () => {
   })
 
   it('reads descriptors only, never a getter', () => {
-    const win = runInContext('globalThis', createContext({})) as Loose
-    const windowObject = win.Object as ObjectConstructor
-    class Outside {}
-    Object.setPrototypeOf(Outside.prototype, windowObject.prototype)
-    win.Outside = Outside
-    Object.defineProperty(win, 'localStorage', {
-      get() {
-        throw new Error('a getter must not be read')
-      },
-      configurable: true,
-    })
-    expect(linkWindowRoots(globalThis, win)).toEqual(['Outside'])
-    expect(new Outside() instanceof Object).toBe(true)
+    const win = scriptedWindow()
+    try {
+      Object.defineProperty(win, 'localStorage', {
+        get() {
+          throw new Error('a getter must not be read')
+        },
+        configurable: true,
+      })
+      expect([...linkWindowRoots(globalThis, win)].sort()).toEqual(['DOMException', 'EventTarget'])
+    } finally {
+      win.close()
+    }
+  })
+
+  it('links through the registry when an environment replaced window.EventTarget and DOMException', () => {
+    const win = scriptedWindow()
+    try {
+      Object.defineProperty(win, 'EventTarget', { value: EventTarget, configurable: true })
+      Object.defineProperty(win, 'DOMException', { value: DOMException, configurable: true })
+      expect([...linkWindowRoots(globalThis, win)].sort()).toEqual(['DOMException', 'EventTarget'])
+      expect(win.document.createElement('div') instanceof Object).toBe(true)
+      expect(win.document.createElement('div') instanceof EventTarget).toBe(false)
+    } finally {
+      win.close()
+    }
+  })
+
+  it('changes nothing without a constructor registry', () => {
+    const bare = runInContext('globalThis', createContext({})) as Loose
+    expect(linkWindowRoots(globalThis, bare)).toEqual([])
+    expect(linkWindowRoots(globalThis, {})).toEqual([])
   })
 })
