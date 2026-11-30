@@ -25,6 +25,7 @@ import {
   type BinKind,
   DEFAULT_PATHS,
   expectedTests,
+  isProvinoRunner,
   planRunner,
   type RunnerName,
   type SuiteSpec,
@@ -345,13 +346,12 @@ export async function checkRunner(
     summary,
     problems,
     details,
-    notes:
-      runner === 'provino' || runner === 'provino-native'
-        ? [
-            ...(plan.bin === 'built' ? ['bin: built (dist/cli.js, no source condition)'] : []),
-            ...provinoNotes(report !== undefined),
-          ]
-        : [],
+    notes: isProvinoRunner(runner)
+      ? [
+          ...(plan.bin === 'built' ? ['bin: built (dist/cli.js, no source condition)'] : []),
+          ...provinoNotes(report !== undefined),
+        ]
+      : [],
     ...(parsed === undefined ? {} : { parsed }),
   }
 }

@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
-import { readRunEnvironment } from '@provino/harness'
-import type { BenchLabel, BenchResult, RunRef } from '@provino/types'
+import { HarnessError, readRunEnvironment } from '@provino/harness'
+import type { BenchLabel, BenchResult, NormalizedRun, RunRef } from '@provino/types'
 import { type CheckResult, checkRunner } from './check.ts'
 import { type CliCommand, parseCli, USAGE } from './cli-args.ts'
 import { readRunRef } from './environment.ts'
@@ -20,8 +20,8 @@ import { listTestsCommand, type TestLists } from './list-tests.ts'
 import { persistRecord, prepareOutput } from './output.ts'
 import {
   checkStatusParity,
-  type ParityCandidate,
   parityLines,
+  referenceRun,
   type StatusParity,
   unavailableParity,
 } from './parity.ts'
@@ -38,8 +38,10 @@ import { type BenchSubjectSpec, type RunEvent, runBench } from './run-bench.ts'
 import {
   type BenchPaths,
   DEFAULT_PATHS,
+  describeWrite,
   parseSuiteName,
   planRunner,
+  PROVINO_RUNNERS,
   type RunnerName,
   type RunnerPlan,
   type SuiteSpec,
@@ -78,10 +80,7 @@ const processIo: CliIo = {
 }
 
 async function generated(suite: SuiteSpec, io: CliIo, suitesRoot: string): Promise<void> {
-  const summary = await writeSuite(suite, suitesRoot)
-  io.err(
-    `${suite.name}: ${summary.written} files written, ${summary.unchanged} unchanged, ${summary.removed} removed in ${summary.dir}`,
-  )
+  io.err(describeWrite(suite, await writeSuite(suite, suitesRoot)))
 }
 
 function seconds(ms: number): string {
@@ -336,10 +335,8 @@ async function killCheckCommand(
   return outcome === 'GO' ? 0 : 1
 }
 
-const PARITY_CANDIDATES: readonly ParityCandidate[] = ['provino', 'provino-native']
-
 // The `check` command: each runner once, then each Provino runner against Jest when both ran and
-// passed.
+// passed. Jest's report is converted once for all of them.
 async function checkCommand(
   command: Extract<CliCommand, { readonly command: 'check' }>,
   io: CliIo,
@@ -370,25 +367,40 @@ async function checkCommand(
   }
   // Each Provino runner against Jest, once both have passed: every test the same status.
   const jest = results.get('jest')
-  for (const candidate of PARITY_CANDIDATES) {
+  let reference: NormalizedRun | StatusParity['unavailable']
+  for (const candidate of PROVINO_RUNNERS) {
     const provino = results.get(candidate)
     if (jest === undefined || provino === undefined) continue
-    if (jest.ok && provino.ok) {
-      // The reports the runs were judged on are compared, not read and validated again.
-      const reports = {
-        ...(jest.parsed?.jest === undefined ? {} : { jest: jest.parsed.jest }),
-        ...(provino.parsed?.provino === undefined ? {} : { provino: provino.parsed.provino }),
-      }
-      const parity = await checkStatusParity(
-        command.suite,
-        { jest: jest.version, provino: provino.version },
-        { paths, reports, candidate },
-      )
-      for (const line of parityLines(parity, 3, candidate)) io.out(line)
-      if (!parity.ok) failed = true
-    } else {
+    if (!jest.ok || !provino.ok) {
       io.out(`status parity (${candidate}): not compared, because a run above failed`)
+      continue
     }
+    const versions = { jest: jest.version, provino: provino.version }
+    if (reference === undefined) {
+      try {
+        reference = await referenceRun(command.suite, versions, {
+          paths,
+          ...(jest.parsed?.jest === undefined ? {} : { report: jest.parsed.jest }),
+        })
+      } catch (error) {
+        if (!(error instanceof HarnessError)) throw error
+        reference = `${error.code}: ${error.message}`
+      }
+    }
+    // The report the run was judged on is compared, not read and validated again.
+    const parity =
+      typeof reference === 'string'
+        ? unavailableParity(reference, candidate)
+        : await checkStatusParity(command.suite, versions, {
+            paths,
+            candidate,
+            reference,
+            ...(provino.parsed?.provino === undefined
+              ? {}
+              : { reports: { provino: provino.parsed.provino } }),
+          })
+    for (const line of parityLines(parity)) io.out(line)
+    if (!parity.ok) failed = true
   }
   return failed ? 1 : 0
 }

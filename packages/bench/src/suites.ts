@@ -163,6 +163,14 @@ export interface WriteSummary {
   readonly removed: number
 }
 
+/**
+ * The line that says what `writeSuite` did.
+ * @public
+ */
+export function describeWrite(spec: SuiteSpec, summary: WriteSummary): string {
+  return `${spec.name}: ${summary.written} files written, ${summary.unchanged} unchanged, ${summary.removed} removed in ${summary.dir}`
+}
+
 async function listFiles(dir: string): Promise<string[]> {
   let entries: Dirent[]
   try {
@@ -274,12 +282,24 @@ export const TIMED_RUNNERS: readonly TimedRunnerName[] = [
 ]
 
 /**
- * The runners that run the `provino` bin on a tree with isolation tiers, and so take `--bin`:
- * each tier's config file.
+ * The runners that run the `provino` bin on a suite's `jest/` or `native/` tree, at an isolation
+ * tier each.
+ * @public
  */
-const TIERED: Readonly<Partial<Record<RunnerName, Readonly<Record<ProvinoIsolation, string>>>>> = {
-  provino: PROVINO_CONFIG,
-  'provino-native': NATIVE_CONFIG,
+export const PROVINO_RUNNERS = ['provino', 'provino-native'] as const
+
+/**
+ * One of the runners that run the `provino` bin on a tiered tree.
+ * @public
+ */
+export type ProvinoRunner = (typeof PROVINO_RUNNERS)[number]
+
+/**
+ * Whether a runner is one of `PROVINO_RUNNERS`.
+ * @public
+ */
+export function isProvinoRunner(runner: RunnerName): runner is ProvinoRunner {
+  return PROVINO_RUNNERS.some((candidate) => candidate === runner)
 }
 
 /**
@@ -298,11 +318,19 @@ export const BIN_KINDS: readonly BinKind[] = ['source', 'built']
 
 const BUILT_BIN = join('dist', 'cli.js')
 
+/** What every runner of the `provino` package shares: its bin, from source, and its cache kind. */
+const PROVINO_BIN = {
+  package: 'provino',
+  nodeArgs: ['--conditions=provino-source'],
+  cacheKind: 'provino',
+} as const
+
 /**
  * How each runner is started: the tree under the suite it runs in, the Node arguments before its
- * bin, its config file, the arguments before `--config <config>`, and the kind of its own cache
- * directory (`cacheDir`, relative to the suite). Provino runs the Jest tree with the Jest dialect,
- * from source (`provino-source`), and keeps its results cache under that tree's `node_modules`.
+ * bin, its config file (or one per isolation tier, for a Provino runner that has tiers), the
+ * arguments before `--config <config>`, and the kind of its own cache directory. Provino runs the
+ * Jest tree with the Jest dialect, from source (`provino-source`), and keeps its results cache under
+ * that tree's `node_modules` (`<tree>/node_modules/.cache/provino`).
  */
 const RUNNER_SETUP: Readonly<
   Record<
@@ -315,12 +343,12 @@ const RUNNER_SETUP: Readonly<
       /** The runner id its results carry: Provino runs the Jest tree, so it is the Jest dialect's. */
       readonly subjectRunner: RunnerId
       readonly nodeArgs: readonly string[]
-      readonly config: string
       readonly args: readonly string[]
       readonly cacheKind: CacheKind
-      /** Relative to the suite; `.cache/<cacheKind>` when left out. */
-      readonly cacheDir?: string
-    }
+    } & (
+      | { readonly config: string }
+      | { readonly configs: Readonly<Record<ProvinoIsolation, string>> }
+    )
   >
 > = {
   jest: {
@@ -338,34 +366,41 @@ const RUNNER_SETUP: Readonly<
     cacheKind: 'vite',
   },
   provino: {
+    ...PROVINO_BIN,
     subjectRunner: 'provino:jest',
     tree: 'jest',
-    nodeArgs: ['--conditions=provino-source'],
-    config: PROVINO_CONFIG.registry,
+    configs: PROVINO_CONFIG,
     args: ['run'],
-    cacheKind: 'provino',
-    cacheDir: 'jest/node_modules/.cache/provino',
   },
   'provino-native': {
+    ...PROVINO_BIN,
     subjectRunner: 'provino:native',
     tree: 'native',
-    package: 'provino',
-    nodeArgs: ['--conditions=provino-source'],
-    config: NATIVE_CONFIG.registry,
+    configs: NATIVE_CONFIG,
     args: ['run'],
-    cacheKind: 'provino',
-    cacheDir: 'native/node_modules/.cache/provino',
   },
   'provino-vitest': {
+    ...PROVINO_BIN,
     subjectRunner: 'provino:vitest',
     tree: 'vitest',
-    package: 'provino',
-    nodeArgs: ['--conditions=provino-source'],
     config: 'vitest.config.ts',
     args: ['vitest', 'run'],
-    cacheKind: 'provino',
-    cacheDir: 'vitest/node_modules/.cache/provino',
   },
+}
+
+/**
+ * The built bin of a resolved package (`<package>/dist/cli.js`), run with no source condition.
+ * Without a `dist`, `BENCH_RUNNER_NOT_BUILT`.
+ */
+function builtPackage(found: RunnerPackage): RunnerPackage {
+  const built = join(found.bin.slice(0, found.bin.length - found.binInPackage.length), BUILT_BIN)
+  if (!existsSync(built)) {
+    throw new BenchError(
+      'BENCH_RUNNER_NOT_BUILT',
+      `${built} does not exist; run pnpm build first (--bin built runs the built bin)`,
+    )
+  }
+  return { version: found.version, bin: built, binInPackage: BUILT_BIN }
 }
 
 function installedPackage(name: string): RunnerPackage {
@@ -435,34 +470,26 @@ export function planRunner(
 ): RunnerPlan {
   const { repoRoot, suitesRoot } = options?.paths ?? DEFAULT_PATHS
   const setup = RUNNER_SETUP[runner]
-  const {
-    args: leading,
-    cacheKind,
-    tree = runner,
-    package: packageName = runner,
-    cacheDir = join('.cache', cacheKind),
-  } = setup
+  const { args: leading, cacheKind, tree = runner, package: packageName = runner } = setup
   const tier = options?.isolation ?? 'registry'
-  const tiers = TIERED[runner]
-  const isolation: IsolationMode = tiers === undefined ? 'runner-default' : tier
-  const config = tiers === undefined ? setup.config : tiers[tier]
-  const bin: BinKind = options?.bin === 'built' && tiers !== undefined ? 'built' : 'source'
+  const tiered = 'configs' in setup
+  const isolation: IsolationMode = tiered ? tier : 'runner-default'
+  const config = tiered ? setup.configs[tier] : setup.config
+  const bin: BinKind =
+    options?.bin === 'built' && packageName === PROVINO_BIN.package ? 'built' : 'source'
   const root = suiteDir(spec, suitesRoot)
   const found = (options?.resolvePackage ?? installedPackage)(packageName)
-  const built = join(found.bin.slice(0, found.bin.length - found.binInPackage.length), BUILT_BIN)
-  if (bin === 'built' && !existsSync(built)) {
-    throw new BenchError(
-      'BENCH_RUNNER_NOT_BUILT',
-      `${built} does not exist; run pnpm build first (--bin built runs the built bin)`,
-    )
-  }
-  const pkg: RunnerPackage =
-    bin === 'built' ? { version: found.version, bin: built, binInPackage: BUILT_BIN } : found
+  const pkg = bin === 'built' ? builtPackage(found) : found
   const nodeArgs = bin === 'built' ? [] : setup.nodeArgs
   const cwd = join(root, tree)
   const args = [...leading, '--config', config, ...(options?.extraArgs ?? [])]
   const compileCache = join(root, '.cache', `node-${runner}`)
-  const toolCache = join(root, cacheDir)
+  const toolCache = join(
+    root,
+    cacheKind === 'provino'
+      ? join(tree, 'node_modules', '.cache', 'provino')
+      : join('.cache', cacheKind),
+  )
 
   const shownBin = relative(cwd, join(PACKAGE_DIR, 'node_modules', packageName, pkg.binInPackage))
   const command = [

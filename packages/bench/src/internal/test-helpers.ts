@@ -253,6 +253,7 @@ export function parityOf(
   extra: Partial<StatusParity> = {},
 ): StatusParity {
   return {
+    candidate: 'provino',
     ok: matched === total,
     referenceTests: total,
     statusMatched: matched,
