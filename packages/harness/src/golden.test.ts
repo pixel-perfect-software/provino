@@ -284,6 +284,22 @@ test('sortStdout "json" records the JSON array of paths in a stream or a file as
   )
 })
 
+test('sortStdout "project" groups lines by their [project] tag and keeps each project’s own order', () => {
+  const observe = (stdout: string) =>
+    observedOf(
+      { capture: ['stdout'], sortStdout: 'project' },
+      { exitCode: 0, stdout, stderr: '' },
+      {},
+      (text) => text,
+      'fixture.json',
+    )
+  const one = '[one] b.test.ts > z\n[one] a.test.ts > y'
+  const two = '[two] a.test.ts > x\n[two] b.test.ts > w'
+  // Either project order is recorded as the same text; the order inside a project is kept.
+  assert.equal(observe(`${one}\n${two}`).stdout, `${one}\n${two}`)
+  assert.equal(observe(`${two}\n${one}`).stdout, `${one}\n${two}`)
+})
+
 test('a json: capture is parsed, with times, the root, frame runs and masks normalized', () => {
   const file = JSON.stringify({
     startTime: 1700000000000,

@@ -34,7 +34,7 @@ export interface RecordedManifest {
     /** The streams and files were recorded as the runner wrote them (roots, `keepLines`, `mask`). */
     readonly raw?: true
     /** `true` sorts the kept lines; `'json'` sorts the elements of the one JSON array they make. */
-    readonly sortStdout?: true | 'json'
+    readonly sortStdout?: true | 'json' | 'project'
     /** `json:` captures the run may leave unwritten: they record as `null`. */
     readonly missingJson?: readonly string[]
     readonly argv?: { readonly jest?: readonly string[] }

@@ -236,6 +236,12 @@ function isPathList(text: string): boolean {
   }
 }
 
+/** `sortStdout: 'project'`: lines grouped by their leading `[project]` tag, each group in its own order. */
+function sortedByProject(lines: readonly string[]): string[] {
+  const tag = (line: string): string => /^\[([^\]]*)\]/.exec(line)?.[1] ?? ''
+  return lines.toSorted((a, b) => compareStrings(tag(a), tag(b)))
+}
+
 /** The elements of the JSON array of strings `lines` make up, sorted (`sortStdout: 'json'`). */
 function sortedJsonArray(lines: readonly string[], stream: string, source: string): string[] {
   let parsed: unknown
@@ -381,6 +387,7 @@ export function observedOf(
     }
     if (spec.sortStdout === true) lines = lines.toSorted(compareStrings)
     if (spec.sortStdout === 'json') lines = sortedJsonArray(lines, name, source)
+    if (spec.sortStdout === 'project') lines = sortedByProject(lines)
     return mask(lines.join('\n'))
   }
   const captured = (name: string): boolean => spec.capture.includes(name)

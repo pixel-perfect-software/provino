@@ -20,6 +20,7 @@ export interface VitestManifest {
     readonly command?: 'list'
     readonly argv?: { readonly vitest?: readonly string[] }
     readonly keepLines?: string
+    readonly sortStdout?: 'project'
   }
 }
 
@@ -169,10 +170,15 @@ export async function prepareOut(root: string): Promise<void> {
 export function keptLines(fixture: VitestFixture, text: string): string {
   const pattern = fixture.manifest.run?.keepLines
   const keep = pattern === undefined ? undefined : new RegExp(pattern)
-  return text
+  const lines = text
     .split('\n')
     .filter((line) => line !== '' && (keep === undefined || keep.test(line)))
-    .join('\n')
+  // `sortStdout: 'project'`, as the recorder applies it: Vitest's project order is not fixed.
+  if (fixture.manifest.run?.sortStdout === 'project') {
+    const tag = (line: string): string => /^\[([^\]]*)\]/.exec(line)?.[1] ?? ''
+    lines.sort((a, b) => (tag(a) < tag(b) ? -1 : tag(a) > tag(b) ? 1 : 0))
+  }
+  return lines.join('\n')
 }
 
 /** `fn` over the fixture written out to a fresh directory, removed afterwards. */

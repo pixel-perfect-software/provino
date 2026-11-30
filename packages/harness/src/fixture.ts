@@ -336,9 +336,12 @@ export interface FixtureRun {
   /**
    * `true` sorts the kept lines. `'json'` reads the kept lines as one JSON array of strings (Jest's
    * `--listTests --json`) and records its elements sorted, one to a line: a list whose order
-   * depends on file sizes and timings is recorded as the set it is.
+   * depends on file sizes and timings is recorded as the set it is. `'project'` groups the kept
+   * lines by their leading `[project]` tag, keeping each project's own lines in the order the
+   * runner printed them: Vitest starts its projects together, so which project lists first is not
+   * fixed, but the order inside one is.
    */
-  readonly sortStdout?: true | 'json'
+  readonly sortStdout?: true | 'json' | 'project'
   /**
    * JSON keys whose number values a `json:` capture records as `"<time>"`: the times and
    * durations of a run, which no two runs share.
@@ -884,7 +887,7 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
     emptyStreams?: ('stdout' | 'stderr')[]
     missingJson?: string[]
     keepLines?: string
-    sortStdout?: true | 'json'
+    sortStdout?: true | 'json' | 'project'
     timeKeys?: string[]
     mask?: string[]
     maskKeys?: string[]
@@ -991,8 +994,8 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
     out.raw = true
   }
   if (sortStdout !== undefined) {
-    if (sortStdout !== true && sortStdout !== 'json') {
-      throw bad('"sortStdout" must be true or "json" (leave it out for off)')
+    if (sortStdout !== true && sortStdout !== 'json' && sortStdout !== 'project') {
+      throw bad('"sortStdout" must be true, "json" or "project" (leave it out for off)')
     }
     out.sortStdout = sortStdout
   }
