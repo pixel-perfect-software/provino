@@ -5,9 +5,12 @@
 //
 // The docblock reader is deliberately narrow: it reads one pragma. The worker reads the full
 // docblock (`@jest-environment` and the rest) when it sets the file's environment up; this one runs
-// in the coordinator before the file is queued, so it reads as little as it can.
+// in the coordinator before the file is queued, and reads a file's first 4 KiB. Under isolation
+// `none` the coordinator reads each test and setup file whole instead (`scanNoneTierFile`): the
+// pragma, and whether the file calls a module mock, which the hoister's prefilter and then its parse
+// decide.
 import { open, readFile } from 'node:fs/promises'
-import { mayHoldMockCalls } from '@provino/transform'
+import { declaresModuleMocks, mayHoldMockCalls } from '@provino/transform'
 import type {
   HoistPolicy,
   IsolationTier,
@@ -144,18 +147,21 @@ export async function readIsolatePragma(path: string): Promise<Pragmas | undefin
 export interface NoneTierScan {
   readonly docblock: Pragmas | undefined
   /**
-   * The file may hold a call `hoist` acts on (`mock`, `unmock`, a dialect's `jest.mock`): the
-   * hoister's own prefilter, so a hit in a comment or a string counts, and a miss means no call the
-   * hoister would move. Such a file runs at `registry`: under `none` its mock would miss a module
-   * an earlier file of the worker loaded, and the modules loaded against it would stay for later ones.
+   * The file calls one of `hoist`'s module-mock calls (`mock`, `unmock`, a dialect's `jest.mock`
+   * or `vi.doMock`): the hoister's prefilter says it may, and its parse finds the call, bound to the
+   * policy's names (a mock function's `.mock`, an import path or a comment is none). Such a file
+   * runs at `registry`: under `none` its mock would miss a module an earlier file of the worker
+   * loaded, and the modules loaded against it would stay for later ones. A call neither finds (a
+   * computed name, a call the policy doesn't list) is refused by the worker's module-mock registry.
    */
   readonly moduleMocks: boolean
 }
 
 /**
  * `NoneTierScan` of the file at `path`, in one read of the whole file (the scan needs all of it, so
- * the pragma comes from the same text). A `null` policy hoists nothing, so no file mocks. A file
- * that can't be read has neither: the worker reports it when it loads the file.
+ * the pragma comes from the same text). Only a file the prefilter passes is parsed. A `null` policy
+ * hoists nothing, so no file mocks. A file that can't be read has neither: the worker reports it
+ * when it loads the file.
  * @public
  */
 export async function scanNoneTierFile(
@@ -170,6 +176,7 @@ export async function scanNoneTierFile(
   }
   return {
     docblock: isolatePragmaOf(source),
-    moduleMocks: hoist !== null && mayHoldMockCalls(source, hoist),
+    moduleMocks:
+      hoist !== null && mayHoldMockCalls(source, hoist) && declaresModuleMocks(source, hoist, path),
   }
 }

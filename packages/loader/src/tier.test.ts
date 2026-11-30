@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nativeHoistPolicy } from '@provino/policy'
-import type { IsolationTier, Pragmas } from '@provino/types'
+import type { HoistPolicy, IsolationTier, Pragmas } from '@provino/types'
 import { describe, expect, it } from 'provino'
 import {
   ISOLATE_PRAGMA,
@@ -189,7 +189,10 @@ describe('readIsolatePragma', () => {
 describe('scanNoneTierFile', () => {
   const hoist = nativeHoistPolicy('provino')
 
-  async function scan(text: string, policy = hoist): ReturnType<typeof scanNoneTierFile> {
+  async function scan(
+    text: string,
+    policy: HoistPolicy | null = hoist,
+  ): ReturnType<typeof scanNoneTierFile> {
     const dir = await mkdtemp(join(tmpdir(), 'provino-tier-scan-'))
     try {
       const path = join(dir, 'a.test.ts')
@@ -205,24 +208,32 @@ describe('scanNoneTierFile', () => {
     expect((await scan(plain)).moduleMocks).toBe(true)
     const renamed = "import { mock as replace } from 'provino'\nreplace('./dep.ts')\n"
     expect((await scan(renamed)).moduleMocks).toBe(true)
+    const typed =
+      "import { mock } from 'provino'\nconst at: string = './dep.ts'\nmock(at as string)\n"
+    expect((await scan(typed)).moduleMocks).toBe(true)
   })
 
-  it('finds none in a file without a mock call, and none for a policy that hoists nothing', async () => {
+  it('finds none where the word is no mock call: a mock function, an import path, a comment', async () => {
+    const calls =
+      "import { expect, fn, it } from 'provino'\nconst spy = fn()\nit('x', () => expect(spy.mock.calls).toEqual([]))\n"
+    expect((await scan(calls)).moduleMocks).toBe(false)
+    const path =
+      "import { it } from 'provino'\nimport { server } from './mocks/server.ts'\nit('x', () => server())\n"
+    expect((await scan(path)).moduleMocks).toBe(false)
+    const comment = "import { it } from 'provino'\n// no mock('./dep.ts') here\nit('x', () => {})\n"
+    expect((await scan(comment)).moduleMocks).toBe(false)
+  })
+
+  it('finds none in a file without a mock call, an unreadable file, or for a policy that hoists nothing', async () => {
     const none =
       "import { expect, fn, it } from 'provino'\nit('x', () => expect(fn()).toBeDefined())\n"
     expect(await scan(none)).toEqual({ docblock: undefined, moduleMocks: false })
-    const mocks = "import { mock } from 'provino'\nmock('./dep.ts')\n"
     expect(
       (await scanNoneTierFile(join(tmpdir(), 'provino-no-such-dir', 'x.ts'), hoist)).moduleMocks,
     ).toBe(false)
-    const dir = await mkdtemp(join(tmpdir(), 'provino-tier-scan-'))
-    try {
-      const path = join(dir, 'a.test.ts')
-      await writeFile(path, mocks)
-      expect((await scanNoneTierFile(path, null)).moduleMocks).toBe(false)
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
+    expect(
+      (await scan("import { mock } from 'provino'\nmock('./dep.ts')\n", null)).moduleMocks,
+    ).toBe(false)
   })
 
   it('reads the pragma from the same text, past 4 KiB too', async () => {
