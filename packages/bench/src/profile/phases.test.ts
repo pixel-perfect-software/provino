@@ -1,15 +1,22 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'provino'
 import { DEFAULT_PATHS } from '../suites.ts'
 import type { CpuFrame } from './cpuprofile.ts'
-import { classifySample, isFileRun, ownedOf, type PhaseRoots, RULE_FUNCTIONS } from './phases.ts'
+import {
+  classifySample,
+  isFileRun,
+  ownedOf,
+  type PhaseRoots,
+  parseRegions,
+  type Region,
+  RULE_FUNCTIONS,
+} from './phases.ts'
 import { cpuFrame } from './test-support.ts'
 
 const SOURCE: PhaseRoots = { kind: 'source', root: '/repo/packages' }
-const BUILT: PhaseRoots = { kind: 'built', root: '/repo/packages/provino/dist' }
+const ROOT = '/repo/packages/provino/dist'
+const BUILT: PhaseRoots = { kind: 'built', root: ROOT }
 const SELF: PhaseRoots = { kind: 'self', root: '/repo/node_modules/provino-runner/dist' }
 
 const frame = cpuFrame
@@ -224,14 +231,12 @@ test('the self roots are the installed runner; packages/*/src there is the code 
   expect(phaseOf([underTest], SELF)).toBe('unattributed')
 })
 
-// A built dist whose chunks hold the bundler's region comments, one file per chunk.
+// A built dist whose chunks hold the bundler's region comments, one text per chunk.
 function builtWith(chunks: Readonly<Record<string, readonly string[]>>): PhaseRoots {
-  const root = mkdtempSync(join(tmpdir(), 'provino-phases-'))
-  for (const [name, lines] of Object.entries(chunks)) {
-    mkdirSync(join(root, name, '..'), { recursive: true })
-    writeFileSync(join(root, name), lines.join('\n'))
-  }
-  return { kind: 'built', root }
+  const regions = new Map<string, readonly Region[]>()
+  for (const [name, lines] of Object.entries(chunks))
+    regions.set(name, parseRegions(lines.join('\n')))
+  return { kind: 'built', root: ROOT, regions }
 }
 
 const at = (root: string, file: string, fn: string, lineNumber: number): CpuFrame => ({
@@ -255,7 +260,7 @@ test("a built frame is placed by the bundle's region comment, as its source file
     ],
     'loading.js': ['// ../transform/src/pipeline.ts', 'function visit() {}'],
   })
-  const { root } = roots
+  const root = ROOT
   expect(phaseOf([at(root, 'shared.js', 'snapshotProperties', 3)], roots)).toBe('environment')
   expect(phaseOf([at(root, 'shared.js', 'restore', 2)], roots)).toBe('environment')
   expect(phaseOf([at(root, 'shared.js', 'createDom', 5)], roots)).toBe('environment')
@@ -266,9 +271,28 @@ test("a built frame is placed by the bundle's region comment, as its source file
   expect(phaseOf([at(root, 'shared.js', 'x', 0)], roots)).toBe('test-runtime')
   // A package's region beats the chunk default of a chunk that holds several.
   expect(phaseOf([at(root, 'loading.js', 'visit', 1)], roots)).toBe('transform')
-  // A chunk that can't be read, or has no regions, falls back to its name.
-  expect(phaseOf([dist('shared.js', 'x')], roots)).toBe('unattributed')
+  // A chunk the map has no regions for falls back to its name.
   expect(phaseOf([frame('x', join(root, 'worker/main.js'))], roots)).toBe('test-runtime')
+  expect(phaseOf([dist('shared.js', 'x')], BUILT)).toBe('test-runtime')
+})
+
+test("a console capture's post, called from a test body, counts to the test body", () => {
+  // Pins what the weak chunk default does today: `post` is in `shared.js` (placed `messaging` by its
+  // region, weakly), under user code, under core's call frame in the same chunk, so the call frame's
+  // rule decides and the write counts to `test-bodies`, not `messaging`.
+  const roots = builtWith({
+    'shared.js': [
+      '// ../core/src/executor/user-call.ts', // 0
+      'function provinoUserCall() {}', // 1
+      '// ../orchestrator/src/worker/console.ts', // 2
+      'function post() {}', // 3
+    ],
+  })
+  const call = at(ROOT, 'shared.js', 'provinoUserCall', 1)
+  const post = at(ROOT, 'shared.js', 'post', 3)
+  expect(phaseOf([post, user, call], roots)).toBe('test-bodies')
+  // Without a test body between them, the same stack is messaging's.
+  expect(phaseOf([post], roots)).toBe('messaging')
 })
 
 test('a frame named toString or constructor is not a special node', () => {

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { USER_CALL_FRAME } from '@provino/core'
 import type { CpuFrame } from './cpuprofile.ts'
@@ -53,12 +52,15 @@ export type Structural = (typeof STRUCTURAL)[number]
  * Which code is the runner's: `source` is `<root>/<package>/src/**` (`root` is the repository's
  * `packages` directory), `built` and `self` are the files of a `dist` directory (`root`),
  * mapped by chunk name. In `self` the runner is the installed one, and every `packages/*` frame is
- * the code under test.
+ * the code under test. `regions` is the bundle's region map as read when the profile was taken
+ * (`parseRegions` per chunk, keyed by the chunk's path inside `root`); without it a built frame is
+ * placed by its chunk's name alone.
  * @public
  */
 export interface PhaseRoots {
   readonly kind: 'source' | 'built' | 'self'
   readonly root: string
+  readonly regions?: RegionMap
 }
 
 /**
@@ -112,38 +114,54 @@ function plainName(name: string): string {
 // A bundler writes `// ../<package>/src/<file>.ts` above each module it inlines.
 const REGION_COMMENT = /^\/\/ (?:\.\.\/([^ ]+\.(?:ts|js|mjs|cjs))|(node_modules\/\S+))$/
 
-interface Region {
+/**
+ * Where a source file's code starts in a built chunk: the 0-based line of the bundle's comment.
+ * @public
+ */
+export interface Region {
   readonly line: number
   readonly source: string
 }
 
-// A chunk's regions, read once: `null` for a file that can't be read (no chunk, or none to map).
-const REGIONS = new Map<string, readonly Region[] | null>()
+/**
+ * Each chunk's regions, by the chunk's path inside the `dist` directory. A chunk with none is
+ * present with an empty list.
+ * @public
+ */
+export type RegionMap = ReadonlyMap<string, readonly Region[]>
 
-function regionsOf(path: string): readonly Region[] | null {
-  const known = REGIONS.get(path)
-  if (known !== undefined) return known
-  let regions: Region[] | null = null
-  try {
-    const found: Region[] = []
-    const lines = readFileSync(path, 'utf8').split('\n')
-    for (let line = 0; line < lines.length; line++) {
-      const match = REGION_COMMENT.exec(lines[line] ?? '')
-      const source = match?.[1] ?? match?.[2]
-      if (source !== undefined) found.push({ line, source })
-    }
-    regions = found.length === 0 ? null : found
-  } catch {
-    regions = null
+/**
+ * The chunks whose frames the regions place: the ones that hold several packages. A summary notes
+ * one of these that yields no regions, which means the bundler's comment format changed.
+ * @public
+ */
+export const REGION_CHUNKS: readonly string[] = ['loading.js', 'shared.js']
+
+/**
+ * The regions of one chunk's text, in line order.
+ * @public
+ */
+export function parseRegions(text: string): readonly Region[] {
+  const found: Region[] = []
+  const lines = text.split('\n')
+  for (let line = 0; line < lines.length; line++) {
+    const match = REGION_COMMENT.exec(lines[line] ?? '')
+    const source = match?.[1] ?? match?.[2]
+    if (source !== undefined) found.push({ line, source })
   }
-  REGIONS.set(path, regions)
-  return regions
+  return found
 }
 
-/** The source file whose region holds `line` (0-based, as V8 numbers it) of a built chunk. */
-function sourceAt(path: string, line: number): string | undefined {
-  const regions = regionsOf(path)
-  if (regions === null) return undefined
+/**
+ * The names in `REGION_CHUNKS` that `regions` holds no region for.
+ * @public
+ */
+export function chunksWithoutRegions(regions: RegionMap): readonly string[] {
+  return REGION_CHUNKS.filter((name) => (regions.get(name)?.length ?? 0) === 0)
+}
+
+/** The source file whose region holds `line` (0-based, as V8 numbers it). */
+function sourceAt(regions: readonly Region[], line: number): string | undefined {
   let low = 0
   let high = regions.length - 1
   let found: Region | undefined
@@ -166,15 +184,14 @@ function ownedUncached(frame: CpuFrame, roots: PhaseRoots): OwnedFrame | undefin
   if (path === undefined) return undefined
   const inside = insideOf(path, roots.root)
   if (inside === undefined) return undefined
+  const fn = plainName(frame.functionName)
   if (roots.kind === 'source') {
     // `<package>/src/…` only: a generated suite under `bench/.suites` is not the runner's.
-    if (!SOURCE_FILE.test(inside)) return undefined
-  } else if (inside.includes('node_modules/')) {
-    return undefined
+    return SOURCE_FILE.test(inside) ? { where: inside, fn } : undefined
   }
-  const fn = plainName(frame.functionName)
-  if (roots.kind === 'source') return { where: inside, fn }
-  const source = sourceAt(path, frame.lineNumber)
+  if (inside.includes('node_modules/')) return undefined
+  const regions = roots.regions?.get(inside)
+  const source = regions === undefined ? undefined : sourceAt(regions, frame.lineNumber)
   return source === undefined ? { where: inside, fn } : { where: inside, fn, source }
 }
 
@@ -303,6 +320,14 @@ const PACKAGE_PHASES: Readonly<Record<string, Phase>> = {
   reporters: 'reporting',
 }
 
+/** The phase of a `<package>/src/<file>` path: a file's own rule, else its package's. */
+function sourcePhase(file: string): Phase | undefined {
+  for (const [pattern, phase] of SOURCE_PATHS) {
+    if (pattern.test(file)) return phase
+  }
+  return PACKAGE_PHASES[file.slice(0, file.indexOf('/'))]
+}
+
 /**
  * A built chunk's phase, first match wins. `loading.js` and `shared.js` each hold several packages
  * (the second is also where the engine is), so their phase is a default that a function rule of
@@ -352,10 +377,7 @@ function ruleFor(owned: OwnedFrame, roots: PhaseRoots, worker: boolean): Found {
     }
   }
   if (source) {
-    for (const [pattern, phase] of SOURCE_PATHS) {
-      if (pattern.test(owned.where)) return { phase, weak: false }
-    }
-    const phase = PACKAGE_PHASES[owned.where.slice(0, owned.where.indexOf('/'))]
+    const phase = sourcePhase(owned.where)
     return phase === undefined ? unplaced(worker) : { phase, weak: false }
   }
   // The bundle's region comment says which package's code the frame is: the source rules place it
@@ -364,12 +386,8 @@ function ruleFor(owned: OwnedFrame, roots: PhaseRoots, worker: boolean): Found {
   if (owned.source !== undefined) {
     // The chunk's weakness stays: a function rule further out in a chunk that holds several
     // packages still decides, as it did before the regions were read.
-    const weak = chunk?.[2] ?? false
-    for (const [pattern, phase] of SOURCE_PATHS) {
-      if (pattern.test(owned.source)) return { phase, weak }
-    }
-    const phase = PACKAGE_PHASES[owned.source.slice(0, owned.source.indexOf('/'))]
-    if (phase !== undefined) return { phase, weak }
+    const phase = sourcePhase(owned.source)
+    if (phase !== undefined) return { phase, weak: chunk?.[2] ?? false }
   }
   if (chunk !== undefined) return { phase: chunk[1], weak: chunk[2] }
   return unplaced(worker)
