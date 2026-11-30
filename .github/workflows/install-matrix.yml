@@ -445,6 +445,27 @@ jobs:
           cd app
           yarn node -e 'console.log("NODE_OPTIONS=" + process.env.NODE_OPTIONS); console.log("execArgv=" + JSON.stringify(process.execArgv))'
           ls -a
+          echo "::group::in band (-i)"
+          yarn run provino jest --ci -i || true
+          echo "::endgroup::"
+          echo "::group::worker threads"
+          yarn run provino jest --ci --workerThreads || true
+          echo "::endgroup::"
+          # loading.js imported in this process, then in a fork of it with the same environment.
+          cat > probe.mjs <<'PROBE'
+          import { fork } from "node:child_process"
+          const loading = new URL("./loading.js", import.meta.resolve("provino"))
+          const where = process.argv[2] ?? "parent"
+          try {
+            await import(loading.href)
+            console.log(where + ": loading.js imported")
+          } catch (error) {
+            console.log(where + ": " + error.code + " " + error.message.split("\n")[0])
+          }
+          console.log(where + " NODE_OPTIONS=" + process.env.NODE_OPTIONS)
+          if (where === "parent") fork(new URL(import.meta.url).pathname, ["fork"], { stdio: "inherit" })
+          PROBE
+          yarn node probe.mjs || true
       - name: Verdaccio's log
         if: ${{ failure() && startsWith(matrix.os, 'ubuntu') }}
         run: docker logs verdaccio 2>&1 | tail -n 60
