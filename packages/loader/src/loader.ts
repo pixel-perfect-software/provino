@@ -89,6 +89,19 @@ export const createLoader: CreateLoader = (options) => {
     registry.context = context
     // The shared registry outlives the file: it counts what this file asks for (`loadedModules`).
     if (registryOptions.tier === 'none') registry.beginFile()
+    /**
+     * Under `none` every file of the worker shares one module graph, so no module mock there is
+     * right: it would miss a module an earlier file loaded and leave the modules loaded against it
+     * for later files. The coordinator runs a file whose mock call it can see at `registry` (D223);
+     * one it could not see (a call its hoist policy doesn't list, a computed name) gets here, from
+     * any dialect, and is refused rather than half applied.
+     */
+    const refuseSharedMock = (specifier: string, from: string): never => {
+      throw new LoaderError(
+        'LOADER_MOCK_ISOLATION_NONE',
+        `A module mock of '${specifier}' was registered from ${from} while ${testFile} ran under isolation 'none': every test file of a worker shares one module graph there, so the mock would miss a module an earlier file loaded and leave the modules loaded with it for later files. Provino runs a file at 'registry' when it can see a module-mock call in it or in a setup file, but it could not see this one: give the file a '@provino-isolate registry' docblock, or use isolation: 'registry'.`,
+      )
+    }
     const needMocks = (): ModuleMockRegistry => {
       if (mocks === null) {
         throw new LoaderError(
@@ -140,6 +153,7 @@ export const createLoader: CreateLoader = (options) => {
       requireActual: <T>(specifier: string, parent?: ModuleId | null) =>
         registry.actualSync(actualId(specifier, importer(parent))) as T,
       registerMock: (specifier, parent, spec, mockOptions) => {
+        if (registryOptions.tier === 'none') refuseSharedMock(specifier, importer(parent))
         needMocks().register(specifier, spec, {
           from: importer(parent),
           ...(mockOptions?.virtual === true ? { virtual: true } : {}),
