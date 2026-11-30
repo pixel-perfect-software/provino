@@ -24,8 +24,7 @@ name: Install matrix
 
 on:
   workflow_dispatch:
-    # Which `cell` jobs run (each a JSON array; the defaults are the whole matrix; `yarn-4-pnp`, Yarn's
-    # Plug'n'Play linker, is a cell only when asked for, see wiki/compatibility.md), and whether the
+    # Which `cell` jobs run (each a JSON array; the defaults are the whole matrix), and whether the
     # other jobs run too. One cell: `-f os='["ubuntu-24.04"]' -f pm='["yarn-4-pnp"]' -f node='["24"]'
     # -f cells-only=true`.
     inputs:
@@ -34,7 +33,7 @@ on:
         default: '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025"]'
       pm:
         description: JSON array of package manager ids for the cell jobs
-        default: '["npm-11", "npm-12", "pnpm-12", "yarn-4-nm", "bun"]'
+        default: '["npm-11", "npm-12", "pnpm-12", "yarn-4-nm", "yarn-4-pnp", "bun"]'
       node:
         description: JSON array of Node versions for the cell jobs
         default: '["22.15.0", "24", "26"]'
@@ -439,33 +438,6 @@ jobs:
           . ci/support/support.sh
           pm_setup "$PM_ID"
           expect_suite_passes
-      - name: What a Yarn run hands Node
-        if: ${{ failure() && startsWith(matrix.pm, 'yarn') }}
-        run: |
-          cd app
-          yarn node -e 'console.log("NODE_OPTIONS=" + process.env.NODE_OPTIONS); console.log("execArgv=" + JSON.stringify(process.execArgv))'
-          ls -a
-          echo "::group::in band (-i)"
-          yarn run provino jest --ci -i || true
-          echo "::endgroup::"
-          echo "::group::worker threads"
-          yarn run provino jest --ci --workerThreads || true
-          echo "::endgroup::"
-          # loading.js imported in this process, then in a fork of it with the same environment.
-          cat > probe.mjs <<'PROBE'
-          import { fork } from "node:child_process"
-          const loading = new URL("./loading.js", import.meta.resolve("provino"))
-          const where = process.argv[2] ?? "parent"
-          try {
-            await import(loading.href)
-            console.log(where + ": loading.js imported")
-          } catch (error) {
-            console.log(where + ": " + error.code + " " + error.message.split("\n")[0])
-          }
-          console.log(where + " NODE_OPTIONS=" + process.env.NODE_OPTIONS)
-          if (where === "parent") fork(new URL(import.meta.url).pathname, ["fork"], { stdio: "inherit" })
-          PROBE
-          yarn node probe.mjs || true
       - name: Verdaccio's log
         if: ${{ failure() && startsWith(matrix.os, 'ubuntu') }}
         run: docker logs verdaccio 2>&1 | tail -n 60
