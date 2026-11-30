@@ -9,7 +9,7 @@
 // `require` resolves it, which is the file Node's own error names. A package with an `exports` map
 // keeps Node's error, as does every relative or absolute specifier.
 import { readFileSync } from 'node:fs'
-import { createRequire, findPackageJSON, registerHooks } from 'node:module'
+import { createRequire, registerHooks } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { packageDirOf } from './graph/package-dir.ts'
 
@@ -57,12 +57,20 @@ function hasNoExports(manifestPath: string): boolean {
  * the code is ERR_MODULE_NOT_FOUND or ERR_UNSUPPORTED_DIR_IMPORT, the importer is a file under
  * `node_modules`, and the specifier names a subpath of a package with no `exports` map. Otherwise
  * `undefined`, and Node's error stands.
+ *
+ * `resolveSpecifier` is how the package's own `package.json` is found: the hook's `nextResolve`, so
+ * every resolve hook in the thread is asked, as under Yarn's Plug'n'Play, whose packages no
+ * `node_modules` directory holds (`module.findPackageJSON` with a bare name runs Node's built-in
+ * lookup alone, which found nothing there and left this fallback silently idle). A package that
+ * has an `exports` map is left alone, so a `package.json` it does not export
+ * (ERR_PACKAGE_PATH_NOT_EXPORTED) is the same answer as one it exports with an `exports` map: none.
  * @internal
  */
 export function legacySubpathTarget(
   specifier: string,
   parentURL: string | undefined,
   error: unknown,
+  resolveSpecifier: (specifier: string) => string,
 ): string | undefined {
   const code = (error as { readonly code?: unknown } | null)?.code
   if (typeof code !== 'string' || !RETRIED.has(code)) return undefined
@@ -73,8 +81,8 @@ export function legacySubpathTarget(
   // path, an absent package); the hook must rethrow Node's, so every such case is no answer.
   try {
     if (packageDirOf(fileURLToPath(parentURL)) === null) return undefined
-    const manifest = findPackageJSON(bare.name, parentURL)
-    if (manifest === undefined || !hasNoExports(manifest)) return undefined
+    const manifest = fileURLToPath(resolveSpecifier(`${bare.name}/package.json`))
+    if (!hasNoExports(manifest)) return undefined
     return pathToFileURL(createRequire(manifest).resolve(`./${bare.subpath}`)).href
   } catch {
     return undefined
@@ -96,7 +104,12 @@ export function installLegacySubpathFallback(): () => void {
       try {
         return nextResolve(specifier, context)
       } catch (error) {
-        const url = legacySubpathTarget(specifier, context.parentURL, error)
+        const url = legacySubpathTarget(
+          specifier,
+          context.parentURL,
+          error,
+          (name) => nextResolve(name, context).url,
+        )
         if (url === undefined) throw error
         return { url, shortCircuit: true }
       }
