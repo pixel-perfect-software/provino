@@ -1,0 +1,9 @@
+{
+  "description": "Track 8 R5: `instanceof` checks made by code jsdom runs inside the window (a `<script>` element, under `runScripts: 'dangerously'`) under Jest, where the test runs in the same vm context. Each script writes its answer on the document, which the test reads.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "jsdom"
+    }
+  }
+}

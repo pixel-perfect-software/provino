@@ -1,0 +1,9 @@
+{
+  "description": "Track 8 R5: whether a jsdom `DOMException` is an instance of the test's own `Error` under Jest (the window is its own vm context there, and jsdom links `DOMException.prototype` to the window's `Error.prototype`). Backs `orchestrator.windowIntrinsics` with `env/realm-instanceof`.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "jsdom"
+    }
+  }
+}
