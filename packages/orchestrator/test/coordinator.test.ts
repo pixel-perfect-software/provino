@@ -25,7 +25,7 @@ import type {
   ScheduleInput,
   TaskId,
 } from '@provino/types'
-import { afterAll, describe, it } from 'provino'
+import { afterAll, describe, expect, it } from 'provino'
 import {
   assertWorkersGone,
   Collect,
@@ -580,6 +580,21 @@ describe('runProject over inline workers', () => {
       'teardown failed',
       'teardown failed',
     ])
+  })
+
+  it('fails each file a worker could not start for with the start’s own error, not a generic one', async () => {
+    // The worker's runner threw in `start` (here the environment's `prepare`), so every file it is
+    // handed is charged that error and has no `file-end`. The file's result carries the error, as
+    // Jest's `onFailure` does for a suite that failed to run.
+    const p = await makeProject({ 'a.test.js': "test('a', () => {})" })
+    const project = runtimeProject(p.dir, { environmentOptions: { failPrepare: true } })
+    const { summary } = await run(project, { pool: { kind: 'inline', maxWorkers: 1 } })
+    const states = summary.files.map((result) => [
+      result.file.path,
+      result.state,
+      result.errors.map((error) => error.message),
+    ])
+    expect(states).toEqual([['a.test.js', 'fail', ['prepare failed']]])
   })
 
   it('rejects an invalid test name pattern before anything starts', async () => {

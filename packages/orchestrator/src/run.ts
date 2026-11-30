@@ -495,6 +495,8 @@ interface FileRules {
   readonly collected: number
   /** The worker's runner failed the file after it ran (`FileDispatch.runnerFailed`). */
   readonly runnerFailed: boolean
+  /** The errors the worker's runner charged to the file (`FileDispatch.runnerErrors`). */
+  readonly runnerErrors: readonly SerializedError[]
   /** An error was charged to the file after its `file-end` (`FileDispatch.failedAfterEnd`). */
   readonly failedAfterEnd: boolean
   readonly todoOnlyFile: 'pass' | 'skip'
@@ -1185,6 +1187,7 @@ export async function runProjectsOn(
         ended: dispatch.todo,
         collected: dispatch.tests,
         runnerFailed: dispatch.runnerFailed,
+        runnerErrors: dispatch.runnerErrors,
         failedAfterEnd: dispatch.failedAfterEnd,
         todoOnlyFile: member.project.policy.orchestrator.todoOnlyFile,
         failsWithNoTests: failsWithNoTests(
@@ -1890,6 +1893,10 @@ function resultOf(
       return failed(0, [serializeError(outcome.error)], outcome.exit)
     case 'done': {
       if (end === undefined) {
+        // The runner threw before the file could end (its `start` failed: an environment that
+        // can't load, a loader hook missing in the worker): that error is the file's, as Jest's
+        // `onFailure` reports a suite that failed to run.
+        if (rules.runnerErrors.length > 0) return failed(elapsedMs, [...rules.runnerErrors])
         return failed(elapsedMs, [
           {
             name: 'Error',
