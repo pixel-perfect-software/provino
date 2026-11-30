@@ -3627,8 +3627,8 @@ export interface StaticMockCall {
 
 // @public
 export interface StopProgress {
-    readonly acknowledged: boolean;
     readonly linkClosed: boolean;
+    readonly stopped: boolean;
 }
 
 // @public

@@ -81,7 +81,13 @@ export interface PoolDeps {
    * took had reported) but whose process did not exit within the teardown timeout, and was killed.
    * Without it the warning is dropped.
    */
-  readonly onWarning?: (message: string, workerId: number) => void
+  readonly onWarning?: (message: string) => void
+  /**
+   * Whether the workers' processes write data as they exit (an outside collector's
+   * `NODE_V8_COVERAGE` profile, which Node writes during `process.exit`). Then a kill after the
+   * deadline can lose or truncate it, so a hung exit stays an error. Default: no.
+   */
+  readonly exitWritesData?: () => boolean
   /** Aborting it behaves like `close`, and files that were running or waiting are `aborted`. */
   readonly signal?: AbortSignal
   /**
@@ -507,14 +513,21 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     if (exit === undefined || slot.diedBusy || slot.killedFor !== undefined) return
     if (exit.type === 'exit' && exit.code === 0) return
     // It answered `stopped`, so its files were done: only its exit hung (an `exit` listener, a
-    // native addon's teardown), and the transport has killed it. Jest and Vitest warn here too.
-    if (exit.type === 'timeout' && exit.phase === 'stop' && exit.stop?.acknowledged === true) {
-      deps.onWarning?.(
-        `Worker ${slot.id} stopped, but its process did not exit and was killed (${describeExit(exit)})`,
-        slot.id,
-      )
-      return
+    // native addon's teardown), and the transport ended it. Jest and Vitest warn here too. Provino's
+    // own coverage and snapshot data go out in `runner.stop`, before `stopped`, so the kill
+    // can't lose them; data a process writes at exit (an outside `NODE_V8_COVERAGE`) can be lost,
+    // so with that set the hung exit stays an error.
+    if (exit.type === 'timeout' && exit.phase === 'stop' && exit.stop?.stopped === true) {
+      if (deps.exitWritesData?.() !== true) {
+        deps.onWarning?.(
+          `Worker ${slot.id} stopped, but did not exit in time (${describeExit(exit)}); data a process writes at exit may be incomplete`,
+        )
+        return
+      }
     }
+    // An unanswered stop keeps failing the run, though Jest and Vitest only warn there: Provino's
+    // coverage and snapshot summaries arrive with the stop's answer, so a missing answer can mean
+    // lost data.
     const lost = (): void =>
       report(
         new OrchestratorError(

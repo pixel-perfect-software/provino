@@ -4,6 +4,7 @@
 // says how far the stop got. Real forked workers with a short teardown timeout; every pid is checked
 // gone afterwards (`run` in `support.ts`).
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import { exitCodeFor } from '@provino/orchestrator'
 import { afterAll, describe, it } from 'provino'
 import { fixture, run, runtimeProject, trackedProjects } from './support.ts'
@@ -36,6 +37,30 @@ describe('a worker that runs out its teardown timeout', () => {
         `Provino: warning: Worker 1 .*timed out during stop \\(${TEARDOWN_TIMEOUT_MS} ms; stop sent, stopped received, link closed, process not exited\\)`,
       ),
     )
+  })
+
+  it('answered its stop but did not exit, with an outside V8 coverage collector on: the exit is data to wait for, so the run fails', async () => {
+    const made = await makeProject({ 'a.test.js': passing })
+    const project = runtimeProject(made.dir)
+    const { summary, stderr, pids } = await run(project, {
+      entry: fixture('hung-exit-worker.ts'),
+      pool: {
+        kind: 'forks',
+        maxWorkers: 1,
+        teardownTimeoutMs: TEARDOWN_TIMEOUT_MS,
+        workerEnv: { NODE_V8_COVERAGE: join(made.dir, 'v8-coverage') },
+      },
+    })
+    assert.equal(pids.length, 1, 'one worker ran, and it is gone')
+    assert.equal(summary.reason, 'failed')
+    assert.equal(summary.unhandled.length, 1)
+    assert.match(
+      summary.unhandled[0]?.message ?? '',
+      new RegExp(
+        `Worker 1 exited while it ran no file \\(timed out during stop \\(${TEARDOWN_TIMEOUT_MS} ms; stop sent, stopped received, link closed, process not exited\\)\\)`,
+      ),
+    )
+    assert.doesNotMatch(stderr.text, /warning/)
   })
 
   it('never answered its stop: the run fails, and the error says the stop was sent and not answered', async () => {

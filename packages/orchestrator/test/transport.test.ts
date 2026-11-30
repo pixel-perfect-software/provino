@@ -122,7 +122,7 @@ for (const kind of ['forks', 'threads'] as const) {
         type: 'timeout',
         phase: 'stop',
         limitMs: 50,
-        stop: { acknowledged: false, linkClosed: false },
+        stop: { stopped: false, linkClosed: false },
       }
       assert.deepEqual(await connection.exited, timedOut)
       await assert.rejects(running, (error: unknown) => {
@@ -211,7 +211,7 @@ describe('forks transport, escalation', () => {
       type: 'timeout',
       phase: 'stop',
       limitMs: 50,
-      stop: { acknowledged: false, linkClosed: false },
+      stop: { stopped: false, linkClosed: false },
     })
     assert.deepEqual(signals, ['SIGTERM', 'SIGKILL'])
   })

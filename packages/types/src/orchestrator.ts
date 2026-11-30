@@ -112,7 +112,7 @@ export type WorkerExit =
  */
 export interface StopProgress {
   /** The worker sent `stopped`: its runner's stop ran, after every file it took had reported. */
-  readonly acknowledged: boolean
+  readonly stopped: boolean
   /** Its message link closed (a fork's IPC channel disconnected, a thread's port closed). */
   readonly linkClosed: boolean
 }

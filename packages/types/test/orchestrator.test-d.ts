@@ -311,14 +311,14 @@ expectTypeOf<{
   type: 'timeout'
   phase: 'stop'
   limitMs: number
-  stop: { acknowledged: true; linkClosed: false }
+  stop: { stopped: true; linkClosed: false }
 }>().toExtend<WorkerExit>()
 expectTypeOf<StopProgress>().toEqualTypeOf<{
-  readonly acknowledged: boolean
+  readonly stopped: boolean
   readonly linkClosed: boolean
 }>()
 // @ts-expect-error a stop's progress names both steps
-const halfProgress: StopProgress = { acknowledged: true }
+const halfProgress: StopProgress = { stopped: true }
 // A pool ends a worker for a file's deadline through the transport; only that wait is its own.
 expectTypeOf<Transport['terminate']>().parameters.toEqualTypeOf<
   [force: boolean, timeout?: { readonly phase: 'file'; readonly limitMs: number } | undefined]
