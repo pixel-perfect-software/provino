@@ -595,6 +595,9 @@ describe('runProject over inline workers', () => {
       result.errors.map((error) => error.message),
     ])
     expect(states).toEqual([['a.test.js', 'fail', ['prepare failed']]])
+    // The error is the file's result, so it is not also an unhandled error of the run (a reporter
+    // would print it twice, and `fail-run` count it twice).
+    expect(summary.unhandled).toEqual([])
   })
 
   it('rejects an invalid test name pattern before anything starts', async () => {

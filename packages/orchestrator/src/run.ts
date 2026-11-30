@@ -1179,6 +1179,14 @@ export async function runProjectsOn(
         // names the worker whose failed start the file's error is.
         await bus.emit('file:start', entry.info, outcome.workerId)
       }
+      if (outcome.type === 'done' && dispatch.result === undefined) {
+        // The runner's errors became this file's result, so they are not also unhandled errors of
+        // the run (`resultOf`): the default reporter would print them twice, and `fail-run` count them twice.
+        for (const error of dispatch.runnerErrors) {
+          const at = unhandled.lastIndexOf(error)
+          if (at !== -1) unhandled.splice(at, 1)
+        }
+      }
       if (outcome.type === 'done' && outcome.done.snapshot !== undefined) {
         entry.member.snapshots.aggregate.add(outcome.done.snapshot, entry.file.path)
       }
