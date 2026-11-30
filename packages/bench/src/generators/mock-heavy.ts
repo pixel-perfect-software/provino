@@ -89,16 +89,18 @@ function planMocks(index: number): MockPlan {
   throw new RangeError(`no reachable mock set for mock-heavy file ${index}`)
 }
 
-// One factory mock of a graph module: Jest's `jest.mock`, Vitest's `vi.mock`, or Provino's own
-// `mock` and `fn` (imported from `provino`), all returning the same namespace.
+// Each flavour's mock call and mock function: Jest's `jest.mock`, Vitest's `vi.mock`, or Provino's
+// own `mock` and `fn` (imported from `provino`).
+const MOCK_API: Readonly<Record<Flavour, readonly [mock: string, fn: string]>> = {
+  cjs: ['jest.mock', 'jest.fn'],
+  esm: ['vi.mock', 'vi.fn'],
+  native: ['mock', 'fn'],
+}
+
+// One factory mock of a graph module, all flavours returning the same namespace.
 function mockLine(flavour: Flavour, module: number, value: number): string {
   const name = graphName(module)
-  const [mock, fn] =
-    flavour === 'cjs'
-      ? ['jest.mock', 'jest.fn']
-      : flavour === 'esm'
-        ? ['vi.mock', 'vi.fn']
-        : ['mock', 'fn']
+  const [mock, fn] = MOCK_API[flavour]
   return `${mock}('../src/graph/${name}.js', () => ({ name: '${name}', compute: ${fn}(() => ${value}) }))`
 }
 

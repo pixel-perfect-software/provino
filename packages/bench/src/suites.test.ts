@@ -25,6 +25,18 @@ function suite(name: string): SuiteSpec {
   return parseSuiteName(name)
 }
 
+// The read-only tests share one build of a suite, made in the first test that needs it. The
+// determinism tests build twice on purpose.
+const built = new Map<string, readonly GeneratedFile[]>()
+function buildOnce(name: string): readonly GeneratedFile[] {
+  let files = built.get(name)
+  if (files === undefined) {
+    files = buildSuite(suite(name))
+    built.set(name, files)
+  }
+  return files
+}
+
 function file(files: readonly GeneratedFile[], path: string): string {
   const found = files.find((candidate) => candidate.path === path)
   assert.ok(found, `${path} was not generated`)
@@ -108,7 +120,7 @@ test('generation is deterministic: building twice gives identical bytes', () => 
 })
 
 test('jsdom-N is deterministic, is the same bodies in all three trees, and runs in jsdom at one origin', () => {
-  const files = buildSuite(suite('jsdom-3'))
+  const files = buildOnce('jsdom-3')
   const again = buildSuite(suite('jsdom-3'))
   assert.deepEqual(files, again)
   const trees = { jest: 'cjs', vitest: 'esm', native: 'native' }
@@ -156,7 +168,7 @@ test('jsdom-N is deterministic, is the same bodies in all three trees, and runs 
     file(files, 'vitest/vitest.config.ts'),
     /^ {4}environmentOptions: \{ jsdom: \{ url: 'http:\/\/localhost\/' \} \},$/m,
   )
-  const plain = buildSuite(suite('app-2'))
+  const plain = buildOnce('app-2')
   assert.equal(JSON.parse(file(plain, 'jest/jest.config.json')).testEnvironmentOptions, undefined)
   assert.doesNotMatch(file(plain, 'native/provino.config.ts'), /environment/)
   assert.doesNotMatch(file(plain, 'vitest/vitest.config.ts'), /environmentOptions/)
@@ -224,7 +236,7 @@ test('regenerating keeps anything under a node_modules directory, such as Provin
 
 test('the two flavours are one model: same files, same test bodies, different module syntax', () => {
   for (const name of ['app-3', 'mock-heavy-3', 'isolate-heavy']) {
-    const files = buildSuite(suite(name))
+    const files = buildOnce(name)
     const jestTests = under(files, 'jest/tests/')
     const vitestTests = under(files, 'vitest/tests/')
     assert.ok(jestTests.length > 0)
@@ -249,7 +261,7 @@ test('the two flavours are one model: same files, same test bodies, different mo
 })
 
 test('every suite ships the configs, with Jest’s setup hook spelled setupFilesAfterEnv', () => {
-  const files = buildSuite(suite('app-2'))
+  const files = buildOnce('app-2')
   const jestConfig = JSON.parse(file(files, 'jest/jest.config.json'))
   assert.equal(jestConfig.testEnvironment, 'node')
   assert.deepEqual(jestConfig.setupFilesAfterEnv, ['<rootDir>/setup.js'])
@@ -297,7 +309,7 @@ test('every suite ships the configs, with Jest’s setup hook spelled setupFiles
 
 test('every kind of suite ships a Provino config that says what its jest.config.json says', () => {
   for (const name of ['app-2', 'mock-heavy-2', 'isolate-heavy']) {
-    const files = buildSuite(suite(name))
+    const files = buildOnce(name)
     const jestConfig = JSON.parse(file(files, 'jest/jest.config.json'))
     const strip = (path: string): string => path.replace('<rootDir>/', './')
     const include = jestConfig.testMatch.map((pattern: string) => pattern.replace('<rootDir>/', ''))
@@ -324,7 +336,7 @@ test('every kind of suite ships a Provino config that says what its jest.config.
 })
 
 test('app-N has N files of exactly 8 tests, over a 24-module graph', () => {
-  const files = buildSuite(suite('app-3'))
+  const files = buildOnce('app-3')
   for (const flavour of ['jest', 'vitest']) {
     const tests = under(files, `${flavour}/tests/`)
     assert.equal(tests.length, 3)
@@ -337,7 +349,7 @@ test('app-N has N files of exactly 8 tests, over a 24-module graph', () => {
 })
 
 test('mock-heavy-N mocks 3 graph modules per file with factories, using each flavour’s API', () => {
-  const files = buildSuite(suite('mock-heavy-3'))
+  const files = buildOnce('mock-heavy-3')
   const mockFactory = (tool: string): RegExp =>
     new RegExp(
       `^${tool}\\.mock\\('\\.\\./src/graph/(m\\d\\d)\\.js', \\(\\) => \\(\\{ name: '\\1', compute: ${tool}\\.fn\\(\\(\\) => \\d+\\) \\}\\)\\)$`,
@@ -360,7 +372,7 @@ test('mock-heavy-N mocks 3 graph modules per file with factories, using each fla
 })
 
 test('a mock-heavy mock is never a direct import of its consumer, so it applies transitively', () => {
-  const files = buildSuite(suite('mock-heavy-8'))
+  const files = buildOnce('mock-heavy-8')
   for (const generated of under(files, 'jest/tests/')) {
     const consumer = /src\/consumers\/(c\d)\.js/.exec(generated.contents)?.[1]
     assert.ok(consumer)
@@ -374,7 +386,7 @@ test('a mock-heavy mock is never a direct import of its consumer, so it applies 
 })
 
 test('isolate-heavy has 30 files that each import one module of about 2 MB', () => {
-  const files = buildSuite(suite('isolate-heavy'))
+  const files = buildOnce('isolate-heavy')
   for (const flavour of ['jest', 'vitest']) {
     const tests = under(files, `${flavour}/tests/`)
     assert.equal(tests.length, 30)
@@ -643,7 +655,7 @@ test('a planned runner becomes a subject at the runner default isolation', () =>
 
 test('the native tree has the Jest tree’s test names and bodies, with Provino’s API imported', () => {
   for (const name of ['app-3', 'mock-heavy-3', 'isolate-heavy']) {
-    const files = buildSuite(suite(name))
+    const files = buildOnce(name)
     const jestTests = under(files, 'jest/tests/')
     const nativeTests = under(files, 'native/tests/')
     assert.ok(jestTests.length > 0)
@@ -667,7 +679,7 @@ test('the native tree has the Jest tree’s test names and bodies, with Provino�
 })
 
 test('the native tree ships a plain-object config per tier, a module package and a setup that imports its API', () => {
-  const files = buildSuite(suite('app-2'))
+  const files = buildOnce('app-2')
   assert.equal(
     file(files, 'native/provino.config.ts'),
     [
@@ -691,7 +703,7 @@ test('the native tree ships a plain-object config per tier, a module package and
 })
 
 test('a native mock-heavy file hoists three mock(...) lines above its other imports, none in its consumer', () => {
-  const files = buildSuite(suite('mock-heavy-3'))
+  const files = buildOnce('mock-heavy-3')
   for (const generated of under(files, 'native/tests/')) {
     const lines = generated.contents.split('\n')
     assert.equal(lines[0], "import { describe, expect, fn, mock, test } from 'provino'")

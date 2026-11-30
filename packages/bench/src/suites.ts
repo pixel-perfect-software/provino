@@ -17,6 +17,7 @@ import { MOCK_HEAVY_TESTS_PER_FILE, mockHeavyFiles } from './generators/mock-hea
 import {
   FLAVOUR_DIR,
   FLAVOURS,
+  type Flavour,
   type GeneratedFile,
   MAX_SUITE_FILES,
   NATIVE_CONFIG,
@@ -87,6 +88,28 @@ export interface SuiteSpec {
 }
 
 /**
+ * The suites that take a file count (`app-N`, `mock-heavy-N`, `jsdom-N`): the tests in each
+ * file and the generator of a flavour's files. One row each drives the name parser and
+ * `buildSuite`.
+ */
+const COUNTED_SUITES: Readonly<
+  Record<
+    Exclude<SuiteKind, 'isolate-heavy'>,
+    {
+      readonly testsPerFile: number
+      readonly files: (suite: string, count: number, flavour: Flavour) => readonly GeneratedFile[]
+    }
+  >
+> = {
+  app: { testsPerFile: APP_TESTS_PER_FILE, files: appFiles },
+  'mock-heavy': { testsPerFile: MOCK_HEAVY_TESTS_PER_FILE, files: mockHeavyFiles },
+  jsdom: { testsPerFile: JSDOM_TESTS_PER_FILE, files: jsdomFiles },
+}
+
+const COUNTED_KINDS = Object.keys(COUNTED_SUITES) as (keyof typeof COUNTED_SUITES)[]
+const COUNTED_NAME = new RegExp(`^(${COUNTED_KINDS.join('|')})-([1-9]\\d*)$`)
+
+/**
  * Parses `app-N`, `mock-heavy-N`, `jsdom-N` (N from 1 up to `MAX_SUITE_FILES`) or `isolate-heavy`.
  * @public
  */
@@ -99,17 +122,11 @@ export function parseSuiteName(name: string): SuiteSpec {
       testsPerFile: ISOLATE_HEAVY_TESTS_PER_FILE,
     }
   }
-  const match = /^(app|mock-heavy|jsdom)-([1-9]\d*)$/.exec(name)
-  const kind = match?.[1]
+  const match = COUNTED_NAME.exec(name)
+  const kind = COUNTED_KINDS.find((candidate) => candidate === match?.[1])
   const files = Number(match?.[2])
-  if (kind === 'app' && files <= MAX_SUITE_FILES) {
-    return { name, kind, files, testsPerFile: APP_TESTS_PER_FILE }
-  }
-  if (kind === 'mock-heavy' && files <= MAX_SUITE_FILES) {
-    return { name, kind, files, testsPerFile: MOCK_HEAVY_TESTS_PER_FILE }
-  }
-  if (kind === 'jsdom' && files <= MAX_SUITE_FILES) {
-    return { name, kind, files, testsPerFile: JSDOM_TESTS_PER_FILE }
+  if (kind !== undefined && files <= MAX_SUITE_FILES) {
+    return { name, kind, files, testsPerFile: COUNTED_SUITES[kind].testsPerFile }
   }
   throw new BenchError(
     'BENCH_UNKNOWN_SUITE',
@@ -126,22 +143,16 @@ export function expectedTests(spec: SuiteSpec): number {
 }
 
 /**
- * Every file of a suite, both flavour trees, as pure data.
+ * Every file of a suite, the `jest/`, `vitest/` and `native/` trees, as pure data.
  * @public
  */
 export function buildSuite(spec: SuiteSpec): readonly GeneratedFile[] {
-  switch (spec.kind) {
-    case 'app':
-      return FLAVOURS.flatMap((flavour) => appFiles(spec.name, spec.files, flavour))
-    case 'mock-heavy':
-      return FLAVOURS.flatMap((flavour) => mockHeavyFiles(spec.name, spec.files, flavour))
-    case 'jsdom':
-      return FLAVOURS.flatMap((flavour) => jsdomFiles(spec.name, spec.files, flavour))
-    case 'isolate-heavy': {
-      const records = bigRecords()
-      return FLAVOURS.flatMap((flavour) => isolateHeavyFiles(spec.name, flavour, records))
-    }
+  if (spec.kind === 'isolate-heavy') {
+    const records = bigRecords()
+    return FLAVOURS.flatMap((flavour) => isolateHeavyFiles(spec.name, flavour, records))
   }
+  const { files } = COUNTED_SUITES[spec.kind]
+  return FLAVOURS.flatMap((flavour) => files(spec.name, spec.files, flavour))
 }
 
 /**

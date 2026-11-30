@@ -72,13 +72,34 @@ function recordLiteral(record: BigRecord): string {
   return `{ id: ${record.id}, name: 'record-${record.id}', score: ${record.score}, group: 'g${record.group}', flags: [${record.flags.join(', ')}] }`
 }
 
+// What the files of every flavour share, worked out once per set of records: the score the tests
+// expect and the big module's table rows.
+interface Derived {
+  readonly total: number
+  readonly rows: readonly string[]
+}
+
+const DERIVED = new WeakMap<readonly BigRecord[], Derived>()
+
+function derive(records: readonly BigRecord[]): Derived {
+  let derived = DERIVED.get(records)
+  if (derived === undefined) {
+    derived = {
+      total: records.reduce((sum, record) => sum + record.score, 0),
+      rows: records.map((record) => `  ${recordLiteral(record)},`),
+    }
+    DERIVED.set(records, derived)
+  }
+  return derived
+}
+
 // The big module (about 2 MB): a table of records, a `lookup` by id, and a `total` score summed at
 // load.
-function renderBig(all: readonly BigRecord[], flavour: Flavour): string {
+function renderBig(rows: readonly string[], flavour: Flavour): string {
   return lines([
     ...prologue(flavour),
     'const records = [',
-    ...all.map((record) => `  ${recordLiteral(record)},`),
+    ...rows,
     ']',
     '',
     'const count = records.length',
@@ -98,8 +119,8 @@ function renderIsolateHeavyTest(
   index: number,
   flavour: Flavour,
   records: readonly BigRecord[],
+  total: number,
 ): string {
-  const total = records.reduce((sum, record) => sum + record.score, 0)
   const random = seededRandom(BIG_SEED + 1 + index)
   const record = records[randomBelow(random, records.length)]
   if (record === undefined) throw new RangeError('the big module has no records')
@@ -136,14 +157,15 @@ export function isolateHeavyFiles(
   records: readonly BigRecord[],
 ): readonly GeneratedFile[] {
   const dir = FLAVOUR_DIR[flavour]
+  const { total, rows } = derive(records)
   return [
     ...commonFiles(suite, flavour),
-    { path: `${dir}/src/big.js`, contents: renderBig(records, flavour) },
+    { path: `${dir}/src/big.js`, contents: renderBig(rows, flavour) },
     ...testFiles(
       dir,
       'big',
       ISOLATE_HEAVY_FILES,
-      (index) => renderIsolateHeavyTest(index, flavour, records),
+      (index) => renderIsolateHeavyTest(index, flavour, records, total),
       2,
     ),
   ]

@@ -240,19 +240,25 @@ export function commonFiles(
       '})',
     ]),
   )
-  const provinoConfig = (isolation: ProvinoIsolation): GeneratedFile =>
-    file(
-      PROVINO_CONFIG[isolation],
+  // The Provino config of a tree (`cjs`: the Jest dialect's, `native`: its own), one file a tier.
+  const provinoConfig = (isolation: ProvinoIsolation): GeneratedFile => {
+    const jest = flavour === 'cjs'
+    return file(
+      (jest ? PROVINO_CONFIG : NATIVE_CONFIG)[isolation],
       lines([
         'export default {',
-        "  dialect: 'jest',",
+        ...(jest ? ["  dialect: 'jest',"] : []),
         `  isolation: '${isolation}',`,
         ...(environment === 'jsdom' ? ["  environment: 'jsdom',"] : []),
+        ...(environment === 'jsdom' && !jest
+          ? [`  environmentOptions: { url: '${JSDOM_URL}' },`]
+          : []),
         "  include: ['tests/**/*.test.js'],",
         "  setupFiles: ['./setup.js'],",
         '}',
       ]),
     )
+  }
   if (flavour === 'cjs') {
     return [
       file('package.json', json({ name: `bench-${suite}-jest`, private: true, type: 'commonjs' })),
@@ -271,23 +277,9 @@ export function commonFiles(
     ]
   }
   if (flavour === 'native') {
-    const nativeConfig = (isolation: ProvinoIsolation): GeneratedFile =>
-      file(
-        NATIVE_CONFIG[isolation],
-        lines([
-          'export default {',
-          `  isolation: '${isolation}',`,
-          ...(environment === 'jsdom'
-            ? ["  environment: 'jsdom',", `  environmentOptions: { url: '${JSDOM_URL}' },`]
-            : []),
-          "  include: ['tests/**/*.test.js'],",
-          "  setupFiles: ['./setup.js'],",
-          '}',
-        ]),
-      )
     return [
       file('package.json', json({ name: `bench-${suite}-native`, private: true, type: 'module' })),
-      ...PROVINO_ISOLATIONS.map(nativeConfig),
+      ...PROVINO_ISOLATIONS.map(provinoConfig),
       setup,
     ]
   }

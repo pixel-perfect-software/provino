@@ -60,6 +60,12 @@ function widgetSpec(widget: number): WidgetSpec {
   return { title: `Widget ${pad(widget, 2)}: ${label}`, label, items }
 }
 
+// A generated string literal. The texts are words, digits, spaces and colons, so none holds a quote
+// or a backslash, and one way of quoting them is enough.
+function quote(text: string): string {
+  return `'${text}'`
+}
+
 function widgetName(widget: number): string {
   return `w${pad(widget, 2)}`
 }
@@ -69,7 +75,6 @@ function widgetName(widget: number): string {
 // so the bed measures the environment and the DOM path, not a compiler.
 function renderWidget(widget: number, flavour: Flavour): string {
   const { title, label, items } = widgetSpec(widget)
-  const quote = (text: string): string => JSON.stringify(text).replaceAll('"', "'")
   return lines([
     ...prologue(flavour),
     `const TITLE = ${quote(title)}`,
@@ -176,7 +181,7 @@ function renderJsdomTest(index: number, flavour: Flavour): string {
     `    const container = mount(${widgetName(second)}, ${props})`,
     "    const entries = within(container).getAllByRole('listitem')",
     `    expect(entries.length).toBe(${b.items.length})`,
-    `    expect(entries.map((entry) => entry.textContent)).toEqual([${b.items.map((item) => `'${item}'`).join(', ')}])`,
+    `    expect(entries.map((entry) => entry.textContent)).toEqual([${b.items.map(quote).join(', ')}])`,
     '  })',
     '',
     `  test('${clicks} clicks show ${clicks * step}', () => {`,
