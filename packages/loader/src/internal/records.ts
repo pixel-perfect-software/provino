@@ -179,6 +179,8 @@ export interface Records {
   /** The node_modules graph and what inlining warned (T2.6). */
   readonly inline: InlineState
   readonly records: Map<ModuleId, ModuleRecord>
+  /** A test file's text its caller read (`FileRegistryOptions.entrySource`), until its record takes it, by path. */
+  readonly entrySources: Map<string, string>
   /** Native namespaces of shared externals and builtins (`import()`), by path or `node:` id. */
   readonly externals: Map<string, object>
   /** Natively required values of shared externals and builtins, by path or `node:` id. */
@@ -447,6 +449,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     options,
     inline,
     records: new Map(),
+    entrySources: new Map(),
     externals,
     required,
     listeners: new Set(),
@@ -684,6 +687,14 @@ function hostedFilename(root: string, host: HostState, path: string): string {
   return host.noFile.has(path) ? join(root, '[virtual].mjs') : `${path}.mjs`
 }
 
+/** The text the caller read for this test file, once: only the file's own id takes it. */
+function takeEntrySource(state: Records, id: ModuleId, path: string): string | undefined {
+  if (id !== path) return undefined
+  const text = state.entrySources.get(path)
+  if (text !== undefined) state.entrySources.delete(path)
+  return text
+}
+
 /** Transforms a user module once per worker. */
 export function recordFor(state: Records, id: ModuleId, isTest: boolean): ModuleRecord {
   const existing = state.records.get(id)
@@ -728,7 +739,7 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
         ? data.text
         : assetKind !== null && query !== 'raw'
           ? ''
-          : (readText ?? readFileSync(path, 'utf8'))
+          : (readText ?? takeEntrySource(state, id, path) ?? readFileSync(path, 'utf8'))
   // What the transforms see: a data: module is JavaScript, named as a module in the root; so is a
   // virtual one, and a hosted file whose extension the pipeline doesn't route (`.vue`) is JavaScript.
   const filename =

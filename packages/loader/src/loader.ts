@@ -68,6 +68,9 @@ export const createLoader: CreateLoader = (options) => {
     if (reevaluates) adoptLearnedInProcess(state.reevaluate, state.evaluable)
     promoteLearned(state.reevaluate)
     const registry = registryOptions.tier === 'none' ? shared : new Registry(state)
+    if (registryOptions.entrySource !== undefined) {
+      state.entrySources.set(testFile, registryOptions.entrySource)
+    }
     const importer = (parent: ModuleId | null | undefined): string => parent ?? testFile
 
     /** The id the actual paths load: the specifier resolved as a mock registration resolves it. */
@@ -173,6 +176,8 @@ export const createLoader: CreateLoader = (options) => {
       loadedModules: () => registry.loadedByFile(),
       leakTargets: () => [registry],
       dispose: () => {
+        // A record that already existed never took it.
+        state.entrySources.delete(testFile)
         mocks?.dispose()
         // What the file inlined, for its report; under `none` the instances go too, so the next
         // file sees the shared module.

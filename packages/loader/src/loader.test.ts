@@ -89,6 +89,26 @@ test('registry: each file gets fresh user modules; none: the worker shares them'
   assert.equal(d.bump(), 2, 'none: d shares c’s counter')
 })
 
+test('a file the caller read is evaluated from that text, once, and not read again', async () => {
+  const root = writeTree({ 'a.test.ts': 'export const from: string = "disk"\n' })
+  const file = join(root, 'a.test.ts')
+  const loader = loaderFor(root)
+  // Text that differs from the disk's proves the loader never read the file for its own load.
+  const given = loader.createFileRegistry(file, {
+    tier: 'registry',
+    entrySource: 'export const from: string = "given"\n',
+  })
+  assert.equal((await given.import<{ from: string }>(file)).from, 'given')
+  given.dispose()
+  // The record is kept for the worker: a later registry for the file finds it, and reads nothing.
+  const later = loader.createFileRegistry(file, { tier: 'registry' })
+  assert.equal((await later.import<{ from: string }>(file)).from, 'given')
+  later.dispose()
+  const fresh = loaderFor(root)
+  const plain = fresh.createFileRegistry(file, { tier: 'registry' })
+  assert.equal((await plain.import<{ from: string }>(file)).from, 'disk')
+})
+
 test('exports are live bindings, and cycles see each other', async () => {
   const root = writeTree({
     ...COUNTER,
