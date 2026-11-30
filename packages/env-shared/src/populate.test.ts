@@ -5,7 +5,7 @@ import { createContext, runInContext } from 'node:vm'
 import { GlobalWindow } from 'happy-dom'
 import { JSDOM } from 'jsdom'
 import { describe, it } from 'provino'
-import { populateGlobal } from './populate.ts'
+import { populateGlobal, windowKeyComputations } from './populate.ts'
 
 type Loose = Record<string | symbol, unknown>
 
@@ -184,5 +184,57 @@ describe('keepStatics', () => {
     assert.equal((global.plain as () => unknown)(), win)
     assert.equal((global.withStatics as { keep?: number }).keep, 1)
     populated.restore()
+  })
+})
+
+describe('the key list', () => {
+  /** A window-like kind: its own class, so its prototype is its own. */
+  function kind(names: readonly string[]): () => object {
+    class Win {}
+    return () => {
+      const win = new Win() as Loose
+      for (const name of names) win[name] = 1
+      return win
+    }
+  }
+
+  it('is computed once for two windows of one kind, and again for another kind', () => {
+    const first = kind(['alpha', 'beta'])
+    const second = kind(['alpha', 'beta'])
+    const before = windowKeyComputations.count
+    for (const make of [first, first]) populateGlobal(freshGlobal(), make()).restore()
+    assert.equal(windowKeyComputations.count - before, 1)
+    populateGlobal(freshGlobal(), second()).restore()
+    assert.equal(windowKeyComputations.count - before, 2)
+  })
+
+  it('misses when one kind of window has other own names or other options', () => {
+    class Win {}
+    const before = windowKeyComputations.count
+    const a = new Win() as Loose
+    a.one = 1
+    const b = new Win() as Loose
+    b.one = 1
+    b.two = 2
+    const populatedA = populateGlobal(freshGlobal(), a)
+    const global = freshGlobal()
+    const populatedB = populateGlobal(global, b)
+    assert.deepEqual(
+      [...populatedA.keys].filter((key) => key === 'one' || key === 'two'),
+      ['one'],
+    )
+    assert.equal(populatedB.keys.has('two'), true)
+    populateGlobal(freshGlobal(), b, { additionalKeys: ['three'] }).restore()
+    assert.equal(windowKeyComputations.count - before, 3)
+  })
+
+  it('still asks the global per window whether a key is on it', () => {
+    class Win {}
+    const win = new Win() as Loose
+    win.mine = 1
+    const withKey = freshGlobal()
+    withKey.mine = 0
+    assert.equal(populateGlobal(freshGlobal(), win).keys.has('mine'), true)
+    assert.equal(populateGlobal(withKey, win).keys.has('mine'), false)
   })
 })

@@ -74,21 +74,79 @@ function hasStatics(member: object): boolean {
 
 type Loose = Record<string | symbol, unknown>
 
-/** The keys to copy: the built-in and additional lists plus the window's own names. */
-function windowKeys(
-  global: Loose,
-  win: Loose,
+/**
+ * The part of a window's key list that depends on the window and the options, not on the global:
+ * every candidate once, in copy order, `window`/`self`/`top`/`parent` left out, with whether the
+ * key is copied even when the global already has it (it is on the built-in or additional list).
+ */
+interface Candidates {
+  /** The window's own names this was computed for: a window whose names differ never reuses it. */
+  readonly names: readonly string[]
+  readonly additional: readonly string[]
+  readonly keys: readonly string[]
+  readonly listed: readonly boolean[]
+}
+
+/** The candidates by window prototype: every jsdom window of a worker shares one. */
+const candidatesByPrototype = new WeakMap<object, Candidates[]>()
+const NO_PROTOTYPE: object = {}
+
+/**
+ * How many times a window's key list was computed from scratch in this worker (tests read it).
+ * @internal
+ */
+export const windowKeyComputations: { count: number } = { count: 0 }
+
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false
+  for (let at = 0; at < a.length; at++) if (a[at] !== b[at]) return false
+  return true
+}
+
+function computeCandidates(
+  names: readonly string[],
   additionalKeys: readonly string[],
-): ReadonlySet<string> {
+): Candidates {
+  windowKeyComputations.count++
   const additional = new Set(additionalKeys)
+  const seen = new Set<string>()
+  const keys: string[] = []
+  const listed: boolean[] = []
+  for (const key of [...additional, ...KEYS, ...names]) {
+    if (SKIP_KEYS.includes(key) || seen.has(key)) continue
+    seen.add(key)
+    keys.push(key)
+    listed.push(additional.has(key) || VENDORED_KEYS.has(key))
+  }
+  return { names, additional: additionalKeys, keys, listed }
+}
+
+/**
+ * The keys to copy: the built-in and additional lists plus the window's own names. What the
+ * window and options decide is computed once per kind of window (same prototype, same own names
+ * in the same order, same additional keys, checked every time, so a different window never gets
+ * another's list); only `key in global` is asked per window.
+ */
+function windowKeys(global: Loose, win: Loose, additionalKeys: readonly string[]): Set<string> {
+  const names = Object.getOwnPropertyNames(win)
+  const prototype: object = Object.getPrototypeOf(win) ?? NO_PROTOTYPE
+  let entries = candidatesByPrototype.get(prototype)
+  if (entries === undefined) {
+    entries = []
+    candidatesByPrototype.set(prototype, entries)
+  }
+  let found = entries.find(
+    (entry) => sameStrings(entry.additional, additionalKeys) && sameStrings(entry.names, names),
+  )
+  if (found === undefined) {
+    found = computeCandidates(names, additionalKeys)
+    entries.push(found)
+  }
+  const { keys: candidates, listed } = found
   const keys = new Set<string>()
-  for (const key of [...additional, ...KEYS, ...Object.getOwnPropertyNames(win)]) {
-    if (SKIP_KEYS.includes(key)) continue
-    if (key in global) {
-      if (additional.has(key) || VENDORED_KEYS.has(key)) keys.add(key)
-      continue
-    }
-    keys.add(key)
+  for (let at = 0; at < candidates.length; at++) {
+    const key = candidates[at] as string
+    if (!(key in global) || listed[at] === true) keys.add(key)
   }
   return keys
 }
@@ -106,7 +164,7 @@ export function populateGlobal(
   const target = global as Loose
   const source = win as Loose
   const { bindFunctions = false, keepStatics = false, selfReferences = true } = options
-  const keys = new Set(windowKeys(target, source, options.additionalKeys ?? []))
+  const keys = windowKeys(target, source, options.additionalKeys ?? [])
   const originals = new Map<string | symbol, PropertyDescriptor>()
   const overrides = new Map<string | symbol, unknown>()
   /**
