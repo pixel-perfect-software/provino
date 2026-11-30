@@ -156,8 +156,9 @@ export const USAGE: string = `Usage: provino-harness <command> [options]
            every fixture under packages/harness/fixtures/.
            --check  Compare with the committed goldens instead of writing them; exit 1 on drift.
            --keep   Keep the work directories under packages/harness/.record/.
-           --concurrency <n>  Recordings at once (default: the available parallelism). A fixture
-                    with a watch or scm field, a timing API or "serial" runs first and alone.
+           --concurrency <n>  Recordings at once (default: the smaller of 4 and the available
+                    parallelism). A fixture with a watch or scm field or a timing API runs first
+                    and alone.
 
   diff --ref <run> --cand <run> [--mode exact|matcher|none] [--exclusions <file>]
        [--flaky <file>] [--suite <corpus subject>] [--console] [--min <share>] [--max-diffs <n>]

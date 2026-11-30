@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { availableParallelism } from 'node:os'
 import path from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { convertCommand } from './commands/convert.ts'
 import { corpusCommand } from './commands/corpus.ts'
 import { diffCommand } from './commands/diff.ts'
@@ -22,7 +23,7 @@ import {
   type RecordCommand,
   USAGE,
 } from './internal/cli-args.ts'
-import { fixtureSerialReason } from './internal/record-plan.ts'
+import { fixtureSerialReason, type SerialCategory } from './internal/record-plan.ts'
 import { type Recording, runRecordings } from './internal/record-pool.ts'
 import { findStaleGoldens } from './internal/stale-goldens.ts'
 import { formatDialectDiff } from './policy-truth/diff.ts'
@@ -34,6 +35,11 @@ function policyDiff(command: PolicyDiffCommand): number {
   console.log(formatDialectDiff(command.a, command.b))
   return 0
 }
+
+/** As many recordings at once as a machine with a real terminal and file watching stays steady under. */
+const DEFAULT_CONCURRENCY = Math.min(4, availableParallelism())
+
+const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
 
 interface RecordJob {
   readonly fixture: Fixture
@@ -49,23 +55,35 @@ async function record(command: RecordCommand): Promise<number> {
     return 1
   }
 
-  const fixtures = await Promise.all(dirs.map((dir) => readFixture(dir)))
-  const recordings: Recording<RecordJob>[] = []
-  for (const fixture of fixtures) {
-    const serial = (await fixtureSerialReason(fixture)) !== undefined
-    for (const profile of fixture.manifest.runners) {
-      recordings.push({ item: { fixture, profile }, serial })
-    }
+  const planStarted = performance.now()
+  const planned = await Promise.all(
+    dirs.map(async (dir) => {
+      const fixture = await readFixture(dir)
+      return { fixture, reason: await fixtureSerialReason(fixture) }
+    }),
+  )
+  const recordings: Recording<RecordJob>[] = planned.flatMap(({ fixture, reason }) =>
+    fixture.manifest.runners.map((profile) => ({
+      item: { fixture, profile },
+      serial: reason !== undefined,
+    })),
+  )
+  const serialByCategory: Record<SerialCategory, number> = { watch: 0, scm: 0, timing: 0 }
+  for (const { fixture, reason } of planned) {
+    if (reason !== undefined) serialByCategory[reason] += fixture.manifest.runners.length
   }
-  const concurrency = command.concurrency ?? availableParallelism()
+  const concurrency = command.concurrency ?? DEFAULT_CONCURRENCY
 
   let failed = false
   const produced = new Set<string>()
   const alone = recordings.filter((recording) => recording.serial).length
+  const categories = Object.entries(serialByCategory)
+    .map(([category, count]) => `${category} ${count}`)
+    .join(', ')
   console.log(
-    `recording ${recordings.length} goldens, ${concurrency} at a time: ${alone} serial, ${recordings.length - alone} pooled`,
+    `recording ${recordings.length} goldens, ${concurrency} at a time: ${alone} serial (${categories}), ${recordings.length - alone} pooled; planned in ${seconds(performance.now() - planStarted)}`,
   )
-  const { error } = await runRecordings(
+  await runRecordings(
     recordings,
     concurrency,
     ({ fixture, profile }) =>
@@ -82,9 +100,8 @@ async function record(command: RecordCommand): Promise<number> {
         console.log(`          no golden at ${result.goldenPath}\n`)
       }
     },
+    (phase, ms) => console.log(`${phase} phase: ${seconds(ms)}`),
   )
-  // The first failure in fixture order ends the command as a serial run's did.
-  if (error !== undefined) throw error.error
   if (failed) console.error('goldens are out of date: run `pnpm provino-harness record`')
 
   // A golden no fixture and runner produced would never be checked again: a runner dropped from

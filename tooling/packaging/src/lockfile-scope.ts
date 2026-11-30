@@ -5,10 +5,12 @@
 // merge base and at HEAD and compares what the named importers resolve to.
 //
 // Fail closed: every read or parse problem, a missing importer, a lockfile version this was not
-// written for and a dependency the lockfile doesn't describe all answer "run".
-import { execFileSync } from 'node:child_process'
+// written for, a dependency the lockfile doesn't describe and a diff with nothing to compare all
+// answer "run".
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { parse, parseAllDocuments } from 'yaml'
+import { fileAt, resolveBase } from './git.ts'
 
 /** The lockfile format this reads. Another version might lay the resolution out differently. */
 const LOCKFILE_VERSION = '9.0'
@@ -35,14 +37,8 @@ function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** JSON with every object's keys sorted, so equal data is equal text whatever the file's order. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-  if (isObject(value)) {
-    const keys = Object.keys(value).toSorted()
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`
-  }
-  return JSON.stringify(value) ?? 'null'
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 function bad(message: string): never {
@@ -55,20 +51,24 @@ function objectAt(parent: JsonObject, key: string, where: string): JsonObject {
   return value
 }
 
-/**
- * The document of the lockfile that describes the workspace: the one whose `importers` hold every
- * root. pnpm writes its own self-install lock as a first document.
- */
-function workspaceDocument(text: string, roots: readonly string[]): JsonObject {
+/** The documents of a lockfile: pnpm writes its own self-install lock first, then the workspace's. */
+function documents(text: string): JsonObject[] {
   const found: JsonObject[] = []
   for (const document of parseAllDocuments(text)) {
     if (document.errors.length > 0)
       bad(`the lockfile does not parse: ${document.errors[0]?.message}`)
     const value: unknown = document.toJS()
-    if (!isObject(value)) continue
-    const importers = value.importers
-    if (isObject(importers) && roots.every((root) => isObject(importers[root]))) found.push(value)
+    if (isObject(value)) found.push(value)
   }
+  return found
+}
+
+/** The document that describes the workspace: the one whose `importers` hold every root. */
+function workspaceDocument(all: readonly JsonObject[], roots: readonly string[]): JsonObject {
+  const found = all.filter((document) => {
+    const importers = document.importers
+    return isObject(importers) && roots.every((root) => isObject(importers[root]))
+  })
   const [only, ...rest] = found
   if (only === undefined || rest.length > 0) {
     return bad(
@@ -76,12 +76,27 @@ function workspaceDocument(text: string, roots: readonly string[]): JsonObject {
     )
   }
   if (only.lockfileVersion !== LOCKFILE_VERSION) {
-    return bad(`lockfileVersion ${canonical(only.lockfileVersion)} is not ${LOCKFILE_VERSION}`)
+    return bad(`lockfileVersion ${JSON.stringify(only.lockfileVersion)} is not ${LOCKFILE_VERSION}`)
   }
   return only
 }
 
-const DEPENDENCY_TABLES = ['dependencies', 'devDependencies', 'optionalDependencies'] as const
+/**
+ * The pnpm that wrote the lockfile, from its first document's root importer: a pnpm bump means run.
+ * The root importer's own dependencies stay out of the comparison on purpose: the root
+ * `package.json` is a path trigger of its own, so a change there runs the check anyway.
+ */
+function packageManager(all: readonly JsonObject[]): Json {
+  const importers = all[0]?.importers
+  const root = isObject(importers) ? importers['.'] : undefined
+  return (isObject(root) ? root.packageManagerDependencies : undefined) ?? null
+}
+
+const DEPENDENCY_TABLES: readonly string[] = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+]
 
 /** The snapshot key a resolved version names: `1.2.3(peer)` of `name`, or an alias's `other@1.2.3`. */
 function snapshotKey(name: string, version: string, snapshots: JsonObject): string {
@@ -100,22 +115,21 @@ function packageKey(key: string): string {
 /**
  * What the roots resolve to: each importer reachable from them through `link:` (its resolved
  * versions, not its specifiers), and every snapshot and package entry reachable from those, plus
- * every top-level setting. A catalog is left out: it only matters through the versions it gave.
+ * the pnpm version and every top-level setting. A catalog is left out: it only matters through the
+ * versions it gave.
  */
-function closure(lock: JsonObject, roots: readonly string[]): string {
+function closure(text: string, roots: readonly string[]): Json {
+  const all = documents(text)
+  const lock = workspaceDocument(all, roots)
   const importers = objectAt(lock, 'importers', 'the lockfile')
   const snapshots = objectAt(lock, 'snapshots', 'the lockfile')
   const packages = objectAt(lock, 'packages', 'the lockfile')
   const outImporters: Record<string, Json> = {}
   const outSnapshots: Record<string, Json> = {}
   const outPackages: Record<string, Json> = {}
-  const pending: string[] = []
-  const visit = (name: string, version: string, from: string): void => {
-    if (version.startsWith('link:')) {
-      const target = path.posix.normalize(path.posix.join(from, version.slice('link:'.length)))
-      if (!(target in outImporters)) pending.push(target)
-      return
-    }
+
+  // Snapshots name their dependencies by resolved version, never by `link:`.
+  const walk = (name: string, version: string): void => {
     const key = snapshotKey(name, version, snapshots)
     if (key in outSnapshots) return
     const entry = snapshots[key] as Json
@@ -123,18 +137,31 @@ function closure(lock: JsonObject, roots: readonly string[]): string {
     const pkg = packages[packageKey(key)]
     if (pkg === undefined) bad(`no package entry for ${key}`)
     outPackages[packageKey(key)] = pkg
-    if (isObject(entry)) {
-      for (const table of ['dependencies', 'optionalDependencies']) {
-        const deps = entry[table]
-        if (!isObject(deps)) continue
-        for (const [dep, resolved] of Object.entries(deps)) {
-          if (typeof resolved !== 'string') bad(`${key} has a non-text ${table} entry`)
-          visit(dep, resolved, from)
-        }
+    if (!isObject(entry)) return
+    for (const table of ['dependencies', 'optionalDependencies']) {
+      const deps = entry[table]
+      if (!isObject(deps)) continue
+      for (const [dep, resolved] of Object.entries(deps)) {
+        if (typeof resolved !== 'string') bad(`${key} has a non-text ${table} entry`)
+        walk(dep, resolved)
       }
     }
   }
-  pending.push(...roots)
+
+  const pending: string[] = [...roots]
+  const resolveTable = (at: string, table: string, value: Json): Json => {
+    if (!isObject(value)) return bad(`${at} has a non-table ${table}`)
+    const versions: Record<string, Json> = {}
+    for (const [name, dep] of Object.entries(value)) {
+      const version = isObject(dep) ? dep.version : undefined
+      if (typeof version !== 'string') return bad(`${at} has no resolved version for ${name}`)
+      versions[name] = version
+      // Only an importer links to another importer.
+      if (version.startsWith('link:')) pending.push(path.posix.join(at, version.slice(5)))
+      else walk(name, version)
+    }
+    return versions
+  }
   for (let at = pending.shift(); at !== undefined; at = pending.shift()) {
     if (at in outImporters) continue
     const importer = importers[at]
@@ -142,40 +169,29 @@ function closure(lock: JsonObject, roots: readonly string[]): string {
     const resolved: Record<string, Json> = {}
     outImporters[at] = resolved
     for (const [table, value] of Object.entries(importer)) {
-      if (!(DEPENDENCY_TABLES as readonly string[]).includes(table)) {
-        resolved[table] = value
-        continue
-      }
-      if (!isObject(value)) return bad(`${at} has a non-table ${table}`)
-      const versions: Record<string, Json> = {}
-      for (const [name, dep] of Object.entries(value)) {
-        const version = isObject(dep) ? dep.version : undefined
-        if (typeof version !== 'string') return bad(`${at} has no resolved version for ${name}`)
-        versions[name] = version
-        visit(name, version, at)
-      }
-      resolved[table] = versions
+      resolved[table] = DEPENDENCY_TABLES.includes(table) ? resolveTable(at, table, value) : value
     }
   }
+
   const settings: Record<string, Json> = {}
   for (const [key, value] of Object.entries(lock)) {
-    if (!['importers', 'snapshots', 'packages', 'catalogs'].includes(key))
-      settings[key] = value as Json
+    if (!['importers', 'snapshots', 'packages', 'catalogs'].includes(key)) settings[key] = value
   }
-  return canonical({
+  return {
+    packageManager: packageManager(all),
     settings,
     importers: outImporters,
     snapshots: outSnapshots,
     packages: outPackages,
-  })
+  }
 }
 
 /** `pnpm-workspace.yaml` without its catalogs, whose effect is in the lockfile's versions. */
-function workspaceWithoutCatalogs(text: string): string {
+function workspaceWithoutCatalogs(text: string): JsonObject {
   const value: unknown = parse(text)
   if (!isObject(value)) return bad('pnpm-workspace.yaml is not a mapping')
   const { catalog: _catalog, catalogs: _catalogs, ...rest } = value
-  return canonical(rest)
+  return rest
 }
 
 /**
@@ -193,34 +209,31 @@ export function closureDecision(
     return { run: false, reason: 'neither pnpm-lock.yaml nor pnpm-workspace.yaml changed' }
   }
   try {
-    if (workspaceWithoutCatalogs(base.workspace) !== workspaceWithoutCatalogs(head.workspace)) {
+    if (
+      !isDeepStrictEqual(
+        workspaceWithoutCatalogs(base.workspace),
+        workspaceWithoutCatalogs(head.workspace),
+      )
+    ) {
       return { run: true, reason: 'pnpm-workspace.yaml changed outside its catalogs' }
     }
-    if (
-      closure(workspaceDocument(base.lockfile, importers), importers) !==
-      closure(workspaceDocument(head.lockfile, importers), importers)
-    ) {
+    if (!isDeepStrictEqual(closure(base.lockfile, importers), closure(head.lockfile, importers))) {
       return { run: true, reason: `what ${label} resolves to changed in pnpm-lock.yaml` }
     }
     return { run: false, reason: `nothing ${label} resolves to changed in pnpm-lock.yaml` }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return { run: true, reason: `could not compare the lockfiles (${message})` }
+    return { run: true, reason: `could not compare the lockfiles (${messageOf(error)})` }
   }
 }
 
-function showAt(ref: string, file: string, cwd: string): string {
-  return execFileSync('git', ['show', `${ref}:${file}`], {
-    cwd,
-    encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+function read(cwd: string, ref: string, file: string): string {
+  return fileAt(cwd, ref, file) ?? bad(`${file} does not exist at ${ref}`)
 }
 
 /**
  * `closureDecision` for HEAD against its merge base with `baseRef` in the repository at `cwd`.
- * Any git failure is "run".
+ * Any git failure, and a merge base that is HEAD (a tag, a schedule, a commit already in the base:
+ * nothing to compare), is "run".
  * @internal
  */
 export function decideFromGit(
@@ -229,17 +242,15 @@ export function decideFromGit(
   importers: readonly string[],
 ): ScopeDecision {
   try {
-    const mergeBase = execFileSync('git', ['merge-base', baseRef, 'HEAD'], {
-      cwd,
-      encoding: 'utf8',
-    }).trim()
+    const head = resolveBase(cwd, 'HEAD')
+    const base = resolveBase(cwd, baseRef)
+    if (base === head) return { run: true, reason: 'the merge base is HEAD, so there is no diff' }
     const at = (ref: string): ScopeFiles => ({
-      lockfile: showAt(ref, 'pnpm-lock.yaml', cwd),
-      workspace: showAt(ref, 'pnpm-workspace.yaml', cwd),
+      lockfile: read(cwd, ref, 'pnpm-lock.yaml'),
+      workspace: read(cwd, ref, 'pnpm-workspace.yaml'),
     })
-    return closureDecision(at(mergeBase), at('HEAD'), importers)
+    return closureDecision(at(base), at(head), importers)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return { run: true, reason: `could not read the files from git (${message})` }
+    return { run: true, reason: `could not read the files from git (${messageOf(error)})` }
   }
 }

@@ -2,13 +2,10 @@
 //   hygiene [--base <ref>] [--update-api] [--only <section>]…   (pnpm hygiene, hygiene:update-api)
 //   pack --out <dir>                                            (pnpm pack:all)
 //   smoke [--keep] [--no-native]                                (pnpm smoke:install)
-//   lockfile-scope --importer <dir>… [--base <ref>]             (CI: does the lockfile move what a check loads?)
 // Every command expects the packages to be built: the root scripts run `turbo run build` first.
-import { appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { hygiene, SECTIONS, type Section } from './hygiene.ts'
-import { decideFromGit } from './lockfile-scope.ts'
 import { packAll } from './pack.ts'
 import { installSmoke, SMOKE_TESTS } from './smoke.ts'
 import { publicPackages, ROOT } from './workspace.ts'
@@ -60,26 +57,6 @@ if (command === 'hygiene') {
   if (values.out === undefined) usage('pack needs --out <dir>')
   const packs = packAll(publicPackages(ROOT), resolve(values.out))
   for (const packed of packs) console.log(packed.tarball)
-} else if (command === 'lockfile-scope') {
-  const { values } = parseArgs({
-    args: rest,
-    options: {
-      importer: { type: 'string', multiple: true },
-      base: { type: 'string', default: 'origin/main' },
-    },
-  })
-  const importers = values.importer ?? []
-  if (importers.length === 0) usage('lockfile-scope needs --importer <workspace dir>')
-  // On main the check always runs, as the scope action does.
-  const onMain = process.env.GITHUB_REF === 'refs/heads/main'
-  const decision = onMain
-    ? { run: true, reason: 'on main' }
-    : decideFromGit(ROOT, values.base, importers)
-  console.log(
-    `${decision.run ? 'Running' : 'Skipping'} the check of ${importers.join(', ')}: ${decision.reason}.`,
-  )
-  const output = process.env.GITHUB_OUTPUT
-  if (output !== undefined && output !== '') appendFileSync(output, `run=${decision.run}\n`)
 } else if (command === 'smoke') {
   const { values } = parseArgs({
     args: rest,

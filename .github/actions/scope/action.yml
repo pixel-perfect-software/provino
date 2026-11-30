@@ -22,6 +22,15 @@ inputs:
     description: Paths that count even when `exclude` matches them; empty for none.
     required: false
     default: ""
+  lockfile-importers:
+    description: >-
+      Space-separated workspace paths (`packages/harness`) whose dependencies the check loads, or
+      empty for none. When set, `pnpm-lock.yaml` and `pnpm-workspace.yaml` stay in `include`
+      but are dropped when `tooling/packaging/src/lockfile-scope-cli.ts` says what those
+      importers resolve to is unchanged. Needs the dependencies installed (the CLI reads the
+      lockfile with `yaml`); any error keeps the paths, so the check runs.
+    required: false
+    default: ""
 outputs:
   run:
     description: "'true' unless a diff against main showed that no input changed."
@@ -36,6 +45,7 @@ runs:
         INCLUDE: ${{ inputs.include }}
         EXCLUDE: ${{ inputs.exclude }}
         KEEP: ${{ inputs.keep }}
+        LOCKFILE_IMPORTERS: ${{ inputs.lockfile-importers }}
       run: |
         set -euo pipefail
         # Fail closed: the answer is `true` unless a diff shows the inputs didn't change, so an early
@@ -65,6 +75,25 @@ runs:
           fi
         }
         match -E "$INCLUDE" "$work/diff" > "$work/inputs"
+        if [ -n "$LOCKFILE_IMPORTERS" ] && [ -s "$work/inputs" ]; then
+          # The lockfile paths count only when what the importers resolve to moved. The CLI prints
+          # true or false; anything else, a failure included, keeps the paths.
+          args=()
+          set -f
+          for importer in $LOCKFILE_IMPORTERS; do args+=(--importer "$importer"); done
+          set +f
+          moved=true
+          if answer=$(node "$GITHUB_WORKSPACE/tooling/packaging/src/lockfile-scope-cli.ts" "${args[@]}"); then
+            moved=$answer
+          else
+            echo "Couldn't read the lockfile; keeping it as an input of $LABEL." >&2
+          fi
+          if [ "$moved" = false ]; then
+            echo "What $LOCKFILE_IMPORTERS resolve to is unchanged; pnpm-lock.yaml and pnpm-workspace.yaml are not inputs of $LABEL."
+            match -vxE 'pnpm-lock\.yaml|pnpm-workspace\.yaml' "$work/inputs" > "$work/kept"
+            mv "$work/kept" "$work/inputs"
+          fi
+        fi
         if [ -n "$EXCLUDE" ]; then
           {
             match -vE "$EXCLUDE" "$work/inputs"

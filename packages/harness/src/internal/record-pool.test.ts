@@ -1,78 +1,18 @@
+import { setImmediate as turn } from 'node:timers/promises'
 import { describe, expect, test } from 'provino'
-import { runPool, runRecordings } from './record-pool.ts'
+import { runRecordings } from './record-pool.ts'
 
-/** Lets every task that can run, run: a turn of the event loop, not a wait. */
-const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
-
-describe('runPool', () => {
-  test('runs at most the limit at once and gives the outcomes in item order', async () => {
-    const gates = [0, 1, 2, 3].map(() => Promise.withResolvers<void>())
-    const started: number[] = []
-    let running = 0
-    let peak = 0
-    const done = runPool([0, 1, 2, 3], 2, async (item) => {
-      started.push(item)
-      peak = Math.max(peak, ++running)
-      await gates[item]?.promise
-      running--
-      return item * 10
-    })
-    await turn()
-    expect(started).toEqual([0, 1])
-    gates[1]?.resolve()
-    await turn()
-    expect(started).toEqual([0, 1, 2])
-    for (const gate of gates) gate.resolve()
-    const outcomes = await done
-    expect(outcomes.map((outcome) => (outcome.status === 'done' ? outcome.value : -1))).toEqual([
-      0, 10, 20, 30,
-    ])
-    expect(peak).toBe(2)
-  })
-
-  test('after a failure it starts nothing new and waits for what is running', async () => {
-    const slow = Promise.withResolvers<void>()
-    const started: number[] = []
-    let slowEnded = false
-    const done = runPool([0, 1, 2, 3], 2, async (item) => {
-      started.push(item)
-      if (item === 0) {
-        await slow.promise
-        slowEnded = true
-        return item
-      }
-      throw new Error('one failed')
-    })
-    await turn()
-    let settled = false
-    void done.then(() => {
-      settled = true
-    })
-    await turn()
-    expect(settled).toBe(false)
-    slow.resolve()
-    const outcomes = await done
-    expect(slowEnded).toBe(true)
-    expect(started).toEqual([0, 1])
-    expect(outcomes.map((outcome) => outcome.status)).toEqual([
-      'done',
-      'failed',
-      'skipped',
-      'skipped',
-    ])
-  })
-})
+const jobs = (serial: readonly number[], count: number) =>
+  Array.from({ length: count }, (_, item) => ({ item, serial: serial.includes(item) }))
 
 describe('runRecordings', () => {
-  const jobs = (serial: readonly number[], count: number) =>
-    Array.from({ length: count }, (_, item) => ({ item, serial: serial.includes(item) }))
-
-  test('runs the serial ones first and alone, then the rest, and reports in item order', async () => {
+  test('runs the serial ones first and alone, then the rest, and reports in order', async () => {
     const log: string[] = []
     let running = 0
     const aloneWhile: number[] = []
     const reported: number[] = []
-    const result = await runRecordings(
+    const phases: string[] = []
+    await runRecordings(
       jobs([3, 1], 6),
       3,
       async (item) => {
@@ -86,14 +26,15 @@ describe('runRecordings', () => {
         return item
       },
       (value) => reported.push(value),
+      (phase) => phases.push(phase),
     )
     expect(log.slice(0, 2)).toEqual(['start 1', 'start 3'])
     expect(aloneWhile).toEqual([1, 1])
     expect(reported).toEqual([0, 1, 2, 3, 4, 5])
-    expect(result).toEqual({ serial: 2, pooled: 4 })
+    expect(phases).toEqual(['serial', 'pooled'])
   })
 
-  test('concurrency 1 runs in item order, serial or not', async () => {
+  test('concurrency 1 runs in order, serial or not', async () => {
     const log: number[] = []
     await runRecordings(
       jobs([2], 4),
@@ -104,35 +45,80 @@ describe('runRecordings', () => {
     expect(log).toEqual([0, 1, 2, 3])
   })
 
-  test('never has more than the limit running', async () => {
+  test('runs at most the limit at once', async () => {
+    const gates = [0, 1, 2, 3].map(() => Promise.withResolvers<void>())
+    const started: number[] = []
     let running = 0
     let peak = 0
-    await runRecordings(
-      jobs([], 9),
-      4,
-      async () => {
+    const done = runRecordings(
+      jobs([], 4),
+      2,
+      async (item) => {
+        started.push(item)
         peak = Math.max(peak, ++running)
-        await turn()
+        await gates[item]?.promise
         running--
       },
       () => undefined,
     )
-    expect(peak).toBe(4)
+    await turn()
+    expect(started).toEqual([0, 1])
+    gates[1]?.resolve()
+    await turn()
+    expect(started).toEqual([0, 1, 2])
+    for (const gate of gates) gate.resolve()
+    await done
+    expect(peak).toBe(2)
   })
 
-  test('a failure is returned after the running ones end, and what finished (item 2 was in flight) is reported', async () => {
+  test('after a failure it starts nothing new, waits for what runs, reports what finished and throws', async () => {
+    const slow = Promise.withResolvers<void>()
+    const started: number[] = []
     const reported: number[] = []
-    const result = await runRecordings(
-      jobs([], 6),
+    let slowEnded = false
+    let settled = false
+    const done = runRecordings(
+      jobs([], 4),
       2,
       async (item) => {
-        await turn()
-        if (item === 1) throw new Error('boom')
-        return item
+        started.push(item)
+        if (item === 0) {
+          await slow.promise
+          slowEnded = true
+          return item
+        }
+        throw new Error('one failed')
       },
       (value) => reported.push(value),
+    ).then(
+      () => 'resolved',
+      (error: unknown) => {
+        settled = true
+        return error
+      },
     )
-    expect(reported).toEqual([0, 2])
-    expect(result.error?.error).toEqual(new Error('boom'))
+    await turn()
+    await turn()
+    expect(settled).toBe(false)
+    slow.resolve()
+    expect(await done).toEqual(new Error('one failed'))
+    expect(slowEnded).toBe(true)
+    expect(started).toEqual([0, 1])
+    expect(reported).toEqual([0])
+  })
+
+  test('a failure in the serial phase keeps the pooled phase from starting', async () => {
+    const started: number[] = []
+    const failure = await runRecordings(
+      jobs([1], 4),
+      3,
+      async (item) => {
+        started.push(item)
+        if (item === 1) throw new Error('serial failed')
+      },
+      () => undefined,
+    ).catch((error: unknown) => error)
+    expect(failure).toEqual(new Error('serial failed'))
+    expect(started).toEqual([1])
   })
 })

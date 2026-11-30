@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'provino'
-import { stringify } from 'yaml'
-import { closureDecision, type ScopeFiles } from './lockfile-scope.ts'
+import { beforeAll, describe, expect, test } from 'provino'
+import { parseAllDocuments, stringify } from 'yaml'
+import { closureDecision, decideFromGit, type ScopeFiles } from './lockfile-scope.ts'
+import { type Repository, repository, writeFiles } from './test-support.ts'
 
 interface World {
   /** The version of `a`, a dependency of packages/harness. */
@@ -12,16 +13,23 @@ interface World {
   /** The version of `d`, a dependency of packages/bench, which harness doesn't reach. */
   readonly d?: string
   readonly lockfileVersion?: string
+  /** The pnpm that wrote the lockfile (its first document). */
+  readonly pnpm?: string
   readonly settings?: Record<string, unknown>
   readonly workspace?: string
 }
 
-const SELF_INSTALL = {
+const selfInstall = (pnpm: string) => ({
   lockfileVersion: '9.0',
-  importers: { '.': { configDependencies: {} } },
+  importers: {
+    '.': {
+      configDependencies: {},
+      packageManagerDependencies: { pnpm: { specifier: pnpm, version: pnpm } },
+    },
+  },
   packages: {},
   snapshots: {},
-}
+})
 
 function files(world: World = {}): ScopeFiles {
   const { a = '1.0.0', b = '1.0.0', c = '1.0.0', d = '1.0.0' } = world
@@ -57,12 +65,16 @@ function files(world: World = {}): ScopeFiles {
     },
   }
   return {
-    lockfile: `${stringify(SELF_INSTALL)}---\n${stringify(lock)}`.replace(/^/, '---\n'),
+    lockfile: `---\n${stringify(selfInstall(world.pnpm ?? '12.21.0'))}---\n${stringify(lock)}`,
     workspace: world.workspace ?? 'packages:\n  - packages/*\ncatalog:\n  a: 1.0.0\n',
   }
 }
 
 const ROOTS = ['packages/harness']
+const committed = (scope: ScopeFiles) => ({
+  'pnpm-lock.yaml': scope.lockfile,
+  'pnpm-workspace.yaml': scope.workspace,
+})
 const decide = (head: World, base: World = {}) => closureDecision(files(base), files(head), ROOTS)
 
 describe('closureDecision', () => {
@@ -77,8 +89,24 @@ describe('closureDecision', () => {
 
   test('a lockfile that only reorders its keys skips', () => {
     const base = files()
-    const reordered = { ...base, lockfile: `${base.lockfile}\n` }
-    expect(closureDecision(base, reordered, ROOTS).run).toBe(false)
+    const reorder = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(reorder)
+      if (typeof value !== 'object' || value === null) return value
+      return Object.fromEntries(
+        Object.entries(value)
+          .reverse()
+          .map(([key, inner]) => [key, reorder(inner)]),
+      )
+    }
+    const lockfile = parseAllDocuments(base.lockfile)
+      .map((document) => `---\n${stringify(reorder(document.toJS()))}`)
+      .join('')
+    expect(lockfile).not.toBe(base.lockfile)
+    expect(closureDecision(base, { ...base, lockfile }, ROOTS).run).toBe(false)
+  })
+
+  test('a pnpm bump runs', () => {
+    expect(decide({ pnpm: '12.22.0' }).run).toBe(true)
   })
 
   test('a direct dependency that moved runs', () => {
@@ -129,5 +157,39 @@ describe('closureDecision', () => {
 
   test('fails closed on a workspace file that does not parse', () => {
     expect(closureDecision(files(), { ...files(), workspace: 'a: [' }, ROOTS).run).toBe(true)
+  })
+})
+
+describe('decideFromGit', () => {
+  // main holds the base lockfile; feature moves a dependency outside the closure.
+  let repo: Repository
+  beforeAll(() => {
+    repo = repository(committed(files()))
+    const { git } = repo
+    git('add', '.')
+    git('commit', '-q', '-m', 'base')
+    git('switch', '-q', '-c', 'feature')
+    writeFiles(repo.dir, committed(files({ d: '2.0.0' })))
+    git('add', '.')
+    git('commit', '-q', '-m', 'bench dependency')
+  })
+
+  test('compares HEAD with its merge base', () => {
+    expect(decideFromGit(repo.dir, 'main', ROOTS).run).toBe(false)
+  })
+
+  test('a merge base that is HEAD has no diff to compare, so it runs', () => {
+    repo.git('switch', '-q', 'main')
+    try {
+      const decision = decideFromGit(repo.dir, 'main', ROOTS)
+      expect(decision.run).toBe(true)
+      expect(decision.reason).toContain('no diff')
+    } finally {
+      repo.git('switch', '-q', 'feature')
+    }
+  })
+
+  test('fails closed on a base it cannot resolve', () => {
+    expect(decideFromGit(repo.dir, 'no-such-ref', ROOTS).run).toBe(true)
   })
 })
