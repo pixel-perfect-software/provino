@@ -243,6 +243,28 @@ test('per-file: the file has a process of its own, and an unheard error event st
   })
 })
 
+test('windowIntrinsics worker: a node and a DOMException end in the worker’s Object and Error', () => {
+  for (const [windowIntrinsics, expected] of [
+    ['worker', true],
+    ['window', false],
+    [undefined, false],
+  ] as const) {
+    guarded(() => {
+      const instance = jsdomEnvironment.setup(
+        windowIntrinsics === undefined ? context() : { ...context(), windowIntrinsics },
+        prepared,
+      ) as EnvironmentInstance
+      try {
+        const dom = globalThis as unknown as Window & typeof globalThis
+        assert.equal(dom.document.createElement('div') instanceof Object, expected)
+        assert.equal(new dom.DOMException('x') instanceof Error, expected)
+      } finally {
+        tearDown(instance)
+      }
+    })
+  }
+})
+
 test('with a listener of its own the error event is the test`s, not the process`s', () => {
   guarded(() => {
     catchingUncaught((seen) => {

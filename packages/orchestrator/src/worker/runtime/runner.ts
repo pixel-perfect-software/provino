@@ -1069,6 +1069,8 @@ export function createRuntimeRunner(): WorkerRunner {
       signal: scope === 'worker' ? workerLifetime.signal : context.signal,
       // A copy of `process` for the file, or the worker's own (`orchestrator.processObject`).
       processObject: worker.modules.policy.orchestrator.processObject,
+      // Whose built-ins a window's DOM classes end in (`orchestrator.windowIntrinsics`).
+      windowIntrinsics: worker.modules.policy.orchestrator.windowIntrinsics,
     })
     const set = { instance, name: environment.environment.name, prepared: environment }
     if (scope === 'worker') worker.workerEnvironment = set

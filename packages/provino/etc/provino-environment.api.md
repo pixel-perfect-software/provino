@@ -73,6 +73,7 @@ export interface EnvironmentSetupContext<Options> {
     readonly signal: AbortSignal;
     // (undocumented)
     readonly testPath: string;
+    readonly windowIntrinsics?: WindowIntrinsics;
 }
 
 // @public
@@ -115,6 +116,9 @@ export type Pragmas = Readonly<Record<string, string | readonly string[]>>;
 
 // @public
 export type ProcessObject = "per-file" | "shared";
+
+// @public
+export type WindowIntrinsics = "worker" | "window";
 
 // (No @packageDocumentation comment for this package)
 

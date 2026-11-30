@@ -939,6 +939,7 @@ export interface EnvironmentSetupContext<Options> {
     readonly signal: AbortSignal;
     // (undocumented)
     readonly testPath: string;
+    readonly windowIntrinsics?: WindowIntrinsics;
 }
 
 // @public
@@ -2614,6 +2615,7 @@ export interface OrchestratorPolicy {
     };
     readonly watchDefault: "never" | "tty-not-ci";
     readonly windowFileWork: "drain-then-cancel" | "outlives-file";
+    readonly windowIntrinsics: WindowIntrinsics;
 }
 
 // @public
@@ -4032,6 +4034,9 @@ export interface WatchPlugin {
     // (undocumented)
     readonly prompt: string;
 }
+
+// @public
+export type WindowIntrinsics = "worker" | "window";
 
 // @public
 export type WorkerEvent = RuntimeEvent | {

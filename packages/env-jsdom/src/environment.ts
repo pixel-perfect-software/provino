@@ -7,6 +7,7 @@ import worker from 'node:process'
 import {
   createFileProcess,
   leakReport,
+  linkWindowRoots,
   populateGlobal,
   snapshotProperties,
 } from '@provino/env-shared'
@@ -112,6 +113,10 @@ function bridgeErrors(win: DOMWindow): () => void {
  *
  * Window `error` events with no listener of the test's own become uncaught exceptions.
  *
+ * With `windowIntrinsics: 'worker'` in the context, `setup` re-links the window's prototype roots
+ * to the worker's `Object.prototype` and `Error.prototype` (`@provino/env-shared`'s
+ * `linkWindowRoots`), so `document.createElement('div') instanceof Object` holds in a test.
+ *
  * With `processObject: 'per-file'` in the context, `setup` also installs a copy of the worker's
  * `process` for the file (listeners and an `env` of its own), which teardown removes.
  *
@@ -179,6 +184,9 @@ export const jsdomEnvironment: Environment<'jsdom', JsdomEnvironmentOptions> = {
 
     const snapshot = snapshotProperties(globalThis)
     const populated = populateGlobal(globalThis, win, { bindFunctions: true })
+    // The window's nodes and `DOMException` end in the test's own `Object` and `Error`
+    // (`orchestrator.windowIntrinsics`). The classes are this window's, closed with it.
+    if (context.windowIntrinsics === 'worker') linkWindowRoots(globalThis, win)
     // After the snapshot, so the assignment goes through its wrapped setter and teardown puts the
     // worker's `process` back.
     if (context.processObject === 'per-file') globalThis.process = createFileProcess()

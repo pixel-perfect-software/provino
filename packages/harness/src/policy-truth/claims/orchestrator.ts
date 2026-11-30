@@ -489,6 +489,23 @@ export const orchestratorClaims: Claims = {
     ],
     pending('T11.16', 'no Vitest fixture records which `process` a test file sees'),
   ),
+  // Whose `Object` and `Error` a jsdom window's classes end in: Jest runs the test inside the
+  // window, so a div is an instance of the test's `Object` and a `DOMException` of its `Error`.
+  'orchestrator.windowIntrinsics': each(
+    [
+      golden('env/realm-instanceof', {
+        read: (g) =>
+          statusOf(g, 'a div is an instance of Object') === 'passed' ? 'worker' : 'window',
+      }),
+      golden('env/realm-domexception', {
+        read: (g) =>
+          statusOf(g, 'a DOMException made in the test is an instance of Error') === 'passed'
+            ? 'worker'
+            : 'window',
+      }),
+    ],
+    pending('T11.16', "no Vitest fixture records whose built-ins a jsdom window's classes end in"),
+  ),
   // Ours (#227): what a window file's queued work does when its window closes. Neither dialect's
   // window reaches the worker's settling (a Jest project's is its own class, whose timers the
   // dialect cancels; Vitest's keeps its value from before the key).

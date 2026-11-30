@@ -34,6 +34,14 @@ export type Pragmas = Readonly<Record<string, string | readonly string[]>>
 export type ProcessObject = 'per-file' | 'shared'
 
 /**
+ * Whose `Object.prototype` and `Error.prototype` a window's DOM classes end in (the policy's
+ * `orchestrator.windowIntrinsics`): `worker`, the realm test code runs in, or `window`, the
+ * window's own built-ins.
+ * @public
+ */
+export type WindowIntrinsics = 'worker' | 'window'
+
+/**
  * What an environment's `setup` receives.
  * @public
  */
@@ -53,6 +61,13 @@ export interface EnvironmentSetupContext<Options> {
    * for the worker) and puts the worker's back at teardown. Absent: `shared`.
    */
   readonly processObject?: ProcessObject
+  /**
+   * Whose built-ins a window's DOM classes end in (`orchestrator.windowIntrinsics`): with
+   * `worker` a DOM environment re-links the window's prototype roots (jsdom's `EventTarget` and
+   * `DOMException`) to the worker's `Object.prototype` and `Error.prototype` after it puts the
+   * window on the global. Absent: `window`.
+   */
+  readonly windowIntrinsics?: WindowIntrinsics
 }
 
 /**

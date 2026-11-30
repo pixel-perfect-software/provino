@@ -1,6 +1,6 @@
 import type { ChangedFilesProvider, DependencyExtractorFactory } from '../affected.ts'
 import type { JsonValue } from '../clone-safe.ts'
-import type { ProcessObject } from '../environment.ts'
+import type { ProcessObject, WindowIntrinsics } from '../environment.ts'
 import type { IsolationTier } from '../isolation.ts'
 import type { Behaviour } from './behaviour.ts'
 
@@ -219,6 +219,20 @@ export interface OrchestratorPolicy {
    * files by process instead). Neutral: `per-file`.
    */
   readonly processObject: ProcessObject
+  /**
+   * Whose `Object.prototype` and `Error.prototype` a DOM window's classes end in, where the test
+   * runs in the worker's realm and the window is a vm context of its own. `worker`: after the window
+   * is put on the global, the environment re-links the roots jsdom links to the window's own
+   * built-ins (`EventTarget.prototype` and `DOMException.prototype`; every other jsdom class is
+   * built in the worker's realm) to the worker's, so `document.createElement('div') instanceof
+   * Object` and `new DOMException() instanceof Error` hold in a test, as in Jest, where the test
+   * runs inside the window. Code jsdom runs inside the window (a `<script>`) then sees those nodes
+   * rooted outside its own `Object`. `window`: nothing is re-linked. Jest: `worker` (recorded:
+   * `env/realm-instanceof`, `env/realm-domexception`). Vitest: `window` (its jsdom environment
+   * populates the worker's global as Provino's does and re-links nothing; not recorded yet).
+   * Neutral: `worker`.
+   */
+  readonly windowIntrinsics: WindowIntrinsics
   /**
    * What happens to the one-shot work a file queued on the worker's own timers (a `setImmediate`, a
    * `setTimeout`) when the file's window closes: a file-scoped environment whose global has a

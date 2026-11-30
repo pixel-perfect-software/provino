@@ -11,16 +11,22 @@ import { linkEnvironments } from './recorded-run.ts'
 import { spawnCli } from './support.ts'
 
 /**
- * Tests Jest passes and Provino fails today, declared (proposed DIVERGENCE, Track 8 R5): under the
- * `registry` tier test code runs in the worker's realm, and a jsdom node's prototype chain ends in
- * the window's own `Object.prototype`, not the worker's. T2.8 (the realm tier) is the fix.
+ * Tests Jest passes and Provino fails today, declared (DV181's limit, Track 8 R5): under the
+ * `registry` tier test code runs in the worker's realm, and `orchestrator.windowIntrinsics:
+ * 'worker'` roots a jsdom window's classes in the worker's `Object` and `Error`, so code jsdom
+ * runs inside the window (a `<script>`) sees them outside its own. T2.8 (the realm tier) is the fix.
  */
 const DECLARED: Readonly<Record<string, readonly string[]>> = {
-  'env/realm-instanceof': ['a div is an instance of Object'],
+  'env/realm-window-script': [
+    'a script sees a div as an instance of its Object',
+    'a script sees a DOMException as an instance of its Error',
+  ],
 }
 
 const PROJECTS = [
   ['env/realm-instanceof', 'the realm checks (Track 8 R5)'],
+  ['env/realm-domexception', "a DOMException is an instance of the test's Error"],
+  ['env/realm-window-script', 'the realm checks of code jsdom runs inside the window'],
   ['env/jsdom-project', 'every file passes, with its docblocks and mapper'],
   ['env/jsdom-window-events', 'window methods inherited from EventTarget run on the global'],
   ['env/conditions-jsdom', "jsdom's `browser` export condition (T8.7)"],

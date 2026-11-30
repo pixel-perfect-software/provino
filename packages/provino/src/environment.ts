@@ -23,6 +23,7 @@ export type {
   EnvironmentTeardownReport,
   Pragmas,
   ProcessObject,
+  WindowIntrinsics,
 } from '@provino/types'
 
 /**

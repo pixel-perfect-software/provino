@@ -8,7 +8,13 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { leakReport, type Populated, populateGlobal, snapshotProperties } from '@provino/env-shared'
+import {
+  leakReport,
+  linkWindowRoots,
+  type Populated,
+  populateGlobal,
+  snapshotProperties,
+} from '@provino/env-shared'
 import type {
   Environment,
   EnvironmentConditions,
@@ -165,6 +171,12 @@ async function setUpJest(
       keepStatics: true,
     })
     if (isWindow) hideNodeFetch(environment.global)
+    // In Jest the test runs inside the window, so a jsdom node is an instance of its `Object` and
+    // a `DOMException` of its `Error`: the window's roots are re-linked to the worker's
+    // (`orchestrator.windowIntrinsics`, `env/realm-instanceof`, `env/realm-domexception`).
+    if (isWindow && context.windowIntrinsics === 'worker') {
+      linkWindowRoots(globalThis, environment.global)
+    }
     // Jest's environments give each file a copy of `process` (jest-util's `installCommonGlobals`),
     // which `populateGlobal` doesn't carry over: the worker already has a `process`. Through the
     // snapshot's wrapped setter, so teardown puts the worker's back.
