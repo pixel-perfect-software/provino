@@ -25,6 +25,7 @@ import {
   type StatusParity,
   unavailableParity,
 } from './parity.ts'
+import { profileCommand } from './profile/run.ts'
 import {
   buildRecord,
   defaultMachineId,
@@ -420,6 +421,11 @@ export async function runCli(
         return await runCommand(command, io, deps, paths)
       case 'kill-check':
         return await killCheckCommand(command, io, deps, paths)
+      case 'profile':
+        return await profileCommand(command, io, {
+          paths,
+          ...(deps.now === undefined ? {} : { now: deps.now }),
+        })
       case 'instructions':
         return await instructionsCommand(command, io)
     }

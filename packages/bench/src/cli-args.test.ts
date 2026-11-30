@@ -4,6 +4,7 @@ import { parseCli, USAGE } from './cli-args.ts'
 import { runCli } from './commands.ts'
 import { BenchError } from './errors.ts'
 import { code } from './internal/test-helpers.ts'
+import { parseSuiteName } from './suites.ts'
 
 function usageError(argv: string[]): void {
   assert.throws(() => parseCli(argv), code('BENCH_USAGE'), argv.join(' '))
@@ -339,4 +340,93 @@ test('--bin applies to check and run only', () => {
       argv.join(' '),
     )
   }
+})
+
+test('profile takes a suite, exactly one of its runners, and its own options', () => {
+  const parsed = parseCli([
+    'profile',
+    'app-5',
+    '--runner',
+    'provino-native',
+    '--bin',
+    'built',
+    '--cache',
+    'cold',
+    '--pool',
+    'threads',
+    '--maxWorkers',
+    '2',
+    '--interval',
+    '250',
+    '--out',
+    'here',
+    '--timeout',
+    '3',
+  ])
+  assert.deepEqual(parsed, {
+    command: 'profile',
+    target: {
+      kind: 'suite',
+      suite: parseSuiteName('app-5'),
+      runner: 'provino-native',
+      bin: 'built',
+      cache: 'cold',
+      pool: 'threads',
+      maxWorkers: 2,
+    },
+    intervalUs: 250,
+    out: 'here',
+    timeoutMs: 180_000,
+  })
+  const defaults = parseCli(['profile', 'app-5', '--runner', 'jest'])
+  assert.equal(defaults.command === 'profile' && defaults.intervalUs, 1000)
+  assert.equal(
+    defaults.command === 'profile' && defaults.target.kind === 'suite' && defaults.target.cache,
+    'warm',
+  )
+  assert.match(USAGE, /provino-bench profile --self/)
+})
+
+test('profile --self takes no suite, runner, bin, cache, pool or worker count', () => {
+  const parsed = parseCli(['profile', '--self', '--interval', '500'])
+  assert.deepEqual(parsed, {
+    command: 'profile',
+    target: { kind: 'self' },
+    intervalUs: 500,
+    out: undefined,
+    timeoutMs: 1_800_000,
+  })
+  for (const argv of [
+    ['profile', 'app-5', '--self'],
+    ['profile', '--self', '--runner', 'provino'],
+    ['profile', '--self', '--bin', 'built'],
+    ['profile', '--self', '--cache', 'cold'],
+    ['profile', '--self', '--pool', 'forks'],
+    ['profile', '--self', '--maxWorkers', '2'],
+  ]) {
+    usageError(argv)
+  }
+})
+
+test('profile refuses what it cannot run', () => {
+  for (const argv of [
+    ['profile', 'app-5'],
+    ['profile', 'app-5', '--runner', 'vitest'],
+    ['profile', 'app-5', '--runner', 'provino', '--runner', 'jest'],
+    ['profile', 'app-5', '--runner', 'jest', '--pool', 'forks'],
+    ['profile', 'app-5', '--runner', 'provino', '--pool', 'inline'],
+    ['profile', 'app-5', '--runner', 'provino', '--cache', 'hot'],
+    ['profile', 'app-5', '--runner', 'provino', '--interval', '0'],
+    ['profile', 'app-5', '--runner', 'provino', '--interval', '2000000'],
+    ['profile', 'app-5', '--runner', 'provino', '--maxWorkers', 'many'],
+    ['profile', 'app-5', '--runner', 'provino', '--label', 'local'],
+    ['profile'],
+  ]) {
+    usageError(argv)
+  }
+  // The new options belong to profile only.
+  for (const flag of ['--cache', '--pool', '--interval']) {
+    usageError(['check', 'app-5', '--runner', 'jest', flag, '1'])
+  }
+  usageError(['check', 'app-5', '--runner', 'jest', '--self'])
 })

@@ -1,0 +1,192 @@
+import { expect, test } from 'provino'
+import type { CpuFrame } from './cpuprofile.ts'
+import { classifySample, isFileRun, ownedOf, type PhaseRoots } from './phases.ts'
+
+const SOURCE: PhaseRoots = { kind: 'source', root: '/repo/packages' }
+const BUILT: PhaseRoots = { kind: 'built', root: '/repo/packages/provino/dist' }
+const SELF: PhaseRoots = { kind: 'self', root: '/repo/node_modules/provino-runner/dist' }
+
+function frame(functionName: string, path = ''): CpuFrame {
+  return {
+    functionName,
+    url: path.startsWith('/') ? `file://${path}` : path,
+    lineNumber: 0,
+    columnNumber: 0,
+  }
+}
+
+const src = (file: string, fn: string): CpuFrame => frame(fn, `/repo/packages/${file}`)
+const dist = (file: string, fn: string): CpuFrame =>
+  frame(fn, `/repo/packages/provino/dist/${file}`)
+const user = frame('userFn', '/repo/packages/bench/.suites/app-1/native/tests/app-0000.test.js')
+const native = frame('open')
+const node = frame('compile', 'node:internal/vm')
+
+// Stacks are innermost first.
+const phaseOf = (stack: CpuFrame[], roots: PhaseRoots = SOURCE) =>
+  classifySample(stack, roots).phase
+
+test('a source frame is the phase of its package', () => {
+  expect(phaseOf([src('transform/src/pipeline.ts', 'transform')])).toBe('transform')
+  expect(phaseOf([src('resolver/src/resolver.ts', 'resolve')])).toBe('resolve')
+  expect(phaseOf([src('loader/src/loader.ts', 'import')])).toBe('module-load')
+  expect(phaseOf([src('env-node/src/environment.ts', 'setup')])).toBe('environment')
+  expect(phaseOf([src('env-jsdom/src/window.ts', 'make')])).toBe('environment')
+  for (const pkg of ['core', 'expect', 'mock', 'lazy', 'timers', 'snapshot', 'api']) {
+    expect(phaseOf([src(`${pkg}/src/index.ts`, 'x')]), pkg).toBe('test-runtime')
+  }
+  expect(phaseOf([src('rpc/src/rpc.ts', 'send')])).toBe('messaging')
+  expect(phaseOf([src('reporters/src/default.ts', 'print')])).toBe('reporting')
+  expect(phaseOf([src('config/src/load.ts', 'load')])).toBe('coordinator')
+  expect(phaseOf([src('orchestrator/src/run.ts', 'runProject')])).toBe('coordinator')
+  expect(phaseOf([src('orchestrator/src/pool.ts', 'next')])).toBe('coordinator')
+})
+
+test("files of the orchestrator that are not the coordinator's", () => {
+  expect(phaseOf([src('orchestrator/src/worker/runtime/runner.ts', 'importFile')])).toBe(
+    'test-runtime',
+  )
+  expect(phaseOf([src('orchestrator/src/worker/packer.ts', 'pack')])).toBe('messaging')
+  expect(phaseOf([src('orchestrator/src/transport/forks.ts', 'send')])).toBe('messaging')
+  expect(phaseOf([src('orchestrator/src/dispatch.ts', 'dispatch')])).toBe('reporting')
+  expect(
+    phaseOf([src('orchestrator/src/worker/internal/runtime/environment.ts', 'prepareEnvironment')]),
+  ).toBe('environment')
+})
+
+test('the innermost runner frame wins, and what is under it counts to it', () => {
+  const loader = src('loader/src/internal/records.ts', 'recordFor')
+  const transform = src('transform/src/pipeline.ts', 'transformOxc')
+  expect(phaseOf([transform, loader])).toBe('transform')
+  expect(phaseOf([native, node, transform, loader])).toBe('transform')
+  expect(phaseOf([src('resolver/src/resolver.ts', 'resolve'), transform])).toBe('resolve')
+})
+
+test("user code under core's test call is test-bodies, core's own frames are test-runtime", () => {
+  const call = src('core/src/executor/user-call.ts', 'provinoUserCall')
+  expect(phaseOf([user, call])).toBe('test-bodies')
+  expect(phaseOf([native, node, user, call])).toBe('test-bodies')
+  expect(phaseOf([call])).toBe('test-runtime')
+  // A CPU profile names the frame by its binding, not by USER_CALL_FRAME.
+  expect(phaseOf([user, src('core/src/executor/user-call.ts', 'callUser')])).toBe('test-bodies')
+  expect(phaseOf([user, src('core/src/executor/executor.ts', '#callUser')])).toBe('test-runtime')
+  // A runner frame the test body called is that frame's.
+  expect(phaseOf([src('expect/src/index.ts', 'toBe'), user, call])).toBe('test-runtime')
+})
+
+test("user code under the loader's evaluate is module-evaluate", () => {
+  const run = src('loader/src/internal/registry.ts', 'run')
+  expect(phaseOf([user, run])).toBe('module-evaluate')
+  expect(phaseOf([user, src('loader/src/internal/registry.ts', 'Registry.#evaluateSync')])).toBe(
+    'module-evaluate',
+  )
+  expect(phaseOf([run])).toBe('module-load')
+  // A different function of the same file is not an evaluate.
+  expect(phaseOf([user, src('loader/src/internal/registry.ts', 'load')])).toBe('module-load')
+})
+
+test("a sample in the worker's start window is worker-start and nowhere else", () => {
+  const stack = [src('loader/src/internal/records.ts', 'recordFor')]
+  expect(classifySample(stack, SOURCE, { inStartWindow: true }).phase).toBe('worker-start')
+  expect(classifySample([native], SOURCE, { inStartWindow: true }).phase).toBe('worker-start')
+  expect(classifySample(stack, SOURCE).phase).toBe('module-load')
+})
+
+test("V8's special nodes are rows of their own", () => {
+  expect(phaseOf([frame('(garbage collector)')])).toBe('gc')
+  expect(phaseOf([frame('(program)')])).toBe('program')
+  expect(phaseOf([frame('(idle)')])).toBe('idle')
+  expect(classifySample([frame('(idle)')], SOURCE, { inStartWindow: true }).phase).toBe('idle')
+})
+
+test('a stack with no runner frame is unattributed', () => {
+  expect(phaseOf([user, node])).toBe('unattributed')
+  expect(phaseOf([])).toBe('unattributed')
+  // A generated suite is not the runner's, even inside packages/.
+  expect(ownedOf(user, SOURCE)).toBeUndefined()
+})
+
+test('the structural rows count the function and what it calls', () => {
+  const structural = (stack: CpuFrame[], inStartWindow = false) =>
+    classifySample(stack, SOURCE, { inStartWindow }).structural
+  const process = src('env-shared/src/process.ts', 'createFileProcess')
+  const copy = src('env-shared/src/process.ts', 'deepCopy')
+  expect(structural([copy, process])).toEqual(['process-copy'])
+  expect(phaseOf([copy, process])).toBe('environment')
+  expect(structural([src('loader/src/loader.ts', 'fileRegistry')])).toEqual(['file-registry'])
+  expect(structural([user, src('loader/src/internal/records.ts', 'wrapperScript')])).toEqual([
+    'wrapper-compile',
+  ])
+  expect(structural([src('loader/src/internal/records.ts', 'runWrapper')])).toEqual([
+    'wrapper-compile',
+  ])
+  expect(structural([src('core/src/runtime.ts', 'collect')])).toEqual([])
+})
+
+test('fork-start is the bootstrap and startWorker inside the start window only', () => {
+  const boot = src('orchestrator/src/worker/bootstrap.ts', '')
+  const start = src('orchestrator/src/worker/start.ts', 'startWorker')
+  expect(classifySample([start, boot], SOURCE, { inStartWindow: true }).structural).toEqual([
+    'fork-start',
+  ])
+  expect(classifySample([native, boot], SOURCE, { inStartWindow: true }).structural).toEqual([
+    'fork-start',
+  ])
+  expect(classifySample([start, boot], SOURCE).structural).toEqual([])
+})
+
+test('a worker is running a file when runFile is on its stack', () => {
+  expect(isFileRun(src('orchestrator/src/worker/runtime/runner.ts', 'runFile'), SOURCE)).toBe(true)
+  expect(isFileRun(src('core/src/runtime.ts', 'runFile'), SOURCE)).toBe(true)
+  expect(isFileRun(src('core/src/runtime.ts', 'collect'), SOURCE)).toBe(false)
+  expect(isFileRun(user, SOURCE)).toBe(false)
+  expect(isFileRun(dist('worker/main.js', 'runFile$1'), BUILT)).toBe(true)
+})
+
+test('built chunks map to phases by chunk name', () => {
+  expect(phaseOf([dist('coordinator.js', 'runProject')], BUILT)).toBe('coordinator')
+  expect(phaseOf([dist('cli.js', 'main')], BUILT)).toBe('coordinator')
+  expect(phaseOf([dist('worker/env-node.js', 'setup')], BUILT)).toBe('environment')
+  expect(phaseOf([dist('worker/bootstrap.js', 'start')], BUILT)).toBe('messaging')
+  expect(phaseOf([dist('reporting.js', 'print')], BUILT)).toBe('reporting')
+  expect(phaseOf([dist('live.js', 'frame')], BUILT)).toBe('reporting')
+  expect(phaseOf([dist('worker/main.js', 'main')], BUILT)).toBe('test-runtime')
+  // A dist file's own node_modules and the sources a built run never loads are not the runner's.
+  expect(
+    ownedOf(frame('x', '/repo/packages/provino/dist/node_modules/x/index.js'), BUILT),
+  ).toBeUndefined()
+  expect(ownedOf(src('core/src/index.ts', 'x'), BUILT)).toBeUndefined()
+})
+
+test('in loading.js and shared.js a chunk default gives way to a function rule of the same chunk', () => {
+  const helper = dist('loading.js', 'visit')
+  expect(phaseOf([helper], BUILT)).toBe('module-load')
+  expect(phaseOf([helper, dist('loading.js', 'transformOxc')], BUILT)).toBe('transform')
+  expect(phaseOf([native, helper, dist('loading.js', 'resolveWith')], BUILT)).toBe('resolve')
+  // A rule further out in another chunk does not reach into this one.
+  expect(phaseOf([helper, dist('shared.js', 'createFileProcess')], BUILT)).toBe('module-load')
+  expect(phaseOf([dist('shared.js', 'expectTable')], BUILT)).toBe('test-runtime')
+  expect(phaseOf([dist('shared.js', 'prepareEnvironment')], BUILT)).toBe('environment')
+})
+
+test("built function rules: test bodies and module evaluation, with a bundler's name suffix", () => {
+  expect(phaseOf([user, dist('shared.js', 'provinoUserCall')], BUILT)).toBe('test-bodies')
+  expect(phaseOf([user, dist('loading.js', 'run$1')], BUILT)).toBe('module-evaluate')
+  expect(phaseOf([dist('loading.js', 'run')], BUILT)).toBe('module-load')
+  const structural = classifySample([dist('loading.js', 'wrapperScript')], BUILT).structural
+  expect(structural).toEqual(['wrapper-compile'])
+})
+
+test('the self roots are the installed runner; packages/*/src there is the code under test', () => {
+  const runner = (file: string, fn: string) =>
+    frame(fn, `/repo/node_modules/provino-runner/dist/${file}`)
+  const underTest = src('core/src/runtime.ts', 'collect')
+  expect(ownedOf(underTest, SELF)).toBeUndefined()
+  expect(phaseOf([underTest, user, runner('shared.js', 'provinoUserCall')], SELF)).toBe(
+    'test-bodies',
+  )
+  expect(phaseOf([runner('loading.js', 'visit'), runner('loading.js', 'transformOxc')], SELF)).toBe(
+    'transform',
+  )
+  expect(phaseOf([underTest], SELF)).toBe('unattributed')
+})
