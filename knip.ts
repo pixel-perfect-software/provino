@@ -76,6 +76,8 @@ const config: KnipConfig = {
       ignoreDependencies: ['@provino/types'],
     },
     'packages/bench': {
+      // The children `native-path.ts` spawns by path (`join(dir, …)`), which knip can't follow.
+      entry: ['src/loader/native-path-node.ts', 'src/loader/native-path-provino.ts'],
       // The runners and libraries the generated benchmark suites and the baselines install or import.
       ignoreDependencies: [
         '@swc/core',

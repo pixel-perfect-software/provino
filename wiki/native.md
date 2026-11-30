@@ -86,7 +86,7 @@ Node itself reads the config file, so a `.ts` config needs Node 22.18 or later, 
 | `name` | The project's name, printed before its files when a run has several projects |
 | `environment` | `node` (default) or `jsdom`. `jsdom` needs the `jsdom` package (`>=26 <31`) |
 | `environmentOptions` | Options for the environment, as JSON (`{ url: 'http://example.test/' }` for `jsdom`). A native `jsdom` project also gets stand-ins for what jsdom lacks: `window.matchMedia` (never matches), no-op `scrollIntoView`, `animate` and `ResizeObserver`, and a `getClientRects` that gives a connected element that is displayed (it and every ancestor) one empty box, so a focus trap finds its tab stops. Each is added only where the window has none, and your own assignment replaces it. Turn them off with `environmentOptions: { standIns: false }` |
-| `isolation` | How files are kept apart in a worker: `registry` (default, for `jsdom` too: a fresh module registry per file; a package from `node_modules` is shared unless its load reads a file's window or globals, or writes a global, in which case it is loaded again per file), `none` (modules load once per worker and are shared; a test file that calls `mock` or `unmock` runs at `registry` on its own, see Module mocks), `process` (a worker per file). `realm` is not available yet |
+| `isolation` | How files are kept apart in a worker: `registry` (default, for `jsdom` too: a fresh module registry per file; a package from `node_modules` is shared unless its load reads a file's window or globals, or writes a global, in which case it is loaded again per file), `none` (modules load once per worker and are shared: faster, but a file can see what an earlier one left; see [Isolation `none`](#isolation-none); a test file that calls `mock` or `unmock` runs at `registry` on its own, see Module mocks), `process` (a worker per file). `realm` is not available yet |
 | `globals` | `true` installs the API as globals (see [globals](#globals)) |
 | `setupFiles` | Modules imported before each test file: a path (`./test/setup.ts`) or a package name |
 | `timeouts` | `{ test, hook, teardown }` in ms. Defaults 5000, 10000 and 10000; `0` is no limit. A timeout given to a test or hook wins |
@@ -121,6 +121,18 @@ A key is an identifier or a dotted chain of identifiers (`__APP_VERSION__`, `pro
 - **Reach.** Only the modules Provino transforms take it: your test files, your source and a `node_modules` package a transform claims. A `node_modules` package that Node loads itself does not, as a bundler's `define` leaves a dependency it does not bundle alone. Any other `import.meta` (`import.meta.url`) still works as before.
 - **Coverage.** With `define` set, every file takes Oxc's transform and its source map. Without it, a `.ts` file collected for coverage is instead stripped in place (types become spaces, so positions stay put and no map is needed). So under `--coverage` a project with `define` maps positions through Oxc's map, which can differ slightly from the in-place strip's.
 - The key is for a project with no dialect; a Jest project's config has no such key, and Vitest's own `define` handling is unchanged.
+
+### Isolation `none`
+
+`registry` is the default because it keeps every test file independent of the others: each file evaluates your own modules afresh and gets a fresh environment, so a file passes or fails the same way whatever ran before it in its worker. `isolation: 'none'` drops that: a worker loads each of your modules once, and every file it runs shares those instances, the global and `process.env`. That saves the work of loading them again for each file, and it means a value one file writes is what the next file in the worker starts with. Which files share a worker, and in what order, changes from run to run, so a test can pass or fail by file order.
+
+Under `none`, Provino looks for that. It notes the global's keys, the built-in prototypes (`Array.prototype` and the like), `process.env`, and what each shared module of yours that the file loaded exports (one level into an exported object), after a file's setup files have run and again after the file ends. When a file changed one of them and the next file in the worker starts with it as that file left it, Provino prints one warning naming the file that changed it and each value:
+
+```text
+Provino: /app/test/a.test.ts changed shared state that /app/test/b.test.ts starts with, under isolation 'none': globalThis.__cache, src/store.ts: items. A test may pass or fail by file order: put them back in the file that changed them (an afterAll), or use isolation 'registry'.
+```
+
+It is a warning, never a failure, and each value is named once per worker. A file that puts back what it changed (in an `afterAll`) is not reported, nor is what a setup file writes for every file, and a key put back as `undefined` counts as removed. A key a package adds to the global or a built-in as it is first `require`d (a polyfill, `reflect-metadata`'s `Reflect.defineMetadata`) is not the file's and is left out. A change to a built-in gets no advice to use `registry`, which shares the built-ins too. It can't see a module-level variable that no export reads, a change deeper than one level into an export, the inside of a global object (`document.body`'s children), or packages from `node_modules`, which every tier shares. Under `registry` nothing is shared, and nothing is checked.
 
 ## Coverage
 

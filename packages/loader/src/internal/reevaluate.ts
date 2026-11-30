@@ -17,7 +17,8 @@
 // What imports such an external, and a dependency of one that only per-file files import (a
 // registry a per-file plugin writes into), are evaluated per file too (D132): `settlePerFile` keeps
 // that set over the part of the graph the worker knows.
-import { createRequire } from 'node:module'
+import { createRequire, registerHooks } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import type { ExternalLoadWatcher } from '@provino/types'
 import { inGraph, packageDirOf } from '../graph/index.ts'
 
@@ -34,6 +35,16 @@ export interface ReevaluateState {
   readonly perFile: PerFileGraph
   /** Whether a watched load is running: a load inside it is part of it, never a window of its own. */
   watching: boolean
+  /** How much of what the process learned (`learnedInProcess`) this worker has adopted. */
+  adopted: number
+  /**
+   * The externals whose module graph has top-level await, as far as a preload found (`preloadAsync`):
+   * an ES module that imports one has a graph that awaits too (`markAsyncGraphs`), as in Node, so
+   * it evaluates with the async wrapper and can import it through the registry (evaluated per file).
+   */
+  readonly awaitingExternals: Set<string>
+  /** This worker's number in the process, for `evaluatedBy`. */
+  readonly worker: number
 }
 
 /**
@@ -427,6 +438,7 @@ function promotePerFile(graph: PerFileGraph): void {
 }
 
 export function createReevaluateState(): ReevaluateState {
+  const worker = attributeNativeLoads()
   return {
     active: new Set(),
     pending: new Set(),
@@ -434,6 +446,9 @@ export function createReevaluateState(): ReevaluateState {
     watchers: new Set(),
     perFile: createPerFileGraph(),
     watching: false,
+    adopted: 0,
+    awaitingExternals: new Set(),
+    worker,
   }
 }
 
@@ -442,11 +457,118 @@ export function activate(state: ReevaluateState, paths: Iterable<string>): void 
   for (const path of paths) state.active.add(path)
 }
 
+/**
+ * Makes `paths` active from the next file on, as `activate` does (`Loader.reevaluateExternals`:
+ * an earlier run's set, or shared modules the file's environment says it left holding its own
+ * work). One Node evaluated natively in this process (it is in Node's cache) goes on
+ * `learnedInProcess` too, so a later worker in the process doesn't take that evaluation either.
+ */
+export function seed(state: ReevaluateState, paths: Iterable<string>): void {
+  for (const path of paths) {
+    state.active.add(path)
+    if (nativeCache[path] !== undefined) publish(path)
+  }
+}
+
+/**
+ * Every file a worker of this process learned, in the order it did. Node's module cache is the
+ * process's, not a worker's: under `--pool inline`, or several projects in band, a later worker's
+ * native load of a file an earlier worker learned gets the copy Node evaluated for the earlier
+ * worker's file, so no window sees it read or write anything and the file would stay shared with a
+ * stale copy. Each worker adopts this list as its files start (`adoptLearnedInProcess`). A worker
+ * thread or a child process has a module instance, and a Node cache, of its own.
+ */
+const learnedInProcess: string[] = []
+const learnedInProcessSet = new Set<string>()
+
 /** Learns `file`, unless it is evaluated per file already: pending, and one more for `takeLearned`. */
 function learn(state: ReevaluateState, file: string): void {
   if (state.active.has(file) || state.pending.has(file)) return
   state.pending.add(file)
   state.learned.push(file)
+  publish(file)
+}
+
+/** Puts `file` on `learnedInProcess`, once. */
+function publish(file: string): void {
+  if (learnedInProcessSet.has(file)) return
+  learnedInProcessSet.add(file)
+  learnedInProcess.push(file)
+}
+
+/** Learns `path` and the files of its own package its static closure reaches that `keep` accepts. */
+function learnPackage(
+  state: ReevaluateState,
+  path: string,
+  keep: (file: string) => boolean,
+  ownPackage: (file: string) => readonly string[],
+): void {
+  learn(state, path)
+  for (const file of ownPackage(path)) if (keep(file)) learn(state, file)
+}
+
+/**
+ * Which worker of this process first had each file in Node's cache: its `ReevaluateState.worker`,
+ * `0` for the process itself (what loaded before any loader was made, the coordinator's own
+ * modules). Filled as each worker's loader is made (`attributeNativeLoads`), from what Node's
+ * cache gained since the one before: one read of the cache per worker, nothing per load. A worker
+ * that runs beside another (none does: an inline pool runs one worker at a time) would have its
+ * loads charged to the one made after it, which only ever keeps a file shared.
+ */
+const evaluatedBy = new Map<string, number>()
+let lastWorker = 0
+
+/** Charges what Node's cache gained since the last loader was made to that loader's worker. */
+function attributeNativeLoads(): number {
+  for (const file of Object.keys(nativeCache)) {
+    if (!evaluatedBy.has(file)) evaluatedBy.set(file, lastWorker)
+  }
+  lastWorker++
+  return lastWorker
+}
+
+/**
+ * Whether Node's cache holds `path` as another worker of this process evaluated it: a native load
+ * of it now evaluates nothing, so no window can see what it reads or writes.
+ */
+function evaluatedByAnother(state: ReevaluateState, path: string): boolean {
+  if (nativeCache[path] === undefined) return false
+  const worker = evaluatedBy.get(path)
+  return worker !== undefined && worker !== 0 && worker !== state.worker
+}
+
+/**
+ * Evaluates `path`, with the files of its own package its closure reaches, per file from the
+ * next file on, without handing it out as learned (`takeLearned`): Node holds another worker's
+ * evaluation of it, made for that worker's file and environment, and this worker can't tell
+ * whether it read or wrote anything per file.
+ */
+function adoptPackage(
+  state: ReevaluateState,
+  path: string,
+  keep: (file: string) => boolean,
+  ownPackage: (file: string) => readonly string[],
+): void {
+  for (const file of [path, ...ownPackage(path)]) {
+    if (file !== path && !keep(file)) continue
+    if (!state.active.has(file)) state.pending.add(file)
+  }
+}
+
+/**
+ * Makes active what any worker of this process learned since this one last looked, each file that
+ * `keep` accepts (the loader can evaluate it): Node holds that file evaluated for another worker's
+ * file, so this worker evaluates it per file from the file starting now. Called as a file's
+ * registry is created; none of it is handed out by `takeLearned` (it is not this worker's to keep).
+ */
+export function adoptLearnedInProcess(
+  state: ReevaluateState,
+  keep: (path: string) => boolean,
+): void {
+  for (; state.adopted < learnedInProcess.length; state.adopted++) {
+    const file = learnedInProcess[state.adopted]
+    if (file !== undefined && !state.pending.has(file) && keep(file)) state.active.add(file)
+  }
 }
 
 const NOTHING_LEARNED: readonly string[] = []
@@ -460,13 +582,35 @@ export function takeLearned(state: ReevaluateState): readonly string[] {
 const nativeCache: NodeJS.Require['cache'] = createRequire(import.meta.url).cache
 
 /**
+ * Notes, until the returned call removes it, the file of every module Node loads in this thread.
+ * Node's require cache holds a module `require` was given, and a CommonJS module's own requires,
+ * but not the ES modules an ES module imports: a learned package's ES-module-only dependency would
+ * be left out of what its load evaluated, and stay shared. Node loads a module once per thread, so
+ * a module loaded inside the window is one the window evaluated. One synchronous load hook, only
+ * while a window is open (registering and removing one costs about 2 µs, `local`, Node 24).
+ */
+function noteLoads(urls: string[]): () => void {
+  const hooks = registerHooks({
+    load(url, context, nextLoad) {
+      if (url.startsWith('file:')) urls.push(url)
+      return nextLoad(url, context)
+    },
+  })
+  return () => hooks.deregister()
+}
+
+/**
  * Runs `load`, the first native load of the external at `path`, as a watched window when anyone
  * watches and no window is open. When a watcher says a per-file global was read, `path`, the files
  * of its own package its static closure reaches (`ownPackage`: an ES module a `require(esm)`
- * evaluated is not in Node's cache) and every file the load added to Node's cache are learned,
+ * evaluated is not in Node's cache), every file the load added to Node's cache and every file Node
+ * loaded inside the window (`noteLoads`: the ES modules an ES module imported) are learned,
  * each that `keep` accepts (a node_modules file the loader could evaluate itself), active from the
  * next file on. A load that throws after such a read is learned too: the next file evaluates it
- * (and meets its error) through its registry, as Jest's would, instead of watching it again.
+ * (and meets its error) through its registry, as Jest's would, instead of watching it again. So is
+ * one Node refused for top-level await (`ERR_REQUIRE_ASYNC_MODULE`, `learnUnwatchable`), with
+ * every module of its graph Node loaded before refusing it: one that awaits in another package is
+ * among them, and would otherwise be Node's shared copy under a package evaluated per file.
  *
  * Every window a watcher opened is closed, whatever throws: a watcher that throws as it opens (the
  * load is then not run, and its error is thrown), the load, or another window's end (each end is
@@ -483,21 +627,34 @@ export function watchedLoad<T>(
   const ends: (() => boolean)[] = []
   /** Node's cache before the load: read only once a window is open, as only then can it learn. */
   let before: readonly string[] | undefined
+  /** The URLs Node loaded inside the window (`noteLoads`), noted only once a window is open. */
+  const loaded: string[] = []
+  /** Node holds `path` as another worker evaluated it (`evaluatedByAnother`). */
+  let foreign = false
+  let stopNoting: (() => void) | undefined
   let loadFailed = false
+  /** Node refused the load for top-level await, having loaded the graph and evaluated none of it. */
+  let unwatchable = false
   state.watching = true
   try {
     for (const watcher of state.watchers) {
       const end = watcher(path)
       if (end !== null) ends.push(end)
     }
-    if (ends.length > 0) before = Object.keys(nativeCache)
+    if (ends.length > 0) {
+      before = Object.keys(nativeCache)
+      foreign = evaluatedByAnother(state, path)
+      stopNoting = noteLoads(loaded)
+    }
     try {
       return load()
     } catch (error) {
       loadFailed = true
+      unwatchable = (error as { code?: unknown } | null)?.code === 'ERR_REQUIRE_ASYNC_MODULE'
       throw error
     }
   } finally {
+    stopNoting?.()
     state.watching = false
     let perFile = false
     let failure: { readonly error: unknown } | undefined
@@ -508,17 +665,46 @@ export function watchedLoad<T>(
         failure ??= { error }
       }
     }
-    if (perFile && before !== undefined) {
+    // A graph that awaits is taken to be per file (`learnUnwatchable`), all of it: what the window
+    // loaded names its modules in every package, the one that awaits among them.
+    if ((perFile || unwatchable) && before !== undefined) {
       const known = new Set(before)
-      learn(state, path)
-      for (const file of ownPackage(path)) if (keep(file)) learn(state, file)
+      learnPackage(state, path, keep, ownPackage)
       for (const file of Object.keys(nativeCache)) {
         if (!known.has(file) && keep(file)) learn(state, file)
       }
+      // An ES module's import of a CommonJS file Node had cached already goes through the hook too.
+      for (const url of loaded) {
+        const file = fileURLToPath(url)
+        if (!known.has(file) && keep(file)) learn(state, file)
+      }
+    } else if (foreign) {
+      adoptPackage(state, path, keep, ownPackage)
     }
     // biome-ignore lint/correctness/noUnsafeFinally: an end that threw must not pass silently.
     if (failure !== undefined && !loadFailed) throw failure.error
   }
+}
+
+/**
+ * Learns `path` without a window, when anyone watches: its graph has top-level await, so no
+ * synchronous `require` can load it inside a window (`ERR_REQUIRE_ASYNC_MODULE`, thrown before
+ * anything is evaluated), and an asynchronous window would take in whatever else runs while it
+ * awaits (D221). What it reads or writes as it loads can't be seen, so it is taken to be per file:
+ * the file loading it now keeps Node's evaluation, made for it, and the next file evaluates it
+ * again, with the files of its own package its static closure reaches (`ownPackage`); its other
+ * dependencies follow by D132's join. Its path goes in `awaitingExternals` either way.
+ */
+export function learnUnwatchable(
+  state: ReevaluateState,
+  path: string,
+  keep: (file: string) => boolean,
+  ownPackage: (file: string) => readonly string[],
+): void {
+  // Its importers wait for it whether or not anyone watches (`awaitingExternals`).
+  state.awaitingExternals.add(path)
+  if (state.watchers.size === 0) return
+  learnPackage(state, path, keep, ownPackage)
 }
 
 /**

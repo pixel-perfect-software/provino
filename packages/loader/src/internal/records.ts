@@ -941,23 +941,99 @@ export async function preloadAsync(
 ): Promise<void> {
   if (target.kind !== 'external' && target.kind !== 'builtin') return
   if (state.options.policy.interopDefault !== 'node') return
+  // An external evaluated per file is inlined at its edge, even one an earlier file preloaded (a
+  // namespace kept for it is no longer read): a native load here is thrown away. Its records say
+  // whether its graph awaits, once what it imports is preloaded.
+  if (
+    firstLoad !== undefined &&
+    target.kind === 'external' &&
+    state.reevaluate.active.has(target.path)
+  ) {
+    return linkActiveExternal(state, target.path, firstLoad)
+  }
   const key = externalKey(target)
   if (state.externals.has(key)) return
-  if (firstLoad !== undefined && target.kind === 'external') {
-    // An external already evaluated per file is inlined at its edge: a native load here is thrown away.
-    if (state.reevaluate.active.has(target.path)) return
-    firstLoad(target.path)
-  }
+  if (firstLoad !== undefined && target.kind === 'external') firstLoad(target.path)
   const specifier = target.kind === 'builtin' ? target.id : pathToFileURL(target.path).href
   const namespace: object = await import(specifier)
   state.externals.set(key, namespace)
 }
 
 /**
+ * Links `path`, an external evaluated per file (`active`) and so never preloaded, as its edge will
+ * link it, with every active external its ES modules import, and preloads the other externals they
+ * import (`preloadAsync`), as a user module's link does: so an edge of it to a shared package finds
+ * Node's namespace, and a shared package whose graph awaits, in this package or another, is found
+ * the way any other is, by the `require` Node refuses for it (`awaitingExternals`). Nothing of the
+ * active ones is evaluated. Then every record the walk linked whose graph reaches one that awaits
+ * joins `awaitingExternals` and takes `asyncGraph`, to a fixed point, so a member of a cycle the walk
+ * reached before the await was found is marked too; its importers wait for it.
+ */
+async function linkActiveExternal(
+  state: Records,
+  path: string,
+  firstLoad: FirstLoad,
+): Promise<void> {
+  const awaiting = state.reevaluate.awaitingExternals
+  const walked: ModuleRecord[] = []
+  const seen = new Set<string>()
+  const stack = [path]
+  while (stack.length > 0) {
+    const file = stack.pop()
+    if (file === undefined || seen.has(file)) continue
+    seen.add(file)
+    const record = recordFor(state, toModuleId(file), false)
+    if (record.format !== 'esm') continue
+    linkSync(state, record)
+    // Marked already, with what it imports: nothing below it can change its answer.
+    if (record.asyncGraph && awaiting.has(file)) continue
+    walked.push(record)
+    for (const target of record.resolved.values()) {
+      if (target.kind !== 'external') continue
+      if (state.reevaluate.active.has(target.path)) stack.push(target.path)
+      else await preloadAsync(state, target, firstLoad)
+    }
+  }
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const record of walked) {
+      // One `learnUnwatchable` put in `awaitingExternals` (Node refused it) has no flag of its own yet.
+      const awaits =
+        awaiting.has(record.path) || record.asyncGraph || importsAwaiting(state, record)
+      if (!awaits || (record.asyncGraph && awaiting.has(record.path))) continue
+      awaiting.add(record.path)
+      changed = true
+      if (record.asyncGraph) continue
+      record.asyncGraph = true
+      for (const importer of state.importers.get(record.id) ?? []) state.graphsDirty.add(importer)
+    }
+  }
+}
+
+/** Whether `record` imports an external whose graph awaits (`awaitingExternals`). */
+function importsAwaiting(state: Records, record: ModuleRecord): boolean {
+  for (const target of record.resolved.values()) {
+    if (target.kind === 'external' && state.reevaluate.awaitingExternals.has(target.path)) {
+      return true
+    }
+  }
+  return false
+}
+
+/** Marks `record` for `markAsyncGraphs` when `target` is an external whose graph awaits. */
+function dirtyIfAwaiting(state: Records, record: ModuleRecord, target: Target): void {
+  if (target.kind === 'external' && state.reevaluate.awaitingExternals.has(target.path)) {
+    state.graphsDirty.add(record)
+  }
+}
+
+/**
  * The watched first native load of an external (D127) that a registry evaluating externals per
  * file passes to `linkAsync` and `preloadAsync`, `undefined` for any other: a synchronous
  * `require` of the file the preload's `import()` then takes the namespace of. It loads nothing
- * already loaded or not evaluable, and leaves a file `require` can't evaluate to `import()`.
+ * already loaded or not evaluable, and leaves a file `require` can't evaluate to `import()` (one
+ * whose graph has top-level await joins `ReevaluateState.awaitingExternals`).
  */
 export type FirstLoad = (path: string) => void
 
@@ -1013,6 +1089,7 @@ export async function linkAsync(
     for (const specifier of record.deps) {
       const target = linkDep(state, record, specifier, stack)
       if (record.format === 'esm') await preloadAsync(state, target, firstLoad)
+      dirtyIfAwaiting(state, record, target)
     }
   }
   markAsyncGraphs(state)
@@ -1037,6 +1114,7 @@ async function linkHosted(
       if (esm) await prepareHosted(state, host, specifier, record.path)
       const target = linkDep(state, record, specifier, stack)
       if (esm) await preloadAsync(state, target, firstLoad)
+      dirtyIfAwaiting(state, record, target)
     }
     if (esm)
       for (const specifier of record.lateDeps)
@@ -1069,6 +1147,7 @@ export function setResolved(
   target: Target,
 ): void {
   record.resolved.set(specifier, target)
+  dirtyIfAwaiting(state, record, target)
   if (target.kind !== 'user') return
   let importers = state.importers.get(target.id)
   if (importers === undefined) {
@@ -1103,6 +1182,18 @@ function markAsyncGraphs(state: Records): void {
     if (!record.linked || (record.asyncGraph && record.lateGraph)) continue
     let changed = false
     for (const target of record.resolved.values()) {
+      // An external whose graph awaits makes this one's await, as in Node (`awaitingExternals`).
+      // Limit: a file that mocks it still counts the edge, as it does a mocked user module whose
+      // graph awaits: the flags are the worker's, the mocks each file's (NOTES.md).
+      if (
+        target.kind === 'external' &&
+        !record.asyncGraph &&
+        record.format === 'esm' &&
+        state.reevaluate.awaitingExternals.has(target.path)
+      ) {
+        record.asyncGraph = true
+        changed = true
+      }
       // A `missing` or `failed` target has no record: it adds nothing to the graph.
       const dep = target.kind === 'user' ? state.records.get(target.id) : undefined
       if (dep === undefined) continue

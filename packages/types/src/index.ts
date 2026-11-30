@@ -177,6 +177,8 @@ export type {
   ModuleScopeValues,
   Realm,
   RegisterMockOptions,
+  SharedModule,
+  SharedModules,
   TierChoice,
   TierSource,
   TierSources,
