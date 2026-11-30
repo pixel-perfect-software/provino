@@ -2586,6 +2586,12 @@ const IMPORTS_THREE =
 
 type Imported = Record<'cjs' | 'esm' | 'plain', { readonly token: object }>
 
+/** What a test file that re-exports a package's default export sees. */
+type Default = { readonly default: { readonly token: object } }
+
+/** What a test file that re-exports an ES module package as `tla` sees. */
+type Tla = { readonly tla: { readonly token: object } }
+
 test('reevaluatePatchingExternals: under interopDefault node, a CommonJS and an ES module package that add a global as they load are each evaluated once in the first file and per file from the next (#233)', async () => {
   const root = writeTree({
     ...pkg('writes-cjs', counted('__pcCjs', 'module.exports = { token: {} }\n')),
@@ -2669,7 +2675,6 @@ test('reevaluatePatchingExternals: under interopDefault node, an external with t
     'a.test.mjs': source,
     'b.test.mjs': source,
   })
-  type Tla = { readonly tla: { readonly token: object } }
   const loader = loaderFor(root, NODE_INTEROP)
   loader.watchExternalLoads(writeProbe([]))
   try {
@@ -2743,11 +2748,7 @@ test('reevaluatePatchingExternals: a later loader in the same process evaluates 
   const earlier = loaderFor(root, NODE_INTEROP)
   earlier.watchExternalLoads(writeProbe([]))
   try {
-    const first = await importFrom<{ readonly default: { readonly token: object } }>(
-      earlier,
-      root,
-      'a.test.mjs',
-    )
+    const first = await importFrom<Default>(earlier, root, 'a.test.mjs')
     assert.equal(count(), 1)
     assert.deepEqual(relative(root, earlier.takeLearnedExternals()), [
       'node_modules/writes-cjs/index.js',
@@ -2757,11 +2758,7 @@ test('reevaluatePatchingExternals: a later loader in the same process evaluates 
     const later = loaderFor(root, NODE_INTEROP)
     const watched: string[] = []
     later.watchExternalLoads(writeProbe(watched))
-    const own = await importFrom<{ readonly default: { readonly token: object } }>(
-      later,
-      root,
-      'a.test.mjs',
-    )
+    const own = await importFrom<Default>(later, root, 'a.test.mjs')
     assert.equal(count(), 2, 'the later loader’s first file evaluates it, not Node’s earlier copy')
     assert.notEqual(own.default.token, first.default.token)
     assert.deepEqual(watched, [], 'and loads it through the registry, never natively')
@@ -2837,7 +2834,6 @@ test('reevaluatePatchingExternals: under interopDefault node, an external with t
     'a.test.mjs': "export { tla } from './helper.mjs'\n",
     'b.test.mjs': "export { tla } from './helper.mjs'\n",
   })
-  type Tla = { readonly tla: { readonly token: object } }
   const loader = loaderFor(root, NODE_INTEROP)
   loader.watchExternalLoads(writeProbe([]))
   loader.reevaluateExternals([join(root, 'node_modules/tla/index.js')])
@@ -2849,6 +2845,104 @@ test('reevaluatePatchingExternals: under interopDefault node, an external with t
     assert.notEqual(second.tla.token, first.tla.token)
   } finally {
     Reflect.deleteProperty(globalThis, '__pcTlaSeeded')
+  }
+})
+
+/** `via` re-exports `tla-dep`, another package whose ES module has top-level await. */
+const VIA_TLA_DEP = {
+  ...esmPackage(
+    'tla-dep',
+    counted('__pcTlaDep', 'await Promise.resolve()\nexport const token = {}\n'),
+  ),
+  ...esmPackage('via', "export * as dep from 'tla-dep'\nexport const token = {}\n"),
+  'a.test.mjs': "export * as via from 'via'\n",
+  'b.test.mjs': "export * as via from 'via'\n",
+}
+
+type Via = { readonly via: { readonly token: object; readonly dep: { readonly token: object } } }
+
+test('reevaluatePatchingExternals: under interopDefault node, an external given by an earlier run whose dependency in another package has top-level await is evaluated per file, from the first file', async () => {
+  const root = writeTree(VIA_TLA_DEP)
+  const loader = loaderFor(root, NODE_INTEROP)
+  loader.watchExternalLoads(writeProbe([]))
+  loader.reevaluateExternals([join(root, 'node_modules/via/index.js')])
+  try {
+    const first = await importFrom<Via>(loader, root, 'a.test.mjs')
+    assert.equal(typeof first.via.dep.token, 'object', 'its dependency, which awaits, is loaded')
+    const second = await importFrom<Via>(loader, root, 'b.test.mjs')
+    assert.notEqual(second.via.token, first.via.token, 'the package is each file’s own')
+  } finally {
+    Reflect.deleteProperty(globalThis, '__pcTlaDep')
+  }
+})
+
+test('reevaluatePatchingExternals: under interopDefault node, an external whose graph awaits only through a dependency in another package is learned with that dependency, and both are evaluated per file from the second file', async () => {
+  const root = writeTree(VIA_TLA_DEP)
+  const loader = loaderFor(root, NODE_INTEROP)
+  loader.watchExternalLoads(writeProbe([]))
+  try {
+    const first = await importFrom<Via>(loader, root, 'a.test.mjs')
+    assert.equal(Reflect.get(globalThis, '__pcTlaDep'), 1)
+    assert.deepEqual(
+      relative(root, loader.takeLearnedExternals()),
+      ['node_modules/tla-dep/index.js', 'node_modules/via/index.js'],
+      'the module that awaits is learned with the package that loads it: Node loaded both',
+    )
+    const second = await importFrom<Via>(loader, root, 'b.test.mjs')
+    assert.notEqual(second.via.token, first.via.token, 'file 2 evaluates the package again')
+    assert.equal(typeof second.via.dep.token, 'object')
+  } finally {
+    Reflect.deleteProperty(globalThis, '__pcTlaDep')
+  }
+})
+
+test('reevaluatePatchingExternals: a later loader in the same process evaluates per file, from its second file, an external an earlier loader evaluated, though no window of its own can see that load', async () => {
+  // Two projects in band: a node project's loader, then a jsdom one's. The external looks for a
+  // `document` as it loads; Node's cache hands the second loader the copy made without one.
+  for (const earlierPolicy of [NODE_INTEROP, { interopDefault: 'node' } as const]) {
+    const source = "import env from 'reads-document'\nexport default env\n"
+    const root = writeTree({
+      ...pkg(
+        'reads-document',
+        counted(
+          '__pcReadsDocument',
+          "module.exports = { token: {}, document: typeof document !== 'undefined' }\n",
+        ),
+      ),
+      'a.test.mjs': source,
+      'b.test.mjs': source,
+    })
+    interface ReadsDocument {
+      readonly default: { readonly token: object; readonly document: boolean }
+    }
+    const count = (): unknown => Reflect.get(globalThis, '__pcReadsDocument')
+    // Defined first, so the count is no global key the load adds (a write).
+    Reflect.set(globalThis, '__pcReadsDocument', 0)
+    const earlier = loaderFor(root, earlierPolicy)
+    earlier.watchExternalLoads(writeProbe([]))
+    try {
+      const node = await importFrom<ReadsDocument>(earlier, root, 'a.test.mjs')
+      assert.equal(node.default.document, false)
+      assert.deepEqual(earlier.takeLearnedExternals(), [], 'nothing was seen: nothing is learned')
+      earlier[Symbol.dispose]()
+
+      const later = loaderFor(root, NODE_INTEROP)
+      later.watchExternalLoads(writeProbe([]))
+      Reflect.set(globalThis, 'document', {})
+      await importFrom<ReadsDocument>(later, root, 'a.test.mjs')
+      assert.equal(count(), 1, 'the later loader’s first file gets the copy Node holds')
+      const second = await importFrom<ReadsDocument>(later, root, 'b.test.mjs')
+      assert.equal(count(), 2, 'its second file evaluates it again')
+      assert.equal(second.default.document, true, 'and that evaluation sees the file’s document')
+      assert.deepEqual(
+        later.takeLearnedExternals(),
+        [],
+        'what another loader evaluated is not handed back as learned',
+      )
+    } finally {
+      Reflect.deleteProperty(globalThis, 'document')
+      Reflect.deleteProperty(globalThis, '__pcReadsDocument')
+    }
   }
 })
 

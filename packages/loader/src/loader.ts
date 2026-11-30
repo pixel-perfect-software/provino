@@ -26,12 +26,7 @@ import {
   resolveOrMissing,
   toModuleId,
 } from './internal/records.ts'
-import {
-  activate,
-  adoptLearnedInProcess,
-  promoteLearned,
-  takeLearned,
-} from './internal/reevaluate.ts'
+import { adoptLearnedInProcess, promoteLearned, seed, takeLearned } from './internal/reevaluate.ts'
 import { type FileContext, NO_FILE, Registry } from './internal/registry.ts'
 import { blankHashbang } from './internal/source.ts'
 import { isEvaluableExternal } from './internal/third-party.ts'
@@ -236,7 +231,7 @@ export const createLoader: CreateLoader = (options) => {
     },
     watchExternalLoads: (watcher) => {
       // With the policy off nothing is watched, so no window is ever opened.
-      if (!reevaluatesExternals(options.policy)) return () => {}
+      if (!reevaluates) return () => {}
       state.reevaluate.watchers.add(watcher)
       return () => {
         state.reevaluate.watchers.delete(watcher)
@@ -244,10 +239,10 @@ export const createLoader: CreateLoader = (options) => {
     },
     takeLearnedExternals: () => takeLearned(state.reevaluate),
     reevaluateExternals: (paths) => {
-      if (!reevaluatesExternals(options.policy)) return
+      if (!reevaluates) return
       // A set from an earlier run may name a file a reinstall removed, or one the loader can't
       // evaluate itself: those stay shared.
-      activate(
+      seed(
         state.reevaluate,
         paths.filter((path) => isEvaluableExternal(path, state.inlineRules) && existsSync(path)),
       )

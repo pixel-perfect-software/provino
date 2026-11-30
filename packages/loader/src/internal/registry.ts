@@ -829,21 +829,20 @@ export class Registry {
    * since `import()` would evaluate a CommonJS module that threw a second time. A graph with
    * top-level await can't be watched, so it is learned unseen (`learnUnwatchable`).
    */
-  #watchedFirstLoad(path: string): boolean {
+  #watchedFirstLoad(path: string): void {
     const state = this.#state
-    if (state.required.has(path) || !state.evaluable(path)) return false
+    if (state.required.has(path) || !state.evaluable(path)) return
     try {
       this.#loadNative(path, (error) => error)
-      return false
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code
-      if (code !== 'ERR_REQUIRE_ASYNC_MODULE' && code !== 'ERR_REQUIRE_ESM') throw error
-      if (code !== 'ERR_REQUIRE_ASYNC_MODULE') return false
-      // No synchronous window can watch a graph that awaits, so it is taken to be per file.
-      learnUnwatchable(state.reevaluate, path, state.evaluable, (file) =>
-        packageClosure(state.inline, state.options, file),
-      )
-      return true
+      if (code === 'ERR_REQUIRE_ASYNC_MODULE') {
+        learnUnwatchable(state.reevaluate, path, state.evaluable, (file) =>
+          packageClosure(state.inline, state.options, file),
+        )
+        return
+      }
+      if (code !== 'ERR_REQUIRE_ESM') throw error
     }
   }
 
