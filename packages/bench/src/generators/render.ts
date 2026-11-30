@@ -176,7 +176,13 @@ export type SuiteEnvironment = 'node' | 'jsdom'
  */
 const JSDOM_URL = 'http://localhost/'
 
-const PROVINO_ISOLATIONS = Object.keys(PROVINO_CONFIG) as ProvinoIsolation[]
+/**
+ * Every isolation tier a Provino run can be asked for (`--isolation`), in config order.
+ * @public
+ */
+export const PROVINO_ISOLATIONS: readonly ProvinoIsolation[] = Object.keys(
+  PROVINO_CONFIG,
+) as ProvinoIsolation[]
 
 /**
  * The files every suite shares, per flavour: the package manifest, the runner config, the setup

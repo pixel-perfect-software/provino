@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util'
 import type { BenchLabel } from '@provino/types'
 import { BenchError } from './errors.ts'
 import { DEFAULT_RUN_TIMEOUT_MS, isTimerMs, MAX_RUN_TIMEOUT_MS } from './exec.ts'
-import type { ProvinoIsolation } from './generators/render.ts'
+import { PROVINO_ISOLATIONS, type ProvinoIsolation } from './generators/render.ts'
 import { DEFAULT_WORK_DIR, type InstructionsCommand, parseLegs } from './instructions/command.ts'
 import { errorMessage } from './internal/guards.ts'
 import {
@@ -17,7 +17,6 @@ import {
 import { parseLabel, runsProblem } from './report.ts'
 import { DEFAULT_COLD_RUNS, DEFAULT_WARM_RUNS } from './run-bench.ts'
 import {
-  BENCH_ISOLATIONS,
   BENCH_POOLS,
   type BenchPool,
   BIN_KINDS,
@@ -141,7 +140,8 @@ Runners: jest, vitest, and provino, which runs the provino bin on the suite's je
   and with both flags repeated every tier and pool pair is a subject. A subject is named by its
   record id and tier, \`provino:native (none)\`, with \`:threads\` or \`:forks\` after the id when
   --pool was given (\`provino:native:threads (none)\`); its command line shows both flags' effect.
-  provino-vitest (check only) runs \`provino vitest run\` on the suite's vitest/ tree, judged on
+  provino-vitest (check only) is not a Provino runner for these flags: it ignores --pool and
+  --isolation, as Jest and Vitest do. It runs \`provino vitest run\` on the suite's vitest/ tree, judged on
   Vitest's JSON report; nothing times it yet.
   \`check\` requires every test to pass; with --runner jest in the same check it also requires
   Provino's per-test statuses to equal Jest's.
@@ -151,11 +151,10 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
   reporting), the structural rows, per-worker boot, and the top self-time functions. --cache warm
   (the default) first does one unprofiled run to fill the caches; cold deletes them. --self profiles
   this repository's own test run (pnpm test:provino's command; needs pnpm build) and takes no suite
-  or --runner. --runner jest is summarized by package only, and runs in
-  band (no worker profiles) unless --maxWorkers is given: its forked workers can hang under
-  --cpu-prof. The profiler slows the run: compare
-  shares, never its ms with a timed run. It is never a result. Default --out is
-  .results/profiles/<time>-<suite>-<runner>-<bin>-<sha7>/ and must not exist.
+  or --runner. --runner jest is summarized by package only, and runs in band (one process, no
+  worker profiles) unless --maxWorkers is given: its forked workers can hang under --cpu-prof.
+  The profiler slows the run: compare shares, never its ms with a timed run. It is never a result.
+  Default --out is .results/profiles/<time>-<suite>-<runner>-<bin>-<sha7>/ and must not exist.
 list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\` in a project directory
   (its own Jest when it has one), compared as sets. Exit 0 when they are the same set, 1 when not.
 kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, warm and cold, with the 10 warm and
@@ -349,7 +348,7 @@ function provinoChoices(
   selected: readonly RunnerName[],
 ): { readonly isolations: readonly ProvinoIsolation[]; readonly pools: readonly BenchPool[] } {
   const isolations = [...new Set(values.isolation ?? [])].map((value) =>
-    oneOf(value, BENCH_ISOLATIONS, '--isolation'),
+    oneOf(value, PROVINO_ISOLATIONS, '--isolation'),
   )
   const pools = [...new Set(values.pool ?? [])].map((value) => oneOf(value, BENCH_POOLS, '--pool'))
   if ((isolations.length > 0 || pools.length > 0) && !selected.some(isProvinoRunner)) {

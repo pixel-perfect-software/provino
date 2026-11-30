@@ -6,6 +6,7 @@ import { type CliCommand, parseCli, USAGE } from './cli-args.ts'
 import { readRunRef } from './environment.ts'
 import { BenchError } from './errors.ts'
 import type { ExecProcess } from './exec.ts'
+import { PROVINO_ISOLATIONS, type ProvinoIsolation } from './generators/render.ts'
 import { instructionsCommand } from './instructions/command.ts'
 import { errorMessage } from './internal/guards.ts'
 import {
@@ -42,11 +43,11 @@ import {
   isProvinoRunner,
   parseSuiteName,
   planRunner,
+  planVariant,
   type RunnerName,
   type RunnerPlan,
   type SuiteSpec,
   toSubjectSpec,
-  variantName,
   writeSuite,
 } from './suites.ts'
 
@@ -140,14 +141,8 @@ async function runCommand(
 ): Promise<number> {
   const { suite, label } = command
   const { ref, out } = await prepareRun(command, suite.name, deps, paths)
-  const plans = expandVariants(command.runners, command.isolations, command.pools).map(
-    ({ runner, isolation, pool }) =>
-      planRunner(suite, runner, {
-        paths,
-        bin: command.bin,
-        ...(isolation === undefined ? {} : { isolation }),
-        ...(pool === undefined ? {} : { pool }),
-      }),
+  const plans = expandVariants(command.runners, command.isolations, command.pools).map((variant) =>
+    planVariant(suite, variant, { paths, bin: command.bin }),
   )
   const environment = readRunEnvironment(
     Object.fromEntries(plans.map((plan) => [plan.runner, plan.version])),
@@ -226,8 +221,8 @@ function planKillCheckSuite(
   const suite = parseSuiteName(entry.name)
   const jest = planRunner(suite, 'jest', { paths })
   const baseline = toSubjectSpec(jest)
-  const tiers =
-    suite.name === ISOLATION_SUITE ? (['registry', 'none'] as const) : (['registry'] as const)
+  const tiers: readonly ProvinoIsolation[] =
+    suite.name === ISOLATION_SUITE ? PROVINO_ISOLATIONS : ['registry']
   if (dryRun) {
     // Jest in Provino's place: the same argv, cwd, env, caches and command, with a runner id that
     // can never be taken for Provino's record.
@@ -353,20 +348,19 @@ async function checkCommand(
   let failed = false
   const results: CheckResult[] = []
   for (const variant of expandVariants(command.runners, command.isolations, command.pools)) {
-    const { runner } = variant
+    const { runner, ...choice } = variant
     const result = await checkRunner(command.suite, runner, {
       paths,
       timeoutMs: command.timeoutMs,
       bin: command.bin,
-      ...(variant.isolation === undefined ? {} : { isolation: variant.isolation }),
-      ...(variant.pool === undefined ? {} : { pool: variant.pool }),
+      ...choice,
     })
     results.push(result)
     const { summary } = result
     const counts =
       summary === undefined ? 'no report' : `${summary.passed}/${summary.total} tests passed`
     io.out(
-      `${result.ok ? 'PASS' : 'FAIL'} ${variantName(variant)} ${result.version} ${command.suite.name}: ${counts} in ${seconds(result.wallMs)} (local, one run: not a result)`,
+      `${result.ok ? 'PASS' : 'FAIL'} ${result.label} ${result.version} ${command.suite.name}: ${counts} in ${seconds(result.wallMs)} (local, one run: not a result)`,
     )
     for (const note of result.notes) io.out(`  ${note}`)
     if (!result.ok) {
@@ -377,10 +371,11 @@ async function checkCommand(
   }
   // Each Provino runner against Jest, once both have passed: every test the same status.
   const jest = results.find((result) => result.runner === 'jest')
+  if (jest === undefined) return failed ? 1 : 0
   let reference: NormalizedRun | StatusParity['unavailable']
   for (const provino of results) {
     const candidate = provino.runner
-    if (jest === undefined || !isProvinoRunner(candidate)) continue
+    if (!isProvinoRunner(candidate)) continue
     if (!jest.ok || !provino.ok) {
       io.out(`status parity (${provino.label}): not compared, because a run above failed`)
       continue

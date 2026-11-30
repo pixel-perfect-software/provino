@@ -81,12 +81,7 @@ export function selfCommand(repoRoot: string): {
 
 /**
  * The runner's own flags for a profiled run. Jest runs in band unless `--maxWorkers` asks for
- * workers: with `--cpu-prof` on its forked workers (they inherit the parent's `execArgv`), V8's
- * CPU sampler leaves some of them stuck in native code on macOS (their event loops stop, no test of
- * theirs ever reports, and Jest waits for them for ever). The hang is not Jest's or the bench's:
- * on Node 24.22.1 an 11-worker run hung in every one of 5 tries at the default 1000 us interval, and
- * a bare `node --cpu-prof jest` with workers hangs the same way. In band there is no worker to
- * lose, and the profile is of the same code (it is summarized by package, not by phase).
+ * workers, because `--cpu-prof` can leave its forked workers stuck (see `NOTES.md`).
  * @public
  */
 export function profiledArgs(
@@ -99,6 +94,18 @@ export function profiledArgs(
     ...(pool === undefined ? [] : ['--pool', pool]),
     ...(maxWorkers === undefined ? [] : ['--maxWorkers', String(maxWorkers)]),
   ]
+}
+
+/**
+ * What the summary's header line says about the pool: a Jest profile in band names it, so its
+ * shares aren't read as a coordinator/worker split.
+ * @public
+ */
+export function profiledPool(
+  command: Extract<ProfileCommand['target'], { kind: 'suite' }>,
+): string {
+  if (command.runner === 'jest' && command.maxWorkers === undefined) return 'in band (1 process)'
+  return command.pool ?? 'runner default'
 }
 
 type Launch = Pick<RunnerPlan, 'argv' | 'cwd' | 'env'>
@@ -306,7 +313,7 @@ export async function profileCommand(
     runner: self ? 'provino (self)' : runner,
     bin,
     cache: self || runner === 'jest' ? 'n/a' : target.kind === 'suite' ? target.cache : 'n/a',
-    pool: target.kind === 'suite' ? (target.pool ?? 'runner default') : 'config',
+    pool: target.kind === 'suite' ? profiledPool(target) : 'config',
     intervalUs: command.intervalUs,
     roots,
     repoRoot: paths.repoRoot,

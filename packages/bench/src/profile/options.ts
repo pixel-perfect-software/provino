@@ -1,5 +1,4 @@
-import type { PoolKind } from '@provino/types'
-import { PROVINO_RUNNERS } from '../suites.ts'
+import { BENCH_POOLS, type BenchPool, PROVINO_RUNNERS } from '../suites.ts'
 
 /**
  * The runners `profile` takes: the Provino runners, and Jest (summarized by package only).
@@ -32,10 +31,10 @@ export type ProfileCache = (typeof PROFILE_CACHES)[number]
  * The worker pools `profile` can ask for: every pool but `inline`, which has no worker profile.
  * @public
  */
-export const PROFILE_POOLS: readonly ProfilePool[] = ['forks', 'threads']
+export const PROFILE_POOLS: readonly ProfilePool[] = BENCH_POOLS
 
 /**
  * One of them.
  * @public
  */
-export type ProfilePool = Exclude<PoolKind, 'inline'>
+export type ProfilePool = BenchPool

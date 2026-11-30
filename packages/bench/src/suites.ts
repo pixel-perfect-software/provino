@@ -326,12 +326,6 @@ export const BENCH_POOLS: readonly ['forks', 'threads'] = ['forks', 'threads']
 export type BenchPool = (typeof BENCH_POOLS)[number]
 
 /**
- * The isolation tiers a Provino run can be asked for (`--isolation`).
- * @public
- */
-export const BENCH_ISOLATIONS: readonly ProvinoIsolation[] = ['registry', 'none']
-
-/**
  * One subject to plan: a runner, and for a Provino runner the isolation tier and pool to run it at
  * (`undefined` is the default: `registry` and the config's pool).
  * @public
@@ -364,6 +358,19 @@ export function expandVariants(
       })),
     )
   })
+}
+
+/**
+ * Plans one variant: `planRunner` with the variant's tier and pool, when it chose any.
+ * @public
+ */
+export function planVariant(
+  spec: SuiteSpec,
+  variant: RunnerVariant,
+  options?: Omit<NonNullable<Parameters<typeof planRunner>[2]>, 'isolation' | 'pool'>,
+): RunnerPlan {
+  const { runner, ...choice } = variant
+  return planRunner(spec, runner, { ...options, ...choice })
 }
 
 /**
@@ -528,9 +535,10 @@ export interface RunnerPlan {
  * `dist/cli.js` without the source condition, and a package with no `dist` is
  * `BENCH_RUNNER_NOT_BUILT`. `options.resolvePackage` is a test seam for where the package is.
  *
- * Both Provino tiers share one tree and one set of cache directories. That is safe: a cold run
- * deletes them right before its own run, and Provino's results cache only orders the next run's
- * files (it never skips one), so a run of the other tier can't change what a run measures.
+ * Every variant of one runner (every tier and pool) shares one tree and one set of cache
+ * directories. Cold rounds stay clean: a cold run deletes them right before its own run. Warm
+ * rounds share state: the transform and compile caches, and the results cache, which only orders
+ * the next run's files (it never skips one) but is history another variant wrote.
  * @public
  */
 export function planRunner(

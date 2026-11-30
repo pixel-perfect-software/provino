@@ -22,7 +22,7 @@ import {
   DEFAULT_PATHS,
   expectedTests,
   isProvinoRunner,
-  planRunner,
+  planVariant,
   type RunnerName,
   type RunnerVariant,
   type SuiteSpec,
@@ -334,7 +334,7 @@ export async function checkRunner(
   // One report a variant: `provino-native-none-threads.json`.
   const reportName = [runner, variant.isolation, variant.pool].filter(Boolean).join('-')
   const reportPath = join(suiteDir(spec, paths.suitesRoot), 'check', `${reportName}.json`)
-  const plan = planRunner(spec, runner, {
+  const plan = planVariant(spec, variant, {
     paths,
     // A check always runs every file, in the order it computes, from scratch: no results cache.
     extraArgs: [
@@ -342,8 +342,6 @@ export async function checkRunner(
       ...(isProvinoRunner(runner) ? ['--no-cache'] : []),
     ],
     ...(options?.bin === undefined ? {} : { bin: options.bin }),
-    ...(variant.isolation === undefined ? {} : { isolation: variant.isolation }),
-    ...(variant.pool === undefined ? {} : { pool: variant.pool }),
   })
   await mkdir(dirname(reportPath), { recursive: true })
   await rm(reportPath, { force: true })

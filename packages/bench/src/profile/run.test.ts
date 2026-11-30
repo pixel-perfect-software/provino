@@ -5,7 +5,7 @@ import { BenchError } from '../errors.ts'
 import { scratch, scratchSuites } from '../internal/test-helpers.ts'
 import { makeRepo } from '../internal/test-repo.ts'
 import { type BenchPaths, DEFAULT_PATHS, parseSuiteName } from '../suites.ts'
-import { profileCommand, profiledArgs, selfCommand } from './run.ts'
+import { profileCommand, profiledArgs, profiledPool, selfCommand } from './run.ts'
 import type { ProfileSummary } from './summary.ts'
 
 test('profile runs a native suite through the source bin and summarizes the coordinator and a worker', async (t) => {
@@ -174,4 +174,8 @@ test('Jest is profiled in band unless --maxWorkers asks for workers; Provino kee
     '--maxWorkers',
     '2',
   ])
+  // The summary's header line says so, so the shares aren't read as a coordinator/worker split.
+  expect(profiledPool(target('jest', undefined))).toBe('in band (1 process)')
+  expect(profiledPool(target('jest', 4))).toBe('threads')
+  expect(profiledPool(target('provino-native', undefined))).toBe('threads')
 })
