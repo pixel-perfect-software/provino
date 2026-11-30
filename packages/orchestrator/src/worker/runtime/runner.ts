@@ -389,8 +389,9 @@ function openRegistries(
   worker: Booted,
   job: FileJob,
   forMocks: MockRegistry,
-  entrySource?: string,
-): { registry: FileRegistry; moduleMocks: ModuleMockRegistry } {
+): { registry: FileRegistry; moduleMocks: ModuleMockRegistry; pragmas: Pragmas } {
+  // The file's bytes are read once: its docblock here, and the loader evaluates this text.
+  const { pragmas, source } = readFilePragmas(job.file)
   const built: { moduleMocks?: ModuleMockRegistry } = {}
   const buildModuleMocks: ModuleMocksFactory = (loaderContext) => {
     const { policy, roots, extensions, rootMocks } = worker.modules
@@ -410,14 +411,14 @@ function openRegistries(
   const opened = worker.loader.createFileRegistry(job.file, {
     tier: worker.tier,
     moduleMocks: buildModuleMocks,
-    ...(entrySource === undefined ? {} : { entrySource }),
+    ...(source === undefined ? {} : { entrySource: source }),
     ...(worker.moduleScope === undefined ? {} : { moduleScope: worker.moduleScope }),
   })
   if (built.moduleMocks === undefined) {
     opened.dispose()
     throw new WorkerError('ORCH_NOT_STARTED', 'The loader built no module-mock registry')
   }
-  return { registry: opened, moduleMocks: built.moduleMocks }
+  return { registry: opened, moduleMocks: built.moduleMocks, pragmas }
 }
 
 const noop = (): void => {}
@@ -1201,9 +1202,7 @@ export function createRuntimeRunner(): WorkerRunner {
       // everything is kept) the worker's own, made for the first file and disposed in `stop`.
       const mocks = worker.workerMocks ?? createMockRegistry()
       // Throws for the tier `realm` (the loader's LOADER_NOT_IMPLEMENTED), with nothing set up yet.
-      // The file's bytes are read once: its docblock here, and the loader evaluates this text.
-      const { pragmas, source } = readFilePragmas(job.file)
-      const { registry, moduleMocks } = openRegistries(worker, job, mocks, source)
+      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks)
       if (worker.scope === 'worker') worker.workerMocks = mocks
       let instance: EnvironmentInstance | undefined
       const { globals } = worker

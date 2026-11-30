@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createResolver } from '@provino/resolver'
 import type {
@@ -107,6 +107,21 @@ test('a file the caller read is evaluated from that text, once, and not read aga
   const fresh = loaderFor(root)
   const plain = fresh.createFileRegistry(file, { tier: 'registry' })
   assert.equal((await plain.import<{ from: string }>(file)).from, 'disk')
+})
+
+test('a file the caller read is taken under a symlinked project root too', async () => {
+  const root = writeTree({ 'a.test.ts': 'export const from: string = "disk"\n' })
+  const link = join(dirname(root), `${basename(root)}-link`)
+  symlinkSync(root, link, 'dir')
+  roots.push(link)
+  const file = join(link, 'a.test.ts')
+  const loader = loaderFor(link)
+  const given = loader.createFileRegistry(file, {
+    tier: 'registry',
+    entrySource: 'export const from: string = "given"\n',
+  })
+  assert.equal((await given.import<{ from: string }>(file)).from, 'given')
+  given.dispose()
 })
 
 test('exports are live bindings, and cycles see each other', async () => {

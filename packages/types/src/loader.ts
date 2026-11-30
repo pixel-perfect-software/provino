@@ -421,6 +421,7 @@ export interface FileRegistryOptions {
   /**
    * The text of the file, when the caller has read it already: the loader evaluates it for the
    * file's own load instead of reading the file again. It must be the file's bytes decoded as UTF-8.
+   * A worker pre-read only: another `FileRegistry` may ignore it.
    */
   readonly entrySource?: string
   /** The per-module bindings' values. Without it, a module that names a binding sees the global of that name. */
