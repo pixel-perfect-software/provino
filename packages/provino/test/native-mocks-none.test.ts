@@ -4,6 +4,8 @@
 // its own; one it can't see is refused when the call runs. One worker (`--maxWorkers 1`), and the
 // files run largest first (no history yet), so each project below fixes which file goes first.
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { describe, test } from 'provino'
 import { NATIVE_CONFIG, nativeProject, nativeRunArgs, outcomesByFile, spawnCli } from './support.ts'
 
@@ -86,6 +88,9 @@ describe("module mocks under isolation 'none'", () => {
       output,
     )
     assert.equal(code, 0, output)
+    // One line for the run, not one per file.
+    assert.equal(output.match(/ran at isolation 'registry'/g)?.length, 1, output)
+    assert.match(output, /1 test file declares module mocks/, output)
   })
 
   test('a file after one that mocked the module gets the real one', async () => {
@@ -123,5 +128,75 @@ api.it('reads the helper', () => {
     assert.match(text, /isolation 'none'/, output)
     assert.match(text, /isolation: 'registry'/, output)
     assert.match(text, /@provino-isolate registry/, output)
+  })
+
+  test('a setup file that mocks a module runs every file of the project at registry', async () => {
+    const dir = await nativeProject(
+      {
+        ...SOURCES,
+        'tests/setup.ts': `import { mock } from 'provino'
+
+mock('../src/dep.ts', () => ({ value: () => 'from setup' }))
+`,
+        'tests/first.test.ts': `${padding(300)}import { expect, it } from 'provino'
+import { viaHelper } from '../src/uses-dep.ts'
+
+it('first sees the replacement', () => {
+  expect(viaHelper()).toBe('from setup')
+})
+`,
+        'tests/second.test.ts': `import { expect, it } from 'provino'
+import { viaHelper } from '../src/uses-dep.ts'
+
+it('second sees the replacement', () => {
+  expect(viaHelper()).toBe('from setup')
+})
+`,
+      },
+      NATIVE_CONFIG.replace('] }', "], isolation: 'none', setupFiles: ['./tests/setup.ts'] }"),
+    )
+    const run = await spawnCli(nativeRunArgs('forks'), { cwd: dir })
+    const output = `${run.stdout}\n${run.stderr}`
+    const found = await outcomesByFile(dir)
+    assert.deepEqual(
+      [found.get('first.test.ts'), found.get('second.test.ts')],
+      ['passed', 'passed'],
+      output,
+    )
+    assert.equal(run.code, 0, output)
+    assert.equal(output.match(/ran at isolation 'registry'/g)?.length, 1, output)
+    assert.match(output, /setup files declare module mocks/, output)
+  })
+})
+
+describe("a dialect's module mocks under isolation 'none'", () => {
+  test("a mock call no scan finds (Jest's doMock in a test body) is refused, never shared with the next file", async () => {
+    const dir = await nativeProject(
+      {
+        ...SOURCES,
+        'tests/first.test.ts': `${padding(600)}test('mocks the module in the test body', () => {
+  jest.doMock('../src/dep.ts', () => ({ value: () => 'mocked' }))
+  const { viaHelper } = require('../src/uses-dep.ts')
+  expect(viaHelper()).toBe('mocked')
+})
+`,
+        'tests/second.test.ts': `test('reads the real module', () => {
+  const { viaHelper } = require('../src/uses-dep.ts')
+  expect(viaHelper()).toBe('real')
+})
+`,
+      },
+      "export default { dialect: 'jest', include: ['tests/**/*.test.ts'], isolation: 'none' }\n",
+    )
+    const run = await spawnCli(nativeRunArgs('forks'), { cwd: dir })
+    const output = `${run.stdout}\n${run.stderr}`
+    const found = await outcomesByFile(dir)
+    assert.equal(found.get('second.test.ts'), 'passed', output)
+    const first = found.get('first.test.ts') ?? ''
+    assert.notEqual(first, 'passed', output)
+    const results = await readFile(join(dir, 'results.json'), 'utf8')
+    assert.match(results, /registered from [^"]*first\.test\.ts[^"]*isolation 'none'/, output)
+    assert.match(results, /@provino-isolate registry/, output)
+    assert.equal(run.code, 1, output)
   })
 })
