@@ -9,7 +9,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, it } from 'provino'
-import { outputFree, runBuilt, spawnCli, trackedProjects } from './support.ts'
+import {
+  outputFree,
+  runBuilt,
+  sharedCompileCacheFor,
+  spawnCli,
+  trackedProjects,
+} from './support.ts'
 
 /** The module, loaded by URL: the type-test project includes this directory but not the package's source. */
 const { cachesOff, coverageOn } = (await import(
@@ -169,6 +175,62 @@ describe('enableBinCompileCache (a process of its own each)', () => {
   })
 })
 
+describe('sharedCompileCacheFor (PROVINO_TEST_COMPILE_CACHE)', () => {
+  const shared = '/tmp/shared-cache'
+  const run = ['run', '--config', 'x']
+
+  it('hands a child the shared directory, and nothing when the variable is unset or empty', () => {
+    assert.deepEqual(sharedCompileCacheFor(run, {}, shared), { NODE_COMPILE_CACHE: shared })
+    assert.equal(sharedCompileCacheFor(run, {}, undefined), undefined)
+    assert.equal(sharedCompileCacheFor(run, {}, ''), undefined)
+  })
+
+  it('leaves a child with its own baseEnv or its own NODE_COMPILE_CACHE alone', () => {
+    assert.equal(sharedCompileCacheFor(run, { baseEnv: outputFree() }, shared), undefined)
+    assert.equal(
+      sharedCompileCacheFor(run, { env: { NODE_COMPILE_CACHE: '/x' } }, shared),
+      undefined,
+    )
+  })
+
+  it('gives none under coverage, in every spelling the bin turns its cache off for', () => {
+    for (const flag of [
+      '--coverage',
+      '--coverage=true',
+      '--collectCoverage',
+      '--collect-coverage',
+    ]) {
+      assert.equal(sharedCompileCacheFor([...run, flag], {}, shared), undefined, flag)
+    }
+    assert.equal(
+      sharedCompileCacheFor(run, { env: { NODE_V8_COVERAGE: '/tmp/cov' } }, shared),
+      undefined,
+    )
+    assert.deepEqual(sharedCompileCacheFor([...run, '--coverage=false'], {}, shared), {
+      NODE_COMPILE_CACHE: shared,
+    })
+    assert.deepEqual(sharedCompileCacheFor([...run, '--coverageProvider', 'v8'], {}, shared), {
+      NODE_COMPILE_CACHE: shared,
+    })
+  })
+
+  it('agrees with coverageOn for each of those command lines', () => {
+    for (const flag of [
+      '--coverage',
+      '--collect-coverage=true',
+      '--coverage=false',
+      '--coverageProvider',
+    ]) {
+      const args = [...run, flag]
+      assert.equal(
+        sharedCompileCacheFor(args, {}, shared) === undefined,
+        coverageOn(args, {}),
+        flag,
+      )
+    }
+  })
+})
+
 describe('the compile cache and the tests the bin runs (D7: Jest sets no such variable)', () => {
   const makeProject = trackedProjects()
 
@@ -214,7 +276,7 @@ describe('the compile cache and the tests the bin runs (D7: Jest sets no such va
       const project = await makeProject({ 'tests/env.test.js': sees(undefined) })
       const ended = await spawnCli(['run', '--config', project.config, '--pool', pool], {
         cwd: project.dir,
-        sharedCompileCache: false,
+        baseEnv: outputFree(),
       })
       assert.equal(ended.code, 0, ended.stderr)
       assert.match(ended.stderr, /PASS tests\/env\.test\.js/)

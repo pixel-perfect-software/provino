@@ -347,14 +347,39 @@ export interface CliOptions {
    * added to). For a replay that builds its own, as the recorder builds the runner's.
    */
   readonly baseEnv?: NodeJS.ProcessEnv
-  /**
-   * Whether a `PROVINO_TEST_COMPILE_CACHE` this process has (CI sets it) becomes the child's
-   * `NODE_COMPILE_CACHE`: every bin process of a test job shares one compile cache, so a child that
-   * loads Provino's TypeScript source compiles it once per job and not once per child. Default
-   * true; off for a test that asserts on the bin's own cache, and never added to `baseEnv` or to
-   * an `env` that names `NODE_COMPILE_CACHE`.
-   */
-  readonly sharedCompileCache?: boolean
+}
+
+/** The coverage flags the bin turns its compile cache off for (`coverageOn` in `src/internal/compile-cache.ts`). */
+const COVERAGE_FLAGS: ReadonlySet<string> = new Set(['--coverage', '--collectCoverage'])
+
+/**
+ * The `NODE_COMPILE_CACHE` a child gets from `PROVINO_TEST_COMPILE_CACHE` (CI sets it): every bin
+ * process of a test job shares one compile cache, so a child that loads Provino's TypeScript
+ * source compiles it once per job and not once per child. None when the variable is unset, when
+ * the child has a `baseEnv` of its own or names `NODE_COMPILE_CACHE` itself (a test that asserts
+ * on the bin's own cache opts out with either), and under coverage: the bin turns its cache off
+ * there (Node's docs: V8 coverage may be less precise in functions read from the code cache), and
+ * with the variable set it would run cache-on. Mirrors `coverageOn`, which this file can't import.
+ */
+export function sharedCompileCacheFor(
+  args: readonly string[],
+  options: Pick<CliOptions, 'baseEnv' | 'env'>,
+  shared: string | undefined,
+): { readonly NODE_COMPILE_CACHE: string } | undefined {
+  if (shared === undefined || shared === '' || options.baseEnv !== undefined) return undefined
+  const env = options.env ?? {}
+  if ('NODE_COMPILE_CACHE' in env) return undefined
+  const v8 = env.NODE_V8_COVERAGE ?? process.env.NODE_V8_COVERAGE
+  if (v8 !== undefined && v8 !== '') return undefined
+  const coverage = args.some((arg) => {
+    const [flag, value] = arg.split('=', 2)
+    if (flag === undefined) return false
+    const camel = flag.startsWith('--')
+      ? `--${flag.slice(2).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())}`
+      : flag
+    return COVERAGE_FLAGS.has(camel) && value !== 'false'
+  })
+  return coverage ? undefined : { NODE_COMPILE_CACHE: shared }
 }
 
 /** A bin process that is running, and how to follow it. */
@@ -394,9 +419,7 @@ export function startCli(args: readonly string[], options: CliOptions = {}): Liv
     env = {},
     nodeArgs = [],
     baseEnv,
-    sharedCompileCache = true,
   } = options
-  const shared = process.env.PROVINO_TEST_COMPILE_CACHE
   const child = spawn(
     process.execPath,
     ['--conditions=provino-source', ...nodeArgs, CLI, ...args],
@@ -406,9 +429,7 @@ export function startCli(args: readonly string[], options: CliOptions = {}): Liv
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...(baseEnv ?? outputFree()),
-        ...(sharedCompileCache && baseEnv === undefined && shared && !('NODE_COMPILE_CACHE' in env)
-          ? { NODE_COMPILE_CACHE: shared }
-          : {}),
+        ...sharedCompileCacheFor(args, options, process.env.PROVINO_TEST_COMPILE_CACHE),
         ...env,
       },
     },
