@@ -35,7 +35,8 @@ function versionAboveEntry(name: string, url: string): string {
 
 /**
  * The `version` of the dependency `name`, read as the caller's own import of it would find it:
- * `resolve` is the caller's `(specifier) => import.meta.resolve(specifier)`.
+ * `resolve.manifest` and `resolve.main` are the caller's `import.meta.resolve` of `'<name>/package.json'`
+ * and of `'<name>'`, each with the specifier written out (the build reads those literals).
  *
  * `import.meta.resolve` runs every resolve hook in the thread, so it finds a package wherever Node's
  * own import would: under Yarn's Plug'n'Play, whose loader resolves packages that no
@@ -46,15 +47,18 @@ function versionAboveEntry(name: string, url: string): string {
  * that export keeps its version in the cache key. `'unknown'` is only a manifest with no version.
  * @internal
  */
-export function dependencyVersionOf(name: string, resolve: (specifier: string) => string): string {
+export function dependencyVersionOf(
+  name: string,
+  resolve: { readonly manifest: () => string; readonly main: () => string },
+): string {
   let url: string
   try {
-    url = resolve(`${name}/package.json`)
+    url = resolve.manifest()
   } catch (error) {
     if ((error as { readonly code?: unknown } | null)?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') {
       throw error
     }
-    return versionAboveEntry(name, resolve(name))
+    return versionAboveEntry(name, resolve.main())
   }
   return versionAt(fileURLToPath(url))
 }

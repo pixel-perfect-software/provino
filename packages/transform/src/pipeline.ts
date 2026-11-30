@@ -280,10 +280,14 @@ export const createPipeline: CreatePipeline = (options) => {
       transform: ownVersion(),
       code: options.codeIdentity ?? transformCodeIdentity(),
       // Found as this module's own import of each is (`dependencyVersionOf`).
-      oxcTransform: dependencyVersionOf('oxc-transform', (specifier) =>
-        import.meta.resolve(specifier),
-      ),
-      oxcParser: dependencyVersionOf('oxc-parser', (specifier) => import.meta.resolve(specifier)),
+      oxcTransform: dependencyVersionOf('oxc-transform', {
+        manifest: () => import.meta.resolve('oxc-transform/package.json'),
+        main: () => import.meta.resolve('oxc-transform'),
+      }),
+      oxcParser: dependencyVersionOf('oxc-parser', {
+        manifest: () => import.meta.resolve('oxc-parser/package.json'),
+        main: () => import.meta.resolve('oxc-parser'),
+      }),
     },
     typescript: options.typescript,
     nodeVersion: process.version,

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { constants, Script } from 'node:vm'
 import { describe, expect, it } from 'provino'
-import { dependencyVersionOf } from './package-version.ts'
+import { dependencyVersionOf as versionWith } from './package-version.ts'
 
 /**
  * What the source passes: Node's own `import.meta.resolve`, which runs every resolve hook in the
@@ -34,6 +34,10 @@ async function nativeResolve(): Promise<(specifier: string) => string> {
     rmSync(dir, { recursive: true, force: true })
   }
 }
+
+/** `dependencyVersionOf` with the two lookups the source writes as literals. */
+const dependencyVersionOf = (name: string, resolve: (specifier: string) => string): string =>
+  versionWith(name, { manifest: () => resolve(`${name}/package.json`), main: () => resolve(name) })
 
 const NAME = 'provino-hooked-package'
 

@@ -45,7 +45,10 @@ function isNodeId(id: string): id is `node:${string}` {
 
 /** oxc-resolver's version, found as this module's own import of it is (`dependencyVersionOf`). */
 function oxcResolverVersion(): string {
-  return dependencyVersionOf('oxc-resolver', (specifier) => import.meta.resolve(specifier))
+  return dependencyVersionOf('oxc-resolver', {
+    manifest: () => import.meta.resolve('oxc-resolver/package.json'),
+    main: () => import.meta.resolve('oxc-resolver'),
+  })
 }
 
 function baseOptions(options: ResolverOptions): NapiResolveOptions {
