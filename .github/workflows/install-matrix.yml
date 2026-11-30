@@ -24,6 +24,24 @@ name: Install matrix
 
 on:
   workflow_dispatch:
+    # Which `cell` jobs run (each a JSON array; the defaults are the whole matrix; `yarn-4-pnp`, Yarn's
+    # Plug'n'Play linker, is a cell only when asked for, see wiki/compatibility.md), and whether the
+    # other jobs run too. One cell: `-f os='["ubuntu-24.04"]' -f pm='["yarn-4-pnp"]' -f node='["24"]'
+    # -f cells-only=true`.
+    inputs:
+      os:
+        description: JSON array of runner images for the cell jobs
+        default: '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025"]'
+      pm:
+        description: JSON array of package manager ids for the cell jobs
+        default: '["npm-11", "npm-12", "pnpm-12", "yarn-4-nm", "bun"]'
+      node:
+        description: JSON array of Node versions for the cell jobs
+        default: '["22.15.0", "24", "26"]'
+      cells-only:
+        description: Run only the cell jobs (skip Alpine and the missing-binding cases)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -89,6 +107,7 @@ jobs:
               npm-11 | npm-12) PM=npm ;;
               pnpm-12) PM=pnpm ;;
               yarn-4-nm) PM=yarn; LINKER=node-modules ;;
+              yarn-4-pnp) PM=yarn; LINKER=pnp ;;
               bun) PM=bun ;;
               *) fail "unknown package manager $1" ;;
             esac
@@ -110,7 +129,7 @@ jobs:
                 want=12
                 ;;
               pnpm-12) npm install -g pnpm@12; cmd=pnpm; want=12 ;;
-              yarn-4-nm) npm install -g --force @yarnpkg/cli-dist@4; cmd=yarn; want=4 ;;
+              yarn-4-nm | yarn-4-pnp) npm install -g --force @yarnpkg/cli-dist@4; cmd=yarn; want=4 ;;
               bun) npm install -g bun@1; cmd=bun; want=1 ;;
               *) fail "unknown package manager $1" ;;
             esac
@@ -379,11 +398,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025]
-        # Yarn's Plug'n'Play linker is not a cell: Provino doesn't run under it yet
-        # (wiki/compatibility.md, "Not in place yet").
-        pm: [npm-11, npm-12, pnpm-12, yarn-4-nm, bun]
-        node: ["22.15.0", "24", "26"]
+        os: ${{ fromJSON(inputs.os) }}
+        pm: ${{ fromJSON(inputs.pm) }}
+        node: ${{ fromJSON(inputs.node) }}
     env:
       PM_ID: ${{ matrix.pm }}
       # Linux cells install from the Verdaccio the job starts; the others install the tarball by path.
@@ -422,6 +439,12 @@ jobs:
           . ci/support/support.sh
           pm_setup "$PM_ID"
           expect_suite_passes
+      - name: What a Yarn run hands Node
+        if: ${{ failure() && startsWith(matrix.pm, 'yarn') }}
+        run: |
+          cd app
+          yarn node -e 'console.log("NODE_OPTIONS=" + process.env.NODE_OPTIONS); console.log("execArgv=" + JSON.stringify(process.execArgv))'
+          ls -a
       - name: Verdaccio's log
         if: ${{ failure() && startsWith(matrix.os, 'ubuntu') }}
         run: docker logs verdaccio 2>&1 | tail -n 60
@@ -430,6 +453,7 @@ jobs:
     # musl: npm picks the `-musl` Oxc bindings here. The container is `docker run` from the host
     # (not `container:`), so the actions run on the host and nothing needs Node's glibc build.
     name: node:24-alpine, npm
+    if: ${{ !inputs.cells-only }}
     needs: pack
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -469,6 +493,7 @@ jobs:
 
   lockfile-linux:
     name: Case 1, lockfile from linux-x64
+    if: ${{ !inputs.cells-only }}
     needs: pack
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -492,6 +517,7 @@ jobs:
 
   lockfile-npm-ci:
     name: Case 1, npm ci from that lockfile on ${{ matrix.os }}
+    if: ${{ !inputs.cells-only }}
     needs: [pack, lockfile-linux]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -523,6 +549,7 @@ jobs:
 
   omit-optional:
     name: Case 2, npm install --omit=optional on ${{ matrix.os }}
+    if: ${{ !inputs.cells-only }}
     needs: pack
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -552,6 +579,7 @@ jobs:
 
   other-os:
     name: Case 3, pnpm for ${{ matrix.other-os }} on ${{ matrix.os }}
+    if: ${{ !inputs.cells-only }}
     needs: pack
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
