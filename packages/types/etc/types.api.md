@@ -3626,6 +3626,12 @@ export interface StaticMockCall {
 }
 
 // @public
+export interface StopProgress {
+    readonly acknowledged: boolean;
+    readonly linkClosed: boolean;
+}
+
+// @public
 export interface SuiteHandle {
     // (undocumented)
     readonly file: FileHandle;
@@ -4062,6 +4068,7 @@ export type WorkerExit = {
     readonly type: "timeout";
     readonly phase: "start" | "stop" | "idle" | "file";
     readonly limitMs: number;
+    readonly stop?: StopProgress;
 };
 
 // @public

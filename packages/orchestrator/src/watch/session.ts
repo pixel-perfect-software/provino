@@ -207,6 +207,11 @@ export async function createWatchSession(
       if (owned && current?.onError !== undefined) current.onError(error, errorKind)
       else stderr.write(`Provino: ${messageOf(error)}\n`)
     },
+    onWarning: (message, workerId) => {
+      if (current?.onWarning !== undefined && !inherited.has(workerId)) {
+        current.onWarning(message, workerId)
+      } else stderr.write(`Provino: warning: ${message}\n`)
+    },
     ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
   })
 

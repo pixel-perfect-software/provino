@@ -216,6 +216,7 @@ export type {
   Sequencer,
   SnapshotFileReport,
   SnapshotRunSummary,
+  StopProgress,
   TimingsFile,
   Transport,
   TransportFactory,

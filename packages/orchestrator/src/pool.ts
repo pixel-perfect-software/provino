@@ -76,6 +76,12 @@ export interface PoolDeps {
    * one did. Without it the error is thrown, uncaught.
    */
   readonly onError?: (error: unknown, kind: PoolErrorKind, workerId?: number) => void
+  /**
+   * Receives what is worth saying but fails nothing: a worker that answered its stop (every file it
+   * took had reported) but whose process did not exit within the teardown timeout, and was killed.
+   * Without it the warning is dropped.
+   */
+  readonly onWarning?: (message: string, workerId: number) => void
   /** Aborting it behaves like `close`, and files that were running or waiting are `aborted`. */
   readonly signal?: AbortSignal
   /**
@@ -493,12 +499,22 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   /**
    * A worker that ended without being asked to, or ended badly while it was asked to stop, and
    * wasn't running a file (a running file takes the blame as `crashed`), is an error of the run,
-   * unless it died of the signal that is cancelling the run (`GROUP_SIGNAL_WINDOW_MS`).
+   * unless it died of the signal that is cancelling the run (`GROUP_SIGNAL_WINDOW_MS`), or it
+   * answered its stop and only its exit ran out the teardown timeout (`onWarning`).
    */
   function reportExit(slot: Slot): void {
     const { exit } = slot
     if (exit === undefined || slot.diedBusy || slot.killedFor !== undefined) return
     if (exit.type === 'exit' && exit.code === 0) return
+    // It answered `stopped`, so its files were done: only its exit hung (an `exit` listener, a
+    // native addon's teardown), and the transport has killed it. Jest and Vitest warn here too.
+    if (exit.type === 'timeout' && exit.phase === 'stop' && exit.stop?.acknowledged === true) {
+      deps.onWarning?.(
+        `Worker ${slot.id} stopped, but its process did not exit and was killed (${describeExit(exit)})`,
+        slot.id,
+      )
+      return
+    }
     const lost = (): void =>
       report(
         new OrchestratorError(

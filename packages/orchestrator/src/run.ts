@@ -987,6 +987,7 @@ export async function runProjectsOn(
         if (errorKind === 'worker-lost') unhandled.push(serializeError(error))
         void bus.emit('error', serializeError(error), 'coordinator')
       },
+      onWarning: (message) => void stderr.write(`Provino: warning: ${message}\n`),
       ...(signal === undefined ? {} : { signal }),
       ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
     }
