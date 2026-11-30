@@ -5,30 +5,29 @@
 // `none` worker holds it), each file's `import()` timed; nothing runs a test.
 //
 // The subjects:
-//   provino      the loader engine (`createLoader`, `engine: 'runner'`), the transform cache and V8's
-//                code cache on, a registry per file at tier `none`. Driven through the loader's
-//                public API, not `provino run`: a run adds a pool, workers, an environment and a
-//                reporter, none of which is the loading path being compared.
+//   provino      `createProjectLoader` over the config a native project resolves to (the native hoist
+//                pass included), the transform cache, V8's code cache and Node's compile cache on, a
+//                registry per file at tier `none`. Not `provino run`: a run adds a pool, workers, an
+//                environment and a reporter, none of which is the loading path being compared.
 //   node-strip   `import()` with `module.registerHooks` stripping TypeScript on every load and
 //                `module.enableCompileCache`.
 //   node-cached  the same, but the stripped text comes from a file the unmeasured pass wrote, as the
-//                transform cache's warm hit does for Provino, so the strip is not in the gap.
-// The caches are filled by one unmeasured pass of each subject before the measured, interleaved
-// runs. Every number is `local`; no bar.
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs'
+//                transform cache's warm hit does for Provino. Inside its timed `import()`, the sha1
+//                and the two reads (the source, then the cached text) mirror the transform cache's own
+//                content hash (`packages/transform/src/cache/fingerprint.ts`) and its entry read:
+//                they are part of the gap, as they are Provino's.
+// The caches are filled by one unmeasured pass of each subject (round 0) before the measured rounds,
+// which alternate the order of the subjects. Needs Node 22.15+: below 22.18 the children run with
+// `--experimental-strip-types`, which `module.stripTypeScriptTypes` (22.13+) works under. Every
+// number is `local`; no bar.
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runProcess } from '@provino/harness'
 import { median } from '../stats.ts'
+import { corpusFiles, libCount } from './native-path-corpus.ts'
+import { linkPackage, writeTree } from './packages.ts'
 
 /** The subjects, in the order a round runs them. */
 export const NATIVE_PATH_SUBJECTS = ['provino', 'node-strip', 'node-cached'] as const
@@ -47,10 +46,6 @@ export interface NativePathChild {
   /** The sum of every file's `value`: equal across subjects when they ran the same code. */
   readonly checksum: number
 }
-
-export { corpusFiles, libCount, libsOf, testPaths } from './native-path-corpus.ts'
-
-import { corpusFiles, libCount } from './native-path-corpus.ts'
 
 /** One subject's samples pooled across its measured runs. */
 export interface SubjectSummary {
@@ -102,11 +97,13 @@ export function ratio(numerator: number, denominator: number): number | null {
 const round = (value: number | null, digits = 3): number | null =>
   value === null ? null : Number(value.toFixed(digits))
 
+/** One JSON line of the leg, labelled `local`. */
+const line = (fields: Record<string, unknown>): string =>
+  JSON.stringify({ leg: 'native-path', label: 'local', ...fields })
+
 /** One subject's JSON line, labelled `local`. */
 export function subjectLine(summary: SubjectSummary): string {
-  return JSON.stringify({
-    leg: 'native-path',
-    label: 'local',
+  return line({
     subject: summary.subject,
     runs: summary.runs,
     perFileMedianMs: round(summary.perFileMedianMs),
@@ -133,13 +130,20 @@ export function ratioLine(summaries: readonly SubjectSummary[]): string {
           total: round(ratio(provino.totalMedianMs, node.totalMedianMs)),
         }
   }
-  return JSON.stringify({
-    leg: 'native-path',
-    label: 'local',
+  return line({
     ratio: 'provino / node',
     nodeStrip: against('node-strip'),
     nodeCached: against('node-cached'),
   })
+}
+
+/**
+ * Node's own flags for a child: below 22.18 type stripping is behind a flag (this leg chooses to pass
+ * it, not to refuse the older Node: 22.15 runs the leg, with `module.stripTypeScriptTypes`).
+ */
+function stripFlags(): string[] {
+  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number)
+  return major < 22 || (major === 22 && minor < 18) ? ['--experimental-strip-types'] : []
 }
 
 /** The arguments to `node` that run `subject`'s child on `root`. */
@@ -152,6 +156,8 @@ export function childArgs(
   const dir = fileURLToPath(new URL('.', import.meta.url))
   return subject === 'provino'
     ? [
+        ...stripFlags(),
+        '--disable-warning=ExperimentalWarning',
         '--conditions=provino-source',
         join(dir, 'native-path-provino.ts'),
         root,
@@ -159,6 +165,7 @@ export function childArgs(
         cacheDir,
       ]
     : [
+        ...stripFlags(),
         '--disable-warning=ExperimentalWarning',
         join(dir, 'native-path-node.ts'),
         subject,
@@ -183,28 +190,16 @@ async function runChild(
   if (result.exitCode !== 0) {
     throw new Error(`native-path ${subject} exited with ${result.exitCode}:\n${result.output}`)
   }
-  const line = result.streams?.stdout.split('\n').find((text) => text.startsWith('{'))
-  if (line === undefined)
+  const record = result.streams?.stdout.split('\n').find((text) => text.startsWith('{'))
+  if (record === undefined)
     throw new Error(`native-path ${subject} printed no record:\n${result.output}`)
-  return JSON.parse(line) as NativePathChild
+  return JSON.parse(record) as NativePathChild
 }
 
 /** Writes the corpus under `root` and links the externals into its `node_modules`. */
-export function writeCorpus(root: string, files: number): void {
-  for (const [path, text] of corpusFiles(files)) {
-    const file = join(root, path)
-    mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, text)
-  }
-  const bench = realpathSync(fileURLToPath(new URL('../..', import.meta.url)))
-  mkdirSync(join(root, 'node_modules'), { recursive: true })
-  for (const name of NATIVE_PATH_EXTERNALS) {
-    symlinkSync(
-      realpathSync(join(bench, 'node_modules', name)),
-      join(root, 'node_modules', name),
-      'dir',
-    )
-  }
+export async function writeCorpus(root: string, files: number): Promise<void> {
+  await writeTree(root, corpusFiles(files))
+  for (const name of NATIVE_PATH_EXTERNALS) linkPackage(root, name)
 }
 
 /** The options of `nativePathLines`. */
@@ -216,37 +211,36 @@ export interface NativePathOptions {
 
 /** Runs the leg and returns its JSON lines: a header, a line per subject, the ratios. */
 export async function nativePathLines(options: NativePathOptions): Promise<string[]> {
+  if (options.files < 2)
+    throw new RangeError('--files must be at least 2: the first file is reported apart')
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'provino-native-path-')))
   try {
-    writeCorpus(root, options.files)
+    await writeCorpus(root, options.files)
     // Each subject has its own cache directory, so one subject's warm-up never helps another.
-    const cacheDirs = new Map(
-      NATIVE_PATH_SUBJECTS.map((subject) => [subject, join(root, `.cache-${subject}`)] as const),
-    )
-    const cacheOf = (subject: NativePathSubject): string => cacheDirs.get(subject) ?? root
-    for (const subject of NATIVE_PATH_SUBJECTS)
-      await runChild(subject, root, options.files, cacheOf(subject))
-    const measured = new Map<NativePathSubject, NativePathChild[]>(
-      NATIVE_PATH_SUBJECTS.map((subject) => [subject, []]),
-    )
-    for (let run = 0; run < options.runs; run++) {
-      for (const subject of NATIVE_PATH_SUBJECTS) {
-        measured.get(subject)?.push(await runChild(subject, root, options.files, cacheOf(subject)))
+    const cacheDirOf = (subject: NativePathSubject): string => join(root, `.cache-${subject}`)
+    const measured: Record<NativePathSubject, NativePathChild[]> = {
+      provino: [],
+      'node-strip': [],
+      'node-cached': [],
+    }
+    // Round 0 fills the caches and is dropped. The order alternates, so no subject always runs on
+    // a machine another just warmed.
+    for (let run = 0; run <= options.runs; run++) {
+      const order = run % 2 === 0 ? NATIVE_PATH_SUBJECTS : [...NATIVE_PATH_SUBJECTS].reverse()
+      for (const subject of order) {
+        const child = await runChild(subject, root, options.files, cacheDirOf(subject))
+        if (run > 0) measured[subject].push(child)
       }
     }
-    const summaries = NATIVE_PATH_SUBJECTS.map((subject) =>
-      summarize(subject, measured.get(subject) ?? []),
-    )
+    const summaries = NATIVE_PATH_SUBJECTS.map((subject) => summarize(subject, measured[subject]))
     const checksums = new Set(summaries.map((summary) => summary.checksum))
     if (checksums.size !== 1)
       throw new Error(`the subjects ran different code: checksums ${[...checksums].join(', ')}`)
-    const compileEntries = readdirSync(join(cacheOf('node-strip'), 'compile'), {
+    const compileEntries = readdirSync(join(cacheDirOf('node-strip'), 'compile'), {
       recursive: true,
     }).length
     return [
-      JSON.stringify({
-        leg: 'native-path',
-        label: 'local',
+      line({
         node: process.version,
         files: options.files,
         libs: libCount(options.files),

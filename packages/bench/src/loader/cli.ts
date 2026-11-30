@@ -22,7 +22,7 @@
 //   native-path B29e's spike (P50): a generated corpus of TypeScript ES modules loaded whole under
 //              isolation `none`, Provino's loader engine against Node's own ES-module loader
 //              (registerHooks stripping, compile cache), fresh processes, interleaved, per-file
-//              medians and their ratio (`--files n --runs n --keep`; no bar)
+//              medians and their ratio (`--files n --runs n --keep`, `--files` at least 2; no bar)
 //   e2e        bench-e2e: process start to exit for 200 files and 1 file, Provino's loader vs
 //              Jest 30.5 with @swc/jest; a first per-file signal, not a gate
 // Every number is labelled `local`, and none is a Track 12 R5 BenchRecord (`provino-bench run`
@@ -118,16 +118,6 @@ function subjectsOf(esm: boolean): Subject[] {
   return subjects
 }
 
-if (command === 'native-path') {
-  const lines = await nativePathLines({
-    files: count('files', args.files, 200),
-    runs: count('runs', args.runs, 5),
-    keep: args.keep,
-  })
-  process.stdout.write(`${lines.join('\n')}\n`)
-  process.exit(0)
-}
-
 if (command === 'megamorphic') {
   const files = count('files', args.files, MEGAMORPHIC_TESTS)
   if (files < 10) usage(`--files must be at least 10 (files 2-5 and the last 5), got ${files}`)
@@ -200,6 +190,20 @@ try {
     }
   } else if (command === 'e2e') {
     lines.push(...e2eLines(await measureE2e(dir)))
+  } else if (command === 'native-path') {
+    const nativeFiles = count('files', args.files, 200)
+    if (nativeFiles < 2) {
+      usage(
+        `--files must be at least 2 (the first file is reported apart from the rest), got ${nativeFiles}`,
+      )
+    }
+    lines.push(
+      ...(await nativePathLines({
+        files: nativeFiles,
+        runs: count('runs', args.runs, 5),
+        keep: args.keep,
+      })),
+    )
   } else {
     ok = false
     lines.push(

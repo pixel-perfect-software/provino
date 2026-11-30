@@ -4,7 +4,10 @@
 // load hook, with Node's compile cache on. Usage: native-path-node.ts <node-strip|node-cached> <root> <files> <cache dir>
 //   node-strip   strips on every load.
 //   node-cached  reads the stripped text from `<cache dir>/stripped`, written by the unmeasured
-//                pass, as a warm transform cache hit gives Provino its text.
+//                pass, as a warm transform cache hit gives Provino its text. The sha1 and the two
+//                reads (the source, then the cached text) inside its timed `import()` mirror the
+//                transform cache's own content hash (`packages/transform/src/cache/fingerprint.ts`)
+//                and entry read: they are in the gap on purpose, as they are Provino's.
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { enableCompileCache, registerHooks, stripTypeScriptTypes } from 'node:module'
