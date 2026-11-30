@@ -251,13 +251,16 @@ describe('factories and placement', () => {
   })
 })
 
-/** Two test files that take their mock from a helper module's top level. */
+/**
+ * Two test files that take their mock from a helper module's top level. Neither names the API's
+ * mock call, so under isolation `none` the coordinator's scan leaves them there (D223).
+ */
 const SHARED_HELPER: Readonly<Record<string, string>> = {
-  'tests/setup-mock.ts': `import { mock } from 'provino'
+  'tests/setup-helper.ts': `import { mock } from 'provino'
 
 mock('../src/dep.ts', () => ({ value: () => 'helped' }))
 `,
-  'tests/first.test.ts': `import './setup-mock.ts'
+  'tests/first.test.ts': `import './setup-helper.ts'
 import { value } from '../src/dep.ts'
 import { expect, it } from 'provino'
 
@@ -265,7 +268,7 @@ it('first', () => {
   expect(value()).toBe('helped')
 })
 `,
-  'tests/second.test.ts': `import './setup-mock.ts'
+  'tests/second.test.ts': `import './setup-helper.ts'
 import { value } from '../src/dep.ts'
 import { expect, it } from 'provino'
 
