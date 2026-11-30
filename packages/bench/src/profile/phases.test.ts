@@ -1,4 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'provino'
 import { DEFAULT_PATHS } from '../suites.ts'
@@ -220,6 +222,61 @@ test('the self roots are the installed runner; packages/*/src there is the code 
     'transform',
   )
   expect(phaseOf([underTest], SELF)).toBe('unattributed')
+})
+
+// A built dist whose chunks hold the bundler's region comments, one file per chunk.
+function builtWith(chunks: Readonly<Record<string, readonly string[]>>): PhaseRoots {
+  const root = mkdtempSync(join(tmpdir(), 'provino-phases-'))
+  for (const [name, lines] of Object.entries(chunks)) {
+    mkdirSync(join(root, name, '..'), { recursive: true })
+    writeFileSync(join(root, name), lines.join('\n'))
+  }
+  return { kind: 'built', root }
+}
+
+const at = (root: string, file: string, fn: string, lineNumber: number): CpuFrame => ({
+  ...frame(fn, join(root, file)),
+  lineNumber,
+})
+
+test("a built frame is placed by the bundle's region comment, as its source file would be", () => {
+  const roots = builtWith({
+    'shared.js': [
+      '// ../policy/src/neutral.ts', // 0
+      'const a = 1', // 1
+      '// ../env-shared/src/restore.ts', // 2
+      'function snapshotProperties() {}', // 3
+      '// ../env-jsdom/src/window.ts', // 4
+      'function createDom() {}', // 5
+      '// ../rpc/src/links.ts', // 6
+      'function post() {}', // 7
+      '// ../expect/src/slot.ts', // 8
+      'function slot() {}', // 9
+    ],
+    'loading.js': ['// ../transform/src/pipeline.ts', 'function visit() {}'],
+  })
+  const { root } = roots
+  expect(phaseOf([at(root, 'shared.js', 'snapshotProperties', 3)], roots)).toBe('environment')
+  expect(phaseOf([at(root, 'shared.js', 'restore', 2)], roots)).toBe('environment')
+  expect(phaseOf([at(root, 'shared.js', 'createDom', 5)], roots)).toBe('environment')
+  expect(phaseOf([at(root, 'shared.js', 'post', 7)], roots)).toBe('messaging')
+  expect(phaseOf([at(root, 'shared.js', 'slot', 9)], roots)).toBe('test-runtime')
+  // A package no rule names keeps the chunk's default.
+  expect(phaseOf([at(root, 'shared.js', 'a', 1)], roots)).toBe('test-runtime')
+  expect(phaseOf([at(root, 'shared.js', 'x', 0)], roots)).toBe('test-runtime')
+  // A package's region beats the chunk default of a chunk that holds several.
+  expect(phaseOf([at(root, 'loading.js', 'visit', 1)], roots)).toBe('transform')
+  // A chunk that can't be read, or has no regions, falls back to its name.
+  expect(phaseOf([dist('shared.js', 'x')], roots)).toBe('unattributed')
+  expect(phaseOf([frame('x', join(root, 'worker/main.js'))], roots)).toBe('test-runtime')
+})
+
+test('a frame named toString or constructor is not a special node', () => {
+  for (const name of ['toString', 'constructor', 'hasOwnProperty']) {
+    expect(phaseOf([src('core/src/index.ts', name)]), name).toBe('test-runtime')
+    expect(phaseOf([frame(name)]), name).toBe('unattributed')
+  }
+  expect(phaseOf([frame('(garbage collector)')])).toBe('gc')
 })
 
 test('every function name the rules read still appears in a package source', async () => {

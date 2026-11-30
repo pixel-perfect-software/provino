@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { USER_CALL_FRAME } from '@provino/core'
 import type { CpuFrame } from './cpuprofile.ts'
@@ -68,6 +69,11 @@ export interface PhaseRoots {
 export interface OwnedFrame {
   readonly where: string
   readonly fn: string
+  /**
+   * In a built chunk, the source file (`<package>/src/<file>`) the bundle's region comment puts
+   * the frame's line in; `undefined` in source roots and where the chunk has no such region.
+   */
+  readonly source?: string
 }
 
 /**
@@ -103,6 +109,58 @@ function plainName(name: string): string {
   return name.slice(name.lastIndexOf('.') + 1).replace(BUNDLER_SUFFIX, '')
 }
 
+// A bundler writes `// ../<package>/src/<file>.ts` above each module it inlines.
+const REGION_COMMENT = /^\/\/ (?:\.\.\/([^ ]+\.(?:ts|js|mjs|cjs))|(node_modules\/\S+))$/
+
+interface Region {
+  readonly line: number
+  readonly source: string
+}
+
+// A chunk's regions, read once: `null` for a file that can't be read (no chunk, or none to map).
+const REGIONS = new Map<string, readonly Region[] | null>()
+
+function regionsOf(path: string): readonly Region[] | null {
+  const known = REGIONS.get(path)
+  if (known !== undefined) return known
+  let regions: Region[] | null = null
+  try {
+    const found: Region[] = []
+    const lines = readFileSync(path, 'utf8').split('\n')
+    for (let line = 0; line < lines.length; line++) {
+      const match = REGION_COMMENT.exec(lines[line] ?? '')
+      const source = match?.[1] ?? match?.[2]
+      if (source !== undefined) found.push({ line, source })
+    }
+    regions = found.length === 0 ? null : found
+  } catch {
+    regions = null
+  }
+  REGIONS.set(path, regions)
+  return regions
+}
+
+/** The source file whose region holds `line` (0-based, as V8 numbers it) of a built chunk. */
+function sourceAt(path: string, line: number): string | undefined {
+  const regions = regionsOf(path)
+  if (regions === null) return undefined
+  let low = 0
+  let high = regions.length - 1
+  let found: Region | undefined
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    const region = regions[middle]
+    if (region === undefined) break
+    if (region.line <= line) {
+      found = region
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  return found?.source
+}
+
 function ownedUncached(frame: CpuFrame, roots: PhaseRoots): OwnedFrame | undefined {
   const path = pathOf(frame.url)
   if (path === undefined) return undefined
@@ -114,7 +172,10 @@ function ownedUncached(frame: CpuFrame, roots: PhaseRoots): OwnedFrame | undefin
   } else if (inside.includes('node_modules/')) {
     return undefined
   }
-  return { where: inside, fn: plainName(frame.functionName) }
+  const fn = plainName(frame.functionName)
+  if (roots.kind === 'source') return { where: inside, fn }
+  const source = sourceAt(path, frame.lineNumber)
+  return source === undefined ? { where: inside, fn } : { where: inside, fn, source }
 }
 
 // A frame is read once per roots, however many nodes, stacks and rules ask: `null` is "not owned".
@@ -297,9 +358,20 @@ function ruleFor(owned: OwnedFrame, roots: PhaseRoots, worker: boolean): Found {
     const phase = PACKAGE_PHASES[owned.where.slice(0, owned.where.indexOf('/'))]
     return phase === undefined ? unplaced(worker) : { phase, weak: false }
   }
-  for (const [pattern, phase, weak] of CHUNKS) {
-    if (pattern.test(owned.where)) return { phase, weak }
+  // The bundle's region comment says which package's code the frame is: the source rules place it
+  // as they would in a source run, so a chunk that holds several packages needs no function list.
+  const chunk = CHUNKS.find(([pattern]) => pattern.test(owned.where))
+  if (owned.source !== undefined) {
+    // The chunk's weakness stays: a function rule further out in a chunk that holds several
+    // packages still decides, as it did before the regions were read.
+    const weak = chunk?.[2] ?? false
+    for (const [pattern, phase] of SOURCE_PATHS) {
+      if (pattern.test(owned.source)) return { phase, weak }
+    }
+    const phase = PACKAGE_PHASES[owned.source.slice(0, owned.source.indexOf('/'))]
+    if (phase !== undefined) return { phase, weak }
   }
+  if (chunk !== undefined) return { phase: chunk[1], weak: chunk[2] }
   return unplaced(worker)
 }
 
@@ -312,11 +384,12 @@ export interface Classified {
   readonly structural: readonly Structural[]
 }
 
-const SPECIAL: Readonly<Record<string, Phase>> = {
-  '(garbage collector)': 'gc',
-  '(program)': 'program',
-  '(idle)': 'idle',
-}
+// A Map: a frame named `toString` or `constructor` is not one of these.
+const SPECIAL: ReadonlyMap<string, Phase> = new Map<string, Phase>([
+  ['(garbage collector)', 'gc'],
+  ['(program)', 'program'],
+  ['(idle)', 'idle'],
+])
 
 const FILE_RUN_FUNCTION = 'runFile'
 const START_FUNCTION = 'startWorker'
@@ -384,7 +457,7 @@ export function classifySample(
 ): Classified {
   const inWindow = options?.inStartWindow === true
   const inWorker = options?.worker === true
-  const special = SPECIAL[stack[0]?.functionName ?? '']
+  const special = SPECIAL.get(stack[0]?.functionName ?? '')
   const owned = stack.map((frame) => ownedOf(frame, roots))
   const structural = new Set<Structural>()
   for (const frame of owned) {
