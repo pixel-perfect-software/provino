@@ -3015,3 +3015,114 @@ test('with both reevaluate keys off, no external load is watched', async () => {
     Reflect.deleteProperty(globalThis, '__provinoWritesCjs')
   }
 })
+
+test('sharedModules: the none tier’s user modules as they are now, and each one as it finishes evaluating (B29b)', async () => {
+  const root = writeTree({
+    ...COUNTER,
+    'store.cjs': 'module.exports = { items: [] }\n',
+    'reexported.cjs': 'module.exports = { fromCjs: 1 }\n',
+    'barrel.ts': "export * from './reexported.cjs'\nexport const own = 1\n",
+    'node_modules/ext/package.json': JSON.stringify({ name: 'ext', main: 'index.js' }),
+    'node_modules/ext/index.js': 'module.exports = { ext: true }\n',
+    'c.test.ts': "import ext from 'ext'\nimport store from './store.cjs'\nexport { ext, store }\n",
+  })
+  const loader = loaderFor(root)
+  const shared = loader.sharedModules?.()
+  assert.ok(shared !== undefined)
+  const heard: string[] = []
+  const stop = shared.onEvaluated((module) => heard.push(module.id.slice(root.length + 1)))
+  const at = (name: string) => shared.get(join(root, name) as ModuleId)
+
+  // A registry of its own is never the shared one: nothing is heard or found.
+  await loader
+    .createFileRegistry(join(root, 'a.test.ts'), { tier: 'registry' })
+    .import(join(root, 'a.test.ts'))
+  assert.deepEqual(heard, [])
+  assert.equal(at('counter.ts'), undefined)
+
+  const a = loader.createFileRegistry(join(root, 'a.test.ts'), { tier: 'none' })
+  const counter = await a.import<CounterModule>(join(root, 'a.test.ts'))
+  await a.import(join(root, 'c.test.ts'))
+  // An isolateModules layer and its evaluations are not the shared instances.
+  await a.isolateModulesAsync(() => a.import(join(root, 'counter.ts')))
+  assert.deepEqual(
+    heard,
+    ['counter.ts', 'a.test.ts', 'store.cjs', 'c.test.ts'],
+    'no node_modules file',
+  )
+  assert.equal(shared.get(join(root, 'node_modules/ext/index.js') as ModuleId), undefined)
+
+  counter.bump()
+  // An ES module's exports object reads its live bindings; a CommonJS module's is module.exports.
+  assert.equal(at('counter.ts')?.esm, true)
+  assert.equal(Reflect.get(at('counter.ts')?.exports as object, 'count'), 1)
+  assert.equal(at('store.cjs')?.esm, false)
+  assert.deepEqual(at('store.cjs')?.exports, { items: [] })
+  assert.deepEqual([...(at('store.cjs')?.reexports ?? [])], [])
+
+  // What `export *` added is named, so the check reads it by its getter alone.
+  await a.import(join(root, 'barrel.ts'))
+  assert.deepEqual([...(at('barrel.ts')?.reexports ?? [])], ['fromCjs'])
+
+  stop()
+  a.invalidate(join(root, 'counter.ts'))
+  await a.import(join(root, 'counter.ts'))
+  assert.equal(heard.length, 6, 'a stopped listener hears nothing more')
+})
+
+test('sharedModules: a listener that throws leaves the module evaluated, and every later load works (B29b)', async () => {
+  const root = writeTree({
+    ...COUNTER,
+    'revoked.cjs':
+      'const { proxy, revoke } = Proxy.revocable({}, {})\nrevoke()\nmodule.exports = proxy\n',
+    'esm.ts': 'export const value = 1\n',
+  })
+  const loader = loaderFor(root)
+  const shared = loader.sharedModules?.()
+  assert.ok(shared !== undefined)
+  shared.onEvaluated((module) => {
+    // As an unguarded walk of a revoked proxy's keys would.
+    Reflect.ownKeys(module.exports as object)
+    throw new Error('the listener failed')
+  })
+  const a = loader.createFileRegistry(join(root, 'a.test.ts'), { tier: 'none' })
+  const revoked = a.require(join(root, 'revoked.cjs'))
+  assert.equal(a.require(join(root, 'revoked.cjs')), revoked)
+  assert.equal((await a.import<{ value: number }>(join(root, 'esm.ts'))).value, 1)
+  assert.equal(shared.get(join(root, 'revoked.cjs') as ModuleId)?.exports, revoked)
+})
+
+test('sharedModules: a window around each external’s first require by the shared registry only (B29b)', async () => {
+  const root = writeTree({
+    'node_modules/patcher/package.json': JSON.stringify({ name: 'patcher', main: 'index.js' }),
+    'node_modules/patcher/index.js': 'require("./inner.js")\nmodule.exports = {}\n',
+    'node_modules/patcher/inner.js': 'module.exports = {}\n',
+    'node_modules/other/package.json': JSON.stringify({ name: 'other', main: 'index.js' }),
+    'node_modules/other/index.js': 'module.exports = {}\n',
+    'a.test.cjs': "require('patcher')\nrequire('patcher')\n",
+    'b.test.cjs': "require('other')\n",
+  })
+  const loader = loaderFor(root)
+  const shared = loader.sharedModules?.()
+  assert.ok(shared !== undefined)
+  const windows: string[] = []
+  const stop = shared.watchExternalLoads((path) => {
+    windows.push(`open ${path.slice(root.length + 1)}`)
+    return () => {
+      windows.push('close')
+      return true
+    }
+  })
+  // A file's own registry opens none.
+  loader
+    .createFileRegistry(join(root, 'b.test.cjs'), { tier: 'registry' })
+    .require(join(root, 'b.test.cjs'))
+  assert.deepEqual(windows, [])
+  loader
+    .createFileRegistry(join(root, 'a.test.cjs'), { tier: 'none' })
+    .require(join(root, 'a.test.cjs'))
+  // One window for the first load, its own requires inside it; nothing learned from its `true`.
+  assert.deepEqual(windows, ['open node_modules/patcher/index.js', 'close'])
+  assert.deepEqual(loader.takeLearnedExternals(), [])
+  stop()
+})

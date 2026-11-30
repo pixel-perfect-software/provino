@@ -23,6 +23,7 @@ import type {
   ModuleMockRegistry,
   ModuleScopeValues,
   ResolveKind,
+  SharedModule,
 } from '@provino/types'
 import { LoaderError, ModuleNotFoundError } from '../errors.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
@@ -88,6 +89,11 @@ interface Instance {
   error: unknown
   /** The actual paths' view of an ES module's exports, built once. */
   view: object | null
+  /**
+   * The keys `export * from` added to an ES module's exports, noted only while the shared-state
+   * check listens (`Registry.onEvaluated`); `null` otherwise.
+   */
+  reexports: Set<string> | null
 }
 
 /** What a sync edge asks of `materialize` under `syncMocks: 'settle'`: one object, no allocation per edge. */
@@ -149,8 +155,11 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   )
 }
 
-/** `__vite_ssr_exportAll__`: re-export every name except `default` that isn't already set. */
-function exportAll(target: object, source: unknown): void {
+/**
+ * `__vite_ssr_exportAll__`: re-export every name except `default` that isn't already set. `noted`
+ * (the shared-state check's, under `none` only) gets each key it adds.
+ */
+function exportAll(target: object, source: unknown, noted: Set<string> | undefined): void {
   if (source === null || typeof source !== 'object') return
   for (const key in source) {
     if (key === 'default' || key in target) continue
@@ -159,7 +168,17 @@ function exportAll(target: object, source: unknown): void {
       configurable: true,
       get: () => Reflect.get(source, key),
     })
+    noted?.add(key)
   }
+}
+
+const NO_REEXPORTS: ReadonlySet<string> = new Set()
+
+/** What `SharedModules` says of an instance: a CommonJS module's `module.exports` as it is now. */
+function sharedModuleOf(id: ModuleId, instance: Instance): SharedModule {
+  return instance.module === null
+    ? { id, exports: instance.exports, esm: true, reexports: instance.reexports ?? NO_REEXPORTS }
+    : { id, exports: instance.module.exports, esm: false, reexports: NO_REEXPORTS }
 }
 
 /** A `require()` of something that can only be loaded asynchronously. */
@@ -203,6 +222,22 @@ export class Registry {
   #ledger = createLedger()
   /** The running file's context. Under `none` the registry is shared, and each file sets its own. */
   context: FileContext = NO_FILE
+  /**
+   * Hears each user module this registry finishes evaluating into its base map (B29b, the
+   * worker's shared-state check): set on the `none` tier's shared registry only, and only while
+   * someone listens (`sharedModulesOf`), so any other registry pays one `null` check per
+   * evaluation.
+   */
+  onEvaluated: ((module: SharedModule) => void) | null = null
+  /**
+   * Opens a window around each external's first native `require` by this registry (B29b, the
+   * worker's shared-state check): set on the `none` tier's shared registry only, while someone
+   * watches (`SharedModules.watchExternalLoads`). The end it returns is called whatever the load
+   * did. A registry that evaluates externals per file watches through `watchedLoad` instead.
+   */
+  onExternalLoad: ((path: string) => (() => void) | null) | null = null
+  /** Whether a window of `onExternalLoad` is open: a load inside it is part of it. */
+  #inExternalLoad = false
   /**
    * The user modules the running file asked for (under `none`, where the registry outlives the
    * file): a module an earlier file evaluated is found, not evaluated again, and is still one the
@@ -272,6 +307,40 @@ export class Registry {
   /** Whether a mocked edge may be a Promise to wait for (`awaitFactory`, with mocks in play). */
   get #mocksMayWait(): boolean {
     return this.#state.options.policy.awaitFactory && this.context.mocks !== null
+  }
+
+  /**
+   * The user module `id` of the base map, once it has finished evaluating, with its exports as they
+   * are now (`SharedModules.get`): not a `node_modules` file, not an `isolateModules` layer.
+   */
+  sharedModule(id: ModuleId): SharedModule | undefined {
+    const instance = this.#maps[0]?.get(id)
+    if (instance?.status !== 'done' || this.#state.records.get(id)?.thirdParty !== false) {
+      return undefined
+    }
+    return sharedModuleOf(id, instance)
+  }
+
+  /**
+   * Tells `onEvaluated` of `instance`, when it is a user module's in the base map. The module has
+   * evaluated whatever the listener does: a throw is the listener's, and never reaches the
+   * evaluation (it would mark the module errored, and fail every later load of it).
+   */
+  #evaluated(record: ModuleRecord, instance: Instance): void {
+    const listener = this.onEvaluated
+    if (listener === null || record.thirdParty || this.#maps[0]?.get(record.id) !== instance) return
+    try {
+      listener(sharedModuleOf(record.id, instance))
+    } catch {
+      // The listener's own failure: nothing the module or the file can act on.
+    }
+  }
+
+  /** Where `export *` notes the keys it adds: only while the shared-state check listens. */
+  #reexportsOf(instance: Instance): Set<string> | undefined {
+    if (this.onEvaluated === null) return undefined
+    instance.reexports ??= new Set()
+    return instance.reexports
   }
 
   loaded(): ModuleId[] {
@@ -817,9 +886,27 @@ export class Registry {
       ? watchedLoad(state.reevaluate, path, load, state.evaluable, (file) =>
           packageClosure(state.inline, state.options, file),
         )
-      : load()
+      : this.onExternalLoad === null || this.#inExternalLoad
+        ? load()
+        : this.#heardLoad(this.onExternalLoad, path, load)
     state.required.set(path, value)
     return value
+  }
+
+  /** `load` inside one window of `onExternalLoad`, which is closed whatever the load does. */
+  #heardLoad(
+    open: (path: string) => (() => void) | null,
+    path: string,
+    load: () => unknown,
+  ): unknown {
+    const end = open(path)
+    this.#inExternalLoad = true
+    try {
+      return load()
+    } finally {
+      this.#inExternalLoad = false
+      end?.()
+    }
   }
 
   /**
@@ -1023,6 +1110,7 @@ export class Registry {
       promise: null,
       error: undefined,
       view: null,
+      reexports: null,
     }
     this.#instances.set(record.id, instance)
     // An instance found rather than made was reached by an edge or an entry that counts itself.
@@ -1063,11 +1151,12 @@ export class Registry {
           this.#importMeta(record),
           (specifier: string) => this.#importEdge(record, specifier, 'sync'),
           this.#importFor(record),
-          (source: unknown) => exportAll(exports, source),
+          (source: unknown) => exportAll(exports, source, this.#reexportsOf(instance)),
           (specifier: string) => this.#lateImportSync(record, specifier),
         )
       }
       instance.status = 'done'
+      if (this.onEvaluated !== null) this.#evaluated(record, instance)
       return instance
     } catch (error) {
       instance.status = 'errored'
@@ -1102,10 +1191,11 @@ export class Registry {
           this.#importMeta(record),
           (specifier: string) => this.#importEdge(record, specifier, 'async'),
           this.#importFor(record),
-          (source: unknown) => exportAll(exports, source),
+          (source: unknown) => exportAll(exports, source, this.#reexportsOf(instance)),
           this.#importFor(record),
         )
         instance.status = 'done'
+        if (this.onEvaluated !== null) this.#evaluated(record, instance)
         return exports
       } catch (error) {
         instance.status = 'errored'
