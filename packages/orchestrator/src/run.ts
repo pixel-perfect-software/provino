@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { pruneTransformCache, type ResolvedProject, withTransformCache } from '@provino/config'
-import { readIsolatePragma, reevaluatesExternals, tierFor } from '@provino/loader'
+import { readIsolatePragma, reevaluatesExternals, scanNoneTierFile, tierFor } from '@provino/loader'
 import { serializeError } from '@provino/rpc'
 import { resolveUpdateMode } from '@provino/snapshot/node'
 import type {
@@ -20,6 +20,7 @@ import type {
   OrchestratorPolicy,
   PoolKind,
   PoolOptions,
+  Pragmas,
   RecyclePolicy,
   ReporterBus,
   RunEndReason,
@@ -1758,6 +1759,11 @@ function keyFor(member: Member, tier: IsolationTier): WorkerKey {
  * docblock asks for (`@provino-isolate`) or an earlier run learned (the results cache's `tier`),
  * never lowered (`tierFor`, T2.11). A pragma that names no tier is a warning, and the file keeps its
  * tier. A project that already runs every file as `process` reads no docblock.
+ *
+ * Under `none` (D223) a file that may declare a module mock (`scanNoneTierFile`: the hoister's own
+ * prefilter over the project's hoist policy) starts from `registry`: its mock would miss a module an
+ * earlier file of the worker loaded, and the modules loaded against it would stay for later files.
+ * Only a `none` project reads the whole file; the API refuses a mock the scan could not see.
  */
 async function keysOf(
   member: Member,
@@ -1766,11 +1772,20 @@ async function keysOf(
 ): Promise<Map<string, WorkerKey>> {
   const { isolation } = member.project
   const keys = new Map<string, WorkerKey>()
+  const hoist = member.project.config.loader.hoist
   const choices = await mapInBatches(discovered, BATCH, async (file) => {
-    const docblock = isolation === 'process' ? undefined : await readIsolatePragma(file.path)
+    let docblock: Pragmas | undefined
+    let configured = isolation
+    if (isolation === 'none') {
+      const scan = await scanNoneTierFile(file.path, hoist)
+      docblock = scan.docblock
+      if (scan.moduleMocks) configured = 'registry'
+    } else if (isolation !== 'process') {
+      docblock = await readIsolatePragma(file.path)
+    }
     const learned = member.cache?.get(member.cacheProject, file.relativePath)?.tier
     return tierFor(file.relativePath, {
-      configured: isolation,
+      configured,
       ...(docblock === undefined ? {} : { docblock }),
       ...(learned === undefined ? {} : { learned }),
     })
