@@ -43,7 +43,6 @@ import {
   installSourceMappedStacks,
   type ProjectCoverage,
   reevaluatesExternals,
-  sharedModulesOf,
 } from '@provino/loader'
 import {
   createMockRegistry,
@@ -773,7 +772,7 @@ export function createRuntimeRunner(): WorkerRunner {
     // B29b: under `none` what a file writes to the shared global or modules reaches the next.
     if (tier === 'none') {
       parts.sharedState = createSharedStateCheck({
-        modules: sharedModulesOf(parts.loader),
+        modules: parts.loader.sharedModules?.(),
         rootDir: config.rootDir,
         perFile: [...config.setupFiles, ...config.setupFilesAfterEnv],
         // Istanbul's counters go on the global as the first instrumented module loads.
@@ -856,11 +855,16 @@ export function createRuntimeRunner(): WorkerRunner {
       if (shared) {
         files.invalidate(path)
         // What the file starts with, its setup files run: an earlier file's leftovers are named now.
-        const warning = parts.sharedState?.begin(
-          path,
-          activeScope().environment?.global ?? globalThis,
-        )
-        if (warning !== undefined) context.sink.emit(warning)
+        // The check never throws; a throw here would fail the file, so it is guarded all the same.
+        try {
+          const warning = parts.sharedState?.begin(
+            path,
+            activeScope().environment?.global ?? globalThis,
+          )
+          if (warning !== undefined) context.sink.emit(warning)
+        } catch {
+          // Never the file's failure: the check is a warning.
+        }
       }
       return await files.import(path, undefined, evaluated)
     }
@@ -1325,6 +1329,15 @@ export function createRuntimeRunner(): WorkerRunner {
         perFile = perFileModulesOf(report, environmentName)
       }
       const restoreMatchers = () => worker.snapshot.restore()
+      // Under `none`, after the rest of the teardown: what the file changed in the shared state
+      // and the modules it reached (`deps`). It never throws; a throw would fail the file.
+      const endSharedState = (reached: readonly ModuleId[]): void => {
+        try {
+          worker.sharedState?.end(reached)
+        } catch {
+          // Never the file's failure: the check is a warning.
+        }
+      }
       const disposeRegistry = () => registry.dispose()
       const disposeMocks = () => mocks.dispose()
       // The module-mock registry before the mock registry: its mocks are in `mocks`. One per file
@@ -1354,7 +1367,7 @@ export function createRuntimeRunner(): WorkerRunner {
                 restoreMatchers,
                 disposeRegistry,
               ]
-            : [disposeClock, disposeModuleMocks, disposeRegistry, () => worker.sharedState?.end()],
+            : [disposeClock, disposeModuleMocks, disposeRegistry, () => endSharedState(deps)],
         )),
       )
       thisFile.tornDown = true

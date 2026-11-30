@@ -245,8 +245,12 @@ export function watchPerFileGlobals(
   }
 }
 
-/** Every own key of `global`, symbols too, with its descriptor. */
-function ownDescriptors(global: object): Map<string | symbol, PropertyDescriptor> {
+/**
+ * Every own key of `global`, symbols too, with its descriptor. The shared-state check (B29b) takes
+ * each object it compares this way.
+ * @internal
+ */
+export function ownDescriptors(global: object): Map<string | symbol, PropertyDescriptor> {
   const snapshot = new Map<string | symbol, PropertyDescriptor>()
   for (const key of Reflect.ownKeys(global)) {
     const descriptor = Reflect.getOwnPropertyDescriptor(global, key)

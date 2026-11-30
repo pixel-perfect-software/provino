@@ -141,3 +141,135 @@ describe('shared state a file leaves under isolation none (B29b)', () => {
     expect(warnings(lastFile.events)).toEqual([])
   })
 })
+
+describe('the shared-state check never fails a file, and does not cry wolf (B29b review)', () => {
+  // A CommonJS module whose exports can't be listed: a revoked proxy throws on every trap.
+  const revoked =
+    'const { proxy, revoke } = Proxy.revocable({}, {})\nrevoke()\nmodule.exports = proxy'
+  const states = (events: readonly WorkerEvent[]) =>
+    eventsOf(events, 'test-end').map((event) => event.result.state)
+
+  it('loads a module whose exports throw on every read, and the files pass', async () => {
+    const p = await project({
+      'revoked.js': revoked,
+      'a.test.js': "require('./revoked.js')\ntest('a', () => {})",
+      'b.test.js': "test('b', () => { require('./revoked.js') })",
+    })
+    const config = runtimeConfig(p.dir)
+    const run = await runJobs({
+      config,
+      isolation: 'none',
+      jobs: [runtimeJob(config, p.path('a.test.js')), runtimeJob(config, p.path('b.test.js'))],
+    })
+    expect(eventsOf(run.events, 'unhandled-error')).toEqual([])
+    expect(states(run.events)).toEqual(['pass', 'pass'])
+  })
+
+  it('loads such a module first between two files, and the next file passes', async () => {
+    const p = await project({
+      'revoked.js': revoked,
+      // Loaded after the file's teardown, before the next file begins.
+      'a.test.js':
+        "test('a', () => {})\nafterAll(() => { setImmediate(() => require('./revoked.js')) })",
+      'b.test.js': "test('b', () => { require('./revoked.js') })",
+    })
+    const config = runtimeConfig(p.dir)
+    const run = await runJobs({
+      config,
+      isolation: 'none',
+      jobs: [runtimeJob(config, p.path('a.test.js')), runtimeJob(config, p.path('b.test.js'))],
+    })
+    expect(eventsOf(run.events, 'unhandled-error')).toEqual([])
+    expect(states(run.events)).toEqual(['pass', 'pass'])
+  })
+
+  it('says nothing of a key a package adds to a built-in as it loads', async () => {
+    const p = await project({
+      'node_modules/metadata/package.json': JSON.stringify({ name: 'metadata', main: 'index.js' }),
+      'node_modules/metadata/index.js': 'Reflect.__b29bDefineMetadata = function () {}',
+      'a.test.js': "require('metadata')\ntest('a', () => {})",
+      'b.test.js': "test('b', () => {})",
+    })
+    const config = runtimeConfig(p.dir)
+    try {
+      const run = await runJobs({
+        config,
+        isolation: 'none',
+        jobs: [runtimeJob(config, p.path('a.test.js')), runtimeJob(config, p.path('b.test.js'))],
+      })
+      expect(states(run.events)).toEqual(['pass', 'pass'])
+      expect(warnings(run.events)).toEqual([])
+    } finally {
+      Reflect.deleteProperty(Reflect, '__b29bDefineMetadata')
+    }
+  })
+
+  it('reads a global a file leaves as undefined as the absent key it began as', async () => {
+    const p = await project({
+      'a.test.js': [
+        'beforeAll(() => { globalThis.__b29bActEnvironment = true })',
+        "test('a', () => {})",
+        'afterAll(() => { globalThis.__b29bActEnvironment = undefined })',
+      ].join('\n'),
+      'b.test.js': "test('b', () => {})",
+    })
+    const config = runtimeConfig(p.dir)
+    try {
+      const run = await runJobs({
+        config,
+        isolation: 'none',
+        jobs: [runtimeJob(config, p.path('a.test.js')), runtimeJob(config, p.path('b.test.js'))],
+      })
+      expect(warnings(run.events)).toEqual([])
+    } finally {
+      Reflect.deleteProperty(globalThis, '__b29bActEnvironment')
+    }
+  })
+
+  it('never advises isolation registry for a built-in, which it does not isolate', async () => {
+    const p = await project({
+      'a.test.js': "Array.prototype.__b29bPatched = 1\ntest('a', () => {})",
+      'b.test.js': "test('b', () => {})",
+    })
+    const config = runtimeConfig(p.dir)
+    try {
+      const run = await runJobs({
+        config,
+        isolation: 'none',
+        jobs: [runtimeJob(config, p.path('a.test.js')), runtimeJob(config, p.path('b.test.js'))],
+      })
+      const [warning] = warnings(run.events)
+      expect(warning?.text).toContain('Array.prototype.__b29bPatched')
+      expect(warning?.text).not.toContain("isolation 'registry'")
+    } finally {
+      Reflect.deleteProperty(Array.prototype, '__b29bPatched')
+    }
+  })
+
+  it('looks at no earlier test file and into no proxy', async () => {
+    const p = await project({
+      // Each listing of the proxy's keys is counted.
+      'a.test.js': [
+        'globalThis.__b29bWalks = 0',
+        'exports.watched = new Proxy({}, { ownKeys(target) { globalThis.__b29bWalks++; return Reflect.ownKeys(target) } })',
+        "test('a', () => {})",
+      ].join('\n'),
+      'b.test.js': "test('b', () => {})",
+      'c.test.js': "test('c', () => {})",
+      'd.test.js': "test('d', () => { __trace.push('walks=' + globalThis.__b29bWalks) })",
+    })
+    const config = runtimeConfig(p.dir)
+    const trace: string[] = []
+    try {
+      await runJobs({
+        config,
+        isolation: 'none',
+        trace,
+        jobs: ['a', 'b', 'c', 'd'].map((name) => runtimeJob(config, p.path(`${name}.test.js`))),
+      })
+      expect(trace).toContain('walks=0')
+    } finally {
+      Reflect.deleteProperty(globalThis, '__b29bWalks')
+    }
+  })
+})
