@@ -106,7 +106,7 @@ These are the gaps the code itself names. Any other difference from Jest is a bu
 | `instanceof Object` on a jsdom node | False: test code runs in the worker's realm, and a jsdom node's prototype chain ends in the window's own `Object.prototype`. Jest runs the test inside the window, so it is true there | Planned |
 | `provino vitest` | Runs much of a Vitest project's command line, but isn't a supported path yet. A Vitest suite can move to a [native project](native.md) | Not yet planned as a supported path |
 | RSpec-style lazy variables | A Provino extra, not a Jest feature: `import { lazy } from 'provino'` in a test file. It is never a global, and works with `injectGlobals: false` ([lazy variables](lazy-variables.md)) | Built |
-| Yarn Plug'n'Play (`nodeLinker: pnp`) | Supported: Provino installs and runs its tests under Yarn 4's `nodeLinker: pnp` as under `node-modules`, on Linux, macOS and Windows with Node 22.15, 24 and 26 | Built |
+| Yarn Plug'n'Play (`nodeLinker: pnp`) | Supported as far as the install matrix checks it: with Yarn 4 on `nodeLinker: pnp`, Provino installs and `provino jest` runs a small three-test project to a pass on Linux (x64 and arm64), macOS and Windows with Node 22.15, 24 and 26. Larger projects, other Yarn versions and PnP features such as `pnpMode: loose` are not checked | Built |
 
 ## Checking discovery against Jest's
 
