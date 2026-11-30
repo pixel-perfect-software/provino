@@ -1,12 +1,21 @@
 #!/usr/bin/env node
+import { availableParallelism } from 'node:os'
 import path from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { convertCommand } from './commands/convert.ts'
 import { corpusCommand } from './commands/corpus.ts'
 import { diffCommand } from './commands/diff.ts'
 import { processIo } from './commands/io.ts'
 import { selfTestCommand } from './commands/self-test.ts'
 import { HarnessError } from './errors.ts'
-import { defaultFixturesRoot, findFixtures, readFixture, resolveFixtureDirs } from './fixture.ts'
+import {
+  defaultFixturesRoot,
+  type Fixture,
+  type FixtureProfile,
+  findFixtures,
+  readFixture,
+  resolveFixtureDirs,
+} from './fixture.ts'
 import {
   type HarnessCommand,
   type PolicyDiffCommand,
@@ -14,6 +23,8 @@ import {
   type RecordCommand,
   USAGE,
 } from './internal/cli-args.ts'
+import { fixtureSerialReason, type SerialCategory } from './internal/record-plan.ts'
+import { type Recording, runRecordings } from './internal/record-pool.ts'
 import { findStaleGoldens } from './internal/stale-goldens.ts'
 import { formatDialectDiff } from './policy-truth/diff.ts'
 import { recordRead } from './record.ts'
@@ -25,7 +36,17 @@ function policyDiff(command: PolicyDiffCommand): number {
   return 0
 }
 
-// provino-harness record [--check] [--keep] [<fixture dir>...]
+/** As many recordings at once as a machine with a real terminal and file watching stays steady under. */
+const DEFAULT_CONCURRENCY = Math.min(4, availableParallelism())
+
+const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`
+
+interface RecordJob {
+  readonly fixture: Fixture
+  readonly profile: FixtureProfile
+}
+
+// provino-harness record [--check] [--keep] [--concurrency <n>] [<fixture dir>...]
 async function record(command: RecordCommand): Promise<number> {
   const dirs =
     command.fixtures.length > 0 ? await resolveFixtureDirs(command.fixtures) : await findFixtures()
@@ -34,17 +55,42 @@ async function record(command: RecordCommand): Promise<number> {
     return 1
   }
 
+  const planStarted = performance.now()
+  const planned = await Promise.all(
+    dirs.map(async (dir) => {
+      const fixture = await readFixture(dir)
+      return { fixture, reason: await fixtureSerialReason(fixture) }
+    }),
+  )
+  const recordings: Recording<RecordJob>[] = planned.flatMap(({ fixture, reason }) =>
+    fixture.manifest.runners.map((profile) => ({
+      item: { fixture, profile },
+      serial: reason !== undefined,
+    })),
+  )
+  const serialByCategory: Record<SerialCategory, number> = { watch: 0, scm: 0, timing: 0 }
+  for (const { fixture, reason } of planned) {
+    if (reason !== undefined) serialByCategory[reason] += fixture.manifest.runners.length
+  }
+  const concurrency = command.concurrency ?? DEFAULT_CONCURRENCY
+
   let failed = false
   const produced = new Set<string>()
-  for (const dir of dirs) {
-    const fixture = await readFixture(dir)
-    for (const profile of fixture.manifest.runners) {
-      const result = await recordRead(fixture, profile, {
-        check: command.check,
-        keepWorkDir: command.keepWorkDir,
-      })
+  const alone = recordings.filter((recording) => recording.serial).length
+  const categories = Object.entries(serialByCategory)
+    .map(([category, count]) => `${category} ${count}`)
+    .join(', ')
+  console.log(
+    `recording ${recordings.length} goldens, ${concurrency} at a time: ${alone} serial (${categories}), ${recordings.length - alone} pooled; planned in ${seconds(performance.now() - planStarted)}`,
+  )
+  await runRecordings(
+    recordings,
+    concurrency,
+    ({ fixture, profile }) =>
+      recordRead(fixture, profile, { check: command.check, keepWorkDir: command.keepWorkDir }),
+    (result) => {
       produced.add(result.goldenPath)
-      console.log(`${result.outcome.padEnd(9)} ${result.fixture} (${profile})`)
+      console.log(`${result.outcome.padEnd(9)} ${result.fixture} (${result.profile})`)
       if (result.workDir !== undefined) console.log(`          kept ${result.workDir}`)
       if (result.outcome === 'drift') {
         failed = true
@@ -53,8 +99,9 @@ async function record(command: RecordCommand): Promise<number> {
         failed = true
         console.log(`          no golden at ${result.goldenPath}\n`)
       }
-    }
-  }
+    },
+    (phase, ms) => console.log(`${phase} phase: ${seconds(ms)}`),
+  )
   if (failed) console.error('goldens are out of date: run `pnpm provino-harness record`')
 
   // A golden no fixture and runner produced would never be checked again: a runner dropped from

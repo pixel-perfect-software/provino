@@ -67,6 +67,10 @@ const config: KnipConfig = {
         'dependency-cruiser',
       ],
     },
+    'tooling/packaging': {
+      // CI runs it by path (`.github/actions/scope`'s `lockfile-importers`).
+      entry: ['src/lockfile-scope-cli.ts'],
+    },
     'tooling/boundaries': {
       // Declared by the package map (its manifest node lists them); not imported by a source file.
       ignoreDependencies: ['@provino/types'],

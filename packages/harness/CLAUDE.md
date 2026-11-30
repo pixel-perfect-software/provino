@@ -99,7 +99,7 @@ A leaf may have several pieces; every flip (`flip.ts`: every other value of an e
 ## Commands (from the repo root)
 
 - `pnpm test --filter @provino/harness`: unit tests (`src/**/*.test.ts`). They never start Jest or Vitest.
-- `pnpm provino-harness record [--check] [<dir>...]`: record or check goldens. `pnpm record:runtime [--check]` is the runtime corpus; `pnpm record:expect [--check]` is the expect corpora. In CI it runs only when its inputs changed against main (`.github/actions/scope`).
+- `pnpm provino-harness record [--check] [--concurrency <n>] [<dir>...]`: record or check goldens, `n` recordings at once (default the smaller of 4 and the available parallelism; `--concurrency 1` is one at a time in fixture order). A fixture is computed serial (`internal/record-plan.ts`: a `watch` or `scm` field, or a timing API, `TIMING_API` there) and runs first and alone; the rest are pooled (`internal/record-pool.ts`). `record` prints the serial count per category, the pooled count and each phase's time; results print in fixture order and the first failure stops new work after the running recordings end. `pnpm record:runtime [--check]` is the runtime corpus; `pnpm record:expect [--check]` is the expect corpora. In CI it runs only when its inputs changed against main (`.github/actions/scope`).
 - `pnpm provino-harness self-test [--candidate provino] [--out <file>] [--write-recorded] [--keep]`, `diff`, `convert`: see the root Commands table.
 - `pnpm provino-harness policy-diff jest vitest`: every key the dialects differ on (T1.8), pinned against Track 1's table by `policy-truth/diff.test.ts`.
 - `pnpm test:types`, `pnpm test:types:ts5.9`: `test/types.test-d.ts` (Track 12's type tests plus misuse cases).

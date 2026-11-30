@@ -16,6 +16,8 @@ export interface RecordCommand {
   /** Compare with the committed goldens instead of writing them. */
   readonly check: boolean
   readonly keepWorkDir: boolean
+  /** How many recordings run at once; absent means the machine's available parallelism. */
+  readonly concurrency?: number
   /** Fixture directories, or directories of fixtures. Empty means every fixture under `fixtures/`. */
   readonly fixtures: readonly string[]
 }
@@ -148,12 +150,15 @@ export type HarnessCommand =
  */
 export const USAGE: string = `Usage: provino-harness <command> [options]
 
-  record [--check] [--keep] [<fixture dir>...]
+  record [--check] [--keep] [--concurrency <n>] [<fixture dir>...]
            Run Jest and Vitest over each fixture and write __goldens__/<profile>.json.
            A directory is a fixture or holds fixtures (fixtures/runtime). With no directory,
            every fixture under packages/harness/fixtures/.
            --check  Compare with the committed goldens instead of writing them; exit 1 on drift.
            --keep   Keep the work directories under packages/harness/.record/.
+           --concurrency <n>  Recordings at once (default: the smaller of 4 and the available
+                    parallelism). A fixture with a watch or scm field or a timing API runs first
+                    and alone.
 
   diff --ref <run> --cand <run> [--mode exact|matcher|none] [--exclusions <file>]
        [--flaky <file>] [--suite <corpus subject>] [--console] [--min <share>] [--max-diffs <n>]
@@ -252,10 +257,22 @@ function date(value: string | undefined): { today?: string } {
 function parseRecord(argv: readonly string[]): RecordCommand {
   const { values, positionals } = readArguments(
     argv,
-    { check: { type: 'boolean', default: false }, keep: { type: 'boolean', default: false } },
+    {
+      check: { type: 'boolean', default: false },
+      keep: { type: 'boolean', default: false },
+      concurrency: { type: 'string' },
+    },
     true,
   )
-  return { command: 'record', check: values.check, keepWorkDir: values.keep, fixtures: positionals }
+  const concurrency = count(values.concurrency, '--concurrency')
+  if (concurrency === 0) throw usage('--concurrency must be at least 1')
+  return {
+    command: 'record',
+    check: values.check,
+    keepWorkDir: values.keep,
+    ...(concurrency === undefined ? {} : { concurrency }),
+    fixtures: positionals,
+  }
 }
 
 const MODES: readonly DiffOptions['messageMode'][] = ['exact', 'matcher', 'none']

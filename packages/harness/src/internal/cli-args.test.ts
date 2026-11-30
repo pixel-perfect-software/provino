@@ -196,3 +196,17 @@ test('self-test: --out needs --candidate provino, and provino is the only candid
   assert.throws(() => parseCommandLine(['self-test', '--candidate', 'jest']), usageError)
   assert.throws(() => parseCommandLine(['self-test', 'extra']), usageError)
 })
+
+test('record takes --concurrency as a whole number of at least 1', () => {
+  assert.deepEqual(parseCommandLine(['record', '--concurrency', '4', 'fixtures/a']), {
+    command: 'record',
+    check: false,
+    keepWorkDir: false,
+    concurrency: 4,
+    fixtures: ['fixtures/a'],
+  })
+  for (const value of ['0', '-1', '1.5', 'many', '']) {
+    assert.throws(() => parseCommandLine(['record', '--concurrency', value]), usageError)
+  }
+  assert.throws(() => parseCommandLine(['record', '--concurrency']), usageError)
+})

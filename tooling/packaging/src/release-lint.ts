@@ -93,9 +93,9 @@ const USES = /^\s*(?:-\s+)?uses:\s*([^\s@]+)@(\S+)/
 const COMMIT_SHA = /^[0-9a-f]{40}$/
 
 /**
- * Lints the release workflow (T10.4, DECISIONS D75, D162, D163). It reads the workflow as text:
- * there is no YAML parser, so it works on the lines that aren't comments, and the checks are
- * written for the shape this repo's workflow has. A workflow it can't read the way it expects
+ * Lints the release workflow (T10.4, DECISIONS D75, D162, D163). It reads the workflow as text,
+ * line by line with the comments stripped, and the checks are written for the shape this repo's
+ * workflow has. A workflow it can't read the way it expects
  * fails a check rather than passing one. Returns every property the workflow lacks, in words; an
  * empty list means it has them all:
  * - it starts from a pushed `v*` tag and nothing else (D162: Tyler's tag is the approval; a PR
