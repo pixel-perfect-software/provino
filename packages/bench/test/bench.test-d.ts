@@ -179,7 +179,7 @@ entry.rssKib = 1
 
 // Suites and plans.
 expectTypeOf(parseSuiteName).returns.toEqualTypeOf<SuiteSpec>()
-expectTypeOf<SuiteSpec['kind']>().toEqualTypeOf<'app' | 'mock-heavy' | 'isolate-heavy'>()
+expectTypeOf<SuiteSpec['kind']>().toEqualTypeOf<'app' | 'mock-heavy' | 'isolate-heavy' | 'jsdom'>()
 expectTypeOf(planRunner).returns.toEqualTypeOf<RunnerPlan>()
 planRunner(parseSuiteName('app-5'), 'jest')
 planRunner(parseSuiteName('app-5'), 'vitest')
@@ -189,11 +189,17 @@ planRunner(parseSuiteName('app-5'), 'provino', { isolation: 'none' })
 // @ts-expect-error Provino's tiers here are registry and none
 planRunner(parseSuiteName('app-5'), 'provino', { isolation: 'realm' })
 expectTypeOf<RunnerPlan['isolation']>().toEqualTypeOf<IsolationMode>()
-expectTypeOf<RunnerName>().toEqualTypeOf<'jest' | 'vitest' | 'provino' | 'provino-vitest'>()
+expectTypeOf<RunnerName>().toEqualTypeOf<
+  'jest' | 'vitest' | 'provino' | 'provino-vitest' | 'provino-native'
+>()
 planRunner(parseSuiteName('app-5'), 'provino-vitest')
+planRunner(parseSuiteName('jsdom-5'), 'provino-native', { isolation: 'none', bin: 'built' })
+expectTypeOf<RunnerPlan['bin']>().toEqualTypeOf<'source' | 'built'>()
+// @ts-expect-error the bin is source or built
+planRunner(parseSuiteName('app-5'), 'provino-native', { bin: 'dist' })
 expectTypeOf<RunnerPlan['runner']>().toEqualTypeOf<RunnerName>()
 // A timed run takes every runner but provino-vitest, which only `check` runs.
-expectTypeOf<TimedRunnerName>().toEqualTypeOf<'jest' | 'vitest' | 'provino'>()
+expectTypeOf<TimedRunnerName>().toEqualTypeOf<'jest' | 'vitest' | 'provino' | 'provino-native'>()
 type RunCommand = Extract<CliCommand, { readonly command: 'run' }>
 expectTypeOf<RunCommand['runners']>().toEqualTypeOf<readonly TimedRunnerName[]>()
 expectTypeOf<Extract<CliCommand, { readonly command: 'check' }>['runners']>().toEqualTypeOf<
