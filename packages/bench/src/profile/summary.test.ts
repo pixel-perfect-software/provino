@@ -1,6 +1,6 @@
 import type { RunEnvironment, RunRef } from '@provino/types'
 import { expect, test } from 'provino'
-import { type CpuProfile, parseCpuProfile } from './cpuprofile.ts'
+import type { CpuProfile } from './cpuprofile.ts'
 import type { PhaseRoots } from './phases.ts'
 import {
   formatProfileSummary,
@@ -10,6 +10,7 @@ import {
   roleOf,
   summarizeProfiles,
 } from './summary.ts'
+import { fakeProfile as fake, type Spec } from './test-support.ts'
 
 const ROOTS: PhaseRoots = { kind: 'source', root: '/repo/packages' }
 const environment: RunEnvironment = {
@@ -45,53 +46,6 @@ const facts: RunFacts = {
   ],
   testsByStatus: { passed: 4 },
   success: true,
-}
-
-type Spec = readonly [fn: string, file: string]
-
-function callFrame(fn: string, file: string) {
-  return {
-    functionName: fn,
-    url: file === '' ? '' : `file:///repo/${file}`,
-    lineNumber: 0,
-    columnNumber: 0,
-  }
-}
-
-// One chain of frames per path (outermost first); `samples` are [path index, delta in us].
-function fake(options: {
-  readonly source: string
-  readonly start: number
-  readonly end: number
-  readonly paths: readonly (readonly Spec[])[]
-  readonly samples: readonly (readonly [number, number])[]
-}): CpuProfile {
-  const nodes: unknown[] = [{ id: 1, callFrame: callFrame('(root)', ''), children: [] as number[] }]
-  const leaves: number[] = []
-  let id = 1
-  for (const path of options.paths) {
-    let parent = 1
-    for (const [fn, file] of path) {
-      id++
-      nodes.push({ id, callFrame: callFrame(fn, file), children: [] })
-      const owner = nodes.find((node) => (node as { id: number }).id === parent) as {
-        children: number[]
-      }
-      owner.children.push(id)
-      parent = id
-    }
-    leaves.push(parent)
-  }
-  return parseCpuProfile(
-    JSON.stringify({
-      nodes,
-      startTime: options.start,
-      endTime: options.end,
-      samples: options.samples.map(([path]) => leaves[path]),
-      timeDeltas: options.samples.map(([, delta]) => delta),
-    }),
-    options.source,
-  )
 }
 
 const CLI: Spec = ['main', 'packages/provino/src/cli.ts']

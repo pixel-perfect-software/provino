@@ -24,8 +24,8 @@ import { parseCpuProfile } from './cpuprofile.ts'
 import type { ProfileRunner } from './options.ts'
 import type { PhaseRoots } from './phases.ts'
 import {
-  factsOfRun,
   digestProfile,
+  factsOfRun,
   formatProfileSummary,
   mergeDigests,
   type ProfileDigest,

@@ -4,15 +4,13 @@ import { expect, test } from 'provino'
 import { BenchError } from '../errors.ts'
 import { scratch, scratchSuites } from '../internal/test-helpers.ts'
 import { makeRepo } from '../internal/test-repo.ts'
-import { DEFAULT_PATHS, parseSuiteName } from '../suites.ts'
+import { type BenchPaths, DEFAULT_PATHS, parseSuiteName } from '../suites.ts'
 import { profileCommand, selfCommand } from './run.ts'
 import type { ProfileSummary } from './summary.ts'
 
 test('profile runs a native suite through the source bin and summarizes the coordinator and a worker', async (t) => {
   const suitesRoot = await scratchSuites(t)
   const dir = await scratch(t, 'bench-profile-')
-  const repoRoot = join(dir, 'repo')
-  await makeRepo(repoRoot)
   const out = join(dir, 'profile')
   const stdout: string[] = []
   const stderr: string[] = []
@@ -33,7 +31,7 @@ test('profile runs a native suite through the source bin and summarizes the coor
       timeoutMs: 5 * 60_000,
     },
     { out: (text) => stdout.push(text), err: (text) => stderr.push(text) },
-    // The suites are the real ones (the bin comes from this repository); the commit is a scratch one.
+    // The bin and the commit are this repository's own; only the suites and results are scratch.
     { paths: { ...DEFAULT_PATHS, suitesRoot, resultsDir: join(dir, 'results') } },
   )
   expect(code, stderr.join('\n')).toBe(0)
@@ -85,56 +83,64 @@ const suiteCommand = (
     ...extra,
   }) as const
 
+type ProfileCommand = Parameters<typeof profileCommand>[0]
+
+// What a profile run refuses with: its `BenchError`, with no output printed.
+async function refusal(command: ProfileCommand, paths: BenchPaths): Promise<BenchError> {
+  const error = await profileCommand(
+    command,
+    { out: () => undefined, err: () => undefined },
+    { paths },
+  ).catch((cause: unknown) => cause)
+  expect(error).toBeInstanceOf(BenchError)
+  return error as BenchError
+}
+
 test('a suite run is refused when its output directory exists, naming the directory rule', async (t) => {
   const suitesRoot = await scratchSuites(t)
   const dir = await scratch(t, 'bench-profile-')
-  const error = await profileCommand(
-    suiteCommand('provino-native', { out: dir, timeoutMs: 60_000 }),
-    { out: () => undefined, err: () => undefined },
-    { paths: { ...DEFAULT_PATHS, suitesRoot, resultsDir: join(dir, 'results') } },
-  ).catch((cause: unknown) => cause)
-  expect(error).toBeInstanceOf(BenchError)
-  expect((error as BenchError).code).toBe('BENCH_OUT_INVALID')
-  expect((error as BenchError).message).toContain('must not exist yet')
-  expect((error as BenchError).message).not.toContain('names a file')
+  const error = await refusal(suiteCommand('provino-native', { out: dir, timeoutMs: 60_000 }), {
+    ...DEFAULT_PATHS,
+    suitesRoot,
+    resultsDir: join(dir, 'results'),
+  })
+  expect(error.code).toBe('BENCH_OUT_INVALID')
+  expect(error.message).toContain('must not exist yet')
+  expect(error.message).not.toContain('names a file')
 })
 
 test('a run that timed out before it flushed a profile says so, in a directory named for its bin', async (t) => {
   const suitesRoot = await scratchSuites(t)
   const dir = await scratch(t, 'bench-profile-')
-  const error = await profileCommand(
-    suiteCommand('jest', { out: undefined, timeoutMs: 1 }),
-    { out: () => undefined, err: () => undefined },
-    { paths: { ...DEFAULT_PATHS, suitesRoot, resultsDir: join(dir, 'results') } },
-  ).catch((cause: unknown) => cause)
-  expect(error).toBeInstanceOf(BenchError)
-  const message = (error as BenchError).message
-  expect((error as BenchError).code).toBe('BENCH_PROFILE_INVALID')
-  expect(message).toContain('timed out after 1 ms, so no profile was flushed')
-  expect(message).not.toContain('--cpu-prof was not applied')
+  const error = await refusal(suiteCommand('jest', { out: undefined, timeoutMs: 1 }), {
+    ...DEFAULT_PATHS,
+    suitesRoot,
+    resultsDir: join(dir, 'results'),
+  })
+  expect(error.code).toBe('BENCH_PROFILE_INVALID')
+  expect(error.message).toContain('timed out after 1 ms, so no profile was flushed')
+  expect(error.message).not.toContain('--cpu-prof was not applied')
   // Jest has no bin: the name carries the summary's `n/a`, not the default `source`.
-  expect(message).toMatch(/-app-2-jest-n-a-/)
+  expect(error.message).toMatch(/-app-2-jest-n-a-/)
 })
 
-test('an output directory that exists is refused before anything runs', async (t) => {
+test('profile --self in a repository without the runner is BENCH_RUNNER_NOT_FOUND, before anything runs', async (t) => {
   const suitesRoot = await scratchSuites(t)
   const dir = await scratch(t, 'bench-profile-')
   const repoRoot = join(dir, 'repo')
   await makeRepo(repoRoot)
-  const command = {
-    command: 'profile',
-    target: { kind: 'self' },
-    intervalUs: 1000,
-    out: dir,
-    timeoutMs: 60_000,
-  } as const
-  const io = { out: () => undefined, err: () => undefined }
-  const error = await profileCommand(command, io, {
-    paths: { ...DEFAULT_PATHS, repoRoot, suitesRoot, resultsDir: join(dir, 'results') },
-  }).catch((cause: unknown) => cause)
-  // The self run needs the installed runner under the repository root, which a scratch repo lacks.
-  expect(error).toBeInstanceOf(BenchError)
-  expect((error as BenchError).code).toBe('BENCH_RUNNER_NOT_FOUND')
+  const error = await refusal(
+    {
+      command: 'profile',
+      target: { kind: 'self' },
+      intervalUs: 1000,
+      out: join(dir, 'out'),
+      timeoutMs: 60_000,
+    },
+    { ...DEFAULT_PATHS, repoRoot, suitesRoot, resultsDir: join(dir, 'results') },
+  )
+  // A scratch repository has no package.json with the test:provino script, so no runner to profile.
+  expect(error.code).toBe('BENCH_RUNNER_NOT_FOUND')
 })
 
 test('profile --self runs the root test:provino script: node, the runner bin, run --config <file>', () => {

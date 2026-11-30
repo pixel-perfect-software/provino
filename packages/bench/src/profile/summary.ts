@@ -10,15 +10,15 @@ import {
 import type { ProfileCache } from './options.ts'
 import {
   BOOTSTRAP_FILE,
-  classifySample,
   COORDINATOR_FILE,
+  classifySample,
   insideOf,
   isFileRun,
   ownedOf,
-  pathOf,
   PHASES,
   type Phase,
   type PhaseRoots,
+  pathOf,
   STRUCTURAL,
   type Structural,
 } from './phases.ts'

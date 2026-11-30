@@ -1,22 +1,16 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from 'provino'
-import type { CpuFrame } from './cpuprofile.ts'
 import { DEFAULT_PATHS } from '../suites.ts'
+import type { CpuFrame } from './cpuprofile.ts'
 import { classifySample, isFileRun, ownedOf, type PhaseRoots, RULE_FUNCTIONS } from './phases.ts'
+import { cpuFrame } from './test-support.ts'
 
 const SOURCE: PhaseRoots = { kind: 'source', root: '/repo/packages' }
 const BUILT: PhaseRoots = { kind: 'built', root: '/repo/packages/provino/dist' }
 const SELF: PhaseRoots = { kind: 'self', root: '/repo/node_modules/provino-runner/dist' }
 
-function frame(functionName: string, path = ''): CpuFrame {
-  return {
-    functionName,
-    url: path.startsWith('/') ? `file://${path}` : path,
-    lineNumber: 0,
-    columnNumber: 0,
-  }
-}
+const frame = cpuFrame
 
 const src = (file: string, fn: string): CpuFrame => frame(fn, `/repo/packages/${file}`)
 const dist = (file: string, fn: string): CpuFrame =>

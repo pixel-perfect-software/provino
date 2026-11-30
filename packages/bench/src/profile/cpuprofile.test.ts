@@ -1,13 +1,9 @@
 import { expect, test } from 'provino'
 import { BenchError } from '../errors.ts'
 import { parseCpuProfile, sampleDurations, sampleTimes, stackOfNode } from './cpuprofile.ts'
+import { cpuFrame } from './test-support.ts'
 
-const frame = (functionName: string, url = '') => ({
-  functionName,
-  url,
-  lineNumber: 0,
-  columnNumber: 0,
-})
+const frame = cpuFrame
 
 function profileText(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
