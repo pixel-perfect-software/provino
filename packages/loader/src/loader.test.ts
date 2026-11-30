@@ -2769,6 +2769,56 @@ test('reevaluatePatchingExternals: a later loader in the same process evaluates 
   }
 })
 
+test('reevaluatePatchingExternals: an ES-module-only dependency a learned package evaluated in its window is evaluated per file with it, though a shared package imports it too', async () => {
+  // Node's require cache holds no ES module, so only the window's own loads can name it.
+  const source =
+    "import * as writes from 'writes-esm'\nimport plain from 'plain-cjs'\nexport { writes, plain }\n"
+  const root = writeTree({
+    // An ES module's own imports: `require(esm)` caches the module it was given, not those.
+    ...esmPackage(
+      'writes-esm',
+      counted(
+        '__pcEsmDepWrites',
+        "import * as dep from 'esm-dep'\nexport const token = {}\nexport { dep }\n",
+      ),
+    ),
+    ...esmPackage('esm-dep', counted('__pcEsmDep', 'export const token = {}\n')),
+    ...pkg('plain-cjs', "module.exports = { dep: require('esm-dep') }\n"),
+    'a.test.mjs': source,
+    'b.test.mjs': source,
+  })
+  interface Both {
+    readonly writes: { readonly token: object; readonly dep: { readonly token: object } }
+    readonly plain: { readonly dep: { readonly token: object } }
+  }
+  const loader = loaderFor(root, NODE_INTEROP)
+  loader.watchExternalLoads(writeProbe([]))
+  try {
+    const first = await importFrom<Both>(loader, root, 'a.test.mjs')
+    assert.equal(Reflect.get(globalThis, '__pcEsmDep'), 1)
+    assert.equal(first.plain.dep.token, first.writes.dep.token, 'one copy in file 1')
+    assert.deepEqual(relative(root, loader.takeLearnedExternals()), [
+      'node_modules/esm-dep/index.js',
+      'node_modules/writes-esm/index.js',
+    ])
+    const second = await importFrom<Both>(loader, root, 'b.test.mjs')
+    assert.equal(
+      Reflect.get(globalThis, '__pcEsmDep'),
+      2,
+      'file 2 evaluates the ES module dependency again, as it would a CommonJS one',
+    )
+    assert.notEqual(second.writes.dep.token, first.writes.dep.token)
+    assert.equal(
+      second.plain.dep.token,
+      second.writes.dep.token,
+      'the shared package that imports it is the file’s own too, so file 2 holds one copy',
+    )
+  } finally {
+    Reflect.deleteProperty(globalThis, '__pcEsmDepWrites')
+    Reflect.deleteProperty(globalThis, '__pcEsmDep')
+  }
+})
+
 test('reevaluateHookingExternals: a package whose closure Node would resolve to another build under the environment’s conditions goes through the registry from the first file', () => {
   // `split` maps a `browser` build, the DOM environment's; Node's own `require` finds the other.
   const source =

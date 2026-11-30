@@ -17,7 +17,8 @@
 // What imports such an external, and a dependency of one that only per-file files import (a
 // registry a per-file plugin writes into), are evaluated per file too (D132): `settlePerFile` keeps
 // that set over the part of the graph the worker knows.
-import { createRequire } from 'node:module'
+import { createRequire, registerHooks } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import type { ExternalLoadWatcher } from '@provino/types'
 import { inGraph, packageDirOf } from '../graph/index.ts'
 
@@ -493,10 +494,29 @@ export function takeLearned(state: ReevaluateState): readonly string[] {
 const nativeCache: NodeJS.Require['cache'] = createRequire(import.meta.url).cache
 
 /**
+ * Notes, until the returned call removes it, the file of every module Node loads in this thread.
+ * Node's require cache holds a module `require` was given, and a CommonJS module's own requires,
+ * but not the ES modules an ES module imports: a learned package's ES-module-only dependency would
+ * be left out of what its load evaluated, and stay shared. Node loads a module once per thread, so
+ * a module loaded inside the window is one the window evaluated. One synchronous load hook, only
+ * while a window is open (registering and removing one costs about 2 µs, `local`, Node 24).
+ */
+function noteLoads(files: string[]): () => void {
+  const hooks = registerHooks({
+    load(url, context, nextLoad) {
+      if (url.startsWith('file:')) files.push(fileURLToPath(url))
+      return nextLoad(url, context)
+    },
+  })
+  return () => hooks.deregister()
+}
+
+/**
  * Runs `load`, the first native load of the external at `path`, as a watched window when anyone
  * watches and no window is open. When a watcher says a per-file global was read, `path`, the files
  * of its own package its static closure reaches (`ownPackage`: an ES module a `require(esm)`
- * evaluated is not in Node's cache) and every file the load added to Node's cache are learned,
+ * evaluated is not in Node's cache), every file the load added to Node's cache and every file Node
+ * loaded inside the window (`noteLoads`: the ES modules an ES module imported) are learned,
  * each that `keep` accepts (a node_modules file the loader could evaluate itself), active from the
  * next file on. A load that throws after such a read is learned too: the next file evaluates it
  * (and meets its error) through its registry, as Jest's would, instead of watching it again.
@@ -516,6 +536,9 @@ export function watchedLoad<T>(
   const ends: (() => boolean)[] = []
   /** Node's cache before the load: read only once a window is open, as only then can it learn. */
   let before: readonly string[] | undefined
+  /** The files Node loaded inside the window (`noteLoads`), noted only once a window is open. */
+  const loaded: string[] = []
+  let stopNoting: (() => void) | undefined
   let loadFailed = false
   state.watching = true
   try {
@@ -523,7 +546,10 @@ export function watchedLoad<T>(
       const end = watcher(path)
       if (end !== null) ends.push(end)
     }
-    if (ends.length > 0) before = Object.keys(nativeCache)
+    if (ends.length > 0) {
+      before = Object.keys(nativeCache)
+      stopNoting = noteLoads(loaded)
+    }
     try {
       return load()
     } catch (error) {
@@ -531,6 +557,7 @@ export function watchedLoad<T>(
       throw error
     }
   } finally {
+    stopNoting?.()
     state.watching = false
     let perFile = false
     let failure: { readonly error: unknown } | undefined
@@ -548,6 +575,8 @@ export function watchedLoad<T>(
       for (const file of Object.keys(nativeCache)) {
         if (!known.has(file) && keep(file)) learn(state, file)
       }
+      // An ES module's import of a CommonJS file Node had cached already goes through the hook too.
+      for (const file of loaded) if (!known.has(file) && keep(file)) learn(state, file)
     }
     // biome-ignore lint/correctness/noUnsafeFinally: an end that threw must not pass silently.
     if (failure !== undefined && !loadFailed) throw failure.error
