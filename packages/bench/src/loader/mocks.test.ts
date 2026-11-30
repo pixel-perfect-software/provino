@@ -270,6 +270,36 @@ test('a late import of a module with top-level await works through import, and i
   })
 })
 
+test('a mocked external whose graph awaits still makes a require of its importer throw (a limit, the same as a mocked user module that awaits)', async () => {
+  // Whether a graph awaits is the worker's, worked out as modules link (`asyncGraph`); the mocks
+  // are each file's, so the edge they take away still counts. Jest would hand the importer the mock.
+  const root = writeTree({
+    'node_modules/tla/package.json': JSON.stringify({
+      name: 'tla',
+      type: 'module',
+      exports: './index.js',
+    }),
+    'node_modules/tla/index.js': 'await Promise.resolve()\nexport const token = {}\n',
+    'helper.ts': "import { token } from 'tla'\nexport const seen = token\n",
+    'entry.test.ts': '',
+  })
+  const policy = { interopDefault: 'node', reevaluatePatchingExternals: true } as const
+  const loader = loaderFor(root, { policy })
+  const file = join(root, 'entry.test.ts')
+  const { files: first } = fileWithMocks(loader, file, { policy })
+  // The link preloads `tla`, which Node's `require` refuses: its graph awaits.
+  assert.equal(
+    typeof (await first.import<{ seen: object }>('./helper.ts', at(root, 'a.ts'))).seen,
+    'object',
+  )
+  const { files: mocked } = fileWithMocks(loader, file, { policy })
+  mocked.registerMock('tla', null, { kind: 'factory', factory: () => ({ token: 'mock' }) })
+  assert.throws(() => mocked.require('./helper.ts', at(root, 'a.cjs')), {
+    code: 'ERR_REQUIRE_ASYNC_MODULE',
+    message: /its graph has top-level await/,
+  })
+})
+
 test('each module gets its own scope bindings; a module that names none is never asked about', async () => {
   const root = writeTree({
     'named.ts': 'export const who = mocker.who\n',

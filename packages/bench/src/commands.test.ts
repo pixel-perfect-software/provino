@@ -521,3 +521,52 @@ test('a parity read that throws a plain Error fails the gate closed with its mes
   assert.equal(bench.calls.length, 80, 'every timed run still happens')
   assertBenchRecord(await readRecord(bench.out))
 })
+
+test('run holds one Provino runner at both tiers and a pool, each labelled in the record and summary', async (t) => {
+  const bench = await setup(t)
+  const code = await bench.run([
+    'run',
+    'app-1',
+    '--runner',
+    'jest',
+    '--runner',
+    'provino-native',
+    '--isolation',
+    'registry',
+    '--isolation',
+    'none',
+    '--pool',
+    'threads',
+    '--out',
+    bench.out,
+    ...SHORT,
+  ])
+  assert.equal(code, 0)
+  const record = await readRecord(bench.out)
+  const warm = record.results.filter((result) => result.cache === 'warm')
+  assert.deepEqual(
+    warm.map((result) => [result.subject.runner, result.subject.isolation]),
+    [
+      ['jest', 'runner-default'],
+      ['provino:native:threads', 'registry'],
+      ['provino:native:threads', 'none'],
+    ],
+  )
+  for (const result of warm.slice(1)) assert.match(result.subject.command, / --pool threads$/)
+  assert.match(warm[2]?.subject.command ?? '', /provino\.none\.config\.ts --pool threads$/)
+  const summary = bench.stdout.join('\n')
+  assert.match(summary, /provino:native:threads [^\n]*\(registry\)/)
+  assert.match(summary, /provino:native:threads [^\n]*\(none\)/)
+  assert.match(summary, /app-1 provino:native:threads \(none\)\/jest warm/)
+})
+
+test('run without --pool or --isolation keeps the plain subject ids', async (t) => {
+  const bench = await setup(t)
+  assert.equal(
+    await bench.run(['run', 'app-1', '--runner', 'provino-native', '--out', bench.out, ...SHORT]),
+    0,
+  )
+  const record = await readRecord(bench.out)
+  assert.equal(record.results[0]?.subject.runner, 'provino:native')
+  assert.ok(!record.results[0]?.subject.command.includes('--pool'))
+})

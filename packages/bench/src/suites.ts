@@ -314,6 +314,75 @@ export function isProvinoRunner(runner: RunnerName): runner is ProvinoRunner {
 }
 
 /**
+ * The worker pools a Provino run can be asked for (`--pool`): every pool but `inline`.
+ * @public
+ */
+export const BENCH_POOLS: readonly ['forks', 'threads'] = ['forks', 'threads']
+
+/**
+ * One of them.
+ * @public
+ */
+export type BenchPool = (typeof BENCH_POOLS)[number]
+
+/**
+ * One subject to plan: a runner, and for a Provino runner the isolation tier and pool to run it at
+ * (`undefined` is the default: `registry` and the config's pool).
+ * @public
+ */
+export interface RunnerVariant {
+  readonly runner: RunnerName
+  readonly isolation?: ProvinoIsolation
+  readonly pool?: BenchPool
+}
+
+/**
+ * The subjects of `--runner`, `--isolation` and `--pool`: Jest and Vitest once each, and each
+ * Provino runner once for every isolation tier and pool asked for (the product of the two lists; an
+ * empty list is the default), so one interleaved run can hold `none` beside `registry` or
+ * `threads` beside `forks`.
+ * @public
+ */
+export function expandVariants(
+  runners: readonly RunnerName[],
+  isolations: readonly ProvinoIsolation[],
+  pools: readonly BenchPool[],
+): readonly RunnerVariant[] {
+  return runners.flatMap((runner): RunnerVariant[] => {
+    if (!isProvinoRunner(runner)) return [{ runner }]
+    return (isolations.length === 0 ? [undefined] : isolations).flatMap((isolation) =>
+      (pools.length === 0 ? [undefined] : pools).map((pool) => ({
+        runner,
+        ...(isolation === undefined ? {} : { isolation }),
+        ...(pool === undefined ? {} : { pool }),
+      })),
+    )
+  })
+}
+
+/**
+ * Plans one variant: `planRunner` with the variant's tier and pool, when it chose any.
+ * @public
+ */
+export function planVariant(
+  spec: SuiteSpec,
+  variant: RunnerVariant,
+  options?: Omit<NonNullable<Parameters<typeof planRunner>[2]>, 'isolation' | 'pool'>,
+): RunnerPlan {
+  const { runner, ...choice } = variant
+  return planRunner(spec, runner, { ...options, ...choice })
+}
+
+/**
+ * A variant's name for a progress or check line: the runner, then its chosen tier and pool.
+ * @public
+ */
+export function variantName(variant: RunnerVariant): string {
+  const chosen = [variant.isolation, variant.pool].filter((part) => part !== undefined)
+  return chosen.length === 0 ? variant.runner : `${variant.runner} (${chosen.join(', ')})`
+}
+
+/**
  * Which Provino bin a plan runs: `source` is `src/cli.ts` under `--conditions=provino-source` (it
  * needs no build), `built` is `dist/cli.js` with no source condition, the program a user runs.
  * Jest and Vitest ignore it.
@@ -444,6 +513,8 @@ export interface RunnerPlan {
   readonly isolation: IsolationMode
   /** The Provino bin this plan runs; `source` for Jest and Vitest, which have no other. */
   readonly bin: BinKind
+  /** The pool a Provino run was asked for with `--pool`; `undefined` is the config's default. */
+  readonly pool: BenchPool | undefined
 }
 
 /**
@@ -454,6 +525,7 @@ export interface RunnerPlan {
  * them for the report output). The runner's package is the one installed for this package; without
  * it, `BENCH_RUNNER_NOT_FOUND`.
  *
+ * `options.pool` adds `--pool <pool>` to a Provino runner's arguments (Jest and Vitest ignore it).
  * `options.isolation` is Provino's tier: it picks the config file (`provino.config.mjs` for
  * `registry`, the default, or `provino.none.config.mjs`). Jest and Vitest ignore it and run at their
  * defaults (`runner-default`).
@@ -463,9 +535,10 @@ export interface RunnerPlan {
  * `dist/cli.js` without the source condition, and a package with no `dist` is
  * `BENCH_RUNNER_NOT_BUILT`. `options.resolvePackage` is a test seam for where the package is.
  *
- * Both Provino tiers share one tree and one set of cache directories. That is safe: a cold run
- * deletes them right before its own run, and Provino's results cache only orders the next run's
- * files (it never skips one), so a run of the other tier can't change what a run measures.
+ * Every variant of one runner (every tier and pool) shares one tree and one set of cache
+ * directories. Cold rounds stay clean: a cold run deletes them right before its own run. Warm
+ * rounds share state: the transform and compile caches, and the results cache, which only orders
+ * the next run's files (it never skips one) but is history another variant wrote.
  * @public
  */
 export function planRunner(
@@ -475,6 +548,7 @@ export function planRunner(
     readonly paths?: BenchPaths
     readonly extraArgs?: readonly string[]
     readonly isolation?: ProvinoIsolation
+    readonly pool?: BenchPool
     readonly bin?: BinKind
     readonly resolvePackage?: (name: string) => RunnerPackage
   },
@@ -493,7 +567,14 @@ export function planRunner(
   const pkg = bin === 'built' ? builtPackage(found) : found
   const nodeArgs = bin === 'built' ? [] : setup.nodeArgs
   const cwd = join(root, tree)
-  const args = [...leading, '--config', config, ...(options?.extraArgs ?? [])]
+  const pool = tiered ? options?.pool : undefined
+  const args = [
+    ...leading,
+    '--config',
+    config,
+    ...(pool === undefined ? [] : ['--pool', pool]),
+    ...(options?.extraArgs ?? []),
+  ]
   const compileCache = join(root, '.cache', `node-${runner}`)
   const toolCache = join(
     root,
@@ -526,17 +607,24 @@ export function planRunner(
     configPath: relative(repoRoot, join(cwd, config)),
     isolation,
     bin,
+    pool,
   }
 }
 
 /**
  * The bench subject and run spec for a planned runner. Jest and Vitest are measured at their
- * defaults (`runner-default`); Provino is `provino:jest` (the Jest dialect) at the plan's tier.
+ * defaults (`runner-default`); Provino is `provino:jest` (the Jest dialect) at the plan's tier, with
+ * `:<pool>` after its id when a pool was asked for.
  * @public
  */
 export function toSubjectSpec(plan: RunnerPlan): BenchSubjectSpec {
   const subject: BenchSubject = {
-    runner: RUNNER_SETUP[plan.runner].subjectRunner,
+    // A chosen pool is part of the id (`provino:native:threads`), so records of two pools never
+    // look alike; the isolation tier is its own field.
+    runner:
+      plan.pool === undefined
+        ? RUNNER_SETUP[plan.runner].subjectRunner
+        : `${RUNNER_SETUP[plan.runner].subjectRunner}:${plan.pool}`,
     version: plan.version,
     isolation: plan.isolation,
     command: plan.command,

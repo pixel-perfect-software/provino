@@ -2,7 +2,8 @@
 // worker's own realm and, at teardown, deletes the globals added since `setup`. It writes to
 // `globalThis.__trace` when a test has set one (inline workers share the test's process), keeps the
 // `signal` each `setup` received in `globalThis.__signals` when a test has set that, and its
-// options steer failures: `failSetup` and `failTeardown`. `leak: 'a,b'` makes `teardown` report
+// options steer failures: `failPrepare` (the worker's start fails), `failSetup` and `failTeardown`.
+// `leak: 'a,b'` makes `teardown` report
 // those keys as globals it could not remove (D22), without actually leaving anything behind.
 // `slowTeardown` makes it end later, after a macrotask and a file system round trip, as a teardown
 // that does real I/O would. `prepareGlobal: 'name'` makes `prepare` define that global. `window: true`
@@ -34,6 +35,7 @@ export const recordingEnvironment: Environment<
   realms: ['worker'],
   prepare(options) {
     trace(`env:prepare ${JSON.stringify(options)}`)
+    if (options.failPrepare === true) throw new Error('prepare failed')
     // A worker-wide global `prepare` installs once, as a wrapper an environment's `prepare` puts on
     // a timer function is.
     if (typeof options.prepareGlobal === 'string') {

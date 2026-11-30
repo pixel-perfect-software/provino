@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util'
 import type { BenchLabel } from '@provino/types'
 import { BenchError } from './errors.ts'
 import { DEFAULT_RUN_TIMEOUT_MS, isTimerMs, MAX_RUN_TIMEOUT_MS } from './exec.ts'
+import { PROVINO_ISOLATIONS, type ProvinoIsolation } from './generators/render.ts'
 import { DEFAULT_WORK_DIR, type InstructionsCommand, parseLegs } from './instructions/command.ts'
 import { errorMessage } from './internal/guards.ts'
 import {
@@ -16,8 +17,11 @@ import {
 import { parseLabel, runsProblem } from './report.ts'
 import { DEFAULT_COLD_RUNS, DEFAULT_WARM_RUNS } from './run-bench.ts'
 import {
+  BENCH_POOLS,
+  type BenchPool,
   BIN_KINDS,
   type BinKind,
+  isProvinoRunner,
   parseSuiteName,
   RUNNERS,
   type RunnerName,
@@ -40,6 +44,10 @@ export type CliCommand =
       readonly runners: readonly RunnerName[]
       /** Which Provino bin the Provino runners run. */
       readonly bin: BinKind
+      /** The isolation tiers asked for; each Provino runner runs at every one. Empty: the default. */
+      readonly isolations: readonly ProvinoIsolation[]
+      /** The pools asked for, the same way. Empty: the config's. */
+      readonly pools: readonly BenchPool[]
       /** The longest one run may take, in milliseconds. */
       readonly timeoutMs: number
     }
@@ -49,6 +57,8 @@ export type CliCommand =
       readonly runners: readonly TimedRunnerName[]
       /** Which Provino bin the Provino runners run. */
       readonly bin: BinKind
+      readonly isolations: readonly ProvinoIsolation[]
+      readonly pools: readonly BenchPool[]
       readonly warm: number
       readonly cold: number
       readonly label: BenchLabel
@@ -97,9 +107,10 @@ export const USAGE: string = `provino-bench: Provino's benchmark protocol (Track
 Usage:
   provino-bench generate <suite>
   provino-bench check <suite> --runner jest [--runner vitest] [--runner provino] [--runner provino-native]
-                    [--runner provino-vitest] [--bin source|built] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+                    [--runner provino-vitest] [--bin source|built]
+                    [--isolation registry|none]... [--pool forks|threads]... [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
   provino-bench run <suite> --runner jest|vitest|provino|provino-native [--runner ...]
-                    [--bin source|built]
+                    [--bin source|built] [--isolation registry|none]... [--pool forks|threads]...
                     [--warm ${DEFAULT_WARM_RUNS}] [--cold ${DEFAULT_COLD_RUNS}] [--label local|desktop|pinned]
                     [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}] [--out <file>] [--machine-id <id>]
   provino-bench kill-check [--label local|desktop|pinned] [--dry-run] [--out <file>]
@@ -122,7 +133,15 @@ Runners: jest, vitest, and provino, which runs the provino bin on the suite's je
   \`src/cli.ts\` under --conditions=provino-source, no build needed) or built (\`dist/cli.js\`, what a
   user runs; it needs \`pnpm build\` first). \`check\` and \`run\` ignore it for Jest and Vitest;
   \`profile --runner jest\` refuses it.
-  provino-vitest (check only) runs \`provino vitest run\` on the suite's vitest/ tree, judged on
+  --isolation and --pool (check and run) pick Provino's isolation tier and worker pool, and only
+  the Provino runners take them (a run of only jest or vitest refuses them, exit 2; beside a
+  Provino runner they leave Jest and Vitest at their defaults). Repeat one to compare: \`--runner
+  provino-native --isolation registry --isolation none\` times both tiers interleaved in one record,
+  and with both flags repeated every tier and pool pair is a subject. A subject is named by its
+  record id and tier, \`provino:native (none)\`, with \`:threads\` or \`:forks\` after the id when
+  --pool was given (\`provino:native:threads (none)\`); its command line shows both flags' effect.
+  provino-vitest (check only) is not a Provino runner for these flags: it ignores --pool and
+  --isolation, as Jest and Vitest do. It runs \`provino vitest run\` on the suite's vitest/ tree, judged on
   Vitest's JSON report; nothing times it yet.
   \`check\` requires every test to pass; with --runner jest in the same check it also requires
   Provino's per-test statuses to equal Jest's.
@@ -132,9 +151,10 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
   reporting), the structural rows, per-worker boot, and the top self-time functions. --cache warm
   (the default) first does one unprofiled run to fill the caches; cold deletes them. --self profiles
   this repository's own test run (pnpm test:provino's command; needs pnpm build) and takes no suite
-  or --runner. --runner jest is summarized by package only. The profiler slows the run: compare
-  shares, never its ms with a timed run. It is never a result. Default --out is
-  .results/profiles/<time>-<suite>-<runner>-<bin>-<sha7>/ and must not exist.
+  or --runner. --runner jest is summarized by package only, and runs in band (one process, no
+  worker profiles) unless --maxWorkers is given: its forked workers can hang under --cpu-prof.
+  The profiler slows the run: compare shares, never its ms with a timed run. It is never a result.
+  Default --out is .results/profiles/<time>-<suite>-<runner>-<bin>-<sha7>/ and must not exist.
 list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\` in a project directory
   (its own Jest when it has one), compared as sets. Exit 0 when they are the same set, 1 when not.
 kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, warm and cold, with the 10 warm and
@@ -170,7 +190,8 @@ const options = {
   runner: { type: 'string', multiple: true },
   bin: { type: 'string' },
   cache: { type: 'string' },
-  pool: { type: 'string' },
+  pool: { type: 'string', multiple: true },
+  isolation: { type: 'string', multiple: true },
   maxWorkers: { type: 'string' },
   interval: { type: 'string' },
   self: { type: 'boolean' },
@@ -214,8 +235,19 @@ const COMMAND_OPTIONS: Readonly<
 > = {
   generate: [],
   'list-tests': [],
-  check: ['runner', 'bin', 'timeout'],
-  run: ['runner', 'bin', 'warm', 'cold', 'label', 'out', 'machine-id', 'timeout'],
+  check: ['runner', 'bin', 'isolation', 'pool', 'timeout'],
+  run: [
+    'runner',
+    'bin',
+    'isolation',
+    'pool',
+    'warm',
+    'cold',
+    'label',
+    'out',
+    'machine-id',
+    'timeout',
+  ],
   profile: ['runner', 'bin', 'cache', 'pool', 'maxWorkers', 'interval', 'out', 'timeout'],
   'profile jest': ['runner', 'cache', 'maxWorkers', 'interval', 'out', 'timeout'],
   'profile --self': ['self', 'interval', 'out', 'timeout'],
@@ -307,6 +339,24 @@ function oneOf<const Allowed extends string>(
 
 function binKind(value: string | undefined): BinKind {
   return oneOf(value, BIN_KINDS, '--bin') ?? 'source'
+}
+
+// `--isolation` and `--pool` values, once each. They apply to the Provino runners only, so a command
+// whose runners include none of them refuses the flags rather than ignoring them.
+function provinoChoices(
+  values: { readonly isolation?: string[] | undefined; readonly pool?: string[] | undefined },
+  selected: readonly RunnerName[],
+): { readonly isolations: readonly ProvinoIsolation[]; readonly pools: readonly BenchPool[] } {
+  const isolations = [...new Set(values.isolation ?? [])].map((value) =>
+    oneOf(value, PROVINO_ISOLATIONS, '--isolation'),
+  )
+  const pools = [...new Set(values.pool ?? [])].map((value) => oneOf(value, BENCH_POOLS, '--pool'))
+  if ((isolations.length > 0 || pools.length > 0) && !selected.some(isProvinoRunner)) {
+    throw usage(
+      `--isolation and --pool apply to the Provino runners (provino, provino-native); got --runner ${selected.join(', ')}`,
+    )
+  }
+  return { isolations, pools }
 }
 
 function runners<Allowed extends RunnerName>(
@@ -422,15 +472,18 @@ export function parseCli(argv: readonly string[]): CliCommand {
     case 'generate':
       onlyOptions(command, values)
       return { command, suite }
-    case 'check':
+    case 'check': {
       onlyOptions(command, values)
+      const selected = runners(values.runner, RUNNERS)
       return {
         command,
         suite,
-        runners: runners(values.runner, RUNNERS),
+        runners: selected,
         bin: binKind(values.bin),
+        ...provinoChoices(values, selected),
         timeoutMs: timeoutMs(values.timeout),
       }
+    }
     case 'run': {
       onlyOptions(command, values)
       const warm = count(values.warm, DEFAULT_WARM_RUNS, '--warm')
@@ -439,11 +492,13 @@ export function parseCli(argv: readonly string[]): CliCommand {
       // The label's policy sets the floor (the R5 protocol for any record that can be quoted).
       const tooFew = runsProblem(label, 'warm', warm) ?? runsProblem(label, 'cold', cold)
       if (tooFew !== undefined) throw usage(`${tooFew}; got --warm ${warm} --cold ${cold}`)
+      const selected = runners(values.runner, TIMED_RUNNERS)
       return {
         command,
         suite,
-        runners: runners(values.runner, TIMED_RUNNERS),
+        runners: selected,
         bin: binKind(values.bin),
+        ...provinoChoices(values, selected),
         warm,
         cold,
         ...recordOptions(values, label),
@@ -452,6 +507,8 @@ export function parseCli(argv: readonly string[]): CliCommand {
     case 'profile': {
       const [runner, ...more] = values.runner ?? []
       if (runner === undefined || more.length > 0) throw usage('profile takes exactly one --runner')
+      const [pool, ...morePools] = values.pool ?? []
+      if (morePools.length > 0) throw usage('profile takes at most one --pool')
       const only = oneOf(runner, PROFILE_RUNNERS, '--runner')
       onlyOptions(only === 'jest' ? 'profile jest' : 'profile', values)
       return {
@@ -462,7 +519,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
           runner: only,
           bin: binKind(values.bin),
           cache: oneOf(values.cache, PROFILE_CACHES, '--cache') ?? 'warm',
-          pool: oneOf(values.pool, PROFILE_POOLS, '--pool'),
+          pool: oneOf(pool, PROFILE_POOLS, '--pool'),
           maxWorkers:
             values.maxWorkers === undefined
               ? undefined

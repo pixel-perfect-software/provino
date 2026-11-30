@@ -2,9 +2,11 @@
 // package with no `exports` map resolves as `require` would. `legacySubpathTarget` is the decision,
 // over temp trees; the installed hook is process-wide, so it runs in a child process only.
 import { spawnSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { beforeAll, describe, expect, it } from 'provino'
 import { writeTree } from './internal/test-support.ts'
 import { legacySubpathTarget } from './legacy-subpath.ts'
@@ -50,33 +52,36 @@ describe('legacySubpathTarget', () => {
     root = writeTree(TREE)
     importer = pathToFileURL(join(root, 'node_modules/esm-dep/index.js')).href
   })
+  /** The lookup the hook hands in, here Node's own resolution from the importer's place. */
+  const fromImporter = (specifier: string): string =>
+    pathToFileURL(createRequire(fileURLToPath(importer)).resolve(specifier)).href
   const urlOf = (path: string): string => pathToFileURL(join(root, path)).href
 
   it('resolves a file subpath of a package with no exports map to its .js file', () => {
-    expect(legacySubpathTarget('legacy/sub', importer, NOT_FOUND)).toBe(
+    expect(legacySubpathTarget('legacy/sub', importer, NOT_FOUND, fromImporter)).toBe(
       urlOf('node_modules/legacy/sub.js'),
     )
   })
 
   it('resolves a directory subpath to its index.js', () => {
-    expect(legacySubpathTarget('legacy/lib', importer, DIRECTORY)).toBe(
+    expect(legacySubpathTarget('legacy/lib', importer, DIRECTORY, fromImporter)).toBe(
       urlOf('node_modules/legacy/lib/index.js'),
     )
   })
 
   it('resolves a subpath of a scoped package', () => {
-    expect(legacySubpathTarget('@scope/pkg/sub', importer, NOT_FOUND)).toBe(
+    expect(legacySubpathTarget('@scope/pkg/sub', importer, NOT_FOUND, fromImporter)).toBe(
       urlOf('node_modules/@scope/pkg/sub.js'),
     )
   })
 
   it('leaves a package with an exports map to the error Node threw', () => {
-    expect(legacySubpathTarget('strict/sub', importer, NOT_FOUND)).toBeUndefined()
+    expect(legacySubpathTarget('strict/sub', importer, NOT_FOUND, fromImporter)).toBeUndefined()
   })
 
   it('leaves an importer outside node_modules to the error Node threw', () => {
     const app = pathToFileURL(join(root, 'app/main.js')).href
-    expect(legacySubpathTarget('legacy/sub', app, NOT_FOUND)).toBeUndefined()
+    expect(legacySubpathTarget('legacy/sub', app, NOT_FOUND, fromImporter)).toBeUndefined()
   })
 
   it.each([
@@ -84,25 +89,53 @@ describe('legacySubpathTarget', () => {
     ['a node: specifier', 'node:fs/promises'],
     ['a bare package name with no subpath', 'legacy'],
   ])('has no answer for %s', (_name, specifier) => {
-    expect(legacySubpathTarget(specifier, importer, NOT_FOUND)).toBeUndefined()
+    expect(legacySubpathTarget(specifier, importer, NOT_FOUND, fromImporter)).toBeUndefined()
   })
 
   it('has no answer for an error that is not a missing file', () => {
     const other = Object.assign(new Error('not exported'), {
       code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
     })
-    expect(legacySubpathTarget('legacy/sub', importer, other)).toBeUndefined()
-    expect(legacySubpathTarget('legacy/sub', importer, new Error('no code'))).toBeUndefined()
+    expect(legacySubpathTarget('legacy/sub', importer, other, fromImporter)).toBeUndefined()
+    expect(
+      legacySubpathTarget('legacy/sub', importer, new Error('no code'), fromImporter),
+    ).toBeUndefined()
   })
 
   it('has no answer, and does not throw, for an importer URL that is no path', () => {
     const remote = 'file://remote-host/x/node_modules/a/i.js'
-    expect(legacySubpathTarget('other/sub', remote, NOT_FOUND)).toBeUndefined()
+    expect(legacySubpathTarget('other/sub', remote, NOT_FOUND, fromImporter)).toBeUndefined()
+  })
+
+  it('finds the package.json of a package only a resolve hook serves, as under Yarn Plug’n’Play', () => {
+    // The package sits where no `node_modules` lookup reaches; only a resolve hook (here its stand-in,
+    // the lookup `installLegacySubpathFallback` hands in from `nextResolve`) finds it.
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'provino-hooked-legacy-')))
+    try {
+      mkdirSync(join(dir, 'hooked-legacy'))
+      writeFileSync(join(dir, 'hooked-legacy', 'package.json'), '{"name":"hooked-legacy"}\n')
+      writeFileSync(join(dir, 'hooked-legacy', 'sub.js'), CJS)
+      const served = pathToFileURL(join(dir, 'hooked-legacy', 'package.json')).href
+      // What the installed hook passes: the chain's own resolution, which the stand-in hook serves.
+      const throughHooks = (specifier: string): string => {
+        if (specifier === 'hooked-legacy/package.json') return served
+        throw NOT_FOUND
+      }
+      expect(legacySubpathTarget('hooked-legacy/sub', importer, NOT_FOUND, throughHooks)).toBe(
+        pathToFileURL(join(dir, 'hooked-legacy', 'sub.js')).href,
+      )
+      // The lookup the loader used before, Node's built-in one alone, finds nothing.
+      expect(
+        legacySubpathTarget('hooked-legacy/sub', importer, NOT_FOUND, fromImporter),
+      ).toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('has no answer for a package that is not installed or a subpath require cannot find', () => {
-    expect(legacySubpathTarget('absent/sub', importer, NOT_FOUND)).toBeUndefined()
-    expect(legacySubpathTarget('legacy/missing', importer, NOT_FOUND)).toBeUndefined()
+    expect(legacySubpathTarget('absent/sub', importer, NOT_FOUND, fromImporter)).toBeUndefined()
+    expect(legacySubpathTarget('legacy/missing', importer, NOT_FOUND, fromImporter)).toBeUndefined()
   })
 })
 

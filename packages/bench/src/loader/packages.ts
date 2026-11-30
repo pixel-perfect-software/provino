@@ -1,7 +1,28 @@
 // Generated packages for the loader benches: one way to put a package into a project's
 // `node_modules`.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/** Writes `files` (path relative to `root` -> text) under `root`. */
+export async function writeTree(root: string, files: ReadonlyMap<string, string>): Promise<void> {
+  const dirs = new Set<string>()
+  for (const path of files.keys()) dirs.add(dirname(join(root, path)))
+  for (const dir of dirs) mkdirSync(dir, { recursive: true })
+  await Promise.all([...files].map(([path, text]) => writeFile(join(root, path), text)))
+}
+
+/** Links the bench's own installed package `name` into `<root>/node_modules`. */
+export function linkPackage(root: string, name: string): void {
+  const bench = realpathSync(fileURLToPath(new URL('../..', import.meta.url)))
+  mkdirSync(join(root, 'node_modules'), { recursive: true })
+  symlinkSync(
+    realpathSync(join(bench, 'node_modules', name)),
+    join(root, 'node_modules', name),
+    'dir',
+  )
+}
 
 /**
  * Writes the package `name` into `<root>/node_modules/<name>`: a `package.json` (with `main` when

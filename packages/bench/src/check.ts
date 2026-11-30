@@ -13,17 +13,21 @@ import {
   runPlanned,
   TIMEOUT_EXIT_CODE,
 } from './exec.ts'
+import type { ProvinoIsolation } from './generators/render.ts'
 import { errorMessage, hasCode } from './internal/guards.ts'
 import {
   type BenchPaths,
+  type BenchPool,
   type BinKind,
   DEFAULT_PATHS,
   expectedTests,
   isProvinoRunner,
-  planRunner,
+  planVariant,
   type RunnerName,
+  type RunnerVariant,
   type SuiteSpec,
   suiteDir,
+  variantName,
 } from './suites.ts'
 
 /**
@@ -269,6 +273,8 @@ export function failureDetails(report: Report, limit = 3): readonly string[] {
  */
 export interface CheckResult {
   readonly runner: RunnerName
+  /** What was run: the runner, then its chosen isolation tier and pool (`provino-native (none, threads)`). */
+  readonly label: string
   readonly version: string
   readonly ok: boolean
   readonly exitCode: number
@@ -308,13 +314,27 @@ function provinoNotes(parsed: boolean): readonly string[] {
 export async function checkRunner(
   spec: SuiteSpec,
   runner: RunnerName,
-  options?: { readonly paths?: BenchPaths; readonly timeoutMs?: number; readonly bin?: BinKind },
+  options?: {
+    readonly paths?: BenchPaths
+    readonly timeoutMs?: number
+    readonly bin?: BinKind
+    readonly isolation?: ProvinoIsolation
+    readonly pool?: BenchPool
+  },
 ): Promise<CheckResult> {
   const paths = options?.paths ?? DEFAULT_PATHS
   const timeoutMs = options?.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS
   checkMs(timeoutMs, 'timeoutMs', 1)
-  const reportPath = join(suiteDir(spec, paths.suitesRoot), 'check', `${runner}.json`)
-  const plan = planRunner(spec, runner, {
+  const variant: RunnerVariant = {
+    runner,
+    ...(options?.isolation === undefined ? {} : { isolation: options.isolation }),
+    ...(options?.pool === undefined ? {} : { pool: options.pool }),
+  }
+  const label = variantName(variant)
+  // One report a variant: `provino-native-none-threads.json`.
+  const reportName = [runner, variant.isolation, variant.pool].filter(Boolean).join('-')
+  const reportPath = join(suiteDir(spec, paths.suitesRoot), 'check', `${reportName}.json`)
+  const plan = planVariant(spec, variant, {
     paths,
     // A check always runs every file, in the order it computes, from scratch: no results cache.
     extraArgs: [
@@ -344,6 +364,7 @@ export async function checkRunner(
         ]
   return {
     runner,
+    label,
     version: plan.version,
     ok: problems.length === 0,
     exitCode,

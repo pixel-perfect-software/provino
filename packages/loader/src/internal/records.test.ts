@@ -9,7 +9,8 @@ import type { TransformClaims } from '@provino/types'
 import { beforeAll, test } from 'provino'
 import { LoaderError, RequireEsmError } from '../errors.ts'
 import type { RuntimeCapabilities } from './edge-kind.ts'
-import { createRecords, type Records } from './records.ts'
+import { createRecords, preloadAsync, type Records, recordFor, toModuleId } from './records.ts'
+import { activate } from './reevaluate.ts'
 import { requireEsmError } from './require-esm.ts'
 import { loaderOptionsFor, writeTree } from './test-support.ts'
 
@@ -134,4 +135,36 @@ test('transform claims: a pattern, or the ignore patterns joined with |, that is
     { patterns: ['\\.js$'], ignorePatterns: ['\\k<b>', '(?<a>x)'] },
     /ignorePatterns \(joined with "\|"\)/,
   )
+})
+
+test('a preload of an external evaluated per file marks every member of a cycle whose graph awaits, not only the one it started from', async () => {
+  // a -> b -> a, and a -> c, whose module has top-level await: all three evaluated per file.
+  const esm = (name: string, source: string): Record<string, string> => ({
+    [`node_modules/${name}/package.json`]: JSON.stringify({
+      name,
+      type: 'module',
+      exports: './index.js',
+    }),
+    [`node_modules/${name}/index.js`]: source,
+  })
+  const cycleRoot = writeTree({
+    ...esm('a', "import 'b'\nimport 'c'\nexport const a = 1\n"),
+    ...esm('b', "import 'a'\nexport const b = 1\n"),
+    ...esm('c', 'await Promise.resolve()\nexport const c = 1\n'),
+  })
+  const state = createRecords(
+    loaderOptionsFor(cycleRoot, {
+      policy: { interopDefault: 'node', reevaluatePatchingExternals: true },
+    }),
+  )
+  const path = (name: string): string => join(cycleRoot, 'node_modules', name, 'index.js')
+  activate(state.reevaluate, ['a', 'b', 'c'].map(path))
+  await preloadAsync(state, { kind: 'external', path: path('a') }, () => {})
+  for (const name of ['a', 'b']) {
+    assert.equal(
+      recordFor(state, toModuleId(path(name)), false).asyncGraph,
+      true,
+      `${name}'s graph reaches c`,
+    )
+  }
 })
