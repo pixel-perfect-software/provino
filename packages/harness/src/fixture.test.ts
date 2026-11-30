@@ -1048,3 +1048,15 @@ test('run.exact refuses a Jest config of the fixture beside the recorder’s', (
   })
   assert.ok(parseFixtureManifest(inexact).files)
 })
+
+test('serial is a non-empty reason string', () => {
+  const manifest = (serial: unknown) =>
+    JSON.stringify({ description: 'd', runners: ['jest'], serial })
+  assert.equal(parseFixtureManifest(manifest('binds a port')).serial, 'binds a port')
+  for (const serial of ['', '  ', 1, true, null]) {
+    assert.throws(
+      () => parseFixtureManifest(manifest(serial)),
+      rejects('HARNESS_FIXTURE_BAD_SERIAL'),
+    )
+  }
+})

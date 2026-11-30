@@ -173,6 +173,13 @@ export interface FixtureManifest {
    * exit code and the files it left. Jest-only, and never beside `run` or `before`.
    */
   readonly watch?: FixtureWatch
+  /**
+   * Why this fixture must be recorded alone, never beside another recording (B14a's parallel
+   * `record`): a non-empty reason. The recorder also decides it from the fixture's contents (a
+   * `watch` or `scm` field, or a file that reads a clock or sets a timer), so this is for what
+   * that scan can't see.
+   */
+  readonly serial?: string
 }
 
 /**
@@ -428,6 +435,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'scm',
   'before',
   'watch',
+  'serial',
 ])
 
 function isFixtureProfile(value: unknown): value is FixtureProfile {
@@ -461,7 +469,7 @@ export function parseFixtureManifest(
     if (!KNOWN_KEYS.has(key)) {
       throw new HarnessError(
         'HARNESS_FIXTURE_UNKNOWN_KEY',
-        `${source}: unknown key "${key}" (expected description, runners, env, nodeFlags, nodeMajors, expectCrash, mockCleanup, packages, jestEsm, vitestProjects, jestTypeScript, jestTransformJs, captureDiff, jestConfig, config, files, run, scm, before, watch)`,
+        `${source}: unknown key "${key}" (expected description, runners, env, nodeFlags, nodeMajors, expectCrash, mockCleanup, packages, jestEsm, vitestProjects, jestTypeScript, jestTransformJs, captureDiff, jestConfig, config, files, run, scm, before, watch, serial)`,
         { path: source },
       )
     }
@@ -487,6 +495,7 @@ export function parseFixtureManifest(
     scm,
     before,
     watch,
+    serial,
   } = value
   if (typeof description !== 'string' || description.trim() === '') {
     throw new HarnessError(
@@ -569,6 +578,7 @@ export function parseFixtureManifest(
     ...(before === undefined
       ? {}
       : { before: parseBefore(before, runners, source, parsedRun?.exact === true) }),
+    ...(serial === undefined ? {} : { serial: parseSerial(serial, source) }),
     ...(watch === undefined
       ? {}
       : {
@@ -1784,6 +1794,18 @@ function parseEnv(env: unknown, source: string): Record<string, string | null> {
     if (typeof entry === 'string' || entry === null) stringEnv[name] = entry
   }
   return stringEnv
+}
+
+/** `serial` is a non-empty string: the reason the fixture is recorded alone. */
+function parseSerial(serial: unknown, source: string): string {
+  if (typeof serial !== 'string' || serial.trim() === '') {
+    throw new HarnessError(
+      'HARNESS_FIXTURE_BAD_SERIAL',
+      `${source}: "serial" must be a non-empty string saying why the fixture is recorded alone`,
+      { path: source },
+    )
+  }
+  return serial
 }
 
 /** `nodeFlags` is a non-empty array of `--flag` strings (no script, no `-e`, no `--require`). */
