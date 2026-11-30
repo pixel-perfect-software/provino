@@ -26,6 +26,7 @@ import type {
 } from '@provino/types'
 import { LoaderError, ModuleNotFoundError } from '../errors.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
+import type { SharedModule } from '../shared-modules.ts'
 import { claimedLoad, demoteOnParseFailure, isClaimedUserModule } from './claims.ts'
 import {
   claimedReach,
@@ -162,6 +163,13 @@ function exportAll(target: object, source: unknown): void {
   }
 }
 
+/** What `SharedModules` says of an instance: a CommonJS module's `module.exports` as it is now. */
+function sharedModuleOf(id: ModuleId, instance: Instance): SharedModule {
+  return instance.module === null
+    ? { id, exports: instance.exports, esm: true }
+    : { id, exports: instance.module.exports, esm: false }
+}
+
 /** A `require()` of something that can only be loaded asynchronously. */
 function requireError(what: string, why: string): LoaderError {
   return new LoaderError('ERR_REQUIRE_ASYNC_MODULE', `require() cannot load ${what}: ${why}`)
@@ -203,6 +211,13 @@ export class Registry {
   #ledger = createLedger()
   /** The running file's context. Under `none` the registry is shared, and each file sets its own. */
   context: FileContext = NO_FILE
+  /**
+   * Hears each user module this registry finishes evaluating into its base map (B29b, the
+   * worker's shared-state check): set on the `none` tier's shared registry only, and only while
+   * someone listens (`sharedModulesOf`), so any other registry pays one `null` check per
+   * evaluation.
+   */
+  onEvaluated: ((module: SharedModule) => void) | null = null
   /**
    * The user modules the running file asked for (under `none`, where the registry outlives the
    * file): a module an earlier file evaluated is found, not evaluated again, and is still one the
@@ -272,6 +287,28 @@ export class Registry {
   /** Whether a mocked edge may be a Promise to wait for (`awaitFactory`, with mocks in play). */
   get #mocksMayWait(): boolean {
     return this.#state.options.policy.awaitFactory && this.context.mocks !== null
+  }
+
+  /**
+   * The user modules of the base map that have finished evaluating, each with its exports as they
+   * are now (`SharedModules.current`): not a `node_modules` file, not an `isolateModules` layer.
+   */
+  sharedModules(): SharedModule[] {
+    const modules: SharedModule[] = []
+    const base = this.#maps[0]
+    if (base === undefined) return modules
+    for (const [id, instance] of base) {
+      if (instance.status !== 'done' || this.#state.records.get(id)?.thirdParty !== false) continue
+      modules.push(sharedModuleOf(id, instance))
+    }
+    return modules
+  }
+
+  /** Tells `onEvaluated` of `instance`, when it is a user module's in the base map. */
+  #evaluated(record: ModuleRecord, instance: Instance): void {
+    const listener = this.onEvaluated
+    if (listener === null || record.thirdParty || this.#maps[0]?.get(record.id) !== instance) return
+    listener(sharedModuleOf(record.id, instance))
   }
 
   loaded(): ModuleId[] {
@@ -1061,6 +1098,7 @@ export class Registry {
         )
       }
       instance.status = 'done'
+      if (this.onEvaluated !== null) this.#evaluated(record, instance)
       return instance
     } catch (error) {
       instance.status = 'errored'
@@ -1099,6 +1137,7 @@ export class Registry {
           this.#importFor(record),
         )
         instance.status = 'done'
+        if (this.onEvaluated !== null) this.#evaluated(record, instance)
         return exports
       } catch (error) {
         instance.status = 'errored'

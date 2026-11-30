@@ -19,6 +19,7 @@ import { afterAll, test } from 'provino'
 import { RequireEsmError } from './errors.ts'
 import { HOIST, type LoaderOptionsExtra, loaderOptionsFor } from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
+import { sharedModulesOf } from './shared-modules.ts'
 import { tierFor } from './tier.ts'
 
 const roots: string[] = []
@@ -2791,4 +2792,56 @@ test('with both reevaluate keys off, no external load is watched', async () => {
   } finally {
     Reflect.deleteProperty(globalThis, '__provinoWritesCjs')
   }
+})
+
+test('sharedModulesOf: the none tier’s user modules as they are now, and each one as it finishes evaluating (B29b)', async () => {
+  const root = writeTree({
+    ...COUNTER,
+    'store.cjs': 'module.exports = { items: [] }\n',
+    'node_modules/ext/package.json': JSON.stringify({ name: 'ext', main: 'index.js' }),
+    'node_modules/ext/index.js': 'module.exports = { ext: true }\n',
+    'c.test.ts': "import ext from 'ext'\nimport store from './store.cjs'\nexport { ext, store }\n",
+  })
+  const loader = loaderFor(root)
+  const shared = sharedModulesOf(loader)
+  assert.ok(shared !== undefined)
+  const heard: string[] = []
+  const stop = shared.onEvaluated((module) => heard.push(module.id.slice(root.length + 1)))
+
+  // A registry of its own is never the shared one: nothing is heard or listed.
+  await loader
+    .createFileRegistry(join(root, 'a.test.ts'), { tier: 'registry' })
+    .import(join(root, 'a.test.ts'))
+  assert.deepEqual(heard, [])
+  assert.deepEqual(shared.current(), [])
+
+  const a = loader.createFileRegistry(join(root, 'a.test.ts'), { tier: 'none' })
+  const counter = await a.import<CounterModule>(join(root, 'a.test.ts'))
+  await a.import(join(root, 'c.test.ts'))
+  // An isolateModules layer and its evaluations are not the shared instances.
+  await a.isolateModulesAsync(() => a.import(join(root, 'counter.ts')))
+  assert.deepEqual(
+    heard,
+    ['counter.ts', 'a.test.ts', 'store.cjs', 'c.test.ts'],
+    'no node_modules file',
+  )
+
+  counter.bump()
+  const now = new Map(shared.current().map((module) => [module.id.slice(root.length + 1), module]))
+  assert.deepEqual([...now.keys()].toSorted(), [
+    'a.test.ts',
+    'c.test.ts',
+    'counter.ts',
+    'store.cjs',
+  ])
+  // An ES module's exports object reads its live bindings; a CommonJS module's is module.exports.
+  assert.equal(now.get('counter.ts')?.esm, true)
+  assert.equal(Reflect.get(now.get('counter.ts')?.exports as object, 'count'), 1)
+  assert.equal(now.get('store.cjs')?.esm, false)
+  assert.deepEqual(now.get('store.cjs')?.exports, { items: [] })
+
+  stop()
+  a.invalidate(join(root, 'counter.ts'))
+  await a.import(join(root, 'counter.ts'))
+  assert.equal(heard.length, 4, 'a stopped listener hears nothing more')
 })

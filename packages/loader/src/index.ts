@@ -14,6 +14,11 @@ export {
   type ReevaluateKey,
   reevaluatesExternals,
 } from './reevaluation.ts'
+export {
+  type SharedModule,
+  type SharedModules,
+  sharedModulesOf,
+} from './shared-modules.ts'
 export { installSourceMappedStacks, type StackOptions } from './stacks.ts'
 export {
   ISOLATE_PRAGMA,

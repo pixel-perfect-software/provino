@@ -32,6 +32,7 @@ import { blankHashbang } from './internal/source.ts'
 import { isEvaluableExternal } from './internal/third-party.ts'
 import { pathOfUrl } from './internal/url.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
+import { registerSharedModules, type SharedModule } from './shared-modules.ts'
 import { tierFor } from './tier.ts'
 
 function notYet(what: string): LoaderError {
@@ -257,7 +258,26 @@ export const createLoader: CreateLoader = (options) => {
       state.reevaluate.watchers.clear()
       shared.reset()
       shared.context = NO_FILE
+      shared.onEvaluated = null
+      evaluatedListeners.clear()
     },
   }
+  // The `none` tier's shared instances, for the worker's shared-state check (B29b). The registry
+  // calls a listener only while one is set, so a worker that never asks pays nothing per module.
+  const evaluatedListeners = new Set<(module: SharedModule) => void>()
+  const tellEvaluated = (module: SharedModule): void => {
+    for (const listener of evaluatedListeners) listener(module)
+  }
+  registerSharedModules(loader, {
+    current: () => shared.sharedModules(),
+    onEvaluated: (listener) => {
+      evaluatedListeners.add(listener)
+      shared.onEvaluated = tellEvaluated
+      return () => {
+        evaluatedListeners.delete(listener)
+        if (evaluatedListeners.size === 0) shared.onEvaluated = null
+      }
+    },
+  })
   return loader
 }
