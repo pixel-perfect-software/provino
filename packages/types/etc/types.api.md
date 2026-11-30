@@ -1826,6 +1826,7 @@ export interface Loader extends Disposable {
     getSourceMap(id: ModuleId): SourceMapV3 | null;
     onModuleCompiled(listener: (event: CompiledModuleEvent) => void): () => void;
     reevaluateExternals(paths: readonly string[]): void;
+    sharedModules?(): SharedModules;
     takeLearnedExternals(): readonly string[];
     tierFor(testFile: string, sources: TierSources): TierChoice;
     watchExternalLoads(watcher: ExternalLoadWatcher): () => void;
@@ -3345,6 +3346,22 @@ export type ShapeTestError = (error: unknown, options: {
 
 // @public
 export type ShardFallback = "sha1-slice" | "rooted-sha1-slice" | "path-slice";
+
+// @public
+export interface SharedModule {
+    readonly esm: boolean;
+    readonly exports: unknown;
+    // (undocumented)
+    readonly id: ModuleId;
+    readonly reexports: ReadonlySet<string>;
+}
+
+// @public
+export interface SharedModules {
+    get(id: ModuleId): SharedModule | undefined;
+    onEvaluated(listener: (module: SharedModule) => void): () => void;
+    watchExternalLoads(watcher: ExternalLoadWatcher): () => void;
+}
 
 // @public
 export type ShuffleFactory = (seed: number) => <T extends ShuffleItem>(items: T[]) => T[];

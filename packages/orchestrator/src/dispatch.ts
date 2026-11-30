@@ -44,6 +44,11 @@ export interface FileDispatch {
    */
   readonly runnerFailed: boolean
   /**
+   * The errors the worker's runner charged to the file (origin `runner`), in the order they came:
+   * a start that threw, a teardown that threw. A file with no `file-end` reports these as its own.
+   */
+  readonly runnerErrors: readonly SerializedError[]
+  /**
    * The user modules the file loaded (its `deps` event, rebuilt from the worker's table);
    * `undefined` until that event has arrived. T9.12's affected-test selection reads it.
    */
@@ -98,7 +103,7 @@ export function createFileDispatch(options: FileDispatchOptions): FileDispatch {
   const nodes = new Map<TaskId, TaskNode>()
   let result: TaskResult | undefined
   let tests = 0
-  let runnerFailed = false
+  const runnerErrors: SerializedError[] = []
   let failedAfterEnd = false
   /** The tests `onTestFailed` was called for, so a test is counted once. */
   const failedTests = new Set<TaskId>()
@@ -182,7 +187,7 @@ export function createFileDispatch(options: FileDispatchOptions): FileDispatch {
         return await bus.emit('console', file, event)
       case 'unhandled-error': {
         onUnhandled(event.error)
-        if (event.origin === 'runner') runnerFailed = true
+        if (event.origin === 'runner') runnerErrors.push(event.error)
         const { ownerId } = event
         const ours = ownerId !== null && (ownerId === file.fileId || nodes.has(ownerId))
         if (result !== undefined && ours) failedAfterEnd = true
@@ -211,7 +216,10 @@ export function createFileDispatch(options: FileDispatchOptions): FileDispatch {
       return tests
     },
     get runnerFailed() {
-      return runnerFailed
+      return runnerErrors.length > 0
+    },
+    get runnerErrors() {
+      return runnerErrors
     },
     get failedAfterEnd() {
       return failedAfterEnd

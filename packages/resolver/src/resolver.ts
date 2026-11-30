@@ -3,8 +3,7 @@
 // (absolute directories searched after the `node_modules` walk-up misses) and the custom
 // `resolver` module, called with Jest's `(path, { basedir, ... })` shape.
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { builtinModules, findPackageJSON } from 'node:module'
+import { builtinModules } from 'node:module'
 import { dirname, extname, join } from 'node:path'
 import type {
   CreateResolver,
@@ -16,6 +15,7 @@ import type {
   ResolverOptions,
 } from '@provino/types'
 import { type NapiResolveOptions, ResolverFactory } from 'oxc-resolver'
+import { dependencyVersionOf } from './internal/package-version.ts'
 
 /** R3's default: `.js` imports find `.ts`/`.tsx` sources first. */
 const DEFAULT_EXTENSION_ALIAS: Readonly<Record<string, readonly string[]>> = {
@@ -43,11 +43,12 @@ function isNodeId(id: string): id is `node:${string}` {
   return id.startsWith('node:')
 }
 
+/** oxc-resolver's version, found as this module's own import of it is (`dependencyVersionOf`). */
 function oxcResolverVersion(): string {
-  const path = findPackageJSON('oxc-resolver', import.meta.url)
-  if (path === undefined) return 'unknown'
-  const pkg: { readonly version?: unknown } = JSON.parse(readFileSync(path, 'utf8'))
-  return typeof pkg.version === 'string' ? pkg.version : 'unknown'
+  return dependencyVersionOf('oxc-resolver', {
+    manifest: () => import.meta.resolve('oxc-resolver/package.json'),
+    main: () => import.meta.resolve('oxc-resolver'),
+  })
 }
 
 function baseOptions(options: ResolverOptions): NapiResolveOptions {
