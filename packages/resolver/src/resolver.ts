@@ -15,7 +15,7 @@ import type {
   ResolverOptions,
 } from '@provino/types'
 import { type NapiResolveOptions, ResolverFactory } from 'oxc-resolver'
-import { packageVersionOf } from './internal/package-version.ts'
+import { dependencyVersionOf } from './internal/package-version.ts'
 
 /** R3's default: `.js` imports find `.ts`/`.tsx` sources first. */
 const DEFAULT_EXTENSION_ALIAS: Readonly<Record<string, readonly string[]>> = {
@@ -43,9 +43,9 @@ function isNodeId(id: string): id is `node:${string}` {
   return id.startsWith('node:')
 }
 
-/** oxc-resolver's version, found as this module's own import of it is (`packageVersionOf`). */
+/** oxc-resolver's version, found as this module's own import of it is (`dependencyVersionOf`). */
 function oxcResolverVersion(): string {
-  return packageVersionOf(() => import.meta.resolve('oxc-resolver/package.json'))
+  return dependencyVersionOf('oxc-resolver', (specifier) => import.meta.resolve(specifier))
 }
 
 function baseOptions(options: ResolverOptions): NapiResolveOptions {

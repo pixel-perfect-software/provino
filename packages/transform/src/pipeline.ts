@@ -2,8 +2,8 @@
 // `oxc-transform.transformSync` with tsconfig-derived options, the hoist hook point, map
 // composition, then the record's import facts from one oxc-parser parse. Sync only: the async oxc
 // API would use libuv threads inside our own worker pool.
-import { readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type {
   CoverageInstrumenter,
   HoistPolicy,
@@ -23,7 +23,7 @@ import { TransformError } from './errors.ts'
 import { hoistMocks } from './hoist/index.ts'
 import { formatOf, moduleFacts } from './internal/imports.ts'
 import { composeMaps, toSourceMapV3 } from './internal/maps.ts'
-import { packageVersionOf } from './internal/package-version.ts'
+import { dependencyVersionOf, versionAt } from './internal/package-version.ts'
 import { positionOf } from './internal/position.ts'
 import {
   createTsconfigFinder,
@@ -150,10 +150,7 @@ function route(filename: string): Route | null {
 }
 
 function ownVersion(): string {
-  const pkg: { readonly version?: unknown } = JSON.parse(
-    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-  )
-  return typeof pkg.version === 'string' ? pkg.version : 'unknown'
+  return versionAt(fileURLToPath(new URL('../package.json', import.meta.url)))
 }
 
 const PRE_ES2022 = /^es(?:3|5|201[5-9]|202[01])$/i
@@ -282,9 +279,11 @@ export const createPipeline: CreatePipeline = (options) => {
     versions: {
       transform: ownVersion(),
       code: options.codeIdentity ?? transformCodeIdentity(),
-      // Found as this module's own import of each is (`packageVersionOf`).
-      oxcTransform: packageVersionOf(() => import.meta.resolve('oxc-transform/package.json')),
-      oxcParser: packageVersionOf(() => import.meta.resolve('oxc-parser/package.json')),
+      // Found as this module's own import of each is (`dependencyVersionOf`).
+      oxcTransform: dependencyVersionOf('oxc-transform', (specifier) =>
+        import.meta.resolve(specifier),
+      ),
+      oxcParser: dependencyVersionOf('oxc-parser', (specifier) => import.meta.resolve(specifier)),
     },
     typescript: options.typescript,
     nodeVersion: process.version,
