@@ -89,9 +89,23 @@ export interface RecordedRun {
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
-/** The recorder's `sortStdout`, on kept lines (a stream) or on a whole file (as one line). */
-function sortedLines(lines: readonly string[], mode: true | 'json', what: string): string {
+type RunSpec = NonNullable<RecordedManifest['run']>
+
+/**
+ * The recorder's `sortStdout`, on kept lines (a stream) or on a whole file (as one line).
+ * `'project'` is the recorder's `sortedByProject` (`record.ts`), repeated here because `provino`
+ * may not import the harness: a stable sort by the leading `[project]` tag.
+ */
+function sortedLines(
+  lines: readonly string[],
+  mode: NonNullable<RunSpec['sortStdout']>,
+  what: string,
+): string {
   if (mode === true) return lines.toSorted(byCodePoint).join('\n')
+  if (mode === 'project') {
+    const tag = (line: string): string => /^\[([^\]]*)\]/.exec(line)?.[1] ?? ''
+    return lines.toSorted((a, b) => byCodePoint(tag(a), tag(b))).join('\n')
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(lines.join('\n'))
@@ -104,8 +118,6 @@ function sortedLines(lines: readonly string[], mode: true | 'json', what: string
   )
   return (parsed as string[]).toSorted(byCodePoint).join('\n')
 }
-
-type RunSpec = NonNullable<RecordedManifest['run']>
 
 /**
  * The text as the recorder normalized it before anything else (`record.ts`): under `run.raw` the
