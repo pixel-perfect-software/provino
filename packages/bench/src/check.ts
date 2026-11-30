@@ -22,6 +22,7 @@ import {
 import { errorMessage, hasCode } from './internal/guards.ts'
 import {
   type BenchPaths,
+  type BinKind,
   DEFAULT_PATHS,
   expectedTests,
   planRunner,
@@ -100,6 +101,23 @@ const VITEST_REPORTER: ReporterSetup = {
   parse: (text, source) => ({ report: parseVitestJson(text, source), parsed: {} }),
 }
 
+// Both Provino runners write the same model, and `parsed.provino` holds it for either.
+const PROVINO_REPORTER: ReporterSetup = {
+  args: (outputFile) => [
+    '--reporter',
+    'default',
+    '--reporter',
+    'normalized-json',
+    '--outputFile',
+    outputFile,
+    '--no-cache',
+  ],
+  parse: (text, source) => {
+    const provino = parseNormalizedRun(text, source)
+    return { report: reportOfRun(provino), parsed: { provino } }
+  },
+}
+
 // How each runner is asked for a report and how the report is parsed. Provino is asked for both
 // reporters (the console one is what a person reads, the JSON one is what the check judges) and
 // for no results cache, so a check always runs every file, in the order it computes, from scratch.
@@ -113,21 +131,8 @@ const REPORTERS: Readonly<Record<RunnerName, ReporterSetup>> = {
   },
   vitest: VITEST_REPORTER,
   'provino-vitest': VITEST_REPORTER,
-  provino: {
-    args: (outputFile) => [
-      '--reporter',
-      'default',
-      '--reporter',
-      'normalized-json',
-      '--outputFile',
-      outputFile,
-      '--no-cache',
-    ],
-    parse: (text, source) => {
-      const provino = parseNormalizedRun(text, source)
-      return { report: reportOfRun(provino), parsed: { provino } }
-    },
-  },
+  provino: PROVINO_REPORTER,
+  'provino-native': PROVINO_REPORTER,
 }
 
 /**
@@ -289,13 +294,17 @@ function provinoNotes(parsed: boolean): readonly string[] {
 export async function checkRunner(
   spec: SuiteSpec,
   runner: RunnerName,
-  options?: { readonly paths?: BenchPaths; readonly timeoutMs?: number },
+  options?: { readonly paths?: BenchPaths; readonly timeoutMs?: number; readonly bin?: BinKind },
 ): Promise<CheckResult> {
   const paths = options?.paths ?? DEFAULT_PATHS
   const timeoutMs = options?.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS
   checkMs(timeoutMs, 'timeoutMs', 1)
   const reportPath = join(suiteDir(spec, paths.suitesRoot), 'check', `${runner}.json`)
-  const plan = planRunner(spec, runner, { paths, extraArgs: REPORTERS[runner].args(reportPath) })
+  const plan = planRunner(spec, runner, {
+    paths,
+    extraArgs: REPORTERS[runner].args(reportPath),
+    ...(options?.bin === undefined ? {} : { bin: options.bin }),
+  })
   await mkdir(dirname(reportPath), { recursive: true })
   await rm(reportPath, { force: true })
 
@@ -336,7 +345,13 @@ export async function checkRunner(
     summary,
     problems,
     details,
-    notes: runner === 'provino' ? provinoNotes(report !== undefined) : [],
+    notes:
+      runner === 'provino' || runner === 'provino-native'
+        ? [
+            ...(plan.bin === 'built' ? ['bin: built (dist/cli.js, no source condition)'] : []),
+            ...provinoNotes(report !== undefined),
+          ]
+        : [],
     ...(parsed === undefined ? {} : { parsed }),
   }
 }

@@ -1,5 +1,6 @@
 import { randomBelow, seededRandom } from '../internal/prng.ts'
 import {
+  apiImport,
   commonFiles,
   FLAVOUR_DIR,
   type Flavour,
@@ -104,6 +105,7 @@ function renderIsolateHeavyTest(
   if (record === undefined) throw new RangeError('the big module has no records')
   return lines([
     ...prologue(flavour),
+    ...apiImport(flavour, ['describe', 'expect', 'test']),
     renderImport(flavour, { kind: 'namespace', name: 'big', from: '../src/big.js' }),
     '',
     `describe('isolate-heavy ${pad(index, 2)}', () => {`,

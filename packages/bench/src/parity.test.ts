@@ -6,7 +6,7 @@ import type { NormalizedFile, NormalizedRun } from '@provino/types'
 import { test } from 'provino'
 import { runCli } from './commands.ts'
 import { scratch, scratchSuites } from './internal/test-helpers.ts'
-import { checkStatusParity, parityLines } from './parity.ts'
+import { checkStatusParity, parityLines, unavailableParity } from './parity.ts'
 import { DEFAULT_PATHS, parseSuiteName, suiteDir } from './suites.ts'
 
 const spec = parseSuiteName('app-1')
@@ -280,4 +280,59 @@ test('check with provino alone does not compare anything', async (t) => {
   assert.equal(await runCli(['check', 'app-2', '--runner', 'provino'], io, { paths }), 0)
   assert.match(out.join('\n'), /^PASS provino /m)
   assert.doesNotMatch(out.join('\n'), /parity/)
+})
+
+test('check with all three runners prints a status parity block for each Provino runner', async (t) => {
+  const suitesRoot = await scratchSuites(t)
+  const out: string[] = []
+  const io = { out: (text: string) => out.push(text), err: () => undefined }
+  const paths = { ...DEFAULT_PATHS, suitesRoot }
+  assert.equal(
+    await runCli(
+      ['check', 'app-2', '--runner', 'jest', '--runner', 'provino', '--runner', 'provino-native'],
+      io,
+      { paths },
+    ),
+    0,
+    out.join('\n'),
+  )
+  const text = out.join('\n')
+  assert.match(text, /^PASS provino-native \S+ app-2: 16\/16 tests passed/m)
+  const verdicts = text.match(
+    /^PASS status parity: 16\/16 reference tests have the same status; 2\/2 files; 0 candidate-only tests$/gm,
+  )
+  assert.equal(verdicts?.length, 2)
+})
+
+test('a provino-native report is compared with Jest’s by the candidate’s own file', async (t) => {
+  const suitesRoot = await scratchSuites(t)
+  const dir = suiteDir(spec, suitesRoot)
+  await mkdir(join(dir, 'jest'), { recursive: true })
+  await mkdir(join(dir, 'check'), { recursive: true })
+  const rootDir = await realpath(join(dir, 'jest'))
+  const cases: Record<string, readonly Case[]> = { 'tests/a.test.js': [['one', 1]] }
+  await writeFile(join(dir, 'check', 'jest.json'), jestReport(rootDir, cases))
+  const jest = convertJest(parseJestJson(jestReport(rootDir, cases), 'jest.json'), {
+    rootDir,
+    suite: spec.name,
+    runnerVersion: VERSIONS.jest,
+    env: readRunEnvironment({ jest: VERSIONS.jest, provino: VERSIONS.provino }),
+  })
+  await writeFile(join(dir, 'check', 'provino-native.json'), JSON.stringify(jest))
+  const parity = await checkStatusParity(spec, VERSIONS, {
+    paths: { ...DEFAULT_PATHS, suitesRoot },
+    candidate: 'provino-native',
+  })
+  assert.equal(parity.ok, parity.unavailable === undefined ? parity.ok : false, parity.unavailable)
+  assert.equal(parity.unavailable, undefined)
+  assert.equal(parity.statusMatched, 1)
+  // the default candidate reads provino.json, which is not there
+  await assert.rejects(
+    checkStatusParity(spec, VERSIONS, { paths: { ...DEFAULT_PATHS, suitesRoot } }),
+    { code: 'ENOENT' },
+  )
+  assert.match(
+    parityLines(unavailableParity('x'), 3, 'provino-native')[0] ?? '',
+    /could not compare jest and provino-native/,
+  )
 })

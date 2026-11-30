@@ -1,6 +1,7 @@
 import { pickDistinct, randomBelow, seededRandom } from '../internal/prng.ts'
 import { GRAPH_SIZE, graphFiles, graphName, simulate } from './graph.ts'
 import {
+  apiImport,
   commonFiles,
   FLAVOUR_DIR,
   type Flavour,
@@ -31,6 +32,7 @@ function renderAppTest(index: number, flavour: Flavour): string {
   const closure = (module: number): number => simulate([module], 1).visited
   return lines([
     ...prologue(flavour),
+    ...apiImport(flavour, ['describe', 'expect', 'test']),
     ...picks.map((pick) =>
       renderImport(flavour, {
         kind: 'namespace',

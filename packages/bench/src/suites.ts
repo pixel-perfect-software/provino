@@ -1,4 +1,4 @@
-import type { Dirent } from 'node:fs'
+import { type Dirent, existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +18,7 @@ import {
   FLAVOURS,
   type GeneratedFile,
   MAX_SUITE_FILES,
+  NATIVE_CONFIG,
   PROVINO_CONFIG,
   type ProvinoIsolation,
 } from './generators/render.ts'
@@ -178,7 +179,7 @@ async function inBatches<T>(items: readonly T[], work: (item: T) => Promise<void
 /**
  * Generates a suite into `<root>/<name>/`, idempotently: files with the right bytes are left
  * alone (so their mtimes and the runners' caches stay valid), changed files are rewritten, and
- * stale files in the `jest/` and `vitest/` trees are removed. `.cache/`, everything else in the
+ * stale files in the `jest/`, `vitest/` and `native/` trees are removed. `.cache/`, everything else in the
  * suite directory and anything under a `node_modules` directory inside those trees (Provino's
  * results cache, `jest/node_modules/.cache/provino/`) is untouched.
  * @public
@@ -229,17 +230,24 @@ export async function writeSuite(spec: SuiteSpec, root?: string): Promise<WriteS
 
 /**
  * The runners a suite can be checked and benchmarked under. `provino` is the `provino` bin, run on
- * the suite's `jest/` tree; `provino-vitest` is the same bin as `provino vitest run` on the suite's
+ * the suite's `jest/` tree; `provino-native` is the same bin on the suite's `native/` tree, which
+ * uses Provino's own API (`import { test } from 'provino'`); `provino-vitest` is the same bin as `provino vitest run` on the suite's
  * `vitest/` tree, which `check` runs and nothing times (B25).
  * @public
  */
-export type RunnerName = 'jest' | 'vitest' | 'provino' | 'provino-vitest'
+export type RunnerName = 'jest' | 'vitest' | 'provino' | 'provino-native' | 'provino-vitest'
 
 /**
  * The runners, in the order a bench lists them.
  * @public
  */
-export const RUNNERS: readonly RunnerName[] = ['jest', 'vitest', 'provino', 'provino-vitest']
+export const RUNNERS: readonly RunnerName[] = [
+  'jest',
+  'vitest',
+  'provino',
+  'provino-native',
+  'provino-vitest',
+]
 
 /**
  * The runners a timed run takes: every runner but `provino-vitest`, which `check` alone runs until
@@ -252,7 +260,37 @@ export type TimedRunnerName = Exclude<RunnerName, 'provino-vitest'>
  * The timed runners, in the order a bench lists them.
  * @public
  */
-export const TIMED_RUNNERS: readonly TimedRunnerName[] = ['jest', 'vitest', 'provino']
+export const TIMED_RUNNERS: readonly TimedRunnerName[] = [
+  'jest',
+  'vitest',
+  'provino',
+  'provino-native',
+]
+
+/**
+ * The runners that run the `provino` bin on a tree with isolation tiers, and so take `--bin`:
+ * each tier's config file.
+ */
+const TIERED: Readonly<Partial<Record<RunnerName, Readonly<Record<ProvinoIsolation, string>>>>> = {
+  provino: PROVINO_CONFIG,
+  'provino-native': NATIVE_CONFIG,
+}
+
+/**
+ * Which Provino bin a plan runs: `source` is `src/cli.ts` under `--conditions=provino-source` (it
+ * needs no build), `built` is `dist/cli.js` with no source condition, the program a user runs.
+ * Jest and Vitest ignore it.
+ * @public
+ */
+export type BinKind = 'source' | 'built'
+
+/**
+ * The bin kinds, in the order the usage text lists them.
+ * @public
+ */
+export const BIN_KINDS: readonly BinKind[] = ['source', 'built']
+
+const BUILT_BIN = join('dist', 'cli.js')
 
 /**
  * How each runner is started: the tree under the suite it runs in, the Node arguments before its
@@ -302,6 +340,16 @@ const RUNNER_SETUP: Readonly<
     cacheKind: 'provino',
     cacheDir: 'jest/node_modules/.cache/provino',
   },
+  'provino-native': {
+    subjectRunner: 'provino:native',
+    tree: 'native',
+    package: 'provino',
+    nodeArgs: ['--conditions=provino-source'],
+    config: NATIVE_CONFIG.registry,
+    args: ['run'],
+    cacheKind: 'provino',
+    cacheDir: 'native/node_modules/.cache/provino',
+  },
   'provino-vitest': {
     subjectRunner: 'provino:vitest',
     tree: 'vitest',
@@ -342,6 +390,8 @@ export interface RunnerPlan {
   readonly configPath: string
   /** Provino's isolation tier; `runner-default` for Jest and Vitest, which run at their defaults. */
   readonly isolation: IsolationMode
+  /** The Provino bin this plan runs; `source` for Jest and Vitest, which have no other. */
+  readonly bin: BinKind
 }
 
 /**
@@ -356,6 +406,11 @@ export interface RunnerPlan {
  * `registry`, the default, or `provino.none.config.mjs`). Jest and Vitest ignore it and run at their
  * defaults (`runner-default`).
  *
+ * `provino-native` is the same bin on the `native/` tree, with `provino.config.ts` (or
+ * `provino.none.config.ts`). `options.bin` is `source` by default; `built` runs the package's
+ * `dist/cli.js` without the source condition, and a package with no `dist` is
+ * `BENCH_RUNNER_NOT_BUILT`. `options.resolvePackage` is a test seam for where the package is.
+ *
  * Both Provino tiers share one tree and one set of cache directories. That is safe: a cold run
  * deletes them right before its own run, and Provino's results cache only orders the next run's
  * files (it never skips one), so a run of the other tier can't change what a run measures.
@@ -368,12 +423,13 @@ export function planRunner(
     readonly paths?: BenchPaths
     readonly extraArgs?: readonly string[]
     readonly isolation?: ProvinoIsolation
+    readonly bin?: BinKind
+    readonly resolvePackage?: (name: string) => RunnerPackage
   },
 ): RunnerPlan {
   const { repoRoot, suitesRoot } = options?.paths ?? DEFAULT_PATHS
   const setup = RUNNER_SETUP[runner]
   const {
-    nodeArgs,
     args: leading,
     cacheKind,
     tree = runner,
@@ -381,10 +437,22 @@ export function planRunner(
     cacheDir = join('.cache', cacheKind),
   } = setup
   const tier = options?.isolation ?? 'registry'
-  const isolation: IsolationMode = runner === 'provino' ? tier : 'runner-default'
-  const config = runner === 'provino' ? PROVINO_CONFIG[tier] : setup.config
+  const tiers = TIERED[runner]
+  const isolation: IsolationMode = tiers === undefined ? 'runner-default' : tier
+  const config = tiers === undefined ? setup.config : tiers[tier]
+  const bin: BinKind = options?.bin === 'built' && tiers !== undefined ? 'built' : 'source'
   const root = suiteDir(spec, suitesRoot)
-  const pkg = installedPackage(packageName)
+  const found = (options?.resolvePackage ?? installedPackage)(packageName)
+  const built = join(found.bin.slice(0, found.bin.length - found.binInPackage.length), BUILT_BIN)
+  if (bin === 'built' && !existsSync(built)) {
+    throw new BenchError(
+      'BENCH_RUNNER_NOT_BUILT',
+      `${built} does not exist; run pnpm build first (--bin built runs the built bin)`,
+    )
+  }
+  const pkg: RunnerPackage =
+    bin === 'built' ? { version: found.version, bin: built, binInPackage: BUILT_BIN } : found
+  const nodeArgs = bin === 'built' ? [] : setup.nodeArgs
   const cwd = join(root, tree)
   const args = [...leading, '--config', config, ...(options?.extraArgs ?? [])]
   const compileCache = join(root, '.cache', `node-${runner}`)
@@ -413,6 +481,7 @@ export function planRunner(
     command,
     configPath: relative(repoRoot, join(cwd, config)),
     isolation,
+    bin,
   }
 }
 

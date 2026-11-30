@@ -46,13 +46,15 @@ test('check and run both take provino beside jest', () => {
     () => parseCli(['run', 'app-5', '--runner', 'mocha']),
     (error) =>
       error instanceof BenchError &&
-      /must be jest or vitest or provino; got mocha/.test(error.message),
+      /must be jest or vitest or provino or provino-native; got mocha/.test(error.message),
   )
   assert.throws(
     () => parseCli(['check', 'app-5', '--runner', 'mocha']),
     (error) =>
       error instanceof BenchError &&
-      /must be jest or vitest or provino or provino-vitest; got mocha/.test(error.message),
+      /must be jest or vitest or provino or provino-native or provino-vitest; got mocha/.test(
+        error.message,
+      ),
   )
 })
 
@@ -64,7 +66,7 @@ test('check takes provino-vitest beside vitest, and a timed run refuses it', () 
     () => parseCli(['run', 'app-5', '--runner', 'provino-vitest']),
     (error) =>
       error instanceof BenchError &&
-      /must be jest or vitest or provino; got provino-vitest/.test(error.message),
+      /must be jest or vitest or provino or provino-native; got provino-vitest/.test(error.message),
   )
 })
 
@@ -304,4 +306,37 @@ test('runCli prints usage for help and exits 2 on a usage error, without running
   assert.equal(await runCli(['kill-check', 'app-500'], io), 2)
   assert.match(err.join('\n'), /BENCH_USAGE: kill-check takes no suite/)
   assert.equal(await runCli(['kill-check', '--dry-run', '--label', 'pinned'], io), 2)
+})
+
+test('provino-native is a timed runner, and --bin picks the Provino bin for check and run', () => {
+  const check = parseCli(['check', 'app-5', '--runner', 'jest', '--runner', 'provino-native'])
+  assert.equal(check.command === 'check' && check.runners.join(), 'jest,provino-native')
+  assert.equal(check.command === 'check' && check.bin, 'source')
+  const run = parseCli(['run', 'app-5', '--runner', 'provino-native', '--bin', 'built'])
+  assert.equal(run.command === 'run' && run.runners.join(), 'provino-native')
+  assert.equal(run.command === 'run' && run.bin, 'built')
+  assert.match(USAGE, /--runner provino-native/)
+  assert.match(USAGE, /--bin source\|built/)
+  assert.throws(
+    () => parseCli(['check', 'app-5', '--runner', 'jest', '--bin', 'dist']),
+    (error) =>
+      error instanceof BenchError && /--bin must be source or built; got dist/.test(error.message),
+  )
+})
+
+test('--bin applies to check and run only', () => {
+  for (const argv of [
+    ['list-tests', 'dir', '--bin', 'built'],
+    ['generate', 'app-5', '--bin', 'built'],
+    ['kill-check', '--bin', 'built'],
+  ]) {
+    assert.throws(
+      () => parseCli(argv),
+      (error) =>
+        error instanceof BenchError &&
+        error.code === 'BENCH_USAGE' &&
+        /--bin does not apply/.test(error.message),
+      argv.join(' '),
+    )
+  }
 })

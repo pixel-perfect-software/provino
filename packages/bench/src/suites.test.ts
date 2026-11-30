@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, readFile, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -254,7 +254,10 @@ test('every kind of suite ships a Provino config that says what its jest.config.
     )
     // the config is generated into .suites/, never committed: nothing but TypeScript is in the repo
     assert.equal(
-      files.some((generated) => generated.path.endsWith('provino.config.ts')),
+      files.some(
+        (generated) =>
+          generated.path.endsWith('provino.config.ts') && !generated.path.startsWith('native/'),
+      ),
       false,
     )
   }
@@ -343,6 +346,8 @@ test('the generated graph computes what the model says, in both flavours and any
     cjs: async (name) => cjs(`./src/graph/${name}.js`),
     esm: async (name) =>
       import(pathToFileURL(join(dir, 'vitest', 'src', 'graph', `${name}.js`)).href),
+    native: async (name) =>
+      import(pathToFileURL(join(dir, 'native', 'src', 'graph', `${name}.js`)).href),
   }
   const originalTz = process.env.TZ
   onTestFinished(() => {
@@ -351,7 +356,7 @@ test('the generated graph computes what the model says, in both flavours and any
   })
   for (const tz of ['UTC', 'Pacific/Auckland', 'America/Los_Angeles']) {
     process.env.TZ = tz
-    for (const flavour of ['cjs', 'esm'] as const) {
+    for (const flavour of ['cjs', 'esm', 'native'] as const) {
       for (const node of GRAPH) {
         const module = await loaded[flavour](node.name)
         for (const n of [0, 1, 7, 40]) {
@@ -574,4 +579,131 @@ test('a planned runner becomes a subject at the runner default isolation', () =>
   assert.equal(spec.argv, plan.argv)
   assert.equal(spec.cwd, plan.cwd)
   assert.equal(spec.caches, plan.caches)
+})
+
+test('the native tree has the Jest tree’s test names and bodies, with Provino’s API imported', () => {
+  for (const name of ['app-3', 'mock-heavy-3', 'isolate-heavy']) {
+    const files = buildSuite(suite(name))
+    const jestTests = under(files, 'jest/tests/')
+    const nativeTests = under(files, 'native/tests/')
+    assert.ok(jestTests.length > 0)
+    assert.deepEqual(
+      nativeTests.map((f) => f.path.replace('native/', '')),
+      jestTests.map((f) => f.path.replace('jest/', '')),
+    )
+    for (const [index, test] of jestTests.entries()) {
+      const twin = nativeTests[index]
+      assert.ok(twin)
+      assert.ok(body(test.contents) === body(twin.contents), `${test.path}: bodies differ`)
+      assert.match(twin.contents, /^import \{[^}]*\} from 'provino'$/m)
+      assert.equal(countMatches(twin.contents, /from 'provino'/g), 1)
+      assert.doesNotMatch(twin.contents, /\b(jest|vi)\./)
+      assert.doesNotMatch(twin.contents, /require\(/)
+    }
+    const sources = (dir: string): string[] =>
+      under(files, `${dir}/src/`).map((f) => f.path.slice(dir.length))
+    assert.deepEqual(sources('native'), sources('jest'))
+  }
+})
+
+test('the native tree ships a plain-object config per tier, a module package and a setup that imports its API', () => {
+  const files = buildSuite(suite('app-2'))
+  assert.equal(
+    file(files, 'native/provino.config.ts'),
+    [
+      'export default {',
+      "  isolation: 'registry',",
+      "  include: ['tests/**/*.test.js'],",
+      "  setupFiles: ['./setup.js'],",
+      '}',
+      '',
+    ].join('\n'),
+  )
+  assert.equal(
+    file(files, 'native/provino.none.config.ts'),
+    file(files, 'native/provino.config.ts').replace("'registry'", "'none'"),
+  )
+  assert.doesNotMatch(file(files, 'native/provino.config.ts'), /import /)
+  assert.equal(JSON.parse(file(files, 'native/package.json')).type, 'module')
+  const setup = file(files, 'native/setup.js')
+  assert.ok(setup.startsWith("import { afterEach, beforeEach, expect } from 'provino'\n"))
+  assert.equal(setup.slice(setup.indexOf('\n') + 1), file(files, 'jest/setup.js'))
+})
+
+test('a native mock-heavy file hoists three mock(...) lines above its other imports, none in its consumer', () => {
+  const files = buildSuite(suite('mock-heavy-3'))
+  for (const generated of under(files, 'native/tests/')) {
+    const lines = generated.contents.split('\n')
+    assert.equal(lines[0], "import { describe, expect, fn, mock, test } from 'provino'")
+    const mocks = lines.flatMap((line, at) => (line.startsWith('mock(') ? [at] : []))
+    assert.equal(mocks.length, 3, generated.path)
+    const firstImport = lines.findIndex((line, at) => at > 0 && line.startsWith('import '))
+    assert.ok(
+      mocks.every((at) => at < firstImport),
+      generated.path,
+    )
+    assert.match(
+      lines[mocks[0] ?? 0] ?? '',
+      /^mock\('\.\.\/src\/graph\/m\d\d\.js', \(\) => \(\{ name: 'm\d\d', compute: fn\(\(\) => \d+\) \}\)\)$/,
+    )
+  }
+  for (const consumer of under(files, 'native/src/consumers/')) {
+    assert.doesNotMatch(consumer.contents, /mock\(|from 'provino'/)
+  }
+})
+
+test('the provino-native plan runs the bin from source on the native tree, its caches inside the listed one', () => {
+  const plan = planRunner(suite('app-5'), 'provino-native', { extraArgs: ['--no-cache'] })
+  assert.equal(plan.argv[1], '--conditions=provino-source')
+  assert.ok(plan.argv[2]?.endsWith('/packages/provino/src/cli.ts'), plan.argv[2])
+  assert.deepEqual(plan.argv.slice(3), ['run', '--config', 'provino.config.ts', '--no-cache'])
+  assert.ok(plan.cwd.endsWith('/.suites/app-5/native'))
+  assert.equal(plan.configPath, 'packages/bench/.suites/app-5/native/provino.config.ts')
+  assert.equal(plan.isolation, 'registry')
+  assert.equal(plan.bin, 'source')
+  assert.deepEqual(
+    plan.caches.map((cache) => [cache.kind, cache.path.split('.suites/app-5/')[1]]),
+    [
+      ['provino', 'native/node_modules/.cache/provino'],
+      ['node-compile', '.cache/node-provino-native'],
+    ],
+  )
+  const provinoCache = plan.caches.find((cache) => cache.kind === 'provino')
+  assert.ok(provinoCache !== undefined)
+  assert.equal(transformCacheDir(plan.cwd), join(provinoCache.path, 't'))
+  assert.equal(
+    plan.command,
+    'cd packages/bench/.suites/app-5/native && NODE_COMPILE_CACHE=../.cache/node-provino-native node --conditions=provino-source ../../../node_modules/provino/src/cli.ts run --config provino.config.ts --no-cache',
+  )
+  assert.equal(toSubjectSpec(plan).subject.runner, 'provino:native')
+  const none = planRunner(suite('app-5'), 'provino-native', { isolation: 'none' })
+  assert.equal(none.isolation, 'none')
+  assert.deepEqual(none.argv.slice(3), ['run', '--config', 'provino.none.config.ts'])
+  assert.deepEqual(none.caches, plan.caches)
+})
+
+test('bin built drops the source condition and runs dist/cli.js; a package with no dist is BENCH_RUNNER_NOT_BUILT', async (t) => {
+  const root = await scratch(t, 'bench-bin-')
+  const dist = join(root, 'provino', 'dist')
+  await mkdir(dist, { recursive: true })
+  await writeFile(join(dist, 'cli.js'), '')
+  const resolvePackage = (): { version: string; bin: string; binInPackage: string } => ({
+    version: '9.9.9',
+    bin: join(root, 'provino', 'src', 'cli.ts'),
+    binInPackage: join('src', 'cli.ts'),
+  })
+  for (const runner of ['provino', 'provino-native'] as const) {
+    const plan = planRunner(suite('app-5'), runner, { bin: 'built', resolvePackage })
+    assert.equal(plan.bin, 'built')
+    assert.equal(plan.argv[1], join(dist, 'cli.js'))
+    assert.ok(!plan.argv.includes('--conditions=provino-source'))
+    assert.match(plan.command, /node \S+\/dist\/cli\.js run --config /)
+  }
+  // jest and vitest have no other bin
+  assert.equal(planRunner(suite('app-5'), 'jest', { bin: 'built' }).bin, 'source')
+  await rm(dist, { recursive: true })
+  assert.throws(
+    () => planRunner(suite('app-5'), 'provino-native', { bin: 'built', resolvePackage }),
+    code('BENCH_RUNNER_NOT_BUILT'),
+  )
 })

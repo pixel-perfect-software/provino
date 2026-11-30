@@ -1,23 +1,28 @@
 /**
- * The two source flavours every suite is generated in, from one model. `cjs` is CommonJS, which
+ * The three source flavours every suite is generated in, from one model. `cjs` is CommonJS, which
  * Jest runs at its defaults with no ESM flags. `esm` is ES modules, which `vi.mock` needs: it
- * can't intercept `require`, and Vite can't inline CommonJS source.
+ * can't intercept `require`, and Vite can't inline CommonJS source. `native` is ES modules for
+ * Provino's own API: each test file imports what it uses from `provino` (no globals).
  * @public
  */
-export type Flavour = 'cjs' | 'esm'
+export type Flavour = 'cjs' | 'esm' | 'native'
 
 /**
  * The flavours in generation order.
  * @public
  */
-export const FLAVOURS: readonly Flavour[] = ['cjs', 'esm']
+export const FLAVOURS: readonly Flavour[] = ['cjs', 'esm', 'native']
 
 /**
  * The directory a flavour's tree lives in under the suite: `jest/` for CommonJS, `vitest/` for
- * ESM.
+ * ESM, `native/` for Provino's own API.
  * @public
  */
-export const FLAVOUR_DIR: Readonly<Record<Flavour, string>> = { cjs: 'jest', esm: 'vitest' }
+export const FLAVOUR_DIR: Readonly<Record<Flavour, string>> = {
+  cjs: 'jest',
+  esm: 'vitest',
+  native: 'native',
+}
 
 /**
  * One generated file. `path` is relative to the suite directory and uses `/`.
@@ -59,6 +64,15 @@ export function renderImport(flavour: Flavour, binding: Binding): string {
         ? `const ${binding.name} = require(${from})`
         : `import * as ${binding.name} from ${from}`
   }
+}
+
+/**
+ * The import of Provino's test API a native test file starts with, and nothing for the other
+ * flavours (Jest and Vitest read globals). `names` are the ones the file uses.
+ * @public
+ */
+export function apiImport(flavour: Flavour, names: readonly string[]): readonly string[] {
+  return flavour === 'native' ? [`import { ${names.join(', ')} } from 'provino'`] : []
 }
 
 /**
@@ -141,6 +155,16 @@ export const PROVINO_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
   none: 'provino.none.config.mjs',
 }
 
+/**
+ * Each Provino tier's config file in the `native/` tree. A plain object with no imports, so
+ * loading it costs nothing.
+ * @public
+ */
+export const NATIVE_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
+  registry: 'provino.config.ts',
+  none: 'provino.none.config.ts',
+}
+
 const PROVINO_ISOLATIONS = Object.keys(PROVINO_CONFIG) as ProvinoIsolation[]
 
 /**
@@ -160,8 +184,10 @@ const PROVINO_ISOLATIONS = Object.keys(PROVINO_CONFIG) as ProvinoIsolation[]
  * suites' other `.js` files, so the repository holds no `.js` or `.mjs` (D13).
  *
  * The setup file registers a custom matcher with `expect.extend` and global `beforeEach` and
- * `afterEach` hooks that count their calls. It uses only globals, so it is the same bytes in both
- * flavours.
+ * `afterEach` hooks that count their calls. It uses only globals, so it is the same bytes in the
+ * Jest and Vitest trees; the native tree's has one `import` line from `provino` first, then the
+ * same body. The native config is `provino.config.ts` (`provino.none.config.ts` for the `none`
+ * tier), a plain object.
  * @public
  */
 export function commonFiles(suite: string, flavour: Flavour): readonly GeneratedFile[] {
@@ -173,6 +199,7 @@ export function commonFiles(suite: string, flavour: Flavour): readonly Generated
   const setup = file(
     'setup.js',
     lines([
+      ...apiImport(flavour, ['afterEach', 'beforeEach', 'expect']),
       'globalThis.benchHooks = { before: 0, after: 0 }',
       '',
       'expect.extend({',
@@ -219,6 +246,24 @@ export function commonFiles(suite: string, flavour: Flavour): readonly Generated
         }),
       ),
       ...PROVINO_ISOLATIONS.map(provinoConfig),
+      setup,
+    ]
+  }
+  if (flavour === 'native') {
+    const nativeConfig = (isolation: ProvinoIsolation): GeneratedFile =>
+      file(
+        NATIVE_CONFIG[isolation],
+        lines([
+          'export default {',
+          `  isolation: '${isolation}',`,
+          "  include: ['tests/**/*.test.js'],",
+          "  setupFiles: ['./setup.js'],",
+          '}',
+        ]),
+      )
+    return [
+      file('package.json', json({ name: `bench-${suite}-native`, private: true, type: 'module' })),
+      ...PROVINO_ISOLATIONS.map(nativeConfig),
       setup,
     ]
   }

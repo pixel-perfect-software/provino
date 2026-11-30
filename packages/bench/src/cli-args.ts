@@ -8,6 +8,8 @@ import { errorMessage } from './internal/guards.ts'
 import { parseLabel, runsProblem } from './report.ts'
 import { DEFAULT_COLD_RUNS, DEFAULT_WARM_RUNS } from './run-bench.ts'
 import {
+  BIN_KINDS,
+  type BinKind,
   parseSuiteName,
   RUNNERS,
   type RunnerName,
@@ -28,6 +30,8 @@ export type CliCommand =
       readonly command: 'check'
       readonly suite: SuiteSpec
       readonly runners: readonly RunnerName[]
+      /** Which Provino bin the Provino runners run. */
+      readonly bin: BinKind
       /** The longest one run may take, in milliseconds. */
       readonly timeoutMs: number
     }
@@ -35,6 +39,8 @@ export type CliCommand =
       readonly command: 'run'
       readonly suite: SuiteSpec
       readonly runners: readonly TimedRunnerName[]
+      /** Which Provino bin the Provino runners run. */
+      readonly bin: BinKind
       readonly warm: number
       readonly cold: number
       readonly label: BenchLabel
@@ -63,8 +69,10 @@ export const USAGE: string = `provino-bench: Provino's benchmark protocol (Track
 
 Usage:
   provino-bench generate <suite>
-  provino-bench check <suite> --runner jest [--runner vitest] [--runner provino] [--runner provino-vitest] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
-  provino-bench run <suite> --runner jest|vitest|provino [--runner ...]
+  provino-bench check <suite> --runner jest [--runner vitest] [--runner provino] [--runner provino-native]
+                    [--runner provino-vitest] [--bin source|built] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+  provino-bench run <suite> --runner jest|vitest|provino|provino-native [--runner ...]
+                    [--bin source|built]
                     [--warm ${DEFAULT_WARM_RUNS}] [--cold ${DEFAULT_COLD_RUNS}] [--label local|desktop|pinned]
                     [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}] [--out <file>] [--machine-id <id>]
   provino-bench kill-check [--label local|desktop|pinned] [--dry-run] [--out <file>]
@@ -77,6 +85,11 @@ Usage:
 Suites: app-N, mock-heavy-N (N from 1 to 9999), isolate-heavy.
 Runners: jest, vitest, and provino, which runs the provino bin on the suite's jest/ tree (all cores
   but one, the default) at isolation registry, with its results cache kept (it only orders files).
+  provino-native runs the same bin on the suite's native/ tree, which uses Provino's own API
+  (\`import { test, expect } from 'provino'\`), with its own config (provino.config.ts).
+  --bin picks which Provino bin the provino and provino-native runners run: source (the default,
+  \`src/cli.ts\` under --conditions=provino-source, no build needed) or built (\`dist/cli.js\`, what a
+  user runs; it needs \`pnpm build\` first). Jest and Vitest ignore it.
   provino-vitest (check only) runs \`provino vitest run\` on the suite's vitest/ tree, judged on
   Vitest's JSON report; nothing times it yet.
   \`check\` requires every test to pass; with --runner jest in the same check it also requires
@@ -114,6 +127,7 @@ and pinned refuse a dirty git tree; a local record on one says dirty.`
 const options = {
   'dry-run': { type: 'boolean' },
   runner: { type: 'string', multiple: true },
+  bin: { type: 'string' },
   warm: { type: 'string' },
   cold: { type: 'string' },
   label: { type: 'string' },
@@ -145,8 +159,8 @@ const COMMAND_OPTIONS: Readonly<
 > = {
   generate: [],
   'list-tests': [],
-  check: ['runner', 'timeout'],
-  run: ['runner', 'warm', 'cold', 'label', 'out', 'machine-id', 'timeout'],
+  check: ['runner', 'bin', 'timeout'],
+  run: ['runner', 'bin', 'warm', 'cold', 'label', 'out', 'machine-id', 'timeout'],
   'kill-check': ['label', 'dry-run', 'out', 'machine-id', 'timeout'],
   instructions: [
     'legs',
@@ -209,6 +223,13 @@ function onlyOptions(
       throw usage(`--${name} does not apply to ${command}`)
     }
   }
+}
+
+function binKind(value: string | undefined): BinKind {
+  if (value === undefined) return 'source'
+  const bin = BIN_KINDS.find((candidate) => candidate === value)
+  if (bin === undefined) throw usage(`--bin must be ${BIN_KINDS.join(' or ')}; got ${value}`)
+  return bin
 }
 
 function runners<Allowed extends RunnerName>(
@@ -315,6 +336,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
         command,
         suite,
         runners: runners(values.runner, RUNNERS),
+        bin: binKind(values.bin),
         timeoutMs: timeoutMs(values.timeout),
       }
     case 'run': {
@@ -329,6 +351,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
         command,
         suite,
         runners: runners(values.runner, TIMED_RUNNERS),
+        bin: binKind(values.bin),
         warm,
         cold,
         ...recordOptions(values, label),

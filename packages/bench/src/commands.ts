@@ -18,7 +18,13 @@ import {
 } from './kill-check.ts'
 import { listTestsCommand, type TestLists } from './list-tests.ts'
 import { persistRecord, prepareOutput } from './output.ts'
-import { checkStatusParity, parityLines, type StatusParity, unavailableParity } from './parity.ts'
+import {
+  checkStatusParity,
+  type ParityCandidate,
+  parityLines,
+  type StatusParity,
+  unavailableParity,
+} from './parity.ts'
 import {
   buildRecord,
   defaultMachineId,
@@ -133,7 +139,9 @@ async function runCommand(
 ): Promise<number> {
   const { suite, label } = command
   const { ref, out } = await prepareRun(command, suite.name, deps, paths)
-  const plans = command.runners.map((runner) => planRunner(suite, runner, { paths }))
+  const plans = command.runners.map((runner) =>
+    planRunner(suite, runner, { paths, bin: command.bin }),
+  )
   const environment = readRunEnvironment(
     Object.fromEntries(plans.map((plan) => [plan.runner, plan.version])),
   )
@@ -327,7 +335,10 @@ async function killCheckCommand(
   return outcome === 'GO' ? 0 : 1
 }
 
-// The `check` command: each runner once, then Provino against Jest when both ran and passed.
+const PARITY_CANDIDATES: readonly ParityCandidate[] = ['provino', 'provino-native']
+
+// The `check` command: each runner once, then each Provino runner against Jest when both ran and
+// passed.
 async function checkCommand(
   command: Extract<CliCommand, { readonly command: 'check' }>,
   io: CliIo,
@@ -340,6 +351,7 @@ async function checkCommand(
     const result = await checkRunner(command.suite, runner, {
       paths,
       timeoutMs: command.timeoutMs,
+      bin: command.bin,
     })
     results.set(runner, result)
     const { summary } = result
@@ -355,10 +367,11 @@ async function checkCommand(
       for (const detail of result.details) io.out(`  ${detail}`)
     }
   }
-  // Provino against Jest, once both have passed: every test the same status.
+  // Each Provino runner against Jest, once both have passed: every test the same status.
   const jest = results.get('jest')
-  const provino = results.get('provino')
-  if (jest !== undefined && provino !== undefined) {
+  for (const candidate of PARITY_CANDIDATES) {
+    const provino = results.get(candidate)
+    if (jest === undefined || provino === undefined) continue
     if (jest.ok && provino.ok) {
       // The reports the runs were judged on are compared, not read and validated again.
       const reports = {
@@ -368,12 +381,12 @@ async function checkCommand(
       const parity = await checkStatusParity(
         command.suite,
         { jest: jest.version, provino: provino.version },
-        { paths, reports },
+        { paths, reports, candidate },
       )
-      for (const line of parityLines(parity)) io.out(line)
+      for (const line of parityLines(parity, 3, candidate)) io.out(line)
       if (!parity.ok) failed = true
     } else {
-      io.out('status parity: not compared, because a run above failed')
+      io.out(`status parity (${candidate}): not compared, because a run above failed`)
     }
   }
   return failed ? 1 : 0

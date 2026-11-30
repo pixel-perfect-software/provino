@@ -60,8 +60,16 @@ export function unavailableParity(reason: string): StatusParity {
 }
 
 /**
- * Compares the reports `checkRunner` wrote for Jest and Provino on a suite
- * (`<suite>/check/jest.json` and `provino.json`). Jest's is converted with the suite's `jest/`
+ * The Provino runners whose run `checkStatusParity` can compare with Jest's.
+ * @public
+ */
+export type ParityCandidate = 'provino' | 'provino-native'
+
+/**
+ * Compares the reports `checkRunner` wrote for Jest and a Provino candidate on a suite
+ * (`<suite>/check/jest.json` and `<candidate>.json`; `options.candidate` is `provino`, on the
+ * `jest/` tree, or `provino-native`, on the `native/` tree, whose test files have the same names
+ * and so the same keys). Jest's is converted with the suite's `jest/`
  * directory as the root (its real path, the way Provino reports it), and `diffRuns` compares them
  * by test key with no exclusions, messages, console or trace off: the check is on statuses. Any
  * diff but `passing-assertions` fails it, so a file or test in one run only does too. A report
@@ -74,6 +82,7 @@ export async function checkStatusParity(
   versions: { readonly jest: string; readonly provino: string },
   options?: {
     readonly paths?: BenchPaths
+    readonly candidate?: ParityCandidate
     readonly reports?: {
       readonly jest?: ReturnType<typeof parseJestJson>
       readonly provino?: NormalizedRun
@@ -83,7 +92,8 @@ export async function checkStatusParity(
   const paths = options?.paths ?? DEFAULT_PATHS
   const dir = suiteDir(spec, paths.suitesRoot)
   const jestPath = join(dir, 'check', 'jest.json')
-  const provinoPath = join(dir, 'check', 'provino.json')
+  const candidate = options?.candidate ?? 'provino'
+  const provinoPath = join(dir, 'check', `${candidate}.json`)
   try {
     const rootDir = await realpath(join(dir, 'jest'))
     const jestJson =
@@ -118,8 +128,8 @@ export async function checkStatusParity(
   }
 }
 
-function describeDiff(diff: ParityDiff): string {
-  return `${diff.key} ${diff.kind}: jest ${diff.ref ?? '(none)'}, provino ${diff.cand ?? '(none)'}`
+function describeDiff(diff: ParityDiff, candidate: ParityCandidate): string {
+  return `${diff.key} ${diff.kind}: jest ${diff.ref ?? '(none)'}, ${candidate} ${diff.cand ?? '(none)'}`
 }
 
 /**
@@ -127,14 +137,19 @@ function describeDiff(diff: ParityDiff): string {
  * examples of each kind of diff.
  * @public
  */
-export function parityLines(parity: StatusParity, limit = 3): readonly string[] {
+export function parityLines(
+  parity: StatusParity,
+  limit = 3,
+  candidate: ParityCandidate = 'provino',
+): readonly string[] {
   if (parity.unavailable !== undefined) {
-    return [`FAIL status parity: could not compare jest and provino: ${parity.unavailable}`]
+    return [`FAIL status parity: could not compare jest and ${candidate}: ${parity.unavailable}`]
   }
   const lines = [
     `${parity.ok ? 'PASS' : 'FAIL'} status parity: ${parity.statusMatched}/${parity.referenceTests} reference tests have the same status; ${parity.filesMatched}/${parity.files} files; ${parity.candidateOnlyTests} candidate-only tests`,
   ]
-  for (const diff of parity.failing.slice(0, limit)) lines.push(`  ${describeDiff(diff)}`)
+  for (const diff of parity.failing.slice(0, limit))
+    lines.push(`  ${describeDiff(diff, candidate)}`)
   if (parity.failing.length > limit) lines.push(`  ... and ${parity.failing.length - limit} more`)
   if (parity.assertionDiffs.length === 0) {
     lines.push('passing-assertion diffs: 0')
@@ -142,7 +157,8 @@ export function parityLines(parity: StatusParity, limit = 3): readonly string[] 
     lines.push(
       `passing-assertion diffs: ${parity.assertionDiffs.length} tests (reported, not a failure: the check is on statuses)`,
     )
-    for (const diff of parity.assertionDiffs.slice(0, limit)) lines.push(`  ${describeDiff(diff)}`)
+    for (const diff of parity.assertionDiffs.slice(0, limit))
+      lines.push(`  ${describeDiff(diff, candidate)}`)
   }
   return lines
 }
