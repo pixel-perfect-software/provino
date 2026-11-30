@@ -4,7 +4,7 @@ Reference sections moved out of `CLAUDE.md` to keep it short. Never loaded autom
 
 ## `provino-bench profile` (B29a)
 
-`pnpm provino-bench profile <suite> --runner provino|provino-native|jest [--bin source|built] [--cache warm|cold] [--pool forks|threads] [--maxWorkers n] [--interval <us>] [--out <dir>] [--timeout <min>]`, and `profile --self` for this repository's own test run (`pnpm test:provino`'s command; it needs `pnpm build` and takes no suite or `--runner`). The flag is `--maxWorkers`, as in `provino run`. `--pool` is refused with `--runner jest`, which picks its own workers.
+`pnpm provino-bench profile <suite> --runner provino|provino-native|jest [--bin source|built] [--cache warm|cold] [--pool forks|threads] [--maxWorkers n] [--interval <us>] [--out <dir>] [--timeout <min>]`, and `profile --self` for this repository's own test run (the root `package.json`'s `test:provino` script, read from it; it needs `pnpm build` and takes no suite or `--runner`). The flag is `--maxWorkers`, as in `provino run`. `--pool` and `--bin` are refused with `--runner jest`, which picks its own workers and has no Provino bin.
 
 **What it does.** One run under `node --cpu-prof`: the coordinator and every worker write a `.cpuprofile`. Forked workers do, and so do worker threads (`--pool threads`) and Jest's workers. `--cache warm` (the default) does one unprofiled run first to fill the caches; `cold` deletes them. The output directory (default `.results/profiles/<time>-<suite>-<runner>-<bin>-<sha7>/`, which must not exist) holds the profiles, `summary.json` and `summary.txt`, whose first line says the profiler slows the run. Compare shares, never its milliseconds with a timed run; it is `local` at best and never a result.
 
@@ -17,4 +17,4 @@ Reference sections moved out of `CLAUDE.md` to keep it short. Never loaded autom
 - Also printed: per-worker boot and the top self-time functions.
 - `--runner jest` is summarized by package only (no phase rows for Jest's internals).
 
-**Seams for tests.** `run.ts` takes `ProfileDeps` (`paths`, `now`); `cpuprofile.ts`, `phases.ts` and `summary.ts` are pure, with tests on small hand-built profiles.
+**Seams for tests.** `run.ts` takes `ProfileDeps` (`paths`, `now`); `cpuprofile.ts`, `phases.ts` and `summary.ts` are pure, with tests on small hand-built profiles (`test-support.ts`). `summary.ts` digests one profile at a time (`digestProfile`: time summed per call-tree node, each node classified once) and `mergeDigests` puts the digests together. The rules in `phases.ts` name functions of the runner (`RULE_FUNCTIONS`); a test holds each name to the packages' sources, so a rename that would move samples to `unattributed` fails it.
