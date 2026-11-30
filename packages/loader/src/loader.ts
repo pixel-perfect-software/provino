@@ -26,7 +26,7 @@ import {
   resolveOrMissing,
   toModuleId,
 } from './internal/records.ts'
-import { activate, promoteLearned, takeLearned } from './internal/reevaluate.ts'
+import { adoptLearnedInProcess, promoteLearned, seed, takeLearned } from './internal/reevaluate.ts'
 import { type FileContext, NO_FILE, Registry } from './internal/registry.ts'
 import { blankHashbang } from './internal/source.ts'
 import { isEvaluableExternal } from './internal/third-party.ts'
@@ -56,10 +56,13 @@ export const createLoader: CreateLoader = (options) => {
     state.host === null ? options.resolver : hostAwareResolver(state.host, options.resolver)
   // The `none` tier: one instance map for every file in the worker.
   const shared = new Registry(state, true)
+  const reevaluates = reevaluatesExternals(options.policy)
 
   function fileRegistry(testFile: string, registryOptions: FileRegistryOptions): FileRegistry {
     if (registryOptions.tier === 'realm') throw notYet('the realm tier')
-    // What an earlier file's loads learned is evaluated per file from this one on (D127).
+    // What an earlier file's loads learned is evaluated per file from this one on (D127), and so is
+    // what another worker of this process learned, whose evaluation Node holds.
+    if (reevaluates) adoptLearnedInProcess(state.reevaluate, state.evaluable)
     promoteLearned(state.reevaluate)
     const registry = registryOptions.tier === 'none' ? shared : new Registry(state)
     const importer = (parent: ModuleId | null | undefined): string => parent ?? testFile
@@ -228,7 +231,7 @@ export const createLoader: CreateLoader = (options) => {
     },
     watchExternalLoads: (watcher) => {
       // With the policy off nothing is watched, so no window is ever opened.
-      if (!reevaluatesExternals(options.policy)) return () => {}
+      if (!reevaluates) return () => {}
       state.reevaluate.watchers.add(watcher)
       return () => {
         state.reevaluate.watchers.delete(watcher)
@@ -236,10 +239,10 @@ export const createLoader: CreateLoader = (options) => {
     },
     takeLearnedExternals: () => takeLearned(state.reevaluate),
     reevaluateExternals: (paths) => {
-      if (!reevaluatesExternals(options.policy)) return
+      if (!reevaluates) return
       // A set from an earlier run may name a file a reinstall removed, or one the loader can't
       // evaluate itself: those stay shared.
-      activate(
+      seed(
         state.reevaluate,
         paths.filter((path) => isEvaluableExternal(path, state.inlineRules) && existsSync(path)),
       )
