@@ -9,8 +9,10 @@ import {
   PROFILE_CACHES,
   PROFILE_POOLS,
   PROFILE_RUNNERS,
+  type ProfileCache,
+  type ProfilePool,
   type ProfileRunner,
-} from './profile/summary.ts'
+} from './profile/options.ts'
 import { parseLabel, runsProblem } from './report.ts'
 import { DEFAULT_COLD_RUNS, DEFAULT_WARM_RUNS } from './run-bench.ts'
 import {
@@ -73,8 +75,8 @@ export type CliCommand =
             readonly suite: SuiteSpec
             readonly runner: ProfileRunner
             readonly bin: BinKind
-            readonly cache: (typeof PROFILE_CACHES)[number]
-            readonly pool: (typeof PROFILE_POOLS)[number] | undefined
+            readonly cache: ProfileCache
+            readonly pool: ProfilePool | undefined
             readonly maxWorkers: number | undefined
           }
         | { readonly kind: 'self' }

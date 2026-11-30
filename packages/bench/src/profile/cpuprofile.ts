@@ -1,4 +1,5 @@
 import { BenchError } from '../errors.ts'
+import { finite, isRecord } from '../internal/guards.ts'
 
 /**
  * One call frame of a V8 CPU profile.
@@ -46,14 +47,6 @@ function invalid(source: string, why: string, cause?: unknown): BenchError {
   })
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function finite(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
-}
-
 function numbers(source: string, value: unknown, name: string): readonly number[] {
   if (!Array.isArray(value) || !value.every(finite)) {
     throw invalid(source, `${name} is not an array of numbers`)
@@ -95,24 +88,23 @@ export function parseCpuProfile(text: string, source: string): CpuProfile {
     )
   }
   if (!Array.isArray(raw.nodes) || raw.nodes.length === 0) throw invalid(source, 'it has no nodes')
+  // Two passes over the raw nodes: the frames, then each child's parent.
+  const rawNodes: readonly unknown[] = raw.nodes
   const frames = new Map<number, CpuFrame>()
-  const children = new Map<number, readonly number[]>()
-  for (const node of raw.nodes as readonly unknown[]) {
+  for (const node of rawNodes) {
     if (!isRecord(node) || !finite(node.id)) throw invalid(source, 'a node has no numeric id')
     if (frames.has(node.id)) throw invalid(source, `node ${node.id} appears twice`)
     frames.set(node.id, frameOf(source, node.callFrame, node.id))
-    children.set(
-      node.id,
-      node.children === undefined ? [] : numbers(source, node.children, 'children'),
-    )
   }
   const parents = new Map<number, number>()
-  for (const [id, list] of children) {
-    for (const child of list) {
-      if (!frames.has(child))
-        throw invalid(source, `node ${id} names a child ${child} that is missing`)
+  for (const node of rawNodes) {
+    if (!isRecord(node) || !finite(node.id) || node.children === undefined) continue
+    for (const child of numbers(source, node.children, 'children')) {
+      if (!frames.has(child)) {
+        throw invalid(source, `node ${node.id} names a child ${child} that is missing`)
+      }
       if (parents.has(child)) throw invalid(source, `node ${child} has two parents`)
-      parents.set(child, id)
+      parents.set(child, node.id)
     }
   }
   const nodes = new Map<number, CpuNode>()
@@ -122,8 +114,12 @@ export function parseCpuProfile(text: string, source: string): CpuProfile {
   if (samples.length !== timeDeltas.length) {
     throw invalid(source, `it has ${samples.length} samples and ${timeDeltas.length} timeDeltas`)
   }
+  // Samples run in long stretches of one node: look a node up when the id changes.
+  let checked: number | undefined
   for (const id of samples) {
+    if (id === checked) continue
     if (!nodes.has(id)) throw invalid(source, `a sample is in node ${id}, which does not exist`)
+    checked = id
   }
   return { source, startTime, endTime, nodes, samples, timeDeltas }
 }
@@ -145,17 +141,6 @@ export function stackOfNode(profile: CpuProfile, id: number): readonly CpuFrame[
 }
 
 /**
- * The stack sample `index` was taken in, innermost first.
- * @public
- */
-export function stackOf(profile: CpuProfile, index: number): readonly CpuFrame[] {
-  const id = profile.samples[index]
-  if (id === undefined)
-    throw new RangeError(`sample ${index} is outside 0..${profile.samples.length - 1}`)
-  return stackOfNode(profile, id)
-}
-
-/**
  * When each sample was taken, in V8's microseconds: `startTime` plus the running sum of
  * `timeDeltas`.
  * @public
@@ -172,11 +157,14 @@ export function sampleTimes(profile: CpuProfile): Float64Array {
 
 /**
  * How long each sample stands for, in microseconds: the time to the next sample (the last one to
- * `endTime`), never negative. They add up to the profile's span.
+ * `endTime`), never negative. They add up to the profile's span. `times` is `sampleTimes(profile)`, for a
+ * caller that has it already.
  * @public
  */
-export function sampleDurations(profile: CpuProfile): Float64Array {
-  const times = sampleTimes(profile)
+export function sampleDurations(
+  profile: CpuProfile,
+  times: Float64Array = sampleTimes(profile),
+): Float64Array {
   const durations = new Float64Array(times.length)
   for (let index = 0; index < times.length; index++) {
     const next = index + 1 < times.length ? times[index + 1] : profile.endTime

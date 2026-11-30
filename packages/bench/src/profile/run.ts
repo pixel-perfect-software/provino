@@ -20,15 +20,17 @@ import {
   type RunnerPlan,
   writeSuite,
 } from '../suites.ts'
-import { type CpuProfile, parseCpuProfile } from './cpuprofile.ts'
+import { parseCpuProfile } from './cpuprofile.ts'
+import type { ProfileRunner } from './options.ts'
 import type { PhaseRoots } from './phases.ts'
 import {
   factsOfRun,
+  digestProfile,
   formatProfileSummary,
+  mergeDigests,
+  type ProfileDigest,
   type ProfileMeta,
-  type ProfileRunner,
   type RunFacts,
-  summarizeProfiles,
 } from './summary.ts'
 
 /**
@@ -104,11 +106,20 @@ function profiled(launch: Launch, cpuDir: string, intervalUs: number): Launch {
   }
 }
 
-async function readProfiles(cpuDir: string): Promise<readonly CpuProfile[]> {
+// One profile at a time: each is parsed, digested and dropped, so a run's profiles (tens of
+// megabytes each for a long run) are never all in memory together.
+async function digestProfiles(
+  cpuDir: string,
+  roots: PhaseRoots | undefined,
+  repoRoot: string,
+): Promise<readonly ProfileDigest[]> {
   const names = (await readdir(cpuDir)).filter((name) => name.endsWith('.cpuprofile')).sort()
-  return await Promise.all(
-    names.map(async (name) => parseCpuProfile(await readFile(join(cpuDir, name), 'utf8'), name)),
-  )
+  const digests: ProfileDigest[] = []
+  for (const name of names) {
+    const profile = parseCpuProfile(await readFile(join(cpuDir, name), 'utf8'), name)
+    digests.push(digestProfile(profile, roots, repoRoot))
+  }
+  return digests
 }
 
 /**
@@ -247,15 +258,15 @@ export async function profileCommand(
 
   const run = await runPlanned(profiled(launch, cpuDir, command.intervalUs), command.timeoutMs)
   const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
-  const [profiles, facts] = await Promise.all([
-    readProfiles(cpuDir),
+  const [digests, facts] = await Promise.all([
+    digestProfiles(cpuDir, roots, paths.repoRoot),
     readFacts(runner, reportPath, {
       rootDir: launch.cwd,
       suite: name,
       version: versionOf,
     }),
   ])
-  if (profiles.length === 0) {
+  if (digests.length === 0) {
     if (run.timedOut) {
       throw new BenchError(
         'BENCH_PROFILE_INVALID',
@@ -286,11 +297,11 @@ export async function profileCommand(
     failure: problems.length === 0 ? undefined : problems.join('; '),
     notes,
   }
-  const summary = summarizeProfiles(profiles, facts, run.wallMs, meta)
+  const summary = mergeDigests(digests, facts, run.wallMs, meta)
   if (roots !== undefined && summary.workers === 0) {
     throw new BenchError(
       'BENCH_PROFILE_INVALID',
-      `the run wrote no worker profile (${profiles.length} profile files): the workers did not take --cpu-prof from the coordinator's execArgv, or no file ran`,
+      `the run wrote no worker profile (${digests.length} profile files): the workers did not take --cpu-prof from the coordinator's execArgv, or no file ran`,
     )
   }
   const lines = formatProfileSummary(summary)

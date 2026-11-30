@@ -7,41 +7,21 @@ import {
   sampleTimes,
   stackOfNode,
 } from './cpuprofile.ts'
+import type { ProfileCache } from './options.ts'
 import {
-  type Classified,
+  BOOTSTRAP_FILE,
   classifySample,
+  COORDINATOR_FILE,
+  insideOf,
   isFileRun,
   ownedOf,
+  pathOf,
   PHASES,
   type Phase,
   type PhaseRoots,
   STRUCTURAL,
   type Structural,
 } from './phases.ts'
-
-/**
- * The runners `profile` takes.
- * @public
- */
-export const PROFILE_RUNNERS = ['provino', 'provino-native', 'jest'] as const
-
-/**
- * One of them.
- * @public
- */
-export type ProfileRunner = (typeof PROFILE_RUNNERS)[number]
-
-/**
- * Whether the runner's caches are filled first (`warm`) or deleted (`cold`).
- * @public
- */
-export const PROFILE_CACHES = ['warm', 'cold'] as const
-
-/**
- * The worker pools `profile` can ask for.
- * @public
- */
-export const PROFILE_POOLS = ['forks', 'threads'] as const
 
 /**
  * The line every summary starts with.
@@ -57,8 +37,13 @@ export const PROFILE_HEADER =
  */
 export type ProfileRole = 'coordinator' | 'worker' | 'inline' | 'other'
 
-const COORDINATOR_FILE = /^(?:provino\/src\/cli\.ts|cli\.js)$/
-const WORKER_FILE = /^(?:orchestrator\/src\/worker\/bootstrap\.ts|worker\/bootstrap\.js)$/
+/**
+ * Whether a role is a worker's: a worker process, or the one process of `--pool inline`.
+ * @public
+ */
+export function isWorkerRole(role: ProfileRole): boolean {
+  return role === 'worker' || role === 'inline'
+}
 
 /**
  * Which process a profile is of, from the files its call tree names.
@@ -72,7 +57,7 @@ export function roleOf(profile: CpuProfile, roots: PhaseRoots | undefined): Prof
     const owned = ownedOf(node.frame, roots)
     if (owned === undefined) continue
     if (COORDINATOR_FILE.test(owned.where)) coordinator = true
-    if (WORKER_FILE.test(owned.where)) worker = true
+    if (BOOTSTRAP_FILE.test(owned.where)) worker = true
   }
   if (coordinator && worker) return 'inline'
   if (coordinator) return 'coordinator'
@@ -98,27 +83,23 @@ export interface RunFacts {
  * @public
  */
 export function factsOfRun(run: NormalizedRun): RunFacts {
-  const testsByStatus: Record<string, number> = {}
-  for (const file of run.files) {
-    for (const test of file.tests)
-      testsByStatus[test.status] = (testsByStatus[test.status] ?? 0) + 1
-  }
   return {
     files: run.files.map((file) => ({
       file: file.file,
       status: file.status,
       ...(file.durationMs === undefined ? {} : { durationMs: file.durationMs }),
     })),
-    testsByStatus,
+    testsByStatus: countBy(run.files.flatMap((file) => file.tests.map((test) => test.status))),
     success: run.success,
   }
 }
 
 /**
- * What a profile is told about the run besides its profiles.
+ * What names a profiled run: the same fields in the meta a profile is given and in the summary it
+ * makes.
  * @public
  */
-export interface ProfileMeta {
+export interface ProfileIdentity {
   readonly environment: RunEnvironment
   readonly ref: RunRef
   /** The suite, or `self`. */
@@ -126,9 +107,16 @@ export interface ProfileMeta {
   readonly runner: string
   /** `source`, `built` or `self`. */
   readonly bin: string
-  readonly cache: 'warm' | 'cold' | 'n/a'
+  readonly cache: ProfileCache | 'n/a'
   readonly pool: string
   readonly intervalUs: number
+}
+
+/**
+ * What a profile is told about the run besides its profiles.
+ * @public
+ */
+export interface ProfileMeta extends ProfileIdentity {
   /** `undefined` for a runner with no phase rows (Jest): its summary is by package only. */
   readonly roots: PhaseRoots | undefined
   /** The repository root, to show paths relative to it. */
@@ -199,17 +187,9 @@ export interface GroupRow {
  * The summary of a profiled run, which `summary.json` holds.
  * @public
  */
-export interface ProfileSummary {
+export interface ProfileSummary extends ProfileIdentity {
   readonly label: 'local'
   readonly header: string
-  readonly environment: RunEnvironment
-  readonly ref: RunRef
-  readonly target: string
-  readonly runner: string
-  readonly bin: string
-  readonly cache: 'warm' | 'cold' | 'n/a'
-  readonly pool: string
-  readonly intervalUs: number
   readonly wallMs: number
   readonly failure: string | undefined
   readonly notes: readonly string[]
@@ -253,6 +233,10 @@ function fileStats(facts: RunFacts | undefined): ProfileSummary['fileDuration'] 
   }
 }
 
+function tally<K>(map: Map<K, number>, key: K, n: number): void {
+  map.set(key, (map.get(key) ?? 0) + n)
+}
+
 function countBy(values: readonly string[]): Record<string, number> {
   const counts: Record<string, number> = {}
   for (const value of values) counts[value] = (counts[value] ?? 0) + 1
@@ -261,28 +245,27 @@ function countBy(values: readonly string[]): Record<string, number> {
 
 /** Where a frame is, for the tables: relative to the repository when it is inside it. */
 function locationOf(frame: CpuFrame, repoRoot: string): string {
-  let path = frame.url
-  if (path.startsWith('file://')) path = decodeURIComponent(path.slice('file://'.length))
-  const prefix = repoRoot.endsWith('/') ? repoRoot : `${repoRoot}/`
-  if (path.startsWith(prefix)) path = path.slice(prefix.length)
-  return path === '' ? '(native)' : `${path}:${frame.lineNumber + 1}`
+  if (frame.url === '') return '(native)'
+  const path = pathOf(frame.url) ?? frame.url
+  return `${insideOf(path, repoRoot) ?? path}:${frame.lineNumber + 1}`
 }
+
+const PACKAGE_FILE = /^packages\/([^/]+)\/(?:src|dist)\//
 
 /** The package, chunk or third-party package a frame belongs to, for the by-group table. */
 function groupOf(frame: CpuFrame, repoRoot: string): string {
   if (frame.functionName.startsWith('(') && frame.url === '') return frame.functionName
   if (frame.url === '') return '(native)'
   if (frame.url.startsWith('node:')) return 'node:internal'
-  const path = frame.url.startsWith('file://') ? decodeURIComponent(frame.url.slice(7)) : frame.url
+  const path = pathOf(frame.url) ?? frame.url
   const modules = path.lastIndexOf('/node_modules/')
   if (modules >= 0) {
     const rest = path.slice(modules + '/node_modules/'.length).split('/')
     const scoped = rest[0]?.startsWith('@') === true
     return rest.slice(0, scoped ? 2 : 1).join('/')
   }
-  const prefix = repoRoot.endsWith('/') ? repoRoot : `${repoRoot}/`
-  const inside = path.startsWith(prefix) ? path.slice(prefix.length) : undefined
-  const match = inside === undefined ? null : /^packages\/([^/]+)\/(src|dist)\//.exec(inside)
+  const inside = insideOf(path, repoRoot)
+  const match = inside === undefined ? null : PACKAGE_FILE.exec(inside)
   if (match?.[1] !== undefined) return `packages/${match[1]}`
   return 'user code'
 }
@@ -312,33 +295,201 @@ function phaseRows(totals: Totals, files: number | undefined): readonly PhaseRow
   })
 }
 
+/** Time per call-tree node: a typed array by node id when the ids are dense, a map otherwise. */
+interface NodeMs {
+  add(id: number, ms: number): void
+  /** The nodes with time, in id order for the array and in first-seen order for the map. */
+  each(visit: (id: number, ms: number) => void): void
+}
+
+function nodeMs(profile: CpuProfile): NodeMs {
+  let top = 0
+  let dense = true
+  for (const id of profile.nodes.keys()) {
+    if (!Number.isInteger(id) || id < 0) {
+      dense = false
+      break
+    }
+    if (id > top) top = id
+  }
+  if (dense && top <= profile.nodes.size * 4 + 1024) {
+    const totals = new Float64Array(top + 1)
+    return {
+      add: (id, ms) => {
+        totals[id] = (totals[id] ?? 0) + ms
+      },
+      each: (visit) => {
+        for (let id = 0; id < totals.length; id++) {
+          const ms = totals[id] ?? 0
+          if (ms > 0) visit(id, ms)
+        }
+      },
+    }
+  }
+  const totals = new Map<number, number>()
+  return {
+    add: (id, ms) => tally(totals, id, ms),
+    each: (visit) => {
+      for (const [id, ms] of totals) if (ms > 0) visit(id, ms)
+    },
+  }
+}
+
 /**
- * Sorts every profile's samples into phases and totals them. A worker's start is the time from its
- * first sample to its first sample with a test file running (`runFile` on the stack); those samples
- * count to `worker-start` and nowhere else. Pure: the same profiles, report and meta give the
- * same summary.
+ * When a worker's first test file started running (V8's microseconds): the time of its first sample
+ * with `runFile` on the stack. Everything before it is the worker's start. `undefined` if the worker
+ * ran no file.
+ */
+function firstFileStart(
+  profile: CpuProfile,
+  roots: PhaseRoots,
+  times: Float64Array,
+): number | undefined {
+  // Whether a node has `runFile` on its stack, read up the parents once per node.
+  const running = new Map<number, boolean>()
+  const underFile = (id: number): boolean => {
+    const path: number[] = []
+    let result = false
+    for (let next: number | undefined = id; next !== undefined; ) {
+      const known = running.get(next)
+      if (known !== undefined) {
+        result = known
+        break
+      }
+      const node = profile.nodes.get(next)
+      if (node === undefined) break
+      path.push(next)
+      if (isFileRun(node.frame, roots)) {
+        result = true
+        break
+      }
+      next = node.parent
+    }
+    for (const seen of path) running.set(seen, result)
+    return result
+  }
+  let previous: number | undefined
+  for (let sample = 0; sample < profile.samples.length; sample++) {
+    const id = profile.samples[sample]
+    if (id === undefined || id === previous) continue
+    previous = id
+    if (underFile(id)) return times[sample]
+  }
+  return undefined
+}
+
+interface SelfEntry {
+  readonly frame: CpuFrame
+  readonly phase: Phase | undefined
+  ms: number
+}
+
+/**
+ * What one profile adds to a summary: its process, its phase and structural totals (for a
+ * coordinator or a worker only), self time by package, and self time by function. A profile is
+ * digested and dropped, so a run's profiles are never all in memory at once.
  * @public
  */
-export function summarizeProfiles(
-  profiles: readonly CpuProfile[],
+export interface ProfileDigest {
+  readonly source: string
+  readonly role: ProfileRole
+  /** V8's microseconds. */
+  readonly startTime: number
+  readonly endTime: number
+  /** A worker's start to its first test file, `undefined` if it ran none. */
+  readonly bootToFirstFileMs: number | undefined
+  readonly totals: Totals
+  readonly groups: ReadonlyMap<string, number>
+  readonly self: ReadonlyMap<string, SelfEntry>
+}
+
+/**
+ * Sorts one profile's samples into phases and totals them. A worker's start is the time from its
+ * first sample to its first sample with a test file running (`runFile` on the stack); those
+ * samples count to `worker-start` and nowhere else. A profile that is neither a coordinator nor a
+ * worker is kept out of the phase totals. Time is summed per call-tree node first, and each node
+ * is classified once.
+ * @public
+ */
+export function digestProfile(
+  profile: CpuProfile,
+  roots: PhaseRoots | undefined,
+  repoRoot: string,
+): ProfileDigest {
+  const role = roleOf(profile, roots)
+  const worker = isWorkerRole(role)
+  const times = sampleTimes(profile)
+  const durations = sampleDurations(profile, times)
+  const startEnd = roots !== undefined && worker ? firstFileStart(profile, roots, times) : undefined
+  // The worker's start ends at its first sample with a file running; a worker that ran none is all
+  // start.
+  const inWindow = nodeMs(profile)
+  const afterWindow = nodeMs(profile)
+  for (let sample = 0; sample < profile.samples.length; sample++) {
+    const id = profile.samples[sample] ?? 0
+    const ms = (durations[sample] ?? 0) / 1000
+    const starting = worker && (startEnd === undefined || (times[sample] ?? 0) < startEnd)
+    ;(starting ? inWindow : afterWindow).add(id, ms)
+  }
+
+  const totals = emptyTotals()
+  const counted = role === 'coordinator' || worker
+  const groups = new Map<string, number>()
+  const self = new Map<string, SelfEntry>()
+  const sort = (inStartWindow: boolean) => (id: number, ms: number) => {
+    const stack = stackOfNode(profile, id)
+    const frame = stack[0]
+    if (frame === undefined) return
+    let phase: Phase | undefined
+    if (roots !== undefined) {
+      const result = classifySample(stack, roots, { inStartWindow, worker: role === 'worker' })
+      phase = result.phase
+      if (counted) {
+        tally(totals.phases, phase, ms)
+        for (const name of result.structural) tally(totals.structural, name, ms)
+        if (phase !== 'idle') totals.cpuMs += ms
+      }
+    }
+    // Idle is a row of its own; it is no function and no package, whatever the runner.
+    if (frame.functionName === '(idle)') return
+    tally(groups, groupOf(frame, repoRoot), ms)
+    const key = `${frame.functionName}|${frame.url}|${frame.lineNumber}|${phase ?? ''}`
+    const entry = self.get(key)
+    if (entry === undefined) self.set(key, { frame, phase, ms })
+    else entry.ms += ms
+  }
+  inWindow.each(sort(true))
+  afterWindow.each(sort(false))
+  return {
+    source: profile.source,
+    role,
+    startTime: profile.startTime,
+    endTime: profile.endTime,
+    bootToFirstFileMs: startEnd === undefined ? undefined : (startEnd - profile.startTime) / 1000,
+    totals,
+    groups,
+    self,
+  }
+}
+
+/**
+ * Puts the digests of a run's profiles, its report and its meta together. Pure: the same digests,
+ * report and meta give the same summary.
+ * @public
+ */
+export function mergeDigests(
+  digests: readonly ProfileDigest[],
   facts: RunFacts | undefined,
   wallMs: number,
   meta: ProfileMeta,
 ): ProfileSummary {
   const { roots, repoRoot } = meta
-  const roles = profiles.map((profile) => roleOf(profile, roots))
   const workerTotals = emptyTotals()
   const coordinatorTotals = emptyTotals()
-  // A profile that is neither is listed in `processes` and kept out of both totals.
-  const otherTotals = emptyTotals()
-  const selfByKey = new Map<string, { frame: CpuFrame; phase: Phase | undefined; ms: number }>()
   const groups = new Map<string, number>()
-  const processes: ProcessSummary[] = []
-
-  const coordinator = profiles.find((_profile, index) => roles[index] === 'coordinator')
-  const workerSpans = profiles.filter(
-    (_profile, index) => roles[index] === 'worker' || roles[index] === 'inline',
-  )
+  const self = new Map<string, SelfEntry>()
+  const coordinator = digests.find((digest) => digest.role === 'coordinator')
+  const workerSpans = digests.filter((digest) => isWorkerRole(digest.role))
   let offsetsNote: string | undefined
   let offsetsValid = false
   if (roots === undefined) {
@@ -347,7 +498,8 @@ export function summarizeProfiles(
     offsetsNote = 'no coordinator profile, so there is nothing to place the workers against'
   } else if (
     workerSpans.every(
-      (w) => w.startTime >= coordinator.startTime && w.endTime <= coordinator.endTime,
+      (worker) =>
+        worker.startTime >= coordinator.startTime && worker.endTime <= coordinator.endTime,
     )
   ) {
     offsetsValid = true
@@ -356,88 +508,41 @@ export function summarizeProfiles(
       'a worker lies outside the coordinator span, so the profiles do not share a clock and start offsets are dropped'
   }
 
-  profiles.forEach((profile, index) => {
-    const role = roles[index] ?? 'other'
-    const durations = sampleDurations(profile)
-    const times = sampleTimes(profile)
-    const isWorker = role === 'worker' || role === 'inline'
-    const totals =
-      role === 'coordinator' ? coordinatorTotals : isWorker ? workerTotals : otherTotals
-    const stacks = new Map<number, readonly CpuFrame[]>()
-    const stackOf = (id: number): readonly CpuFrame[] => {
-      let stack = stacks.get(id)
-      if (stack === undefined) {
-        stack = stackOfNode(profile, id)
-        stacks.set(id, stack)
-      }
-      return stack
+  for (const digest of digests) {
+    // A profile that is neither is listed in `processes` and kept out of both totals.
+    const into =
+      digest.role === 'coordinator'
+        ? coordinatorTotals
+        : isWorkerRole(digest.role)
+          ? workerTotals
+          : undefined
+    if (into !== undefined) {
+      for (const [phase, total] of digest.totals.phases) tally(into.phases, phase, total)
+      for (const [name, total] of digest.totals.structural) tally(into.structural, name, total)
+      into.cpuMs += digest.totals.cpuMs
     }
-    // The worker's start ends at its first sample with a file running.
-    let startEnd: number | undefined
-    if (roots !== undefined && (role === 'worker' || role === 'inline')) {
-      const runs = new Map<number, boolean>()
-      for (let sample = 0; sample < profile.samples.length; sample++) {
-        const id = profile.samples[sample] ?? 0
-        let running = runs.get(id)
-        if (running === undefined) {
-          running = stackOf(id).some((frame) => isFileRun(frame, roots))
-          runs.set(id, running)
-        }
-        if (running) {
-          startEnd = times[sample]
-          break
-        }
-      }
+    for (const [name, total] of digest.groups) tally(groups, name, total)
+    for (const [key, entry] of digest.self) {
+      const known = self.get(key)
+      if (known === undefined) self.set(key, { ...entry })
+      else known.ms += entry.ms
     }
-    const classified = new Map<string, Classified>()
-    for (let sample = 0; sample < profile.samples.length; sample++) {
-      const id = profile.samples[sample] ?? 0
-      const ms = (durations[sample] ?? 0) / 1000
-      const frame = stackOf(id)[0]
-      if (frame === undefined) continue
-      let phase: Phase | undefined
-      if (roots !== undefined) {
-        const inStartWindow =
-          startEnd === undefined
-            ? role === 'worker' || role === 'inline'
-            : (role === 'worker' || role === 'inline') && (times[sample] ?? 0) < startEnd
-        const key = `${id}:${inStartWindow}`
-        let result = classified.get(key)
-        if (result === undefined) {
-          result = classifySample(stackOf(id), roots, { inStartWindow, worker: role === 'worker' })
-          classified.set(key, result)
-        }
-        phase = result.phase
-        totals.phases.set(phase, (totals.phases.get(phase) ?? 0) + ms)
-        for (const name of result.structural) {
-          totals.structural.set(name, (totals.structural.get(name) ?? 0) + ms)
-        }
-        if (phase !== 'idle') totals.cpuMs += ms
-      }
-      // Idle is a row of its own; it is no function and no package, whatever the runner.
-      if (frame.functionName === '(idle)') continue
-      const group = groupOf(frame, repoRoot)
-      groups.set(group, (groups.get(group) ?? 0) + ms)
-      const key = `${frame.functionName}|${frame.url}|${frame.lineNumber}|${phase ?? ''}`
-      const entry = selfByKey.get(key)
-      if (entry === undefined) selfByKey.set(key, { frame, phase, ms })
-      else entry.ms += ms
-    }
-    processes.push({
-      source: profile.source,
-      role,
-      lifetimeMs: (profile.endTime - profile.startTime) / 1000,
-      bootToFirstFileMs: startEnd === undefined ? undefined : (startEnd - profile.startTime) / 1000,
-      startOffsetMs:
-        offsetsValid && coordinator !== undefined && (role === 'worker' || role === 'inline')
-          ? (profile.startTime - coordinator.startTime) / 1000
-          : undefined,
-    })
-  })
+  }
 
+  const processes = digests.map(
+    (digest): ProcessSummary => ({
+      source: digest.source,
+      role: digest.role,
+      lifetimeMs: (digest.endTime - digest.startTime) / 1000,
+      bootToFirstFileMs: digest.bootToFirstFileMs,
+      startOffsetMs:
+        offsetsValid && coordinator !== undefined && isWorkerRole(digest.role)
+          ? (digest.startTime - coordinator.startTime) / 1000
+          : undefined,
+    }),
+  )
   const files = facts?.files ?? []
-  const filesRun = files.length
-  const topSelf = [...selfByKey.values()]
+  const topSelf = [...self.values()]
     .sort((a, b) => b.ms - a.ms)
     .slice(0, TOP_SELF)
     .map(({ frame, phase, ms }) => ({
@@ -466,11 +571,11 @@ export function summarizeProfiles(
     wallMs,
     failure: meta.failure,
     notes: meta.notes,
-    workers: roles.filter((role) => role === 'worker' || role === 'inline').length,
+    workers: workerSpans.length,
     files: countBy(files.map((file) => file.status)),
     tests: facts?.testsByStatus ?? {},
     fileDuration: fileStats(facts),
-    workerPhases: phaseRows(workerTotals, filesRun),
+    workerPhases: phaseRows(workerTotals, files.length),
     workerStructural: structural,
     coordinatorPhases: phaseRows(coordinatorTotals, undefined),
     processes,
@@ -482,6 +587,25 @@ export function summarizeProfiles(
       .slice(0, TOP_GROUPS)
       .map(([name, ms]) => ({ name, ms })),
   }
+}
+
+/**
+ * Digests every profile and merges them: `digestProfile` then `mergeDigests`, for a caller that
+ * has the profiles in hand (the command digests one at a time).
+ * @public
+ */
+export function summarizeProfiles(
+  profiles: readonly CpuProfile[],
+  facts: RunFacts | undefined,
+  wallMs: number,
+  meta: ProfileMeta,
+): ProfileSummary {
+  return mergeDigests(
+    profiles.map((profile) => digestProfile(profile, meta.roots, meta.repoRoot)),
+    facts,
+    wallMs,
+    meta,
+  )
 }
 
 function ms(value: number): string {

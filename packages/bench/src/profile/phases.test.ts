@@ -1,6 +1,9 @@
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from 'provino'
 import type { CpuFrame } from './cpuprofile.ts'
-import { classifySample, isFileRun, ownedOf, type PhaseRoots } from './phases.ts'
+import { DEFAULT_PATHS } from '../suites.ts'
+import { classifySample, isFileRun, ownedOf, type PhaseRoots, RULE_FUNCTIONS } from './phases.ts'
 
 const SOURCE: PhaseRoots = { kind: 'source', root: '/repo/packages' }
 const BUILT: PhaseRoots = { kind: 'built', root: '/repo/packages/provino/dist' }
@@ -223,4 +226,24 @@ test('the self roots are the installed runner; packages/*/src there is the code 
     'transform',
   )
   expect(phaseOf([underTest], SELF)).toBe('unattributed')
+})
+
+test('every function name the rules read still appears in a package source', async () => {
+  // A renamed function would quietly move its samples to unattributed or the coordinator row. The
+  // bench's own sources hold the names too, so they are left out.
+  const packages = join(DEFAULT_PATHS.repoRoot, 'packages')
+  const sources: string[] = []
+  for (const entry of await readdir(packages, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === 'bench') continue
+    const src = join(packages, entry.name, 'src')
+    const names = await readdir(src, { recursive: true }).catch(() => [])
+    for (const name of names) {
+      if (name.endsWith('.ts') && !/\.test(?:-d)?\.ts$/.test(name)) {
+        sources.push(await readFile(join(src, name), 'utf8'))
+      }
+    }
+  }
+  const text = sources.join('\n')
+  const missing = RULE_FUNCTIONS.filter((name) => !new RegExp(`\\b${name}\\b`).test(text))
+  expect(missing).toEqual([])
 })

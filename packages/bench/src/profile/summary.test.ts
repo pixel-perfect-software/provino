@@ -288,6 +288,27 @@ test('the text starts with the profiler header, then the tables and the failure 
   expect(text).toContain('fork-start')
   expect(text).toContain('top 4 functions by self time')
   expect(text).toContain('boot to first file 3.0 ms')
-  // The summary is JSON as it is.
-  expect(JSON.parse(JSON.stringify(summary))).toEqual(JSON.parse(JSON.stringify(summary)))
+})
+
+test('node ids that are far apart give the same summary as dense ones', () => {
+  const sparse = (profile: CpuProfile): CpuProfile => {
+    const at = (id: number): number => id * 1_000_000
+    return {
+      ...profile,
+      nodes: new Map(
+        [...profile.nodes.values()].map((node) => [
+          at(node.id),
+          {
+            ...node,
+            id: at(node.id),
+            parent: node.parent === undefined ? undefined : at(node.parent),
+          },
+        ]),
+      ),
+      samples: profile.samples.map(at),
+    }
+  }
+  const dense = summarizeProfiles([coordinator(), worker()], facts, 1, meta)
+  const far = summarizeProfiles([sparse(coordinator()), sparse(worker())], facts, 1, meta)
+  expect(far).toEqual(dense)
 })

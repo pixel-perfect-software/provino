@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url'
+import { USER_CALL_FRAME } from '@provino/core'
 import type { CpuFrame } from './cpuprofile.ts'
 
 /**
@@ -69,7 +70,12 @@ export interface OwnedFrame {
   readonly fn: string
 }
 
-function pathOf(url: string): string | undefined {
+/**
+ * The file path of a frame's url: a `file:` URL's, or an absolute path as it is; `undefined` for
+ * anything else (`node:` internals, V8's native frames, a malformed URL).
+ * @public
+ */
+export function pathOf(url: string): string | undefined {
   if (url.startsWith('file:')) {
     try {
       return fileURLToPath(url)
@@ -80,33 +86,56 @@ function pathOf(url: string): string | undefined {
   return url.startsWith('/') ? url : undefined
 }
 
-function insideOf(path: string, root: string): string | undefined {
+/**
+ * `path` relative to `root` when it is inside it, else `undefined`.
+ * @public
+ */
+export function insideOf(path: string, root: string): string | undefined {
   const prefix = root.endsWith('/') ? root : `${root}/`
   return path.startsWith(prefix) ? path.slice(prefix.length) : undefined
 }
 
+const BUNDLER_SUFFIX = /\$\d+$/
+const SOURCE_FILE = /^[^/]+\/src\//
+
 /** A function's name as the rules read it: no `Class.` prefix, no `$1` suffix a bundler added. */
 function plainName(name: string): string {
-  return name.slice(name.lastIndexOf('.') + 1).replace(/\$\d+$/, '')
+  return name.slice(name.lastIndexOf('.') + 1).replace(BUNDLER_SUFFIX, '')
 }
 
-/**
- * The runner-owned view of a frame, or `undefined` for code that isn't the runner's (user code,
- * third-party code, `node:` internals, V8's natives).
- * @public
- */
-export function ownedOf(frame: CpuFrame, roots: PhaseRoots): OwnedFrame | undefined {
+function ownedUncached(frame: CpuFrame, roots: PhaseRoots): OwnedFrame | undefined {
   const path = pathOf(frame.url)
   if (path === undefined) return undefined
   const inside = insideOf(path, roots.root)
   if (inside === undefined) return undefined
   if (roots.kind === 'source') {
     // `<package>/src/…` only: a generated suite under `bench/.suites` is not the runner's.
-    if (!/^[^/]+\/src\//.test(inside)) return undefined
+    if (!SOURCE_FILE.test(inside)) return undefined
   } else if (inside.includes('node_modules/')) {
     return undefined
   }
   return { where: inside, fn: plainName(frame.functionName) }
+}
+
+// A frame is read once per roots, however many nodes, stacks and rules ask: `null` is "not owned".
+const OWNED = new WeakMap<PhaseRoots, WeakMap<CpuFrame, OwnedFrame | null>>()
+
+/**
+ * The runner-owned view of a frame, or `undefined` for code that isn't the runner's (user code,
+ * third-party code, `node:` internals, V8's natives). Read once per frame and roots.
+ * @public
+ */
+export function ownedOf(frame: CpuFrame, roots: PhaseRoots): OwnedFrame | undefined {
+  let frames = OWNED.get(roots)
+  if (frames === undefined) {
+    frames = new WeakMap()
+    OWNED.set(roots, frames)
+  }
+  const known = frames.get(frame)
+  if (known !== undefined) return known ?? undefined
+  const owned = ownedUncached(frame, roots)
+  frames.set(frame, owned ?? null)
+  return owned
 }
 
 type Match = { readonly phase: Phase; readonly below?: Phase }
@@ -124,42 +153,57 @@ interface FunctionRule extends Match {
  * has when a frame that isn't the runner's is under this one: the user's code that core called, or
  * the module top level the loader evaluated.
  */
+const TRANSFORM_FUNCTIONS = [
+  'transform',
+  'transformOxc',
+  'rewriteModule',
+  'toModuleRunner',
+  'moduleFacts',
+] as const
+const RESOLVE_FUNCTIONS = ['resolveDirect', 'resolveWith'] as const
+const ENVIRONMENT_FUNCTIONS = [
+  'createFileProcess',
+  'populateGlobal',
+  'prepareEnvironment',
+  'importEnvironment',
+] as const
+const MESSAGING_FUNCTIONS = [
+  'createPacker',
+  'createConsoleCapture',
+  'processLink',
+  'messagePortLink',
+] as const
+// V8's profile names core's frame by its binding (`callUser`), a stack's text by `USER_CALL_FRAME`.
+const USER_CALL_FUNCTIONS = [USER_CALL_FRAME, 'callUser'] as const
+// The loader runs a module's top level: async in `run`, sync in `#evaluateSync`.
+const EVALUATE_FUNCTIONS = ['run', 'evaluateSync'] as const
+
+/** `^(?:a|b)$`: names are plain identifiers, so they need no escaping. */
+const named = (names: readonly string[], prefix = ''): RegExp =>
+  new RegExp(`^${prefix}(?:${names.join('|')})$`)
+
 const FUNCTION_RULES: readonly FunctionRule[] = [
   // Core calls everything a file registered through one named frame (`USER_CALL_FRAME`).
   {
-    // V8's profile names the frame by the binding (`callUser`), a stack's text by `USER_CALL_FRAME`.
-    fn: /^(?:provinoUserCall|callUser)$/,
+    fn: named(USER_CALL_FUNCTIONS),
     phase: 'test-runtime',
     below: 'test-bodies',
     source: /^core\/src\//,
     built: /./,
   },
-  // The loader runs a module's top level: async in `run`, sync in `#evaluateSync`.
   {
-    fn: /^(?:run|#?evaluateSync)$/,
+    fn: named(EVALUATE_FUNCTIONS, '#?'),
     phase: 'module-load',
     below: 'module-evaluate',
     source: /^loader\/src\/internal\/registry\.ts$/,
     built: /^loading\.js$/,
   },
   // A built `loading.js` holds the transform, the resolver and the loader: their entry points.
-  {
-    fn: /^(?:transform|transformOxc|rewriteModule|toModuleRunner|moduleFacts)$/,
-    phase: 'transform',
-    built: /^loading\.js$/,
-  },
-  { fn: /^resolve(?:Direct|With)$/, phase: 'resolve', built: /^loading\.js$/ },
+  { fn: named(TRANSFORM_FUNCTIONS), phase: 'transform', built: /^loading\.js$/ },
+  { fn: named(RESOLVE_FUNCTIONS), phase: 'resolve', built: /^loading\.js$/ },
   // `shared.js` holds the engine, the environments' shared code and the worker's runtime.
-  {
-    fn: /^(?:createFileProcess|populateGlobal|prepareEnvironment|importEnvironment)$/,
-    phase: 'environment',
-    built: /./,
-  },
-  {
-    fn: /^(?:createPacker|createConsoleCapture|processLink|messagePortLink)$/,
-    phase: 'messaging',
-    built: /./,
-  },
+  { fn: named(ENVIRONMENT_FUNCTIONS), phase: 'environment', built: /./ },
+  { fn: named(MESSAGING_FUNCTIONS), phase: 'messaging', built: /./ },
 ]
 
 /** Source files whose phase isn't their package's, first match wins. */
@@ -274,13 +318,45 @@ const SPECIAL: Readonly<Record<string, Phase>> = {
   '(idle)': 'idle',
 }
 
+const FILE_RUN_FUNCTION = 'runFile'
+const START_FUNCTION = 'startWorker'
 const STRUCTURAL_FUNCTIONS: readonly (readonly [RegExp, Structural])[] = [
   [/^createFileProcess$/, 'process-copy'],
   [/^fileRegistry$/, 'file-registry'],
   [/^(?:wrapperScript|runWrapper)$/, 'wrapper-compile'],
 ]
 
-const BOOTSTRAP = /^(?:orchestrator\/src\/worker\/bootstrap\.ts|worker\/bootstrap\.js)$/
+/**
+ * Every function name the rules above read, which a test holds to the packages' sources: a rename
+ * there silently moves samples to `unattributed` or `coordinator`.
+ * @public
+ */
+export const RULE_FUNCTIONS: readonly string[] = [
+  ...USER_CALL_FUNCTIONS,
+  ...EVALUATE_FUNCTIONS,
+  ...TRANSFORM_FUNCTIONS,
+  ...RESOLVE_FUNCTIONS,
+  ...ENVIRONMENT_FUNCTIONS,
+  ...MESSAGING_FUNCTIONS,
+  'fileRegistry',
+  'wrapperScript',
+  'runWrapper',
+  FILE_RUN_FUNCTION,
+  START_FUNCTION,
+]
+
+/**
+ * The bin's `cli` file, which a coordinator's profile has a frame of.
+ * @public
+ */
+export const COORDINATOR_FILE: RegExp = /^(?:provino\/src\/cli\.ts|cli\.js)$/
+
+/**
+ * The worker's bootstrap file, which a worker's profile has a frame of.
+ * @public
+ */
+export const BOOTSTRAP_FILE: RegExp =
+  /^(?:orchestrator\/src\/worker\/bootstrap\.ts|worker\/bootstrap\.js)$/
 
 /**
  * Whether a frame is the worker runtime running a test file (`runFile`): the end of a worker's
@@ -288,7 +364,7 @@ const BOOTSTRAP = /^(?:orchestrator\/src\/worker\/bootstrap\.ts|worker\/bootstra
  * @public
  */
 export function isFileRun(frame: CpuFrame, roots: PhaseRoots): boolean {
-  return ownedOf(frame, roots)?.fn === 'runFile'
+  return ownedOf(frame, roots)?.fn === FILE_RUN_FUNCTION
 }
 
 /**
@@ -316,7 +392,7 @@ export function classifySample(
     for (const [pattern, name] of STRUCTURAL_FUNCTIONS) {
       if (pattern.test(frame.fn)) structural.add(name)
     }
-    if (inWindow && (BOOTSTRAP.test(frame.where) || frame.fn === 'startWorker')) {
+    if (inWindow && (BOOTSTRAP_FILE.test(frame.where) || frame.fn === START_FUNCTION)) {
       structural.add('fork-start')
     }
   }
@@ -325,18 +401,22 @@ export function classifySample(
   if (inWindow) return { phase: 'worker-start', structural: sorted }
 
   let weak: { readonly phase: Phase; readonly where: string } | undefined
+  // A frame that isn't the runner's between the sample and the one being read: user or
+  // third-party code.
+  let userInner = false
   for (let depth = 0; depth < owned.length; depth++) {
     const frame = owned[depth]
-    if (frame === undefined) continue
+    if (frame === undefined) {
+      userInner = true
+      continue
+    }
     if (weak !== undefined && frame.where !== weak.where) break
     const found = ruleFor(frame, roots, inWorker)
     if (found.weak) {
       weak ??= { phase: found.phase, where: frame.where }
       continue
     }
-    // A frame that isn't the runner's between the sample and this one: user or third-party code.
-    const userBelow = owned.slice(0, depth).some((inner) => inner === undefined)
-    const phase = found.below !== undefined && userBelow ? found.below : found.phase
+    const phase = found.below !== undefined && userInner ? found.below : found.phase
     return { phase, structural: sorted }
   }
   return { phase: weak?.phase ?? 'unattributed', structural: sorted }

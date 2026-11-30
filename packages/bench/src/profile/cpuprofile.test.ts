@@ -1,12 +1,6 @@
 import { expect, test } from 'provino'
 import { BenchError } from '../errors.ts'
-import {
-  parseCpuProfile,
-  sampleDurations,
-  sampleTimes,
-  stackOf,
-  stackOfNode,
-} from './cpuprofile.ts'
+import { parseCpuProfile, sampleDurations, sampleTimes, stackOfNode } from './cpuprofile.ts'
 
 const frame = (functionName: string, url = '') => ({
   functionName,
@@ -42,7 +36,11 @@ function codeOf(run: () => unknown): string | undefined {
 test('a minimal profile parses, with stacks from the leaf to the root', () => {
   const profile = parseCpuProfile(profileText(), 'a.cpuprofile')
   expect(profile.samples).toEqual([2, 3, 3])
-  expect(stackOf(profile, 1).map((entry) => entry.functionName)).toEqual(['leaf', 'main', '(root)'])
+  expect(stackOfNode(profile, 3).map((entry) => entry.functionName)).toEqual([
+    'leaf',
+    'main',
+    '(root)',
+  ])
   expect(stackOfNode(profile, 2).map((entry) => entry.functionName)).toEqual(['main', '(root)'])
 })
 
