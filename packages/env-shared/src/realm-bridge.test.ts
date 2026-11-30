@@ -1,0 +1,91 @@
+// `linkWindowRoots`: a jsdom window's two roots that end in the window's own built-ins end in the
+// worker's after the call; the window's built-ins, other windows and windows that share the
+// worker's built-ins are left alone, and no getter is read.
+import { createContext, runInContext } from 'node:vm'
+import { GlobalWindow } from 'happy-dom'
+import { JSDOM } from 'jsdom'
+import { describe, expect, it } from 'provino'
+import { linkWindowRoots } from './realm-bridge.ts'
+
+type Loose = Record<string, unknown>
+
+function scriptedWindow(): JSDOM['window'] {
+  return new JSDOM('<!DOCTYPE html>', { runScripts: 'dangerously' }).window
+}
+
+describe('linkWindowRoots', () => {
+  it("roots a jsdom window's nodes and DOMException in the worker's Object and Error", () => {
+    const win = scriptedWindow()
+    try {
+      expect(win.document.createElement('div') instanceof Object).toBe(false)
+      expect(new win.DOMException('x') instanceof Error).toBe(false)
+      expect([...linkWindowRoots(globalThis, win)].sort()).toEqual(['DOMException', 'EventTarget'])
+      expect(win.document.createElement('div') instanceof Object).toBe(true)
+      expect(win.document instanceof Object).toBe(true)
+      expect(new win.Event('x') instanceof Object).toBe(true)
+      expect(new win.DOMException('x') instanceof Error).toBe(true)
+      expect(Object.getPrototypeOf(win.EventTarget.prototype)).toBe(Object.prototype)
+    } finally {
+      win.close()
+    }
+  })
+
+  it("leaves the window's own built-ins, so code inside the window keeps them", () => {
+    const win = scriptedWindow()
+    try {
+      linkWindowRoots(globalThis, win)
+      const own = win as unknown as Loose & { Object: ObjectConstructor; Array: ArrayConstructor }
+      expect(Object.getPrototypeOf(own.Array.prototype)).toBe(own.Object.prototype)
+      expect(Object.getPrototypeOf(win.TypeError.prototype)).toBe(win.Error.prototype)
+      expect(win.eval('[] instanceof Object')).toBe(true)
+      // The limit: the window's own code sees a node rooted in the worker's `Object`.
+      expect(win.eval("document.createElement('div') instanceof Object")).toBe(false)
+    } finally {
+      win.close()
+    }
+  })
+
+  it('reaches no other window, and is idempotent', () => {
+    const first = scriptedWindow()
+    const second = scriptedWindow()
+    try {
+      linkWindowRoots(globalThis, first)
+      expect(linkWindowRoots(globalThis, first)).toEqual([])
+      const secondObject = (second as unknown as { Object: ObjectConstructor }).Object
+      expect(Object.getPrototypeOf(second.EventTarget.prototype)).toBe(secondObject.prototype)
+      expect(second.document.createElement('div') instanceof Object).toBe(false)
+    } finally {
+      first.close()
+      second.close()
+    }
+  })
+
+  it("changes nothing for a window whose built-ins are the worker's", () => {
+    const plain = new JSDOM('<!DOCTYPE html>').window
+    const happy = new GlobalWindow()
+    try {
+      expect(linkWindowRoots(globalThis, plain)).toEqual([])
+      expect(plain.document.createElement('div') instanceof Object).toBe(true)
+      expect(linkWindowRoots(globalThis, happy)).toEqual([])
+    } finally {
+      plain.close()
+      void happy.happyDOM.close()
+    }
+  })
+
+  it('reads descriptors only, never a getter', () => {
+    const win = runInContext('globalThis', createContext({})) as Loose
+    const windowObject = win.Object as ObjectConstructor
+    class Outside {}
+    Object.setPrototypeOf(Outside.prototype, windowObject.prototype)
+    win.Outside = Outside
+    Object.defineProperty(win, 'localStorage', {
+      get() {
+        throw new Error('a getter must not be read')
+      },
+      configurable: true,
+    })
+    expect(linkWindowRoots(globalThis, win)).toEqual(['Outside'])
+    expect(new Outside() instanceof Object).toBe(true)
+  })
+})

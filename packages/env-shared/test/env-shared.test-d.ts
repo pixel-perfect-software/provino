@@ -1,6 +1,7 @@
 // The public API of @provino/env-shared.
 import {
   leakReport,
+  linkWindowRoots,
   type Populated,
   type PopulateOptions,
   type PropertySnapshot,
@@ -44,3 +45,11 @@ expectTypeOf(leakReport).returns.toEqualTypeOf<
 >()
 // @ts-expect-error a key is a string or a symbol
 leakReport([1])
+
+expectTypeOf(linkWindowRoots).parameters.toEqualTypeOf<[global: object, win: object]>()
+expectTypeOf(linkWindowRoots).returns.toEqualTypeOf<readonly string[]>()
+
+// @ts-expect-error: the window must be an object
+linkWindowRoots(globalThis, 'window')
+// @ts-expect-error: both the global and the window are needed
+linkWindowRoots(globalThis)
