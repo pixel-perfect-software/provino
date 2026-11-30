@@ -43,6 +43,7 @@ import {
   installSourceMappedStacks,
   type ProjectCoverage,
   reevaluatesExternals,
+  sharedModulesOf,
 } from '@provino/loader'
 import {
   createMockRegistry,
@@ -127,6 +128,7 @@ import {
   setAsideOuterSlots,
   slotValues,
 } from '../internal/runtime/process-globals.ts'
+import { createSharedStateCheck, type SharedStateCheck } from '../internal/runtime/shared-state.ts'
 import { assertionCountSink } from '../internal/runtime/sink.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
 
@@ -209,6 +211,11 @@ interface Booted {
     | undefined
   /** The mock registry of a worker-scoped run (isolation `none`); `stop` disposes it. */
   workerMocks: MockRegistry | undefined
+  /**
+   * Isolation `none` only: what one file leaves in the shared global and modules that the next
+   * starts with, a warning (B29b, `shared-state.ts`). `undefined` under every other tier.
+   */
+  sharedState: SharedStateCheck | undefined
   /** What each file's module-mock registry is built from (B13c). */
   modules: ModuleMocking
   /** The dialect's per-module bindings, built once from its factory; `undefined` for none. */
@@ -763,6 +770,17 @@ export function createRuntimeRunner(): WorkerRunner {
     const scope: EnvironmentScope = tier === 'none' ? 'worker' : 'file'
     parts.tier = tier
     parts.scope = scope
+    // B29b: under `none` what a file writes to the shared global or modules reaches the next.
+    if (tier === 'none') {
+      parts.sharedState = createSharedStateCheck({
+        modules: sharedModulesOf(parts.loader),
+        rootDir: config.rootDir,
+        perFile: [...config.setupFiles, ...config.setupFilesAfterEnv],
+        // Istanbul's counters go on the global as the first instrumented module loads.
+        ignoreGlobals:
+          config.coverage?.provider === 'istanbul' ? [policy.coverage.istanbulVariable] : [],
+      })
+    }
     parts.globalValues = config.globalValues
     parts.fakeTimers = config.fakeTimers
     parts.shuffleSeed = config.randomize === true ? config.seed : undefined
@@ -835,7 +853,15 @@ export function createRuntimeRunner(): WorkerRunner {
         if (shared) files.invalidate(setup)
         await files.import(setup)
       }
-      if (shared) files.invalidate(path)
+      if (shared) {
+        files.invalidate(path)
+        // What the file starts with, its setup files run: an earlier file's leftovers are named now.
+        const warning = parts.sharedState?.begin(
+          path,
+          activeScope().environment?.global ?? globalThis,
+        )
+        if (warning !== undefined) context.sink.emit(warning)
+      }
       return await files.import(path, undefined, evaluated)
     }
     const lazyReport = lazyReportSink(
@@ -1328,7 +1354,7 @@ export function createRuntimeRunner(): WorkerRunner {
                 restoreMatchers,
                 disposeRegistry,
               ]
-            : [disposeClock, disposeModuleMocks, disposeRegistry],
+            : [disposeClock, disposeModuleMocks, disposeRegistry, () => worker.sharedState?.end()],
         )),
       )
       thisFile.tornDown = true
@@ -1387,6 +1413,7 @@ export function createRuntimeRunner(): WorkerRunner {
         () => torn.stopProcessErrors?.(),
         // While the worker environment is alive (isolation `none`).
         () => torn.workerMocks?.dispose(),
+        () => torn.sharedState?.stop(),
         () => torn.runtime?.dispose(),
         async () => {
           if (torn.workerEnvironment === undefined) return

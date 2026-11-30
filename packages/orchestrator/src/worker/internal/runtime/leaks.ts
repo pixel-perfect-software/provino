@@ -51,8 +51,9 @@ const globals = (keys: readonly string[]): string =>
  * The `console` event for a warning: level `warn`, on stderr, charged to no task. It has the
  * fields the console capture gives a `console.warn` call, so a reporter treats it the same. (It is
  * built by hand because `console.warn` would indent it inside a `console.group` that is open.)
+ * @internal
  */
-function leakWarningEvent(text: string): RuntimeEventOf<'console'> {
+export function leakWarningEvent(text: string): RuntimeEventOf<'console'> {
   return {
     type: 'console',
     taskId: null,

@@ -299,9 +299,11 @@ export function wroteGlobal(
  * Whether `now` is another write's than `previous`. An equal value is none (`Object.is`): the
  * restore leaves an unchanged descriptor alone, so a re-assertion breaks nothing. An accessor that
  * became a data key is a write unless the value is Node's own: a native function, or what the old
- * getter gives (a lazy global settling on its first read).
+ * getter gives (a lazy global settling on its first read). The shared-state check (B29b) asks the
+ * same of a global key between files.
+ * @internal
  */
-function changedBy(
+export function changedBy(
   previous: PropertyDescriptor,
   now: PropertyDescriptor,
   global: object,
