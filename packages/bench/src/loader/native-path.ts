@@ -30,11 +30,11 @@ import { corpusFiles, libCount } from './native-path-corpus.ts'
 import { linkPackage, writeTree } from './packages.ts'
 
 /** The subjects, in the order a round runs them. */
-export const NATIVE_PATH_SUBJECTS = ['provino', 'node-strip', 'node-cached'] as const
+const NATIVE_PATH_SUBJECTS = ['provino', 'node-strip', 'node-cached'] as const
 export type NativePathSubject = (typeof NATIVE_PATH_SUBJECTS)[number]
 
 /** The packages the corpus imports, linked from the bench's own `node_modules`. */
-export const NATIVE_PATH_EXTERNALS = ['zod', 'date-fns'] as const
+const NATIVE_PATH_EXTERNALS = ['zod', 'date-fns'] as const
 
 /** What one child process reports: its files' load times, in corpus order. */
 export interface NativePathChild {
@@ -147,7 +147,7 @@ function stripFlags(): string[] {
 }
 
 /** The arguments to `node` that run `subject`'s child on `root`. */
-export function childArgs(
+function childArgs(
   subject: NativePathSubject,
   root: string,
   files: number,
@@ -197,7 +197,7 @@ async function runChild(
 }
 
 /** Writes the corpus under `root` and links the externals into its `node_modules`. */
-export async function writeCorpus(root: string, files: number): Promise<void> {
+async function writeCorpus(root: string, files: number): Promise<void> {
   await writeTree(root, corpusFiles(files))
   for (const name of NATIVE_PATH_EXTERNALS) linkPackage(root, name)
 }
