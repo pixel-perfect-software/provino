@@ -211,7 +211,12 @@ function summarize(
   }
 }
 
-async function clearCache(path: string): Promise<void> {
+/**
+ * Deletes a cache directory before a cold run; a directory that can't be deleted is
+ * `BENCH_CACHE_CLEAR_FAILED`, since the run after it would not be cold.
+ * @public
+ */
+export async function clearCache(path: string): Promise<void> {
   try {
     await rm(path, { recursive: true, force: true })
   } catch (cause) {

@@ -2,28 +2,24 @@ import { mkdir, readFile, rm } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import {
-  type ProcessResult,
-  parseJestJson,
-  parseNormalizedRun,
-  parseVitestJson,
-  runProcess,
-} from '@provino/harness'
+import { parseJestJson, parseNormalizedRun, parseVitestJson } from '@provino/harness'
 import { defaultMaxWorkers } from '@provino/orchestrator'
 import type { NormalizedRun } from '@provino/types'
-import { BenchError } from './errors.ts'
 import {
   checkMs,
   DEFAULT_RUN_TIMEOUT_MS,
   describeDuration,
   exitCodeOf,
+  runPlanned,
   TIMEOUT_EXIT_CODE,
 } from './exec.ts'
 import { errorMessage, hasCode } from './internal/guards.ts'
 import {
   type BenchPaths,
+  type BinKind,
   DEFAULT_PATHS,
   expectedTests,
+  isProvinoRunner,
   planRunner,
   type RunnerName,
   type SuiteSpec,
@@ -100,9 +96,25 @@ const VITEST_REPORTER: ReporterSetup = {
   parse: (text, source) => ({ report: parseVitestJson(text, source), parsed: {} }),
 }
 
+// Both Provino runners write the same model, and `parsed.provino` holds it for either. The check
+// adds `--no-cache` to the flags that ask for it (`reportArgs`).
+const PROVINO_REPORTER: ReporterSetup = {
+  args: (outputFile) => [
+    '--reporter',
+    'default',
+    '--reporter',
+    'normalized-json',
+    '--outputFile',
+    outputFile,
+  ],
+  parse: (text, source) => {
+    const provino = parseNormalizedRun(text, source)
+    return { report: reportOfRun(provino), parsed: { provino } }
+  },
+}
+
 // How each runner is asked for a report and how the report is parsed. Provino is asked for both
-// reporters (the console one is what a person reads, the JSON one is what the check judges) and
-// for no results cache, so a check always runs every file, in the order it computes, from scratch.
+// reporters: the console one is what a person reads, the JSON one is what the check judges.
 const REPORTERS: Readonly<Record<RunnerName, ReporterSetup>> = {
   jest: {
     args: (outputFile) => ['--json', `--outputFile=${outputFile}`],
@@ -113,21 +125,8 @@ const REPORTERS: Readonly<Record<RunnerName, ReporterSetup>> = {
   },
   vitest: VITEST_REPORTER,
   'provino-vitest': VITEST_REPORTER,
-  provino: {
-    args: (outputFile) => [
-      '--reporter',
-      'default',
-      '--reporter',
-      'normalized-json',
-      '--outputFile',
-      outputFile,
-      '--no-cache',
-    ],
-    parse: (text, source) => {
-      const provino = parseNormalizedRun(text, source)
-      return { report: reportOfRun(provino), parsed: { provino } }
-    },
-  },
+  provino: PROVINO_REPORTER,
+  'provino-native': PROVINO_REPORTER,
 }
 
 /**
@@ -164,12 +163,34 @@ async function loadReport(runner: RunnerName, path: string): Promise<ReportRead>
 }
 
 /**
+ * The flags that ask a runner to write its report to `outputFile`, in the shape `readParsedReport`
+ * reads. Provino is asked for both reporters; the check adds `--no-cache` of its own.
+ * @public
+ */
+export function reportArgs(runner: RunnerName, outputFile: string): readonly string[] {
+  return REPORTERS[runner].args(outputFile)
+}
+
+/**
  * Reads the report a runner wrote at `path`. A report that was never written, or that is not this
  * runner's report, is `undefined`; any other failure to read it is thrown.
  * @public
  */
 export async function readReport(runner: RunnerName, path: string): Promise<Report | undefined> {
   return (await loadReport(runner, path)).report
+}
+
+/**
+ * Reads the report a runner wrote at `path` as the original it was parsed from (Jest's JSON, or
+ * Provino's `NormalizedRun`; `undefined` for a report that was never written or is not this
+ * runner's, and for Vitest's, which keeps no original).
+ * @public
+ */
+export async function readParsedReport(
+  runner: RunnerName,
+  path: string,
+): Promise<ParsedReport | undefined> {
+  return (await loadReport(runner, path)).parsed
 }
 
 /**
@@ -262,8 +283,6 @@ export interface CheckResult {
   readonly parsed?: ParsedReport
 }
 
-const TAIL_CHARS = 6000
-
 /**
  * What the check says of a Provino run besides the verdict: how many workers it ran with (it is
  * never passed `--maxWorkers`, so the default is part of what is checked; the bench computes it
@@ -289,29 +308,25 @@ function provinoNotes(parsed: boolean): readonly string[] {
 export async function checkRunner(
   spec: SuiteSpec,
   runner: RunnerName,
-  options?: { readonly paths?: BenchPaths; readonly timeoutMs?: number },
+  options?: { readonly paths?: BenchPaths; readonly timeoutMs?: number; readonly bin?: BinKind },
 ): Promise<CheckResult> {
   const paths = options?.paths ?? DEFAULT_PATHS
   const timeoutMs = options?.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS
   checkMs(timeoutMs, 'timeoutMs', 1)
   const reportPath = join(suiteDir(spec, paths.suitesRoot), 'check', `${runner}.json`)
-  const plan = planRunner(spec, runner, { paths, extraArgs: REPORTERS[runner].args(reportPath) })
+  const plan = planRunner(spec, runner, {
+    paths,
+    // A check always runs every file, in the order it computes, from scratch: no results cache.
+    extraArgs: [
+      ...reportArgs(runner, reportPath),
+      ...(isProvinoRunner(runner) ? ['--no-cache'] : []),
+    ],
+    ...(options?.bin === undefined ? {} : { bin: options.bin }),
+  })
   await mkdir(dirname(reportPath), { recursive: true })
   await rm(reportPath, { force: true })
 
-  const [command, ...args] = plan.argv
-  if (command === undefined) throw new BenchError('BENCH_EXEC_FAILED', 'empty command')
-  let run: ProcessResult
-  try {
-    run = await runProcess(command, args, {
-      cwd: plan.cwd,
-      env: { ...process.env, ...plan.env },
-      timeoutMs,
-      tailChars: TAIL_CHARS,
-    })
-  } catch (cause) {
-    throw new BenchError('BENCH_EXEC_FAILED', `could not run ${command}`, { cause })
-  }
+  const run = await runPlanned(plan, timeoutMs)
 
   const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
   const { report, parsed, invalid } = await loadReport(runner, reportPath)
@@ -336,7 +351,12 @@ export async function checkRunner(
     summary,
     problems,
     details,
-    notes: runner === 'provino' ? provinoNotes(report !== undefined) : [],
+    notes: isProvinoRunner(runner)
+      ? [
+          ...(plan.bin === 'built' ? ['bin: built (dist/cli.js, no source condition)'] : []),
+          ...provinoNotes(report !== undefined),
+        ]
+      : [],
     ...(parsed === undefined ? {} : { parsed }),
   }
 }

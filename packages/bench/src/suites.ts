@@ -1,4 +1,4 @@
-import type { Dirent } from 'node:fs'
+import { type Dirent, existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,12 +12,15 @@ import {
   ISOLATE_HEAVY_TESTS_PER_FILE,
   isolateHeavyFiles,
 } from './generators/isolate-heavy.ts'
+import { JSDOM_TESTS_PER_FILE, jsdomFiles } from './generators/jsdom.ts'
 import { MOCK_HEAVY_TESTS_PER_FILE, mockHeavyFiles } from './generators/mock-heavy.ts'
 import {
   FLAVOUR_DIR,
   FLAVOURS,
+  type Flavour,
   type GeneratedFile,
   MAX_SUITE_FILES,
+  NATIVE_CONFIG,
   PROVINO_CONFIG,
   type ProvinoIsolation,
 } from './generators/render.ts'
@@ -70,7 +73,7 @@ export const DEFAULT_PATHS: BenchPaths = {
  * The shapes of synthetic suite.
  * @public
  */
-export type SuiteKind = 'app' | 'mock-heavy' | 'isolate-heavy'
+export type SuiteKind = 'app' | 'mock-heavy' | 'isolate-heavy' | 'jsdom'
 
 /**
  * A parsed suite name and what it generates.
@@ -85,7 +88,29 @@ export interface SuiteSpec {
 }
 
 /**
- * Parses `app-N`, `mock-heavy-N` (N from 1 up to `MAX_SUITE_FILES`) or `isolate-heavy`.
+ * The suites that take a file count (`app-N`, `mock-heavy-N`, `jsdom-N`): the tests in each
+ * file and the generator of a flavour's files. One row each drives the name parser and
+ * `buildSuite`.
+ */
+const COUNTED_SUITES: Readonly<
+  Record<
+    Exclude<SuiteKind, 'isolate-heavy'>,
+    {
+      readonly testsPerFile: number
+      readonly files: (suite: string, count: number, flavour: Flavour) => readonly GeneratedFile[]
+    }
+  >
+> = {
+  app: { testsPerFile: APP_TESTS_PER_FILE, files: appFiles },
+  'mock-heavy': { testsPerFile: MOCK_HEAVY_TESTS_PER_FILE, files: mockHeavyFiles },
+  jsdom: { testsPerFile: JSDOM_TESTS_PER_FILE, files: jsdomFiles },
+}
+
+const COUNTED_KINDS = Object.keys(COUNTED_SUITES) as (keyof typeof COUNTED_SUITES)[]
+const COUNTED_NAME = new RegExp(`^(${COUNTED_KINDS.join('|')})-([1-9]\\d*)$`)
+
+/**
+ * Parses `app-N`, `mock-heavy-N`, `jsdom-N` (N from 1 up to `MAX_SUITE_FILES`) or `isolate-heavy`.
  * @public
  */
 export function parseSuiteName(name: string): SuiteSpec {
@@ -97,18 +122,15 @@ export function parseSuiteName(name: string): SuiteSpec {
       testsPerFile: ISOLATE_HEAVY_TESTS_PER_FILE,
     }
   }
-  const match = /^(app|mock-heavy)-([1-9]\d*)$/.exec(name)
-  const kind = match?.[1]
+  const match = COUNTED_NAME.exec(name)
+  const kind = COUNTED_KINDS.find((candidate) => candidate === match?.[1])
   const files = Number(match?.[2])
-  if (kind === 'app' && files <= MAX_SUITE_FILES) {
-    return { name, kind, files, testsPerFile: APP_TESTS_PER_FILE }
-  }
-  if (kind === 'mock-heavy' && files <= MAX_SUITE_FILES) {
-    return { name, kind, files, testsPerFile: MOCK_HEAVY_TESTS_PER_FILE }
+  if (kind !== undefined && files <= MAX_SUITE_FILES) {
+    return { name, kind, files, testsPerFile: COUNTED_SUITES[kind].testsPerFile }
   }
   throw new BenchError(
     'BENCH_UNKNOWN_SUITE',
-    `unknown suite ${JSON.stringify(name)}; expected app-N, mock-heavy-N (N 1 to ${MAX_SUITE_FILES}) or isolate-heavy`,
+    `unknown suite ${JSON.stringify(name)}; expected app-N, mock-heavy-N, jsdom-N (N 1 to ${MAX_SUITE_FILES}) or isolate-heavy`,
   )
 }
 
@@ -121,20 +143,16 @@ export function expectedTests(spec: SuiteSpec): number {
 }
 
 /**
- * Every file of a suite, both flavour trees, as pure data.
+ * Every file of a suite, the `jest/`, `vitest/` and `native/` trees, as pure data.
  * @public
  */
 export function buildSuite(spec: SuiteSpec): readonly GeneratedFile[] {
-  switch (spec.kind) {
-    case 'app':
-      return FLAVOURS.flatMap((flavour) => appFiles(spec.name, spec.files, flavour))
-    case 'mock-heavy':
-      return FLAVOURS.flatMap((flavour) => mockHeavyFiles(spec.name, spec.files, flavour))
-    case 'isolate-heavy': {
-      const records = bigRecords()
-      return FLAVOURS.flatMap((flavour) => isolateHeavyFiles(spec.name, flavour, records))
-    }
+  if (spec.kind === 'isolate-heavy') {
+    const records = bigRecords()
+    return FLAVOURS.flatMap((flavour) => isolateHeavyFiles(spec.name, flavour, records))
   }
+  const { files } = COUNTED_SUITES[spec.kind]
+  return FLAVOURS.flatMap((flavour) => files(spec.name, spec.files, flavour))
 }
 
 /**
@@ -154,6 +172,14 @@ export interface WriteSummary {
   readonly written: number
   readonly unchanged: number
   readonly removed: number
+}
+
+/**
+ * The line that says what `writeSuite` did.
+ * @public
+ */
+export function describeWrite(spec: SuiteSpec, summary: WriteSummary): string {
+  return `${spec.name}: ${summary.written} files written, ${summary.unchanged} unchanged, ${summary.removed} removed in ${summary.dir}`
 }
 
 async function listFiles(dir: string): Promise<string[]> {
@@ -178,7 +204,7 @@ async function inBatches<T>(items: readonly T[], work: (item: T) => Promise<void
 /**
  * Generates a suite into `<root>/<name>/`, idempotently: files with the right bytes are left
  * alone (so their mtimes and the runners' caches stay valid), changed files are rewritten, and
- * stale files in the `jest/` and `vitest/` trees are removed. `.cache/`, everything else in the
+ * stale files in the `jest/`, `vitest/` and `native/` trees are removed. `.cache/`, everything else in the
  * suite directory and anything under a `node_modules` directory inside those trees (Provino's
  * results cache, `jest/node_modules/.cache/provino/`) is untouched.
  * @public
@@ -229,17 +255,24 @@ export async function writeSuite(spec: SuiteSpec, root?: string): Promise<WriteS
 
 /**
  * The runners a suite can be checked and benchmarked under. `provino` is the `provino` bin, run on
- * the suite's `jest/` tree; `provino-vitest` is the same bin as `provino vitest run` on the suite's
+ * the suite's `jest/` tree; `provino-native` is the same bin on the suite's `native/` tree, which
+ * uses Provino's own API (`import { test } from 'provino'`); `provino-vitest` is the same bin as `provino vitest run` on the suite's
  * `vitest/` tree, which `check` runs and nothing times (B25).
  * @public
  */
-export type RunnerName = 'jest' | 'vitest' | 'provino' | 'provino-vitest'
+export type RunnerName = 'jest' | 'vitest' | 'provino' | 'provino-native' | 'provino-vitest'
 
 /**
  * The runners, in the order a bench lists them.
  * @public
  */
-export const RUNNERS: readonly RunnerName[] = ['jest', 'vitest', 'provino', 'provino-vitest']
+export const RUNNERS: readonly RunnerName[] = [
+  'jest',
+  'vitest',
+  'provino',
+  'provino-native',
+  'provino-vitest',
+]
 
 /**
  * The runners a timed run takes: every runner but `provino-vitest`, which `check` alone runs until
@@ -252,13 +285,63 @@ export type TimedRunnerName = Exclude<RunnerName, 'provino-vitest'>
  * The timed runners, in the order a bench lists them.
  * @public
  */
-export const TIMED_RUNNERS: readonly TimedRunnerName[] = ['jest', 'vitest', 'provino']
+export const TIMED_RUNNERS: readonly TimedRunnerName[] = [
+  'jest',
+  'vitest',
+  'provino',
+  'provino-native',
+]
+
+/**
+ * The runners that run the `provino` bin on a suite's `jest/` or `native/` tree, at an isolation
+ * tier each.
+ * @public
+ */
+export const PROVINO_RUNNERS = ['provino', 'provino-native'] as const
+
+/**
+ * One of the runners that run the `provino` bin on a tiered tree.
+ * @public
+ */
+export type ProvinoRunner = (typeof PROVINO_RUNNERS)[number]
+
+/**
+ * Whether a runner is one of `PROVINO_RUNNERS`.
+ * @public
+ */
+export function isProvinoRunner(runner: RunnerName): runner is ProvinoRunner {
+  return PROVINO_RUNNERS.some((candidate) => candidate === runner)
+}
+
+/**
+ * Which Provino bin a plan runs: `source` is `src/cli.ts` under `--conditions=provino-source` (it
+ * needs no build), `built` is `dist/cli.js` with no source condition, the program a user runs.
+ * Jest and Vitest ignore it.
+ * @public
+ */
+export type BinKind = 'source' | 'built'
+
+/**
+ * The bin kinds, in the order the usage text lists them.
+ * @public
+ */
+export const BIN_KINDS: readonly BinKind[] = ['source', 'built']
+
+const BUILT_BIN = join('dist', 'cli.js')
+
+/** What every runner of the `provino` package shares: its bin, from source, and its cache kind. */
+const PROVINO_BIN = {
+  package: 'provino',
+  nodeArgs: ['--conditions=provino-source'],
+  cacheKind: 'provino',
+} as const
 
 /**
  * How each runner is started: the tree under the suite it runs in, the Node arguments before its
- * bin, its config file, the arguments before `--config <config>`, and the kind of its own cache
- * directory (`cacheDir`, relative to the suite). Provino runs the Jest tree with the Jest dialect,
- * from source (`provino-source`), and keeps its results cache under that tree's `node_modules`.
+ * bin, its config file (or one per isolation tier, for a Provino runner that has tiers), the
+ * arguments before `--config <config>`, and the kind of its own cache directory. Provino runs the
+ * Jest tree with the Jest dialect, from source (`provino-source`), and keeps its results cache under
+ * that tree's `node_modules` (`<tree>/node_modules/.cache/provino`).
  */
 const RUNNER_SETUP: Readonly<
   Record<
@@ -271,12 +354,12 @@ const RUNNER_SETUP: Readonly<
       /** The runner id its results carry: Provino runs the Jest tree, so it is the Jest dialect's. */
       readonly subjectRunner: RunnerId
       readonly nodeArgs: readonly string[]
-      readonly config: string
       readonly args: readonly string[]
       readonly cacheKind: CacheKind
-      /** Relative to the suite; `.cache/<cacheKind>` when left out. */
-      readonly cacheDir?: string
-    }
+    } & (
+      | { readonly config: string }
+      | { readonly configs: Readonly<Record<ProvinoIsolation, string>> }
+    )
   >
 > = {
   jest: {
@@ -294,24 +377,41 @@ const RUNNER_SETUP: Readonly<
     cacheKind: 'vite',
   },
   provino: {
+    ...PROVINO_BIN,
     subjectRunner: 'provino:jest',
     tree: 'jest',
-    nodeArgs: ['--conditions=provino-source'],
-    config: PROVINO_CONFIG.registry,
+    configs: PROVINO_CONFIG,
     args: ['run'],
-    cacheKind: 'provino',
-    cacheDir: 'jest/node_modules/.cache/provino',
+  },
+  'provino-native': {
+    ...PROVINO_BIN,
+    subjectRunner: 'provino:native',
+    tree: 'native',
+    configs: NATIVE_CONFIG,
+    args: ['run'],
   },
   'provino-vitest': {
+    ...PROVINO_BIN,
     subjectRunner: 'provino:vitest',
     tree: 'vitest',
-    package: 'provino',
-    nodeArgs: ['--conditions=provino-source'],
     config: 'vitest.config.ts',
     args: ['vitest', 'run'],
-    cacheKind: 'provino',
-    cacheDir: 'vitest/node_modules/.cache/provino',
   },
+}
+
+/**
+ * The built bin of a resolved package (`<package>/dist/cli.js`), run with no source condition.
+ * Without a `dist`, `BENCH_RUNNER_NOT_BUILT`.
+ */
+function builtPackage(found: RunnerPackage): RunnerPackage {
+  const built = join(found.bin.slice(0, found.bin.length - found.binInPackage.length), BUILT_BIN)
+  if (!existsSync(built)) {
+    throw new BenchError(
+      'BENCH_RUNNER_NOT_BUILT',
+      `${built} does not exist; run pnpm build first (--bin built runs the built bin)`,
+    )
+  }
+  return { version: found.version, bin: built, binInPackage: BUILT_BIN }
 }
 
 function installedPackage(name: string): RunnerPackage {
@@ -342,6 +442,8 @@ export interface RunnerPlan {
   readonly configPath: string
   /** Provino's isolation tier; `runner-default` for Jest and Vitest, which run at their defaults. */
   readonly isolation: IsolationMode
+  /** The Provino bin this plan runs; `source` for Jest and Vitest, which have no other. */
+  readonly bin: BinKind
 }
 
 /**
@@ -356,6 +458,11 @@ export interface RunnerPlan {
  * `registry`, the default, or `provino.none.config.mjs`). Jest and Vitest ignore it and run at their
  * defaults (`runner-default`).
  *
+ * `provino-native` is the same bin on the `native/` tree, with `provino.config.ts` (or
+ * `provino.none.config.ts`). `options.bin` is `source` by default; `built` runs the package's
+ * `dist/cli.js` without the source condition, and a package with no `dist` is
+ * `BENCH_RUNNER_NOT_BUILT`. `options.resolvePackage` is a test seam for where the package is.
+ *
  * Both Provino tiers share one tree and one set of cache directories. That is safe: a cold run
  * deletes them right before its own run, and Provino's results cache only orders the next run's
  * files (it never skips one), so a run of the other tier can't change what a run measures.
@@ -368,27 +475,32 @@ export function planRunner(
     readonly paths?: BenchPaths
     readonly extraArgs?: readonly string[]
     readonly isolation?: ProvinoIsolation
+    readonly bin?: BinKind
+    readonly resolvePackage?: (name: string) => RunnerPackage
   },
 ): RunnerPlan {
   const { repoRoot, suitesRoot } = options?.paths ?? DEFAULT_PATHS
   const setup = RUNNER_SETUP[runner]
-  const {
-    nodeArgs,
-    args: leading,
-    cacheKind,
-    tree = runner,
-    package: packageName = runner,
-    cacheDir = join('.cache', cacheKind),
-  } = setup
+  const { args: leading, cacheKind, tree = runner, package: packageName = runner } = setup
   const tier = options?.isolation ?? 'registry'
-  const isolation: IsolationMode = runner === 'provino' ? tier : 'runner-default'
-  const config = runner === 'provino' ? PROVINO_CONFIG[tier] : setup.config
+  const tiered = 'configs' in setup
+  const isolation: IsolationMode = tiered ? tier : 'runner-default'
+  const config = tiered ? setup.configs[tier] : setup.config
+  const bin: BinKind =
+    options?.bin === 'built' && packageName === PROVINO_BIN.package ? 'built' : 'source'
   const root = suiteDir(spec, suitesRoot)
-  const pkg = installedPackage(packageName)
+  const found = (options?.resolvePackage ?? installedPackage)(packageName)
+  const pkg = bin === 'built' ? builtPackage(found) : found
+  const nodeArgs = bin === 'built' ? [] : setup.nodeArgs
   const cwd = join(root, tree)
   const args = [...leading, '--config', config, ...(options?.extraArgs ?? [])]
   const compileCache = join(root, '.cache', `node-${runner}`)
-  const toolCache = join(root, cacheDir)
+  const toolCache = join(
+    root,
+    cacheKind === 'provino'
+      ? join(tree, 'node_modules', '.cache', 'provino')
+      : join('.cache', cacheKind),
+  )
 
   const shownBin = relative(cwd, join(PACKAGE_DIR, 'node_modules', packageName, pkg.binInPackage))
   const command = [
@@ -413,6 +525,7 @@ export function planRunner(
     command,
     configPath: relative(repoRoot, join(cwd, config)),
     isolation,
+    bin,
   }
 }
 

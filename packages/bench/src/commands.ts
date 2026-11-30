@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
-import { readRunEnvironment } from '@provino/harness'
-import type { BenchLabel, BenchResult, RunRef } from '@provino/types'
+import { HarnessError, readRunEnvironment } from '@provino/harness'
+import type { BenchLabel, BenchResult, NormalizedRun, RunRef } from '@provino/types'
 import { type CheckResult, checkRunner } from './check.ts'
 import { type CliCommand, parseCli, USAGE } from './cli-args.ts'
 import { readRunRef } from './environment.ts'
@@ -18,7 +18,13 @@ import {
 } from './kill-check.ts'
 import { listTestsCommand, type TestLists } from './list-tests.ts'
 import { persistRecord, prepareOutput } from './output.ts'
-import { checkStatusParity, parityLines, type StatusParity, unavailableParity } from './parity.ts'
+import {
+  checkStatusParity,
+  parityLines,
+  referenceRun,
+  type StatusParity,
+  unavailableParity,
+} from './parity.ts'
 import {
   buildRecord,
   defaultMachineId,
@@ -31,6 +37,8 @@ import { type BenchSubjectSpec, type RunEvent, runBench } from './run-bench.ts'
 import {
   type BenchPaths,
   DEFAULT_PATHS,
+  describeWrite,
+  PROVINO_RUNNERS,
   parseSuiteName,
   planRunner,
   type RunnerName,
@@ -71,10 +79,7 @@ const processIo: CliIo = {
 }
 
 async function generated(suite: SuiteSpec, io: CliIo, suitesRoot: string): Promise<void> {
-  const summary = await writeSuite(suite, suitesRoot)
-  io.err(
-    `${suite.name}: ${summary.written} files written, ${summary.unchanged} unchanged, ${summary.removed} removed in ${summary.dir}`,
-  )
+  io.err(describeWrite(suite, await writeSuite(suite, suitesRoot)))
 }
 
 function seconds(ms: number): string {
@@ -133,7 +138,9 @@ async function runCommand(
 ): Promise<number> {
   const { suite, label } = command
   const { ref, out } = await prepareRun(command, suite.name, deps, paths)
-  const plans = command.runners.map((runner) => planRunner(suite, runner, { paths }))
+  const plans = command.runners.map((runner) =>
+    planRunner(suite, runner, { paths, bin: command.bin }),
+  )
   const environment = readRunEnvironment(
     Object.fromEntries(plans.map((plan) => [plan.runner, plan.version])),
   )
@@ -327,7 +334,8 @@ async function killCheckCommand(
   return outcome === 'GO' ? 0 : 1
 }
 
-// The `check` command: each runner once, then Provino against Jest when both ran and passed.
+// The `check` command: each runner once, then each Provino runner against Jest when both ran and
+// passed. Jest's report is converted once for all of them.
 async function checkCommand(
   command: Extract<CliCommand, { readonly command: 'check' }>,
   io: CliIo,
@@ -340,6 +348,7 @@ async function checkCommand(
     const result = await checkRunner(command.suite, runner, {
       paths,
       timeoutMs: command.timeoutMs,
+      bin: command.bin,
     })
     results.set(runner, result)
     const { summary } = result
@@ -355,26 +364,42 @@ async function checkCommand(
       for (const detail of result.details) io.out(`  ${detail}`)
     }
   }
-  // Provino against Jest, once both have passed: every test the same status.
+  // Each Provino runner against Jest, once both have passed: every test the same status.
   const jest = results.get('jest')
-  const provino = results.get('provino')
-  if (jest !== undefined && provino !== undefined) {
-    if (jest.ok && provino.ok) {
-      // The reports the runs were judged on are compared, not read and validated again.
-      const reports = {
-        ...(jest.parsed?.jest === undefined ? {} : { jest: jest.parsed.jest }),
-        ...(provino.parsed?.provino === undefined ? {} : { provino: provino.parsed.provino }),
-      }
-      const parity = await checkStatusParity(
-        command.suite,
-        { jest: jest.version, provino: provino.version },
-        { paths, reports },
-      )
-      for (const line of parityLines(parity)) io.out(line)
-      if (!parity.ok) failed = true
-    } else {
-      io.out('status parity: not compared, because a run above failed')
+  let reference: NormalizedRun | StatusParity['unavailable']
+  for (const candidate of PROVINO_RUNNERS) {
+    const provino = results.get(candidate)
+    if (jest === undefined || provino === undefined) continue
+    if (!jest.ok || !provino.ok) {
+      io.out(`status parity (${candidate}): not compared, because a run above failed`)
+      continue
     }
+    const versions = { jest: jest.version, provino: provino.version }
+    if (reference === undefined) {
+      try {
+        reference = await referenceRun(command.suite, versions, {
+          paths,
+          ...(jest.parsed?.jest === undefined ? {} : { report: jest.parsed.jest }),
+        })
+      } catch (error) {
+        if (!(error instanceof HarnessError)) throw error
+        reference = `${error.code}: ${error.message}`
+      }
+    }
+    // The report the run was judged on is compared, not read and validated again.
+    const parity =
+      typeof reference === 'string'
+        ? unavailableParity(reference, candidate)
+        : await checkStatusParity(command.suite, versions, {
+            paths,
+            candidate,
+            reference,
+            ...(provino.parsed?.provino === undefined
+              ? {}
+              : { reports: { provino: provino.parsed.provino } }),
+          })
+    for (const line of parityLines(parity)) io.out(line)
+    if (!parity.ok) failed = true
   }
   return failed ? 1 : 0
 }
@@ -407,6 +432,14 @@ export async function runCli(
         return await runCommand(command, io, deps, paths)
       case 'kill-check':
         return await killCheckCommand(command, io, deps, paths)
+      case 'profile': {
+        // The profile reader loads the runner's own packages' names (core) and is only for this command.
+        const { profileCommand } = await import('./profile/run.ts')
+        return await profileCommand(command, io, {
+          paths,
+          ...(deps.now === undefined ? {} : { now: deps.now }),
+        })
+      }
       case 'instructions':
         return await instructionsCommand(command, io)
     }

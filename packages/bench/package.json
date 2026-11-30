@@ -45,6 +45,7 @@
   "devDependencies": {
     "@swc/core": "catalog:",
     "@swc/jest": "catalog:",
+    "@testing-library/dom": "catalog:",
     "@types/jsdom": "catalog:",
     "@vitest/spy": "catalog:",
     "date-fns": "catalog:",
@@ -52,6 +53,7 @@
     "expect": "catalog:",
     "jest": "catalog:",
     "jest-config": "catalog:",
+    "jest-environment-jsdom": "catalog:",
     "jest-mock": "catalog:",
     "jsdom": "catalog:",
     "lodash": "catalog:",

@@ -404,3 +404,26 @@ test('with the results cache kept, a second Provino run still runs and reports e
     assert.ok(later !== undefined && later > at, `${path} ran again (at ${at} then ${later})`)
   }
 })
+
+test('Provino-native runs the native tree of a generated suite through the source bin and passes', async (t) => {
+  const root = await scratchSuites(t)
+  const paths = { ...DEFAULT_PATHS, suitesRoot: root }
+  for (const [name, tests] of [
+    ['app-2', 16],
+    ['mock-heavy-2', 8],
+    ['jsdom-2', 12],
+  ] as const) {
+    const spec = parseSuiteName(name)
+    await writeSuite(spec, root)
+    const result = await checkRunner(spec, 'provino-native', { paths })
+    assert.deepEqual(result.problems, [], name)
+    assert.equal(result.ok, true, name)
+    assert.deepEqual(result.summary, { total: tests, passed: tests, failed: 0, success: true })
+    assert.match(result.notes[0] ?? '', /^maxWorkers [1-9]\d*: the default/)
+    assert.match(result.notes.at(-1) ?? '', /^normalized-json: schema valid/)
+    const reportPath = join(suiteDir(spec, root), 'check', 'provino-native.json')
+    const run = parseNormalizedRun(await readFile(reportPath, 'utf8'), reportPath)
+    assert.equal(run.runner, 'provino:neutral')
+    assert.equal(run.files.length, 2)
+  }
+})

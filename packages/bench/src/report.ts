@@ -87,13 +87,20 @@ export function defaultMachineId(
 }
 
 /**
+ * A run's time to the second as a file-name part: `YYYY-MM-DDTHH-MM-SSZ`.
+ * @public
+ */
+export function stampOf(ref: { readonly date: string }): string {
+  return `${ref.date.slice(0, 19).replaceAll(':', '-')}Z`
+}
+
+/**
  * Where a record goes by default: `<dir>/<YYYY-MM-DDTHH-MM-SSZ>-<suite>-<sha7>.json`. The time
  * goes to the second, so a later run never overwrites an earlier record (no run is dropped).
  * @public
  */
 export function defaultOutPath(ref: RunRef, suite: string, dir: string = RESULTS_DIR): string {
-  const stamp = `${ref.date.slice(0, 19).replaceAll(':', '-')}Z`
-  return join(dir, `${stamp}-${suite}-${ref.sha.slice(0, 7)}.json`)
+  return join(dir, `${stampOf(ref)}-${suite}-${ref.sha.slice(0, 7)}.json`)
 }
 
 /**

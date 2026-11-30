@@ -5,9 +5,19 @@ import { BenchError } from './errors.ts'
 import { DEFAULT_RUN_TIMEOUT_MS, isTimerMs, MAX_RUN_TIMEOUT_MS } from './exec.ts'
 import { DEFAULT_WORK_DIR, type InstructionsCommand, parseLegs } from './instructions/command.ts'
 import { errorMessage } from './internal/guards.ts'
+import {
+  PROFILE_CACHES,
+  PROFILE_POOLS,
+  PROFILE_RUNNERS,
+  type ProfileCache,
+  type ProfilePool,
+  type ProfileRunner,
+} from './profile/options.ts'
 import { parseLabel, runsProblem } from './report.ts'
 import { DEFAULT_COLD_RUNS, DEFAULT_WARM_RUNS } from './run-bench.ts'
 import {
+  BIN_KINDS,
+  type BinKind,
   parseSuiteName,
   RUNNERS,
   type RunnerName,
@@ -28,6 +38,8 @@ export type CliCommand =
       readonly command: 'check'
       readonly suite: SuiteSpec
       readonly runners: readonly RunnerName[]
+      /** Which Provino bin the Provino runners run. */
+      readonly bin: BinKind
       /** The longest one run may take, in milliseconds. */
       readonly timeoutMs: number
     }
@@ -35,6 +47,8 @@ export type CliCommand =
       readonly command: 'run'
       readonly suite: SuiteSpec
       readonly runners: readonly TimedRunnerName[]
+      /** Which Provino bin the Provino runners run. */
+      readonly bin: BinKind
       readonly warm: number
       readonly cold: number
       readonly label: BenchLabel
@@ -53,6 +67,25 @@ export type CliCommand =
       /** The longest one run may take, in milliseconds. */
       readonly timeoutMs: number
     }
+  | {
+      readonly command: 'profile'
+      readonly target:
+        | {
+            readonly kind: 'suite'
+            readonly suite: SuiteSpec
+            readonly runner: ProfileRunner
+            readonly bin: BinKind
+            readonly cache: ProfileCache
+            readonly pool: ProfilePool | undefined
+            readonly maxWorkers: number | undefined
+          }
+        | { readonly kind: 'self' }
+      /** V8's sampling interval, in microseconds. */
+      readonly intervalUs: number
+      /** The directory the profiles and summary go to. */
+      readonly out: string | undefined
+      readonly timeoutMs: number
+    }
   | InstructionsCommand
 
 /**
@@ -63,12 +96,18 @@ export const USAGE: string = `provino-bench: Provino's benchmark protocol (Track
 
 Usage:
   provino-bench generate <suite>
-  provino-bench check <suite> --runner jest [--runner vitest] [--runner provino] [--runner provino-vitest] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
-  provino-bench run <suite> --runner jest|vitest|provino [--runner ...]
+  provino-bench check <suite> --runner jest [--runner vitest] [--runner provino] [--runner provino-native]
+                    [--runner provino-vitest] [--bin source|built] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+  provino-bench run <suite> --runner jest|vitest|provino|provino-native [--runner ...]
+                    [--bin source|built]
                     [--warm ${DEFAULT_WARM_RUNS}] [--cold ${DEFAULT_COLD_RUNS}] [--label local|desktop|pinned]
                     [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}] [--out <file>] [--machine-id <id>]
   provino-bench kill-check [--label local|desktop|pinned] [--dry-run] [--out <file>]
                     [--machine-id <id>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+  provino-bench profile <suite> --runner provino|provino-native|jest [--bin source|built]
+                    [--cache warm|cold] [--pool forks|threads] [--maxWorkers n]
+                    [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+  provino-bench profile --self [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
   provino-bench list-tests <project dir>
   provino-bench instructions [--legs a,b] [--baseline <record>] [--out <file>] [--runs 1]
                     [--wall-runs 5] [--plant] [--no-cachegrind] [--no-signals] [--no-build]
@@ -77,10 +116,25 @@ Usage:
 Suites: app-N, mock-heavy-N (N from 1 to 9999), isolate-heavy.
 Runners: jest, vitest, and provino, which runs the provino bin on the suite's jest/ tree (all cores
   but one, the default) at isolation registry, with its results cache kept (it only orders files).
+  provino-native runs the same bin on the suite's native/ tree, which uses Provino's own API
+  (\`import { test, expect } from 'provino'\`), with its own config (provino.config.ts).
+  --bin picks which Provino bin the Provino runners (not Jest or Vitest) run: source (the default,
+  \`src/cli.ts\` under --conditions=provino-source, no build needed) or built (\`dist/cli.js\`, what a
+  user runs; it needs \`pnpm build\` first). \`check\` and \`run\` ignore it for Jest and Vitest;
+  \`profile --runner jest\` refuses it.
   provino-vitest (check only) runs \`provino vitest run\` on the suite's vitest/ tree, judged on
   Vitest's JSON report; nothing times it yet.
   \`check\` requires every test to pass; with --runner jest in the same check it also requires
   Provino's per-test statuses to equal Jest's.
+profile: runs a suite once under node --cpu-prof (the coordinator and every forked worker write a
+  .cpuprofile) and writes summary.json and summary.txt beside them: time by phase (worker start,
+  transform, resolve, module load and evaluate, environment, test runtime and bodies, messaging,
+  reporting), the structural rows, per-worker boot, and the top self-time functions. --cache warm
+  (the default) first does one unprofiled run to fill the caches; cold deletes them. --self profiles
+  this repository's own test run (pnpm test:provino's command; needs pnpm build) and takes no suite
+  or --runner. --runner jest is summarized by package only. The profiler slows the run: compare
+  shares, never its ms with a timed run. It is never a result. Default --out is
+  .results/profiles/<time>-<suite>-<runner>-<bin>-<sha7>/ and must not exist.
 list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\` in a project directory
   (its own Jest when it has one), compared as sets. Exit 0 when they are the same set, 1 when not.
 kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, warm and cold, with the 10 warm and
@@ -114,6 +168,12 @@ and pinned refuse a dirty git tree; a local record on one says dirty.`
 const options = {
   'dry-run': { type: 'boolean' },
   runner: { type: 'string', multiple: true },
+  bin: { type: 'string' },
+  cache: { type: 'string' },
+  pool: { type: 'string' },
+  maxWorkers: { type: 'string' },
+  interval: { type: 'string' },
+  self: { type: 'boolean' },
   warm: { type: 'string' },
   cold: { type: 'string' },
   label: { type: 'string' },
@@ -136,17 +196,29 @@ const options = {
 
 type OptionName = keyof typeof options
 
-// Which options each command reads. Anything else on the command line is an error, not ignored.
+// Which options each command reads (`profile` by its target: --self, Jest, or a Provino runner).
+// Anything else on the command line is an error, not ignored.
 const COMMAND_OPTIONS: Readonly<
   Record<
-    'generate' | 'list-tests' | 'check' | 'run' | 'kill-check' | 'instructions',
+    | 'generate'
+    | 'list-tests'
+    | 'check'
+    | 'run'
+    | 'kill-check'
+    | 'instructions'
+    | 'profile'
+    | 'profile jest'
+    | 'profile --self',
     readonly OptionName[]
   >
 > = {
   generate: [],
   'list-tests': [],
-  check: ['runner', 'timeout'],
-  run: ['runner', 'warm', 'cold', 'label', 'out', 'machine-id', 'timeout'],
+  check: ['runner', 'bin', 'timeout'],
+  run: ['runner', 'bin', 'warm', 'cold', 'label', 'out', 'machine-id', 'timeout'],
+  profile: ['runner', 'bin', 'cache', 'pool', 'maxWorkers', 'interval', 'out', 'timeout'],
+  'profile jest': ['runner', 'cache', 'maxWorkers', 'interval', 'out', 'timeout'],
+  'profile --self': ['self', 'interval', 'out', 'timeout'],
   'kill-check': ['label', 'dry-run', 'out', 'machine-id', 'timeout'],
   instructions: [
     'legs',
@@ -211,6 +283,32 @@ function onlyOptions(
   }
 }
 
+// One of `allowed`, or a usage error naming the flag; `undefined` when the flag was not given.
+function oneOf<const Allowed extends string>(
+  value: string,
+  allowed: readonly Allowed[],
+  flag: string,
+): Allowed
+function oneOf<const Allowed extends string>(
+  value: string | undefined,
+  allowed: readonly Allowed[],
+  flag: string,
+): Allowed | undefined
+function oneOf<const Allowed extends string>(
+  value: string | undefined,
+  allowed: readonly Allowed[],
+  flag: string,
+): Allowed | undefined {
+  if (value === undefined) return undefined
+  const found = allowed.find((candidate) => candidate === value)
+  if (found === undefined) throw usage(`${flag} must be ${allowed.join(' or ')}; got ${value}`)
+  return found
+}
+
+function binKind(value: string | undefined): BinKind {
+  return oneOf(value, BIN_KINDS, '--bin') ?? 'source'
+}
+
 function runners<Allowed extends RunnerName>(
   values: readonly string[] | undefined,
   allowed: readonly Allowed[],
@@ -218,11 +316,21 @@ function runners<Allowed extends RunnerName>(
   if (values === undefined || values.length === 0) throw usage('pass at least one --runner')
   const parsed: Allowed[] = []
   for (const value of values) {
-    const runner = allowed.find((candidate) => candidate === value)
-    if (runner === undefined) throw usage(`--runner must be ${allowed.join(' or ')}; got ${value}`)
+    const runner = oneOf(value, allowed, '--runner')
     if (!parsed.includes(runner)) parsed.push(runner)
   }
   return parsed
+}
+
+// What both forms of `profile` share: the sampling interval, the output directory and the timeout.
+function profileOptions(values: {
+  readonly interval?: string | undefined
+  readonly out?: string | undefined
+  readonly timeout?: string | undefined
+}) {
+  const intervalUs = count(values.interval, 1000, '--interval')
+  if (intervalUs > 1_000_000) throw usage('--interval must be at most 1000000 microseconds')
+  return { intervalUs, out: nonEmpty(values.out, '--out'), timeoutMs: timeoutMs(values.timeout) }
 }
 
 // What `run` and `kill-check` share: the record's label, where it goes, its machine id and the run
@@ -296,6 +404,11 @@ export function parseCli(argv: readonly string[]): CliCommand {
       summaryFile: nonEmpty(values['summary-file'], '--summary-file'),
     }
   }
+  if (command === 'profile' && values.self === true) {
+    if (suiteName !== undefined) throw usage(`profile --self takes no suite; got ${suiteName}`)
+    onlyOptions('profile --self', values)
+    return { command, target: { kind: 'self' }, ...profileOptions(values) }
+  }
   if (command === 'list-tests') {
     onlyOptions(command, values)
     if (suiteName === undefined) throw usage('list-tests needs a project directory')
@@ -315,6 +428,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
         command,
         suite,
         runners: runners(values.runner, RUNNERS),
+        bin: binKind(values.bin),
         timeoutMs: timeoutMs(values.timeout),
       }
     case 'run': {
@@ -329,9 +443,32 @@ export function parseCli(argv: readonly string[]): CliCommand {
         command,
         suite,
         runners: runners(values.runner, TIMED_RUNNERS),
+        bin: binKind(values.bin),
         warm,
         cold,
         ...recordOptions(values, label),
+      }
+    }
+    case 'profile': {
+      const [runner, ...more] = values.runner ?? []
+      if (runner === undefined || more.length > 0) throw usage('profile takes exactly one --runner')
+      const only = oneOf(runner, PROFILE_RUNNERS, '--runner')
+      onlyOptions(only === 'jest' ? 'profile jest' : 'profile', values)
+      return {
+        command,
+        target: {
+          kind: 'suite',
+          suite,
+          runner: only,
+          bin: binKind(values.bin),
+          cache: oneOf(values.cache, PROFILE_CACHES, '--cache') ?? 'warm',
+          pool: oneOf(values.pool, PROFILE_POOLS, '--pool'),
+          maxWorkers:
+            values.maxWorkers === undefined
+              ? undefined
+              : count(values.maxWorkers, 1, '--maxWorkers'),
+        },
+        ...profileOptions(values),
       }
     }
     default:

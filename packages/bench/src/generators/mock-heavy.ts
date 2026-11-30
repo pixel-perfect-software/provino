@@ -1,6 +1,7 @@
 import { pickDistinct, seededRandom } from '../internal/prng.ts'
 import { GRAPH_SIZE, graphFiles, graphName, simulate } from './graph.ts'
 import {
+  apiImport,
   commonFiles,
   FLAVOUR_DIR,
   type Flavour,
@@ -88,20 +89,32 @@ function planMocks(index: number): MockPlan {
   throw new RangeError(`no reachable mock set for mock-heavy file ${index}`)
 }
 
+// Each flavour's mock call and mock function: Jest's `jest.mock`, Vitest's `vi.mock`, or Provino's
+// own `mock` and `fn` (imported from `provino`).
+const MOCK_API: Readonly<Record<Flavour, readonly [mock: string, fn: string]>> = {
+  cjs: ['jest.mock', 'jest.fn'],
+  esm: ['vi.mock', 'vi.fn'],
+  native: ['mock', 'fn'],
+}
+
+// One factory mock of a graph module, all flavours returning the same namespace.
+function mockLine(flavour: Flavour, module: number, value: number): string {
+  const name = graphName(module)
+  const [mock, fn] = MOCK_API[flavour]
+  return `${mock}('../src/graph/${name}.js', () => ({ name: '${name}', compute: ${fn}(() => ${value}) }))`
+}
+
 function renderMockHeavyTest(index: number, flavour: Flavour): string {
   const { consumer, mocks } = planMocks(index)
   const roots = consumerDeps(consumer)
   const modules = [...mocks.keys()]
-  const tool = flavour === 'cjs' ? 'jest' : 'vi'
   const first = simulate(roots, 3, mocks)
   const second = simulate(roots, 11, mocks)
   const names = modules.map(graphName)
   return lines([
     ...prologue(flavour),
-    ...[...mocks].map(
-      ([module, value]) =>
-        `${tool}.mock('../src/graph/${graphName(module)}.js', () => ({ name: '${graphName(module)}', compute: ${tool}.fn(() => ${value}) }))`,
-    ),
+    ...apiImport(flavour, ['describe', 'expect', 'fn', 'mock', 'test']),
+    ...[...mocks].map(([module, value]) => mockLine(flavour, module, value)),
     '',
     renderImport(flavour, {
       kind: 'namespace',
