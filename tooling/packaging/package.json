@@ -19,6 +19,7 @@
     "oxc-parser": "catalog:",
     "oxc-walker": "catalog:",
     "publint": "catalog:",
-    "tsdown": "catalog:"
+    "tsdown": "catalog:",
+    "yaml": "catalog:"
   }
 }
