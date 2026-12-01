@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url'
 import {
   leakReport,
   linkWindowRoots,
+  linkWindowToJSON,
   type Populated,
   populateGlobal,
   snapshotProperties,
@@ -176,6 +177,7 @@ async function setUpJest(
     // (`orchestrator.windowIntrinsics`, `env/realm-instanceof`, `env/realm-domexception`).
     if (isWindow && context.windowIntrinsics === 'worker') {
       linkWindowRoots(globalThis, environment.global)
+      linkWindowToJSON(globalThis, environment.global)
     }
     // Jest's environments give each file a copy of `process` (jest-util's `installCommonGlobals`),
     // which `populateGlobal` doesn't carry over: the worker already has a `process`. Through the

@@ -224,7 +224,7 @@
     "typescript-5.9": "catalog:"
   },
   "peerDependencies": {
-    "jsdom": ">=26 <31",
+    "jsdom": ">=26 <32",
     "vite": ">=6"
   },
   "peerDependenciesMeta": {

@@ -8,6 +8,7 @@ import {
   createFileProcess,
   leakReport,
   linkWindowRoots,
+  linkWindowToJSON,
   populateGlobal,
   snapshotProperties,
 } from '@provino/env-shared'
@@ -146,7 +147,7 @@ export const jsdomEnvironment: Environment<'jsdom', JsdomEnvironmentOptions> = {
     } catch (cause) {
       throw new JsdomEnvironmentError(
         'ENV_JSDOM_NOT_INSTALLED',
-        "The jsdom environment needs the 'jsdom' package (version 26 to 30): install it as a dev dependency.",
+        "The jsdom environment needs the 'jsdom' package (version 26 to 31): install it as a dev dependency.",
         { cause },
       )
     }
@@ -186,7 +187,10 @@ export const jsdomEnvironment: Environment<'jsdom', JsdomEnvironmentOptions> = {
     const populated = populateGlobal(globalThis, win, { bindFunctions: true })
     // The window's nodes and `DOMException` end in the test's own `Object` and `Error`
     // (`orchestrator.windowIntrinsics`). The classes are this window's, closed with it.
-    if (context.windowIntrinsics === 'worker') linkWindowRoots(globalThis, win)
+    if (context.windowIntrinsics === 'worker') {
+      linkWindowRoots(globalThis, win)
+      linkWindowToJSON(globalThis, win)
+    }
     // After the snapshot, so the assignment goes through its wrapped setter and teardown puts the
     // worker's `process` back.
     if (context.processObject === 'per-file') globalThis.process = createFileProcess()

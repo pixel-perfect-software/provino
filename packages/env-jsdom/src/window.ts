@@ -1,5 +1,5 @@
 // The window `setup` builds, from the jsdom the project installed. Kept apart from the environment
-// so a test can build it with each jsdom of the peer range (`>=26 <31`).
+// so a test can build it with each jsdom of the peer range (`>=26 <32`).
 import type { ConstructorOptions, JSDOM } from 'jsdom'
 import type { JsdomEnvironmentOptions } from './environment.ts'
 
@@ -7,7 +7,7 @@ import type { JsdomEnvironmentOptions } from './environment.ts'
 export interface JsdomModule {
   readonly JSDOM: typeof import('jsdom').JSDOM
   readonly VirtualConsole: typeof import('jsdom').VirtualConsole
-  /** jsdom 26 to 29 export it; 30 has no such class. */
+  /** jsdom 26 to 29 export it; 30 and 31 have no such class. */
   readonly ResourceLoader?: new (options?: {
     userAgent?: string
   }) => object

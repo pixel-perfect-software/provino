@@ -4,19 +4,24 @@
 import type { DOMWindow } from 'jsdom'
 import * as jsdom30 from 'jsdom'
 import * as jsdom26 from 'jsdom-26'
+import * as jsdom31 from 'jsdom-31'
 import { describe, expect, it } from 'provino'
+import { skipReason } from './jsdom-versions.ts'
 import { installStandIns } from './stand-ins.ts'
 import { createDom, type JsdomModule } from './window.ts'
 
 const versions: readonly (readonly [string, JsdomModule])[] = [
   ['jsdom 26.1.0', jsdom26 as unknown as JsdomModule],
   ['jsdom 30.x', jsdom30 as unknown as JsdomModule],
+  ['jsdom 31.0.1', jsdom31 as unknown as JsdomModule],
 ]
 
 type Loose = Record<string, unknown>
 
 for (const [name, prepared] of versions) {
-  describe(name, () => {
+  const skip = name.includes('31') ? skipReason('jsdom-31') : undefined
+  const group = skip === undefined ? describe : describe.skip
+  group(skip === undefined ? name : `${name} (skipped: ${skip})`, () => {
     function windowOf(on: boolean, html = '<!DOCTYPE html>'): DOMWindow {
       const win = createDom(prepared, { html }, console).window
       if (on) installStandIns(win)

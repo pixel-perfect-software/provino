@@ -5,7 +5,7 @@ import { createContext, runInContext } from 'node:vm'
 import { GlobalWindow } from 'happy-dom'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it } from 'provino'
-import { linkWindowRoots } from './realm-bridge.ts'
+import { linkWindowRoots, linkWindowToJSON } from './realm-bridge.ts'
 
 type Loose = Record<string, unknown>
 
@@ -105,5 +105,71 @@ describe('linkWindowRoots', () => {
     const bare = runInContext('globalThis', createContext({})) as Loose
     expect(linkWindowRoots(globalThis, bare)).toEqual([])
     expect(linkWindowRoots(globalThis, {})).toEqual([])
+  })
+})
+
+/** A window whose `Object`/`Array` are another realm's, with one registered interface whose `toJSON` answers in it. */
+function windowRealmStandIn(): { win: object; Rect: new () => { toJSON(): unknown } } {
+  const context = createContext({})
+  const make = runInContext(
+    '(() => ({ a: 1, list: [{ b: 2 }, 3], nested: { c: { d: 4 } } }))',
+    context,
+  ) as () => unknown
+  class Rect {
+    toJSON(): unknown {
+      return make()
+    }
+  }
+  const registry = { Rect, Plain: class {} }
+  const win = {
+    Object: runInContext('Object', context),
+    Array: runInContext('Array', context),
+    [Symbol.for('[webidl2js] constructor registry')]: registry,
+  }
+  return { win, Rect }
+}
+
+describe('linkWindowToJSON', () => {
+  it("copies a window-realm result, nested objects and arrays included, into the worker's", () => {
+    const { win, Rect } = windowRealmStandIn()
+    const before = new Rect().toJSON() as { a: number }
+    expect(before instanceof Object).toBe(false)
+    expect(linkWindowToJSON(globalThis, win)).toEqual(['Rect'])
+    const after = new Rect().toJSON()
+    expect(after instanceof Object).toBe(true)
+    expect(Object.getPrototypeOf(after)).toBe(Object.prototype)
+    expect(after).toStrictEqual({
+      a: 1,
+      list: [{ b: 2 }, 3],
+      nested: { c: { d: 4 } },
+    })
+    expect(Array.isArray((after as { list: unknown }).list)).toBe(true)
+    expect(Object.getPrototypeOf((after as { list: unknown[] }).list)).toBe(Array.prototype)
+  })
+
+  it('is idempotent and changes nothing on a window sharing the global built-ins', () => {
+    const { win } = windowRealmStandIn()
+    expect(linkWindowToJSON(globalThis, win)).toEqual(['Rect'])
+    expect(linkWindowToJSON(globalThis, win)).toEqual([])
+    const shared = { Object, Array, [Symbol.for('[webidl2js] constructor registry')]: {} }
+    expect(linkWindowToJSON(globalThis, shared)).toEqual([])
+    expect(linkWindowToJSON(globalThis, {})).toEqual([])
+    expect(linkWindowToJSON(globalThis, new GlobalWindow())).toEqual([])
+  })
+
+  it("leaves a result that is already the worker's as it is", () => {
+    const own = { x: 1 }
+    class Rect {
+      toJSON(): unknown {
+        return own
+      }
+    }
+    const { win } = windowRealmStandIn()
+    const registry = (win as Record<symbol, Record<string, unknown>>)[
+      Symbol.for('[webidl2js] constructor registry')
+    ] as Record<string, unknown>
+    registry.Rect = Rect
+    linkWindowToJSON(globalThis, win)
+    expect(new Rect().toJSON()).toBe(own)
   })
 })
