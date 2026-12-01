@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { describe, it } from 'provino'
-import { run } from 'provino/node'
+import { run } from './node-entry.ts'
 import { Collect, type Project, trackedProjects, viewOfNormalized } from './support.ts'
 
 const makeProject = trackedProjects()

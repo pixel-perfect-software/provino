@@ -2,7 +2,7 @@
 // worker's own stdout next to a reporter's JSON on stdout.
 import assert from 'node:assert/strict'
 import { describe, it } from 'provino'
-import { run } from 'provino/node'
+import { run } from './node-entry.ts'
 import { Collect, passing, QUIET_ENV, trackedProjects, viewOfNormalized } from './support.ts'
 
 const makeProject = trackedProjects()

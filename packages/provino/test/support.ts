@@ -347,6 +347,34 @@ export interface CliOptions {
    * added to). For a replay that builds its own, as the recorder builds the runner's.
    */
   readonly baseEnv?: NodeJS.ProcessEnv
+  /**
+   * Run the bin from its TypeScript source even when `PROVINO_TEST_BUILT=1` asks for the built
+   * one: for a test of source-only behaviour or one that asserts on `src/` paths.
+   */
+  readonly source?: true
+}
+
+/**
+ * Whether the tests start Provino from the built `dist` (`PROVINO_TEST_BUILT=1`, set by CI's
+ * Node 22.15 legs, D227): Node 22.x strips TypeScript on every load and never caches it, so a
+ * child that loads the source pays that on every start. Unset, children run source as before.
+ */
+export function testBuilt(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.PROVINO_TEST_BUILT === '1'
+}
+
+/**
+ * The node arguments that start the bin: `node [nodeArgs] <bin> <args>`, from source under the
+ * `provino-source` condition, or from `dist/cli.js` with no condition when `built`.
+ */
+export function binArgv(
+  args: readonly string[],
+  nodeArgs: readonly string[],
+  built: boolean,
+): string[] {
+  return built
+    ? [...nodeArgs, BUILT_BIN, ...args]
+    : ['--conditions=provino-source', ...nodeArgs, CLI, ...args]
 }
 
 /** The coverage flags the bin turns its compile cache off for (`coverageOn` in `src/internal/compile-cache.ts`). */
@@ -422,7 +450,7 @@ export function startCli(args: readonly string[], options: CliOptions = {}): Liv
   } = options
   const child = spawn(
     process.execPath,
-    ['--conditions=provino-source', ...nodeArgs, CLI, ...args],
+    binArgv(args, nodeArgs, testBuilt() && options.source !== true),
     {
       cwd,
       detached,

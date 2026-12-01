@@ -16,8 +16,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Writable } from 'node:stream'
 import type { NormalizedRun } from '@provino/types'
-import { run } from 'provino/node'
 import { type Fixture, type FixtureRunner, testFilesFor } from '../fixture.ts'
+import { loadRun } from '../internal/provino-run.ts'
 import { parseNormalizedRun } from '../parse-normalized-run.ts'
 import { copyFixture, writeRunnerFiles } from '../record.ts'
 
@@ -155,7 +155,7 @@ export async function runSnapshotEndToEnd(
     const stdout = collector()
     const stderr = collector()
     for (const [name, value] of options.env) process.env[name] = value
-    const { exitCode } = await run({
+    const { exitCode } = await (await loadRun())({
       config,
       cwd: root,
       pool: 'forks',

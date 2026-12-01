@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Writable } from 'node:stream'
 import { test } from 'provino'
-import { run } from 'provino/node'
+import { loadRun } from '../internal/provino-run.ts'
 
 const PACKAGES: Readonly<Record<string, string>> = {
   'node_modules/pkg-b/package.json':
@@ -66,7 +66,7 @@ async function runTwoFiles(mockingFirst: boolean, padded: 'mocking' | 'plain'): 
       await writeFile(path.join(root, file), text)
     }
     const stderr: string[] = []
-    const { exitCode } = await run({
+    const { exitCode } = await (await loadRun())({
       config: path.join(root, 'provino.config.mjs'),
       cwd: root,
       pool: 'forks',

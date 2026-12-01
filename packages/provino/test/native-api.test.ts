@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { describe, onTestFinished, test } from 'provino'
-import { run } from 'provino/node'
+import { run } from './node-entry.ts'
 import {
   Collect,
   childEnv,

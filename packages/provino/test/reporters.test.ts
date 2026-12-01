@@ -7,8 +7,8 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { Writable } from 'node:stream'
 import { describe, it } from 'provino'
-import { run } from 'provino/node'
 import { runJest } from './live-jest.ts'
+import { run } from './node-entry.ts'
 import { loadFixture, materialize } from './recorded.ts'
 import {
   Collect,
