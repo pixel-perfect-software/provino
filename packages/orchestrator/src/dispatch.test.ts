@@ -268,6 +268,33 @@ describe('createFileDispatch', () => {
     assert.equal(runner.runnerFailed, true)
   })
 
+  it('keeps the errors the runner charged to the file, in order, for a file with no end', async () => {
+    const first: SerializedError = { name: 'Error', message: 'start failed' }
+    const second: SerializedError = { name: 'Error', message: 'then this' }
+    const charged = (error: SerializedError, origin: 'runner' | 'uncaughtException') =>
+      ({
+        type: 'unhandled-error',
+        ownerId: info.fileId,
+        lastTestId: null,
+        origin,
+        error,
+        t: 1,
+      }) as const
+    const dispatch = createFileDispatch({
+      bus: recordingBus().bus,
+      file: info,
+      onUnhandled: () => {},
+    })
+    assert.deepEqual(dispatch.runnerErrors, [])
+    await dispatch.handle([
+      charged(first, 'runner'),
+      charged(boom, 'uncaughtException'),
+      charged(second, 'runner'),
+    ])
+    assert.equal(dispatch.result, undefined)
+    assert.deepEqual(dispatch.runnerErrors, [first, second])
+  })
+
   /** An unhandled error charged to `ownerId` (a task id, or the run's). */
   const late = (ownerId: TaskId | null): WorkerEvent => ({
     type: 'unhandled-error',

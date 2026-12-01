@@ -44,6 +44,25 @@ export interface HoistOutput {
 }
 
 /**
+ * Whether `code`, a file as written (TypeScript included), calls one of `policy`'s module-mock
+ * calls: the hoister's own recognition (`hoistCalls` and `rewriteImportArg`, on the policy's mock
+ * object or as one of its imported calls, by binding), wherever the call sits and whether or not it
+ * would hoist. A mock function's `.mock`, an import path or a comment that names `mock` is none.
+ * It parses, so ask `mayHoldMockCalls` first. A file that doesn't parse, or that the step fails on,
+ * counts as one that does: the file fails when it loads either way.
+ * @public
+ */
+export function declaresModuleMocks(code: string, policy: HoistPolicy, filename: string): boolean {
+  try {
+    const parsed = parseForHoist(filename, code, true)
+    if (!parsed.ok) return true
+    return analyse(code, parsed.program, policy).declaresModuleMocks
+  } catch {
+    return true
+  }
+}
+
+/**
  * Hoists mock calls in `code` under `policy`. A pure function: it reads nothing but its arguments.
  * `code` is JavaScript (the pipeline's stripped output). On any error, including a failure of the
  * step itself, the code comes back unchanged, with the errors as diagnostics: it never throws.

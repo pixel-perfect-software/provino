@@ -4,7 +4,7 @@ import { realpath } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { pruneTransformCache, type ResolvedProject, withTransformCache } from '@provino/config'
-import { readIsolatePragma, reevaluatesExternals, tierFor } from '@provino/loader'
+import { readIsolatePragma, reevaluatesExternals, scanNoneTierFile, tierFor } from '@provino/loader'
 import { serializeError } from '@provino/rpc'
 import { resolveUpdateMode } from '@provino/snapshot/node'
 import type {
@@ -495,6 +495,8 @@ interface FileRules {
   readonly collected: number
   /** The worker's runner failed the file after it ran (`FileDispatch.runnerFailed`). */
   readonly runnerFailed: boolean
+  /** The errors the worker's runner charged to the file (`FileDispatch.runnerErrors`). */
+  readonly runnerErrors: readonly SerializedError[]
   /** An error was charged to the file after its `file-end` (`FileDispatch.failedAfterEnd`). */
   readonly failedAfterEnd: boolean
   readonly todoOnlyFile: 'pass' | 'skip'
@@ -678,7 +680,11 @@ export type RunPoolDeps = Omit<PoolDeps, 'transport'>
 export function poolSettings(
   options: Pick<RunProjectOptions, 'pool' | 'entry' | 'stdout' | 'stderr'>,
   kind: PoolKind,
-): { readonly factory: TransportFactory; readonly poolOptions: PoolOptions } {
+): {
+  readonly factory: TransportFactory
+  readonly poolOptions: PoolOptions
+  readonly exitWritesData: () => boolean
+} {
   const startTimeoutMs = options.pool?.startTimeoutMs ?? START_TIMEOUT_MS
   const teardownTimeoutMs = options.pool?.teardownTimeoutMs ?? TEARDOWN_TIMEOUT_MS
   const execArgv = options.pool?.execArgv
@@ -706,8 +712,15 @@ export function poolSettings(
       options.pool?.recycle?.memoryLimitBytes ?? defaultWorkerMemoryLimit(maxWorkers),
   }
   const fileTimeoutMs = options.pool?.fileTimeoutMs
+  // A worker's environment is this process's, read when it spawns, under `workerEnv` and `startupEnv`.
+  const exitWritesData = (): boolean =>
+    (options.pool?.startupEnv?.NODE_V8_COVERAGE ??
+      options.pool?.workerEnv?.NODE_V8_COVERAGE ??
+      process.env.NODE_V8_COVERAGE ??
+      '') !== ''
   return {
     factory,
+    exitWritesData,
     poolOptions: {
       kind,
       maxWorkers,
@@ -940,9 +953,9 @@ export async function runProjectsOn(
   function makePool(poolKind: PoolKind): Pool {
     const deps = poolDeps(poolKind)
     if (host !== undefined) return host.attach(deps)
-    const { factory, poolOptions } = poolSettings(options, poolKind)
+    const { factory, poolOptions, exitWritesData } = poolSettings(options, poolKind)
     poolWorkers = poolOptions.maxWorkers
-    return createPool(poolOptions, { ...deps, transport: () => factory })
+    return createPool(poolOptions, { ...deps, transport: () => factory, exitWritesData })
   }
 
   /** What the pool asks of this run: a worker's init, the coordinator methods, the run's signals. */
@@ -987,6 +1000,7 @@ export async function runProjectsOn(
         if (errorKind === 'worker-lost') unhandled.push(serializeError(error))
         void bus.emit('error', serializeError(error), 'coordinator')
       },
+      onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
       ...(signal === undefined ? {} : { signal }),
       ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
     }
@@ -1177,6 +1191,14 @@ export async function runProjectsOn(
         // names the worker whose failed start the file's error is.
         await bus.emit('file:start', entry.info, outcome.workerId)
       }
+      if (outcome.type === 'done' && dispatch.result === undefined) {
+        // The runner's errors became this file's result, so they are not also unhandled errors of
+        // the run (`resultOf`): the default reporter would print them twice, and `fail-run` count them twice.
+        for (const error of dispatch.runnerErrors) {
+          const at = unhandled.lastIndexOf(error)
+          if (at !== -1) unhandled.splice(at, 1)
+        }
+      }
       if (outcome.type === 'done' && outcome.done.snapshot !== undefined) {
         entry.member.snapshots.aggregate.add(outcome.done.snapshot, entry.file.path)
       }
@@ -1185,6 +1207,7 @@ export async function runProjectsOn(
         ended: dispatch.todo,
         collected: dispatch.tests,
         runnerFailed: dispatch.runnerFailed,
+        runnerErrors: dispatch.runnerErrors,
         failedAfterEnd: dispatch.failedAfterEnd,
         todoOnlyFile: member.project.policy.orchestrator.todoOnlyFile,
         failsWithNoTests: failsWithNoTests(
@@ -1436,11 +1459,15 @@ export async function runProjectsOn(
       inBandChosen = options.runInBand === true || options.detectOpenHandles === true
     }
     // Each file's worker key: its project's at the tier its docblock or history asks for (T2.11).
-    const keys = await Promise.all(
-      found.map(({ member, discovered }) =>
-        keysOf(member, discovered, (warning) => stderr.write(`Provino: warning: ${warning}\n`)),
-      ),
+    const warn = (warning: string): void => {
+      stderr.write(`Provino: warning: ${warning}\n`)
+    }
+    const keyed = await Promise.all(
+      found.map(({ member, discovered }) => keysOf(member, discovered, warn)),
     )
+    const keys = keyed.map((entry) => entry.keys)
+    const raisedNote = mockRaiseNote(keyed.map((entry) => entry.raised))
+    if (raisedNote !== null) warn(raisedNote)
     const info: RunInfo = {
       root: runRoot,
       projects: projects.map((project) => project.name),
@@ -1758,30 +1785,76 @@ function keyFor(member: Member, tier: IsolationTier): WorkerKey {
  * docblock asks for (`@provino-isolate`) or an earlier run learned (the results cache's `tier`),
  * never lowered (`tierFor`, T2.11). A pragma that names no tier is a warning, and the file keeps its
  * tier. A project that already runs every file as `process` reads no docblock.
+ *
+ * Under `none` (D223) a file that calls a module mock (`scanNoneTierFile`: the hoister's prefilter,
+ * then its parse, over the project's hoist policy) starts from `registry`, and so does every file of
+ * a project whose setup files call one (read once per run): the mock would miss a module an earlier
+ * file of the worker loaded, and the modules loaded against it would stay for later files. Only a
+ * `none` project reads whole files; the worker's module-mock registry refuses a mock the scan could
+ * not see. `raised` counts the files the scan took to `registry`, for the run's one note.
  */
 async function keysOf(
   member: Member,
   discovered: readonly DiscoveredFile[],
   warn: (warning: string) => void,
-): Promise<Map<string, WorkerKey>> {
-  const { isolation } = member.project
+): Promise<{ readonly keys: Map<string, WorkerKey>; readonly raised: MockRaise }> {
+  const { isolation, config } = member.project
   const keys = new Map<string, WorkerKey>()
+  const hoist = config.loader.hoist
+  const setupMocks =
+    isolation === 'none' &&
+    (
+      await Promise.all(
+        [...config.setupFiles, ...config.setupFilesAfterEnv].map((path) =>
+          scanNoneTierFile(path, hoist),
+        ),
+      )
+    ).some((scan) => scan.moduleMocks)
   const choices = await mapInBatches(discovered, BATCH, async (file) => {
-    const docblock = isolation === 'process' ? undefined : await readIsolatePragma(file.path)
+    const scan = isolation === 'none' ? await scanNoneTierFile(file.path, hoist) : undefined
+    const docblock =
+      scan !== undefined
+        ? scan.docblock
+        : isolation === 'process'
+          ? undefined
+          : await readIsolatePragma(file.path)
+    const mocks = setupMocks || scan?.moduleMocks === true
+    const configured = mocks ? 'registry' : isolation
     const learned = member.cache?.get(member.cacheProject, file.relativePath)?.tier
-    return tierFor(file.relativePath, {
-      configured: isolation,
+    const choice = tierFor(file.relativePath, {
+      configured,
       ...(docblock === undefined ? {} : { docblock }),
       ...(learned === undefined ? {} : { learned }),
     })
+    return { choice, raised: mocks && choice.source === 'config' }
   })
+  let files = 0
   for (const [index, file] of discovered.entries()) {
-    const choice = choices[index]
-    if (choice === undefined) continue
-    for (const warning of choice.warnings) warn(warning)
-    keys.set(file.relativePath, keyFor(member, choice.tier))
+    const found = choices[index]
+    if (found === undefined) continue
+    for (const warning of found.choice.warnings) warn(warning)
+    if (found.raised) files++
+    keys.set(file.relativePath, keyFor(member, found.choice.tier))
   }
-  return keys
+  return { keys, raised: { files, bySetup: setupMocks && files > 0 } }
+}
+
+/** The files `keysOf` raised from `none` to `registry` for their module mocks. */
+interface MockRaise {
+  readonly files: number
+  /** A project's setup files call a module mock, so all its files were raised. */
+  readonly bySetup: boolean
+}
+
+/** The run's one line about the files raised for their module mocks, or `null` when none was. */
+function mockRaiseNote(raises: readonly MockRaise[]): string | null {
+  const files = raises.reduce((sum, raise) => sum + raise.files, 0)
+  if (files === 0) return null
+  const counted = files === 1 ? '1 test file' : `${files} test files`
+  const why = raises.some((raise) => raise.bySetup)
+    ? `their project's setup files declare module mocks, so ${counted}`
+    : `${counted} ${files === 1 ? 'declares' : 'declare'} module mocks and`
+  return `${why} ran at isolation 'registry' instead of 'none': under 'none' every file of a worker shares one module graph, which a module mock can't be right for.`
 }
 
 /**
@@ -1890,6 +1963,10 @@ function resultOf(
       return failed(0, [serializeError(outcome.error)], outcome.exit)
     case 'done': {
       if (end === undefined) {
+        // The runner threw before the file could end (its `start` failed: an environment that
+        // can't load, a loader hook missing in the worker): that error is the file's, as Jest's
+        // `onFailure` reports a suite that failed to run.
+        if (rules.runnerErrors.length > 0) return failed(elapsedMs, [...rules.runnerErrors])
         return failed(elapsedMs, [
           {
             name: 'Error',

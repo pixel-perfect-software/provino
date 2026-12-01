@@ -34,7 +34,7 @@ export interface RecordedManifest {
     /** The streams and files were recorded as the runner wrote them (roots, `keepLines`, `mask`). */
     readonly raw?: true
     /** `true` sorts the kept lines; `'json'` sorts the elements of the one JSON array they make. */
-    readonly sortStdout?: true | 'json'
+    readonly sortStdout?: true | 'json' | 'project' | 'project-json'
     /** `json:` captures the run may leave unwritten: they record as `null`. */
     readonly missingJson?: readonly string[]
     readonly argv?: { readonly jest?: readonly string[] }
@@ -50,6 +50,49 @@ export interface RecordedManifest {
     /** The directory, relative to the root, the runner was started in. */
     readonly cwd?: string
   }
+}
+
+const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * `sortStdout: 'project'` as the recorder applies it (`sortedByProject` in
+ * `packages/harness/src/record.ts`; `provino` may not import the harness): lines grouped by their
+ * leading `[project]` tag, each group in its own order. A line with no tag stays with the tagged
+ * line before it; one before any tag keeps its place at the top.
+ * A copy: change both (`recorded-run.test.ts` holds them equal).
+ */
+export function sortedByProject(lines: readonly string[]): string[] {
+  let current = ''
+  const keyed = lines.map((line) => {
+    const tagged = /^\[([^\]]*)\]/.exec(line)
+    if (tagged !== null) current = tagged[1] ?? ''
+    return { line, tag: current }
+  })
+  return keyed.toSorted((a, b) => byCodePoint(a.tag, b.tag)).map((entry) => entry.line)
+}
+
+/**
+ * `sortStdout: 'project-json'` as the recorder applies it (`sortedByProjectJson` in
+ * `packages/harness/src/record.ts`): the one JSON array the lines make up, its entries stably
+ * sorted by `projectName`, printed with two-space indentation. Blank or no lines stay as they are.
+ * A copy: change both (`recorded-run.test.ts` holds them equal).
+ */
+export function sortedByProjectJson(lines: readonly string[]): string[] {
+  if (lines.every((line) => line === '')) return [...lines]
+  const parsed: unknown = JSON.parse(lines.join('\n'))
+  if (!Array.isArray(parsed))
+    throw new Error('sortStdout is "project-json" but the lines are not one JSON array')
+  const name = (entry: unknown): string => {
+    const value = (entry as { projectName?: unknown } | null)?.projectName
+    return typeof value === 'string' ? value : ''
+  }
+  return [
+    JSON.stringify(
+      parsed.toSorted((a, b) => byCodePoint(name(a), name(b))),
+      null,
+      2,
+    ),
+  ]
 }
 
 /** The part of a Jest golden these tests read. */

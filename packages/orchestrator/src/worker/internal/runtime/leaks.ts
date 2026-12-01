@@ -48,16 +48,20 @@ const globals = (keys: readonly string[]): string =>
   `${keys.length} ${keys.length === 1 ? 'global' : 'globals'}`
 
 /**
- * The `console` event for a warning: level `warn`, on stderr, charged to no task. It has the
- * fields the console capture gives a `console.warn` call, so a reporter treats it the same. (It is
- * built by hand because `console.warn` would indent it inside a `console.group` that is open.)
+ * The `console` event for a warning: level `warn` (or `debug`, for a note), on stderr, charged to
+ * no task. It has the fields the console capture gives a `console.warn` call, so a reporter treats
+ * it the same. (It is built by hand because `console.warn` would indent it inside a
+ * `console.group` that is open.)
  */
-function leakWarningEvent(text: string): RuntimeEventOf<'console'> {
+function leakWarningEvent(
+  text: string,
+  level: 'warn' | 'debug' = 'warn',
+): RuntimeEventOf<'console'> {
   return {
     type: 'console',
     taskId: null,
     stream: 'stderr',
-    level: 'warn',
+    level,
     text,
     origin: null,
     t: performance.now(),
@@ -83,6 +87,45 @@ export function fileLeakEvent(file: string, keys: readonly string[]): RuntimeEve
 export function workerLeakEvent(keys: readonly string[]): RuntimeEventOf<'console'> {
   return leakWarningEvent(
     `Provino: the environment could not remove ${globals(keys)} when the worker stopped: ${keys.join(', ')}.\n`,
+  )
+}
+
+/** How many values one shared-state warning names before it counts the rest. */
+const NAMED_PER_WARNING = 10
+
+/**
+ * The warning for state `file` changed in the worker's shared global, built-ins, `process.env` or
+ * shared modules that `testFile` starts with, under isolation `none` (B29b, `shared-state.ts`).
+ * `labels` name the values. `registryHelps`: whether isolation `registry` would keep them apart
+ * (it does not for a built-in object, which every tier shares).
+ * @internal
+ */
+export function sharedStateLeakEvent(
+  file: string,
+  testFile: string,
+  labels: readonly string[],
+  registryHelps: boolean,
+): RuntimeEventOf<'console'> {
+  const shown = labels.slice(0, NAMED_PER_WARNING)
+  const more = labels.length - shown.length
+  const list = more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(', ')
+  const them = labels.length === 1 ? 'it' : 'them'
+  const registry = registryHelps ? ", or use isolation 'registry'" : ''
+  return leakWarningEvent(
+    `Provino: ${file} changed shared state that ${testFile} starts with, under isolation 'none': ${list}. A test may pass or fail by file order: put ${them} back in the file that changed ${them} (an afterAll)${registry}.\n`,
+  )
+}
+
+/**
+ * The one note a worker sends when its shared-state check stopped on an error of its own (a value
+ * it could not read): level `debug`, never a failure.
+ * @internal
+ */
+export function sharedStateStoppedEvent(error: unknown): RuntimeEventOf<'console'> {
+  const reason = error instanceof Error ? error.message : String(error)
+  return leakWarningEvent(
+    `Provino: the shared-state check of isolation 'none' stopped in this worker: ${reason}\n`,
+    'debug',
   )
 }
 

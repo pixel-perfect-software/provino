@@ -765,9 +765,19 @@ test('run.cwd is a relative directory inside the fixture', () => {
   }
 })
 
-test('run.sortStdout is true or "json"', () => {
+test('run.sortStdout is true, "json", "project" or "project-json"', () => {
   const run = { capture: ['stdout'], sortStdout: 'json' }
   assert.deepEqual(parseFixtureManifest(JSON.stringify({ ...VALID, run })).run, run)
+  const byProject = { capture: ['stdout'], sortStdout: 'project' }
+  assert.deepEqual(
+    parseFixtureManifest(JSON.stringify({ ...VALID, run: byProject })).run,
+    byProject,
+  )
+  const byProjectJson = { capture: ['stdout'], sortStdout: 'project-json' }
+  assert.deepEqual(
+    parseFixtureManifest(JSON.stringify({ ...VALID, run: byProjectJson })).run,
+    byProjectJson,
+  )
   assert.throws(
     () => parseFixtureManifest(JSON.stringify({ ...VALID, run: { ...run, sortStdout: 'lines' } })),
     rejects('HARNESS_FIXTURE_BAD_RUN'),

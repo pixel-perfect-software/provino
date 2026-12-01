@@ -1176,6 +1176,7 @@ export interface FileRegistry extends Disposable {
 
 // @public
 export interface FileRegistryOptions {
+    readonly entrySource?: string;
     readonly moduleMocks?: ModuleMocksFactory;
     readonly moduleScope?: ModuleScopeValues;
     // (undocumented)
@@ -1827,6 +1828,7 @@ export interface Loader extends Disposable {
     getSourceMap(id: ModuleId): SourceMapV3 | null;
     onModuleCompiled(listener: (event: CompiledModuleEvent) => void): () => void;
     reevaluateExternals(paths: readonly string[]): void;
+    sharedModules?(): SharedModules;
     takeLearnedExternals(): readonly string[];
     tierFor(testFile: string, sources: TierSources): TierChoice;
     watchExternalLoads(watcher: ExternalLoadWatcher): () => void;
@@ -3349,6 +3351,22 @@ export type ShapeTestError = (error: unknown, options: {
 export type ShardFallback = "sha1-slice" | "rooted-sha1-slice" | "path-slice";
 
 // @public
+export interface SharedModule {
+    readonly esm: boolean;
+    readonly exports: unknown;
+    // (undocumented)
+    readonly id: ModuleId;
+    readonly reexports: ReadonlySet<string>;
+}
+
+// @public
+export interface SharedModules {
+    get(id: ModuleId): SharedModule | undefined;
+    onEvaluated(listener: (module: SharedModule) => void): () => void;
+    watchExternalLoads(watcher: ExternalLoadWatcher): () => void;
+}
+
+// @public
 export type ShuffleFactory = (seed: number) => <T extends ShuffleItem>(items: T[]) => T[];
 
 // @public
@@ -3625,6 +3643,12 @@ export interface StaticMockCall {
     readonly method: string;
     // (undocumented)
     readonly specifier: string;
+}
+
+// @public
+export interface StopProgress {
+    readonly linkClosed: boolean;
+    readonly stopped: boolean;
 }
 
 // @public
@@ -4067,6 +4091,7 @@ export type WorkerExit = {
     readonly type: "timeout";
     readonly phase: "start" | "stop" | "idle" | "file";
     readonly limitMs: number;
+    readonly stop?: StopProgress;
 };
 
 // @public

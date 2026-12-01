@@ -5,7 +5,7 @@
 // lines, a value wrapped over several lines, `//` comments dropped from values, and a repeated
 // pragma as a list. The Jest dialect has its own copy (`@provino/dialect-jest/node`'s
 // `parsePragmas`), because the worker is neutral and can't import a dialect; the two must agree.
-import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { EOL } from 'node:os'
 import type { Pragmas } from '@provino/types'
 
@@ -19,9 +19,6 @@ const propertyRe = /(?:^|\r?\n) *@(\S+) *([^\n\r]*)/g
 const stringStartRe = /(\r?\n|^) *\* ?/g
 /** A character jest-docblock's `.` skips inside a comment: a carriage return not before `\n`, or a line separator. */
 const notInComment = /\r(?!\n)|[\u2028\u2029]/
-
-/** How much of a file is read first: nearly every docblock fits. */
-const HEAD_BYTES = 4096
 
 /**
  * The leading block comment, or `''`: `extract` in jest-docblock, without its lazy-alternation
@@ -80,30 +77,24 @@ export function parsePragmas(source: string): Pragmas {
 }
 
 /**
- * Reads `file`'s docblock pragmas from its first 4 KB, and from the whole file only when the
- * leading comment is still open there. A file that can't be read has none: the runner's own import
- * reports it.
+ * Reads `file` once and takes its docblock pragmas from the text, which the loader then evaluates
+ * as it is (one read of the file's bytes, not a docblock read and another to load it). A file that
+ * can't be read has no pragmas and no source: the runner's own import reports it.
  * @internal
  */
-export function readPragmas(file: string): Pragmas {
+export function readFilePragmas(file: string): FilePragmas {
   try {
-    const head = Buffer.allocUnsafe(HEAD_BYTES)
-    const fd = openSync(file, 'r')
-    let length: number
-    try {
-      length = readSync(fd, head, 0, HEAD_BYTES, 0)
-    } finally {
-      closeSync(fd)
-    }
-    const text = head.toString('utf8', 0, length)
-    const comment = extractDocblock(text)
-    if (comment !== undefined && (length < HEAD_BYTES || text.trim() !== '')) {
-      return parseDocblock(comment)
-    }
-    return parsePragmas(readFileSync(file, 'utf8'))
+    const source = readFileSync(file, 'utf8')
+    return { pragmas: parsePragmas(source), source }
   } catch {
-    return Object.create(null)
+    return { pragmas: Object.create(null), source: undefined }
   }
+}
+
+/** A file's docblock pragmas, and the text they were read from (`undefined`: it can't be read). */
+export interface FilePragmas {
+  readonly pragmas: Pragmas
+  readonly source: string | undefined
 }
 
 /** The last value of a pragma (a repeated one: the last wins, as jest-runner's does), or `undefined`. */

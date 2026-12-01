@@ -23,6 +23,7 @@ import {
 import { parseCpuProfile } from './cpuprofile.ts'
 import type { ProfileRunner } from './options.ts'
 import type { PhaseRoots } from './phases.ts'
+import { readRegions, regionNotes, writeRegions } from './regions.ts'
 import {
   digestProfile,
   factsOfRun,
@@ -79,15 +80,33 @@ export function selfCommand(repoRoot: string): {
   return { cli: join(repoRoot, bin), args }
 }
 
-function runnerArgs(
+/**
+ * The runner's own flags for a profiled run. Jest runs in band unless `--maxWorkers` asks for
+ * workers, because `--cpu-prof` can leave its forked workers stuck (see `NOTES.md`).
+ * @public
+ */
+export function profiledArgs(
   command: Extract<ProfileCommand['target'], { kind: 'suite' }>,
 ): readonly string[] {
   const { runner, pool, maxWorkers } = command
-  if (runner === 'jest') return maxWorkers === undefined ? [] : [`--maxWorkers=${maxWorkers}`]
+  if (runner === 'jest')
+    return maxWorkers === undefined ? ['--runInBand'] : [`--maxWorkers=${maxWorkers}`]
   return [
     ...(pool === undefined ? [] : ['--pool', pool]),
     ...(maxWorkers === undefined ? [] : ['--maxWorkers', String(maxWorkers)]),
   ]
+}
+
+/**
+ * What the summary's header line says about the pool: a Jest profile in band names it, so its
+ * shares aren't read as a coordinator/worker split.
+ * @public
+ */
+export function profiledPool(
+  command: Extract<ProfileCommand['target'], { kind: 'suite' }>,
+): string {
+  if (command.runner === 'jest' && command.maxWorkers === undefined) return 'in band (1 process)'
+  return command.pool ?? 'runner default'
 }
 
 type Launch = Pick<RunnerPlan, 'argv' | 'cwd' | 'env'>
@@ -212,7 +231,7 @@ export async function profileCommand(
       planRunner(target.suite, runner, {
         paths,
         bin: target.bin,
-        extraArgs: [...reportArgs(runner, file), ...runnerArgs(target)],
+        extraArgs: [...reportArgs(runner, file), ...profiledArgs(target)],
       })
     const planned = plan(reportPath)
     bin = runner === 'jest' ? 'n/a' : planned.bin
@@ -243,6 +262,18 @@ export async function profileCommand(
   await prepareOutput(outDir, 'directory')
   await mkdir(cpuDir, { recursive: true })
   const notes: string[] = []
+  // The region map is read once, from the build the run uses, and saved with the summary: the
+  // digest below and a later summary of this profile place frames by the same map.
+  if (roots !== undefined && roots.kind !== 'source') {
+    const regions = await readRegions(roots.root)
+    roots = { ...roots, regions }
+    notes.push(...regionNotes(regions))
+  }
+  if (target.kind === 'suite' && runner === 'jest' && target.maxWorkers === undefined) {
+    notes.push(
+      'jest ran in band (--runInBand): its forked workers can hang under --cpu-prof; pass --maxWorkers to profile them',
+    )
+  }
   if (target.kind === 'suite') {
     io.err(describeWrite(target.suite, await writeSuite(target.suite, paths.suitesRoot)))
     if (target.cache === 'cold') {
@@ -290,7 +321,7 @@ export async function profileCommand(
     runner: self ? 'provino (self)' : runner,
     bin,
     cache: self || runner === 'jest' ? 'n/a' : target.kind === 'suite' ? target.cache : 'n/a',
-    pool: target.kind === 'suite' ? (target.pool ?? 'runner default') : 'config',
+    pool: target.kind === 'suite' ? profiledPool(target) : 'config',
     intervalUs: command.intervalUs,
     roots,
     repoRoot: paths.repoRoot,
@@ -309,6 +340,7 @@ export async function profileCommand(
     await Promise.all([
       writeFile(join(outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`),
       writeFile(join(outDir, 'summary.txt'), `${lines.join('\n')}\n`),
+      ...(roots?.regions === undefined ? [] : [writeRegions(outDir, roots.regions)]),
     ])
   } catch (cause) {
     throw new BenchError(

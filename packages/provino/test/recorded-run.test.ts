@@ -7,7 +7,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, it } from 'provino'
 import type { Json } from './mask.ts'
-import type { RecordedFixture, RecordedManifest } from './recorded.ts'
+import {
+  type RecordedFixture,
+  type RecordedManifest,
+  sortedByProject,
+  sortedByProjectJson,
+} from './recorded.ts'
 import {
   assertMatchesGolden,
   RESULTS,
@@ -206,6 +211,58 @@ describe('captures are read as the recorder reads them', () => {
     assert.equal(recordedFile('b\na', { capture: [], sortStdout: true }, []), 'b\na')
     // As the recorder, a text file under "json" is refused.
     assert.throws(() => recordedFile('b\na', { capture: [], sortStdout: 'json' }, []), /JSON array/)
+  })
+
+  it('sortStdout "project" groups lines by tag, an untagged line stays with the line before it', () => {
+    const text = '[two] a\nwarning\n[one] b\n[two] c'
+    const spec = { capture: [], sortStdout: 'project' } as const
+    assert.equal(recordedStream(text, spec, []), '[one] b\n[two] a\nwarning\n[two] c')
+    assert.equal(recordedStream('first\n[two] a\n[one] b', spec, []), 'first\n[one] b\n[two] a')
+  })
+
+  it('sortStdout "project-json" sorts a JSON array by projectName, keeping each project’s order', () => {
+    const entry = (projectName: string, name: string) => ({ name, projectName })
+    const list = [entry('two', 'x'), entry('one', 'y'), entry('two', 'a'), entry('one', 'b')]
+    const spec = { capture: [], sortStdout: 'project-json' } as const
+    const text = JSON.stringify(list, null, 2)
+    const expected = JSON.stringify([list[1], list[3], list[0], list[2]], null, 2)
+    assert.equal(recordedStream(text, spec, []), expected)
+    assert.equal(recordedStream('', spec, []), '')
+  })
+
+  it("the recorder's sortedByProject and sortedByProjectJson give what recorded.ts's copies give", async () => {
+    const { observedOf } = (await import(
+      new URL('../../harness/src/record.ts', import.meta.url).href
+    )) as {
+      readonly observedOf: (
+        spec: { capture: string[]; sortStdout: 'project' | 'project-json' },
+        result: { exitCode: number; stdout: string; stderr: string },
+        files: Record<string, string>,
+        normalize: (text: string) => string,
+        source: string,
+      ) => { readonly stdout: string }
+    }
+    const recorded = (sortStdout: 'project' | 'project-json', stdout: string): string =>
+      observedOf(
+        { capture: ['stdout'], sortStdout },
+        { exitCode: 0, stdout, stderr: '' },
+        {},
+        (text) => text,
+        'fixture.json',
+      ).stdout
+    const tagged = 'lead\n[b] 2\nnote\n[a] 1\n[b] 1\n[] 0\nnote 2\n[a] 2'
+    assert.equal(recorded('project', tagged), sortedByProject(tagged.split('\n')).join('\n'))
+    const json = JSON.stringify(
+      [
+        { projectName: 'b', n: 1 },
+        { n: 0 },
+        { projectName: 'a', n: 2 },
+        { projectName: 'b', n: 3 },
+      ],
+      null,
+      2,
+    )
+    assert.equal(recorded('project-json', json), sortedByProjectJson(json.split('\n')).join('\n'))
   })
 
   it("a stream goes through the recorder's normalizer before keepLines; run.raw only roots it", () => {

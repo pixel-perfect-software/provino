@@ -17,6 +17,8 @@ import {
   materialize,
   type RecordedFixture,
   type RecordedManifest,
+  sortedByProject,
+  sortedByProjectJson,
 } from './recorded.ts'
 import { outputFree, spawnCli, testRunner } from './support.ts'
 
@@ -89,9 +91,20 @@ export interface RecordedRun {
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
-/** The recorder's `sortStdout`, on kept lines (a stream) or on a whole file (as one line). */
-function sortedLines(lines: readonly string[], mode: true | 'json', what: string): string {
+type RunSpec = NonNullable<RecordedManifest['run']>
+
+/**
+ * The recorder's `sortStdout`, on kept lines (a stream) or on a whole file (as one line).
+ * `'project'` and `'project-json'` are `recorded.ts`'s copies of the recorder's own.
+ */
+function sortedLines(
+  lines: readonly string[],
+  mode: NonNullable<RunSpec['sortStdout']>,
+  what: string,
+): string {
   if (mode === true) return lines.toSorted(byCodePoint).join('\n')
+  if (mode === 'project') return sortedByProject(lines).join('\n')
+  if (mode === 'project-json') return sortedByProjectJson(lines).join('\n')
   let parsed: unknown
   try {
     parsed = JSON.parse(lines.join('\n'))
@@ -104,8 +117,6 @@ function sortedLines(lines: readonly string[], mode: true | 'json', what: string
   )
   return (parsed as string[]).toSorted(byCodePoint).join('\n')
 }
-
-type RunSpec = NonNullable<RecordedManifest['run']>
 
 /**
  * The text as the recorder normalized it before anything else (`record.ts`): under `run.raw` the
@@ -125,7 +136,8 @@ function normalizedForRecording(
 /**
  * A captured stream as the recorder records it (`observedOf`): normalized as the recorder did
  * (`normalizedForRecording`), the lines `keepLines` keeps, `sortStdout` (`true` sorts the lines, `'json'` the elements of the one array
- * they make), then `mask`.
+ * they make, `'project'` groups them by `[project]` tag, `'project-json'` sorts a JSON array's
+ * entries by `projectName`), then `mask`.
  */
 export function recordedStream(
   text: string,

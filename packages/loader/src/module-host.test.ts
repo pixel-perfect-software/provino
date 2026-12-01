@@ -118,6 +118,22 @@ test('a hook that throws fails the file that reached its module, with its error'
   })
 })
 
+test('a test file the caller read is the text the host transforms, and is not read again', async () => {
+  const root = writeTree({
+    'host.mjs': HOST,
+    'entry.test.ts': 'export const seen: string = "disk"\n',
+  })
+  const file = join(root, 'entry.test.ts')
+  const loader = await createProjectLoader(root, config(root), neutralPolicy.module)
+  // Text that differs from the disk's proves no read of the file happened for the host or the load.
+  const registry = loader.createFileRegistry(file, {
+    tier: 'registry',
+    entrySource: 'export const seen: string = "given"\n',
+  })
+  const entry = await registry.import<{ seen: string }>(file)
+  expect(entry.seen).toBe('given')
+})
+
 test('a factory that throws rejects the loader with LOADER_MODULE_HOST_FAILED', async () => {
   const root = writeTree({ 'host.mjs': HOST })
   await expect(

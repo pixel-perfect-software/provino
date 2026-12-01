@@ -2,9 +2,8 @@
 // `oxc-transform.transformSync` with tsconfig-derived options, the hoist hook point, map
 // composition, then the record's import facts from one oxc-parser parse. Sync only: the async oxc
 // API would use libuv threads inside our own worker pool.
-import { readFileSync } from 'node:fs'
-import { findPackageJSON } from 'node:module'
 import { dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type {
   CoverageInstrumenter,
   HoistPolicy,
@@ -24,6 +23,7 @@ import { TransformError } from './errors.ts'
 import { hoistMocks } from './hoist/index.ts'
 import { formatOf, moduleFacts } from './internal/imports.ts'
 import { composeMaps, toSourceMapV3 } from './internal/maps.ts'
+import { dependencyVersionOf, versionAt } from './internal/package-version.ts'
 import { positionOf } from './internal/position.ts'
 import {
   createTsconfigFinder,
@@ -149,18 +149,8 @@ function route(filename: string): Route | null {
   }
 }
 
-function packageVersion(specifier: string): string {
-  const path = findPackageJSON(specifier, import.meta.url)
-  if (path === undefined) return 'unknown'
-  const pkg: { readonly version?: unknown } = JSON.parse(readFileSync(path, 'utf8'))
-  return typeof pkg.version === 'string' ? pkg.version : 'unknown'
-}
-
 function ownVersion(): string {
-  const pkg: { readonly version?: unknown } = JSON.parse(
-    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-  )
-  return typeof pkg.version === 'string' ? pkg.version : 'unknown'
+  return versionAt(fileURLToPath(new URL('../package.json', import.meta.url)))
 }
 
 const PRE_ES2022 = /^es(?:3|5|201[5-9]|202[01])$/i
@@ -289,8 +279,15 @@ export const createPipeline: CreatePipeline = (options) => {
     versions: {
       transform: ownVersion(),
       code: options.codeIdentity ?? transformCodeIdentity(),
-      oxcTransform: packageVersion('oxc-transform'),
-      oxcParser: packageVersion('oxc-parser'),
+      // Found as this module's own import of each is (`dependencyVersionOf`).
+      oxcTransform: dependencyVersionOf('oxc-transform', {
+        manifest: () => import.meta.resolve('oxc-transform/package.json'),
+        main: () => import.meta.resolve('oxc-transform'),
+      }),
+      oxcParser: dependencyVersionOf('oxc-parser', {
+        manifest: () => import.meta.resolve('oxc-parser/package.json'),
+        main: () => import.meta.resolve('oxc-parser'),
+      }),
     },
     typescript: options.typescript,
     nodeVersion: process.version,

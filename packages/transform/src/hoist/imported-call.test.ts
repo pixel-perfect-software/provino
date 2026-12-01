@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import type { HoistPolicy } from '@provino/types'
 import { test } from 'provino'
+import { declaresModuleMocks } from './index.ts'
 import { prefilterFor } from './prefilter.ts'
 import { assertOrder, assertUntouched, errorCodes, hoist } from './test-helpers.ts'
 import { blockPolicy, importedCallPolicy as policy } from './test-policies.ts'
@@ -252,4 +253,24 @@ test('global callback scope: a local binding of the name, an optional call and n
   }
   const plain = "import { mock } from 'runner'\nisolate(() => {\n  mock('./b')\n})\n"
   assert.deepEqual(errorCodes(hoist(plain, policy)), ['HOIST_NOT_TOP_LEVEL'])
+})
+
+test('declaresModuleMocks finds a call bound to the policy, never the word', () => {
+  const found = (code: string, on: HoistPolicy = policy, file = 'a.test.ts'): boolean =>
+    declaresModuleMocks(code, on, file)
+  // The file as written: TypeScript parses, and a call inside a test body counts.
+  assert.equal(found(`${RUNNER}const at: string = './a'\nmock(at as string)\n`), true)
+  assert.equal(found("import { mock as m } from 'runner'\nfunction f(): void { m('./a') }\n"), true)
+  assert.equal(found("import * as r from 'runner'\nr['mock']('./a')\n"), true)
+  assert.equal(found(`${RUNNER}const spy = fn()\nexpect(spy.mock.calls).toEqual([])\n`), false)
+  assert.equal(found(`${RUNNER}import { server } from './mocks/server.ts'\nserver()\n`), false)
+  assert.equal(found(`${RUNNER}// mock('./a')\nconst text = "mock('./a')"\n`), false)
+  // A local `mock` that shadows the import is not the runner's.
+  assert.equal(found(`${RUNNER}{ const mock = (s: string) => s; mock('./a') }\n`), false)
+  // A mock object's calls: the policy's names only, wherever the call sits.
+  assert.equal(found("test('x', () => { jest.mock('./a') })\n", blockPolicy, 'a.test.js'), true)
+  assert.equal(found('jest.enableAutomock()\n', blockPolicy, 'a.test.js'), true)
+  assert.equal(found("jest.fn().mock.calls\njest.doMock('./a')\n", blockPolicy, 'a.test.js'), false)
+  // A file that does not parse can't be confirmed either way, so it counts.
+  assert.equal(found(`${RUNNER}mock(\n`), true)
 })

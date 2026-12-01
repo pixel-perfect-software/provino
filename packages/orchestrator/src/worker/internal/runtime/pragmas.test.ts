@@ -1,11 +1,11 @@
 // The worker's docblock reader against jest-docblock 30.5's own cases (`parse` of `extract`), and
-// its 4 KB head read against files whose docblock does and doesn't fit.
+// its single read against files whose docblock does and doesn't fit.
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { EOL, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, test } from 'provino'
-import { parsePragmas, pragmaValue, readPragmas } from './pragmas.ts'
+import { parsePragmas, pragmaValue, readFilePragmas } from './pragmas.ts'
 
 const parsed = (source: string): Record<string, unknown> => ({ ...parsePragmas(source) })
 
@@ -84,7 +84,7 @@ describe('parsePragmas, as jest-docblock reads a file', () => {
   })
 })
 
-describe('readPragmas', () => {
+describe('readFilePragmas', () => {
   let dir: string
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'provino-pragmas-'))
@@ -98,25 +98,37 @@ describe('readPragmas', () => {
 
   test('reads a docblock in the head, and a file with none', () => {
     assert.deepEqual(
-      { ...readPragmas(write('a.ts', `/** @x y */\n${'a'.repeat(9000)}`)) },
+      { ...readFilePragmas(write('a.ts', `/** @x y */\n${'a'.repeat(9000)}`)).pragmas },
       {
         x: 'y',
       },
     )
-    assert.deepEqual({ ...readPragmas(write('b.ts', `${'a'.repeat(9000)}/** @x y */`)) }, {})
+    assert.deepEqual(
+      { ...readFilePragmas(write('b.ts', `${'a'.repeat(9000)}/** @x y */`)).pragmas },
+      {},
+    )
   })
 
-  test('extends past 4 KB for a comment that is open there, or leading whitespace', () => {
+  test('finds a docblock past 4 KB: a long comment, or leading whitespace', () => {
     const long = `/**\n${' * filler\n'.repeat(1000)} * @x y\n */\ncode`
-    assert.deepEqual({ ...readPragmas(write('c.ts', long)) }, { x: 'y' })
+    assert.deepEqual({ ...readFilePragmas(write('c.ts', long)).pragmas }, { x: 'y' })
     assert.deepEqual(
-      { ...readPragmas(write('d.ts', `${' '.repeat(5000)}/** @x y */`)) },
+      { ...readFilePragmas(write('d.ts', `${' '.repeat(5000)}/** @x y */`)).pragmas },
       { x: 'y' },
     )
   })
 
-  test('a file that cannot be read has none', () => {
-    assert.deepEqual({ ...readPragmas(join(dir, 'missing.ts')) }, {})
+  test('gives the text it read, for the loader to evaluate', () => {
+    const text = `/** @jest-environment jsdom */\nexport const x = 1\n`
+    const read = readFilePragmas(write('e.ts', text))
+    assert.equal(read.source, text)
+    assert.deepEqual({ ...read.pragmas }, { 'jest-environment': 'jsdom' })
+  })
+
+  test('a file that cannot be read has none, and no source', () => {
+    const read = readFilePragmas(join(dir, 'missing.ts'))
+    assert.deepEqual({ ...read.pragmas }, {})
+    assert.equal(read.source, undefined)
   })
 })
 

@@ -270,6 +270,36 @@ test('a late import of a module with top-level await works through import, and i
   })
 })
 
+test('a mocked external whose graph awaits still makes a require of its importer throw (a limit, the same as a mocked user module that awaits)', async () => {
+  // Whether a graph awaits is the worker's, worked out as modules link (`asyncGraph`); the mocks
+  // are each file's, so the edge they take away still counts. Jest would hand the importer the mock.
+  const root = writeTree({
+    'node_modules/tla/package.json': JSON.stringify({
+      name: 'tla',
+      type: 'module',
+      exports: './index.js',
+    }),
+    'node_modules/tla/index.js': 'await Promise.resolve()\nexport const token = {}\n',
+    'helper.ts': "import { token } from 'tla'\nexport const seen = token\n",
+    'entry.test.ts': '',
+  })
+  const policy = { interopDefault: 'node', reevaluatePatchingExternals: true } as const
+  const loader = loaderFor(root, { policy })
+  const file = join(root, 'entry.test.ts')
+  const { files: first } = fileWithMocks(loader, file, { policy })
+  // The link preloads `tla`, which Node's `require` refuses: its graph awaits.
+  assert.equal(
+    typeof (await first.import<{ seen: object }>('./helper.ts', at(root, 'a.ts'))).seen,
+    'object',
+  )
+  const { files: mocked } = fileWithMocks(loader, file, { policy })
+  mocked.registerMock('tla', null, { kind: 'factory', factory: () => ({ token: 'mock' }) })
+  assert.throws(() => mocked.require('./helper.ts', at(root, 'a.cjs')), {
+    code: 'ERR_REQUIRE_ASYNC_MODULE',
+    message: /its graph has top-level await/,
+  })
+})
+
 test('each module gets its own scope bindings; a module that names none is never asked about', async () => {
   const root = writeTree({
     'named.ts': 'export const who = mocker.who\n',
@@ -334,7 +364,7 @@ test('a file whose only module syntax is import() runs in module form (format un
   }
 })
 
-test('none with mocks: each file gets its own module-mock registry; a module an earlier file bound keeps it', async () => {
+test('none refuses a module mock: one module graph for every file is right for no mock (D223); registry takes it', async () => {
   const root = writeTree({
     'dep.ts': "export const value = 'real'\n",
     'shared.ts': "import { value } from './dep.ts'\nexport const seen = value\n",
@@ -343,34 +373,19 @@ test('none with mocks: each file gets its own module-mock registry; a module an 
   })
   const loader = loaderFor(root)
   const a = fileWithMocks(loader, join(root, 'a.test.ts'), { tier: 'none' })
-  a.files.registerMock('./dep.ts', null, {
-    kind: 'factory',
-    factory: () => ({ value: 'mocked in a' }),
+  const factory = { kind: 'factory', factory: () => ({ value: 'mocked' }) } as const
+  assert.throws(() => a.files.registerMock('./dep.ts', null, factory), {
+    code: 'LOADER_MOCK_ISOLATION_NONE',
+    message: /'\.\/dep\.ts'.*a\.test\.ts.*isolation 'none'.*@provino-isolate registry/,
   })
-  assert.equal(
-    a.files.require<{ seen: string }>('./shared.ts', at(root, 'x.ts')).seen,
-    'mocked in a',
-  )
-  const firstMocks = a.mocks()
+  assert.throws(() => a.files.registerMock('./dep.ts', at(root, 'x.ts'), factory), {
+    code: 'LOADER_MOCK_ISOLATION_NONE',
+  })
+  assert.equal(a.files.require<{ seen: string }>('./shared.ts', at(root, 'x.ts')).seen, 'real')
   a.files.dispose()
-  const b = fileWithMocks(loader, join(root, 'b.test.ts'), { tier: 'none' })
-  assert.notEqual(b.mocks(), firstMocks, 'a new module-mock registry for the second file')
-  // The worker's shared instance map keeps what the first file evaluated, as Vitest's
-  // `isolate: false` does (B13c Gap 9).
-  assert.equal(
-    b.files.require<{ seen: string }>('./shared.ts', at(root, 'x.ts')).seen,
-    'mocked in a',
-  )
-  // A module it loads for the first time sees its own registrations.
-  b.files.registerMock('./dep.ts', null, {
-    kind: 'factory',
-    factory: () => ({ value: 'mocked in b' }),
-  })
-  b.files.invalidate('./shared.ts')
-  assert.equal(
-    b.files.require<{ seen: string }>('./shared.ts', at(root, 'x.ts')).seen,
-    'mocked in b',
-  )
+  const b = fileWithMocks(loader, join(root, 'b.test.ts'), { tier: 'registry' })
+  b.files.registerMock('./dep.ts', null, factory)
+  assert.equal(b.files.require<{ seen: string }>('./shared.ts', at(root, 'x.ts')).seen, 'mocked')
   b.files.dispose()
 })
 

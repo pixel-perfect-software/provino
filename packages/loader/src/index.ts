@@ -19,6 +19,8 @@ export {
   ISOLATE_PRAGMA,
   isIsolationTier,
   isolatePragmaOf,
+  type NoneTierScan,
   readIsolatePragma,
+  scanNoneTierFile,
   tierFor,
 } from './tier.ts'

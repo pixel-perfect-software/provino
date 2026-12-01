@@ -120,13 +120,14 @@ import {
   perFileModulesOf,
   workerLeakEvent,
 } from '../internal/runtime/leaks.ts'
-import { pragmaValue, readPragmas } from '../internal/runtime/pragmas.ts'
+import { pragmaValue, readFilePragmas } from '../internal/runtime/pragmas.ts'
 import {
   listenInPlaceOfOuter,
   markSlotsStopped,
   setAsideOuterSlots,
   slotValues,
 } from '../internal/runtime/process-globals.ts'
+import { createSharedStateCheck, type SharedStateCheck } from '../internal/runtime/shared-state.ts'
 import { assertionCountSink } from '../internal/runtime/sink.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
 
@@ -209,6 +210,11 @@ interface Booted {
     | undefined
   /** The mock registry of a worker-scoped run (isolation `none`); `stop` disposes it. */
   workerMocks: MockRegistry | undefined
+  /**
+   * Isolation `none` only: what one file leaves in the shared global and modules that the next
+   * starts with, a warning (B29b, `shared-state.ts`). `undefined` under every other tier.
+   */
+  sharedState: SharedStateCheck | undefined
   /** What each file's module-mock registry is built from (B13c). */
   modules: ModuleMocking
   /** The dialect's per-module bindings, built once from its factory; `undefined` for none. */
@@ -383,7 +389,9 @@ function openRegistries(
   worker: Booted,
   job: FileJob,
   forMocks: MockRegistry,
-): { registry: FileRegistry; moduleMocks: ModuleMockRegistry } {
+): { registry: FileRegistry; moduleMocks: ModuleMockRegistry; pragmas: Pragmas } {
+  // The file's bytes are read once: its docblock here, and the loader evaluates this text.
+  const { pragmas, source } = readFilePragmas(job.file)
   const built: { moduleMocks?: ModuleMockRegistry } = {}
   const buildModuleMocks: ModuleMocksFactory = (loaderContext) => {
     const { policy, roots, extensions, rootMocks } = worker.modules
@@ -403,13 +411,14 @@ function openRegistries(
   const opened = worker.loader.createFileRegistry(job.file, {
     tier: worker.tier,
     moduleMocks: buildModuleMocks,
+    ...(source === undefined ? {} : { entrySource: source }),
     ...(worker.moduleScope === undefined ? {} : { moduleScope: worker.moduleScope }),
   })
   if (built.moduleMocks === undefined) {
     opened.dispose()
     throw new WorkerError('ORCH_NOT_STARTED', 'The loader built no module-mock registry')
   }
-  return { registry: opened, moduleMocks: built.moduleMocks }
+  return { registry: opened, moduleMocks: built.moduleMocks, pragmas }
 }
 
 const noop = (): void => {}
@@ -763,6 +772,17 @@ export function createRuntimeRunner(): WorkerRunner {
     const scope: EnvironmentScope = tier === 'none' ? 'worker' : 'file'
     parts.tier = tier
     parts.scope = scope
+    // B29b: under `none` what a file writes to the shared global or modules reaches the next.
+    if (tier === 'none') {
+      parts.sharedState = createSharedStateCheck({
+        modules: parts.loader.sharedModules?.(),
+        rootDir: config.rootDir,
+        perFile: [...config.setupFiles, ...config.setupFilesAfterEnv],
+        // Istanbul's counters go on the global as the first instrumented module loads.
+        ignoreGlobals:
+          config.coverage?.provider === 'istanbul' ? [policy.coverage.istanbulVariable] : [],
+      })
+    }
     parts.globalValues = config.globalValues
     parts.fakeTimers = config.fakeTimers
     parts.shuffleSeed = config.randomize === true ? config.seed : undefined
@@ -835,7 +855,20 @@ export function createRuntimeRunner(): WorkerRunner {
         if (shared) files.invalidate(setup)
         await files.import(setup)
       }
-      if (shared) files.invalidate(path)
+      if (shared) {
+        files.invalidate(path)
+        // What the file starts with, its setup files run: an earlier file's leftovers are named now.
+        // The check never throws; a throw here would fail the file, so it is guarded all the same.
+        try {
+          const warning = parts.sharedState?.begin(
+            path,
+            activeScope().environment?.global ?? globalThis,
+          )
+          if (warning !== undefined) context.sink.emit(warning)
+        } catch {
+          // Never the file's failure: the check is a warning.
+        }
+      }
       return await files.import(path, undefined, evaluated)
     }
     const lazyReport = lazyReportSink(
@@ -1047,9 +1080,9 @@ export function createRuntimeRunner(): WorkerRunner {
   async function setUpEnvironment(
     worker: Booted,
     context: FileContext,
+    pragmas: Pragmas,
   ): Promise<{ readonly instance: EnvironmentInstance; readonly name: string }> {
     const { scope } = worker
-    const pragmas = readPragmas(context.job.file)
     // A pragma picks the environment for this file.
     const environment = await environmentFor(worker, pragmas, context.job.file)
     const current = worker.workerEnvironment
@@ -1171,7 +1204,7 @@ export function createRuntimeRunner(): WorkerRunner {
       // everything is kept) the worker's own, made for the first file and disposed in `stop`.
       const mocks = worker.workerMocks ?? createMockRegistry()
       // Throws for the tier `realm` (the loader's LOADER_NOT_IMPLEMENTED), with nothing set up yet.
-      const { registry, moduleMocks } = openRegistries(worker, job, mocks)
+      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks)
       if (worker.scope === 'worker') worker.workerMocks = mocks
       let instance: EnvironmentInstance | undefined
       const { globals } = worker
@@ -1195,7 +1228,7 @@ export function createRuntimeRunner(): WorkerRunner {
       const errors: unknown[] = []
       let snapshotReport: SnapshotFileReport | null = null
       try {
-        const set = await setUpEnvironment(worker, context)
+        const set = await setUpEnvironment(worker, context, pragmas)
         instance = set.instance
         thisFile.environment = instance
         environmentName = set.name
@@ -1301,6 +1334,15 @@ export function createRuntimeRunner(): WorkerRunner {
         perFile = perFileModulesOf(report, environmentName)
       }
       const restoreMatchers = () => worker.snapshot.restore()
+      // Under `none`, after the rest of the teardown: what the file changed in the shared state
+      // and the modules it reached (`deps`). It never throws; a throw would fail the file.
+      const endSharedState = (reached: readonly ModuleId[]): void => {
+        try {
+          worker.sharedState?.end(reached)
+        } catch {
+          // Never the file's failure: the check is a warning.
+        }
+      }
       const disposeRegistry = () => registry.dispose()
       const disposeMocks = () => mocks.dispose()
       // The module-mock registry before the mock registry: its mocks are in `mocks`. One per file
@@ -1330,7 +1372,7 @@ export function createRuntimeRunner(): WorkerRunner {
                 restoreMatchers,
                 disposeRegistry,
               ]
-            : [disposeClock, disposeModuleMocks, disposeRegistry],
+            : [disposeClock, disposeModuleMocks, disposeRegistry, () => endSharedState(deps)],
         )),
       )
       thisFile.tornDown = true
@@ -1389,6 +1431,7 @@ export function createRuntimeRunner(): WorkerRunner {
         () => torn.stopProcessErrors?.(),
         // While the worker environment is alive (isolation `none`).
         () => torn.workerMocks?.dispose(),
+        () => torn.sharedState?.stop(),
         () => torn.runtime?.dispose(),
         async () => {
           if (torn.workerEnvironment === undefined) return

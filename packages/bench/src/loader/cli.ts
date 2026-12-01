@@ -19,6 +19,10 @@
 //              `provino jest -w 1` against Jest 30.5 (and a `--baseline <checkout>`), interleaved;
 //              each file's hot loop, files 2-5 against the last 5 (`--files n --runs n --only
 //              provino,jest,baseline --baseline <checkout> --keep`; no bar)
+//   native-path B29e's spike (P50): a generated corpus of TypeScript ES modules loaded whole under
+//              isolation `none`, Provino's loader engine against Node's own ES-module loader
+//              (registerHooks stripping, compile cache), fresh processes, interleaved, per-file
+//              medians and their ratio (`--files n --runs n --keep`, `--files` at least 2; no bar)
 //   e2e        bench-e2e: process start to exit for 200 files and 1 file, Provino's loader vs
 //              Jest 30.5 with @swc/jest; a first per-file signal, not a gate
 // Every number is labelled `local`, and none is a Track 12 R5 BenchRecord (`provino-bench run`
@@ -34,6 +38,7 @@ import { e2eLines, isolationLines, measureE2e, measureIsolation } from './e2e.ts
 import { FIXTURE_FILES, TESTS_PER_FILE, writeLoaderFixture } from './fixture.ts'
 import { graphChild, graphCommand } from './graph-cli.ts'
 import { MEGAMORPHIC_TESTS, megamorphicLines } from './megamorphic.ts'
+import { nativePathLines } from './native-path.ts'
 import { perFileLines } from './per-file.ts'
 import { createFixtureLoader, type LoaderTier, runFixture } from './run.ts'
 import type { Subject } from './subjects.ts'
@@ -185,10 +190,24 @@ try {
     }
   } else if (command === 'e2e') {
     lines.push(...e2eLines(await measureE2e(dir)))
+  } else if (command === 'native-path') {
+    const nativeFiles = count('files', args.files, 200)
+    if (nativeFiles < 2) {
+      usage(
+        `--files must be at least 2 (the first file is reported apart from the rest), got ${nativeFiles}`,
+      )
+    }
+    lines.push(
+      ...(await nativePathLines({
+        files: nativeFiles,
+        runs: count('runs', args.runs, 5),
+        keep: args.keep,
+      })),
+    )
   } else {
     ok = false
     lines.push(
-      'usage: bench:loader <check|isolation|graph|claims|per-file|ui-library|megamorphic|e2e> [--tier registry|none] [--heavy] [--max-overhead-ms N] [--max-cold-ms N --max-warm-ms N]',
+      'usage: bench:loader <check|isolation|graph|claims|per-file|ui-library|megamorphic|native-path|e2e> [--tier registry|none] [--heavy] [--max-overhead-ms N] [--max-cold-ms N --max-warm-ms N]',
     )
   }
 } finally {

@@ -452,10 +452,26 @@ describe('module mocks', () => {
     const helper = scope('/project/lib/setup-mocks.ts').provino as unknown as ProvinoApi
     assert.throws(() => helper.mock('./dep.ts'), isCode('API_MOCK_SHARED_MODULE'))
     assert.throws(() => helper.unmock('./dep.ts'), /isolation 'none' loads once per worker/)
-    // The test file itself, and the slot, still register.
-    const test = scope('/project/a.test.ts').provino as unknown as ProvinoApi
-    test.mock('./dep.ts')
-    assert.equal(fileCalls.length, 1)
+    assert.equal(fileCalls.length, 0)
+  })
+
+  test("under isolation 'none' the test file's own mock, and the slot's, is refused by name", () => {
+    const { host, fileCalls } = fakeHost('none')
+    const test = provinoModuleScope(host)('/project/a.test.ts').provino as unknown as ProvinoApi
+    assert.throws(() => test.mock('./dep.ts'), isCode('API_MOCK_ISOLATION_NONE'))
+    assert.throws(
+      () => test.unmock('./dep.ts'),
+      /unmock\(\) was called in \/project\/a\.test\.ts, which ran under isolation 'none'.*@provino-isolate registry.*isolation: 'registry'/,
+    )
+    const slot = (globalThis as Record<symbol, unknown>)[PROVINO_API_SLOT] as ProvinoApi
+    assert.throws(() => slot.mock('./dep.ts'), isCode('API_MOCK_ISOLATION_NONE'))
+    assert.equal(fileCalls.length, 0)
+    // Every other tier registers as before.
+    const other = fakeHost('registry')
+    const registry = provinoModuleScope(other.host)('/project/a.test.ts')
+      .provino as unknown as ProvinoApi
+    registry.mock('./dep.ts')
+    assert.equal(other.fileCalls.length, 1)
   })
 })
 

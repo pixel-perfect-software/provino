@@ -21,6 +21,8 @@ import type {
   RegisterMockOptions,
   Resolver,
   SerializedLoaderConfig,
+  SharedModule,
+  SharedModules,
   TierChoice,
   TierSource,
   TierSources,
@@ -105,6 +107,10 @@ loader.createFileRegistry('/f.test.ts', { tier: 'none', moduleMocks: () => ({}) 
 // @ts-expect-error the bindings are a record by name, not a list
 loader.createFileRegistry('/f.test.ts', { tier: 'none', moduleScope: () => [1] })
 expectTypeOf<FileRegistryOptions['moduleMocks']>().toEqualTypeOf<ModuleMocksFactory | undefined>()
+expectTypeOf<FileRegistryOptions['entrySource']>().toEqualTypeOf<string | undefined>()
+// @ts-expect-error entrySource is text, not a buffer
+const bufferSource: FileRegistryOptions = { tier: 'registry', entrySource: Buffer.alloc(0) }
+void bufferSource
 expectTypeOf<LoaderOptions['moduleScope']>().toEqualTypeOf<ModuleScopeNames | undefined>()
 const scratchLoad: LoadActual = (id, importer, options?: LoadActualOptions) =>
   options?.scratch === true ? `${id} from ${importer}` : null
@@ -216,3 +222,17 @@ loader.tierFor('f', { configured: 'registry', docblock: { 'provino-isolate': 1 }
 loader.tierFor('f', { configured: 'registry', learned: undefined })
 // @ts-expect-error the choice is read-only
 loader.tierFor('f', { configured: 'registry' }).warnings.push('x')
+
+// B29b: the none tier's shared modules, an optional member beside compiledModule.
+expectTypeOf<Loader['sharedModules']>().toEqualTypeOf<(() => SharedModules) | undefined>()
+expectTypeOf<ReturnType<SharedModules['get']>>().toEqualTypeOf<SharedModule | undefined>()
+expectTypeOf<SharedModule['reexports']>().toEqualTypeOf<ReadonlySet<string>>()
+expectTypeOf<SharedModules['onEvaluated']>().returns.toEqualTypeOf<() => void>()
+expectTypeOf<SharedModules['watchExternalLoads']>().returns.toEqualTypeOf<() => void>()
+declare const sharedModules: SharedModules
+// @ts-expect-error a module id is a ModuleId, not any string
+sharedModules.get('/abs/x.ts')
+// @ts-expect-error a watcher's end returns whether it saw anything, as Loader.watchExternalLoads' does
+sharedModules.watchExternalLoads(() => () => 'yes')
+// @ts-expect-error a SharedModule names its re-exports
+const _noReexports: SharedModule = { id: '/abs/x.ts' as ModuleId, exports: {}, esm: true }

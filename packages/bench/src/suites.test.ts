@@ -12,12 +12,14 @@ import type { Flavour, GeneratedFile } from './generators/render.ts'
 import { code, scratch } from './internal/test-helpers.ts'
 import {
   buildSuite,
+  expandVariants,
   expectedTests,
   PACKAGE_DIR,
   parseSuiteName,
   planRunner,
   type SuiteSpec,
   toSubjectSpec,
+  variantName,
   writeSuite,
 } from './suites.ts'
 
@@ -778,4 +780,47 @@ test('bin built drops the source condition and runs dist/cli.js; a package with 
     () => planRunner(suite('app-5'), 'provino-native', { bin: 'built', resolvePackage }),
     code('BENCH_RUNNER_NOT_BUILT'),
   )
+})
+
+test('--pool adds the pool to a Provino plan and its subject id, and Jest ignores it', () => {
+  const plain = planRunner(suite('app-5'), 'provino-native')
+  const threads = planRunner(suite('app-5'), 'provino-native', {
+    isolation: 'none',
+    pool: 'threads',
+  })
+  assert.equal(plain.pool, undefined)
+  assert.equal(toSubjectSpec(plain).subject.runner, 'provino:native')
+  assert.deepEqual(threads.argv.slice(3), [
+    'run',
+    '--config',
+    'provino.none.config.ts',
+    '--pool',
+    'threads',
+  ])
+  assert.match(threads.command, /--config provino\.none\.config\.ts --pool threads$/)
+  const subject = toSubjectSpec(threads).subject
+  assert.equal(subject.runner, 'provino:native:threads')
+  assert.equal(subject.isolation, 'none')
+  const jest = planRunner(suite('app-5'), 'jest', { pool: 'threads' })
+  assert.equal(jest.pool, undefined)
+  assert.ok(!jest.argv.includes('--pool'))
+})
+
+test('expandVariants multiplies only the Provino runners by the tiers and pools asked for', () => {
+  assert.deepEqual(expandVariants(['jest', 'provino-native'], [], []), [
+    { runner: 'jest' },
+    { runner: 'provino-native' },
+  ])
+  assert.deepEqual(expandVariants(['jest', 'provino-native'], ['registry', 'none'], []), [
+    { runner: 'jest' },
+    { runner: 'provino-native', isolation: 'registry' },
+    { runner: 'provino-native', isolation: 'none' },
+  ])
+  const both = expandVariants(['provino'], ['registry', 'none'], ['forks', 'threads'])
+  assert.deepEqual(both.map(variantName), [
+    'provino (registry, forks)',
+    'provino (registry, threads)',
+    'provino (none, forks)',
+    'provino (none, threads)',
+  ])
 })

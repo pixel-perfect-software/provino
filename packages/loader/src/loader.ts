@@ -6,12 +6,15 @@
 import { existsSync } from 'node:fs'
 import type {
   CreateLoader,
+  ExternalLoadWatcher,
   FileRegistry,
   FileRegistryOptions,
   LoadActual,
   Loader,
   ModuleId,
   ModuleMockRegistry,
+  SharedModule,
+  SharedModules,
 } from '@provino/types'
 import { LoaderError } from './errors.ts'
 import { edgeConditions } from './internal/edge-kind.ts'
@@ -26,7 +29,7 @@ import {
   resolveOrMissing,
   toModuleId,
 } from './internal/records.ts'
-import { activate, promoteLearned, takeLearned } from './internal/reevaluate.ts'
+import { adoptLearnedInProcess, promoteLearned, seed, takeLearned } from './internal/reevaluate.ts'
 import { type FileContext, NO_FILE, Registry } from './internal/registry.ts'
 import { blankHashbang } from './internal/source.ts'
 import { isEvaluableExternal } from './internal/third-party.ts'
@@ -56,12 +59,18 @@ export const createLoader: CreateLoader = (options) => {
     state.host === null ? options.resolver : hostAwareResolver(state.host, options.resolver)
   // The `none` tier: one instance map for every file in the worker.
   const shared = new Registry(state, true)
+  const reevaluates = reevaluatesExternals(options.policy)
 
   function fileRegistry(testFile: string, registryOptions: FileRegistryOptions): FileRegistry {
     if (registryOptions.tier === 'realm') throw notYet('the realm tier')
-    // What an earlier file's loads learned is evaluated per file from this one on (D127).
+    // What an earlier file's loads learned is evaluated per file from this one on (D127), and so is
+    // what another worker of this process learned, whose evaluation Node holds.
+    if (reevaluates) adoptLearnedInProcess(state.reevaluate, state.evaluable)
     promoteLearned(state.reevaluate)
     const registry = registryOptions.tier === 'none' ? shared : new Registry(state)
+    if (registryOptions.entrySource !== undefined) {
+      state.entrySources.set(testFile, registryOptions.entrySource)
+    }
     const importer = (parent: ModuleId | null | undefined): string => parent ?? testFile
 
     /** The id the actual paths load: the specifier resolved as a mock registration resolves it. */
@@ -83,6 +92,19 @@ export const createLoader: CreateLoader = (options) => {
     registry.context = context
     // The shared registry outlives the file: it counts what this file asks for (`loadedModules`).
     if (registryOptions.tier === 'none') registry.beginFile()
+    /**
+     * Under `none` every file of the worker shares one module graph, so no module mock there is
+     * right: it would miss a module an earlier file loaded and leave the modules loaded against it
+     * for later files. The coordinator runs a file whose mock call it can see at `registry` (D223);
+     * one it could not see (a call its hoist policy doesn't list, a computed name) gets here, from
+     * any dialect, and is refused rather than half applied.
+     */
+    const refuseSharedMock = (specifier: string, from: string): never => {
+      throw new LoaderError(
+        'LOADER_MOCK_ISOLATION_NONE',
+        `A module mock of '${specifier}' was registered from ${from} while ${testFile} ran under isolation 'none': every test file of a worker shares one module graph there, so the mock would miss a module an earlier file loaded and leave the modules loaded with it for later files. Provino runs a file at 'registry' when it can see a module-mock call in it or in a setup file, but it could not see this one: give the file a '@provino-isolate registry' docblock, or use isolation: 'registry'.`,
+      )
+    }
     const needMocks = (): ModuleMockRegistry => {
       if (mocks === null) {
         throw new LoaderError(
@@ -134,6 +156,7 @@ export const createLoader: CreateLoader = (options) => {
       requireActual: <T>(specifier: string, parent?: ModuleId | null) =>
         registry.actualSync(actualId(specifier, importer(parent))) as T,
       registerMock: (specifier, parent, spec, mockOptions) => {
+        if (registryOptions.tier === 'none') refuseSharedMock(specifier, importer(parent))
         needMocks().register(specifier, spec, {
           from: importer(parent),
           ...(mockOptions?.virtual === true ? { virtual: true } : {}),
@@ -167,6 +190,8 @@ export const createLoader: CreateLoader = (options) => {
       loadedModules: () => registry.loadedByFile(),
       leakTargets: () => [registry],
       dispose: () => {
+        // A record that already existed never took it.
+        state.entrySources.delete(testFile)
         mocks?.dispose()
         // What the file inlined, for its report; under `none` the instances go too, so the next
         // file sees the shared module.
@@ -196,6 +221,56 @@ export const createLoader: CreateLoader = (options) => {
       },
     }
     return fileRegistry
+  }
+
+  // The `none` tier's shared instances, for the worker's shared-state check (B29b). The registry
+  // calls a listener only while one is set, so a worker that never asks pays nothing per module.
+  const evaluatedListeners = new Set<(module: SharedModule) => void>()
+  const tellEvaluated = (module: SharedModule): void => {
+    for (const listener of evaluatedListeners) listener(module)
+  }
+  // Its windows around an external's first native load: what a package writes as it loads is no
+  // file's. Each watcher's throw is its own, and every window is closed.
+  const externalWatchers = new Set<ExternalLoadWatcher>()
+  const openExternal = (path: string): (() => void) | null => {
+    const ends: (() => boolean)[] = []
+    for (const watcher of externalWatchers) {
+      try {
+        const end = watcher(path)
+        if (end !== null) ends.push(end)
+      } catch {
+        // A watcher that fails watches nothing.
+      }
+    }
+    if (ends.length === 0) return null
+    return () => {
+      for (const end of ends) {
+        try {
+          end()
+        } catch {
+          // The load happened whatever a watcher's end did.
+        }
+      }
+    }
+  }
+  const sharedModules: SharedModules = {
+    get: (id) => shared.sharedModule(id),
+    watchExternalLoads: (watcher) => {
+      externalWatchers.add(watcher)
+      shared.onExternalLoad = openExternal
+      return () => {
+        externalWatchers.delete(watcher)
+        if (externalWatchers.size === 0) shared.onExternalLoad = null
+      }
+    },
+    onEvaluated: (listener) => {
+      evaluatedListeners.add(listener)
+      shared.onEvaluated = tellEvaluated
+      return () => {
+        evaluatedListeners.delete(listener)
+        if (evaluatedListeners.size === 0) shared.onEvaluated = null
+      }
+    },
   }
 
   const loader: Loader = {
@@ -228,18 +303,19 @@ export const createLoader: CreateLoader = (options) => {
     },
     watchExternalLoads: (watcher) => {
       // With the policy off nothing is watched, so no window is ever opened.
-      if (!reevaluatesExternals(options.policy)) return () => {}
+      if (!reevaluates) return () => {}
       state.reevaluate.watchers.add(watcher)
       return () => {
         state.reevaluate.watchers.delete(watcher)
       }
     },
     takeLearnedExternals: () => takeLearned(state.reevaluate),
+    sharedModules: () => sharedModules,
     reevaluateExternals: (paths) => {
-      if (!reevaluatesExternals(options.policy)) return
+      if (!reevaluates) return
       // A set from an earlier run may name a file a reinstall removed, or one the loader can't
       // evaluate itself: those stay shared.
-      activate(
+      seed(
         state.reevaluate,
         paths.filter((path) => isEvaluableExternal(path, state.inlineRules) && existsSync(path)),
       )
@@ -257,6 +333,10 @@ export const createLoader: CreateLoader = (options) => {
       state.reevaluate.watchers.clear()
       shared.reset()
       shared.context = NO_FILE
+      shared.onEvaluated = null
+      shared.onExternalLoad = null
+      evaluatedListeners.clear()
+      externalWatchers.clear()
     },
   }
   return loader

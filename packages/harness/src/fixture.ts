@@ -336,9 +336,13 @@ export interface FixtureRun {
   /**
    * `true` sorts the kept lines. `'json'` reads the kept lines as one JSON array of strings (Jest's
    * `--listTests --json`) and records its elements sorted, one to a line: a list whose order
-   * depends on file sizes and timings is recorded as the set it is.
+   * depends on file sizes and timings is recorded as the set it is. `'project'` groups the kept
+   * lines by their leading `[project]` tag, keeping each project's own lines in the order the
+   * runner printed them (a line with no tag stays with the tagged line before it): which project
+   * lists first is not fixed, but the order inside one is. `'project-json'` is the same for a
+   * stream that is one JSON array: its entries are stably sorted by `projectName`.
    */
-  readonly sortStdout?: true | 'json'
+  readonly sortStdout?: true | 'json' | 'project' | 'project-json'
   /**
    * JSON keys whose number values a `json:` capture records as `"<time>"`: the times and
    * durations of a run, which no two runs share.
@@ -835,7 +839,7 @@ function isKeyList(keys: unknown): keys is string[] {
  * `json:<relative path>`, each once; `argv` per listed
  * runner, a list of strings that sets no option the recorder owns (`OWNED_FLAGS`); `keepLines` a
  * regular-expression source; `emptyStreams` the captured streams `keepLines` may keep no line of
- * (else that is a broken run); `sortStdout` only `true`.
+ * (else that is a broken run); `sortStdout` `true`, `'json'`, `'project'` or `'project-json'`.
  */
 function parseRun(run: unknown, runners: readonly FixtureProfile[], source: string): FixtureRun {
   const bad = (reason: string): HarnessError =>
@@ -884,7 +888,7 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
     emptyStreams?: ('stdout' | 'stderr')[]
     missingJson?: string[]
     keepLines?: string
-    sortStdout?: true | 'json'
+    sortStdout?: true | 'json' | 'project' | 'project-json'
     timeKeys?: string[]
     mask?: string[]
     maskKeys?: string[]
@@ -991,8 +995,15 @@ function parseRun(run: unknown, runners: readonly FixtureProfile[], source: stri
     out.raw = true
   }
   if (sortStdout !== undefined) {
-    if (sortStdout !== true && sortStdout !== 'json') {
-      throw bad('"sortStdout" must be true or "json" (leave it out for off)')
+    if (
+      sortStdout !== true &&
+      sortStdout !== 'json' &&
+      sortStdout !== 'project' &&
+      sortStdout !== 'project-json'
+    ) {
+      throw bad(
+        '"sortStdout" must be true, "json", "project" or "project-json" (leave it out for off)',
+      )
     }
     out.sortStdout = sortStdout
   }

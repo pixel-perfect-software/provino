@@ -7,6 +7,7 @@ import type {
   CoordinatorToWorker,
   MessageLink,
   PoolKind,
+  StopProgress,
   Transport,
   TransportFactory,
   WorkerExit,
@@ -96,6 +97,9 @@ export function connect(
   let exit: WorkerExit | undefined
   /** Set when the worker is killed after a timeout, which is then its exit. */
   let timedOut: WorkerExit | undefined
+  /** How far a graceful stop has got (`StopProgress`): what a stop timeout reports. */
+  let stopped = false
+  let linkClosed = false
   const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS
   const { promise: exited, resolve: resolveExited } = Promise.withResolvers<void>()
 
@@ -134,9 +138,22 @@ export function connect(
         spawned.kill('SIGKILL')
         return await exited
       }
+      spawned.link.onMessage((message) => {
+        if (message.t === 'stopped') stopped = true
+      })
+      spawned.link.onExit(() => {
+        linkClosed = true
+      })
       spawned.link.send({ t: 'stop' })
       if (await settlesWithin(exited, teardownTimeoutMs)) return
-      timedOut ??= { type: 'timeout', phase: 'stop', limitMs: teardownTimeoutMs }
+      // The steps the stop reached by the deadline name where it stalled (#247). A worker that
+      // answered has finished its files: the pool reports its kill as a warning, not a failure.
+      timedOut ??= {
+        type: 'timeout',
+        phase: 'stop',
+        limitMs: teardownTimeoutMs,
+        stop: { stopped, linkClosed },
+      }
       spawned.kill('SIGTERM')
       if (await settlesWithin(exited, KILL_GRACE_MS)) return
       spawned.kill('SIGKILL')
@@ -279,12 +296,24 @@ export function describeExit(exit: WorkerExit): string {
     case 'oom':
       return `out of memory at its ${exit.limitMb} MB limit`
     case 'timeout':
-      return exit.phase === 'file'
-        ? `killed for running past its deadline of ${exit.limitMs} ms`
-        : `timed out during ${exit.phase} (${exit.limitMs} ms)`
+      if (exit.phase === 'file') return `killed for running past its deadline of ${exit.limitMs} ms`
+      return `timed out during ${exit.phase} (${exit.limitMs} ms${exit.stop === undefined ? '' : `; ${describeStop(exit.stop)}`})`
     default:
       return exit satisfies never
   }
+}
+
+/**
+ * The steps of a graceful stop, up to the first one that didn't happen by the deadline: stop sent,
+ * `stopped` received, link closed, process exited.
+ */
+function describeStop(stop: StopProgress): string {
+  if (!stop.stopped) {
+    return `stop sent, stopped not received${stop.linkClosed ? ', link closed' : ''}`
+  }
+  return stop.linkClosed
+    ? 'stop sent, stopped received, link closed, process not exited'
+    : 'stop sent, stopped received, link not closed'
 }
 
 /**

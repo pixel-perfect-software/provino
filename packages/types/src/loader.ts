@@ -418,6 +418,12 @@ export interface FileRegistryOptions {
    * mocked and `registerMock` throws `LOADER_NO_MODULE_MOCKS`. Every tier gets one per file.
    */
   readonly moduleMocks?: ModuleMocksFactory
+  /**
+   * The text of the file, when the caller has read it already: the loader evaluates it for the
+   * file's own load instead of reading the file again. It must be the file's bytes decoded as UTF-8.
+   * A worker pre-read only: another `FileRegistry` may ignore it.
+   */
+  readonly entrySource?: string
   /** The per-module bindings' values. Without it, a module that names a binding sees the global of that name. */
   readonly moduleScope?: ModuleScopeValues
 }
@@ -500,7 +506,11 @@ export interface FileRegistry extends Disposable {
    */
   requireActual<T = unknown>(specifier: string, parent?: ModuleId | null): T
   importActual<T = unknown>(specifier: string, parent?: ModuleId | null): Promise<T>
-  /** Track 4's dialect facades call these, from the module that made the call (`parent`, else the test file). */
+  /**
+   * Track 4's dialect facades call these, from the module that made the call (`parent`, else the
+   * test file). Under tier `none` `registerMock` throws `LOADER_MOCK_ISOLATION_NONE`: every file
+   * of the worker shares one module graph, which no mock can be right for (D223).
+   */
   registerMock<T>(
     specifier: string,
     parent: ModuleId | null,
@@ -573,6 +583,62 @@ export interface Loader extends Disposable {
    * set an earlier run learned. Ignored unless `ModulePolicy.reevaluateHookingExternals` is on.
    */
   reevaluateExternals(paths: readonly string[]): void
+  /**
+   * The user modules of the `none` tier's shared registry, for the worker's shared-state check
+   * (B29b). Absent from a loader that has no such tier (the coordinator's).
+   */
+  sharedModules?(): SharedModules
+}
+
+/**
+ * One user module of the `none` tier's shared registry, as it is now.
+ * @public
+ */
+export interface SharedModule {
+  readonly id: ModuleId
+  /**
+   * What the module exports: a CommonJS module's `module.exports` as it is now (the module's own
+   * value, whose accessors and proxy traps are user code); an ES or JSON module's exports object,
+   * the loader's, whose own bindings are getters that run no user code.
+   */
+  readonly exports: unknown
+  /** Whether `exports` is the loader's own object (an ES or JSON module), not the module's. */
+  readonly esm: boolean
+  /**
+   * The keys of an ES module's exports that `export * from` added: each one's getter reads the
+   * other module's value, a CommonJS module's own getter included, so it is compared by its
+   * descriptor and never called. Empty for any other module.
+   */
+  readonly reexports: ReadonlySet<string>
+}
+
+/**
+ * The `none` tier's shared registry of one loader: never a `node_modules` file, never an
+ * `isolateModules` layer or an automock's scratch load, only the instances every file shares.
+ * @public
+ */
+export interface SharedModules {
+  /**
+   * The user module `id` as the shared registry holds it now, once it has finished evaluating;
+   * `undefined` for any other id (a `node_modules` file, one not loaded, one still evaluating).
+   */
+  get(id: ModuleId): SharedModule | undefined
+  /**
+   * Hears each user module the shared registry finishes evaluating from now on (once per
+   * evaluation: a module evaluated again, after `invalidate` or `resetModules`, is heard again).
+   * A listener that throws is ignored: the module has evaluated. Returns the function that stops
+   * it. With no listener the registry calls nothing.
+   */
+  onEvaluated(listener: (module: SharedModule) => void): () => void
+  /**
+   * Watches each external's first native `require` by the shared registry, as
+   * `Loader.watchExternalLoads` does for the other tiers (which never open a window in the shared
+   * registry: a window there learns which externals to evaluate per file, and the shared registry
+   * evaluates none per file). What an end returns is ignored: nothing is learned. An external a
+   * file first `import`s natively (`interopDefault: 'node'`'s preload) opens no window. A watcher
+   * that throws is ignored. Returns the function that stops it.
+   */
+  watchExternalLoads(watcher: ExternalLoadWatcher): () => void
 }
 
 /**
