@@ -4,11 +4,14 @@
 import { linkWindowRoots } from '@provino/env-shared'
 import * as jsdom30 from 'jsdom'
 import * as jsdom26 from 'jsdom-26'
+import * as jsdom31 from 'jsdom-31'
 import { describe, expect, it } from 'provino'
+import { skipReason } from './jsdom-versions.ts'
 
 const versions: readonly (readonly [string, typeof jsdom30])[] = [
   ['jsdom 26.1.0', jsdom26 as unknown as typeof jsdom30],
   ['jsdom 30.x', jsdom30],
+  ['jsdom 31.0.1', jsdom31 as unknown as typeof jsdom30],
 ]
 
 /** Whether `prototype`'s chain reaches `root`. */
@@ -20,7 +23,9 @@ function reaches(prototype: object, root: object): boolean {
 }
 
 for (const [name, jsdom] of versions) {
-  describe(name, () => {
+  const skip = name.includes('31') ? skipReason('jsdom-31') : undefined
+  const group = skip === undefined ? describe : describe.skip
+  group(skip === undefined ? name : `${name} (skipped: ${skip})`, () => {
     it('ends only EventTarget and DOMException in the window built-ins, and links both', () => {
       const win = new jsdom.JSDOM('<!DOCTYPE html>', { runScripts: 'dangerously' }).window
       try {

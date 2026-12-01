@@ -3,7 +3,7 @@
 // and `new DOMException() instanceof Error` hold in test code that runs in the worker's realm, as
 // they do in Jest, where the test runs inside the window.
 //
-// jsdom (26 to 30) builds its interface classes in its own module realm, which is the worker's, and
+// jsdom (26 to 31) builds its interface classes in its own module realm, which is the worker's, and
 // links two roots to the window's built-ins when the window is a vm context (`runScripts`):
 // `EventTarget.prototype` to the window's `Object.prototype` (`browser/Window.js` in 26,
 // `living/interfaces.js` in 30) and `DOMException.prototype` to its `Error.prototype`
@@ -64,4 +64,98 @@ export function linkWindowRoots(global: object, win: object): readonly string[] 
     if (Reflect.setPrototypeOf(prototype, ownRoot)) linked.push(name)
   }
   return linked
+}
+
+const WRAPPED = Symbol.for('provino.toJSONLinked')
+
+/** Whether `value` is a plain object or array of the window's realm, which the worker's code isn't. */
+function inWindowRealm(
+  value: object,
+  windowObject: object,
+  windowArray: object | undefined,
+): boolean {
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === windowObject || (windowArray !== undefined && prototype === windowArray)
+}
+
+/** A copy of `value` whose plain objects and arrays are `global`'s own; other values as they are. */
+function intoWorkerRealm(
+  value: unknown,
+  windowObject: object,
+  windowArray: object | undefined,
+  seen: Map<object, unknown>,
+): unknown {
+  if (typeof value !== 'object' || value === null) return value
+  if (!inWindowRealm(value, windowObject, windowArray)) return value
+  const known = seen.get(value)
+  if (known !== undefined) return known
+  if (Array.isArray(value)) {
+    const copy: unknown[] = []
+    seen.set(value, copy)
+    for (const item of value) copy.push(intoWorkerRealm(item, windowObject, windowArray, seen))
+    return copy
+  }
+  const copy: Record<string, unknown> = {}
+  seen.set(value, copy)
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (descriptor === undefined || !descriptor.enumerable || !('value' in descriptor)) continue
+    Object.defineProperty(copy, key, {
+      value: intoWorkerRealm(descriptor.value, windowObject, windowArray, seen),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    })
+  }
+  return copy
+}
+
+/**
+ * Makes each `toJSON` of a jsdom window's interfaces answer in the worker's realm. jsdom 31 builds
+ * the object `DOMRectReadOnly.prototype.toJSON()` and `Performance.prototype.toJSON()` return in
+ * the window's realm (26 to 30: the worker's), so a test running in the worker gets an object that
+ * is no `Object` and fails `toStrictEqual` against a literal, where in Jest (the test runs inside
+ * the window) it passes. Every own `toJSON` of an interface in jsdom's constructor registry is
+ * replaced, in place on the window's prototype, by a function that calls the original and copies
+ * a result whose prototype is the window's `Object.prototype` or `Array.prototype` (nested plain
+ * objects and arrays too) into `global`'s own. Decided by what the result is, not by a version: on
+ * a jsdom whose results are already the worker's the wrapper returns them untouched, and a string
+ * (`URL`) or a window with no registry, or one that shares `global`'s built-ins, is left alone.
+ * Each window builds its own prototypes, so no other file's window is reached. Returns the registry
+ * names it wrapped (none the second time).
+ * @public
+ */
+export function linkWindowToJSON(global: object, win: object): readonly string[] {
+  const registry = dataValue(win, REGISTRY)
+  if (typeof registry !== 'object' || registry === null) return []
+  const windowObject = prototypeOf(dataValue(win, 'Object'))
+  const ownObject = prototypeOf(dataValue(global, 'Object'))
+  if (windowObject === undefined || ownObject === undefined || windowObject === ownObject) return []
+  const windowArray = prototypeOf(dataValue(win, 'Array'))
+  const wrapped: string[] = []
+  for (const name of Object.getOwnPropertyNames(registry)) {
+    const prototype = prototypeOf(dataValue(registry, name))
+    if (prototype === undefined) continue
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, 'toJSON')
+    const original: unknown =
+      descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined
+    if (
+      typeof original !== 'function' ||
+      WRAPPED in original ||
+      descriptor?.configurable !== true
+    ) {
+      continue
+    }
+    const link = {
+      toJSON(this: unknown, ...args: unknown[]): unknown {
+        const result: unknown = Reflect.apply(original, this, args)
+        return intoWorkerRealm(result, windowObject, windowArray, new Map())
+      },
+    }.toJSON
+    Object.defineProperty(link, WRAPPED, { value: true })
+    Object.defineProperty(link, 'length', { value: original.length })
+    Object.defineProperty(prototype, 'toJSON', { ...descriptor, value: link })
+    wrapped.push(name)
+  }
+  return wrapped
 }

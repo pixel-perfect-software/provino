@@ -36,11 +36,12 @@
     "@provino/types": "workspace:*"
   },
   "peerDependencies": {
-    "jsdom": ">=26 <31"
+    "jsdom": ">=26 <32"
   },
   "devDependencies": {
     "@types/jsdom": "catalog:",
     "jsdom": "catalog:",
-    "jsdom-26": "catalog:"
+    "jsdom-26": "catalog:",
+    "jsdom-31": "catalog:"
   }
 }

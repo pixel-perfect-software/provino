@@ -5,12 +5,15 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import * as jsdom30 from 'jsdom'
 import * as jsdom26 from 'jsdom-26'
+import * as jsdom31 from 'jsdom-31'
 import { describe, test } from 'provino'
+import { skipReason } from './jsdom-versions.ts'
 import { createDom, type JsdomModule } from './window.ts'
 
 const versions: readonly (readonly [string, JsdomModule])[] = [
   ['jsdom 26.1.0', jsdom26 as unknown as JsdomModule],
   ['jsdom 30.x', jsdom30 as unknown as JsdomModule],
+  ['jsdom 31.0.1', jsdom31 as unknown as JsdomModule],
 ]
 
 /** A server that counts the requests it gets. */
@@ -38,7 +41,9 @@ function loaded(win: {
 }
 
 for (const [name, jsdom] of versions) {
-  describe(name, () => {
+  const skip = name.includes('31') ? skipReason('jsdom-31') : undefined
+  const group = skip === undefined ? describe : describe.skip
+  group(skip === undefined ? name : `${name} (skipped: ${skip})`, () => {
     test('userAgent is set on navigator', () => {
       const dom = createDom(jsdom, { userAgent: 'provino-test' }, console)
       assert.equal(dom.window.navigator.userAgent, 'provino-test')

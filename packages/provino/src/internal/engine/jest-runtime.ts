@@ -6,6 +6,7 @@ export type * from '@provino/env-shared'
 export {
   leakReport,
   linkWindowRoots,
+  linkWindowToJSON,
   populateGlobal,
   snapshotProperties,
 } from '@provino/env-shared'
