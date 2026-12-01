@@ -36,7 +36,15 @@ function startGroup(
   nodeArgs: readonly string[] = [],
   env: Readonly<Record<string, string>> = {},
 ): LiveCli {
-  return startCli(args, { cwd, deadlineMs, nodeArgs, env, detached: true })
+  // A preload hooks the bin's source entry (`unsettled-main`), so those cases stay on source.
+  return startCli(args, {
+    cwd,
+    deadlineMs,
+    nodeArgs,
+    env,
+    detached: true,
+    ...(nodeArgs.length > 0 ? { source: true } : {}),
+  })
 }
 
 /** A preload that swaps the bin's `main` for one that never settles (`fixtures/unsettled-main/`). */
