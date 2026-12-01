@@ -375,7 +375,7 @@ export function testBuilt(): boolean {
 export function binArgv(
   args: readonly string[],
   nodeArgs: readonly string[],
-  options: { readonly bin?: BinKind } = {},
+  options: { readonly bin?: BinKind | undefined } = {},
 ): string[] {
   const built = (options.bin ?? (testBuilt() ? 'built' : 'source')) === 'built'
   return built
