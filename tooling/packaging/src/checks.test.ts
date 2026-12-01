@@ -144,7 +144,7 @@ describe('release workflow lint (T10.4, D162, D163)', () => {
     [
       'NODE_AUTH_TOKEN',
       insertAfter(
-        '          node-version-file: .tool-versions\n',
+        '          node-version-file: mise.toml\n',
         `          token: \${{ secrets.NODE_AUTH_TOKEN }}\n`,
       ),
       /npm token or a secret/,

@@ -179,7 +179,7 @@ test("the jest-oracles job's scope covers every file the oracle check loads", ()
     'packages/types/src/dialect.ts',
     'pnpm-lock.yaml',
     'pnpm-workspace.yaml',
-    '.tool-versions',
+    'mise.toml',
     'package.json',
     '.github/workflows/ci.yml',
     '.github/actions/scope/action.yml',

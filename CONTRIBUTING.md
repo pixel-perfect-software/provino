@@ -4,7 +4,7 @@ Thanks for helping. Provino is a release candidate: the README says what works a
 
 ## Set up
 
-- **Node 24** for development. CI also runs 22.15 (the floor) and 26. `.tool-versions` names the exact versions for asdf or mise.
+- **Node 26** for development. CI also runs 22.15 (the floor) and 24. `mise.toml` names the exact Node and pnpm versions for [mise](https://mise.jdx.dev).
 - **pnpm 12 only.** Don't use npm, npx or yarn, in commands, scripts or docs. The version is pinned in the root `package.json` (`packageManager`).
 
 ```sh
