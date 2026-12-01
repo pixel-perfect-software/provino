@@ -87,7 +87,7 @@ jobs:
           PROVINO_TEST_COMPILE_CACHE: ${{ runner.temp }}/provino-test-compile-cache
           # The 22.15 legs only: children start from `dist` (see the build step above).
           PROVINO_TEST_BUILT: ${{ matrix.node == '22.15.0' && '1' || '' }}
-          TURBO_FORCE: "true" # measurement only: removed before this PR is ready
+          TURBO_FORCE: "true" # measurement only (sample 2): removed before this PR is ready
 
   type-tests:
     name: Type tests (TypeScript ${{ matrix.typescript }})
