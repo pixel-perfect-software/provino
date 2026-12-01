@@ -1,8 +1,8 @@
 // The worker-wide half of the engine (Track 2 R1 steps 1–2): each user module is transformed and
 // compiled once per worker, its static deps are resolved once, and shared externals are loaded
 // natively. Records never hold per-file state; that lives in a registry's instances.
-import { readFileSync } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { basename, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
@@ -179,6 +179,8 @@ export interface Records {
   /** The node_modules graph and what inlining warned (T2.6). */
   readonly inline: InlineState
   readonly records: Map<ModuleId, ModuleRecord>
+  /** A test file's text its caller read (`FileRegistryOptions.entrySource`), until its record takes it, by path. */
+  readonly entrySources: Map<string, string>
   /** Native namespaces of shared externals and builtins (`import()`), by path or `node:` id. */
   readonly externals: Map<string, object>
   /** Natively required values of shared externals and builtins, by path or `node:` id. */
@@ -394,7 +396,7 @@ async function prepareSource(
   let text: string | undefined
   let transformed: ModuleHostSource | null
   try {
-    if (loaded === null) text = readFileSync(path, 'utf8')
+    if (loaded === null) text = takeEntrySource(state, id, path) ?? readFileSync(path, 'utf8')
     transformed = await hosted.host.transform(loaded?.code ?? text ?? '', id)
   } catch (cause) {
     hosted.sources.set(id, { error: hostFailed('transform', id, importer, cause) })
@@ -447,6 +449,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     options,
     inline,
     records: new Map(),
+    entrySources: new Map(),
     externals,
     required,
     listeners: new Set(),
@@ -684,6 +687,29 @@ function hostedFilename(root: string, host: HostState, path: string): string {
   return host.noFile.has(path) ? join(root, '[virtual].mjs') : `${path}.mjs`
 }
 
+/** The text the caller read for this test file, once: only the file's own id takes it. */
+function takeEntrySource(state: Records, id: ModuleId, path: string): string | undefined {
+  if (id !== path || state.entrySources.size === 0) return undefined
+  let key = path
+  let text = state.entrySources.get(key)
+  if (text === undefined) {
+    // The resolver gives a real path; a file named through a symlinked directory is the same file.
+    for (const given of state.entrySources.keys()) {
+      if (basename(given) !== basename(path)) continue
+      try {
+        if (realpathSync(given) !== path) continue
+      } catch {
+        continue
+      }
+      key = given
+      text = state.entrySources.get(given)
+      break
+    }
+  }
+  if (text !== undefined) state.entrySources.delete(key)
+  return text
+}
+
 /** Transforms a user module once per worker. */
 export function recordFor(state: Records, id: ModuleId, isTest: boolean): ModuleRecord {
   const existing = state.records.get(id)
@@ -728,7 +754,7 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
         ? data.text
         : assetKind !== null && query !== 'raw'
           ? ''
-          : (readText ?? readFileSync(path, 'utf8'))
+          : (readText ?? takeEntrySource(state, id, path) ?? readFileSync(path, 'utf8'))
   // What the transforms see: a data: module is JavaScript, named as a module in the root; so is a
   // virtual one, and a hosted file whose extension the pipeline doesn't route (`.vue`) is JavaScript.
   const filename =

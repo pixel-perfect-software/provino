@@ -107,6 +107,10 @@ loader.createFileRegistry('/f.test.ts', { tier: 'none', moduleMocks: () => ({}) 
 // @ts-expect-error the bindings are a record by name, not a list
 loader.createFileRegistry('/f.test.ts', { tier: 'none', moduleScope: () => [1] })
 expectTypeOf<FileRegistryOptions['moduleMocks']>().toEqualTypeOf<ModuleMocksFactory | undefined>()
+expectTypeOf<FileRegistryOptions['entrySource']>().toEqualTypeOf<string | undefined>()
+// @ts-expect-error entrySource is text, not a buffer
+const bufferSource: FileRegistryOptions = { tier: 'registry', entrySource: Buffer.alloc(0) }
+void bufferSource
 expectTypeOf<LoaderOptions['moduleScope']>().toEqualTypeOf<ModuleScopeNames | undefined>()
 const scratchLoad: LoadActual = (id, importer, options?: LoadActualOptions) =>
   options?.scratch === true ? `${id} from ${importer}` : null

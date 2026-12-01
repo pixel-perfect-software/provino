@@ -120,7 +120,7 @@ import {
   perFileModulesOf,
   workerLeakEvent,
 } from '../internal/runtime/leaks.ts'
-import { pragmaValue, readPragmas } from '../internal/runtime/pragmas.ts'
+import { pragmaValue, readFilePragmas } from '../internal/runtime/pragmas.ts'
 import {
   listenInPlaceOfOuter,
   markSlotsStopped,
@@ -389,7 +389,9 @@ function openRegistries(
   worker: Booted,
   job: FileJob,
   forMocks: MockRegistry,
-): { registry: FileRegistry; moduleMocks: ModuleMockRegistry } {
+): { registry: FileRegistry; moduleMocks: ModuleMockRegistry; pragmas: Pragmas } {
+  // The file's bytes are read once: its docblock here, and the loader evaluates this text.
+  const { pragmas, source } = readFilePragmas(job.file)
   const built: { moduleMocks?: ModuleMockRegistry } = {}
   const buildModuleMocks: ModuleMocksFactory = (loaderContext) => {
     const { policy, roots, extensions, rootMocks } = worker.modules
@@ -409,13 +411,14 @@ function openRegistries(
   const opened = worker.loader.createFileRegistry(job.file, {
     tier: worker.tier,
     moduleMocks: buildModuleMocks,
+    ...(source === undefined ? {} : { entrySource: source }),
     ...(worker.moduleScope === undefined ? {} : { moduleScope: worker.moduleScope }),
   })
   if (built.moduleMocks === undefined) {
     opened.dispose()
     throw new WorkerError('ORCH_NOT_STARTED', 'The loader built no module-mock registry')
   }
-  return { registry: opened, moduleMocks: built.moduleMocks }
+  return { registry: opened, moduleMocks: built.moduleMocks, pragmas }
 }
 
 const noop = (): void => {}
@@ -1077,9 +1080,9 @@ export function createRuntimeRunner(): WorkerRunner {
   async function setUpEnvironment(
     worker: Booted,
     context: FileContext,
+    pragmas: Pragmas,
   ): Promise<{ readonly instance: EnvironmentInstance; readonly name: string }> {
     const { scope } = worker
-    const pragmas = readPragmas(context.job.file)
     // A pragma picks the environment for this file.
     const environment = await environmentFor(worker, pragmas, context.job.file)
     const current = worker.workerEnvironment
@@ -1199,7 +1202,7 @@ export function createRuntimeRunner(): WorkerRunner {
       // everything is kept) the worker's own, made for the first file and disposed in `stop`.
       const mocks = worker.workerMocks ?? createMockRegistry()
       // Throws for the tier `realm` (the loader's LOADER_NOT_IMPLEMENTED), with nothing set up yet.
-      const { registry, moduleMocks } = openRegistries(worker, job, mocks)
+      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks)
       if (worker.scope === 'worker') worker.workerMocks = mocks
       let instance: EnvironmentInstance | undefined
       const { globals } = worker
@@ -1223,7 +1226,7 @@ export function createRuntimeRunner(): WorkerRunner {
       const errors: unknown[] = []
       let snapshotReport: SnapshotFileReport | null = null
       try {
-        const set = await setUpEnvironment(worker, context)
+        const set = await setUpEnvironment(worker, context, pragmas)
         instance = set.instance
         thisFile.environment = instance
         environmentName = set.name

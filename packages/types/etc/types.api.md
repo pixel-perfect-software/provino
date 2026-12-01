@@ -1175,6 +1175,7 @@ export interface FileRegistry extends Disposable {
 
 // @public
 export interface FileRegistryOptions {
+    readonly entrySource?: string;
     readonly moduleMocks?: ModuleMocksFactory;
     readonly moduleScope?: ModuleScopeValues;
     // (undocumented)
