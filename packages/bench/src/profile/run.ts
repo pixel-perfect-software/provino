@@ -23,6 +23,7 @@ import {
 import { parseCpuProfile } from './cpuprofile.ts'
 import type { ProfileRunner } from './options.ts'
 import type { PhaseRoots } from './phases.ts'
+import { readRegions, regionNotes, writeRegions } from './regions.ts'
 import {
   digestProfile,
   factsOfRun,
@@ -261,6 +262,13 @@ export async function profileCommand(
   await prepareOutput(outDir, 'directory')
   await mkdir(cpuDir, { recursive: true })
   const notes: string[] = []
+  // The region map is read once, from the build the run uses, and saved with the summary: the
+  // digest below and a later summary of this profile place frames by the same map.
+  if (roots !== undefined && roots.kind !== 'source') {
+    const regions = await readRegions(roots.root)
+    roots = { ...roots, regions }
+    notes.push(...regionNotes(regions))
+  }
   if (target.kind === 'suite' && runner === 'jest' && target.maxWorkers === undefined) {
     notes.push(
       'jest ran in band (--runInBand): its forked workers can hang under --cpu-prof; pass --maxWorkers to profile them',
@@ -332,6 +340,7 @@ export async function profileCommand(
     await Promise.all([
       writeFile(join(outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`),
       writeFile(join(outDir, 'summary.txt'), `${lines.join('\n')}\n`),
+      ...(roots?.regions === undefined ? [] : [writeRegions(outDir, roots.regions)]),
     ])
   } catch (cause) {
     throw new BenchError(

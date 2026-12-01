@@ -52,12 +52,15 @@ export type Structural = (typeof STRUCTURAL)[number]
  * Which code is the runner's: `source` is `<root>/<package>/src/**` (`root` is the repository's
  * `packages` directory), `built` and `self` are the files of a `dist` directory (`root`),
  * mapped by chunk name. In `self` the runner is the installed one, and every `packages/*` frame is
- * the code under test.
+ * the code under test. `regions` is the bundle's region map as read when the profile was taken
+ * (`parseRegions` per chunk, keyed by the chunk's path inside `root`); without it a built frame is
+ * placed by its chunk's name alone.
  * @public
  */
 export interface PhaseRoots {
   readonly kind: 'source' | 'built' | 'self'
   readonly root: string
+  readonly regions?: RegionMap
 }
 
 /**
@@ -68,6 +71,11 @@ export interface PhaseRoots {
 export interface OwnedFrame {
   readonly where: string
   readonly fn: string
+  /**
+   * In a built chunk, the source file (`<package>/src/<file>`) the bundle's region comment puts
+   * the frame's line in; `undefined` in source roots and where the chunk has no such region.
+   */
+  readonly source?: string
 }
 
 /**
@@ -103,18 +111,88 @@ function plainName(name: string): string {
   return name.slice(name.lastIndexOf('.') + 1).replace(BUNDLER_SUFFIX, '')
 }
 
+// A bundler writes `// ../<package>/src/<file>.ts` above each module it inlines.
+const REGION_COMMENT = /^\/\/ (?:\.\.\/([^ ]+\.(?:ts|js|mjs|cjs))|(node_modules\/\S+))$/
+
+/**
+ * Where a source file's code starts in a built chunk: the 0-based line of the bundle's comment.
+ * @public
+ */
+export interface Region {
+  readonly line: number
+  readonly source: string
+}
+
+/**
+ * Each chunk's regions, by the chunk's path inside the `dist` directory. A chunk with none is
+ * present with an empty list.
+ * @public
+ */
+export type RegionMap = ReadonlyMap<string, readonly Region[]>
+
+/**
+ * The chunks whose frames the regions place: the ones that hold several packages. A summary notes
+ * one of these that yields no regions, which means the bundler's comment format changed.
+ * @public
+ */
+export const REGION_CHUNKS: readonly string[] = ['loading.js', 'shared.js']
+
+/**
+ * The regions of one chunk's text, in line order.
+ * @public
+ */
+export function parseRegions(text: string): readonly Region[] {
+  const found: Region[] = []
+  const lines = text.split('\n')
+  for (let line = 0; line < lines.length; line++) {
+    const match = REGION_COMMENT.exec(lines[line] ?? '')
+    const source = match?.[1] ?? match?.[2]
+    if (source !== undefined) found.push({ line, source })
+  }
+  return found
+}
+
+/**
+ * The names in `REGION_CHUNKS` that `regions` holds no region for.
+ * @public
+ */
+export function chunksWithoutRegions(regions: RegionMap): readonly string[] {
+  return REGION_CHUNKS.filter((name) => (regions.get(name)?.length ?? 0) === 0)
+}
+
+/** The source file whose region holds `line` (0-based, as V8 numbers it). */
+function sourceAt(regions: readonly Region[], line: number): string | undefined {
+  let low = 0
+  let high = regions.length - 1
+  let found: Region | undefined
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    const region = regions[middle]
+    if (region === undefined) break
+    if (region.line <= line) {
+      found = region
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  return found?.source
+}
+
 function ownedUncached(frame: CpuFrame, roots: PhaseRoots): OwnedFrame | undefined {
   const path = pathOf(frame.url)
   if (path === undefined) return undefined
   const inside = insideOf(path, roots.root)
   if (inside === undefined) return undefined
+  const fn = plainName(frame.functionName)
   if (roots.kind === 'source') {
     // `<package>/src/…` only: a generated suite under `bench/.suites` is not the runner's.
-    if (!SOURCE_FILE.test(inside)) return undefined
-  } else if (inside.includes('node_modules/')) {
-    return undefined
+    return SOURCE_FILE.test(inside) ? { where: inside, fn } : undefined
   }
-  return { where: inside, fn: plainName(frame.functionName) }
+  if (inside.includes('node_modules/')) return undefined
+  const regions = roots.regions?.get(inside)
+  const source = regions === undefined ? undefined : sourceAt(regions, frame.lineNumber)
+  return source === undefined ? { where: inside, fn } : { where: inside, fn, source }
 }
 
 // A frame is read once per roots, however many nodes, stacks and rules ask: `null` is "not owned".
@@ -242,6 +320,14 @@ const PACKAGE_PHASES: Readonly<Record<string, Phase>> = {
   reporters: 'reporting',
 }
 
+/** The phase of a `<package>/src/<file>` path: a file's own rule, else its package's. */
+function sourcePhase(file: string): Phase | undefined {
+  for (const [pattern, phase] of SOURCE_PATHS) {
+    if (pattern.test(file)) return phase
+  }
+  return PACKAGE_PHASES[file.slice(0, file.indexOf('/'))]
+}
+
 /**
  * A built chunk's phase, first match wins. `loading.js` and `shared.js` each hold several packages
  * (the second is also where the engine is), so their phase is a default that a function rule of
@@ -291,15 +377,19 @@ function ruleFor(owned: OwnedFrame, roots: PhaseRoots, worker: boolean): Found {
     }
   }
   if (source) {
-    for (const [pattern, phase] of SOURCE_PATHS) {
-      if (pattern.test(owned.where)) return { phase, weak: false }
-    }
-    const phase = PACKAGE_PHASES[owned.where.slice(0, owned.where.indexOf('/'))]
+    const phase = sourcePhase(owned.where)
     return phase === undefined ? unplaced(worker) : { phase, weak: false }
   }
-  for (const [pattern, phase, weak] of CHUNKS) {
-    if (pattern.test(owned.where)) return { phase, weak }
+  // The bundle's region comment says which package's code the frame is: the source rules place it
+  // as they would in a source run, so a chunk that holds several packages needs no function list.
+  const chunk = CHUNKS.find(([pattern]) => pattern.test(owned.where))
+  if (owned.source !== undefined) {
+    // The chunk's weakness stays: a function rule further out in a chunk that holds several
+    // packages still decides, as it did before the regions were read.
+    const phase = sourcePhase(owned.source)
+    if (phase !== undefined) return { phase, weak: chunk?.[2] ?? false }
   }
+  if (chunk !== undefined) return { phase: chunk[1], weak: chunk[2] }
   return unplaced(worker)
 }
 
@@ -312,11 +402,12 @@ export interface Classified {
   readonly structural: readonly Structural[]
 }
 
-const SPECIAL: Readonly<Record<string, Phase>> = {
-  '(garbage collector)': 'gc',
-  '(program)': 'program',
-  '(idle)': 'idle',
-}
+// A Map: a frame named `toString` or `constructor` is not one of these.
+const SPECIAL: ReadonlyMap<string, Phase> = new Map<string, Phase>([
+  ['(garbage collector)', 'gc'],
+  ['(program)', 'program'],
+  ['(idle)', 'idle'],
+])
 
 const FILE_RUN_FUNCTION = 'runFile'
 const START_FUNCTION = 'startWorker'
@@ -384,7 +475,7 @@ export function classifySample(
 ): Classified {
   const inWindow = options?.inStartWindow === true
   const inWorker = options?.worker === true
-  const special = SPECIAL[stack[0]?.functionName ?? '']
+  const special = SPECIAL.get(stack[0]?.functionName ?? '')
   const owned = stack.map((frame) => ownedOf(frame, roots))
   const structural = new Set<Structural>()
   for (const frame of owned) {
