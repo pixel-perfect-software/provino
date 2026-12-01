@@ -26,7 +26,7 @@
     },
     "test": {
       "dependsOn": ["transit"],
-      "env": ["PROVINO_NODE", "PROVINO_TEST_SHARD"],
+      "env": ["PROVINO_NODE", "PROVINO_TEST_SHARD", "PROVINO_TEST_BUILT"],
       "passThroughEnv": ["NODE_OPTIONS", "TMPDIR", "PROVINO_TEST_COMPILE_CACHE"],
       "outputs": []
     },

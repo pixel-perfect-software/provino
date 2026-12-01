@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { createJestConfigReader, jestCli } from '@provino/dialect-jest/node'
 import type { ConfigSource } from '@provino/types'
 import { describe, it } from 'provino'
-import { run } from 'provino/node'
+import { run } from './node-entry.ts'
 import { Collect, isRunning, notedPids, noting, QUIET_ENV, trackedProjects } from './support.ts'
 
 const makeProject = trackedProjects()

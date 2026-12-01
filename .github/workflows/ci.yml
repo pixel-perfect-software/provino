@@ -28,10 +28,7 @@ jobs:
     name: Typecheck and test (Node ${{ matrix.node }}, ${{ matrix.shard }}/2)
     if: ${{ github.event_name == 'push' || !startsWith(github.head_ref, 'task/') }}
     runs-on: ubuntu-latest
-    # The Node 22.15 legs run about 1.6 times slower than Node 24 on the same tests, and shard 2
-    # reached 15 minutes on slow runners. The 20-minute limit is a temporary stopgap until the
-    # native-speed work makes Node 22.15 runs faster; then it goes back to 15.
-    timeout-minutes: ${{ matrix.node == '22.15.0' && 20 || 15 }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +74,9 @@ jobs:
         env:
           NODE_OPTIONS: ${{ matrix.node-options }}
           PROVINO_TEST_COMPILE_CACHE: ${{ runner.temp }}/provino-test-compile-cache
+          # The 22.15 legs only: children start from `dist`, which the `test` task's `build` dependency
+          # makes (`packages/provino/turbo.json`).
+          PROVINO_TEST_BUILT: ${{ matrix.node == '22.15.0' && '1' || '' }}
 
   type-tests:
     name: Type tests (TypeScript ${{ matrix.typescript }})

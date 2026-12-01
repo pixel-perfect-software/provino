@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, it } from 'provino'
-import { type RunOptions, type RunResult, run } from 'provino/node'
+import type { RunOptions, RunResult } from 'provino/node'
+import { run } from './node-entry.ts'
 import {
   Collect,
   failing,

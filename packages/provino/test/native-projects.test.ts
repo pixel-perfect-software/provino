@@ -3,7 +3,7 @@
 // files use the Jest dialect's globals: the native API is B27b's.
 import assert from 'node:assert/strict'
 import { describe, it } from 'provino'
-import { run } from 'provino/node'
+import { run } from './node-entry.ts'
 import { Collect, QUIET_ENV, trackedProjects } from './support.ts'
 
 const makeProject = trackedProjects()

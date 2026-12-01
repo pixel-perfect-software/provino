@@ -15,6 +15,7 @@ import { describe, it } from 'provino'
 import { runJest } from './live-jest.ts'
 import { loadFixture, materialize, type RecordedFixture, underRoot } from './recorded.ts'
 import {
+  type BinKind,
   failing,
   isRunning,
   type LiveCli,
@@ -35,8 +36,9 @@ function startGroup(
   deadlineMs = 60_000,
   nodeArgs: readonly string[] = [],
   env: Readonly<Record<string, string>> = {},
+  bin?: BinKind,
 ): LiveCli {
-  return startCli(args, { cwd, deadlineMs, nodeArgs, env, detached: true })
+  return startCli(args, { cwd, deadlineMs, nodeArgs, env, detached: true, ...(bin ? { bin } : {}) })
 }
 
 /** A preload that swaps the bin's `main` for one that never settles (`fixtures/unsettled-main/`). */
@@ -188,6 +190,7 @@ describe('exit codes through the bin (provino run)', () => {
         60_000,
         ['--import', UNSETTLED_MAIN_PRELOAD],
         { UNSETTLED_MAIN_HOLD: 'force' },
+        'source', // the preload hooks the bin's source entry
       )
       try {
         await untilOutput(live, 'ready')
@@ -218,10 +221,14 @@ describe('exit codes through the bin (provino run)', () => {
       ['SIGTERM', 143],
       ['SIGHUP', 129],
     ] as const) {
-      const live = startGroup(['run', '--config', project.config], project.dir, 60_000, [
-        '--import',
-        UNSETTLED_MAIN_PRELOAD,
-      ])
+      const live = startGroup(
+        ['run', '--config', project.config],
+        project.dir,
+        60_000,
+        ['--import', UNSETTLED_MAIN_PRELOAD],
+        {},
+        'source', // the preload hooks the bin's source entry
+      )
       try {
         await untilOutput(live, 'ready')
         live.child.kill(signal)

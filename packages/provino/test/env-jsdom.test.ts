@@ -3,7 +3,7 @@
 // instead; this is the Provino-config path). Real forked workers, under the `registry` tier (D207).
 import assert from 'node:assert/strict'
 import { describe, it } from 'provino'
-import { run } from 'provino/node'
+import { run } from './node-entry.ts'
 import { Collect, QUIET_ENV, trackedProjects } from './support.ts'
 
 const makeProject = trackedProjects()

@@ -30,7 +30,7 @@ import type { Json } from './mask.ts'
 import { normalizedJson } from './mask.ts'
 import { type Materialized, materialize, type RecordedFixture } from './recorded.ts'
 import { replayEnv } from './recorded-run.ts'
-import { CLI, once, outputFree } from './support.ts'
+import { binArgv, once, outputFree } from './support.ts'
 
 const HARNESS = new URL('../../harness/src/', import.meta.url)
 /** The run-log reporter the recorder's config names (`watchJestConfig`). */
@@ -781,12 +781,7 @@ export async function playOnTerminal(
       spawn: H.spawnPty,
       argv: [
         process.execPath,
-        '--conditions=provino-source',
-        CLI,
-        'jest',
-        '--config',
-        configFile,
-        ...manifest.watch.argv,
+        ...binArgv(['jest', '--config', configFile, ...manifest.watch.argv], []),
       ],
       env: terminalEnv(root),
       interactive: true,
@@ -833,12 +828,15 @@ export async function playPiped(
       spawn: H.spawnPiped,
       argv: [
         process.execPath,
-        '--conditions=provino-source',
-        CLI,
-        'jest',
-        ...(exact ? [] : ['--config', configFile]),
-        ...manifest.watch.argv,
-        ...(exact ? ['--reporters', WATCH_LOG_REPORTER] : []),
+        ...binArgv(
+          [
+            'jest',
+            ...(exact ? [] : ['--config', configFile]),
+            ...manifest.watch.argv,
+            ...(exact ? ['--reporters', WATCH_LOG_REPORTER] : []),
+          ],
+          [],
+        ),
       ],
       env: { ...pipedEnv(root, manifest), PROVINO_WATCH_LOG: runLog },
       interactive: false,

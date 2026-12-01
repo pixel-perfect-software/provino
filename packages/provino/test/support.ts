@@ -322,6 +322,9 @@ export function isRunning(pid: number): boolean {
 /** The `provino` bin's source. */
 export const CLI: string = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
 
+/** The built bin (`pnpm build` writes it; turbo's `test` depends on that). */
+export const BUILT_BIN: string = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
+
 /** How a child process ended, and what it wrote. */
 export interface Spawned {
   readonly code: number | null
@@ -347,6 +350,37 @@ export interface CliOptions {
    * added to). For a replay that builds its own, as the recorder builds the runner's.
    */
   readonly baseEnv?: NodeJS.ProcessEnv
+  /**
+   * Which bin to start. Unset, `PROVINO_TEST_BUILT=1` (`testBuilt`) picks the built one and
+   * otherwise the source; `'source'` keeps a test of source-only behaviour, or one that compares
+   * the source bin with the built one, on the TypeScript source.
+   */
+  readonly bin?: BinKind
+}
+
+/**
+ * Whether the tests start Provino from the built `dist` (`PROVINO_TEST_BUILT=1`, set by CI's
+ * Node 22.15 legs, D227): Node 22.x strips TypeScript on every load and never caches it, so a
+ * child that loads the source pays that on every start. Unset, children run source as before.
+ */
+export function testBuilt(): boolean {
+  return process.env.PROVINO_TEST_BUILT === '1'
+}
+
+/**
+ * The node arguments that start the bin: `node [nodeArgs] <bin> <args>`, from source under the
+ * `provino-source` condition, or from `dist/cli.js` with no condition. `options.bin` names one;
+ * unset, `PROVINO_TEST_BUILT=1` chooses.
+ */
+export function binArgv(
+  args: readonly string[],
+  nodeArgs: readonly string[],
+  options: { readonly bin?: BinKind | undefined } = {},
+): string[] {
+  const built = (options.bin ?? (testBuilt() ? 'built' : 'source')) === 'built'
+  return built
+    ? [...nodeArgs, BUILT_BIN, ...args]
+    : ['--conditions=provino-source', ...nodeArgs, CLI, ...args]
 }
 
 /** The coverage flags the bin turns its compile cache off for (`coverageOn` in `src/internal/compile-cache.ts`). */
@@ -420,20 +454,16 @@ export function startCli(args: readonly string[], options: CliOptions = {}): Liv
     nodeArgs = [],
     baseEnv,
   } = options
-  const child = spawn(
-    process.execPath,
-    ['--conditions=provino-source', ...nodeArgs, CLI, ...args],
-    {
-      cwd,
-      detached,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...(baseEnv ?? outputFree()),
-        ...sharedCompileCacheFor(args, options, process.env.PROVINO_TEST_COMPILE_CACHE),
-        ...env,
-      },
+  const child = spawn(process.execPath, binArgv(args, nodeArgs, { bin: options.bin }), {
+    cwd,
+    detached,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...(baseEnv ?? outputFree()),
+      ...sharedCompileCacheFor(args, options, process.env.PROVINO_TEST_COMPILE_CACHE),
+      ...env,
     },
-  )
+  })
   let stdout = ''
   let stderr = ''
   child.stdout?.on('data', (chunk: Buffer) => {
@@ -564,9 +594,6 @@ export function viewOfNormalized(text: string): NormalizedView {
   }
 }
 
-/** The built bin (`pnpm build` writes it; turbo's `test` depends on that). */
-export const BUILT_BIN: string = fileURLToPath(new URL('../dist/cli.js', import.meta.url))
-
 /**
  * A preload in this directory that a child runs before anything else (`--import`): see the files.
  * Each is read as text and passed as a `data:` URL, so it is plain JavaScript (no type syntax)
@@ -629,7 +656,7 @@ export async function runBin(
   options: { readonly cwd: string },
 ): Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }> {
   if (kind === 'built') return runBuilt(args, options)
-  const run = await spawnCli(args, options)
+  const run = await spawnCli(args, { ...options, bin: 'source' })
   return { status: run.code, stdout: run.stdout, stderr: run.stderr }
 }
 
