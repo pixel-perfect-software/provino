@@ -57,14 +57,6 @@ jobs:
           path: .turbo/cache
           key: turbo-${{ runner.os }}-node${{ matrix.node }}-shard${{ matrix.shard }}-${{ github.sha }}
           restore-keys: turbo-${{ runner.os }}-node${{ matrix.node }}-shard${{ matrix.shard }}-
-      # The Node 22.15 legs start Provino from the built `dist` in the tests' child processes
-      # (D227, `PROVINO_TEST_BUILT` below): Node 22.x strips TypeScript on every load and never
-      # caches it, so source starts cost minutes there. Build first; Turborepo serves it from the cache.
-      - if: ${{ matrix.node == '22.15.0' }}
-        name: Build the packages the tests start from dist
-        run: pnpm build
-        env:
-          NODE_OPTIONS: ${{ matrix.node-options }}
       # The crash tests kill a worker with SIGSEGV and must see it die at once. The runner pipes
       # core dumps to a crash handler, and the kernel ignores `ulimit -c` for a pipe, so each
       # crashing worker first streams its whole memory image: 48-185 s per crash test in run
@@ -82,7 +74,8 @@ jobs:
         env:
           NODE_OPTIONS: ${{ matrix.node-options }}
           PROVINO_TEST_COMPILE_CACHE: ${{ runner.temp }}/provino-test-compile-cache
-          # The 22.15 legs only: children start from `dist` (see the build step above).
+          # The 22.15 legs only: children start from `dist`, which the `test` task's `build` dependency
+          # makes (`packages/provino/turbo.json`).
           PROVINO_TEST_BUILT: ${{ matrix.node == '22.15.0' && '1' || '' }}
 
   type-tests:
