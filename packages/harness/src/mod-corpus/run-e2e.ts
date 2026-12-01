@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Writable } from 'node:stream'
 import type { NormalizedRun } from '@provino/types'
+import { run } from 'provino/node'
 import type { Fixture } from '../fixture.ts'
-import { loadRun } from '../internal/provino-run.ts'
 import { OBSERVE_SETUP_PATH, TRACE_ENV, traceSetupSource } from '../internal/runner-config.ts'
 import { readTrace } from '../internal/trace.ts'
 import { parseNormalizedRun } from '../parse-normalized-run.ts'
@@ -78,7 +78,7 @@ export async function runModEndToEnd(
     const stdout = collector()
     const stderr = collector()
     process.env[TRACE_ENV] = traceFile
-    const { exitCode } = await (await loadRun())({
+    const { exitCode } = await run({
       config,
       cwd: root,
       pool: 'forks',
