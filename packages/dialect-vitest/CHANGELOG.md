@@ -1,5 +1,12 @@
 # @provino/dialect-vitest
 
+## 0.1.0-rc.17
+
+### Patch Changes
+
+- Updated dependencies [cb4e5c6]
+  - provino@0.1.0-rc.17
+
 ## 0.1.0-rc.16
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @provino/env-node
 
+## 0.1.0-rc.17
+
+### Patch Changes
+
+- Updated dependencies [cb4e5c6]
+  - @provino/env-shared@0.1.0-rc.17
+  - @provino/types@0.1.0-rc.17
+
 ## 0.1.0-rc.16
 
 ### Patch Changes
