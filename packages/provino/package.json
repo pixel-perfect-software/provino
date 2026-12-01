@@ -1,6 +1,6 @@
 {
   "name": "provino",
-  "version": "0.1.0-rc.15",
+  "version": "0.1.0-rc.16",
   "description": "A fast, type-safe test runner for JavaScript and TypeScript. Native by default; provino jest runs a Jest suite as it is.",
   "keywords": [
     "test",

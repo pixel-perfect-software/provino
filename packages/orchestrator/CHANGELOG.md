@@ -1,5 +1,30 @@
 # @provino/orchestrator
 
+## 0.1.0-rc.16
+
+### Patch Changes
+
+- 519a96a: A jsdom node is an instance of the test's own `Object`, and a `DOMException` of its `Error`, as in Jest: `document.createElement('div') instanceof Object` is true under `provino jest` and in a native project. jsdom roots `EventTarget.prototype` and `DOMException.prototype` in the window's own built-ins, which the test, running in the worker's realm, doesn't share; the environment now roots them in the worker's after it puts the window on the global. The `orchestrator` policy slice gains `windowIntrinsics` (`'worker' | 'window'`: neutral and Jest `worker`, Vitest `window`), and `EnvironmentSetupContext` gains `windowIntrinsics`, which `jsdomEnvironment` and the Jest environment adapter read. Code jsdom runs inside the window (a `<script>`) now sees those nodes outside its own `Object`.
+- 8bdbeff: Provino runs tests under Yarn Plug'n'Play. Every worker failed to start there because the transform pipeline and the resolver read the Oxc packages' versions with `module.findPackageJSON`, which resolves a bare name with Node's built-in lookup and never asks Yarn's loader. They now resolve each `package.json` the way their own imports are resolved. The loader's fallback for a shared external's subpath import finds a package's `package.json` the same way. A package that stops exporting `./package.json` keeps its version in the cache key. A worker whose start fails now reports that error for each file (once, not also as an unhandled error of the run), where it used to say only "The worker finished <file> without reporting its result".
+- Updated dependencies [7a650ed]
+- Updated dependencies [519a96a]
+- Updated dependencies [19fa8ff]
+- Updated dependencies [feb5543]
+- Updated dependencies [40d09d1]
+- Updated dependencies [8bdbeff]
+  - @provino/types@0.1.0-rc.16
+  - @provino/policy@0.1.0-rc.16
+  - @provino/loader@0.1.0-rc.16
+  - @provino/config@0.1.0-rc.16
+  - @provino/core@0.1.0-rc.16
+  - @provino/coverage@0.1.0-rc.16
+  - @provino/expect@0.1.0-rc.16
+  - @provino/lazy@0.1.0-rc.16
+  - @provino/mock@0.1.0-rc.16
+  - @provino/rpc@0.1.0-rc.16
+  - @provino/snapshot@0.1.0-rc.16
+  - @provino/timers@0.1.0-rc.16
+
 ## 0.1.0-rc.15
 
 ### Patch Changes
