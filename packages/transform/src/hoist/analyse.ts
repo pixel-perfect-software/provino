@@ -86,6 +86,11 @@ export interface Analysis {
   readonly rewritable: ReadonlySet<ImportDeclaration>
   /** A call named in `rewriteImportArg` is on a mock object, so imports rewrite with no hoist. */
   readonly rewritesImports: boolean
+  /**
+   * The file calls one of the policy's module-mock calls (`hoistCalls` or `rewriteImportArg`, not
+   * a hoisted value) somewhere, on the mock object or as an imported call, whether or not it hoists.
+   */
+  readonly declaresModuleMocks: boolean
 }
 
 const IDENTIFIER_CHAR = /[A-Za-z0-9_$]/
@@ -170,6 +175,7 @@ function emptyAnalysis(): Analysis {
     refs: [],
     rewritable: new Set(),
     rewritesImports: false,
+    declaresModuleMocks: false,
   }
 }
 
@@ -267,6 +273,7 @@ export function analyse(
   const refs: ImportRef[] = []
   const refStarts = new Set<number>()
   let rewritesImports = false
+  let declaresModuleMocks = false
   const stack: Node[] = []
   const factory = policy.factoryReferences
   const topLevelOnly = policy.placement === 'top-level-only'
@@ -400,6 +407,14 @@ export function analyse(
       return { method: callee.method, text: callTextOf(callee.method, callee.object) }
     }
     return importedCall(call)
+  }
+
+  /** A method that registers a module mock: a hoisted or import-rewriting call, never a value. */
+  function isModuleMockMethod(method: string): boolean {
+    return (
+      !policy.hoistValues.includes(method) &&
+      (Object.hasOwn(policy.hoistCalls, method) || policy.rewriteImportArg.includes(method))
+    )
   }
 
   /** Whether `name` here is the global: no declaration of it in scope, nor in a merged scope. */
@@ -781,6 +796,7 @@ export function analyse(
       if (node.type === 'CallExpression') {
         const recognised = mockCall(node)
         if (recognised !== null) {
+          if (!declaresModuleMocks) declaresModuleMocks = isModuleMockMethod(recognised.method)
           if (policy.rewriteImportArg.includes(recognised.method)) {
             rewritesImports = true
             rewriteArgument(node)
@@ -865,5 +881,14 @@ export function analyse(
     })
   }
 
-  return { units, staticMocks, diagnostics, argEdits, refs, rewritable, rewritesImports }
+  return {
+    units,
+    staticMocks,
+    diagnostics,
+    argEdits,
+    refs,
+    rewritable,
+    rewritesImports,
+    declaresModuleMocks,
+  }
 }

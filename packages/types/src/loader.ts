@@ -500,7 +500,11 @@ export interface FileRegistry extends Disposable {
    */
   requireActual<T = unknown>(specifier: string, parent?: ModuleId | null): T
   importActual<T = unknown>(specifier: string, parent?: ModuleId | null): Promise<T>
-  /** Track 4's dialect facades call these, from the module that made the call (`parent`, else the test file). */
+  /**
+   * Track 4's dialect facades call these, from the module that made the call (`parent`, else the
+   * test file). Under tier `none` `registerMock` throws `LOADER_MOCK_ISOLATION_NONE`: every file
+   * of the worker shares one module graph, which no mock can be right for (D223).
+   */
   registerMock<T>(
     specifier: string,
     parent: ModuleId | null,

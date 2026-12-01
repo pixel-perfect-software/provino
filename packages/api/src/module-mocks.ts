@@ -96,14 +96,23 @@ function specOf(specifier: string, factory: unknown): MockSpec {
 }
 
 /**
- * Under isolation `none` every module but the test file loads once per worker, so a `mock` at a
- * helper's top level would register for the first file that imports it and never again. Refused,
- * where the call is made, rather than half applied.
+ * Under isolation `none` every file of a worker shares one module graph, so no mock there is right.
+ * A `mock` at a helper's top level would register for the first file that imports it and never
+ * again (`API_MOCK_SHARED_MODULE`). A test file's own would miss a module an earlier file loaded and
+ * leave the modules loaded against it for later files: the coordinator runs a file whose call it
+ * can see at `registry` (D223), so one that gets here was hidden from that scan, and is refused
+ * (`API_MOCK_ISOLATION_NONE`), as is one through the slot. Refused where the call is made, rather
+ * than half applied.
  */
 function assertRegistersPerFile(host: ApiHost, from: string | null, member: string): void {
-  if (from === null) return
   const registry = host.registry()
-  if (registry.tier !== 'none' || from === registry.file) return
+  if (registry.tier !== 'none') return
+  if (from === null || from === registry.file) {
+    throw new ProvinoApiError(
+      'API_MOCK_ISOLATION_NONE',
+      `${member}() was called in ${registry.file}, which ran under isolation 'none': every test file of a worker shares one module graph there, so the mock would miss a module an earlier file loaded and leave the modules loaded with it for later files. Provino runs a file at 'registry' when it can see a ${member}() call in it, but it could not see this one: call ${member} by name, as imported from 'provino', give the file a '@provino-isolate registry' docblock, or use isolation: 'registry'.`,
+    )
+  }
   throw new ProvinoApiError(
     'API_MOCK_SHARED_MODULE',
     `${member}() was called from ${from}, which isolation 'none' loads once per worker: its mock would apply only to the first test file that imports it. Call ${member}() in each test file, or use isolation 'registry'.`,

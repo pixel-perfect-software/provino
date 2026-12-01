@@ -251,7 +251,11 @@ describe('factories and placement', () => {
   })
 })
 
-/** Two test files that take their mock from a helper module's top level. */
+/**
+ * Two test files that take their mock from a helper module's top level. Neither calls the API's
+ * `mock` itself (an import path that names it is no call), so under isolation `none` the
+ * coordinator's scan leaves them there (D223).
+ */
 const SHARED_HELPER: Readonly<Record<string, string>> = {
   'tests/setup-mock.ts': `import { mock } from 'provino'
 

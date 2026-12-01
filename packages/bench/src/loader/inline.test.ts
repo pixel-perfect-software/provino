@@ -64,19 +64,30 @@ test('the order of the files does not matter', () => {
   assert.equal(after.require<{ sees: string }>('pkg-a', FROM(root)).sees, 'real b')
 })
 
-for (const tier of ['registry', 'none'] as const) {
-  test(`${tier}: the next file sees the shared module, with the mock in the file before`, () => {
-    const root = writeTree(CHAIN)
-    const loader = loaderFor(root)
-    const mocked = fileWithMocks(loader, join(root, 'a.test.js'), { tier }).files
-    mocked.registerMock('pkg-b', FROM(root), factory({ name: 'mock b' }))
-    assert.equal(mocked.require<{ sees: string }>('pkg-c', FROM(root)).sees, 'mock b')
-    mocked.dispose()
-    const next = fileWithMocks(loader, join(root, 'b.test.js'), { tier }).files
-    assert.equal(next.require<{ sees: string }>('pkg-c', FROM(root)).sees, 'real b')
-    assert.equal(next.require<{ sees: string }>('pkg-a', FROM(root)).sees, 'real b')
+test('registry: the next file sees the shared module, with the mock in the file before', () => {
+  const root = writeTree(CHAIN)
+  const loader = loaderFor(root)
+  const mocked = fileWithMocks(loader, join(root, 'a.test.js'), { tier: 'registry' }).files
+  mocked.registerMock('pkg-b', FROM(root), factory({ name: 'mock b' }))
+  assert.equal(mocked.require<{ sees: string }>('pkg-c', FROM(root)).sees, 'mock b')
+  mocked.dispose()
+  const next = fileWithMocks(loader, join(root, 'b.test.js'), { tier: 'registry' }).files
+  assert.equal(next.require<{ sees: string }>('pkg-c', FROM(root)).sees, 'real b')
+  assert.equal(next.require<{ sees: string }>('pkg-a', FROM(root)).sees, 'real b')
+})
+
+test('none: a module mock is refused (D223), and the shared module stays the real one', () => {
+  const root = writeTree(CHAIN)
+  const loader = loaderFor(root)
+  const refused = fileWithMocks(loader, join(root, 'a.test.js'), { tier: 'none' }).files
+  assert.throws(() => refused.registerMock('pkg-b', FROM(root), factory({ name: 'mock b' })), {
+    code: 'LOADER_MOCK_ISOLATION_NONE',
   })
-}
+  assert.equal(refused.require<{ sees: string }>('pkg-c', FROM(root)).sees, 'real b')
+  assert.deepEqual(refused.dispose().inlinedForMocks, [])
+  const next = fileWithMocks(loader, join(root, 'b.test.js'), { tier: 'none' }).files
+  assert.equal(next.require<{ sees: string }>('pkg-a', FROM(root)).sees, 'real b')
+})
 
 test('under a policy where mocks do not reach shared modules, the importer sees the real one', async () => {
   const root = writeTree(CHAIN)
@@ -321,7 +332,8 @@ test('pretty-format formats with the mocked ansi-styles in that file, and the re
     }
     return { seen, inlined }
   }
-  for (const tier of ['registry', 'none'] as const) {
+  // Under `none` a module mock is refused (D223, the `none:` test above), so only `registry`.
+  for (const tier of ['registry'] as const) {
     for (const order of [
       ['mock', 'real'],
       ['real', 'mock', 'real'],

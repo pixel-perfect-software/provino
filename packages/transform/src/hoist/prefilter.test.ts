@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import type { HoistPolicy } from '@provino/types'
 import { test } from 'provino'
-import { prefilterFor } from './prefilter.ts'
+import { mayHoldMockCalls, prefilterFor } from './prefilter.ts'
 import { blockPolicy, topLevelPolicy } from './test-policies.ts'
 
 const jestShaped: HoistPolicy = {
@@ -39,4 +39,18 @@ test('the regex of a policy with a global or a name matcher is unchanged', () =>
 
 test('a dialect-shaped prefilter still fires without any module named', () => {
   assert.equal(prefilterFor(vitestShaped)?.test("foo()\\nvi.mock('./a')\\n"), true)
+})
+
+test('mayHoldMockCalls is the prefilter: a hit for a word, a miss for a policy with nothing to find', () => {
+  assert.equal(mayHoldMockCalls("vi.mock('./a')\n", vitestShaped), true)
+  // A hit in a comment counts: it only costs the parse that `declaresModuleMocks` makes next.
+  assert.equal(mayHoldMockCalls("// vi.mock('./a')\n", vitestShaped), true)
+  assert.equal(mayHoldMockCalls('vi.fn()\n', vitestShaped), false)
+  const nothing: HoistPolicy = {
+    ...vitestShaped,
+    hoistCalls: {},
+    hoistValues: [],
+    rewriteImportArg: [],
+  }
+  assert.equal(mayHoldMockCalls("vi.mock('./a')\n", nothing), false)
 })
