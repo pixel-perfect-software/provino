@@ -1,5 +1,14 @@
 # @provino/types
 
+## 0.1.0-rc.16
+
+### Patch Changes
+
+- 7a650ed: Under `isolation: 'none'`, a file that leaves state in the worker's shared global, `process.env`, a built-in prototype or a shared module's exports, which the next file then starts with, now gets a warning naming the file and each value. A key a package adds as it is first required, and a key put back as `undefined`, are not reported, and the check never fails a file. `Loader` gains the optional `sharedModules()` member (`SharedModules`, `SharedModule`).
+- 519a96a: A jsdom node is an instance of the test's own `Object`, and a `DOMException` of its `Error`, as in Jest: `document.createElement('div') instanceof Object` is true under `provino jest` and in a native project. jsdom roots `EventTarget.prototype` and `DOMException.prototype` in the window's own built-ins, which the test, running in the worker's realm, doesn't share; the environment now roots them in the worker's after it puts the window on the global. The `orchestrator` policy slice gains `windowIntrinsics` (`'worker' | 'window'`: neutral and Jest `worker`, Vitest `window`), and `EnvironmentSetupContext` gains `windowIntrinsics`, which `jsdomEnvironment` and the Jest environment adapter read. Code jsdom runs inside the window (a `<script>`) now sees those nodes outside its own `Object`.
+- feb5543: A worker reads each test file once: the docblock read and the module load share the same text, so one `open` and read per file is saved on every suite. `FileRegistryOptions` gains the optional `entrySource`.
+- 40d09d1: A worker that answered its stop but whose process then did not exit within the teardown timeout is killed and reported as a warning, no longer as a run error that fails the run. A stop that times out now says how far it got (stop sent, stopped received, link closed, process not exited), in `WorkerExit`'s new `stop` field (`StopProgress`).
+
 ## 0.1.0-rc.15
 
 ### Patch Changes
