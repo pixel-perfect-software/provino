@@ -15,7 +15,7 @@ provino/
 ├── biome.json                    # lint and format (D11); Markdown excluded; extends the generated plugin list
 ├── .dependency-cruiser.json      # generated from tooling/boundaries/packages.json; never hand-edit
 ├── .gitattributes                # marks generated files linguist-generated (collapsed in PR diffs)
-├── .tool-versions                # asdf: Node and pnpm for local dev
+├── mise.toml                     # mise: Node and pnpm for local dev; CI reads its Node
 ├── .claude/
 │   ├── context/ai-context/       # registry, architecture, structure, handoff.md (gitignored)
 │   └── rules/                    # path-scoped rules; load only when matching files are touched

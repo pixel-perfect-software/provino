@@ -98,7 +98,7 @@ jobs:
           cache: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .tool-versions
+          node-version-file: mise.toml
       - run: pnpm install --frozen-lockfile
       - run: pnpm ${{ matrix.script }}
 
@@ -114,7 +114,7 @@ jobs:
           cache: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .tool-versions
+          node-version-file: mise.toml
       - id: install
         run: pnpm install --frozen-lockfile
       # Each check runs even when an earlier one failed, so one run reports every problem.
@@ -139,7 +139,7 @@ jobs:
           cache: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .tool-versions
+          node-version-file: mise.toml
       - run: pnpm install --frozen-lockfile
       # It builds first (`pnpm build`, Turborepo), which this cache serves.
       - name: Restore the Turborepo cache
@@ -165,7 +165,7 @@ jobs:
           fetch-depth: 0
       # The suite checks are most of this job's time, and their result depends only on the
       # generator and check code (bench, and the harness helpers it uses), the runners' versions
-      # (lockfile, catalog), Node (.tool-versions), the root scripts and this workflow.
+      # (lockfile, catalog), Node (mise.toml), the root scripts and this workflow.
       # The app-500 and mock-heavy-500 checks also run Provino itself (`--runner provino`), so they
       # depend on the source and manifest of every package a Provino run might load: any workspace package's
       # `src/` or `package.json`, so a package that starts to be loaded later needs no edit here.
@@ -179,7 +179,7 @@ jobs:
         uses: ./.github/actions/scope
         with:
           label: the suite checks
-          include: '^(packages/bench/|packages/harness/src/|packages/harness/sample/|packages/[^/]+/(src/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.tool-versions$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/))'
+          include: '^(packages/bench/|packages/harness/src/|packages/harness/sample/|packages/[^/]+/(src/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|mise\.toml$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/))'
           exclude: '^packages/[^/]+/src/.*\.test(-d)?\.ts$'
           keep: "^packages/(bench|harness)/"
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -187,7 +187,7 @@ jobs:
           cache: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .tool-versions
+          node-version-file: mise.toml
       - id: install
         run: pnpm install --frozen-lockfile
       # Every generated suite must pass under both real runners (Track 12 T12.12); the Vitest legs of
@@ -224,7 +224,7 @@ jobs:
           cache: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .tool-versions
+          node-version-file: mise.toml
       - id: install
         run: pnpm install --frozen-lockfile
       # What `record --check` reads (B14a): the recorder and every fixture, Node, the root scripts and
@@ -240,7 +240,7 @@ jobs:
         with:
           label: the goldens check
           lockfile-importers: packages/harness
-          include: '^(packages/harness/(src/|fixtures/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.tool-versions$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/)|tooling/packaging/src/lockfile-scope(-cli)?\.ts$)'
+          include: '^(packages/harness/(src/|fixtures/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|mise\.toml$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/)|tooling/packaging/src/lockfile-scope(-cli)?\.ts$)'
       # What the Node 22 mocking check reads: the recorder and its fixtures, the runners' versions,
       # Node and the root scripts. The engine isn't one: this records real Jest and Vitest.
       - id: mocking
@@ -249,7 +249,7 @@ jobs:
         with:
           label: the Node 22 mocking check
           lockfile-importers: packages/harness
-          include: '^(packages/harness/(src/|fixtures/mocking/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.tool-versions$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/)|tooling/packaging/src/lockfile-scope(-cli)?\.ts$)'
+          include: '^(packages/harness/(src/|fixtures/mocking/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|mise\.toml$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/)|tooling/packaging/src/lockfile-scope(-cli)?\.ts$)'
       # What the Vitest CLI recording reads: the dialect's Node entry (the parser, the option table
       # and the corpus), Vitest's version, Node and the root scripts.
       - id: vitest-cli
@@ -258,7 +258,7 @@ jobs:
         with:
           label: the Vitest CLI recording check
           lockfile-importers: packages/dialect-vitest
-          include: '^(packages/dialect-vitest/(src/node/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.tool-versions$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/)|tooling/packaging/src/lockfile-scope(-cli)?\.ts$)'
+          include: '^(packages/dialect-vitest/(src/node/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|mise\.toml$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/)|tooling/packaging/src/lockfile-scope(-cli)?\.ts$)'
       # Re-record every fixture and fail if a golden drifted (.claude/rules/tests.md).
       - if: ${{ steps.goldens.outputs.run == 'true' }}
         run: pnpm provino-harness record --check
@@ -309,7 +309,7 @@ jobs:
         uses: ./.github/actions/scope
         with:
           label: the oracle check
-          include: '^(packages/dialect-jest/|packages/harness/(src/|package\.json$)|packages/bench/(src/jest-config/|package\.json$)|packages/(config|resolver|policy|types)/(src/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.tool-versions$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/))'
+          include: '^(packages/dialect-jest/|packages/harness/(src/|package\.json$)|packages/bench/(src/jest-config/|package\.json$)|packages/(config|resolver|policy|types)/(src/|package\.json$)|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|mise\.toml$|package\.json$|\.github/(workflows/ci\.yml|actions/scope/))'
       - if: ${{ steps.scope.outputs.run == 'true' }}
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
@@ -317,7 +317,7 @@ jobs:
       - if: ${{ steps.scope.outputs.run == 'true' }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .tool-versions
+          node-version-file: mise.toml
       - if: ${{ steps.scope.outputs.run == 'true' }}
         run: pnpm install --frozen-lockfile
       # The presets are their own pnpm root, pinned by their own lockfile, outside the workspace.
@@ -338,7 +338,7 @@ jobs:
           cache: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .tool-versions
+          node-version-file: mise.toml
       - id: install
         run: pnpm install --frozen-lockfile
       # T3.2: our resolver agrees with Node's ESM resolution on every installed package's entry
