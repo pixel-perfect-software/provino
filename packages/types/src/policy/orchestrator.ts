@@ -1,6 +1,6 @@
 import type { ChangedFilesProvider, DependencyExtractorFactory } from '../affected.ts'
 import type { JsonValue } from '../clone-safe.ts'
-import type { ProcessObject } from '../environment.ts'
+import type { ProcessObject, WindowIntrinsics } from '../environment.ts'
 import type { IsolationTier } from '../isolation.ts'
 import type { Behaviour } from './behaviour.ts'
 
@@ -219,6 +219,24 @@ export interface OrchestratorPolicy {
    * files by process instead). Neutral: `per-file`.
    */
   readonly processObject: ProcessObject
+  /**
+   * Whose `Object.prototype` and `Error.prototype` a DOM window's classes end in, where the test
+   * runs in the worker's realm and the window is a vm context of its own. `worker`: after the window
+   * is put on the global, the environment re-links the roots jsdom links to the window's own
+   * built-ins (`EventTarget.prototype` and `DOMException.prototype`; every other jsdom class is
+   * built in the worker's realm) to the worker's, so `document.createElement('div') instanceof
+   * Object` and `new DOMException() instanceof Error` hold in a test, as in Jest, where the test
+   * runs inside the window. Limits, all in code jsdom runs inside the window (a `<script>`,
+   * `window.eval`), where Jest says the opposite: `Object.prototype` patches made there don't reach
+   * the window or its nodes, the window and nodes get the worker's `hasOwnProperty`, `toString` and
+   * `isPrototypeOf`, and `window instanceof Object` and `node instanceof Object` are false. Also
+   * not re-linked: jsdom's iterator objects (`NodeList#entries()` and similar), which are still no
+   * `instanceof Object` in a test, where Jest gives true. `window`: nothing is re-linked. Jest: `worker` (recorded:
+   * `env/realm-instanceof`, `env/realm-domexception`). Vitest: `window` (its jsdom environment
+   * populates the worker's global as Provino's does and re-links nothing; not recorded yet).
+   * Neutral: `worker`.
+   */
+  readonly windowIntrinsics: WindowIntrinsics
   /**
    * What happens to the one-shot work a file queued on the worker's own timers (a `setImmediate`, a
    * `setTimeout`) when the file's window closes: a file-scoped environment whose global has a

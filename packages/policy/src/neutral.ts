@@ -307,6 +307,9 @@ export const neutralPolicy: Policy = deepFreeze({
     consoleOrigin: 'none',
     // Ours: a file's `process` listeners and `env` changes stay in the file.
     processObject: 'per-file',
+    // Ours: a window's nodes are instances of the test's own `Object`, and a `DOMException` of its
+    // `Error`.
+    windowIntrinsics: 'worker',
     // Ours (#227): a window file's queued one-shot work runs while its window is there, and what is
     // left is cleared when it closes, so none of it throws into the next file's tests.
     windowFileWork: 'drain-then-cancel',

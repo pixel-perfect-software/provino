@@ -100,6 +100,7 @@ export type {
   GlobalReadWatch,
   Pragmas,
   ProcessObject,
+  WindowIntrinsics,
 } from './environment.ts'
 export type {
   Assertion,

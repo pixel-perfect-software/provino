@@ -245,6 +245,10 @@ export const vitestPolicy: PolicyOverrides = {
     // Vitest 5.0.5's node environment (`integrations/env/node.ts`) builds no global, so a test sees
     // its worker's own `process`; not recorded yet (T11.16).
     processObject: 'shared',
+    // Vitest 5.0.5's jsdom environment (`integrations/env/jsdom.ts`) populates the worker's global
+    // and re-links nothing, so a jsdom node's chain ends in the window's own `Object.prototype`
+    // (track-08 R5); not recorded yet (T11.16).
+    windowIntrinsics: 'window',
     // Ours (#227): the worker leaves a Vitest jsdom file's queued work as it was before the key.
     windowFileWork: 'outlives-file',
     passWithNoTests: false,

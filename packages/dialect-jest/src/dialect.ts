@@ -487,6 +487,9 @@ export const jestPolicy: PolicyOverrides = {
     // in the worker sees none of an earlier one's listeners or `env` changes
     // (`env/process-per-file-listeners`, `env/process-per-file-env`).
     processObject: 'per-file',
+    // The test runs inside the window's vm context, so a jsdom node is an instance of the test's
+    // `Object` and a `DOMException` of its `Error` (`env/realm-instanceof`, `env/realm-domexception`).
+    windowIntrinsics: 'worker',
     // Ours (#227): a Jest project's window is its own environment class (D44), whose timers the
     // dialect cancels with the window itself (`runtime/window-timers.ts`).
     windowFileWork: 'outlives-file',

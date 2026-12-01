@@ -43,6 +43,10 @@ test('windowFileWork is outlives-file: a jsdom file’s queued work is left as b
   assert.equal(resolved.orchestrator.windowFileWork, 'outlives-file')
 })
 
+test('windowIntrinsics is window: Vitest’s jsdom environment re-links nothing', () => {
+  assert.equal(resolved.orchestrator.windowIntrinsics, 'window')
+})
+
 test('core.formatValue is the neutral printer: Vitest has no done and ignores a returned value', () => {
   assert.deepEqual(resolved.core.formatValue, neutralPolicy.core.formatValue)
   assert.equal(resolved.core.firstArg, 'context')

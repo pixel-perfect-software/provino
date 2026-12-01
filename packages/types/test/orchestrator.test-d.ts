@@ -5,6 +5,7 @@ import type {
   CoordinatorMethods,
   CoordinatorToWorker,
   DefineReporter,
+  EnvironmentSetupContext,
   FileHistory,
   FileInfo,
   FileJob,
@@ -32,6 +33,7 @@ import type {
   TestTask,
   Transport,
   TransportFactory,
+  WindowIntrinsics,
   WorkerEvent,
   WorkerExit,
   WorkerInit,
@@ -382,6 +384,16 @@ expectTypeOf<OrchestratorPolicy['windowFileWork']>().toEqualTypeOf<
 // @ts-expect-error the work is drained then cancelled, or outlives the file: there is no cancel-only
 const cancelOnly: OrchestratorPolicy['windowFileWork'] = 'cancel'
 
+// Whose built-ins a window's classes end in: the worker's or the window's, and the environment's
+// setup context carries it, optional.
+expectTypeOf<OrchestratorPolicy['windowIntrinsics']>().toEqualTypeOf<WindowIntrinsics>()
+expectTypeOf<WindowIntrinsics>().toEqualTypeOf<'worker' | 'window'>()
+expectTypeOf<EnvironmentSetupContext<unknown>['windowIntrinsics']>().toEqualTypeOf<
+  WindowIntrinsics | undefined
+>()
+// @ts-expect-error the roots are the worker's or the window's: there is no third realm
+const realmIntrinsics: WindowIntrinsics = 'realm'
+
 export {
   bad,
   badCoverage,
@@ -403,6 +415,7 @@ export {
   keyWithoutTier,
   noFrames,
   noLimit,
+  realmIntrinsics,
   sharesNot,
   textLimit,
   undefinedDialect,

@@ -4,6 +4,7 @@
 // shared, so the adapter does the restoring. In process, with a stand-in environment class.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createContext, runInContext } from 'node:vm'
 import type { EnvironmentSetupContext } from '@provino/types'
 import { test } from 'provino'
 import { fromJestEnvironment, type JestEnvironmentClass } from './jest-environment.ts'
@@ -213,6 +214,46 @@ test("with processObject per-file, the file sees the class's own `process`, and 
   } finally {
     await shared.teardown()
   }
+})
+
+test("with windowIntrinsics worker, a window's roots end in the worker's Object and Error", async () => {
+  // A window whose built-ins are a vm context's, with classes made outside it and rooted in them,
+  // as jsdom links `EventTarget` and `DOMException`, which it keeps in a constructor registry.
+  const realm = runInContext('globalThis', createContext({})) as Record<string, unknown>
+  const windowObject = realm.Object as ObjectConstructor
+  const windowError = realm.Error as ErrorConstructor
+  for (const [windowIntrinsics, expected] of [
+    ['worker', true],
+    ['window', false],
+  ] as const) {
+    class EventTarget {}
+    class DOMException {}
+    Object.setPrototypeOf(EventTarget.prototype, windowObject.prototype)
+    Object.setPrototypeOf(DOMException.prototype, windowError.prototype)
+    class Windowed {
+      readonly global = {
+        document: {},
+        Object: windowObject,
+        Error: windowError,
+        EventTarget,
+        DOMException,
+        [Symbol.for('[webidl2js] constructor registry')]: { EventTarget, DOMException },
+      }
+      async setup(): Promise<void> {}
+      async teardown(): Promise<void> {}
+    }
+    const instance = await fromJestEnvironment(Windowed as unknown as JestEnvironmentClass).setup(
+      { ...context(), windowIntrinsics },
+      undefined,
+    )
+    try {
+      assert.equal(new EventTarget() instanceof Object, expected)
+      assert.equal(new DOMException() instanceof Error, expected)
+    } finally {
+      await instance.teardown()
+    }
+  }
+  assert.ok(cleanOf())
 })
 
 test('a populated key the test made non-configurable is reported, and the rest is restored (D22)', () => {
