@@ -680,7 +680,11 @@ export type RunPoolDeps = Omit<PoolDeps, 'transport'>
 export function poolSettings(
   options: Pick<RunProjectOptions, 'pool' | 'entry' | 'stdout' | 'stderr'>,
   kind: PoolKind,
-): { readonly factory: TransportFactory; readonly poolOptions: PoolOptions } {
+): {
+  readonly factory: TransportFactory
+  readonly poolOptions: PoolOptions
+  readonly exitWritesData: () => boolean
+} {
   const startTimeoutMs = options.pool?.startTimeoutMs ?? START_TIMEOUT_MS
   const teardownTimeoutMs = options.pool?.teardownTimeoutMs ?? TEARDOWN_TIMEOUT_MS
   const execArgv = options.pool?.execArgv
@@ -708,8 +712,15 @@ export function poolSettings(
       options.pool?.recycle?.memoryLimitBytes ?? defaultWorkerMemoryLimit(maxWorkers),
   }
   const fileTimeoutMs = options.pool?.fileTimeoutMs
+  // A worker's environment is this process's, read when it spawns, under `workerEnv` and `startupEnv`.
+  const exitWritesData = (): boolean =>
+    (options.pool?.startupEnv?.NODE_V8_COVERAGE ??
+      options.pool?.workerEnv?.NODE_V8_COVERAGE ??
+      process.env.NODE_V8_COVERAGE ??
+      '') !== ''
   return {
     factory,
+    exitWritesData,
     poolOptions: {
       kind,
       maxWorkers,
@@ -942,9 +953,9 @@ export async function runProjectsOn(
   function makePool(poolKind: PoolKind): Pool {
     const deps = poolDeps(poolKind)
     if (host !== undefined) return host.attach(deps)
-    const { factory, poolOptions } = poolSettings(options, poolKind)
+    const { factory, poolOptions, exitWritesData } = poolSettings(options, poolKind)
     poolWorkers = poolOptions.maxWorkers
-    return createPool(poolOptions, { ...deps, transport: () => factory })
+    return createPool(poolOptions, { ...deps, transport: () => factory, exitWritesData })
   }
 
   /** What the pool asks of this run: a worker's init, the coordinator methods, the run's signals. */
@@ -989,6 +1000,7 @@ export async function runProjectsOn(
         if (errorKind === 'worker-lost') unhandled.push(serializeError(error))
         void bus.emit('error', serializeError(error), 'coordinator')
       },
+      onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
       ...(signal === undefined ? {} : { signal }),
       ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
     }

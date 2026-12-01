@@ -117,7 +117,13 @@ for (const kind of ['forks', 'threads'] as const) {
       })
       const running = connection.run(job('forever'))
       await transport.terminate(false)
-      const timedOut: WorkerExit = { type: 'timeout', phase: 'stop', limitMs: 50 }
+      // It never answered its stop, and its link was still open at the deadline.
+      const timedOut: WorkerExit = {
+        type: 'timeout',
+        phase: 'stop',
+        limitMs: 50,
+        stop: { stopped: false, linkClosed: false },
+      }
       assert.deepEqual(await connection.exited, timedOut)
       await assert.rejects(running, (error: unknown) => {
         assert.ok(error instanceof OrchestratorError)
@@ -201,7 +207,12 @@ describe('forks transport, escalation', () => {
     } finally {
       ChildProcess.prototype.kill = kill
     }
-    assert.deepEqual(await connection.exited, { type: 'timeout', phase: 'stop', limitMs: 50 })
+    assert.deepEqual(await connection.exited, {
+      type: 'timeout',
+      phase: 'stop',
+      limitMs: 50,
+      stop: { stopped: false, linkClosed: false },
+    })
     assert.deepEqual(signals, ['SIGTERM', 'SIGKILL'])
   })
 })

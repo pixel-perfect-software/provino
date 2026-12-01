@@ -153,7 +153,7 @@ export async function createWatchSession(
   const kind: PoolKind = inBand
     ? 'inline'
     : (options.pool?.kind ?? first.policy.orchestrator.pool.default)
-  const { factory, poolOptions } = poolSettings(options, kind)
+  const { factory, poolOptions, exitWritesData } = poolSettings(options, kind)
   const stale = createStaleModules()
   const depsTables = new Map<number, DepsTable>()
 
@@ -207,6 +207,8 @@ export async function createWatchSession(
       if (owned && current?.onError !== undefined) current.onError(error, errorKind)
       else stderr.write(`Provino: ${messageOf(error)}\n`)
     },
+    onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
+    exitWritesData,
     ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
   })
 

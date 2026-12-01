@@ -99,7 +99,23 @@ export type WorkerExit =
       readonly phase: 'start' | 'stop' | 'idle' | 'file'
       /** The wait that ran out, in ms: the start timeout, the teardown timeout or `fileTimeoutMs`. */
       readonly limitMs: number
+      /** Phase `stop` only: how far the graceful stop got before the teardown timeout ran out. */
+      readonly stop?: StopProgress
     }
+
+/**
+ * How far a worker's graceful stop got before the teardown timeout ran out: the coordinator sent
+ * `stop`, then waits for the worker's `stopped`, then for its link to close, then for its
+ * process (or thread) to exit. A worker that answered but did not exit had finished every file it
+ * took; one that never answered may not have.
+ * @public
+ */
+export interface StopProgress {
+  /** The worker sent `stopped`: its runner's stop ran, after every file it took had reported. */
+  readonly stopped: boolean
+  /** Its message link closed (a fork's IPC channel disconnected, a thread's port closed). */
+  readonly linkClosed: boolean
+}
 
 /**
  * Data too big to structured-clone: a JSON string, a temp file, or transferred bytes.

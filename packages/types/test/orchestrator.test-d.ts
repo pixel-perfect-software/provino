@@ -25,6 +25,7 @@ import type {
   RunInfo,
   RuntimeEvent,
   RuntimeEventOf,
+  StopProgress,
   SuiteTask,
   TaskId,
   TaskState,
@@ -305,6 +306,19 @@ expectTypeOf<{ type: 'oom'; limitMb: number }>().toExtend<WorkerExit>()
 const badPhase: WorkerExit = { type: 'timeout', phase: 'run', limitMs: 1 }
 // @ts-expect-error a timeout carries the limit it ran out of
 const noLimit: WorkerExit = { type: 'timeout', phase: 'file' }
+// #247: a stop timeout says how far the stop got.
+expectTypeOf<{
+  type: 'timeout'
+  phase: 'stop'
+  limitMs: number
+  stop: { stopped: true; linkClosed: false }
+}>().toExtend<WorkerExit>()
+expectTypeOf<StopProgress>().toEqualTypeOf<{
+  readonly stopped: boolean
+  readonly linkClosed: boolean
+}>()
+// @ts-expect-error a stop's progress names both steps
+const halfProgress: StopProgress = { stopped: true }
 // A pool ends a worker for a file's deadline through the transport; only that wait is its own.
 expectTypeOf<Transport['terminate']>().parameters.toEqualTypeOf<
   [force: boolean, timeout?: { readonly phase: 'file'; readonly limitMs: number } | undefined]
@@ -383,6 +397,7 @@ export {
   fileDoneSymbols,
   fileDoneWithout,
   fullHistory,
+  halfProgress,
   jobWithChecks,
   jobWithoutChecks,
   keyWithoutTier,
