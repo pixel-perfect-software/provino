@@ -34,7 +34,8 @@ export interface RunCoverageHooks {
    */
   readonly onUntested?: { readonly start: () => void; readonly end: () => void }
   /**
-   * Called with each take a worker sends, decoded, as it arrives: what a run that is one shard of
+   * Called with each take a worker sends, as it arrives, decoded as the run's store holds it (a V8
+   * module's code only in the first take that had it): what a run that is one shard of
    * several keeps, so the shards' takes can be finished together (`finishCoverage`). A V8 run's
    * shards merge only this way, as Jest's per-file results do (`mergeProcessCovs`): V8 leaves out
    * a block whose count is its parent's, so two shards' converted maps have different branches.

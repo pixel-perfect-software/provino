@@ -591,7 +591,16 @@ export interface RunInfo {
   /** Monotonic ms, the same clock as each event's `t`. */
   readonly startTime: number
   readonly watch: boolean
-  readonly shard?: { readonly index: number; readonly count: number }
+  /**
+   * The shard this run is (`--shard index/count`). `listHash` is a hash of the whole list of files
+   * the shards are cut from (each project's files, after the file filters and before the cut), the
+   * same in every shard of one run: what a merge of their blob reports checks.
+   */
+  readonly shard?: {
+    readonly index: number
+    readonly count: number
+    readonly listHash?: string
+  }
   /**
    * The files run in the coordinator's own process, one at a time (the `inline` pool, chosen by
    * the policy's `orchestrator.inBand`, asked for, or named): Jest's `runInBand`, which a reporter

@@ -229,3 +229,17 @@ export function shardFiles(
     inputs.filter((input) => kept.has(input)).map((input) => byInput.get(input) as DiscoveredFile),
   )
 }
+
+/**
+ * A hash of the whole list of files a run's shards are cut from (each project's index and the
+ * files' paths relative to its root, sorted): the same in every shard of one run, and different
+ * once a file is added, removed or renamed. `RunInfo.shard.listHash`.
+ */
+export function listHashOf(
+  projects: readonly { readonly discovered: readonly DiscoveredFile[] }[],
+): string {
+  const lines = projects
+    .flatMap(({ discovered }, index) => discovered.map((file) => `${index}\0${file.relativePath}`))
+    .toSorted(byText)
+  return hash('sha256', lines.join('\n'))
+}
