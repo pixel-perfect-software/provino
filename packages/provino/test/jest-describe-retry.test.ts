@@ -1,18 +1,15 @@
 // `jest.retryTimes(n, { entireDescribe: true })` as Jest's reporters see it (T5.10, B23d): a custom
 // reporter's `onTestCaseStart` and `onTestCaseResult` calls, and the results file, against what
-// Jest 30.5.2 gave on the same project (`cli/retry-entire-describe-reporter`). circus reports every
+// Jest 30.5.2 gave on the same projects (`cli/retry-entire-describe-reporter`, whose tests pass or
+// fail, and `cli/retry-entire-describe-todo`, which adds a todo test). circus reports every
 // `test_done`, so a dropped describe attempt is a result too, each test with its own status and
 // passing assertions; the final result carries the counts of the attempt that stood.
 import assert from 'node:assert/strict'
-import { mkdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { describe, it } from 'provino'
 import type { Json } from './mask.ts'
-import { loadFixture, materialize } from './recorded.ts'
-import { spawnCli } from './support.ts'
+import { provinoOn, RESULTS } from './recorded-run.ts'
 
 const IDS = ['cli/retry-entire-describe-reporter', 'cli/retry-entire-describe-todo'] as const
-const RESULTS = '.harness-out/jest.json'
 
 interface Assertion {
   readonly fullName: string
@@ -37,34 +34,15 @@ function assertions(results: Json | null | undefined, where: string): string[] {
 describe('provino jest reports a describe-level retry as Jest 30.5.2 did', () => {
   for (const ID of IDS)
     it(`calls onTestCaseResult once per describe attempt, and the results hold the last attempt (${ID})`, async () => {
-      const fixture = await loadFixture(ID)
-      const project = await materialize(fixture)
-      try {
-        await mkdir(join(project.root, '.harness-out'), { recursive: true })
-        const ended = await spawnCli(
-          [
-            'jest',
-            `--config=${join(project.root, 'jest.config.json')}`,
-            '--ci',
-            '--json',
-            `--outputFile=${RESULTS}`,
-          ],
-          { cwd: project.root },
-        )
-        const golden = fixture.golden.observed
-        assert.equal(ended.code, golden?.exitCode, ended.stderr)
-        const calls = await readFile(join(project.root, 'calls.txt'), 'utf8')
-        const recorded = golden?.files?.['calls.txt']
-        assert.ok(typeof recorded === 'string' && recorded.length > 0, 'the recording has calls')
-        assert.equal(calls, recorded, ended.stderr)
-        const ours = JSON.parse(await readFile(join(project.root, RESULTS), 'utf8')) as Json
-        assert.deepEqual(
-          assertions(ours, 'Provino'),
-          assertions(golden?.json?.[RESULTS], ID),
-          ended.stderr,
-        )
-      } finally {
-        await project.dispose()
-      }
+      const run = await provinoOn(ID)
+      const golden = run.fixture.golden.observed
+      assert.equal(run.code, golden?.exitCode)
+      const recorded = golden?.files?.['calls.txt']
+      assert.ok(typeof recorded === 'string' && recorded.length > 0, 'the recording has calls')
+      assert.equal(run.files['calls.txt'], recorded)
+      assert.deepEqual(
+        assertions(run.rawJson(RESULTS), 'Provino'),
+        assertions(golden?.json?.[RESULTS], ID),
+      )
     })
 })
