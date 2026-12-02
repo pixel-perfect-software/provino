@@ -76,7 +76,7 @@ Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 A config is an object, or a function of `{ command, mode }` that returns one (it may be async). Today it is called with `{ command: 'run', mode: 'test' }`. `defineConfig` types it and returns it as it is.
 
-Node itself reads the config file, so a `.ts` config needs Node 22.18 or later, where Node strips types by default. On 22.15 to 22.17 use a `provino.config.mjs` (or `.js`), which works on every supported version; `NODE_OPTIONS=--experimental-strip-types` also works there. Your test files don't depend on this: Provino compiles them itself.
+A `.ts` config loads on every supported Node. Node reads it when it can strip the types (22.18 or later); when it can't (22.15 to 22.17, or a config with an `enum`, a namespace with values or a parameter property), Provino compiles the config and the local `.ts` files it imports itself. Your test files don't depend on this: Provino compiles them itself.
 
 | Key | What it does |
 | --- | --- |

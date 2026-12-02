@@ -1,5 +1,78 @@
 # provino
 
+## 0.1.0
+
+Provino 0.1.0 is the first stable release: a fast, TypeScript-first test runner for Node with its own native API and RSpec-style lazy variables. It also runs an existing Jest suite as it is, through `provino jest` and the `@provino/dialect-jest` add-on, and runs much of a Vitest project through `provino vitest`. It follows 18 release candidates (rc.0 to rc.17); this entry lists what they added together.
+
+### Native runner and API
+
+- `import { describe, it, expect, lazy } from 'provino'` typechecks and runs with no dialect installed, with Provino's own matcher table (it loads nothing from Jest or Vitest). `globals: true` installs the globals.
+- RSpec-style lazy variables with `lazy`, in a test file and never as a global.
+- `expect(value, message)` and `expect.soft(value, message)`: the message is the first line of a failure.
+- Module mocks: `mock`, `unmock` and `importActual`, with `mock()` hoisted above the file's imports, a factory or an automock, `mocked` and the `Mocked*` types, and a synchronous `requireActual`.
+- `resetModules()`, `isolateModules(fn)` and `isolateModulesAsync(fn)`, with a `mock()` at the top of the callback hoisted inside it.
+- `stubGlobal`, `stubEnv`, `unstubAllGlobals` and `unstubAllEnvs`, each put back before the next test, including globals Node lacks (`location`) or has as a getter (`navigator`).
+- Fixtures through `test.extend` and `test.override`, with `test`, `file` and `worker` scopes.
+- Fake timers that leave `node:timers` and `node:timers/promises` alone, and keep test and hook deadlines correct after `setSystemTime` and `clearAllTimers`.
+- `provino.config.*` with `defineConfig` from `provino/config`: `projects` (inline objects, directories, config files and globs), `timeouts`, `resolve` (`conditions`, `aliases`, `tsconfig`), `environmentOptions`, `pool`, `maxWorkers`, `execArgv`, `define` and package-name `setupFiles`. An unknown key is an error that names the nearest known one.
+- Projects may share a root when their `include` globs select different files, so some files of one `src/` run in node and others in jsdom. A run is refused (exit 2) only when one file would run in more than one project.
+- `provino run` and the bare `provino` take test path patterns (`provino run math src/a.test.ts`), and use the nearest config walking up from the working directory.
+- Asset and style imports: an image import is the file's URL as a Vite dev server writes it, `.css` and `.scss` are empty modules, `*.module.css` answers each name with itself, and `?raw` and `?url` work.
+- Node's own ES-module interop for a CommonJS default import, source-mapped stack frames when Node's source maps are on, and a `module` object in a native ES module that checks `require.main === module`.
+
+### Jest compatibility
+
+`provino jest` runs a Jest project with Jest's config, command line, matchers, mocks and snapshot files, and checks its behaviour against Jest 30.5. It needs `@provino/dialect-jest` installed beside `provino` at the same version; without it the command prints the install line and exits 1.
+
+- Jest's flags and config keys, exit codes and `--json` results, `projects`, `--shard`, `--bail`, `--detectOpenHandles`, `--detectLeaks`, `--randomize` with Jest's seeds, `--listTests` and `--showConfig`. A flag Provino can't run yet is refused by name.
+- Changed-file selection: `-o`, `--changedSince`, `--lastCommit`, `--changedFilesWithAncestor`, `--findRelatedTests` and `--onlyFailures`.
+- Watch mode with Jest's keys, prompts and `watchPlugins`.
+- `globalSetup` and `globalTeardown`, `testResultsProcessor`, custom reporters, `--notify`, `--logHeapUsage` and `--filter`.
+- Project transformers (`babel-jest`, `ts-jest`, `@swc/jest`), `moduleNameMapper`, custom resolvers, and a transform for `node_modules` packages that `transformIgnorePatterns` lets through. A transformer's own error is reported as Jest reports it.
+- Jest's jsdom and custom environments, with `@jest-environment` docblocks. A jsdom node is an `instanceof Object`, and a `DOMException` an `instanceof Error`, as in Jest.
+- Snapshots: `.snap` files and inline snapshots written byte for byte as Jest 30.5 writes them, custom `snapshotResolver`, matchers that call jest-snapshot's own, and image-snapshot matchers.
+- Coverage with the `babel` and `v8` providers, Jest's reporters, `collectCoverageFrom` and `coverageThreshold`.
+- Failure output that matches Jest's: stack frames at the line and column of the source as written, `node:assert` failures, timeout messages, and the microtask turns between a test's hooks, so a promise chain a test leaves running gets the turns it gets in Jest.
+- A per-file `process` for each test file, and CommonJS `import()` and `import.meta.resolve`.
+
+### Vitest compatibility (partial)
+
+`provino vitest` needs `@provino/dialect-vitest` at the same version. It runs much of a Vitest 5 project, but it isn't a supported path yet.
+
+- Vitest's command line, config reader and exit codes; `list`, `file:line` filters, `--shard`, `--project`, `--bail` and shuffle.
+- Vitest's `expect`, `vi`, globals, fixtures, `inject` with `provide`, and the `node`, `jsdom`, `happy-dom` and `edge-runtime` environments.
+- Vite plugins: their config and resolve, load and transform hooks run on the modules a test imports, including virtual modules.
+- The `json`, `junit` and `github-actions` reporters, and custom reporter modules.
+
+### Isolation, environments, coverage, snapshots, reporters, watch
+
+- Isolation tiers `registry` (the default), `none` and `process`. Under `none`, a file that calls `mock` or `unmock` runs at `registry` on its own, and a file that leaves state the next file starts with gets a warning that names the value.
+- A `node_modules` package that reads a file's window or globals as it loads, or writes a global, is evaluated again in each file, as Jest does; the first run learns which, and a cold cache and a warm one agree. Other packages are shared by the worker.
+- jsdom projects get `matchMedia`, `scrollIntoView`, `animate`, `ResizeObserver` and client rects (`environmentOptions: { standIns: false }` turns them off). Work a jsdom file leaves queued runs before its window closes, then is cancelled.
+- Native coverage with V8 (the default) or Istanbul: `--coverage` and a top-level `coverage` key with `include`, `exclude`, `reporters`, `directory` and `thresholds`.
+- Native snapshots in Jest's `.snap` format, inline snapshots written into the test file, and snapshot printing of mocks as Jest prints them.
+- Reporters: `default`, `verbose`, `dot`, `agent`, `json`, `junit`, `github-actions`, an `html` report, and Provino's own live terminal output, with `--tree` and `--map`. An AI agent gets `agent` and GitHub Actions gets annotations when no reporter is named.
+- `--watch` and `--watchAll` for a native project, with keys for run all, run failed, rerun and quit.
+- Test files compile from a V8 code cache and a transform cache that later runs reuse; `--no-cache` turns them off.
+- A worker that answers its stop but doesn't exit is killed and reported as a warning, not a failed run.
+
+### Install and platforms
+
+- Node 22.15, 24 and 26. A `.ts` config needs Node 22.18 or later; on 22.15 to 22.17 use `provino.config.mjs`.
+- Installs with pnpm, npm and Yarn, including Yarn Plug'n'Play.
+- A native or Vitest project's jsdom environment uses the project's own `jsdom`, versions 26 to 31. jsdom 31 needs Node 22.22.2, 24.15 or later, its own requirement. Under jsdom 31 a `toJSON()` result, such as a `DOMRect`'s, is an `Object` of the test's realm, as in Jest.
+- `@provino/dialect-jest` and `@provino/dialect-vitest` are separate installs, each at `provino`'s own version.
+
+### Known limits
+
+- `provino vitest` is partial: a flag, command, reporter option or config key it doesn't apply is refused by name or warned about. `@vitejs/plugin-react` isn't run (Oxc compiles JSX), and `list` imports each file where Vitest only parses it.
+- The `realm` isolation tier isn't available. Under jsdom, code that runs inside the window (a `<script>` element, `window.eval`) and jsdom's iterator objects see the window's own `Object`, not the test's, where Jest runs the test inside the window too.
+- Under `provino jest`: coverage from saved reports (`--merge-reports`) isn't built; `--coverage`, `--collectTests` and `--detectOpenHandles` are refused with `--watch`; legacy fake timers throw; and a `node_modules` package's module state can be shared across a worker's files where Jest evaluates it afresh. `v8` coverage differs from Jest's in a few function and branch positions.
+- A native project has its own short `coverage` keys rather than Jest's.
+- Inline snapshots with Prettier 2 are written unformatted, with a warning.
+
+The Jest gaps are listed in full in [wiki/compatibility.md](https://github.com/pixel-perfect-software/provino/blob/main/wiki/compatibility.md), and the native config, test API and lazy variables are in [wiki/native.md](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md).
+
 ## 0.1.0-rc.17
 
 ### Patch Changes
