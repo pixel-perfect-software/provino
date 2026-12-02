@@ -1525,6 +1525,12 @@ export interface NormalizeOptions {
     readonly seed?: number;
 }
 
+// @public (undocumented)
+type Options$1 = Record<string, unknown>;
+
+// @public (undocumented)
+type Options = Record<string, unknown>;
+
 // @public
 export function packageJsonKey(path: string, key: string): unknown;
 
@@ -1604,6 +1610,16 @@ export function readJestConfigs(projectPaths: readonly string[], options?: Norma
 
 // @public
 export function replaceRootDirInPath(rootDir: string, filePath: string): string;
+
+// @public (undocumented)
+interface ReservedInfo {
+    // (undocumented)
+    readonly forbiddenOverwriteMessage?: string | undefined;
+    // (undocumented)
+    readonly overwritable: boolean;
+    // (undocumented)
+    readonly plugin: JestWatchPlugin;
+}
 
 // @public
 export function resolveJestConfigPath(pathToResolve: string, cwd: string, options?: {
@@ -1796,6 +1812,13 @@ export type TestResultsProcessor = (results: AggregatedResult) => AggregatedResu
 
 // @public
 export function toAssertionResult(record: TestRecord, options: BuildOptions): AssertionResult;
+
+// @public
+interface ToNeutralOptions {
+    readonly cacheDirectorySet?: boolean;
+    readonly env?: NodeJS.ProcessEnv;
+    readonly requireResolve?: JestRequireResolve;
+}
 
 // @public
 export function toTestResult(file: FileEvents, options: BuildOptions): TestResult;

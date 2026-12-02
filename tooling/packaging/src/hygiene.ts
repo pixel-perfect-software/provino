@@ -278,6 +278,13 @@ const RUNNERS: Readonly<Record<Section, SectionRunner>> = {
     }
     problems.push(...publicChangeProblems(options, states))
     notes.push(`${extractions.length} API reports for ${SEMVER_PACKAGES.length} packages`)
+    for (const { entry, forgotten } of extractions) {
+      if (forgotten.length > 0) {
+        notes.push(
+          `${entry.pkg.manifest.name} (${entry.name}) forgotten exports in its report: ${forgotten.join(', ')}`,
+        )
+      }
+    }
     return { problems, notes }
   },
 }

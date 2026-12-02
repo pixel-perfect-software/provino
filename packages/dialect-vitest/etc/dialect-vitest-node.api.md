@@ -17,6 +17,14 @@ import { RunRequest } from 'provino/internal/types';
 import { ScheduleInput } from 'provino/internal/types';
 import { SerializedModuleHost } from 'provino/internal/types';
 
+// @public (undocumented)
+interface AliasEntry extends Rec {
+    // (undocumented)
+    find: unknown;
+    // (undocumented)
+    replacement: unknown;
+}
+
 // @public
 export function bridgeVitestProject(project: VitestResolvedProject, diagnostics: Diagnostic[], failedRoots?: Set<string>): Promise<VitestBridged | undefined>;
 
@@ -25,6 +33,18 @@ export function bridgeVitestProjects(projects: readonly VitestResolvedProject[],
 
 // @public
 export function createVitestConfigReader(options?: VitestReadOptions): ConfigReader<VitestRawConfig, VitestBridgedConfig>;
+
+// @public
+const defaultExclude: string[];
+
+// @public
+const defaultInclude: string[];
+
+// @public
+function defineConfig<T>(config: T): T;
+
+// @public
+function defineProject<T>(config: T): T;
 
 // @public
 export function expandDotenv(parsed: Readonly<Record<string, string>>, processEnv: Readonly<Record<string, string | undefined>>): Record<string, string>;
@@ -43,6 +63,18 @@ export function findVitestWorkspaceFile(root: string): string | undefined;
 
 // @public
 export function globToRegexSource(glob: string, root: string): string;
+
+// @public
+interface LoadEnvOptions {
+    // (undocumented)
+    readonly envDir: string;
+    // (undocumented)
+    readonly mode: string;
+    // (undocumented)
+    readonly prefixes: readonly string[];
+    // (undocumented)
+    readonly processEnv: Readonly<Record<string, string | undefined>>;
+}
 
 // @public
 export function loadVitestConfig(source: ConfigSource, options: {
@@ -83,10 +115,48 @@ export function readVitestConfig(options?: VitestReadOptions): Promise<{
 }>;
 
 // @public
+type Rec = Record<string, unknown>;
+
+// @public
 export function resolveVitestProjects(loaded: VitestLoadedConfig | undefined, options: VitestReadOptions): Promise<VitestResolvedConfig>;
 
 // @public
+interface ViteBridgePlugin {
+    // (undocumented)
+    readonly codeHash: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly version: string | null;
+}
+
+// @public
+interface ViteBridgeResult {
+    readonly baseline: readonly string[];
+    readonly configHash: string | null;
+    readonly defines: Readonly<Record<string, unknown>>;
+    readonly jsx: ViteJsxSettings | null;
+    readonly plugins: readonly ViteBridgePlugin[];
+    readonly resolveConditions: readonly string[];
+    // (undocumented)
+    readonly scriptDefines: Readonly<Record<string, string>>;
+    readonly test: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly warnings: readonly string[];
+}
+
+// @public
 export function viteConfigDeclaresTests(root: string): Promise<boolean>;
+
+// @public
+interface ViteJsxSettings {
+    // (undocumented)
+    readonly development?: boolean;
+    // (undocumented)
+    readonly importSource?: string;
+    // (undocumented)
+    readonly runtime: "automatic" | "classic";
+}
 
 // @public
 export const VITEST_CLI_OPTIONS: readonly VitestCliOption[];
@@ -152,6 +222,19 @@ export type VitestCliOption = (VitestCliOptionBase & {
 });
 
 // @public
+interface VitestCliOptionBase {
+    readonly array?: true;
+    // (undocumented)
+    readonly description: string;
+    // (undocumented)
+    readonly flag: string;
+    // (undocumented)
+    readonly path: string;
+    // (undocumented)
+    readonly value?: VitestCliValue;
+}
+
+// @public
 export type VitestCliSupport = "request" | "config" | "refuse" | "warn";
 
 // @public
@@ -177,6 +260,24 @@ export type VitestConfigErrorCode = "VITEST_CONFIG_NOT_FOUND" | "VITEST_CONFIG_L
 
 // @public
 export const vitestConfigReader: ConfigReader<VitestRawConfig, VitestBridgedConfig>;
+
+// @public
+interface VitestConfigStandIn {
+    // (undocumented)
+    readonly configDefaults: typeof vitestConfigDefaults;
+    // (undocumented)
+    readonly coverageConfigDefaults: typeof vitestCoverageConfigDefaults;
+    // (undocumented)
+    readonly defaultExclude: typeof defaultExclude;
+    // (undocumented)
+    readonly defaultInclude: typeof defaultInclude;
+    // (undocumented)
+    readonly defineConfig: typeof defineConfig;
+    // (undocumented)
+    readonly defineProject: typeof defineProject;
+    // (undocumented)
+    readonly mergeConfig: typeof mergeConfig;
+}
 
 // @public
 export const vitestConfigStandIn: VitestConfigStandIn;

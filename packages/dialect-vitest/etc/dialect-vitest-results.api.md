@@ -36,11 +36,120 @@ export function createVitestRunFold(roots: readonly string[], options?: {
     readonly logs?: boolean;
 }): VitestRunFold;
 
+// @public (undocumented)
+type Entity = VitestTestModule | VitestTestSuite | VitestTestCase;
+
 // @public
 export function fileLines(files: readonly VitestListedFile[], from: string): string[];
 
 // @public
+interface FileState {
+    // (undocumented)
+    readonly annotations: Map<TaskId, VitestAnnotation[]>;
+    collectErrors: readonly SerializedError[];
+    // (undocumented)
+    readonly info: FileInfo;
+    // (undocumented)
+    loadFailed: boolean;
+    readonly logs: Map<TaskId | null, VitestLog[]>;
+    // (undocumented)
+    nodes: Map<TaskId, TaskNode>;
+    order: TaskId[];
+    // (undocumented)
+    result: FileResult | undefined;
+    // (undocumented)
+    readonly results: Map<TaskId, TaskResult>;
+    readonly retries: Map<TaskId, number>;
+    started: boolean;
+}
+
+// @public
 export function loadVitestReporter(specifier: string, options: Readonly<Record<string, unknown>>, root: string): Promise<VitestReporter>;
+
+// @internal
+class ReportedEntities {
+    constructor(state: RunState, projects: readonly VitestHostedProject[], rootConfig: Readonly<Record<string, unknown>>, vitest: () => unknown);
+    byId(id: TaskId): Entity | undefined;
+    // (undocumented)
+    entity(file: FileState, node: TaskNode): Entity;
+    locates(file: FileState): boolean;
+    // (undocumented)
+    module(file: FileState): VitestTestModule;
+    // (undocumented)
+    projectByName(name: string): VitestTestProject | undefined;
+    // (undocumented)
+    projectOf(file: FileState): VitestTestProject;
+    // (undocumented)
+    get projects(): readonly VitestTestProject[];
+    // (undocumented)
+    reset(): void;
+    // (undocumented)
+    rootOf(file: FileState): string;
+    // (undocumented)
+    get rootProject(): VitestTestProject;
+    get slowTestThreshold(): number;
+}
+
+// @public (undocumented)
+abstract class ReportedTask<N extends SuiteTask | TestTask> {
+    // @internal
+    constructor(entities: ReportedEntities, file: FileState, node: N);
+    // (undocumented)
+    protected readonly entities: ReportedEntities;
+    // (undocumented)
+    protected readonly file: FileState;
+    get fullName(): string;
+    // (undocumented)
+    get id(): TaskId;
+    // (undocumented)
+    protected abstract get kind(): "TestSuite" | "TestCase";
+    get location(): {
+        readonly line: number;
+        readonly column: number;
+    } | undefined;
+    // (undocumented)
+    meta(): Readonly<Record<string, unknown>>;
+    // (undocumented)
+    get module(): VitestTestModule;
+    // (undocumented)
+    get name(): string;
+    // (undocumented)
+    protected readonly node: N;
+    // (undocumented)
+    get parent(): VitestTestModule | VitestTestSuite;
+    // (undocumented)
+    get project(): VitestTestProject;
+    // (undocumented)
+    get task(): never;
+    // (undocumented)
+    protected get taskResult(): TaskResult | undefined;
+    // (undocumented)
+    toTestSpecification(): never;
+}
+
+// @public
+interface RunState {
+    // (undocumented)
+    readonly files: Map<TaskId, FileState>;
+    readonly queue: TaskId[];
+    readonly roots: readonly string[];
+    // (undocumented)
+    summary: RunSummary | undefined;
+    // (undocumented)
+    readonly unhandled: UnhandledState[];
+}
+
+// @public
+interface UnhandledState {
+    // (undocumented)
+    readonly error: SerializedError;
+    // (undocumented)
+    readonly file: FileInfo | null;
+    // (undocumented)
+    readonly lastTestId: TaskId | null;
+    // (undocumented)
+    readonly origin: UnhandledErrorOrigin;
+}
 
 // @public
 export interface VitestAnnotation {
@@ -286,6 +395,16 @@ export interface VitestListOptions {
 }
 
 // @public
+interface VitestLog {
+    // (undocumented)
+    readonly content: string;
+    // (undocumented)
+    readonly taskId: TaskId | null;
+    // (undocumented)
+    readonly type: "stdout" | "stderr";
+}
+
+// @public
 export interface VitestReportedHook {
     // (undocumented)
     readonly entity: VitestTestModule | VitestTestSuite | VitestTestCase;
@@ -423,6 +542,28 @@ export class VitestTestCase extends ReportedTask<TestTask> {
     };
     // (undocumented)
     readonly type = "test";
+}
+
+// @public
+class VitestTestCollection {
+    // (undocumented)
+    [Symbol.iterator](): Generator<VitestTestSuite | VitestTestCase, undefined, void>;
+    // @internal
+    constructor(children: () => readonly (VitestTestSuite | VitestTestCase)[]);
+    // (undocumented)
+    allSuites(): Generator<VitestTestSuite, undefined, void>;
+    // (undocumented)
+    allTests(state?: VitestTestResult["state"]): Generator<VitestTestCase, undefined, void>;
+    // (undocumented)
+    array(): (VitestTestSuite | VitestTestCase)[];
+    // (undocumented)
+    at(index: number): VitestTestSuite | VitestTestCase | undefined;
+    // (undocumented)
+    get size(): number;
+    // (undocumented)
+    suites(): Generator<VitestTestSuite, undefined, void>;
+    // (undocumented)
+    tests(state?: VitestTestResult["state"]): Generator<VitestTestCase, undefined, void>;
 }
 
 // @public

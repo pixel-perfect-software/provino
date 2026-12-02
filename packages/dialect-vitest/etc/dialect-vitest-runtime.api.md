@@ -41,6 +41,16 @@ export const formatEachTitle: FormatEachTitle;
 export function fromVitestEnvironment(environment: VitestEnvironmentLike, options?: Record<string, unknown>): Environment<"vitest-environment", JsonObject>;
 
 // @public
+type JsdomAdapterOptions = JsonObject & {
+    readonly rootDir?: string;
+};
+
+// @public (undocumented)
+type JsonObject = {
+    readonly [key: string]: JsonValue;
+};
+
+// @public
 export class VitestDialectError extends Error {
     constructor(code: VitestDialectErrorCode, message: string);
     // (undocumented)
