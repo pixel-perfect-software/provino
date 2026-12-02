@@ -97,6 +97,7 @@ export interface BenchRecord {
     readonly machine: RunEnvironment & {
         readonly id: string;
         readonly governor?: string;
+        readonly tuning?: BenchTuning;
     };
     // (undocumented)
     readonly ref: RunRef;
@@ -135,6 +136,19 @@ export interface BenchSubject {
     readonly runner: RunnerId | "bun" | "rstest" | "node:test";
     // (undocumented)
     readonly version: string;
+}
+
+// @public
+export interface BenchTuning {
+    readonly container: boolean;
+    readonly governor: string;
+    readonly isolatedCores: string;
+    readonly networkOff: boolean;
+    readonly onlineCores: string;
+    readonly pinnedCores: string;
+    readonly smt: "off" | "on" | "unsupported" | "unknown";
+    readonly turbo: "off" | "on" | "unknown";
+    readonly turboControl: string;
 }
 
 // @public

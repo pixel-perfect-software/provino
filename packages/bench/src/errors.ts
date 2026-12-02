@@ -23,6 +23,8 @@ export type BenchErrorCode =
   | 'BENCH_BASELINE_INVALID'
   | 'BENCH_LEG_FAILED'
   | 'BENCH_PROFILE_INVALID'
+  | 'BENCH_NOT_PINNED'
+  | 'BENCH_DAYS_INVALID'
 
 /**
  * An error from `@provino/bench`. `cause` carries the underlying failure when there is one.

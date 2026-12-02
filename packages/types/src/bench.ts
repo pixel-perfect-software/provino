@@ -7,7 +7,8 @@ import type { RunEnvironment, RunnerId } from './result.ts'
 /**
  * Where a benchmark ran (`.claude/rules/benchmarks.md`): `local` is any laptop or CI box and is a
  * development signal only; `desktop` is the pinned-core container on Tyler's desktop (Phase 0–1
- * provisional numbers); `pinned` is the dedicated bench server. Only `pinned` decides GO.
+ * provisional numbers); `pinned` is D66's pinned-core container on a tuned Linux machine, with every
+ * tuning condition read back and recorded in `machine.tuning`. Only `pinned` decides GO.
  * @public
  */
 export type BenchLabel = 'local' | 'desktop' | 'pinned'
@@ -89,13 +90,46 @@ export interface BenchResult {
 }
 
 /**
- * One benchmark session: every result, the machine, and the commit.
+ * What the machine was tuned to when a benchmark ran (Track 12 R5: governor, turbo, SMT, pinned
+ * cores). It is read from `/sys` and `/proc` on Linux, never assumed, so a `pinned` record shows
+ * the conditions it was measured under. A value the kernel doesn't expose is `unknown` (or
+ * `unreadable` for the governor), which a `pinned` label refuses.
+ * @public
+ */
+export interface BenchTuning {
+  /** The cpufreq governor of the pinned cores: `performance`, or the distinct ones joined by commas. */
+  readonly governor: string
+  /** Whether turbo (boost) is off. */
+  readonly turbo: 'off' | 'on' | 'unknown'
+  /** The `/sys` files turbo was read from (`intel_pstate/no_turbo`, `cpufreq/boost`), or `none`. */
+  readonly turboControl: string
+  /** Simultaneous multithreading: `unsupported` is a CPU with none. */
+  readonly smt: 'off' | 'on' | 'unsupported' | 'unknown'
+  /** The cores this process may run on (`Cpus_allowed_list`), as a list such as `2-5`. */
+  readonly pinnedCores: string
+  /** The kernel's isolated cores (`isolcpus`), as a list; empty when none. */
+  readonly isolatedCores: string
+  /** Every online core. */
+  readonly onlineCores: string
+  /** Whether the bench ran inside the bench container. */
+  readonly container: boolean
+  /** Whether the machine had no network interface but loopback (`--network none`). */
+  readonly networkOff: boolean
+}
+
+/**
+ * One benchmark session: every result, the machine, and the commit. `machine.tuning` is read on
+ * Linux; a `pinned` record always has it.
  * @public
  */
 export interface BenchRecord {
   readonly schemaVersion: 1
   readonly label: BenchLabel
   readonly ref: RunRef
-  readonly machine: RunEnvironment & { readonly id: string; readonly governor?: string }
+  readonly machine: RunEnvironment & {
+    readonly id: string
+    readonly governor?: string
+    readonly tuning?: BenchTuning
+  }
   readonly results: readonly BenchResult[]
 }

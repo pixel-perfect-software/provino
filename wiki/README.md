@@ -8,5 +8,6 @@ Longer explanations that don't belong in the [README](../README.md).
 - [Output](output.md): what a run prints on a terminal and elsewhere, the flags, and the HTML report.
 - [Jest compatibility](compatibility.md): what `provino jest` runs as it is, and the gaps.
 - [How it works](how-it-works.md): dialects and policy values, the coordinator and workers, isolation, and caches.
+- [The pinned bench machine](pinned-bench.md): the Linux setup, container and 3-day check behind the `pinned` benchmark label.
 - [Troubleshooting](troubleshooting.md)
 - [Contributing](../CONTRIBUTING.md)

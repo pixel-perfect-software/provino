@@ -7,6 +7,7 @@ import type {
   BenchLabel,
   BenchRecord,
   BenchResult,
+  BenchTuning,
   IsolationMode,
   RunEnvironment,
   TestContext,
@@ -149,6 +150,7 @@ export function assertBenchRecord(value: unknown): asserts value is BenchRecord 
       'ci',
       'id',
       'governor',
+      'tuning',
     ],
     'record.machine',
   )
@@ -159,6 +161,37 @@ export function assertBenchRecord(value: unknown): asserts value is BenchRecord 
   num(machine, 'memoryMb', 'record.machine')
   bool(machine, 'ci', 'record.machine')
   optionalStr(machine, 'governor', 'record.machine')
+  if (machine.tuning !== undefined) {
+    const tuning = object(machine.tuning, 'record.machine.tuning')
+    noExtra(
+      tuning,
+      [
+        'governor',
+        'turbo',
+        'turboControl',
+        'smt',
+        'pinnedCores',
+        'isolatedCores',
+        'onlineCores',
+        'container',
+        'networkOff',
+      ],
+      'record.machine.tuning',
+    )
+    for (const key of [
+      'governor',
+      'turbo',
+      'turboControl',
+      'smt',
+      'pinnedCores',
+      'isolatedCores',
+      'onlineCores',
+    ]) {
+      str(tuning, key, 'record.machine.tuning')
+    }
+    bool(tuning, 'container', 'record.machine.tuning')
+    bool(tuning, 'networkOff', 'record.machine.tuning')
+  }
   const runners = object(machine.runners, 'record.machine.runners')
   for (const key of Object.keys(runners)) str(runners, key, 'record.machine.runners')
 
@@ -301,6 +334,7 @@ export function testRecord(
     environment: testEnvironment(runners),
     machineId: `${label}-darwin-arm64`,
     results,
+    ...(label === 'pinned' ? { tuning: TUNED } : {}),
   })
 }
 
@@ -312,4 +346,86 @@ export function testRecord(
 export async function execPlan(plan: RunnerPlan): Promise<ProcessResult> {
   assert.ok(plan.argv[0])
   return await runPlanned(plan, 120_000)
+}
+
+/**
+ * A machine tuning that meets every condition `pinned` demands.
+ * @internal
+ */
+export const TUNED: BenchTuning = {
+  governor: 'performance',
+  turbo: 'off',
+  turboControl: 'intel_pstate/no_turbo',
+  smt: 'off',
+  pinnedCores: '2-5',
+  isolatedCores: '2-5',
+  onlineCores: '0-7',
+  container: true,
+  networkOff: true,
+}
+
+/**
+ * What `pinnedRecordJson` can change.
+ * @internal
+ */
+export interface PinnedRecordOptions {
+  readonly warm?: number
+  readonly cold?: number
+  readonly label?: string
+  /** `null` leaves the tuning out. */
+  readonly tuning?: Readonly<Record<string, unknown>> | null
+  readonly node?: string
+  readonly jest?: string
+  readonly machine?: string
+  readonly sha?: string
+  readonly osRelease?: string
+  readonly cpuCount?: number
+  readonly memoryMb?: number
+  /** Leaves Jest's results out. */
+  readonly withJest?: boolean
+  readonly suite?: string
+  /** Jest's `ok` for its results. */
+  readonly ok?: boolean
+  /** Adds a second Jest warm result. */
+  readonly duplicateWarm?: boolean
+}
+
+/**
+ * A saved `pinned` record as `provino-bench` writes it, cut to the fields the three-day check
+ * reads plus enough shape to parse. `date` is the day the bench started.
+ * @internal
+ */
+export function pinnedRecordJson(date: string, options: PinnedRecordOptions = {}): string {
+  const jest = options.jest ?? '30.5.2'
+  const entry = (cache: 'warm' | 'cold', median: number) => ({
+    benchId: options.suite ?? 'app-500',
+    cache,
+    subject: { runner: 'jest', version: jest, isolation: 'runner-default', command: 'jest' },
+    wall: { runs: 10, medianMs: median },
+    ok: options.ok ?? true,
+  })
+  const warm = entry('warm', options.warm ?? 1000)
+  const results =
+    options.withJest === false
+      ? []
+      : [warm, entry('cold', options.cold ?? 4000), ...(options.duplicateWarm ? [warm] : [])]
+  return JSON.stringify({
+    schemaVersion: 1,
+    label: options.label ?? 'pinned',
+    ref: { sha: options.sha ?? 'a'.repeat(40), date, dirty: false },
+    machine: {
+      os: 'linux',
+      osRelease: options.osRelease ?? '6.8.0',
+      arch: 'x64',
+      cpuModel: 'Some CPU',
+      cpuCount: options.cpuCount ?? 4,
+      memoryMb: options.memoryMb ?? 32768,
+      node: options.node ?? 'v26.14.0',
+      runners: { jest },
+      ci: false,
+      id: options.machine ?? 'pinned-linux-x64',
+      ...(options.tuning === null ? {} : { tuning: options.tuning ?? TUNED }),
+    },
+    results,
+  })
 }
