@@ -486,7 +486,7 @@ export const coreClaims: Claims = {
     // it isn't inert, and no runtime-corpus run tells the values apart.
     pending(
       'D47',
-      "no fixture tells it apart: jest-circus 30.5.2 runs each concurrent test whole (its each-hooks, then its body) in one slot of its describe's own p-limit, and one describe's group at a time, so hooks that share the limit hold the same peak",
+      "no fixture tells it apart: jest-circus 30.5.2 runs no each-hook for a concurrent test (utils.ts L142-L147, getEachHooksForTest), runs beforeAll and afterAll outside the describe's p-limit (run.ts L258 and L379, against L353), and awaits each describe's concurrent group before its next child (run.ts L340-L366), so no hook ever runs beside a limited body",
     ),
     pending(
       'D47',
