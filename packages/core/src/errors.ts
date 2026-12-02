@@ -39,6 +39,8 @@ export type CoreErrorCode =
   | 'CORE_INVALID_ARGUMENT'
   /** `runFile` called while another file of the same runtime is collecting or running. */
   | 'CORE_BUSY'
+  /** The file was cancelled (`Runtime.cancel`): the running test's signal is aborted with it. */
+  | 'CORE_CANCELLED'
   /** A function that reads definitions has a first parameter they can't be read from (T5.9). */
   | 'CORE_DEFINITION_PARSE'
   /** A definition can't be built from what it reads: a cycle, a narrower or unknown scope, a missing key. */

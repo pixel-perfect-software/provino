@@ -191,6 +191,15 @@ export interface Runtime {
    * file's run has begun, and a retry can no longer be set.
    */
   setDescribeRetry(retry: DescribeRetry): DescribeRetryResult
+  /**
+   * Cancels the file collecting or running now (T5.12, a test-level `bail`): the running tests'
+   * pending bodies are given up and their signals aborted (`CORE_CANCELLED`), and every test that
+   * has not started, or whose body was given up, ends `skip` with `skipReason: 'cancelled'`. A test
+   * that already failed keeps its failure, and no retry starts. Hooks, teardowns and callbacks
+   * still run. Does nothing when no file is active; the cancel ends with its file. `reason` is the
+   * message of the `CORE_CANCELLED` error the signals are aborted with.
+   */
+  cancel(reason: string): void
   /** Runs the worker teardowns (last first); rejects with an `AggregateError` if any failed. */
   dispose(): Promise<void>
 }
@@ -489,6 +498,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       // listener, a root `aroundAll` that never ran the suite.
       file.errors.push(...(await deadlines.drain(file.handle.teardowns)))
       collector.release(file)
+      executor.endCancel()
       defaults.ms = undefined
       retryDefaults.value = undefined
       requestedTimeout = undefined
@@ -527,6 +537,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     },
     setDefaultRetry(retry) {
       retryDefaults.value = retry
+    },
+    cancel(reason) {
+      if (collector.file !== undefined) executor.cancel(reason)
     },
     setDescribeRetry(retry) {
       const suite = collector.collecting()

@@ -90,6 +90,11 @@ export interface DeadlineOptions {
    * event's time): saves reading it again. Default: `now()` as the call starts.
    */
   readonly start?: number | undefined
+  /**
+   * Called when the call returned a thenable, with a function that gives it up: the deadline's
+   * promise rejects with what that function is given, as at a timeout (a cancel).
+   */
+  readonly onPending?: ((giveUp: (error: unknown) => void) => void) | undefined
 }
 
 /**
@@ -125,6 +130,12 @@ export function withDeadline(invoke: () => unknown, options: DeadlineOptions): P
     const disarm = bounded
       ? armDeadline(Math.max(1, Math.ceil(timeoutMs - (now() - start))), options.timers, timeout)
       : disarmed
+    options.onPending?.((error) => {
+      if (settled) return
+      settled = true
+      disarm()
+      reject(error)
+    })
     const finish = (settle: () => void): void => {
       disarm()
       if (settled) return
@@ -166,6 +177,8 @@ const TIMEOUT_MESSAGES: Readonly<Record<TimeoutSubject, (ms: number) => string>>
 /** A test attempt, whose signal a timeout aborts. */
 interface Abortable {
   readonly controller: AbortController
+  /** Gives up its pending body (`DeadlineCall.abandonable`); set while that call is pending. */
+  abandon?: ((error: unknown) => void) | undefined
 }
 
 /** How one user call is bounded. */
@@ -185,6 +198,11 @@ export interface DeadlineCall {
   readonly takesDone?: boolean
   /** Where the test or hook was registered, for a timeout the policy words (`timeouts.message`). */
   readonly at?: SourceLocation | null | undefined
+  /**
+   * The call can be given up through its attempt's `abandon` while it is pending (a test body: a
+   * cancel ends the attempt without waiting for it).
+   */
+  readonly abandonable?: boolean
 }
 
 /** Where a teardown stack stops, and whose signal a timeout aborts. */
@@ -249,6 +267,21 @@ class CallBound implements DeadlineOptions {
   onTimeout(error: Error): void {
     this.#spec.attempt?.controller.abort(error)
   }
+
+  onPending(giveUp: (error: unknown) => void): void {
+    const spec = this.#spec
+    const attempt = spec.attempt
+    if (spec.abandonable !== true || attempt === undefined) return
+    // A cancel that came while the call itself ran (before it returned its promise) gives it up now.
+    const { signal } = attempt.controller
+    if (signal.aborted && isCancel(signal.reason)) giveUp(signal.reason)
+    else attempt.abandon = giveUp
+  }
+}
+
+/** What `Runtime.cancel` aborts a test's signal with. */
+function isCancel(reason: unknown): boolean {
+  return reason instanceof CoreError && reason.code === 'CORE_CANCELLED'
 }
 
 /**

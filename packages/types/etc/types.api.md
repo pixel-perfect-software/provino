@@ -3378,7 +3378,7 @@ export interface ShuffleItem {
 }
 
 // @public
-export type SkipReason = "modifier" | "only-filter" | "name-filter" | "condition" | "dynamic" | "unknown";
+export type SkipReason = "modifier" | "only-filter" | "name-filter" | "condition" | "dynamic" | "cancelled" | "unknown";
 
 // @public
 export type SliceName = keyof PolicySlices;

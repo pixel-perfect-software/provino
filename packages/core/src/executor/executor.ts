@@ -185,6 +185,12 @@ const STOP: RetryDecision = Object.freeze({ willRetry: false, conditionFailure: 
 /** No arguments: shared by every call that passes none, since `invoke` only reads them. */
 const NO_ARGS: readonly unknown[] = Object.freeze([])
 
+/** What a test that a cancel kept from running, or gave up, is skipped with. */
+const CANCELLED: NonNullable<AttemptState['skipped']> = Object.freeze({
+  note: undefined,
+  cancelled: true,
+})
+
 /** The tests of a concurrent group when nothing listens. */
 const NO_TESTS: readonly TestNode[] = Object.freeze([])
 
@@ -207,6 +213,8 @@ interface Progress {
   skipped: AttemptState['skipped']
   /** Milliseconds between the test's start and end that were not its own: its retries waited for the suite's other tests. */
   parkedMs: number
+  /** The failed first attempt of a test whose retries wait for its suite (`retry.timing: 'deferred'`), while they wait. */
+  parked: { readonly errors: unknown[]; readonly reported: readonly SerializedError[] } | undefined
 }
 
 /** The rest of a test whose first attempt failed and whose retries wait for the end of its suite. */
@@ -342,6 +350,11 @@ export class Executor {
   #concurrentGroups = 0
   /** `CorePolicy.errors.waitForUnhandledRejections`. */
   readonly #waitsForRejections: boolean
+  /**
+   * What `cancel` aborted the running tests' signals with, until `endCancel`: from then on no test,
+   * suite or retry starts, and each is skipped as `cancelled`.
+   */
+  #cancelled: CoreError | undefined
 
   constructor(config: ExecutorConfig) {
     this.#config = config
@@ -386,6 +399,28 @@ export class Executor {
    * first function. Called by the runtime, so the count starts where circus's `run_start` does,
    * not where core's own code, which depends on how the loader imports a file, gets to `runFile`.
    */
+  /**
+   * Cancels the file running now (T5.12): every running test's pending body is given up and its
+   * signal aborted, and no test, suite or retry starts from now on: each is skipped as
+   * `cancelled`. Hooks and callbacks still run, so what started is cleaned up. Called once a file
+   * is collecting or running; the cancel lasts until `endCancel`.
+   */
+  cancel(reason: string): void {
+    if (this.#cancelled !== undefined) return
+    const error = new CoreError('CORE_CANCELLED', reason)
+    this.#cancelled = error
+    for (const attempt of this.#running.values()) {
+      // Given up first, so the cancel ends the body before anything the abort makes it reject with.
+      attempt.abandon?.(error)
+      attempt.controller.abort(error)
+    }
+  }
+
+  /** The file the cancel was for has ended: the next one runs whole. */
+  endCancel(): void {
+    this.#cancelled = undefined
+  }
+
   beginFile(file: FileState): void {
     const clock = this.#clock
     if (clock === undefined) return
@@ -597,6 +632,8 @@ export class Executor {
     if (suite.blocked !== undefined) {
       errors.push(suite.blocked)
       this.#skipBelow(suite, scope.hold)
+    } else if (this.#cancelled !== undefined && !isRoot) {
+      children = this.#skipBelow(suite, scope.hold, 'cancelled')
     } else if (suite.describeRetry !== undefined) {
       const retried = await this.#runRetried(run, suite, scope, suite.describeRetry)
       children = retried.children
@@ -938,7 +975,11 @@ export class Executor {
    * Reports every task below `suite` as skipped (a failed `beforeAll`, a blocked suite). A task
    * that is blocked itself keeps its error, as Vitest's `markTasksAsSkipped` keeps a task's result.
    */
-  #skipBelow(suite: SuiteNode, hold: Hold | undefined): Outcome[] {
+  #skipBelow(
+    suite: SuiteNode,
+    hold: Hold | undefined,
+    reason: 'unknown' | 'cancelled' = 'unknown',
+  ): Outcome[] {
     const outcomes: Outcome[] = []
     for (const child of suite.children) {
       const t = this.#now()
@@ -946,11 +987,17 @@ export class Executor {
       const errors = child.blocked === undefined ? NO_ERRORS : [serializeError(child.blocked)]
       if (child.type !== 'test') {
         this.#start(hold, 'suite-start', child.id, t)
-        this.#skipBelow(child, hold)
+        this.#skipBelow(child, hold, reason)
         this.#endTask(hold, 'suite-end', child.id, 'skip', t, errors)
+      } else if (reason === 'cancelled' && child.mode === 'todo') {
+        // A cancel takes nothing from a todo: it would not have run either.
+        this.#start(hold, 'test-start', child.id, t)
+        this.#endTask(hold, 'test-end', child.id, 'todo', t, errors)
+        outcomes.push('todo')
+        continue
       } else {
         this.#start(hold, 'test-start', child.id, t)
-        this.#endTask(hold, 'test-end', child.id, 'skip', t, errors, { skipReason: 'unknown' })
+        this.#endTask(hold, 'test-end', child.id, 'skip', t, errors, { skipReason: reason })
       }
       outcomes.push('skip')
     }
@@ -964,20 +1011,22 @@ export class Executor {
     this.#lastTestId = test.id
     const hold = scope.hold
     this.#start(hold, 'test-start', test.id, start)
-    if (test.mode === 'skip' || test.mode === 'todo') {
+    // A cancelled file skips what has not started (a todo stays one).
+    const cancelled = this.#cancelled !== undefined && test.mode !== 'todo'
+    if (test.mode === 'skip' || test.mode === 'todo' || cancelled) {
+      const mode = test.mode === 'todo' ? 'todo' : 'skip'
       this.#pacing()?.owe(this.#cost('skippedTest'))
       const life = this.#life
       if (life !== undefined) {
         await this.#tell(life, { type: 'test-start', ref: test, id: test.id })
-        await this.#tell(life, {
-          type: test.mode === 'skip' ? 'test-skip' : 'test-todo',
-          ref: test,
-        })
+        await this.#tell(life, { type: mode === 'skip' ? 'test-skip' : 'test-todo', ref: test })
       }
       const extra: ResultExtra | undefined =
-        test.mode === 'skip' ? { skipReason: test.skipReason ?? 'unknown' } : undefined
-      this.#endTask(hold, 'test-end', test.id, test.mode, start, [], extra)
-      return test.mode
+        mode === 'todo'
+          ? undefined
+          : { skipReason: test.mode === 'skip' ? (test.skipReason ?? 'unknown') : 'cancelled' }
+      this.#endTask(hold, 'test-end', test.id, mode, start, [], extra)
+      return mode
     }
     if (test.blocked !== undefined) {
       hold?.failures.push(test.blocked)
@@ -996,6 +1045,7 @@ export class Executor {
       repeatIndex: 0,
       skipped: undefined,
       parkedMs: 0,
+      parked: undefined,
     }
     for (let repeat = 0; repeat <= test.repeats && progress.skipped === undefined; repeat++) {
       progress.repeatIndex = repeat
@@ -1065,7 +1115,7 @@ export class Executor {
       // A skip that nothing failed after ends the test; a failure outranks it.
       progress.skipped = errors.length === 0 ? result.skipped : undefined
       const decision =
-        errors.length > 0 && attempt < plan.count
+        errors.length > 0 && attempt < plan.count && this.#cancelled === undefined
           ? this.#retryDecision(run, test, plan, errors)
           : STOP
       // Each error is shaped once, here: the attempt's end and the test's result report the same
@@ -1095,7 +1145,10 @@ export class Executor {
         return false
       }
       if (this.#keepsEarlierErrors()) progress.retryErrors.push(...reported)
-      if (plan.deferred && !resuming) return true
+      if (plan.deferred && !resuming) {
+        progress.parked = { errors, reported }
+        return true
+      }
       await this.#announceRetry(test)
       await sleep(this.#config.timers, plan.delay)
     }
@@ -1154,6 +1207,15 @@ export class Executor {
   ): Promise<Outcome> {
     // Everything from here is the test's own time; the wait since it parked was the suite's.
     progress.parkedMs = this.#now() - parkedAt
+    const parked = progress.parked
+    progress.parked = undefined
+    if (this.#cancelled !== undefined && parked !== undefined) {
+      // A cancel came while the retry waited: the failed first attempt ends the test.
+      progress.failures.push(...parked.errors)
+      progress.reported.push(...parked.reported)
+      if (this.#keepsEarlierErrors()) progress.retryErrors.splice(-parked.reported.length)
+      return this.#finishTest(test, progress, scope.hold)
+    }
     await this.#announceRetry(test)
     await sleep(this.#config.timers, plan.delay)
     // jest-circus's retry loop (`rerunTest`): its attempts end, and the loop itself, with their own
@@ -1181,7 +1243,7 @@ export class Executor {
     const attempts = progress.attemptBase + progress.attempts
     if (skipped !== undefined && failures.length === 0) {
       this.#endTask(hold, 'test-end', test.id, 'skip', start, [], {
-        skipReason: 'dynamic',
+        skipReason: skipped.cancelled === true ? 'cancelled' : 'dynamic',
         ...(skipped.note === undefined ? {} : { note: skipped.note }),
         attempts,
         repeatIndex,
@@ -1258,6 +1320,7 @@ export class Executor {
       teardowns,
       inCallbacks: false,
       skipped: undefined,
+      abandon: undefined,
       deadline: undefined,
       invokeEnv: undefined,
       retryLoop,
@@ -1345,6 +1408,8 @@ export class Executor {
     // jest-circus dispatches `test_fn_start` whether or not the body runs.
     this.#pacing()?.owe(this.#cost('fnStart'))
     if (life !== undefined) await this.#tell(life, { type: 'fn-start', ref: test })
+    // A cancel that came during the `beforeEach` hooks keeps the body from starting.
+    if (this.#cancelled !== undefined && errors.length === 0) attempt.skipped ??= CANCELLED
     if (errors.length === 0 && attempt.skipped === undefined) await this.#runBody(test, attempt)
     if (eachHooks.afterEach.length > 0 || teardowns.length > 0) {
       // Each level's `afterEach` hooks, innermost first, then the teardowns `beforeEach` returned.
@@ -1511,16 +1576,19 @@ export class Executor {
           attempt,
           takesDone: takesDone(policy, test.arity, (test.rowArgs ?? NO_ARGS).length),
           at: test.location,
+          abandonable: true,
         }),
       )
     } catch (error) {
-      // `ctx.skip()` ends the test as skipped, not failed.
+      // `ctx.skip()` ends the test as skipped, not failed; so does a cancel that gave the body up.
       if (error instanceof SkipSignal) attempt.skipped = { note: error.note }
+      else if (error === this.#cancelled) attempt.skipped = CANCELLED
       else {
         threw = true
         failures.push(error)
       }
     }
+    attempt.abandon = undefined
     if (test.expectFail && policy.status.expectFail === 'body') reverseExpectFail(failures, test)
     attempt.errors.push(...failures)
     // A rejection nobody handled by now is the test's own (jest-circus `test_fn_success`).
