@@ -541,7 +541,12 @@ test('the offline re-install rebuilds the same packages, so the fingerprints agr
     }
     return finished(0)
   }
-  const record = await installRepo(repo, { workRoot: work, deps: fakeDeps(install), now: NOW })
+  const record = await installRepo(repo, {
+    workRoot: work,
+    deps: fakeDeps(install),
+    isolation: SEATBELT_HOST,
+    now: NOW,
+  })
   const seen: Call[] = []
   const outcome = await reinstallOffline(repo, {
     workRoot: work,
