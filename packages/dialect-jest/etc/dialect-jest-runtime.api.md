@@ -57,6 +57,9 @@ export function fromJestEnvironment(EnvironmentClass: JestEnvironmentClass, proj
 }>;
 
 // @public
+type HandleTestEvent = (event: never, state: never) => void | PromiseLike<void>;
+
+// @public
 export const jestEnvironment: Environment<"jest-environment", JestEnvironmentOptions>;
 
 // @public
@@ -74,6 +77,19 @@ export const jestEnvironmentConditions: EnvironmentConditions;
 
 // @public
 export const jestEnvironmentFor: EnvironmentResolver;
+
+// @public
+interface JestEnvironmentLike {
+    // (undocumented)
+    exportConditions?(): readonly string[];
+    // (undocumented)
+    readonly global: object;
+    handleTestEvent?: HandleTestEvent;
+    // (undocumented)
+    setup(): Promise<void>;
+    // (undocumented)
+    teardown(): Promise<void>;
+}
 
 // @public
 export interface JestEnvironmentOptions {
@@ -198,6 +214,18 @@ export interface JestObject extends JestTimerMembers<JestObject> {
     spyOn<T extends object, K extends SpyableKeys<T>>(object: T, key: K): SpiedMethod<Required<T>[K]>;
     spyOn<T extends object, K extends keyof T>(object: T, key: K, access: "get"): SpiedGetter<T[K]>;
     spyOn<T extends object, K extends keyof T>(object: T, key: K, access: "set"): SpiedSetter<T[K]>;
+}
+
+// @public
+interface JestRetryOptions {
+    // (undocumented)
+    readonly entireDescribe?: boolean;
+    // (undocumented)
+    readonly logErrorsBeforeRetry?: boolean;
+    // (undocumented)
+    readonly retryImmediately?: boolean;
+    // (undocumented)
+    readonly waitBeforeRetry?: number;
 }
 
 // @public

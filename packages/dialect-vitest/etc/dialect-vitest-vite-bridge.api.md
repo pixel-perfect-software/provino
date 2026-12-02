@@ -16,6 +16,9 @@ export interface LoadedViteBridge {
 // @public
 export function loadViteBridge(options: ViteBridgeOptions): Promise<LoadedViteBridge>;
 
+// @public (undocumented)
+type Rec = Record<string, unknown>;
+
 // @public
 export interface ViteBridgeOptions {
     readonly baseline?: readonly string[];

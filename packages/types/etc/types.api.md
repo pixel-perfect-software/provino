@@ -17,6 +17,9 @@ export type AffectedSelection = {
 };
 
 // @public
+type AnyConstructor = abstract new (...args: never[]) => unknown;
+
+// @public
 export type AnyFunction = (...args: never[]) => unknown;
 
 // @public
@@ -232,6 +235,17 @@ export type CloneSafe<T> = T extends Unclonable ? never : T extends Error ? Plai
     readonly module: string;
     readonly export: string;
 } ? CloneSafeRef<T> : T extends CloneLeaf | JsonValue ? T : T extends ReadonlyMap<infer K, infer V> ? T extends Map<K, V> ? Map<CloneSafe<K>, CloneSafe<V>> : ReadonlyMap<CloneSafe<K>, CloneSafe<V>> : T extends ReadonlySet<infer V> ? T extends Set<V> ? Set<CloneSafe<V>> : ReadonlySet<CloneSafe<V>> : { [K in keyof T]: CloneSafe<T[K]>; };
+
+// @public
+type CloneSafeError<T> = [UnclonableKeys<T> | Exclude<keyof T, keyof Error>] extends [never] ? T : never;
+
+// @public
+type CloneSafeRef<T> = T extends {
+    readonly __fn: unknown;
+} ? never : { [K in keyof T]: K extends "__fn" ? T[K] : CloneSafe<T[K]>; };
+
+// @public (undocumented)
+type ColumnOf<Row extends readonly unknown[], I> = Row extends unknown ? I extends keyof Row ? Row[I] : never : never;
 
 // @public
 export interface CompiledModuleEvent {
@@ -1499,6 +1513,9 @@ export interface IstanbulRange {
     };
 }
 
+// @public (undocumented)
+type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never;
+
 // @public
 export interface JestAsyncTransformer<Config = unknown> extends Omit<JestSyncTransformer<Config>, "process" | "processAsync"> {
     // (undocumented)
@@ -2652,6 +2669,9 @@ export interface Pipeline extends ModuleTransformer {
 }
 
 // @public
+type PlainRecordKey = "__record";
+
+// @public
 export type PluginKeys = { readonly [N in keyof PluginRegistry & string as N extends ReservedConfigKey | DialectName ? never : N]?: PluginRegistry[N]; };
 
 // @public
@@ -2733,6 +2753,16 @@ export type ProcessObject = "per-file" | "shared";
 
 // @public
 export interface ProjectConfig extends BaseConfig, ProjectKeys, DialectKeys, PluginKeys {}
+
+// @public
+interface ProjectKeys {
+    readonly alsoServe?: readonly DialectName[];
+    readonly dialect?: DialectName;
+    // (undocumented)
+    readonly name?: string;
+    // (undocumented)
+    readonly root?: string;
+}
 
 // @public
 export type PromiseVoice = "" | "resolves" | "rejects";
@@ -2946,6 +2976,12 @@ export interface ResolverOptions {
 export type ResolveSnapshotPath = (testPath: string, extension: string) => string;
 
 // @public
+type RowColumns<Row extends readonly unknown[]> = number extends Row["length"] ? [...Row] : IsUnion<Row["length"]> extends true ? [...Row] : Zip<Shape<Row["length"]>, Row> extends (infer Columns extends unknown[]) ? Columns : never;
+
+// @public
+type RpcArgs<Method> = Method extends ((...args: infer A) => unknown) ? Readonly<A> : never;
+
+// @public
 export type RpcCall<Methods> = { readonly [K in keyof Methods & string]: {
         readonly t: "call";
         readonly id: number;
@@ -2968,6 +3004,9 @@ export type RpcReply<Methods> = {
     readonly ok: false;
     readonly error: SerializedError;
 };
+
+// @public
+type RpcResult<Methods> = { [K in keyof Methods]: Methods[K] extends ((...args: never) => infer R) ? Awaited<R> : never; }[keyof Methods];
 
 // @public
 export type RpcSchema<Methods> = { readonly [K in keyof Methods]: Methods[K] extends ((...args: infer A) => infer R) ? [A] extends [CloneSafe<A>] ? [Awaited<R>] extends [CloneSafe<Awaited<R>>] ? Methods[K] : never : never : never; };
@@ -3356,6 +3395,9 @@ export interface SerializedTransformConfig {
     // (undocumented)
     readonly rules: readonly SerializedTransform[];
 }
+
+// @public
+type Shape<N extends number, S extends unknown[] = []> = S["length"] extends N ? S : Shape<N, [...S, unknown]>;
 
 // @public
 export type ShapeTestError = (error: unknown, options: {
@@ -3889,6 +3931,15 @@ export interface TimingsFile {
 }
 
 // @public
+interface TopLevelKeys {
+    readonly coverage?: ConfigCoverage;
+    readonly execArgv?: readonly string[];
+    readonly maxWorkers?: number;
+    readonly pool?: PoolKind;
+    readonly projects?: readonly (ProjectConfig | string)[];
+}
+
+// @public
 export interface TraceEntry {
     // (undocumented)
     readonly kind: "hook:beforeAll" | "hook:afterAll" | "hook:beforeEach" | "hook:afterEach" | "test:start" | "test:end" | "mark";
@@ -4016,6 +4067,12 @@ export interface TransportFactory {
     readonly maxWorkers?: number;
     readonly sharesProcess?: boolean;
 }
+
+// @public
+type Unclonable = AnyFunction | AnyConstructor | symbol;
+
+// @public
+type UnclonableKeys<T> = { [K in keyof T]-?: T[K] extends Unclonable ? K : never; }[keyof T];
 
 // @public
 export type UnhandledErrorOrigin = "uncaughtException" | "unhandledRejection" | "late-done" | "late-registration" | "runner";
@@ -4174,6 +4231,9 @@ export type WorkerToCoordinator = {
 } | {
     readonly t: "stopped";
 } | RpcCall<CoordinatorMethods> | RpcReply<WorkerMethods>;
+
+// @public (undocumented)
+type Zip<S extends unknown[], Row extends readonly unknown[]> = { [I in keyof S]: ColumnOf<Row, I>; };
 
 // (No @packageDocumentation comment for this package)
 

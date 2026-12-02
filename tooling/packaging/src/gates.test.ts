@@ -2,7 +2,7 @@
 // with no release tag, and publint and attw refuse a pack whose entry points don't resolve.
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { describe, test } from 'provino'
+import { describe, expect, test } from 'provino'
 import { type ApiEntry, extract, publicApiChanged, reportBlocks } from './api-reports.ts'
 import { attwTarball, lintPackAsync, publintTarball } from './lint-pack.ts'
 import { packPackage, packPackageAsync } from './pack.ts'
@@ -73,6 +73,73 @@ describe('API Extractor gate (T1.6)', () => {
     assert.ok(!(result.report ?? '').includes('\r'))
   })
 
+  test('an untagged forgotten type needs no tag, and the report shows it as @public', () => {
+    const pkg = plantedPackage(
+      { name: '@provino/planted', version: '1.0.0', type: 'module' },
+      {
+        'dist/index.d.ts': [
+          'interface Opts {',
+          '    a: number;',
+          '}',
+          '/** @public */',
+          'declare function f(o: Opts): void;',
+          'export { f };',
+          '',
+        ].join('\n'),
+      },
+    )
+    const result = extract(entryOf(pkg), scratchDir('api-work'))
+    expect(result.errors).toEqual([])
+    expect(result.forgotten).toEqual(['Opts'])
+    expect(result.report).toContain('// @public (undocumented)\ninterface Opts {')
+  })
+
+  test('an untagged export still fails beside a forgotten type', () => {
+    const pkg = plantedPackage(
+      { name: '@provino/planted', version: '1.0.0', type: 'module' },
+      {
+        'dist/index.d.ts': [
+          'interface Opts {',
+          '    a: number;',
+          '}',
+          '/** @public */',
+          'declare function f(o: Opts): void;',
+          'declare function g(): void;',
+          'export { f, g };',
+          '',
+        ].join('\n'),
+      },
+    )
+    const result = extract(entryOf(pkg), scratchDir('api-work'))
+    expect(result.errors).toHaveLength(1)
+    expect(result.errors[0]).toMatch(/ae-missing-release-tag: "g"/)
+  })
+
+  test('an untagged export whose local name a forgotten type shares still fails', () => {
+    const pkg = plantedPackage(
+      { name: '@provino/planted', version: '1.0.0', type: 'module' },
+      {
+        // The export's local name is `Opts`, as is the forgotten type's in `b.d.ts`.
+        'dist/index.d.ts':
+          "export { Opts as Public } from './a.js';\nexport { f } from './b.js';\n",
+        'dist/a.d.ts': 'export interface Opts {\n    x: 1;\n}\n',
+        'dist/b.d.ts': [
+          '/** @internal */',
+          'interface Opts {',
+          '    y: 2;',
+          '}',
+          '/** @public */',
+          'export declare function f(o: Opts): void;',
+          '',
+        ].join('\n'),
+      },
+    )
+    const result = extract(entryOf(pkg), scratchDir('api-work'))
+    expect(result.forgotten).toEqual(['Opts'])
+    expect(result.errors).toHaveLength(1)
+    expect(result.errors[0]).toMatch(/ae-missing-release-tag: "Opts"/)
+  })
+
   const report = (body: string): string => `## API Report File\n\n\`\`\`ts\n\n${body}\n\n\`\`\`\n`
 
   test('a changed @public signature counts as a public change; a @beta one does not', () => {
@@ -102,6 +169,53 @@ describe('API Extractor gate (T1.6)', () => {
     // A package whose first report is committed has a new public API.
     assert.equal(publicApiChanged(undefined, one), true)
     assert.equal(publicApiChanged(undefined, report('// @beta\nexport function a(): void;')), false)
+  })
+
+  const exportedRow = '// @public\nexport function f(): Row;'
+
+  test('a forgotten type that first appears is no change; one whose shape changed is', () => {
+    const row = (shape: string): string => `// @public\ninterface Row {\n    a: ${shape};\n}`
+    expect(
+      publicApiChanged(report(exportedRow), report(`${exportedRow}\n\n${row('number')}`)),
+    ).toBe(false)
+    expect(
+      publicApiChanged(
+        report(`${exportedRow}\n\n${row('number')}`),
+        report(`${exportedRow}\n\n${row('string')}`),
+      ),
+    ).toBe(true)
+    const same = report(`${exportedRow}\n\n${row('number')}`)
+    expect(publicApiChanged(same, same)).toBe(false)
+  })
+
+  test('a forgotten type moving off @public, or onto it with a new shape, is a change', () => {
+    const public_ = report(`${exportedRow}\n\n// @public\ninterface Row {\n    a: number;\n}`)
+    const beta = report(`${exportedRow}\n\n// @beta\ninterface Row {\n    a: number;\n}`)
+    const betaOld = report(`${exportedRow}\n\n// @beta\ninterface Row {\n    a: string;\n}`)
+    expect(publicApiChanged(public_, beta)).toBe(true)
+    expect(publicApiChanged(betaOld, public_)).toBe(true)
+  })
+
+  test('a changed const enum is a change', () => {
+    const enums = (a: string): string =>
+      report(
+        `${exportedRow}\n\n// @public\nconst enum A {\n    ${a}\n}\n\n// @public\nconst enum B {\n    Y = 0\n}`,
+      )
+    expect(publicApiChanged(enums('X = 0'), enums('X = 1'))).toBe(true)
+  })
+
+  test('a change to either half of a merged forgotten declaration is a change', () => {
+    const merged = (shape: string): string =>
+      report(
+        `${exportedRow}\n\n// @public\ninterface Row {\n    a: ${shape};\n}\n\n// @public\nconst Row: unique symbol;`,
+      )
+    expect(publicApiChanged(merged('number'), merged('string'))).toBe(true)
+  })
+
+  test('a changed block whose name cannot be read is a change', () => {
+    const global = (type: string): string =>
+      report(`${exportedRow}\n\n// @public\ndeclare global {\n    var x: ${type};\n}`)
+    expect(publicApiChanged(global('number'), global('string'))).toBe(true)
   })
 })
 

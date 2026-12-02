@@ -258,9 +258,14 @@ const RUNNERS: Readonly<Record<Section, SectionRunner>> = {
       extractions.push(extract(entry, join(workDir, 'api')))
       await turn()
     }
-    for (const { entry, errors } of extractions) {
+    for (const { entry, errors, forgotten } of extractions) {
       for (const error of errors) {
         problems.push(`${entry.pkg.manifest.name} (${entry.name}): ${error}`)
+      }
+      if (forgotten.length > 0) {
+        notes.push(
+          `${entry.pkg.manifest.name} (${entry.name}): ${forgotten.length} forgotten exports in its report`,
+        )
       }
     }
     const usable = extractions.filter((extraction) => extraction.errors.length === 0)
