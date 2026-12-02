@@ -143,7 +143,7 @@ expectTypeOf<HappyDomEnvironmentOptions>().toEqualTypeOf<{
   readonly settings?: Readonly<Record<string, unknown>>
 }>()
 // @ts-expect-error the happy-dom `width` is a number
-const badWidth: HappyDomEnvironmentOptions = { width: '640' }
+export const badWidth: HappyDomEnvironmentOptions = { width: '640' }
 expectTypeOf<Pragmas>().toExtend<Readonly<Record<string, string | readonly string[]>>>()
 // @ts-expect-error an environment needs a name, `setup` and the rest
 defineEnvironment({ name: 'incomplete' })
