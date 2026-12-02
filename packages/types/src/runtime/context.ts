@@ -65,6 +65,12 @@ export interface DescribeRetry {
   readonly logErrorsBeforeRetry?: boolean | undefined
   /** Milliseconds to wait before each retry. */
   readonly waitBeforeRetry?: number | undefined
+  /**
+   * Whether a todo test below is reported once for each attempt that is dropped, as an attempt that
+   * started and ended retried (jest-circus reports a todo test's `test_done` for every describe
+   * attempt). Off, a dropped attempt reports nothing for a todo test.
+   */
+  readonly todoEachAttempt?: boolean | undefined
 }
 
 /**

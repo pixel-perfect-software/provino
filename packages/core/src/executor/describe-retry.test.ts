@@ -514,21 +514,31 @@ describe('describe retry', () => {
   test('a todo test is reported retried for a dropped attempt, and counts every attempt', async () => {
     const run = await runScript(({ describe }, step, runtime) => {
       describe('block', () => {
-        runtime.setDescribeRetry(retry(1))
+        runtime.setDescribeRetry(retry(1, { todoEachAttempt: true }))
         flaky(runtime.api, step, 'a', 1)
         runtime.api.test.todo('later')
       })
     })
-    const todo = eventsOf(run.events, 'test-attempt-end').filter((event) => event.state === 'skip')
     assert.deepEqual(
-      todo.map((event) => [event.attempt, event.willRetry]),
-      [[0, true]],
+      eventLog(run).filter((line) => !line.startsWith('hook')),
+      [
+        'file-collect-start',
+        'file-collect-end',
+        'suite-start block',
+        'test-start block > a',
+        'test-start block > later',
+        'attempt-start block > a 0/0',
+        'attempt-end block > a 0/0 fail will-retry',
+        'attempt-end block > later 0/0 skip will-retry',
+        'attempt-start block > a 1/0',
+        'attempt-end block > a 1/0 pass',
+        'test-end block > a pass',
+        'test-end block > later todo',
+        'suite-end block pass',
+        'file-end',
+      ],
     )
-    const ends = eventsOf(run.events, 'test-end').filter((event) => event.result.state === 'todo')
-    assert.deepEqual(
-      ends.map((event) => event.result.attempts),
-      [2],
-    )
+    assert.equal(run.results['block > later']?.attempts, 2)
   })
 
   test('setDescribeRetry says started once no block is being collected', async () => {

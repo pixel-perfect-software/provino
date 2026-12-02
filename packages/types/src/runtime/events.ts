@@ -76,6 +76,11 @@ export type RuntimeEvent =
       readonly t: number
     }
   | {
+      /**
+       * Pairs with a `test-attempt-start`, except for a todo test's dropped describe attempt
+       * (`DescribeRetry.todoEachAttempt`): that one is `state: 'skip'` with `willRetry: true` and has no
+       * start, since a todo test never starts an attempt.
+       */
       readonly type: 'test-attempt-end'
       readonly id: TaskId
       readonly attempt: number

@@ -471,6 +471,7 @@ function sharedMembers<J>(
           numRetries: Number.parseInt(String(numRetries), 10) || 0,
           logErrorsBeforeRetry: options.logErrorsBeforeRetry,
           waitBeforeRetry: Number(options.waitBeforeRetry ?? 0) || 0,
+          todoEachAttempt: true,
         })
         // jestAdapterInit.ts L111-L121: `state.hasStarted`.
         if (result === 'started') {
