@@ -729,6 +729,11 @@ export const lazyClaims: Claims = {
       'error',
       "Provino's lazy variables are its own API, so the value is ours: a test-scoped value read in a suite hook is `LAZY_SCOPE`, as under the neutral policy",
     ),
-    pending('T6.5', "the Vitest dialect's value is not pinned by a test yet"),
+    own(
+      'packages/dialect-vitest/src/dialect.test.ts',
+      'readInBeforeAll',
+      'error',
+      "Provino's lazy variables are its own API, so the value is ours: a test-scoped value read in a suite hook is `LAZY_SCOPE`, as under the neutral policy",
+    ),
   ),
 }

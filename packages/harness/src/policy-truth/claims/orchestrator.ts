@@ -13,11 +13,12 @@ import { vitestEnvironmentConditions } from '@provino/dialect-vitest/runtime'
 import { scanSource } from '@provino/loader/graph'
 import { globalSetupFailure as neutralGlobalSetupFailure } from '@provino/policy/behaviours'
 import type { EnvironmentRequest, GlobalSetupFailure } from '@provino/types'
-import { defaultFixturesRoot } from '../../fixture.ts'
+import { defaultFixturesRoot, MANIFEST_FILE, parseFixtureManifest } from '../../fixture.ts'
 import type { Golden } from '../../golden.ts'
 import { type Claims, each, golden, own, pending } from '../evidence.ts'
 import {
   capturedFile,
+  capturedJson,
   observation,
   observedOf,
   oneOf,
@@ -52,45 +53,63 @@ const processObjectOf = (g: Golden, prefix: string, isolated = '0'): string => {
   if (values.length === 0) throw new Error(`${g.suite} (${g.runner}) has no test "${prefix}..."`)
   return values.every((value) => value === isolated) ? 'per-file' : 'shared'
 }
+/** The runs a watch golden's run log holds (`observed.runs`). */
+const watchRunsOf = (
+  g: Golden,
+): readonly { readonly files?: unknown; readonly wasInterrupted?: unknown }[] => {
+  const runs = (observedOf(g) as { readonly runs?: unknown }).runs
+  if (!Array.isArray(runs)) throw new Error(`${g.suite} (${g.runner}) has no run log`)
+  return runs
+}
+const recordedTimesVitestPending = pending(
+  'T11.16',
+  'no Vitest fixture records a run whose files have recorded times',
+)
 const affectedVitestPending = pending(
   'T11.16',
   "Vitest's `--changed` and its graph are not recorded; the neutral value stands until then",
 )
 
+/** Where a test said it ran (`where.ts`): the runner's own process, a forked child or a thread. */
+const PLACES: readonly string[] = ['inline', 'forks', 'threads']
 /**
- * Whether an `orchestrator-in-band-*` golden's files ran in the runner's own process: each test is
- * named `<file> runs in: <where>`, and every one must say the same.
+ * Whether a golden's files ran in the runner's own process: each test titled `<prefix><where>`
+ * names one place, and every one must name the same known place (`unknown` or a mix throws), so
+ * a run whose place was misread is no evidence.
  */
-const ranInBand = (g: Golden): boolean => {
+const ranInBand = (g: Golden, prefix = ' runs in: '): boolean => {
   const places = new Set(
     titlesOf(g)
-      .filter((title) => title.includes(' runs in: '))
-      .map((title) => title.slice(title.indexOf(' runs in: ') + ' runs in: '.length)),
+      .filter((title) => title.includes(prefix))
+      .map((title) => title.slice(title.indexOf(prefix) + prefix.length)),
   )
-  if (places.size !== 1) {
+  const [place] = places
+  if (places.size !== 1 || place === undefined || !PLACES.includes(place)) {
     throw new Error(
       `${g.suite} (${g.runner}) ran its files in ${[...places].join(' and ') || 'no place'}`,
     )
   }
-  return places.has('inline')
+  return place === 'inline'
 }
 /**
- * The largest time each `orchestrator-in-band-*` fixture's global teardown gave a file
- * (`timings.json`): Jest's next run read it from its perf cache.
+ * The largest time a fixture's `before` entries gave a file in Jest's perf cache (their
+ * `timings`, which the recorder wrote there): Jest's next run read it.
  */
-const SLOWEST_RECORDED_MS: Readonly<Record<string, number>> = {
-  'policy/orchestrator-in-band-fast-20': 999,
-  'policy/orchestrator-in-band-slow-1000': 1000,
+const slowestRecordedMs = (g: Golden): number => {
+  const source = path.join(defaultFixturesRoot(), g.suite, MANIFEST_FILE)
+  const { before = [] } = parseFixtureManifest(readFileSync(source, 'utf8'), source)
+  const times = before
+    .flatMap((entry) => Object.values(entry.timings ?? {}))
+    .filter((time) => time !== null)
+  if (times.length === 0) throw new Error(`${g.suite} gives no file a recorded time`)
+  return Math.max(...times)
 }
 /** Whether a candidate `fastFileCount` predicts where the golden's files ran (all are fast). */
 const fastFileCountMatches = (g: Golden, value: unknown): boolean =>
   typeof value === 'number' && ranInBand(g) === g.files.length <= value
 /** Whether a candidate `slowMs` predicts where the golden's files ran (at most 20 of them). */
-const slowMsMatches = (g: Golden, value: unknown): boolean => {
-  const slowest = SLOWEST_RECORDED_MS[g.suite]
-  if (slowest === undefined) throw new Error(`${g.suite} names no recorded time`)
-  return typeof value === 'number' && ranInBand(g) === slowest < value
-}
+const slowMsMatches = (g: Golden, value: unknown): boolean =>
+  typeof value === 'number' && ranInBand(g) === slowestRecordedMs(g) < value
 
 /** The test files a `changed/*` listing golden holds (`--listTests`), root-relative. */
 const listedTests = (g: Golden): readonly string[] =>
@@ -369,26 +388,24 @@ export const orchestratorClaims: Claims = {
   'orchestrator.watch.initialRun': each(
     golden('watch/usage-watch', {
       read: (g) => {
-        const runs = (observedOf(g) as { readonly runs?: unknown }).runs
-        const [run] = Array.isArray(runs) ? (runs as { files?: { path?: unknown }[] }[]) : []
-        const files = (run?.files ?? []).map((file) => file.path)
+        const [run] = watchRunsOf(g)
+        const files = ((run?.files ?? []) as readonly { readonly path?: unknown }[]).map(
+          (file) => file.path,
+        )
         return oneOf(files, [
           ['changed', isDeepStrictEqual(files, ['a.test.ts'])],
           ['all', isDeepStrictEqual(files.toSorted(), ['a.test.ts', 'b.test.ts'])],
         ])
       },
     }),
-    pending('T9.11', "no Vitest fixture records a watch session's first run"),
+    pending('T11.16', "no Vitest fixture records a watch session's first run"),
   ),
   // A key during a run (`watch/key-during-run`): Jest's run log has the interrupted run with no
   // file, the one it killed left out. `provino`'s `jest-watch.test.ts` holds the bin to it.
   'orchestrator.watch.interruptedFiles': each(
     golden('watch/key-during-run', {
       read: (g) => {
-        const runs = (observedOf(g) as { readonly runs?: unknown }).runs
-        const [run] = Array.isArray(runs)
-          ? (runs as { files?: unknown; wasInterrupted?: unknown }[])
-          : []
+        const [run] = watchRunsOf(g)
         if (run?.wasInterrupted !== true || !Array.isArray(run.files)) {
           throw new Error(`${g.suite} (${g.runner}) has no interrupted run`)
         }
@@ -408,7 +425,7 @@ export const orchestratorClaims: Claims = {
       'packages/provino/test/jest-changed.test.ts',
       'orchestrator.changedFiles',
       JEST_CHANGED_FILES,
-      "jest-changed-files rebuilt: Jest's git, hg and sl commands, held to the 38 `changed/*` recordings through the bin; hg and sl to the real adapters' calls (D27)",
+      "jest-changed-files rebuilt: Jest's git, hg and sl commands, held to every `changed/*` recording through the bin; hg and sl to the real adapters' calls (D27)",
     ),
     affectedVitestPending,
   ),
@@ -647,27 +664,26 @@ export const orchestratorClaims: Claims = {
     golden('orchestrator-pool', { read: (g) => titleAfter(g, 'file a runs in: ') }),
   ),
   // Jest 30.5.2, given two workers, ran a single file inline (`policy/orchestrator-run-in-band`):
-  // `single`. Vitest forked it. The 20-files and 1000 ms numbers are read from
-  // `testSchedulerHelper.ts` (L10, L76); showing them needs a warm timings cache.
+  // `single`. Vitest forked it.
   'orchestrator.inBand.single': golden('orchestrator-run-in-band', {
-    read: (g) => titleAfter(g, 'the only file runs in: ') === 'inline',
+    read: (g) => ranInBand(g, 'the only file runs in: '),
   }),
-  // The `orchestrator-in-band-*` runs: a `before` run's global teardown sets each file's time in
-  // Jest's perf cache, then two workers. 20 files at 10 ms and one at 999 ms ran inline; 21 files at
-  // 10 ms forked, and so did two files at 10 ms and 1000 ms.
+  // The `orchestrator-in-band-*` runs: after a `before` run the recorder sets each file's time in
+  // Jest's perf cache (the entry's `timings`), then two workers. 20 files, 19 at 10 ms and one at
+  // 999 ms, ran inline; 21 files at 10 ms forked, and so did two files at 10 ms and 1000 ms.
   'orchestrator.inBand.fastFileCount': each(
     [
       golden('orchestrator-in-band-fast-20', { matches: fastFileCountMatches }),
       golden('orchestrator-in-band-fast-21', { matches: fastFileCountMatches }),
     ],
-    pending('B14', 'no Vitest fixture records a run whose files have recorded times'),
+    recordedTimesVitestPending,
   ),
   'orchestrator.inBand.slowMs': each(
     [
       golden('orchestrator-in-band-fast-20', { matches: slowMsMatches }),
       golden('orchestrator-in-band-slow-1000', { matches: slowMsMatches }),
     ],
-    pending('B14', 'no Vitest fixture records a run whose files have recorded times'),
+    recordedTimesVitestPending,
   ),
   // Jest 30.5.2's `--shard=i/3` over 8 files (`cli/shard-1-of-3` to `-3-of-3`): each shard ran the
   // slice of the sha1 order of the paths (3, 3, 2 files), which a path-sorted slice would not give.
@@ -685,7 +701,7 @@ export const orchestratorClaims: Claims = {
       golden('cli/vitest-shard-3-of-3', { read: vitestShardSplit }),
     ],
   ),
-  // Three files run in band, two with times a `before` run's global teardown set (300 and 200 ms)
+  // Three files run in band, two with times a `before` entry's `timings` set (300 and 200 ms)
   // and one with none (`orchestrator-sequence-unknown-first`): Jest ran the one with no time first.
   'orchestrator.sequence.unknownFirst': each(
     golden('orchestrator-sequence-unknown-first', {
@@ -698,8 +714,8 @@ export const orchestratorClaims: Claims = {
       },
     }),
     pending(
-      'B21',
-      "T9.6's sequencer; a recorded run lists files by path, so the order needs the sequencer's own code in a fixture (D27)",
+      'T11.16',
+      'no Vitest fixture records the order its sequencer runs files with and without a recorded time in',
     ),
   ),
   'orchestrator.globalSetup.signature': golden('orchestrator-global-setup', {
@@ -810,10 +826,10 @@ export const reportClaims: Claims = {
   'report.resultStatusSkipped': each(
     golden('cli/json-file-states', {
       read: (g) => {
-        const results = observedOf(g).json?.['.harness-out/jest.json'] as
-          | { readonly testResults?: readonly { readonly assertionResults?: readonly unknown[] }[] }
-          | undefined
-        const skipped = (results?.testResults ?? [])
+        const results = capturedJson(g, '.harness-out/jest.json') as {
+          readonly testResults?: readonly { readonly assertionResults?: readonly unknown[] }[]
+        }
+        const skipped = (results.testResults ?? [])
           .flatMap((file) => file.assertionResults ?? [])
           .find((test) => (test as { fullName?: unknown }).fullName === 'skipped one')
         if (skipped === undefined) throw new Error(`${g.suite} (${g.runner}) has no "skipped one"`)
@@ -821,7 +837,7 @@ export const reportClaims: Claims = {
       },
     }),
     pending(
-      'T11.8',
+      'T11.16',
       'no Vitest fixture records the word its JSON reporter uses for a skipped test',
     ),
   ),

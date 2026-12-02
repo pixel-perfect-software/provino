@@ -60,8 +60,8 @@ const CLAIM_KEYS: ReadonlySet<string> = new Set(Object.keys(CLAIMS))
  */
 const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   // Behaviour another bundle builds; its first fixture records the value.
-  'vitest orchestrator.inBand.fastFileCount': 'B14',
-  'vitest orchestrator.inBand.slowMs': 'B14',
+  'vitest orchestrator.inBand.fastFileCount': 'T11.16',
+  'vitest orchestrator.inBand.slowMs': 'T11.16',
   'vitest snapshot.inline.formatter': 'T7.11',
   'vitest snapshot.inline.writer': 'T7.11',
   'vitest snapshot.resolverFactory': 'T11.16',
@@ -74,7 +74,7 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest mock.messages.spy-namespace': 'T11.16',
   'vitest orchestrator.globalSetup.failure': 'T11.16',
   'vitest orchestrator.globalSetup.teardownOrder': 'T11.16',
-  'vitest orchestrator.sequence.unknownFirst': 'B21',
+  'vitest orchestrator.sequence.unknownFirst': 'T11.16',
   'vitest orchestrator.todoOnlyFile': 'T11.16',
   'vitest orchestrator.noTestsFile': 'T11.16',
   'vitest orchestrator.consoleOrigin': 'T11.16',
@@ -83,7 +83,7 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest module.stackFrameNames': 'T11.16',
   'vitest orchestrator.processObject': 'T11.16',
   'vitest orchestrator.windowIntrinsics': 'T11.16',
-  'vitest orchestrator.watch.initialRun': 'T9.11',
+  'vitest orchestrator.watch.initialRun': 'T11.16',
   'vitest orchestrator.watch.interruptedFiles': 'T11.16',
   'vitest orchestrator.changedFiles': 'T11.16',
   'vitest orchestrator.affected.extractor': 'T11.16',
@@ -94,11 +94,10 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest orchestrator.affected.graph': 'T11.16',
   'vitest orchestrator.affected.conditions': 'T11.16',
   'vitest report.listTestsForSingleFile': 'T11.16',
-  'vitest report.resultStatusSkipped': 'T11.8',
+  'vitest report.resultStatusSkipped': 'T11.16',
   'vitest coverage.globThresholdScope': 'B25',
   'vitest coverage.includeUntestedByDefault': 'B25',
   'vitest coverage.thresholdGrouping': 'B25',
-  'vitest lazy.readInBeforeAll': 'T6.5',
   'vitest core.errors.processListeners': 'T11.16',
   'vitest module.nativeLoadPatches': 'T11.16',
   'vitest core.errors.waitForUnhandledRejections': 'T11.16',
@@ -124,7 +123,6 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest coverage.thresholdMessages.aboveMaximumUncovered': 'B25',
   'vitest coverage.thresholdMessages.belowMinimum': 'B25',
   'vitest coverage.thresholdMessages.notFound': 'B25',
-  // B25 Phase 1's contract keys: each phase that builds the behaviour records both runners' values.
   // No fixture tells the value apart: D47 keeps the research value.
   'jest core.concurrency.limitHooks': 'D47',
   'jest expect.matcherNamespace': 'D47',
