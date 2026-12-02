@@ -647,3 +647,20 @@ test('a context is compiled once and can normalize many failures', () => {
   }
   assert.deepEqual([...fired].sort(), ['root', 'stack'])
 })
+
+test("placeholders: the babel-plugin-jest-hoist 'Allowed objects' list loses the running Node's own globals and keeps the rest", () => {
+  const placeholders = rule('placeholders')
+  const line = (names: readonly string[]): string =>
+    `    Invalid variable access: x\n    Allowed objects: ${names.join(', ')}.\n    Note: kept`
+  const jestOwn = ['__dirname', 'expect', 'jest', 'module', 'require', 'SomeNewName']
+  // Whatever globals the running Node has or later gains, the text is the same.
+  assert.equal(
+    placeholders(line(['Array', 'Map', 'console', 'process', 'URL', ...jestOwn])),
+    placeholders(
+      line(['Array', 'Map', 'console', 'process', 'URL', 'fetch', 'Storage', ...jestOwn]),
+    ),
+  )
+  assert.equal(placeholders(line(['Array', ...jestOwn])), line(jestOwn))
+  // Other text, and a line with no list, are not touched.
+  assert.equal(placeholders('Allowed objects: none here'), 'Allowed objects: none here')
+})

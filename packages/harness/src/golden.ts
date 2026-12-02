@@ -26,7 +26,7 @@ import { countersOf } from './internal/convert.ts'
  * `missing` when checking.
  * @public
  */
-export type RecordOutcome = 'written' | 'unchanged' | 'matches' | 'drift' | 'missing'
+export type RecordOutcome = 'written' | 'unchanged' | 'matches' | 'drift' | 'missing' | 'skipped'
 
 /**
  * A failure as a golden keeps it: no `raw`, because the runner's own text carries stack frames

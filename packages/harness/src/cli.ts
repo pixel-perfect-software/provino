@@ -92,7 +92,9 @@ async function record(command: RecordCommand): Promise<number> {
       produced.add(result.goldenPath)
       console.log(`${result.outcome.padEnd(9)} ${result.fixture} (${result.profile})`)
       if (result.workDir !== undefined) console.log(`          kept ${result.workDir}`)
-      if (result.outcome === 'drift') {
+      if (result.outcome === 'skipped') {
+        console.log('          golden recorded on other Node majors: not run here')
+      } else if (result.outcome === 'drift') {
         failed = true
         console.log(`${result.diff ?? ''}\n`)
       } else if (result.outcome === 'missing') {

@@ -18,6 +18,7 @@ import { convertVitest } from './convert-vitest.ts'
 import { readRunEnvironment } from './environment.ts'
 import { HarnessError } from './errors.ts'
 import {
+  checkedOnNode,
   type Fixture,
   type FixtureProfile,
   type FixtureRun,
@@ -901,6 +902,18 @@ export async function recordRead(
       `${fixture.id} does not list "${profile}" in its fixture.json`,
       { path: fixture.dir },
     )
+  }
+
+  // A golden whose text is Node's own (`nodeMajors`) is checked, and recorded, only on those majors:
+  // on another one it is left as it is, as the corpus checks leave it.
+  if (!checkedOnNode(fixture.manifest, profile)) {
+    return {
+      fixture: fixture.id,
+      runner: runnerOfProfile(profile),
+      profile,
+      goldenPath: goldenPath(fixture.dir, profile),
+      outcome: 'skipped',
+    }
   }
 
   if (runnerOfProfile(profile) === 'jest') {

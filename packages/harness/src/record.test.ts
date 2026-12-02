@@ -73,3 +73,32 @@ test('an exact run refuses a Jest config the fixture brings in its directory', a
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('a golden recorded for other Node majors is skipped, in a check and in a write, and never run', async () => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'node-majors-record-')))
+  try {
+    const dir = path.join(root, 'other-node')
+    await mkdir(dir)
+    await writeFile(
+      path.join(dir, 'fixture.json'),
+      JSON.stringify({
+        description: 'recorded on another Node',
+        runners: ['jest'],
+        nodeMajors: { jest: [1] },
+      }),
+    )
+    await writeFile(
+      path.join(dir, 'a.test.ts'),
+      "it('runs', () => { throw new Error('never run') })\n",
+    )
+    for (const check of [true, false]) {
+      const result = await recordFixture(dir, 'jest', { check })
+      assert.equal(result.outcome, 'skipped')
+    }
+    await assert.rejects(readFile(path.join(dir, '__goldens__', 'jest.json'), 'utf8'), {
+      code: 'ENOENT',
+    })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

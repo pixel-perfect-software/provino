@@ -65,6 +65,20 @@ const SLOW_FILE_HEADER = new RegExp(
   'gm',
 )
 
+// `babel-plugin-jest-hoist` lists the names a `jest.mock` factory may use (`Allowed objects: A, B.`),
+// and the list holds every global of the process that transforms, so it follows the Node version
+// (26.14 added `ErrorEvent`, `Storage`, `Temporal`, ...). The names the running Node has are
+// dropped, which leaves the ones Jest and the plugin add (`expect`, `jest`, `require`, ...).
+const ALLOWED_OBJECTS = /^([ \t]*Allowed objects: )([^\r\n]*?)(\.?)$/gm
+
+function withoutNodeGlobals(_line: string, head: string, names: string, end: string): string {
+  const own = new Set(Object.getOwnPropertyNames(globalThis))
+  return `${head}${names
+    .split(', ')
+    .filter((name) => !own.has(name))
+    .join(', ')}${end}`
+}
+
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
 const HEX_ADDRESS = /\b0x[0-9a-f]{8,}\b/gi
 
@@ -209,7 +223,12 @@ const SPECS: readonly RuleSpec[] = [
   {
     id: 'placeholders',
     scope: 'message',
-    run: (s) => s.replace(UUID, '<uuid>').replace(HEX_ADDRESS, '<addr>').replace(TMP_PATH, '<tmp>'),
+    run: (s) =>
+      s
+        .replace(UUID, '<uuid>')
+        .replace(HEX_ADDRESS, '<addr>')
+        .replace(TMP_PATH, '<tmp>')
+        .replace(ALLOWED_OBJECTS, withoutNodeGlobals),
   },
   {
     id: STACK_RULE_ID,
