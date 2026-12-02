@@ -358,7 +358,7 @@ describe('loadProject', () => {
 })
 
 interface ChildOptions {
-  /** Makes `process.features.typescript` false, as on Node 22.15 to 22.17. */
+  /** Makes `process.features.typescript` false, as on Node 22.15 to 22.17 without `--experimental-strip-types`. */
   readonly noStrip?: boolean
   readonly sourceMaps?: boolean
   readonly env?: Readonly<Record<string, string>>
@@ -478,6 +478,17 @@ describe('loadConfigFile: a TypeScript config Node cannot load', () => {
           'import { Mode } from "../shared/modes.ts"\nexport default { name: Mode.Fast }\n',
       },
       config: 'app/provino.config.ts',
+      value: { name: 'fast' },
+    },
+    {
+      title: 'a .ts helper with an enum, reached through a .mjs file',
+      files: {
+        'modes.ts': 'export enum Mode { Fast = "fast" }\n',
+        'reexport.mjs': 'export { Mode } from "./modes.ts"\n',
+        'provino.config.ts':
+          'import { Mode } from "./reexport.mjs"\nexport default { name: Mode.Fast }\n',
+      },
+      config: 'provino.config.ts',
       value: { name: 'fast' },
     },
     {

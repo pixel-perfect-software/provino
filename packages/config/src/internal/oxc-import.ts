@@ -29,6 +29,22 @@ function bare(url: string): string {
   return url.replace(/[?#].*$/, '')
 }
 
+/**
+ * The query the Oxc pass gives each file it reaches, so Node keys it apart from its own attempt.
+ * Node 22.15 keeps a module whose load failed (its refusal of a helper's `enum`) in its load
+ * cache by URL, and an import of that URL again rethrows the cached failure without calling a
+ * load hook; Node 24 and later drop it. One fixed value, so two Oxc loads of a config share a
+ * helper as two of Node's own loads do.
+ */
+const OXC_QUERY = 'provino-oxc'
+
+/** `url` with `OXC_QUERY` added to its query. */
+function oxcUrl(url: string): string {
+  const parsed = new URL(url)
+  parsed.searchParams.set(OXC_QUERY, '')
+  return parsed.href
+}
+
 /** A cheap test on the URL's text: a TypeScript file that isn't a package's. */
 function isOwnTypeScript(url: string): boolean {
   return (
@@ -49,17 +65,25 @@ function registerScopedHooks(
     loaded: { format?: string | null | undefined; source?: unknown },
   ) => { format?: string | null | undefined; source?: unknown; shortCircuit?: boolean } | undefined,
   mode: 'before' | 'after',
+  rekey = false,
 ): { deregister(): void } {
   const entry = pathToFileURL(file).href
   const reached = new Set<string>([entry])
   return registerHooks({
     resolve(specifier, context, nextResolve) {
       const result = nextResolve(specifier, context)
+      if (bare(specifier) === entry) return result
+      if (context.parentURL === undefined || !reached.has(bare(context.parentURL))) return result
+      reached.add(bare(result.url))
+      // `rekey`: an `import` of a file of the project gets a URL of its own (`OXC_QUERY`). A
+      // `require` keeps its URL: the CommonJS loader keys by file name, and drops a failed entry.
       if (
-        bare(specifier) === entry ||
-        (context.parentURL !== undefined && reached.has(bare(context.parentURL)))
+        rekey &&
+        result.url.startsWith('file:') &&
+        !result.url.includes('/node_modules/') &&
+        !context.conditions.includes('require')
       ) {
-        reached.add(bare(result.url))
+        return { ...result, url: oxcUrl(result.url) }
       }
       return result
     },
@@ -175,6 +199,7 @@ export async function importViaOxc(
       }
     },
     'before',
+    true,
   )
   try {
     return await importFresh(file)
