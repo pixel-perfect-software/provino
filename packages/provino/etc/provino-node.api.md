@@ -4,6 +4,8 @@
 
 ```ts
 
+import { StandardSchemaV1 } from '@standard-schema/spec';
+
 // @public
 export interface BlobChoiceOptions {
     readonly outputDir?: string;
@@ -44,6 +46,8 @@ export interface RunOptions {
     readonly coverage?: boolean;
     readonly cwd?: string;
     readonly detectOpenHandles?: boolean;
+    // @internal
+    readonly dialects?: readonly Dialect[];
     readonly emoji?: false;
     readonly env?: Readonly<Record<string, string | undefined>>;
     readonly fileTimeoutMs?: number;

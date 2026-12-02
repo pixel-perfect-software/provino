@@ -1,4 +1,6 @@
 // The public API of provino/node.
+
+import type { Dialect } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 import type { PoolKind } from 'provino/config'
 import {
@@ -26,6 +28,7 @@ expectTypeOf<RunOptions['config']>().toEqualTypeOf<string>()
 expectTypeOf<RunOptions['pool']>().toEqualTypeOf<PoolKind | undefined>()
 expectTypeOf<RunOptions['maxWorkers']>().toEqualTypeOf<number | undefined>()
 expectTypeOf<RunOptions['reporters']>().toEqualTypeOf<readonly ReporterChoice[] | undefined>()
+expectTypeOf<RunOptions['dialects']>().toEqualTypeOf<readonly Dialect[] | undefined>()
 expectTypeOf<RunOptions['signal']>().toEqualTypeOf<AbortSignal | undefined>()
 expectTypeOf<RunOptions['stderr']>().toEqualTypeOf<NodeJS.WritableStream | undefined>()
 expectTypeOf<RunOptions['stdout']>().toEqualTypeOf<{ write(chunk: string): unknown } | undefined>()
