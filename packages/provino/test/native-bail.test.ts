@@ -7,8 +7,9 @@ import { randomUUID } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { NormalizedRun } from '@provino/types'
 import { describe, expect, test } from 'provino'
-import { nativeProject, runBin } from './support.ts'
+import { nativeProject, nativeRunArgs, runBin } from './support.ts'
 
 /**
  * The failing file waits until the long file is running, so the bail always lands while the long
@@ -46,46 +47,20 @@ function files(marker: string): Record<string, string> {
   }
 }
 
-interface Report {
-  readonly files: ReadonlyArray<{
-    readonly file: string
-    readonly status: string
-    readonly tests: ReadonlyArray<{
-      readonly id: { readonly path: readonly string[] }
-      readonly status: string
-      readonly skipReason?: string
-    }>
-  }>
-  readonly success: boolean
-}
-
 describe('provino run --bail in a native project', () => {
   for (const bin of ['source', 'built'] as const) {
     for (const pool of ['forks', 'threads'] as const) {
       test(`stops the running files at the count (${bin} bin, ${pool})`, async () => {
         const marker = join(tmpdir(), `provino-native-bail-${process.pid}-${randomUUID()}`)
         const dir = await nativeProject(files(marker))
-        const args = [
-          'run',
-          '--config',
-          'provino.config.mjs',
-          '--pool',
-          pool,
-          '--maxWorkers',
-          '2',
-          '--bail',
-          '--reporter',
-          'normalized-json',
-          '--outputFile',
-          'results.json',
-          '--reporter',
-          'default',
-        ]
+        const args = [...nativeRunArgs(pool, 2), '--bail', '--reporter', 'default']
         const started = performance.now()
         const ran = await runBin(bin, args, { cwd: dir }).finally(() => rm(marker, { force: true }))
         const elapsedMs = performance.now() - started
         expect(ran.status, `${ran.stdout}\n${ran.stderr}`).toBe(1)
-        const report = JSON.parse(await readFile(join(dir, 'results.json'), 'utf8')) as Report
+        const report = JSON.parse(
+          await readFile(join(dir, 'results.json'), 'utf8'),
+        ) as NormalizedRun
         const tests = Object.fromEntries(
           report.files.map((file) => [
             file.file,
