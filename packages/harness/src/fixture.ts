@@ -1921,6 +1921,20 @@ export function checkedOnNode(
 }
 
 /**
+ * Why a fixture's golden for `profile` is not checked on `nodeMajor`, in one wording for the
+ * recorder and the corpus tests ("checked on Node 24 only (this is 26)"); `false` when it is
+ * checked.
+ */
+export function notCheckedOnNodeReason(
+  manifest: FixtureManifest,
+  profile: FixtureProfile,
+  nodeMajor: number = NODE_MAJOR,
+): string | false {
+  if (checkedOnNode(manifest, profile, nodeMajor)) return false
+  return `checked on Node ${manifest.nodeMajors?.[profile]?.join(', ')} only (this is ${nodeMajor})`
+}
+
+/**
  * `expectCrash` is a non-empty object from profiles of the fixture's own `runners` to the text
  * their crash must show.
  */

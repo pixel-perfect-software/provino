@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'provino'
 import { HarnessError } from './errors.ts'
+import { readIfExists } from './internal/guards.ts'
 import { recordFixture } from './record.ts'
 
 /** A one-test Jest fixture whose `run` is exact: the recorder adds nothing to its argv. */
@@ -72,4 +73,45 @@ test('an exact run refuses a Jest config the fixture brings in its directory', a
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+/** Runs `use` with a fresh temp directory and removes it afterwards. */
+async function withTempDir(use: (dir: string) => Promise<void>): Promise<void> {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'node-majors-record-')))
+  try {
+    await use(root)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+test('a golden recorded for other Node majors is skipped, in a check and in a write, and never run', async () => {
+  await withTempDir(async (root) => {
+    const dir = path.join(root, 'other-node')
+    await mkdir(dir)
+    await writeFile(
+      path.join(dir, 'fixture.json'),
+      JSON.stringify({
+        description: 'recorded on another Node',
+        runners: ['jest'],
+        nodeMajors: { jest: [1] },
+      }),
+    )
+    await writeFile(
+      path.join(dir, 'a.test.ts'),
+      "it('runs', () => { throw new Error('never run') })\n",
+    )
+    const golden = path.join(dir, '__goldens__', 'jest.json')
+    // No golden: a check reports it missing on every Node, a write leaves it alone.
+    assert.equal((await recordFixture(dir, 'jest', { check: true })).outcome, 'missing')
+    assert.equal((await recordFixture(dir, 'jest', { check: false })).outcome, 'skipped')
+    assert.equal(await readIfExists(golden), undefined)
+    // A golden that exists is neither run nor judged on another major.
+    await mkdir(path.dirname(golden))
+    await writeFile(golden, 'recorded elsewhere\n')
+    for (const check of [true, false]) {
+      assert.equal((await recordFixture(dir, 'jest', { check })).outcome, 'skipped')
+    }
+    assert.equal(await readIfExists(golden), 'recorded elsewhere\n')
+  })
 })

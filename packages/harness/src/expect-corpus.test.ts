@@ -14,11 +14,11 @@ import { vitestPolicy } from '@provino/dialect-vitest'
 import { resolvePolicy } from '@provino/policy'
 import { expectCorpusProblems } from './expect-corpus/compare.ts'
 import {
-  checkedOnNode,
   defaultFixturesRoot,
   type Fixture,
   type FixtureProfile,
   findFixtures,
+  notCheckedOnNodeReason,
   readFixture,
 } from './fixture.ts'
 import { corePolicyFor } from './runtime-corpus/profiles.ts'
@@ -34,9 +34,8 @@ test('the message corpus is there', () => {
 
 /** A golden whose text the Node major changes is checked only on the majors its `nodeMajors` lists. */
 function skipOn(fixture: Fixture, profile: FixtureProfile): string | false {
-  return checkedOnNode(fixture.manifest, profile)
-    ? false
-    : `the ${profile} golden is checked on Node ${fixture.manifest.nodeMajors?.[profile]?.join(', ')} only`
+  const reason = notCheckedOnNodeReason(fixture.manifest, profile)
+  return reason === false ? false : `the ${profile} golden is ${reason}`
 }
 
 for (const fixture of fixtures) {
