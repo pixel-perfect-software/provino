@@ -3,6 +3,9 @@
 import { moduleRef } from '@provino/policy'
 import type { ExpectPolicy, MatcherTableFactory } from '@provino/types'
 
+/** This package's worker entry, resolved once (`RESOLVE_CALL` reads the literal call). */
+const RUNTIME = import.meta.resolve('@provino/dialect-jest/internal/runtime')
+
 /**
  * Jest 30.5's `expect` policy.
  * @public
@@ -19,10 +22,7 @@ export const jestExpectPolicy: ExpectPolicy = {
   // research: track-07 L460 (36 matchers, no aliases; B08 has the 32 that aren't snapshots)
   // Resolved here, so the worker's loader finds it from any package (a bare specifier would
   // resolve from @provino/policy).
-  matcherTable: moduleRef<MatcherTableFactory>(
-    import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-    'jestExpectTable',
-  ),
+  matcherTable: moduleRef<MatcherTableFactory>(RUNTIME, 'jestExpectTable'),
   // claim: expect.outsideTestCounts (fixtures/expect/policies/assertions-outside-test)
   outsideTestCounts: 'next-test',
   // claim: expect.assertionCalls (fixtures/expect/policies/assertions-per-expect)

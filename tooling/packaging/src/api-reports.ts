@@ -31,8 +31,9 @@ function reportStem(pkg: WorkspacePackage, name: string): string {
 
 /**
  * The entry points whose API is reported: every `exports` entry with a source file, of the
- * packages D67 promises semver for, but `provino/internal/*`: the add-ons' engine (D187), which
- * promises no semver.
+ * packages D234 promises semver for (`SEMVER_PACKAGES`: `provino` and `@provino/dialect-jest`'s
+ * root), but every `internal/*` entry: the add-ons' engine in `provino` (D187) and
+ * `@provino/dialect-jest`'s own `internal/*` subpaths, which promise no semver.
  * @internal
  */
 export function apiEntries(packages: readonly WorkspacePackage[]): readonly ApiEntry[] {

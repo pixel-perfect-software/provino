@@ -70,8 +70,9 @@ export function inPackage(specifier: string, name: string): boolean {
 }
 
 /**
- * Whether an umbrella subpath (`./internal/jest-runtime`) or entry name (`internal/types`) is one
- * of the add-ons' engine entries: internal, with no API report and no semver promise.
+ * Whether a subpath (`./internal/jest-runtime`) or entry name (`internal/types`) is an `internal/*`
+ * entry of any package, `provino`'s engine entries for the add-ons and `@provino/dialect-jest`'s
+ * own (D234) alike: internal, with no API report and no semver promise.
  * @internal
  */
 export function isInternalEntry(subpathOrName: string): boolean {

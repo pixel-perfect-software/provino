@@ -6,6 +6,7 @@ import type { Golden } from '../../golden.ts'
 import { type Claims, corpus, each, golden, inert, own, pending } from '../evidence.ts'
 import {
   fileErrorOf,
+  JEST_RUNTIME_MODULE,
   ObservationError,
   observation,
   observedOf,
@@ -290,7 +291,7 @@ export const moduleClaims: Claims = {
       'packages/dialect-jest/src/runtime/format-mapper-miss.test.ts',
       'a single target prints as itself',
       {
-        module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
+        module: JEST_RUNTIME_MODULE,
         export: 'formatMapperMiss',
       },
       "jest-resolve's configuration error: `resolve/mapper-miss` records the text, and the provino end-to-end test holds the formatter to it",

@@ -21,6 +21,9 @@ import { type NormalizeOptions, readJestConfigs } from './normalize.ts'
 import { jestProjectToNeutral } from './to-neutral.ts'
 import type { JestGlobalConfig, JestLoadedConfig, JestProjectConfig } from './types.ts'
 
+/** This package's worker entry, resolved once (`RESOLVE_CALL` reads the literal call). */
+const RUNTIME = import.meta.resolve('@provino/dialect-jest/internal/runtime')
+
 export * from '@provino/dialect-jest/internal/results'
 export {
   JEST_NO_SCM_TEXT,
@@ -252,6 +255,6 @@ export const JEST_ENVIRONMENT_ADAPTER: {
   readonly module: string
   readonly export: 'jestEnvironment'
 } = {
-  module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
+  module: RUNTIME,
   export: 'jestEnvironment',
 }

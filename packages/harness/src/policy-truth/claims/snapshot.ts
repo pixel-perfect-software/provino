@@ -9,6 +9,8 @@ import {
   capturedFile,
   errorsOf,
   hasTest,
+  isJestRuntimeRef,
+  JEST_RUNTIME_MODULE,
   observedOf,
   oneOf,
   refTo,
@@ -103,7 +105,7 @@ const matcherStateUnder =
   (value: unknown): MatcherStateBuilder =>
   (source) => {
     if (value === null) return source
-    if (refTo('@provino/dialect-jest/internal/runtime', 'jestSnapshotStateView')(value)) {
+    if (isJestRuntimeRef(value, 'jestSnapshotStateView')) {
       return jestSnapshotStateView(source)
     }
     return undefined
@@ -359,7 +361,7 @@ export const snapshotClaims: Claims = {
   'snapshot.resolverFactory': each(
     golden('snapshot/resolver-custom', {
       matches: (g, value) =>
-        refTo('@provino/dialect-jest/internal/runtime', 'jestSnapshotResolver')(value) &&
+        isJestRuntimeRef(value, 'jestSnapshotResolver') &&
         typeof observedOf(g).files?.['__snaps__/written.test.ts.snap'] === 'string',
     }),
     pending('T11.16', "Vitest's `resolveSnapshotPath` comes with its config reader"),
@@ -508,7 +510,7 @@ export const snapshotClaims: Claims = {
       'packages/dialect-jest/src/runtime/snapshot-printer.test.ts',
       'the policy`s printer ref loads',
       {
-        module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
+        module: JEST_RUNTIME_MODULE,
         export: 'jestSnapshotPrinter',
       },
       'Jest 30.5 pretty-format, its plugin order and its words: the snapshot corpus holds the bytes, this test the ref',
@@ -562,7 +564,7 @@ export const expectClaims: Claims = {
       'packages/dialect-jest/src/runtime/expect-table.test.ts',
       'matcherTable',
       {
-        module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
+        module: JEST_RUNTIME_MODULE,
         export: 'jestExpectTable',
       },
       "the dialect's vendored matchers, which the expect corpus holds to every Jest message golden (T7.5)",

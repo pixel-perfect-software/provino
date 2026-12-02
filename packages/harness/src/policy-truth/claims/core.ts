@@ -16,6 +16,7 @@ import { type Claims, corpus, each, golden, own, pending } from '../evidence.ts'
 import {
   errorsOf,
   hasTest,
+  isJestRuntimeRef,
   observedOf,
   oneOf,
   refTo,
@@ -32,10 +33,6 @@ const heardOf = (g: Golden): string | null => observedOf(g).files?.['heard.txt']
 
 /** The seed `cli/randomize-seed-flat` ran with (`--seed=1234`). */
 const FLAT_SEED = 1234
-
-/** Whether a behaviour ref is `name`, exported from `@provino/dialect-jest/internal/runtime`. */
-const isJestRuntimeRef = (value: unknown, name: string): boolean =>
-  refTo('@provino/dialect-jest/internal/runtime', name)(value)
 
 /**
  * Whether the ref (the dialect's `core.shuffle`) is jest-circus's shuffle: `cli/randomize-seed-flat`

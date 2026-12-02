@@ -44,6 +44,9 @@ import { jestExpectPolicy } from './expect-policy.ts'
 import { jestHoistPolicy } from './hoist-policy.ts'
 import { jestMockPolicy } from './mock-policy.ts'
 
+/** This package's worker entry, resolved once (`RESOLVE_CALL` reads the literal call). */
+const RUNTIME = import.meta.resolve('@provino/dialect-jest/internal/runtime')
+
 /**
  * Jest 30.5's policy: every key the research gives a Jest value for, layered over the neutral
  * policy by `resolvePolicy`. This is `jestDialect.policy`, typed as the overrides it is (a
@@ -76,10 +79,7 @@ export const jestPolicy: PolicyOverrides = {
       // jest-circus 30.5.2's `_makeTimeoutMessage` (`src/runtime/timeout-message.ts`): `thrown:
       // "Exceeded timeout of 5000 ms for a test.` and its advice (`runtime/timeouts`,
       // `runtime/done-callback`, `runtime/done-hooks`).
-      message: moduleRef<FormatTimeout>(
-        import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-        'formatTimeout',
-      ),
+      message: moduleRef<FormatTimeout>(RUNTIME, 'formatTimeout'),
     },
     // research: track-05 L321
     nameSeparator: ' ',
@@ -92,28 +92,16 @@ export const jestPolicy: PolicyOverrides = {
     // research: track-01 L189
     nonPromiseReturn: 'fail',
     // jest-each 30.5.2's `formatTitle` and `interpolateVariables` (`src/each/`), exported by `/runtime`.
-    formatEachTitle: moduleRef<FormatEachTitle>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'formatEachTitle',
-    ),
+    formatEachTitle: moduleRef<FormatEachTitle>(RUNTIME, 'formatEachTitle'),
     // jest-circus 30.5's `prettyFormat(value, { maxDepth: 3 })` (`src/runtime/format-value.ts`) in the
     // messages `done` and a non-promise return build (runtime corpus `done-callback` agrees).
-    formatValue: moduleRef<FormatValue>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'formatValue',
-    ),
+    formatValue: moduleRef<FormatValue>(RUNTIME, 'formatValue'),
     // jest-circus 30.5.2's `shuffleArray` over pure-rand's xoroshiro128+ (`src/runtime/shuffle.ts`):
     // `--randomize --seed=N` gives Jest's order (`cli/randomize-seed-flat` and `-30` agree).
-    shuffle: moduleRef<ShuffleFactory>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'jestShuffle',
-    ),
+    shuffle: moduleRef<ShuffleFactory>(RUNTIME, 'jestShuffle'),
     // jest-circus 30.5.2's `formatNodeAssertErrors` (`src/runtime/node-assert-errors.ts`): a failed
     // `node:assert` call prints `assert.equal(received, expected)` and a diff (`cli/node-assert`).
-    shapeTestError: moduleRef<ShapeTestError>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'shapeTestError',
-    ),
+    shapeTestError: moduleRef<ShapeTestError>(RUNTIME, 'shapeTestError'),
     // The microtask turns jest-circus 30.5.2 puts between a file's functions. These are not tuned: each
     // value is the cost of the awaits one boundary passes in `jest-circus/build/index.js`, and the
     // recorded trace lines (the runtime corpus runs core against each one, every line) are sums of
@@ -367,10 +355,7 @@ export const jestPolicy: PolicyOverrides = {
     },
     // jest-resolve `resolver.ts` L1024-L1052 (`createNoMappedModuleFoundError`): a
     // `moduleNameMapper` rule matched and none of its targets resolved. Recorded: `resolve/mapper-miss`.
-    mapperMiss: moduleRef<FormatMapperMiss>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'formatMapperMiss',
-    ),
+    mapperMiss: moduleRef<FormatMapperMiss>(RUNTIME, 'formatMapperMiss'),
   },
   snapshot: {
     // research: track-01 L215, track-07 L468, track-11 L520
@@ -414,24 +399,15 @@ export const jestPolicy: PolicyOverrides = {
       prettierPath: null,
     },
     // Provino's own key (B23d B1): jest-snapshot 30.5.2's `SnapshotResolver.ts`, rebuilt.
-    resolverFactory: moduleRef<SnapshotResolverFactory>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'jestSnapshotResolver',
-    ),
+    resolverFactory: moduleRef<SnapshotResolverFactory>(RUNTIME, 'jestSnapshotResolver'),
     // Provino's own key (B23e, D128, compat): `this.snapshotState` as jest-snapshot 30.5.2's
     // `SnapshotState` shows it to a matcher, over Provino's state (`jestSnapshotStateView` says
     // which members); `ecosystem/image-snapshot-*` hold jest-image-snapshot's reads and writes, and
     // `ecosystem/custom-snapshot-*` jest-snapshot's own matchers called from a custom one.
-    contextView: moduleRef<SnapshotViewFactory>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'jestSnapshotStateView',
-    ),
+    contextView: moduleRef<SnapshotViewFactory>(RUNTIME, 'jestSnapshotStateView'),
     // Provino's own key (T7.10): Jest's `pretty-format` 30.5 with its plugin order, and its words.
     // Resolved here, so the worker's loader finds it from any package.
-    printer: moduleRef<SnapshotPrinterFactory>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'jestSnapshotPrinter',
-    ),
+    printer: moduleRef<SnapshotPrinterFactory>(RUNTIME, 'jestSnapshotPrinter'),
   },
   expect: jestExpectPolicy,
   orchestrator: {
@@ -469,10 +445,7 @@ export const jestPolicy: PolicyOverrides = {
     },
     // jest-runtime reads the environment's `exportConditions()`; the coordinator can't build the
     // class, so the behaviour answers for the packages Jest ships and `customExportConditions`.
-    environmentConditions: moduleRef<EnvironmentConditions>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'jestEnvironmentConditions',
-    ),
+    environmentConditions: moduleRef<EnvironmentConditions>(RUNTIME, 'jestEnvironmentConditions'),
     // Ours: Jest's `testMatch` is picomatch on the absolute path (`policy/orchestrator-match-path`).
     globMatchesOn: 'absolute-path',
     // Jest marks a suite skipped only when every test is pending (`cli/report-todo-only`, DV50).
@@ -650,19 +623,13 @@ export const jestDialect: Dialect<'jest'> = defineDialect({
   // Resolved here, so the worker's loader finds it from any package (a bare specifier would
   // resolve from @provino/policy).
   globals: {
-    factory: moduleRef<GlobalsFactory>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'jestGlobals',
-    ),
+    factory: moduleRef<GlobalsFactory>(RUNTIME, 'jestGlobals'),
     names: JEST_GLOBAL_NAMES,
   },
   // `createProjectLoader` hoists with it; `config` copies it to the worker by value (B13c).
   loader: { hoist: jestHoistPolicy },
   // A test file's `@jest-environment` docblock is resolved in the worker, from the project's root.
-  environmentResolver: moduleRef<EnvironmentResolver>(
-    import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-    'jestEnvironmentFor',
-  ),
+  environmentResolver: moduleRef<EnvironmentResolver>(RUNTIME, 'jestEnvironmentFor'),
   // Each module gets its own `jest`, as jest-runtime's `_createJestObjectFor(from)` does: a
   // `jest.mock` resolves from the module that calls it. Recorded: every Jest `mod-*` fixture whose
   // helper registers a mock (`mod-require-esm-helper`, `mod-adjacent`).
@@ -673,9 +640,6 @@ export const jestDialect: Dialect<'jest'> = defineDialect({
     // `jest-mock` from Provino's facade. `@jest/globals` never goes through `moduleNameMapper` or the resolver; the others yield to a rule.
     modules: JEST_SERVED_MODULES,
     mappable: JEST_MAPPABLE_MODULES,
-    factory: moduleRef<ModuleScopeFactory>(
-      import.meta.resolve('@provino/dialect-jest/internal/runtime'),
-      'jestModuleScope',
-    ),
+    factory: moduleRef<ModuleScopeFactory>(RUNTIME, 'jestModuleScope'),
   },
 })

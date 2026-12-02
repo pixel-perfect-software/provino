@@ -27,6 +27,13 @@ const node = (
 })
 
 describe('the real manifest', () => {
+  test("the Jest dialect's internal entries are its own (D234)", async () => {
+    const entry = (await loadManifest(MANIFEST_PATH)).nodes.find(
+      (n) => n.name === '@provino/dialect-jest/internal/runtime',
+    )
+    assert.equal(entry?.parent, '@provino/dialect-jest')
+  })
+
   test('has no problems', async () => {
     assert.deepEqual(validateManifest(await loadManifest(MANIFEST_PATH)), [])
   })
@@ -64,11 +71,6 @@ describe('subpath entries', () => {
     assert.equal(parents['@provino/a/internal/node'], '@provino/a')
     assert.equal(parents['@provino/a/plain'], '@provino/a')
     assert.equal(parents['@provino/a'], undefined)
-  })
-
-  test("the Jest dialect's internal entries are its own in the real manifest", () => {
-    const entry = real.nodes.find((n) => n.name === '@provino/dialect-jest/internal/runtime')
-    assert.equal(entry?.parent, '@provino/dialect-jest')
   })
 })
 

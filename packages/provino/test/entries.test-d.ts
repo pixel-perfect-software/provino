@@ -18,7 +18,9 @@ import type {
   ConfigError,
   ConfigResolve,
   ConfigTimeouts,
+  CoverageReporterName,
   IsolationTier,
+  MetricThresholds,
   PoolKind,
   ProjectConfig,
   ProvinoConfigInput,
@@ -34,11 +36,25 @@ import {
 } from 'provino/environment'
 import 'provino/globals'
 import {
+  type CoverageMetric,
+  type CoverageSummary,
   defaultReporter,
   defineReporter,
+  type FileInfo,
+  type FileResult,
+  type FileTask,
   type Reporter,
   type ReporterEvents,
+  type ReporterHandlers,
+  type RunEndReason,
+  type RunInfo,
   type RunSummary,
+  type RuntimeEventOf,
+  type SerializedError,
+  type SuiteTask,
+  type TaskResult,
+  type TestTask,
+  type WorkerExit,
 } from 'provino/reporters'
 
 // The entry is the native API (B27b) and the lazy variables, and no more.
@@ -167,11 +183,58 @@ defineReporter({})
 expectTypeOf(defaultReporter).toBeFunction()
 expectTypeOf<ReporterEvents['run:end']>().toEqualTypeOf<[summary: RunSummary]>()
 
+// A custom reporter can name every type its handlers receive, with no `@provino/types` (D234).
+expectTypeOf<RunEndReason>().toEqualTypeOf<
+  'passed' | 'failed' | 'interrupted' | 'terminated' | 'hangup'
+>()
+expectTypeOf<ReporterEvents['run:start']>().toEqualTypeOf<
+  [info: RunInfo, files: readonly FileInfo[]]
+>()
+expectTypeOf<ReporterEvents['file:end']>().toEqualTypeOf<[result: FileResult]>()
+expectTypeOf<ReporterEvents['file:end'][0]['file']>().toEqualTypeOf<FileInfo>()
+expectTypeOf<ReporterEvents['task:start'][0]>().toEqualTypeOf<SuiteTask | TestTask>()
+expectTypeOf<ReporterEvents['hook:start'][0]>().toEqualTypeOf<FileTask | SuiteTask>()
+expectTypeOf<ReporterEvents['coverage']>().toEqualTypeOf<[summary: CoverageSummary]>()
+expectTypeOf<ReporterEvents['error'][0]>().toEqualTypeOf<SerializedError>()
+expectTypeOf<ReporterEvents['test:attempt-end'][1]>().toEqualTypeOf<
+  RuntimeEventOf<'test-attempt-end'>
+>()
+expectTypeOf<FileResult['workerExit']>().toEqualTypeOf<WorkerExit | undefined>()
+expectTypeOf<FileResult['errors']>().toEqualTypeOf<readonly SerializedError[]>()
+expectTypeOf<TestTask['type']>().toEqualTypeOf<'test'>()
+expectTypeOf<TaskResult['errors']>().toEqualTypeOf<readonly SerializedError[]>()
+expectTypeOf<keyof CoverageSummary['totals']>().toEqualTypeOf<CoverageMetric>()
+expectTypeOf<ReporterHandlers['run:end']>().toEqualTypeOf<
+  ((summary: RunSummary) => void | Promise<void>) | undefined
+>()
+// A handler written against the exported types is a reporter.
+expectTypeOf({
+  name: 'mine',
+  'file:end': (result: FileResult) => {
+    void result.file.path
+  },
+}).toExtend<Reporter>()
+// @ts-expect-error a handler takes the event's own arguments: `run:end` gets a summary, not a file result
+const wrongHandler: Reporter = { name: 'bad', 'run:end': (result: FileResult) => void result }
+// @ts-expect-error there is no such event
+const wrongEvent: Reporter = { name: 'bad', 'file:finished': () => {} }
+
 // `provino/config`: the config types and the error a bad config throws.
 expectTypeOf<ProvinoConfigInput>().toExtend<ProjectConfig>()
 expectTypeOf<ConfigError>().toExtend<Error>()
 expectTypeOf<ProvinoConfigInput['pool']>().toEqualTypeOf<PoolKind | undefined>()
 expectTypeOf<ProvinoConfigInput['coverage']>().toEqualTypeOf<ConfigCoverage | undefined>()
+expectTypeOf<CoverageReporterName>().toBeString()
+expectTypeOf<'lcovonly'>().toExtend<CoverageReporterName>()
+expectTypeOf<'pdf'>().not.toExtend<CoverageReporterName>()
+expectTypeOf<MetricThresholds>().toEqualTypeOf<{
+  readonly statements?: number
+  readonly branches?: number
+  readonly functions?: number
+  readonly lines?: number
+}>()
+// @ts-expect-error a threshold is a number
+export const badThreshold: MetricThresholds = { lines: '80' }
 expectTypeOf<ProjectConfig['timeouts']>().toEqualTypeOf<ConfigTimeouts | undefined>()
 expectTypeOf<ProjectConfig['resolve']>().toEqualTypeOf<ConfigResolve | undefined>()
 expectTypeOf<ProjectConfig['isolation']>().toEqualTypeOf<IsolationTier | undefined>()

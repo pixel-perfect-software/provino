@@ -124,8 +124,9 @@ function knownKeys(
 /**
  * Whether `input` may need a dialect that `known` lacks: it names a `dialect` that isn't there,
  * or has an own key `knownKeys` doesn't hold (a dialect's options key, `jest`). Read before
- * `parseInput`, so it trusts
- * nothing: a key that turns out to be wrong is reported by `parseInput` as before.
+ * `parseInput`, so it trusts nothing: a key that turns out to be wrong is reported by
+ * `parseInput` as before. A config that still sets `dialects` (removed, D234) needs none: it is
+ * `CONFIG_UNKNOWN_KEY`, and loading an add-on first could fail on its version instead.
  * @internal
  */
 export function needsMoreDialects(
@@ -134,6 +135,7 @@ export function needsMoreDialects(
   topLevel: boolean,
 ): boolean {
   if (!isRecord(input)) return false
+  if ('dialects' in input) return false
   if (typeof input.dialect === 'string' && !known.some((d) => d.name === input.dialect)) return true
   const keys = new Set(knownKeys(input, known, topLevel))
   return Object.keys(input).some((key) => !keys.has(key))
@@ -523,8 +525,9 @@ function parseDefine(input: object): Readonly<Record<string, JsonValue>> | undef
  * Checks the keys `resolveProject` reads, and refuses the ones nothing handles yet. A key that
  * isn't one of them is `CONFIG_UNKNOWN_KEY`, unless it is the name of a dialect in `dialects` (the
  * caller's: the options of a dialect it doesn't give are not a key) or of a plugin the config
- * lists. A config has no `dialects` key of its own (D234): `dialect` names one of the caller's. `topLevel` is false for an inline project, which
- * takes none of the keys that belong to the whole run.
+ * lists. A config has no `dialects` key of its own (D234): `dialect` names one of the caller's.
+ * `topLevel` is false for an inline project, which takes none of the keys that belong to the
+ * whole run.
  * @internal
  */
 export function parseInput(

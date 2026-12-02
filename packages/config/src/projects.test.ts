@@ -257,13 +257,6 @@ describe('resolveProjects: loadDialects (B27e)', () => {
     assert.equal(calls, 1)
   })
 
-  test('a `dialects` key is an unknown key, never a list that replaces the loader (D234)', async () => {
-    await rejectsWith(
-      resolveCounting({ dialects: [pipe], dialect: 'pipe' as never } as never),
-      'CONFIG_UNKNOWN_KEY',
-    )
-  })
-
   test('a name the loaded dialects lack is still CONFIG_UNKNOWN_DIALECT, a typo CONFIG_UNKNOWN_KEY', async () => {
     const dialect = await rejectsWith(
       resolveCounting({ dialect: 'nope' as never }),

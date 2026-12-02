@@ -2,7 +2,7 @@
 import type {
   ContributionContracts,
   CoverageOptions,
-  DefineEnvironment,
+  Environment,
   EnvironmentHelper,
   EnvironmentInstance,
   EnvironmentTeardownReport,
@@ -16,24 +16,17 @@ import type {
 } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 
-declare const defineEnvironment: DefineEnvironment
 declare const environment: EnvironmentHelper
 
-const custom = defineEnvironment<'my-env', { port: number }>({
+const custom: Environment<'my-env', { port: number }> = {
   name: 'my-env',
   realms: ['context'],
   setup(ctx) {
     expectTypeOf(ctx.options.port).toEqualTypeOf<number>()
     return { global: globalThis, teardown() {} }
   },
-})
+}
 expectTypeOf(custom.name).toEqualTypeOf<'my-env'>()
-const inferred = defineEnvironment({
-  name: 'auto',
-  realms: ['worker'],
-  setup: () => ({ global: globalThis, teardown() {} }),
-})
-expectTypeOf(inferred.name).toEqualTypeOf<'auto'>()
 // Any environment, whatever its options, is a valid `environment` contribution.
 const contributed: ContributionContracts['environment'] = custom
 

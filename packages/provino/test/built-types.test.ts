@@ -112,7 +112,7 @@ describe('the built declarations, as a user compiles them', () => {
           "export const jest = defineConfig({ dialect: 'jest', jest: {} })",
           "export const vitest = defineConfig({ dialect: 'vitest', vitest: {} })",
           '// @ts-expect-error: a config has no dialects key (D234)',
-          'export const both = defineConfig({ dialects: [] })',
+          'export const noDialects = defineConfig({ dialects: [] })',
           '// @ts-expect-error: no dialect is called mocha',
           "export const unknown = defineConfig({ dialect: 'mocha' })",
           "export const custom = defineConfig({ dialect: 'custom', custom: { level: 1 } })",

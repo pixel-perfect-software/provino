@@ -85,7 +85,6 @@ export type {
 } from './dialect.ts'
 export type {
   BuiltinEnvironmentName,
-  DefineEnvironment,
   Environment,
   EnvironmentConfig,
   EnvironmentHelper,

@@ -196,13 +196,19 @@ describe('resolveProject', () => {
     })
 
     test('a `dialects` key is CONFIG_UNKNOWN_KEY: a config names its dialect with `dialect` (D234)', async () => {
-      const mine = defineDialect({ name: 'mine', version: '1', policy: {} })
+      let calls = 0
       const error = await rejectsWith(
-        resolveWith({ dialects: [mine], dialect: 'pipe' as never } as never, { dialects: [pipe] }),
+        resolveWith({ dialects: [] } as never, {
+          loadDialects: async () => {
+            calls++
+            return [pipe]
+          },
+        }),
         'CONFIG_UNKNOWN_KEY',
       )
       assert.match(error.message, /"dialects"/)
       assert.equal(error.subject, 'dialects')
+      assert.equal(calls, 0)
     })
 
     test('a dialect whose policy has an unknown key is CONFIG_INVALID, with the policy error as the cause', async () => {

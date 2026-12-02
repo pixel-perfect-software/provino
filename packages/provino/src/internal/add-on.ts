@@ -207,7 +207,7 @@ function ensureHook(): void {
         try {
           return nextResolve(target, from(base))
         } catch (error) {
-          if (target !== name && isSubpathNotExported(error)) {
+          if (isSubpathNotExported(error)) {
             let entry: string | undefined
             try {
               entry = nextResolve(name, from(base)).url
@@ -290,11 +290,10 @@ export function addOnSpecifier(
 
 /**
  * The root `provino`'s own static imports of an add-on resolve from: `provino jest`'s and
- * `provino vitest`'s files. The CLI
- * sets it once, from the project it runs (`main`); `run()` never does, so under a library caller
- * those imports resolve from `provino` itself, and each `run()` resolves its own `jestDialect` by
- * `addOnSpecifier`. Node keeps one module per URL: the first root an add-on comes from is the one
- * the process keeps.
+ * `provino vitest`'s files. The CLI sets it once, from the project it runs (`main`); `run()`
+ * never does, so under a library caller those imports resolve from `provino` itself, and each
+ * `run()` resolves its own `jestDialect` by `addOnSpecifier`. Node keeps one module per URL: the
+ * first root an add-on comes from is the one the process keeps.
  * @internal
  */
 export function setAddOnRoot(root: string): void {

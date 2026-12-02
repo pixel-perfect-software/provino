@@ -39,7 +39,7 @@ Dependencies point **down** the layers only. Same-layer edges are allowed only w
 
 Added by §6, created only when their phase arrives: `@provino/vitest-compat` and `@provino/jest-globals` (Phase 2 facades), `@provino/eslint-plugin` and `@provino/codemod-lazy` (Phase 4), `@provino/dialect-node-test` (Phase 4, private), the `provino-site` app (T12.18). `@provino/env-shared` only if two environment packages share `populateGlobal`. All are listed in the manifest already (`dir` is `null` for `provino-site` until T12.18 places it).
 
-**Subpath entries.** A manifest node named `<package>/<entry>` (`@provino/orchestrator/worker`, `@provino/snapshot/runtime`, `@provino/dialect-jest/node`, …) owns `packages/<package>/src/<entry>/**` and has its own rules; the package node owns the rest. Put a subpath entry's code in that directory.
+**Subpath entries.** A manifest node named `<package>/<entry>` (`@provino/orchestrator/worker`, `@provino/snapshot/runtime`, `@provino/dialect-jest/internal/node`, …) owns `packages/<package>/src/<entry>/**` and has its own rules; the package node owns the rest. Put a subpath entry's code in that directory.
 
 **Policy slices** (10): Track 1's nine plus `coverage`. B03's merge record is `docs/plan/bundles/B03.md`.
 

@@ -1,4 +1,4 @@
-// The public API of @provino/dialect-jest/internal/node (B14b): the Jest config reader and `jestNodeDialect`.
+// The entry @provino/dialect-jest/internal/node (B14b): the Jest config reader and `jestNodeDialect`.
 import {
   createJestConfigReader,
   findJestConfig,

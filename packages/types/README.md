@@ -1,10 +1,10 @@
 # @provino/types
 
-Shared types for Provino: the task tree, the runtime events, the wire protocol, the policy slices, dialects, extension contracts and config. **Types only:** the package has no runtime exports. Functions whose signatures live here (`defineHoistPolicy`, `defineEnvironment`, `defineReporter`, `createLoader`, `createResolver`) are implemented by the package that owns them and typed with the signature from here, e.g. `export const defineReporter: DefineReporter = (reporter) => reporter`. A few signatures here describe things that are not built yet: `inject` (the worker-side `inject`) and `LazyHost` (what the lazy variables will need from the executor).
+Shared types for Provino: the task tree, the runtime events, the wire protocol, the policy slices, dialects, extension contracts and config. **Types only:** the package has no runtime exports. Functions whose signatures live here (`defineHoistPolicy`, `defineReporter`, `createLoader`, `createResolver`) are implemented by the package that owns them and typed with the signature from here, e.g. `export const defineReporter: DefineReporter = (reporter) => reporter`. A few signatures here describe things that are not built yet: `inject` (the worker-side `inject`) and `LazyHost` (what the lazy variables will need from the executor).
 
 This package is a building block of [Provino](https://github.com/pixel-perfect-software/provino), a test runner for Jest projects, on npm as [`provino`](https://www.npmjs.com/package/provino). The `provino` package ships every `@provino/*` package inlined in one bundle, so you install `provino`, not this package.
 
-**Versioning:** this package has no API promise of its own: it ships at `provino`'s version, and what a user needs from it is re-exported from `provino`'s own entries (`provino/config`, `provino/environment`, `provino/reporters`), which are held to semver.
+**Versioning:** this package is `@beta` as a whole. There is no semver promise for it before 1.0, and its API can change in any release. What a user needs from it is re-exported from `provino`'s own entries (`provino/config`, `provino/environment`, `provino/reporters`), which are held to semver.
 
 | Area | Module | Owner |
 | --- | --- | --- |

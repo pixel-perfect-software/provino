@@ -31,6 +31,9 @@ import { projectJestRequireResolve } from '../jest-require.ts'
 import { type CircusConfig, createCircusMirror, type HandleTestEvent } from './circus-mirror.ts'
 import { installWindowTimers } from './window-timers.ts'
 
+/** This package's worker entry, resolved once (`RESOLVE_CALL` reads the literal call). */
+const RUNTIME = import.meta.resolve('@provino/dialect-jest/internal/runtime')
+
 /**
  * What the adapter is given (JSON, so it crosses to a worker): where the class is and the parts of
  * Jest's `projectConfig` an environment class reads.
@@ -372,7 +375,7 @@ export const jestEnvironmentFor: EnvironmentResolver = (request) => {
     : {}
   const docblock = isRecord(request.options) ? request.options : {}
   return {
-    module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
+    module: RUNTIME,
     export: 'jestEnvironment',
     options: {
       module: found,
