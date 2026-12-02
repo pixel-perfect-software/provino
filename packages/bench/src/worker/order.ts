@@ -4,7 +4,8 @@
 // broke:
 //   per file   file-collect-start < file-collect-end < (suites, tests, hooks) < file-end < fileDone
 //   per test   test-start < (test-attempt-start < its hook events < test-attempt-end)+ < test-end
-// A test that never started an attempt (skipped, todo) goes straight to test-end. Nothing for a
+// A test that never started an attempt (skipped, todo) goes straight to test-end, but for a todo
+// test's dropped describe attempt, a skip `test-attempt-end` that will retry, with no start. Nothing for a
 // test comes after its test-end, and nothing for a file after its file-end, except console output
 // and unhandled errors: the packer orders those before the file's fileDone, but a floating promise
 // can write after a test ended, and a failed teardown is charged after file-end. Files run one at
@@ -227,6 +228,8 @@ export function createOrderChecker(): OrderChecker {
         const state = test(event.id, 'test-attempt-end')
         if (state === undefined) return
         if (state.phase !== 'in-attempt' || state.attempt === undefined) {
+          // The one end with no start: a todo test's dropped describe attempt (`todoEachAttempt`).
+          if (state.attempt === undefined && event.state === 'skip' && event.willRetry) return
           return fail('test-attempt-end with no open attempt', event.id)
         }
         if (state.attempt.attempt !== event.attempt || state.attempt.repeat !== event.repeat) {

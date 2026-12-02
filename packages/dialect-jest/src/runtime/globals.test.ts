@@ -276,9 +276,9 @@ test('jest.retryTimes with entireDescribe sets the describe retry, as jest-runti
     g.jest.retryTimes(Number.NaN, { entireDescribe: true })
   }, jestCore)
   assert.deepEqual(seen, [
-    { numRetries: 2, logErrorsBeforeRetry: undefined, waitBeforeRetry: 0 },
-    { numRetries: 3, logErrorsBeforeRetry: true, waitBeforeRetry: 40 },
-    { numRetries: 0, logErrorsBeforeRetry: undefined, waitBeforeRetry: 0 },
+    { numRetries: 2, logErrorsBeforeRetry: undefined, waitBeforeRetry: 0, todoEachAttempt: true },
+    { numRetries: 3, logErrorsBeforeRetry: true, waitBeforeRetry: 40, todoEachAttempt: true },
+    { numRetries: 0, logErrorsBeforeRetry: undefined, waitBeforeRetry: 0, todoEachAttempt: true },
   ])
   assert.deepEqual(fileRetries, [])
 })

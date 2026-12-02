@@ -7,7 +7,6 @@ import net from 'node:net'
 import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
 import {
-  assertSandboxPlatform,
   BLOCKED_ATTEMPTS,
   evaluateProbe,
   listenOutsideRun,
@@ -16,6 +15,7 @@ import {
   runProbe,
   sandboxEnv,
   sandboxed,
+  sandboxKind,
   seatbeltProfile,
 } from './sandbox.ts'
 import { fakeDeps, finished, tempDir } from './test-support.ts'
@@ -128,9 +128,9 @@ test('sandboxed wraps a command in sandbox-exec with the profile file', () => {
 })
 
 test('only macOS has a sandbox yet', () => {
-  assert.doesNotThrow(() => assertSandboxPlatform('darwin'))
+  assert.equal(sandboxKind('darwin', {}), 'seatbelt')
   assert.throws(
-    () => assertSandboxPlatform('linux'),
+    () => sandboxKind('linux', {}),
     (error) => error instanceof HarnessError && error.code === 'HARNESS_CORPUS_NO_SANDBOX',
   )
 })

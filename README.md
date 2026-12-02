@@ -105,7 +105,7 @@ pnpm exec provino            # run every test file
 pnpm exec provino --watch    # rerun the files a change reaches
 ```
 
-A `.ts` config needs Node 22.18 or later; on 22.15 to 22.17 use `provino.config.mjs` ([why](wiki/native.md#the-config)). [Provino-native projects](wiki/native.md) has the config keys, the test API, mocks and watch mode.
+A `.ts` config loads on every supported Node ([how](wiki/native.md#the-config)). [Provino-native projects](wiki/native.md) has the config keys, the test API, mocks and watch mode.
 
 ### Coming from Jest
 
@@ -136,7 +136,7 @@ It reads your `jest.config.*` and transformers, writes snapshot files as Jest do
 
 ## 🚧 Not in place yet
 
-A native project has no `happy-dom` environment, no `isolation: 'realm'` and no coverage from saved reports (`--merge-reports`) yet (all Planned), and `snapshotResolver` and `toMatchFileSnapshot` are Not planned. [Provino-native projects](wiki/native.md#not-there-yet) has the table.
+A native project has no `isolation: 'realm'` and no coverage from saved reports (`--merge-reports`) yet (all Planned), and `snapshotResolver` and `toMatchFileSnapshot` are Not planned. [Provino-native projects](wiki/native.md#not-there-yet) has the table.
 
 Under `provino jest`, a flag Provino can't run yet is refused by name, and [Jest compatibility](wiki/compatibility.md) lists every gap. `provino vitest` runs much of a Vitest project's command line, but it isn't a supported path yet; a Vitest suite can move to [native](wiki/native.md).
 

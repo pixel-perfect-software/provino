@@ -16,6 +16,8 @@ import {
 import type { ConfigError, ProjectConfig, ProvinoConfigInput } from 'provino/config'
 import {
   defineEnvironment,
+  type HappyDomEnvironmentOptions,
+  happyDomEnvironment,
   jsdomEnvironment,
   nodeEnvironment,
   type Pragmas,
@@ -133,6 +135,15 @@ expectTypeOf(vitestDialect.name).toEqualTypeOf<'jest'>()
 expectTypeOf(defineEnvironment(nodeEnvironment)).toEqualTypeOf<Environment<'node'>>()
 expectTypeOf(nodeEnvironment).toExtend<Environment<'node'>>()
 expectTypeOf(jsdomEnvironment.name).toEqualTypeOf<'jsdom'>()
+expectTypeOf(happyDomEnvironment.name).toEqualTypeOf<'happy-dom'>()
+expectTypeOf<HappyDomEnvironmentOptions>().toEqualTypeOf<{
+  readonly url?: string
+  readonly width?: number
+  readonly height?: number
+  readonly settings?: Readonly<Record<string, unknown>>
+}>()
+// @ts-expect-error the happy-dom `width` is a number
+export const badWidth: HappyDomEnvironmentOptions = { width: '640' }
 expectTypeOf<Pragmas>().toExtend<Readonly<Record<string, string | readonly string[]>>>()
 // @ts-expect-error an environment needs a name, `setup` and the rest
 defineEnvironment({ name: 'incomplete' })

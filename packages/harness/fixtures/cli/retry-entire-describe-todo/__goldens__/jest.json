@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "cli/retry-entire-describe-todo",
+  "files": [
+    {
+      "file": "reported.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "reported.test.ts",
+            "path": [
+              "retried",
+              "fails first"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "retries": 1,
+          "location": {
+            "line": 9,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "reported.test.ts",
+            "path": [
+              "retried",
+              "written later"
+            ],
+            "dupIndex": 0
+          },
+          "status": "todo",
+          "errors": [],
+          "passingAssertions": 0,
+          "retries": 1,
+          "location": {
+            "line": 13,
+            "column": 8
+          }
+        },
+        {
+          "id": {
+            "file": "reported.test.ts",
+            "path": [
+              "retried",
+              "skipped"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "retries": 1,
+          "location": {
+            "line": 15,
+            "column": 8
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "files": {
+      "calls.txt": "start retried fails first\nresult retried fails first failed invocations=1 numPassingAsserts=0 failures=1\nresult retried written later todo invocations=1 numPassingAsserts=0 failures=0\nstart retried fails first\nresult retried fails first passed invocations=2 numPassingAsserts=1 failures=0\nresult retried written later todo invocations=2 numPassingAsserts=0 failures=0\n"
+    },
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 0,
+        "numFailedTests": 0,
+        "numPassedTestSuites": 1,
+        "numPassedTests": 1,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 1,
+        "numRuntimeErrorTestSuites": 0,
+        "numTodoTests": 1,
+        "numTotalTestSuites": 1,
+        "numTotalTests": 3,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": true,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [
+                  "retried"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "retried fails first",
+                "invocations": 2,
+                "location": {
+                  "column": 3,
+                  "line": 9
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "fails first",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [
+                  "retried"
+                ],
+                "duration": null,
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "retried written later",
+                "invocations": 2,
+                "location": {
+                  "column": 8,
+                  "line": 13
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "todo",
+                "title": "written later",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [
+                  "retried"
+                ],
+                "duration": null,
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "retried skipped",
+                "invocations": 2,
+                "location": {
+                  "column": 8,
+                  "line": 15
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "pending",
+                "title": "skipped",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/reported.test.ts",
+            "startTime": "<time>",
+            "status": "focused",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}

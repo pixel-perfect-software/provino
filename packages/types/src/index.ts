@@ -12,6 +12,7 @@ export type {
   BenchRecord,
   BenchResult,
   BenchSubject,
+  BenchTuning,
   IsolationMode,
   RunRef,
   WallStats,

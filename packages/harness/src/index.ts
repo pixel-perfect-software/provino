@@ -1,3 +1,4 @@
+export { CONTAINER_CANARY, CONTAINER_ENV } from './container.ts'
 export { convertJest } from './convert-jest.ts'
 export type { JestConvertOptions, VitestConvertOptions } from './convert-options.ts'
 export type { ProvinoConvertOptions } from './convert-provino.ts'

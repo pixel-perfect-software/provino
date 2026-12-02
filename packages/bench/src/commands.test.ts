@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { BenchRecord } from '@provino/types'
+import type { BenchRecord, BenchTuning } from '@provino/types'
 import { test } from 'provino'
 import { type CliDeps, runCli } from './commands.ts'
 import { BenchError } from './errors.ts'
 import type { ExecOutcome, ExecRequest } from './exec.ts'
-import { assertBenchRecord, parityOf, scratch } from './internal/test-helpers.ts'
+import {
+  assertBenchRecord,
+  parityOf,
+  pinnedRecordJson,
+  scratch,
+  TUNED,
+} from './internal/test-helpers.ts'
 import { makeRepo } from './internal/test-repo.ts'
 import type { StatusParity } from './parity.ts'
 
@@ -30,6 +36,9 @@ async function setup(
   options?: {
     readonly dirty?: boolean
     readonly repo?: boolean
+    readonly tuning?: BenchTuning | undefined
+    /** Reads that differ from one call to the next (the check, then the record's own). */
+    readonly readTuning?: () => BenchTuning | undefined
     readonly onRun?: (
       index: number,
       paths: { readonly dir: string; readonly out: string },
@@ -47,6 +56,11 @@ async function setup(
   const clockReadsAtRun: number[] = []
   let clockReads = 0
   const deps: CliDeps = {
+    ...(options?.readTuning === undefined
+      ? options !== undefined && 'tuning' in options
+        ? { readTuning: () => options.tuning }
+        : {}
+      : { readTuning: options.readTuning }),
     paths: { repoRoot, suitesRoot: join(dir, 'suites'), resultsDir: join(dir, 'results') },
     now: () => new Date(START + 1000 * clockReads++),
     exec: async (request) => {
@@ -569,4 +583,94 @@ test('run without --pool or --isolation keeps the plain subject ids', async (t) 
   const record = await readRecord(bench.out)
   assert.equal(record.results[0]?.subject.runner, 'provino:native')
   assert.ok(!record.results[0]?.subject.command.includes('--pool'))
+})
+
+test('a pinned run on a machine that is not tuned is refused before any run, naming each condition', async (t) => {
+  const bench = await setup(t, { tuning: { ...TUNED, smt: 'on', governor: 'powersave' } })
+  assert.equal(
+    await bench.run(runArgs(bench.out, '--label', 'pinned', '--warm', '10', '--cold', '5')),
+    1,
+  )
+  const text = bench.stderr.join('\n')
+  assert.match(text, /BENCH_NOT_PINNED/)
+  assert.match(text, /governor/)
+  assert.match(text, /smt/)
+  assert.doesNotMatch(text, /turbo/)
+  assert.equal(bench.calls.length, 0, 'no run may start on an untuned machine')
+  assert.equal(await exists(bench.out), false)
+})
+
+test('a pinned run where no tuning can be read (not Linux) is refused', async (t) => {
+  const bench = await setup(t, { tuning: undefined })
+  assert.equal(
+    await bench.run(runArgs(bench.out, '--label', 'pinned', '--warm', '10', '--cold', '5')),
+    1,
+  )
+  assert.match(bench.stderr.join('\n'), /BENCH_NOT_PINNED.*linux/s)
+  assert.equal(bench.calls.length, 0)
+})
+
+test('a pinned run on a tuned machine records the tuning and governor, and local and desktop do not need one', async (t) => {
+  const tuned = await setup(t, { tuning: TUNED })
+  assert.equal(
+    await tuned.run(runArgs(tuned.out, '--label', 'pinned', '--warm', '10', '--cold', '5')),
+    0,
+  )
+  const record = await readRecord(tuned.out)
+  assert.deepEqual(record.machine.tuning, TUNED)
+  assert.equal(record.machine.governor, undefined, 'the governor is in the tuning only')
+
+  const untuned = await setup(t, { tuning: { ...TUNED, turbo: 'on' } })
+  assert.equal(await untuned.run(runArgs(untuned.out, ...SHORT)), 0)
+  assert.equal((await readRecord(untuned.out)).machine.tuning?.turbo, 'on')
+})
+
+test('the record keeps the tuning read after the runs, and refuses a pinned one that drifted', async (t) => {
+  let reads = 0
+  const bench = await setup(t, {
+    readTuning: () => (reads++ === 0 ? TUNED : { ...TUNED, turbo: 'on' }),
+  })
+  assert.equal(
+    await bench.run(runArgs(bench.out, '--label', 'pinned', '--warm', '10', '--cold', '5')),
+    1,
+  )
+  assert.match(bench.stderr.join('\n'), /BENCH_NOT_PINNED.*turbo/s)
+  assert.ok(bench.calls.length > 0, 'the runs happened: the first read passed')
+  assert.equal(await exists(bench.out), false)
+})
+
+test('tuning prints each condition and exits 1 while one fails', async (t) => {
+  const good = await setup(t, { repo: false, tuning: TUNED })
+  assert.equal(await good.run(['tuning']), 0)
+  assert.match(good.stdout.join('\n'), /ok\s+governor/)
+  const bad = await setup(t, { repo: false, tuning: { ...TUNED, turbo: 'on' } })
+  assert.equal(await bad.run(['tuning']), 1)
+  const text = bad.stdout.join('\n')
+  assert.match(text, /FAIL turbo/)
+  assert.match(text, /fix: Intel: echo 1/)
+})
+
+test('pinned-days reads saved records and passes or fails the 3-day bar', async (t) => {
+  const bench = await setup(t, { repo: false })
+  const files: string[] = []
+  for (const [day, warm] of [
+    ['10', 1000],
+    ['11', 1005],
+    ['12', 995],
+  ] as const) {
+    const file = join(bench.dir, `day-${day}.json`)
+    await writeFile(file, pinnedRecordJson(`2026-12-${day}T08:00:00.000Z`, { warm }))
+    files.push(file)
+  }
+  assert.equal(await bench.run(['pinned-days', ...files]), 0)
+  assert.match(bench.stdout.join('\n'), /PASS/)
+
+  const drift = join(bench.dir, 'day-13.json')
+  await writeFile(drift, pinnedRecordJson('2026-12-13T08:00:00.000Z', { warm: 1200 }))
+  bench.stdout.length = 0
+  assert.equal(await bench.run(['pinned-days', ...files, drift]), 1)
+  assert.match(bench.stdout.join('\n'), /FAIL/)
+
+  assert.equal(await bench.run(['pinned-days', join(bench.dir, 'missing.json')]), 1)
+  assert.match(bench.stderr.join('\n'), /BENCH_DAYS_INVALID/)
 })

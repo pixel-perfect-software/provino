@@ -125,6 +125,12 @@
       "path": "packages/dialect-vitest/tsconfig.tests.json"
     },
     {
+      "path": "packages/env-happy-dom"
+    },
+    {
+      "path": "packages/env-happy-dom/tsconfig.tests.json"
+    },
+    {
       "path": "packages/env-jsdom"
     },
     {

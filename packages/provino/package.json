@@ -1,6 +1,6 @@
 {
   "name": "provino",
-  "version": "0.1.0-rc.17",
+  "version": "0.1.0",
   "description": "A fast, type-safe test runner for JavaScript and TypeScript. Native by default; provino jest runs a Jest suite as it is.",
   "keywords": [
     "test",
@@ -180,6 +180,7 @@
     "@provino/coverage": "workspace:*",
     "@provino/dialect-jest": "workspace:*",
     "@provino/dialect-vitest": "workspace:*",
+    "@provino/env-happy-dom": "workspace:*",
     "@provino/env-jsdom": "workspace:*",
     "@provino/env-node": "workspace:*",
     "@provino/env-shared": "workspace:*",
@@ -224,10 +225,14 @@
     "typescript-5.9": "catalog:"
   },
   "peerDependencies": {
+    "happy-dom": ">=21 <22",
     "jsdom": ">=26 <32",
     "vite": ">=6"
   },
   "peerDependenciesMeta": {
+    "happy-dom": {
+      "optional": true
+    },
     "jsdom": {
       "optional": true
     },

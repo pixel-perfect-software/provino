@@ -34,4 +34,4 @@ A test file's own `process`, made as jest-util 30.5's `createProcessObject` make
 
 ## Not here
 
-The jsdom environment, its setup and its error-event bridge: `@provino/env-jsdom`. happy-dom's environment is not built.
+The jsdom environment, its setup and its error-event bridge: `@provino/env-jsdom`. happy-dom's: `@provino/env-happy-dom`.

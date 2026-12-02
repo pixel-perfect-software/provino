@@ -1,6 +1,7 @@
 import type {
   BenchLabel,
   BenchRecord,
+  BenchTuning,
   HarnessEvent,
   IsolationMode,
   IsolationTier,
@@ -41,6 +42,15 @@ expectTypeOf<BenchLabel>().toEqualTypeOf<'local' | 'desktop' | 'pinned'>()
 // @ts-expect-error 'ci' is not a bench label
 const ci: BenchLabel = 'ci'
 void ci
+
+// A record's tuning is optional (read on Linux only), and turbo and SMT are closed sets, so a
+// value the kernel doesn't give can't be mistaken for "off".
+expectTypeOf<BenchRecord['machine']['tuning']>().toEqualTypeOf<BenchTuning | undefined>()
+expectTypeOf<BenchTuning['turbo']>().toEqualTypeOf<'off' | 'on' | 'unknown'>()
+expectTypeOf<BenchTuning['smt']>().toEqualTypeOf<'off' | 'on' | 'unsupported' | 'unknown'>()
+// @ts-expect-error turbo is off, on or unknown
+const turbo: BenchTuning['turbo'] = 'disabled'
+void turbo
 
 // Isolation reuses Provino's tiers.
 expectTypeOf<IsolationMode>().toEqualTypeOf<IsolationTier | 'runner-default'>()

@@ -65,6 +65,38 @@ const SLOW_FILE_HEADER = new RegExp(
   'gm',
 )
 
+// `babel-plugin-jest-hoist` lists the names a `jest.mock` factory may use (`Allowed objects: A, B.`),
+// and the list ends with every global of the process that transforms, so it follows the Node version
+// (26.14 added `ErrorEvent`, `Storage`, `Temporal`, ...) and, under Provino, the test's globals.
+// The rule keeps only the names the plugin itself adds beyond the environment's globals: the names
+// in its `ALLOWED_IDENTIFIERS` literal (babel-plugin-jest-hoist 30.5.0, `src/index.ts`) that no
+// Node has on `globalThis`. Everything else becomes one marker, so a list that lost its Node
+// globals still reads differently. Taken from the plugin's source, not from a dialect's list.
+const HOIST_OWN_NAMES: ReadonlySet<string> = new Set([
+  'Generator',
+  'GeneratorFunction',
+  'InternalError',
+  '__dirname',
+  '__filename',
+  'arguments',
+  'expect',
+  'exports',
+  'jest',
+  'module',
+  'require',
+])
+const NODE_GLOBALS_MARKER = '<node globals>'
+// Only the plugin's message: the "Invalid variable access:" line comes right before the list.
+const ALLOWED_OBJECTS =
+  /^([ \t]*Invalid variable access: [^\r\n]*\r?\n[ \t]*Allowed objects: )([^\r\n]*?)(\.?)$/gm
+
+function keepHoistOwnNames(_text: string, head: string, names: string, end: string): string {
+  const all = names.split(', ')
+  const kept = all.filter((name) => HOIST_OWN_NAMES.has(name))
+  const list = kept.length < all.length ? [NODE_GLOBALS_MARKER, ...kept] : kept
+  return `${head}${list.join(', ')}${end}`
+}
+
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
 const HEX_ADDRESS = /\b0x[0-9a-f]{8,}\b/gi
 
@@ -209,7 +241,12 @@ const SPECS: readonly RuleSpec[] = [
   {
     id: 'placeholders',
     scope: 'message',
-    run: (s) => s.replace(UUID, '<uuid>').replace(HEX_ADDRESS, '<addr>').replace(TMP_PATH, '<tmp>'),
+    run: (s) =>
+      s
+        .replace(UUID, '<uuid>')
+        .replace(HEX_ADDRESS, '<addr>')
+        .replace(TMP_PATH, '<tmp>')
+        .replace(ALLOWED_OBJECTS, keepHoistOwnNames),
   },
   {
     id: STACK_RULE_ID,

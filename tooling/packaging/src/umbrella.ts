@@ -42,6 +42,8 @@ export const WORKER_ENTRIES: Readonly<Record<string, string>> = {
   '@provino/policy/behaviours': 'worker/policy-behaviours',
   '@provino/env-node': 'worker/env-node',
   '@provino/env-jsdom': 'worker/env-jsdom',
+  // happy-dom's environment, loaded only by a project whose `environment` is `happy-dom` (D232).
+  '@provino/env-happy-dom': 'worker/env-happy-dom',
   // The native runtime (B27b, D186): the served `provino` module and its globals, for a project
   // with no dialect.
   '@provino/api': 'worker/api',
@@ -160,6 +162,17 @@ const BIN_LIGHT = new RegExp(
     `[\\\\/]packages[\\\\/]transform[\\\\/]src[\\\\/](?:v8cache[\\\\/](?:index|mode|native)\\.ts$|cache[\\\\/]store\\.ts$)`,
   ].join('|'),
 )
+
+/**
+ * The two leaves of the compile cache that the loading stack shares with the bin: the cache mode
+ * and the transform cache's store (with the `CACHEDIR.TAG` writer). Left to Rolldown, they share
+ * a chunk only while every entry that reaches one reaches the other: a dynamic import of
+ * `@provino/transform` from another graph (`@provino/config`'s Oxc fallback) split `store.ts`
+ * into a chunk of its own, one more file in every worker's cold start. Named for the chunk they
+ * always made.
+ */
+const COMPILE_CACHE_LEAVES =
+  /[\\/]packages[\\/]transform[\\/]src[\\/](?:v8cache[\\/]mode\.ts|cache[\\/]store\.ts)$/
 
 /**
  * The loading stack: the transform, the resolver and the loader. Their third-party packages are
@@ -371,6 +384,13 @@ export function umbrellaPasses(dir: string): UserConfig[] {
         // shared by the coordinator, the worker's entries and the dialect's runtime).
         codeSplitting: {
           groups: [
+            // The compile cache's two shared leaves, one chunk whatever graph reaches them.
+            {
+              name: 'mode',
+              test: COMPILE_CACHE_LEAVES,
+              priority: 6,
+              includeDependenciesRecursively: false,
+            },
             // The coordinator's own code (the run, discovery, the pool, reporters, config) in one
             // chunk, so a worker, which loads none of it, doesn't read it or the packages it
             // pulls (tinyglobby, picomatch): about 10 ms of a cold start.
