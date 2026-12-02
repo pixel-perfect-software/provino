@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ConfigEnv } from '@provino/types'
@@ -6,6 +7,8 @@ import { afterAll, beforeAll, describe, test } from 'provino'
 import { ConfigError } from './errors.ts'
 import { makeTempDir, rejectsWith, type TempDir } from './internal/test-support.ts'
 import { loadConfigFile, loadProject } from './load.ts'
+
+const LOAD_URL = new URL('./load.ts', import.meta.url).href
 
 const ENV: ConfigEnv = { command: 'run', mode: 'test' }
 
@@ -350,5 +353,138 @@ describe('loadProject', () => {
       loadProject(`${temp.dir}/missing.mjs`, { dialects: [], environments, ci: false }),
       'CONFIG_LOAD_FAILED',
     )
+  })
+})
+
+/**
+ * Loads `config` with `loadConfigFile` in a plain Node child, outside the Provino worker (whose
+ * loader would read the TypeScript itself), and returns what it gave, the error's message, and how
+ * many module requests named Oxc or `@provino/transform`.
+ */
+const NO_STRIP: readonly string[] = ['--experimental-strip-types']
+
+interface ChildLoad {
+  readonly value?: unknown
+  readonly error?: string
+  readonly oxc: number
+}
+
+function loadInChild(driver: string, config: string, flags: readonly string[]): ChildLoad {
+  const out = spawnSync(process.execPath, [...flags, '--conditions=provino-source', driver], {
+    env: {
+      ...process.env,
+      CONFIG: config,
+      LOAD_URL,
+      ...(flags === NO_STRIP ? { NO_STRIP: '1' } : {}),
+    },
+    encoding: 'utf8',
+  })
+  const last = out.stdout.trim().split('\n').at(-1) ?? ''
+  assert.ok(last.startsWith('{'), `no result from the child: ${out.stderr}`)
+  return JSON.parse(last) as ChildLoad
+}
+
+describe('loadConfigFile: a TypeScript config Node cannot load', () => {
+  let temp: TempDir
+  let driver: string
+  beforeAll(async () => {
+    temp = await makeTempDir()
+    driver = await temp.write(
+      'driver.mjs',
+      [
+        "import { registerHooks } from 'node:module'",
+        'const seen = []',
+        "if (process.env.NO_STRIP) Object.defineProperty(process.features, 'typescript', { value: false })",
+        'registerHooks({ resolve(s, c, next) { seen.push(s); return next(s, c) } })',
+        'const { loadConfigFile } = await import(process.env.LOAD_URL)',
+        'const oxc = () => seen.filter((s) => /oxc|provino.transform/.test(s)).length',
+        'try {',
+        "  const value = await loadConfigFile(process.env.CONFIG, { command: 'run', mode: 'test' })",
+        '  console.log(JSON.stringify({ value, oxc: oxc() }))',
+        '} catch (e) {',
+        '  const cause = e.cause ?? e',
+        '  console.log(JSON.stringify({ error: String(cause.stack ?? cause.message), oxc: oxc() }))',
+        '}',
+        '',
+      ].join('\n'),
+    )
+  })
+  afterAll(() => temp.dispose())
+
+  const STRIP = ['--experimental-strip-types']
+
+  test('loads a config with an enum', async () => {
+    const path = await temp.write(
+      'enum/provino.config.ts',
+      'enum Mode { Fast = "fast" }\nexport default { name: Mode.Fast }\n',
+    )
+    assert.deepEqual(loadInChild(driver, path, STRIP).value, { name: 'fast' })
+  })
+
+  test('loads a config with a parameter property and a namespace with values', async () => {
+    const path = await temp.write(
+      'param/provino.config.mts',
+      [
+        'class Box { constructor(public readonly value: string) {} }',
+        'namespace Names { export const base = "ns" }',
+        'export default { name: new Box(Names.base).value }',
+        '',
+      ].join('\n'),
+    )
+    assert.deepEqual(loadInChild(driver, path, STRIP).value, { name: 'ns' })
+  })
+
+  test('loads a .cts config with an enum', async () => {
+    const path = await temp.write(
+      'cts/provino.config.cts',
+      'enum E { A = 1 }\nmodule.exports = { name: String(E.A) }\n',
+    )
+    assert.deepEqual(loadInChild(driver, path, STRIP).value, { name: '1' })
+  })
+
+  test('loads a local .ts helper with an enum, imported by a plain config', async () => {
+    await temp.write('helper/modes.ts', 'export enum Mode { Fast = "fast" }\n')
+    const path = await temp.write(
+      'helper/provino.config.ts',
+      'import { Mode } from "./modes.ts"\nexport default { name: Mode.Fast }\n',
+    )
+    assert.deepEqual(loadInChild(driver, path, STRIP).value, { name: 'fast' })
+  })
+
+  test('a syntax error names the config file and its line', async () => {
+    const path = await temp.write(
+      'bad/provino.config.ts',
+      'enum E { A }\nexport default {\n  name: ,\n}\n',
+    )
+    assert.match(loadInChild(driver, path, STRIP).error ?? '', /provino\.config\.ts:3/)
+  })
+
+  test('a throw in the config points at the config line', async () => {
+    const path = await temp.write(
+      'throws/provino.config.ts',
+      'enum E { A }\nconst x: number = E.A\nexport default () => 1\nthrow new Error("boom")\n',
+    )
+    const { error } = loadInChild(driver, path, [...STRIP, '--enable-source-maps'])
+    assert.match(error ?? '', /boom[\s\S]*provino\.config\.ts:4/)
+  })
+
+  test('a config Node strips loads no Oxc module', async () => {
+    const path = await temp.write(
+      'plain/provino.config.ts',
+      'const n: string = "p"\nexport default { name: n }\n',
+    )
+    const loaded = loadInChild(driver, path, STRIP)
+    assert.deepEqual(loaded.value, { name: 'p' })
+    assert.equal(loaded.oxc, 0)
+  })
+
+  test('on a Node that does not strip, every .ts config goes through Oxc', async () => {
+    const path = await temp.write(
+      'off/provino.config.ts',
+      'enum E { A = "a" }\nexport default { name: E.A }\n',
+    )
+    const loaded = loadInChild(driver, path, NO_STRIP)
+    assert.deepEqual(loaded.value, { name: 'a' })
+    assert.ok(loaded.oxc > 0)
   })
 })
