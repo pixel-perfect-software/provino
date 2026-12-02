@@ -37,4 +37,4 @@ happy-dom 21 has `matchMedia`, `ResizeObserver`, `IntersectionObserver`, `scroll
 
 - `src/environment.test.ts`: on the real global, each case inside `guarded`: defaults, options, exact restore, a window per file, timers and frames, `instanceof`, the load errors (`loadHappyDom` with fake importers), the error codes.
 - `test/env-happy-dom.test-d.ts`: the public types.
-- `packages/provino/test/env-happy-dom.test.ts`: a native project end to end on the source and built bins, forks, threads and inline. `native-load.test.ts`: nothing of it loads unless named.
+- `packages/provino/test/env-happy-dom.test.ts`: a native project end to end on the source bin in every pool and the built bin on forks (window as global, a fresh window and global per file, a window frame cancelled at teardown). `native-load.test.ts`: nothing of it loads unless named.

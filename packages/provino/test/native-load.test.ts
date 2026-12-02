@@ -15,6 +15,7 @@ import { ADD_ON_DISTS, builtSources, chunkFiles, moduleRequests } from './dist.t
 import {
   type LoadLog,
   linkProvino,
+  NATIVE_HAPPY_DOM_CONFIG,
   packageCopy,
   readLoadLogs,
   runBuilt,
@@ -68,6 +69,9 @@ const NATIVE_FILES = {
 /** A native project's shape: one config, or `projects` of native sub-configs. */
 type Layout = 'single' | 'projects'
 
+/** The environment a single-config project names: none, or `happy-dom` (D232). */
+type Env = 'node' | 'happy-dom'
+
 /**
  * The dialect chunks of a build in `dist`, found by what they hold, not by what Rolldown named
  * them: the Jest and Vitest runtimes and leaves (`worker/jest-*.js`, `worker/vitest-runtime.js`),
@@ -103,7 +107,11 @@ function memoize<Value>(fn: (key: string) => Value): (key: string) => Value {
 }
 
 /** The native project laid out as `layout`, with `node_modules/provino` linked to `pkg`. */
-async function nativeProject(pkg: string, layout: Layout): Promise<string> {
+async function nativeProject(
+  pkg: string,
+  layout: Layout,
+  config: string = NATIVE_FILES.config,
+): Promise<string> {
   const files =
     layout === 'single'
       ? { 'tests/a.test.ts': NATIVE_FILES.a, 'tests/b.test.ts': NATIVE_FILES.b }
@@ -115,7 +123,7 @@ async function nativeProject(pkg: string, layout: Layout): Promise<string> {
         }
   const project = await makeProject(
     { 'package.json': '{"type":"module"}\n', ...files },
-    layout === 'single' ? NATIVE_FILES.config : "export default { projects: ['packages/*'] }\n",
+    layout === 'single' ? config : "export default { projects: ['packages/*'] }\n",
   )
   // Bare `provino` finds the config by name; makeProject writes `provino.config.mjs`.
   linkProvino(project.dir, pkg)
@@ -124,9 +132,13 @@ async function nativeProject(pkg: string, layout: Layout): Promise<string> {
 
 /** Runs `pkg`'s built bin (bare `provino`: the config is found) on a native project and reads what each process loaded. */
 const recordedRun = memoize((key: string): Promise<readonly LoadLog[]> => {
-  const [pkg = '', pool = 'forks', layout = 'single'] = key.split('|')
+  const [pkg = '', pool = 'forks', layout = 'single', env = 'node'] = key.split('|')
   return (async () => {
-    const dir = await nativeProject(pkg, layout as Layout)
+    const dir = await nativeProject(
+      pkg,
+      layout as Layout,
+      env === 'happy-dom' ? NATIVE_HAPPY_DOM_CONFIG : NATIVE_FILES.config,
+    )
     const logs = scratch('provino-native-loads-')
     const run = runBuilt(['--pool', pool], {
       cwd: dir,
@@ -141,8 +153,12 @@ const recordedRun = memoize((key: string): Promise<readonly LoadLog[]> => {
 })
 
 /** The run of `pkg` with `pool` and `layout` (one per combination for the whole file). */
-const runOf = (pkg: string, pool: 'forks' | 'threads', layout: Layout = 'single') =>
-  recordedRun([pkg, pool, layout].join('|'))
+const runOf = (
+  pkg: string,
+  pool: 'forks' | 'threads',
+  layout: Layout = 'single',
+  env: Env = 'node',
+) => recordedRun([pkg, pool, layout, env].join('|'))
 
 /** The `file:` paths a process loaded. */
 const pathsOf = ({ urls }: LoadLog): readonly string[] =>
@@ -157,15 +173,30 @@ function forbidden(pkg: string, processes: readonly LoadLog[]): string[] {
     for (const path of pathsOf(log)) {
       const posixPath = path.split(sep).join('/')
       if (BANNED.test(posixPath)) out.add(posixPath)
-      // D232: a native run that doesn't name `happy-dom` loads neither its environment nor the library.
-      if (/(?:^|\/)node_modules\/happy-dom\//.test(posixPath)) out.add(`happy-dom: ${posixPath}`)
-      if (path.startsWith(dist) && path.endsWith(join('worker', 'env-happy-dom.js')))
-        out.add('environment chunk: worker/env-happy-dom.js')
       for (const addOn of Object.values(ADD_ON_DISTS))
         if (path.startsWith(addOn + sep)) out.add(`add-on file: ${posixPath}`)
       if (path.startsWith(dist) && chunks.has(path.slice(dist.length).split(sep).join('/'))) {
         out.add(`dialect chunk: ${path.slice(dist.length).split(sep).join('/')}`)
       }
+    }
+  }
+  return [...out].sort()
+}
+
+/**
+ * The optional DOM pieces a run loaded (D232): `happy-dom`'s files, `jsdom`'s files and the
+ * happy-dom environment's chunk of `pkg`'s `dist`. A run that names no environment loads none.
+ */
+function loadedOf(pkg: string, processes: readonly LoadLog[]): string[] {
+  const dist = join(pkg, 'dist') + sep
+  const out = new Set<string>()
+  for (const log of processes) {
+    for (const path of pathsOf(log)) {
+      const posixPath = path.split(sep).join('/')
+      if (/(?:^|\/)node_modules\/happy-dom\//.test(posixPath)) out.add(`happy-dom: ${posixPath}`)
+      if (/(?:^|\/)node_modules\/jsdom\//.test(posixPath)) out.add(`jsdom: ${posixPath}`)
+      if (path.startsWith(dist) && path.endsWith(join('worker', 'env-happy-dom.js')))
+        out.add('environment chunk: worker/env-happy-dom.js')
     }
   }
   return [...out].sort()
@@ -242,37 +273,24 @@ describe('a native run loads nothing from Jest or Vitest (B27e, row 8)', () => {
         'no process loaded the native runtime (worker/api.js)',
       )
       assert.deepEqual(forbidden(PACKAGE, processes), [])
+      assert.deepEqual(loadedOf(PACKAGE, processes), [])
     })
   }
 
-  test('a project that names happy-dom loads its environment and the library, and the check sees it', async () => {
-    const project = await makeProject(
-      {
-        'package.json': '{"type":"module"}\n',
-        'tests/a.test.ts': NATIVE_FILES.a,
-        'tests/b.test.ts': NATIVE_FILES.b,
-      },
-      "export default { include: ['tests/**/*.test.ts'], environment: 'happy-dom' }\n",
-    )
-    linkProvino(project.dir, PACKAGE)
-    const logs = scratch('provino-native-happy-dom-')
-    const run = runBuilt(['--pool', 'forks'], {
-      cwd: project.dir,
-      bin: join(PACKAGE, 'dist', 'cli.js'),
-      preloads: ['load-recorder'],
-      env: { PROVINO_LOAD_LOG: logs },
-    })
-    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
-    const found = forbidden(PACKAGE, readLoadLogs(logs))
+  test('a project that names happy-dom loads its environment and the library, and no jsdom', async () => {
+    const found = loadedOf(PACKAGE, await runOf(PACKAGE, 'forks', 'single', 'happy-dom'))
     assert.ok(found.includes('environment chunk: worker/env-happy-dom.js'), found.join(', '))
     assert.ok(
       found.some((path) => path.startsWith('happy-dom: ')),
       found.join(', '),
     )
+    assert.ok(!found.some((path) => path.startsWith('jsdom: ')), found.join(', '))
   })
 
   test("projects: ['packages/*'] of native sub-configs loads no dialect either", async () => {
-    assert.deepEqual(forbidden(PACKAGE, await runOf(PACKAGE, 'forks', 'projects')), [])
+    const processes = await runOf(PACKAGE, 'forks', 'projects')
+    assert.deepEqual(forbidden(PACKAGE, processes), [])
+    assert.deepEqual(loadedOf(PACKAGE, processes), [])
   })
 
   test('a native worker starts with at most 10 files from the package', async () => {

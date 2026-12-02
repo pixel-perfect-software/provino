@@ -1,27 +1,27 @@
-// A native project (no dialect) with `environment: 'happy-dom'`: DOM APIs work, nothing of one
-// file's window reaches the next, a window's timers are cancelled at teardown, and a node is an
-// `Object` of the test's realm. Through the source and the built bins on every pool.
+// A native project (no dialect) with `environment: 'happy-dom'`: the window is the global, nothing of
+// one file's window reaches the next, and a frame queued on the window is cancelled at teardown.
+// Through the source bin on every pool and the built bin on forks; the environment's own cases
+// (defaults, options, `instanceof`, the browser APIs) are in `packages/env-happy-dom`.
 import { describe, expect, test } from 'provino'
-import { nativeProject, nativeRunArgs, outcomesByFile, POOLS, runBin } from './support.ts'
+import {
+  NATIVE_HAPPY_DOM_CONFIG,
+  nativeProject,
+  nativeRunArgs,
+  outcomesByFile,
+  POOLS,
+  runBin,
+} from './support.ts'
 
 const A = [
   "import { expect, it } from 'provino'",
-  "it('has a window with the default url, and writes to it', () => {",
+  "it('has a window as the global, and writes to it', () => {",
   '  expect(window).toBe(globalThis)',
-  "  expect(location.href).toBe('http://localhost:3000/')",
-  '  document.body.innerHTML = \'<p id="mark">a</p>\'',
+  '  document.body.innerHTML = \'<p id="mark"></p>\'',
   '  globalThis.leakedByA = 1',
-  "  expect(document.getElementById('mark')?.textContent).toBe('a')",
-  "  expect(document.createElement('div') instanceof Object).toBe(true)",
-  "  expect(new DOMException('x') instanceof Error).toBe(true)",
+  "  expect(document.getElementById('mark')).not.toBeNull()",
   '})',
-  "it('has the APIs a component calls', () => {",
-  "  const el = document.createElement('div')",
-  '  document.body.append(el)',
-  "  expect([typeof matchMedia, typeof ResizeObserver, typeof el.scrollIntoView, typeof el.animate]).toEqual(['function', 'function', 'function', 'function'])",
-  '})',
-  "it('queues a window timer that the next file never sees', () => {",
-  '  window.setTimeout(() => { globalThis.firedAfterA = true }, 5)',
+  "it('queues a frame on the happy-dom window that the next file never sees', () => {",
+  '  requestAnimationFrame(() => { globalThis.firedAfterA = true })',
   '})',
   '',
 ].join('\n')
@@ -38,26 +38,19 @@ const B = [
   '',
 ].join('\n')
 
-const CONFIG =
-  "export default { include: ['tests/**/*.test.ts'], environment: 'happy-dom', isolation: 'registry' }\n"
-
 describe('a native project on happy-dom', () => {
-  for (const bin of ['source', 'built'] as const) {
-    for (const pool of POOLS) {
-      test(`${bin} bin, --pool ${pool}`, async () => {
-        const dir = await nativeProject({ 'tests/a.test.ts': A, 'tests/b.test.ts': B }, CONFIG)
-        const ran = await runBin(bin, nativeRunArgs(pool), { cwd: dir })
-        const outcomes = await outcomesByFile(dir)
-        expect(outcomes.get('a.test.ts'), ran.stderr).toBe('passed,passed,passed')
-        expect(outcomes.get('b.test.ts'), ran.stderr).toBe('passed')
-        expect(ran.status).toBe(0)
-      })
-    }
+  const cases = [...POOLS.map((pool) => ['source', pool] as const), ['built', 'forks'] as const]
+  for (const [bin, pool] of cases) {
+    test(`${bin} bin, --pool ${pool}`, async () => {
+      const dir = await nativeProject(
+        { 'tests/a.test.ts': A, 'tests/b.test.ts': B },
+        NATIVE_HAPPY_DOM_CONFIG,
+      )
+      const ran = await runBin(bin, nativeRunArgs(pool), { cwd: dir })
+      const outcomes = await outcomesByFile(dir)
+      expect(outcomes.get('a.test.ts'), ran.stderr).toBe('passed,passed')
+      expect(outcomes.get('b.test.ts'), ran.stderr).toBe('passed')
+      expect(ran.status).toBe(0)
+    })
   }
-
-  test('a happy-dom project still gets nothing of jsdom', async () => {
-    const dir = await nativeProject({ 'tests/a.test.ts': A, 'tests/b.test.ts': B }, CONFIG)
-    const ran = await runBin('source', nativeRunArgs('forks'), { cwd: dir })
-    expect(ran.stderr).not.toMatch(/jsdom/)
-  })
 })

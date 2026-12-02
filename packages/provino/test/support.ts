@@ -808,6 +808,10 @@ export const NATIVE_CONFIG: string = "export default { include: ['tests/**/*.tes
 export const NATIVE_JSDOM_CONFIG: string =
   "export default { include: ['tests/**/*.test.ts'], environment: 'jsdom' }\n"
 
+/** `NATIVE_CONFIG` on the `happy-dom` environment. */
+export const NATIVE_HAPPY_DOM_CONFIG: string =
+  "export default { include: ['tests/**/*.test.ts'], environment: 'happy-dom' }\n"
+
 /**
  * A project with no dialect in a temp directory, removed after the test file: `package.json`
  * (`type: module`), `provino.config.mjs` (`config`), `files` and `node_modules/provino` linked to
