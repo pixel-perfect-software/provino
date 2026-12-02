@@ -23,6 +23,7 @@ import type {
   TaskId,
   TaskNode,
   TaskResult,
+  TestContext,
   TestTask,
 } from '@provino/types'
 import type { Clock } from '@sinonjs/fake-timers'
@@ -78,7 +79,7 @@ export async function runScript(
   overrides: CoreOverrides = {},
   options: Partial<RuntimeOptions> & RunFileOptions = {},
 ): Promise<ScriptRun> {
-  const { lines, fileId, collectOnly, shuffleSeed, lifecycle, ...runtimeOptions } = options
+  const { lines, fileId, collectOnly, shuffleSeed, lifecycle, signal, ...runtimeOptions } = options
   const events: RuntimeEvent[] = []
   const trace: string[] = []
   const step = (name: string): void => {
@@ -110,6 +111,7 @@ export async function runScript(
       ...(collectOnly === undefined ? {} : { collectOnly }),
       ...(shuffleSeed === undefined ? {} : { shuffleSeed }),
       ...(lifecycle === undefined ? {} : { lifecycle }),
+      ...(signal === undefined ? {} : { signal }),
     })
   } finally {
     clearInterval(keepAlive)
@@ -190,6 +192,14 @@ export function loaderWithOrderHooks(orderHooks: OrderHooks): BehaviourLoader {
       return real.load(behaviour)
     },
   }
+}
+
+/**
+ * A test or hook that takes the test context (`firstArg: 'context'`), typed as the runtime's API
+ * takes any function.
+ */
+export function ctxFn<Context extends TestContext>(fn: (ctx: Context) => unknown): never {
+  return fn as never
 }
 
 /** Lets promises that are already settled run their continuations (microtasks, no timers). */

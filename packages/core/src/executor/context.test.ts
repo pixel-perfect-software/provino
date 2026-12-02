@@ -3,10 +3,9 @@
 import assert from 'node:assert/strict'
 import type { TestContext } from '@provino/types'
 import { describe, test } from 'provino'
-import { eventsOf, runScript } from '../internal/test-support.ts'
+import { ctxFn, eventsOf, runScript } from '../internal/test-support.ts'
 
 const vitest = { firstArg: 'context' } as const
-const ctxFn = (fn: (ctx: TestContext) => unknown): never => fn as never
 
 describe('ctx.skip', () => {
   test('skip() ends the test as skipped, with the dynamic reason and no error', async () => {
