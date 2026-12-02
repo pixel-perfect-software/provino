@@ -146,7 +146,9 @@ describe('provino installed without an add-on (B27f, D187)', () => {
   test('an add-on of another version is refused before it links: one line, the pinned install, exit 1', () => {
     const pkg = alone()
     // A stand-in add-on in the project (its version not provino's) that would fail if it loaded.
-    // provino is outside the project, so finding it at all is the project-root resolution.
+    // provino is outside the project, so finding it at all is the project-root resolution. Its
+    // subpaths are an older add-on's (`./node`, not `./internal/node`, D234): the version is the
+    // answer, not Node's missing-subpath error.
     const dir = project(pkg, {
       'a.test.js': jestTest,
       'node_modules/@provino/dialect-jest/package.json': JSON.stringify({
