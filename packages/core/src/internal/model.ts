@@ -248,7 +248,7 @@ export interface AttemptState {
   inCallbacks: boolean
   /**
    * Set by `ctx.skip()`: the test ends as skipped, with this note, unless something failed. A
-   * cancel (`Runtime.cancel`) sets it with `cancelled`, and the test is skipped as `cancelled`.
+   * cancel (`RunFileOptions.signal`) sets it with `cancelled`, and the test is skipped as `cancelled`.
    */
   skipped: { readonly note: string | undefined; readonly cancelled?: true } | undefined
   /**
