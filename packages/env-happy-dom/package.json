@@ -38,6 +38,11 @@
   "peerDependencies": {
     "happy-dom": ">=21 <22"
   },
+  "peerDependenciesMeta": {
+    "happy-dom": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "happy-dom": "catalog:"
   }

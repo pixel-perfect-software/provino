@@ -38,6 +38,11 @@
   "peerDependencies": {
     "jsdom": ">=26 <32"
   },
+  "peerDependenciesMeta": {
+    "jsdom": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@types/jsdom": "catalog:",
     "jsdom": "catalog:",
