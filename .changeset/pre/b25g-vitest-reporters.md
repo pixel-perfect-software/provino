@@ -1,6 +1,0 @@
----
-"provino": patch
-"@provino/dialect-vitest": patch
----
-
-`provino vitest` builds Vitest 5.0.5's `junit` and `github-actions` reporters and hosts custom reporter modules. `--reporter=junit` (or `reporters: [['junit', options]]`) writes Vitest's JUnit document, with every option of Vitest's reporter (`suiteName`, `classnameTemplate`, `titleTemplate`, `suiteNameTemplate`, `ancestorSeparator`, `includeConsoleOutput`, `addFileAttribute`, `hostname`, `stackTrace`, `stdout`, `outputFile`) and each `annotate()` as a property, to the reporter's `outputFile`, `--outputFile.junit` or `.vitest/junit/output.xml`. `--reporter=github-actions` prints Vitest's error and annotation commands and appends its job summary to `GITHUB_STEP_SUMMARY`; on GitHub Actions with no reporter named it is added beside the default, as Vitest's default list does. A reporter module (`--reporter=./my-reporter.ts`, a package name, or `reporters: [['./my-reporter.ts', options]]`) and a reporter object placed in the config get Vitest's reporter hooks in Vitest's order, with the reported test modules, suites and cases; beside `default` and `json` too. A module that fails to load ends the run with Vitest's message and its cause. Before, each of these was refused.
