@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, it } from 'provino'
@@ -117,6 +117,68 @@ async function jestRanInBand(root: string, flags: readonly string[]): Promise<bo
   return pids.every((pid) => pid === String(child.pid))
 }
 
+/**
+ * Makes a run's first pass slow and its timings fast, so "the next run finds every file fast" holds
+ * on any machine: on a loaded one a file's first run (its environment, the first transform) can
+ * take over Jest's `SLOW_TEST_TIME` (1 s), and the next run would then not go in band. The project
+ * gets a `cacheDirectory` of its own, and `f0.test.js` busy-waits 1.2 s while `slow` is
+ * there, so the first run is always too slow; `fast` takes the marker out and rewrites every
+ * duration the runner recorded to 1 ms, so each runner still reads its own cache and decides.
+ */
+async function slowThenFast(root: string): Promise<{
+  /** Every duration Jest's test sequencer cached (`perf-cache-*`) made 1 ms. */
+  readonly fastJest: () => Promise<void>
+  /** Every duration Provino's results cache (`provino/results.json`) holds made 1 ms. */
+  readonly fastProvino: () => Promise<void>
+  /** The marker back, for the next runner's first run. */
+  readonly slow: () => Promise<void>
+}> {
+  const cache = join(root, '.cache')
+  const marker = join(root, 'slow')
+  const configFile = join(root, 'jest.config.json')
+  const config = JSON.parse(await readFile(configFile, 'utf8')) as object
+  await writeFile(configFile, JSON.stringify({ ...config, cacheDirectory: cache }))
+  const file = join(root, 'tests', 'f0.test.js')
+  await writeFile(
+    file,
+    `if (require('node:fs').existsSync(${JSON.stringify(marker)})) {\n  const end = Date.now() + 1200\n  while (Date.now() < end) {}\n}\n${await readFile(file, 'utf8')}`,
+  )
+  const slow = (): Promise<void> => writeFile(marker, '')
+  await slow()
+  return {
+    slow,
+    // @jest/test-sequencer 30.5.2 `cacheResults` (build/index.js L227-L240) writes
+    // `{ [path]: [failed, ms] }` to `perf-cache-<id>-<hash>` in the cache directory (L85-L91).
+    async fastJest() {
+      await rm(marker, { force: true })
+      const names = (await readdir(cache)).filter((name) => name.startsWith('perf-cache-'))
+      assert.ok(names.length > 0, `Jest cached no timings in ${cache}`)
+      for (const name of names) {
+        const timings = JSON.parse(await readFile(join(cache, name), 'utf8')) as Record<
+          string,
+          [number, number]
+        >
+        const fast = Object.fromEntries(
+          Object.entries(timings).map(([path, [status]]) => [path, [status, 1]]),
+        )
+        await writeFile(join(cache, name), JSON.stringify(fast))
+      }
+    },
+    // The orchestrator's results cache (`cache.ts`): `{ projects: { [key]: { [path]: { durationMs, … } } } }`.
+    async fastProvino() {
+      await rm(marker, { force: true })
+      const results = join(cache, 'provino', 'results.json')
+      const data = JSON.parse(await readFile(results, 'utf8')) as {
+        projects: Record<string, Record<string, { durationMs: number }>>
+      }
+      const files = Object.values(data.projects).flatMap((project) => Object.values(project))
+      assert.ok(files.length > 0, `Provino recorded no timings in ${results}`)
+      for (const history of files) history.durationMs = 1
+      await writeFile(results, JSON.stringify(data))
+    },
+  }
+}
+
 describe('which runs go in band (Jest `shouldRunInBand`, the policy `orchestrator.inBand`)', () => {
   it('--workerThreads leaves a single file in band, as live Jest does (shouldRunInBand never reads it)', async () => {
     // A worker thread has the bin's pid: the file also notes whether it is on the main thread.
@@ -144,8 +206,10 @@ describe('which runs go in band (Jest `shouldRunInBand`, the policy `orchestrato
 
   it('a few fast files run in band on the next run, once the results cache has a time for them', async () => {
     const root = await noting(3)
+    const timings = await slowThenFast(root)
     assert.equal(await ranInBand(root, ['-w', '2']), false)
     await rm(join(root, 'pids.txt'))
+    await timings.fastProvino()
     assert.equal(await ranInBand(root, ['-w', '2']), true)
   })
 
@@ -226,13 +290,17 @@ describe('showStatus is the run’s own in-band decision', () => {
       return text.trim().split('\n')
     }
     // Two runs each: the first has no timings and runs in workers, the second finds every file fast.
+    const timings = await slowThenFast(root)
     const flags = ['-w', '2']
     assert.equal(await jestRanInBand(root, flags), false)
+    await timings.fastJest()
     assert.equal(await jestRanInBand(root, flags), true)
     const jest = await statuses()
     assert.deepEqual(jest, ['true', 'false'])
+    await timings.slow()
     assert.equal(await ranInBand(root, flags), false)
     await rm(join(root, 'pids.txt'))
+    await timings.fastProvino()
     assert.equal(await ranInBand(root, flags), true)
     await rm(join(root, 'pids.txt'))
     assert.deepEqual(await statuses(), jest)
