@@ -402,3 +402,35 @@ describe('a file cancelled through its signal', () => {
     expect(run.file.errors[0]?.message).toContain('Invalid signal')
   })
 })
+
+describe('a file signal under an environment that replaces the global AbortSignal', () => {
+  // happy-dom puts its window's own `AbortSignal` on the global; the worker's signal stays Node's.
+  test("is still taken as the file's signal, and cancels it", async () => {
+    const { signal, cancel } = cancelling()
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'AbortSignal')
+    Object.defineProperty(globalThis, 'AbortSignal', {
+      configurable: true,
+      writable: true,
+      value: class WindowAbortSignal {},
+    })
+    try {
+      const run = await runScript(
+        ({ test }, step) => {
+          test('a', () => {
+            step('a')
+            cancel()
+          })
+          test('b', () => step('b'))
+        },
+        {},
+        { signal },
+      )
+      expect(run.file.errors).toEqual([])
+      expect(run.trace).toEqual(['a'])
+      expect(run.states.a).toBe('pass')
+      expect(run.results.b?.skipReason).toBe('cancelled')
+    } finally {
+      if (own !== undefined) Object.defineProperty(globalThis, 'AbortSignal', own)
+    }
+  })
+})

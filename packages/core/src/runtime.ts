@@ -46,6 +46,13 @@ import { createRunRegistry } from './internal/run-registry.ts'
 import { createLazyHost } from './lazy-host.ts'
 
 /**
+ * The `AbortSignal` that was global when core loaded, as `capturedTimers` are: a DOM environment
+ * (happy-dom) puts its window's own class on the global, while the file's signal the worker passes
+ * is still Node's, so a check against the global read late would refuse it.
+ */
+const CapturedAbortSignal: typeof AbortSignal = globalThis.AbortSignal
+
+/**
  * What a runtime is built from.
  * @public
  */
@@ -351,7 +358,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     if (fileOptions.lifecycle !== undefined && typeof fileOptions.lifecycle !== 'function') {
       throw invalid('lifecycle', `expected a function, got ${describeType(fileOptions.lifecycle)}`)
     }
-    if (fileOptions.signal !== undefined && !(fileOptions.signal instanceof AbortSignal)) {
+    if (fileOptions.signal !== undefined && !(fileOptions.signal instanceof CapturedAbortSignal)) {
       throw invalid('signal', `expected an AbortSignal, got ${describeType(fileOptions.signal)}`)
     }
     if (collectOnly !== undefined && collectOnly !== true) {
@@ -444,7 +451,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     }
     const relativePath = relative(options.rootDir, path).split(sep).join('/')
     // Read as given only once it is known to be one (`finalizeOptionsFor` refuses anything else).
-    const signal = fileOptions.signal instanceof AbortSignal ? fileOptions.signal : undefined
+    const signal =
+      fileOptions.signal instanceof CapturedAbortSignal ? fileOptions.signal : undefined
     const file = newFileState(path, relativePath, signal ?? new AbortController().signal)
     const cancel = (): void => executor.cancel(signal?.reason)
     const fileId = isFileId(fileOptions.fileId)
