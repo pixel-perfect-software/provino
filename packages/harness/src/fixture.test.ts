@@ -1041,7 +1041,7 @@ test('a before entry takes timings and remove, and refuses their bad shapes', ()
     { ...entry, timings: [] },
     { ...entry, timings: { 'a.test.ts': '10' } },
     { ...entry, timings: { 'a.test.ts': -1 } },
-    { ...entry, timings: { 'a.test.ts': Number.POSITIVE_INFINITY } },
+    { ...entry, timings: { 'a.test.ts': true } },
     { ...entry, timings: { '../a.test.ts': 10 } },
     { ...entry, remove: [] },
     { ...entry, remove: 'order.txt' },
