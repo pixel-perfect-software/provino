@@ -116,7 +116,8 @@ export interface WorkerRunner {
    * shares this process with the next one): without it the matcher slot, the loader and the
    * environment would stay installed. Nothing can be sent then, so what it throws or emits is
    * dropped. It queues behind the file running now, so a file that is still running delays it:
-   * `cancel` can't reach core until T5.12, so such a file runs to its end. The promise
+   * the link closing cancels that file (core gives up its running test's body and skips the rest),
+   * but a hook, a teardown or a synchronous loop it is in runs to its end first. The promise
    * `startWorker` returns settles only after this stop has, so whoever awaits the worker's main
    * (the inline transport) knows the teardown is over.
    */

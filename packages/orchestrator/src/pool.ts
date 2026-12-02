@@ -169,11 +169,18 @@ export interface Pool {
    */
   drain(): void
   /**
-   * Gives up the files still waiting for a worker (they resolve `aborted`) and leaves the ones
-   * already running alone: no file starts from now on. A run that bails by test count uses it,
-   * since a running file can't be cancelled before T5.12.
+   * Gives up the files still waiting for a worker, or for one that is starting, and any whose
+   * `onStart` is still running (they resolve `aborted` and are never sent; a worker started for one
+   * is kept), and leaves the ones already running alone: no file starts from now on. A run that bails by test count uses it,
+   * with `cancelRunning`.
    */
   cancelQueued(): void
+  /**
+   * Sends `cancel` to every worker running a file (T5.12): each running file stops its running
+   * test, skips the tests left as `cancelled`, and ends with its `fileDone` as usual, so its
+   * outcome is `done` and its worker is kept. A test-level `bail` uses it after `cancelQueued`.
+   */
+  cancelRunning(reason: Parameters<WorkerConnection['cancel']>[0]): void
   /**
    * Aborts what is waiting or running (a running file's worker is killed at once), stops every
    * worker (`stop`, the teardown timeout, SIGTERM, SIGKILL) and resolves once all have exited.
@@ -337,7 +344,8 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     fileTimeoutMs === undefined ? undefined : ({ phase: 'file', limitMs: fileTimeoutMs } as const)
   const recycleOnLeak = recycle.onLeak !== false
   const factory = deps.transport(options.kind)
-  // TODO(T5.12): a file that can be cancelled lets a kill end an in-process worker, and this goes.
+  // A worker in this process: a kill can't end it (a cancel gives up a test's body, never a hook or
+  // a synchronous loop), and its memory is the coordinator's.
   const sharesProcess = factory.sharesProcess === true
   /**
    * The memory limit this pool enforces: none for a worker that shares the process, whose memory
@@ -697,14 +705,19 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   }
 
   /**
-   * Sends the file to the worker and resolves with its `fileDone`, or `'forced'` for an inline
-   * worker that was given up on. The deadline and the event route end with the call, before the
+   * Sends the file to the worker and resolves with its `fileDone`, `'forced'` for an inline
+   * worker that was given up on, or `'cancelled'` for a file `cancelQueued` gave up while its
+   * `onStart` ran (it is never sent). The deadline and the event route end with the call, before the
    * pool hands the worker its next file (`pump` may set the route again).
    */
-  async function send(slot: Slot, request: FileRequest): Promise<FileDone | 'forced'> {
+  async function send(
+    slot: Slot,
+    request: FileRequest,
+  ): Promise<FileDone | 'forced' | 'cancelled'> {
     let deadline: NodeJS.Timeout | undefined
     try {
       await request.onStart?.(slot.id)
+      if (cancelled) return 'cancelled'
       if (fileTimeoutMs !== undefined) {
         // From when the job is sent: `onStart` is the run's own hook and may take a while.
         deadline = setTimeout(() => kill(slot, 'deadline'), fileTimeoutMs)
@@ -735,6 +748,14 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     try {
       const done = await send(slot, request)
       if (done === 'forced') {
+        waiter.resolve({ type: 'aborted' })
+        return
+      }
+      if (done === 'cancelled') {
+        // The worker ran nothing: it is kept, idle.
+        slot.state = 'idle'
+        if (slot.retireAfter) retire(slot)
+        else pump()
         waiter.resolve({ type: 'aborted' })
         return
       }
@@ -795,9 +816,19 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     cancelQueued() {
       cancelled = true
       settleWaiters({ type: 'aborted' })
+      // A file whose worker is still starting is given up too; the worker is kept (`givenUp`).
+      for (const waiter of starting.values()) {
+        givenUp.add(waiter)
+        waiter.resolve({ type: 'aborted' })
+      }
       // Nothing more will come, and what is left is running: idle workers have no next file.
       draining = true
       pump()
+    },
+    cancelRunning(reason) {
+      for (const slot of slots) {
+        if (slot.state === 'busy' && usable(slot)) slot.connection.cancel(reason)
+      }
     },
     interrupt(options) {
       settleWaiters({ type: 'aborted' })

@@ -314,11 +314,14 @@ describe('an inline worker inside another worker’s process', () => {
 
   it('a worker killed while its file runs on is no one to adopt: the next one fails loudly, and its own stop puts the outer slots back', async () => {
     const p = await project({
+      // A hook holds the file: a cancel (the link closing) gives up a test's body, never a hook's,
+      // so this file runs on after the kill.
       'hold.test.js': [
-        "test('holds', async () => {",
+        'beforeAll(async () => {',
         '  globalThis.__held.resolve()',
         '  await globalThis.__release.promise',
         '})',
+        "test('holds', () => {})",
       ].join('\n'),
       'next.test.js': "test('never runs', () => {})",
     })

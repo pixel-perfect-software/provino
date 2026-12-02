@@ -33,7 +33,8 @@ export type RunMode = 'run' | 'skip' | 'only' | 'todo'
 export type TaskState = 'queued' | 'running' | 'pass' | 'fail' | 'skip' | 'todo'
 
 /**
- * Why a test was skipped, when the runner can say (Track 12 needs it for parity).
+ * Why a test was skipped, when the runner can say (Track 12 needs it for parity). `cancelled`: the
+ * file was cancelled (a test-level `bail`) before the test ran or while its body ran.
  * @public
  */
 export type SkipReason =
@@ -42,6 +43,7 @@ export type SkipReason =
   | 'name-filter'
   | 'condition'
   | 'dynamic'
+  | 'cancelled'
   | 'unknown'
 
 /**

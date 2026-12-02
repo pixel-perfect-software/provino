@@ -1288,9 +1288,13 @@ export function createRuntimeRunner(): WorkerRunner {
         // An environment that listens (Jest's `handleTestEvent`) gets the file's lifecycle events.
         const environment = set.instance
         const listens = environment.onTestEvent !== undefined
+        // A `cancel` (a test-level bail, the coordinator going away) aborts the file's signal, and
+        // core cancels the file from wherever it is (T5.12): its running test is given up and the
+        // tests left are skipped as cancelled.
         await fileScope.run(thisFile, () =>
           worker.runtime.runFile(job.file, {
             fileId: job.fileId,
+            signal: context.signal,
             ...filtersOf(job, worker.shuffleSeed),
             ...(listens ? { lifecycle: (event) => environment.onTestEvent?.(event) } : {}),
           }),

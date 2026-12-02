@@ -74,14 +74,19 @@ function describeValue(value: unknown): string {
 
 const TEST_STATUSES: readonly TestStatus[] = ['passed', 'failed', 'skipped', 'todo', 'notRun']
 const FILE_STATUSES: readonly FileStatus[] = ['passed', 'failed', 'crashed', 'skipped']
-const SKIP_REASONS: readonly SkipReason[] = [
-  'modifier',
-  'only-filter',
-  'name-filter',
-  'condition',
-  'dynamic',
-  'unknown',
-]
+/** Each `SkipReason` once: one the type gains is a compile error here until it is listed. */
+const EVERY_SKIP_REASON: Readonly<Record<SkipReason, true>> = {
+  modifier: true,
+  'only-filter': true,
+  'name-filter': true,
+  condition: true,
+  dynamic: true,
+  cancelled: true,
+  unknown: true,
+}
+const SKIP_REASONS: readonly SkipReason[] = Object.keys(EVERY_SKIP_REASON).filter(
+  (key): key is SkipReason => Object.hasOwn(EVERY_SKIP_REASON, key),
+)
 const STREAMS: readonly ConsoleEntry['stream'][] = ['stdout', 'stderr']
 const TRACE_KINDS: readonly TraceEntry['kind'][] = [
   'hook:beforeAll',

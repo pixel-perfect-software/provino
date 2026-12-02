@@ -185,6 +185,12 @@ const STOP: RetryDecision = Object.freeze({ willRetry: false, conditionFailure: 
 /** No arguments: shared by every call that passes none, since `invoke` only reads them. */
 const NO_ARGS: readonly unknown[] = Object.freeze([])
 
+/** What a test that a cancel kept from running, or gave up, is skipped with. */
+const CANCELLED: NonNullable<AttemptState['skipped']> = Object.freeze({
+  note: undefined,
+  cancelled: true,
+})
+
 /** The tests of a concurrent group when nothing listens. */
 const NO_TESTS: readonly TestNode[] = Object.freeze([])
 
@@ -207,6 +213,12 @@ interface Progress {
   skipped: AttemptState['skipped']
   /** Milliseconds between the test's start and end that were not its own: its retries waited for the suite's other tests. */
   parkedMs: number
+}
+
+/** A failed attempt that is to be retried: its errors as thrown and as reported. */
+interface FailedAttempt {
+  readonly errors: unknown[]
+  readonly reported: readonly SerializedError[]
 }
 
 /** The rest of a test whose first attempt failed and whose retries wait for the end of its suite. */
@@ -342,6 +354,11 @@ export class Executor {
   #concurrentGroups = 0
   /** `CorePolicy.errors.waitForUnhandledRejections`. */
   readonly #waitsForRejections: boolean
+  /**
+   * What `cancel` aborted the running tests' signals with, until `endCancel`: from then on no test,
+   * suite or retry starts, and each is skipped as `cancelled`.
+   */
+  #cancelled: CoreError | undefined
 
   constructor(config: ExecutorConfig) {
     this.#config = config
@@ -378,6 +395,31 @@ export class Executor {
     return new Promise((resolve) => {
       this.#config.timers.setTimeout(resolve, 0)
     })
+  }
+
+  /**
+   * Cancels the file running now (T5.12, its `RunFileOptions.signal` aborted): every running
+   * test's pending body is given up and its signal aborted, and no test, suite or retry starts from
+   * now on: each is skipped as `cancelled`. Hooks and callbacks still run, so what started is
+   * cleaned up. Called by `runFile` from the file's start (before it is collected too); the cancel
+   * lasts until `endCancel`.
+   */
+  cancel(reason: unknown): void {
+    if (this.#cancelled !== undefined) return
+    // The abort reason's message (`Cancelled: bail` from the worker), as its own error's.
+    const message = reason instanceof Error ? reason.message : 'Cancelled'
+    const error = new CoreError('CORE_CANCELLED', message, { cause: reason })
+    this.#cancelled = error
+    for (const attempt of this.#running.values()) {
+      // Given up first, so the cancel ends the body before anything the abort makes it reject with.
+      attempt.abandon?.(error)
+      attempt.controller.abort(error)
+    }
+  }
+
+  /** The file the cancel was for has ended: the next one runs whole. */
+  endCancel(): void {
+    this.#cancelled = undefined
   }
 
   /**
@@ -597,6 +639,9 @@ export class Executor {
     if (suite.blocked !== undefined) {
       errors.push(suite.blocked)
       this.#skipBelow(suite, scope.hold)
+    } else if (this.#cancelled !== undefined) {
+      // Cancelled before it started (the root: before the run began): none of its hooks run.
+      children = this.#skipBelow(suite, scope.hold, 'cancelled')
     } else if (suite.describeRetry !== undefined) {
       const retried = await this.#runRetried(run, suite, scope, suite.describeRetry)
       children = retried.children
@@ -664,23 +709,28 @@ export class Executor {
       const added = hold.failures.some((error) => !hold.inherited.includes(error))
       const unhandled =
         run.file.errors.length > fileErrors || this.#config.processErrors.unowned > unowned
-      if (!added || unhandled || left <= 0) {
+      const retries = added && !unhandled && left > 0 && this.#cancelled === undefined
+      if (retries) {
+        // The lifecycle saw every attempt, as circus's handlers do, and hears `describe_retry`
+        // before the wait (`run.ts` L159-L171).
+        const life = this.#life
+        if (life !== undefined) {
+          await this.#tell(life, {
+            type: 'suite-retry',
+            ref: suite,
+            keepEarlierErrors: retry.logErrorsBeforeRetry === true,
+          })
+        }
+        if (wait > 0) await sleep(this.#config.timers, wait)
+      }
+      // A cancel, before the decision or during the wait, ends the retries: this attempt stands.
+      if (!retries || this.#cancelled !== undefined) {
         parent?.failures.push(...hold.failures)
         for (const event of hold.events) this.#emit(withDropped(event, dropped), parent)
         return { children, errors }
       }
+      // Only `RuntimeEvent`s are dropped, once the next attempt is sure to run.
       this.#drop(hold, retry, retry.logErrorsBeforeRetry === true ? dropped : undefined)
-      // Only `RuntimeEvent`s are dropped: the lifecycle saw every attempt, as circus's handlers do,
-      // and hears `describe_retry` after the errors are cleared, before the wait (`run.ts` L159-L171).
-      const life = this.#life
-      if (life !== undefined) {
-        await this.#tell(life, {
-          type: 'suite-retry',
-          ref: suite,
-          keepEarlierErrors: retry.logErrorsBeforeRetry === true,
-        })
-      }
-      if (wait > 0) await sleep(this.#config.timers, wait)
       left--
     }
   }
@@ -967,7 +1017,11 @@ export class Executor {
    * Reports every task below `suite` as skipped (a failed `beforeAll`, a blocked suite). A task
    * that is blocked itself keeps its error, as Vitest's `markTasksAsSkipped` keeps a task's result.
    */
-  #skipBelow(suite: SuiteNode, hold: Hold | undefined): Outcome[] {
+  #skipBelow(
+    suite: SuiteNode,
+    hold: Hold | undefined,
+    reason: 'unknown' | 'cancelled' = 'unknown',
+  ): Outcome[] {
     const outcomes: Outcome[] = []
     for (const child of suite.children) {
       const t = this.#now()
@@ -975,13 +1029,27 @@ export class Executor {
       const errors = child.blocked === undefined ? NO_ERRORS : [serializeError(child.blocked)]
       if (child.type !== 'test') {
         this.#start(hold, 'suite-start', child.id, t)
-        this.#skipBelow(child, hold)
+        this.#skipBelow(child, hold, reason)
         this.#endTask(hold, 'suite-end', child.id, 'skip', t, errors)
+        outcomes.push('skip')
       } else {
+        // A cancel takes nothing from a todo or a skipped test: neither would have run anyway.
+        const own = reason === 'cancelled' && (child.mode === 'todo' || child.mode === 'skip')
+        const outcome = own && child.mode === 'todo' ? 'todo' : 'skip'
         this.#start(hold, 'test-start', child.id, t)
-        this.#endTask(hold, 'test-end', child.id, 'skip', t, errors, { skipReason: 'unknown' })
+        this.#endTask(
+          hold,
+          'test-end',
+          child.id,
+          outcome,
+          t,
+          errors,
+          outcome === 'todo'
+            ? undefined
+            : { skipReason: own ? (child.skipReason ?? 'unknown') : reason },
+        )
+        outcomes.push(outcome)
       }
-      outcomes.push('skip')
     }
     return outcomes
   }
@@ -993,28 +1061,32 @@ export class Executor {
     this.#lastTestId = test.id
     const hold = scope.hold
     this.#start(hold, 'test-start', test.id, start)
-    if (test.mode === 'skip' || test.mode === 'todo') {
+    // A cancelled file skips what has not started (a todo stays one).
+    const mode =
+      test.mode === 'todo'
+        ? 'todo'
+        : test.mode === 'skip' || this.#cancelled !== undefined
+          ? 'skip'
+          : undefined
+    if (mode !== undefined) {
       this.#pacing()?.owe(this.#cost('skippedTest'))
       const life = this.#life
       if (life !== undefined) {
         await this.#tell(life, { type: 'test-start', ref: test, id: test.id })
-        await this.#tell(life, {
-          type: test.mode === 'skip' ? 'test-skip' : 'test-todo',
-          ref: test,
-        })
+        await this.#tell(life, { type: mode === 'skip' ? 'test-skip' : 'test-todo', ref: test })
       }
-      const skipReason = test.skipReason ?? 'unknown'
-      let extra: ResultExtra | undefined = test.mode === 'skip' ? { skipReason } : undefined
+      const skipReason = test.mode === 'skip' ? (test.skipReason ?? 'unknown') : 'cancelled'
+      let extra: ResultExtra | undefined = mode === 'todo' ? undefined : { skipReason }
       if (hold !== undefined) {
         // A skipped or todo test is met once for each attempt of the describe it is in, and its
         // `attempts` count them, as circus's `test.invocations` does
         // (`cli/retry-entire-describe-todo`).
         const attempts = (this.#describeAttempts.get(test.id) ?? 0) + 1
         this.#describeAttempts.set(test.id, attempts)
-        extra = test.mode === 'skip' ? { skipReason, attempts } : { attempts }
+        extra = mode === 'todo' ? { attempts } : { skipReason, attempts }
       }
-      this.#endTask(hold, 'test-end', test.id, test.mode, start, [], extra)
-      return test.mode
+      this.#endTask(hold, 'test-end', test.id, mode, start, [], extra)
+      return mode
     }
     if (test.blocked !== undefined) {
       hold?.failures.push(test.blocked)
@@ -1035,14 +1107,25 @@ export class Executor {
       parkedMs: 0,
     }
     for (let repeat = 0; repeat <= test.repeats && progress.skipped === undefined; repeat++) {
+      // No repeat starts after a cancel: the ones that ran keep their results.
+      if (repeat > 0 && this.#cancelled !== undefined) break
       progress.repeatIndex = repeat
-      if (await this.#runAttempts(run, test, scope, plan, progress, false)) {
+      const parked = await this.#runAttempts(run, test, scope, plan, progress, false)
+      if (parked !== undefined) {
         // The first attempt failed and the retries wait for the end of the suite, which runs them
         // outside any concurrent group.
         const parkedAt = this.#now()
         return () =>
           this.#tests.run(() =>
-            this.#resume(run, test, { ...scope, concurrent: false }, plan, progress, parkedAt),
+            this.#resume(
+              run,
+              test,
+              { ...scope, concurrent: false },
+              plan,
+              progress,
+              parkedAt,
+              parked,
+            ),
           )
       }
     }
@@ -1077,8 +1160,8 @@ export class Executor {
 
   /**
    * The attempts of one repeat (`progress.repeatIndex`), from the first, or, when `resuming`, from
-   * the second (the first failed and the plan deferred the rest). Returns `true` when it stopped
-   * after a failed attempt that the plan retries later (`deferred`), `false` when the repeat is
+   * the second (the first failed and the plan deferred the rest). Returns the failed attempt when
+   * it stopped after one that the plan retries later (`deferred`), `undefined` when the repeat is
    * over.
    */
   async #runAttempts(
@@ -1088,7 +1171,7 @@ export class Executor {
     plan: RetryPlan,
     progress: Progress,
     resuming: boolean,
-  ): Promise<boolean> {
+  ): Promise<FailedAttempt | undefined> {
     const repeat = progress.repeatIndex
     for (let attempt = resuming ? 1 : 0; attempt <= plan.count; attempt++) {
       progress.attempts++
@@ -1102,7 +1185,7 @@ export class Executor {
       // A skip that nothing failed after ends the test; a failure outranks it.
       progress.skipped = errors.length === 0 ? result.skipped : undefined
       const decision =
-        errors.length > 0 && attempt < plan.count
+        errors.length > 0 && attempt < plan.count && this.#cancelled === undefined
           ? this.#retryDecision(run, test, plan, errors)
           : STOP
       // Each error is shaped once, here: the attempt's end and the test's result report the same
@@ -1121,7 +1204,7 @@ export class Executor {
         },
         scope.hold,
       )
-      if (errors.length === 0) return false
+      if (errors.length === 0) return undefined
       if (!decision.willRetry) {
         progress.failures.push(...errors)
         progress.reported.push(...reported)
@@ -1129,14 +1212,35 @@ export class Executor {
           progress.failures.push(decision.conditionFailure)
           progress.reported.push(this.#serializeTestError(decision.conditionFailure))
         }
-        return false
+        return undefined
       }
-      if (this.#keepsEarlierErrors()) progress.retryErrors.push(...reported)
-      if (plan.deferred && !resuming) return true
+      if (plan.deferred && !resuming) return { errors, reported }
+      if (!(await this.#waitToRetry(test, plan, progress, { errors, reported }))) return undefined
+    }
+    return undefined
+  }
+
+  /**
+   * Announces the retry of `failed` and waits its delay. `false` when a cancel came first (before,
+   * or during the wait): no attempt follows, and the failed one ends the test.
+   */
+  async #waitToRetry(
+    test: TestNode,
+    plan: RetryPlan,
+    progress: Progress,
+    failed: FailedAttempt,
+  ): Promise<boolean> {
+    if (this.#cancelled === undefined) {
       await this.#announceRetry(test)
       await sleep(this.#config.timers, plan.delay)
     }
-    return false
+    if (this.#cancelled !== undefined) {
+      progress.failures.push(...failed.errors)
+      progress.reported.push(...failed.reported)
+      return false
+    }
+    if (this.#keepsEarlierErrors()) progress.retryErrors.push(...failed.reported)
+    return true
   }
 
   /**
@@ -1188,15 +1292,17 @@ export class Executor {
     plan: RetryPlan,
     progress: Progress,
     parkedAt: number,
+    parked: FailedAttempt,
   ): Promise<Outcome> {
     // Everything from here is the test's own time; the wait since it parked was the suite's.
     progress.parkedMs = this.#now() - parkedAt
-    await this.#announceRetry(test)
-    await sleep(this.#config.timers, plan.delay)
-    // jest-circus's retry loop (`rerunTest`): its attempts end, and the loop itself, with their own
-    // turns (`AttemptState.retryLoop`).
-    await this.#runAttempts(run, test, scope, plan, progress, true)
-    this.#pacing()?.owe(this.#cost('retryExit'))
+    // A cancel while the retry waited for the suite ends the test with its failed first attempt.
+    if (await this.#waitToRetry(test, plan, progress, parked)) {
+      // jest-circus's retry loop (`rerunTest`): its attempts end, and the loop itself, with their
+      // own turns (`AttemptState.retryLoop`).
+      await this.#runAttempts(run, test, scope, plan, progress, true)
+      this.#pacing()?.owe(this.#cost('retryExit'))
+    }
     return this.#finishTest(test, progress, scope.hold)
   }
 
@@ -1218,7 +1324,7 @@ export class Executor {
     const attempts = progress.attemptBase + progress.attempts
     if (skipped !== undefined && failures.length === 0) {
       this.#endTask(hold, 'test-end', test.id, 'skip', start, [], {
-        skipReason: 'dynamic',
+        skipReason: skipped.cancelled === true ? 'cancelled' : 'dynamic',
         ...(skipped.note === undefined ? {} : { note: skipped.note }),
         attempts,
         repeatIndex,
@@ -1295,6 +1401,7 @@ export class Executor {
       teardowns,
       inCallbacks: false,
       skipped: undefined,
+      abandon: undefined,
       deadline: undefined,
       invokeEnv: undefined,
       retryLoop,
@@ -1357,7 +1464,14 @@ export class Executor {
     // What the around hooks added, and whatever the steps never reached (a hook that threw first).
     attempt.state = 'cleanup'
     if (attempt.teardowns.length > 0) errors.push(...(await this.#runLazyTeardowns(attempt, 0)))
-    if (test.expectFail && policy.status.expectFail === 'attempt') reverseExpectFail(errors, test)
+    // A cancelled attempt was given up, not run to its end: there is nothing to reverse.
+    if (
+      test.expectFail &&
+      policy.status.expectFail === 'attempt' &&
+      attempt.skipped !== CANCELLED
+    ) {
+      reverseExpectFail(errors, test)
+    }
   }
 
   /** The attempt inside its around hooks: each-hooks and body, teardowns, then the callbacks. */
@@ -1382,6 +1496,8 @@ export class Executor {
     // jest-circus dispatches `test_fn_start` whether or not the body runs.
     this.#pacing()?.owe(this.#cost('fnStart'))
     if (life !== undefined) await this.#tell(life, { type: 'fn-start', ref: test })
+    // A cancel that came during the `beforeEach` hooks keeps the body from starting.
+    if (this.#cancelled !== undefined && errors.length === 0) attempt.skipped ??= CANCELLED
     if (errors.length === 0 && attempt.skipped === undefined) await this.#runBody(test, attempt)
     if (eachHooks.afterEach.length > 0 || teardowns.length > 0) {
       // Each level's `afterEach` hooks, innermost first, then the teardowns `beforeEach` returned.
@@ -1518,6 +1634,7 @@ export class Executor {
             test.parent,
             attempt,
             test.rowArgs?.length ?? 0,
+            true,
           )
     // Taken before the limiter: time spent waiting for a slot counts against the attempt.
     const ownMs = this.#testTimeout(test)
@@ -1540,25 +1657,39 @@ export class Executor {
     if (due !== undefined) await due
     const fnEnd = this.#cost('fnEnd')
     try {
-      await this.#calls.run(() =>
-        this.#deadlines.call(clock === undefined ? call : () => clock.through(call, fnEnd), {
-          what: 'test',
-          timeoutMs,
-          namedMs: ownMs,
-          attempt,
-          takesDone: takesDone(policy, test.arity, (test.rowArgs ?? NO_ARGS).length),
-          at: test.location,
-        }),
-      )
+      await this.#calls.run(() => {
+        // A body that waited for a slot (`limitHooks`) does not start after a cancel.
+        if (this.#cancelled !== undefined) return Promise.reject(this.#cancelled)
+        const pending = this.#deadlines.call(
+          clock === undefined ? call : () => clock.through(call, fnEnd),
+          {
+            what: 'test',
+            timeoutMs,
+            namedMs: ownMs,
+            attempt,
+            takesDone: takesDone(policy, test.arity, (test.rowArgs ?? NO_ARGS).length),
+            at: test.location,
+          },
+        )
+        // A cancel that came while the body itself ran, before it returned its promise, gives it
+        // up now (`abandon` is set only while a returned promise is pending).
+        if (this.#cancelled !== undefined) attempt.abandon?.(this.#cancelled)
+        return pending
+      })
     } catch (error) {
-      // `ctx.skip()` ends the test as skipped, not failed.
+      // `ctx.skip()` ends the test as skipped, not failed; so does a cancel that gave the body up.
       if (error instanceof SkipSignal) attempt.skipped = { note: error.note }
+      else if (error === this.#cancelled) attempt.skipped = CANCELLED
       else {
         threw = true
         failures.push(error)
       }
     }
-    if (test.expectFail && policy.status.expectFail === 'body') reverseExpectFail(failures, test)
+    attempt.abandon = undefined
+    // A body a cancel gave up did not end: there is nothing to reverse.
+    if (test.expectFail && policy.status.expectFail === 'body' && attempt.skipped !== CANCELLED) {
+      reverseExpectFail(failures, test)
+    }
     attempt.errors.push(...failures)
     // A rejection nobody handled by now is the test's own (jest-circus `test_fn_success`).
     if (this.#waitsForRejections) await this.#untilNextEventLoopTurn()
@@ -1603,7 +1734,14 @@ export class Executor {
   #hookFn(hook: HookNode, attempt: AttemptState | undefined, index: number): UserFn {
     if (this.#policy.firstArg !== 'context' || hook.synthetic) return hook.fn
     if (attempt !== undefined) {
-      return this.#withFixtures(hook.fn, attempt.test.definitions, hook.owner, attempt, index)
+      return this.#withFixtures(
+        hook.fn,
+        attempt.test.definitions,
+        hook.owner,
+        attempt,
+        index,
+        false,
+      )
     }
     const refused = hook.fixtureError
     if (refused !== undefined) {
@@ -1624,6 +1762,7 @@ export class Executor {
     suite: SuiteNode,
     attempt: AttemptState,
     index: number,
+    isBody: boolean,
   ): UserFn {
     if (set === undefined || !set.active) return fn
     const registrations = set.get(suite)
@@ -1632,11 +1771,14 @@ export class Executor {
       const context = self.#contextOf(attempt) as unknown as Record<string, unknown>
       const ready = prepare(fn, { set, registrations, suite, context, attempt, index })
       if (ready === undefined) return Reflect.apply(fn, this, args)
-      // A fixture that outlived the attempt's deadline: the attempt has failed and moved on, so
-      // its function is not called late (the fixture's cleanup runs as its scope already ended).
-      return ready.then(() =>
-        attempt.controller.signal.aborted ? undefined : Reflect.apply(fn, this, args),
-      )
+      return ready.then(() => {
+        // A fixture that outlived the attempt's deadline: the attempt has failed and moved on, so
+        // its function is not called late (the fixture's cleanup runs as its scope already ended).
+        // A cancel keeps only the body from starting: a hook still runs, so `afterEach` cleans up.
+        const { signal } = attempt.controller
+        const late = signal.aborted && (isBody || signal.reason !== self.#cancelled)
+        return late ? undefined : Reflect.apply(fn, this, args)
+      })
     }
   }
 

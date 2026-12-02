@@ -246,8 +246,16 @@ export interface AttemptState {
   readonly teardowns: Array<() => unknown>
   /** `true` while `onTestFinished`/`onTestFailed` callbacks run (they may not add more). */
   inCallbacks: boolean
-  /** Set by `ctx.skip()`: the test ends as skipped, with this note, unless something failed. */
-  skipped: { readonly note: string | undefined } | undefined
+  /**
+   * Set by `ctx.skip()`: the test ends as skipped, with this note, unless something failed. A
+   * cancel (`RunFileOptions.signal`) sets it with `cancelled`, and the test is skipped as `cancelled`.
+   */
+  skipped: { readonly note: string | undefined; readonly cancelled?: true } | undefined
+  /**
+   * Gives up the call of the body that is pending now (its deadline's promise rejects with what it
+   * is given, as a timeout does), set while an async body runs; `undefined` otherwise.
+   */
+  abandon: ((error: unknown) => void) | undefined
   /**
    * When the each-hooks and body must be done (`hooks.timeoutCountsTestTimeout`; `Infinity` for a
    * test with no timeout), set as the attempt starts; `undefined` when each call has its own.

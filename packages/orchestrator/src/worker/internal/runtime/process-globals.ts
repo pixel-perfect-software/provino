@@ -13,7 +13,7 @@
 // its process pays one own-property read per slot.
 //
 // **A stopped worker's slots are no one's to adopt.** An inline worker killed while a file runs on
-// (a file can't be cancelled until T5.12) is reported gone once the transport's teardown bound
+// (a hook or a synchronous loop the cancel can't end holds it) is reported gone once the transport's teardown bound
 // passes, while its stop still waits behind the file, so the next worker in the process can boot
 // beside its slots. The runner marks the slot values it installed as stopped (`markSlotsStopped`, a
 // registered `WeakSet` both copies of this code share) when its link closes (`WorkerRunner.abandon`)

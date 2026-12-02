@@ -299,6 +299,14 @@ expectTypeOf<Pool['run']>().returns.toEqualTypeOf<Promise<PoolOutcome>>()
 expectTypeOf<Pool['close']>().returns.toEqualTypeOf<Promise<void>>()
 expectTypeOf<Pool['drain']>().toEqualTypeOf<() => void>()
 expectTypeOf<Pool['cancelQueued']>().toEqualTypeOf<() => void>()
+// T5.12: the running files are cancelled for the reasons a worker's `cancel` message carries.
+expectTypeOf<Pool['cancelRunning']>().toEqualTypeOf<
+  (reason: 'sigint' | 'bail' | 'watch-rerun') => void
+>()
+declare const somePool: Pool
+somePool.cancelRunning('bail')
+// @ts-expect-error not a reason a worker's `cancel` carries
+somePool.cancelRunning('timeout')
 // T9.5, T9.10: a worker's memory limit has a default; a second Ctrl+C is a force signal; a file's
 // end can be acted on before the worker takes another.
 expectTypeOf(defaultWorkerMemoryLimit).toEqualTypeOf<(maxWorkers: number) => number>()

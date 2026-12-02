@@ -104,6 +104,15 @@ void runtime.runFile('/a.test.ts', { fileId })
 void runtime.runFile('/a.test.ts', { fileId: 'abc' })
 // @ts-expect-error exactOptionalPropertyTypes: omit `fileId`, don't pass undefined
 void runtime.runFile('/a.test.ts', { fileId: undefined })
+
+// A file is cancelled through its own signal (T5.12); the runtime has no cancel of its own.
+expectTypeOf<RunFileOptions['signal']>().toEqualTypeOf<AbortSignal | undefined>()
+void runtime.runFile('/a.test.ts', { signal: new AbortController().signal })
+// @ts-expect-error a cancel is an AbortSignal, not a flag
+void runtime.runFile('/a.test.ts', { signal: true })
+// @ts-expect-error the cancel belongs to one file's run: `signal`, not `Runtime.cancel`
+runtime.cancel('bail')
+expectTypeOf<'CORE_CANCELLED'>().toExtend<CoreErrorCode>()
 // A serialized error keeps only the matcher's name and verdict.
 expectTypeOf<SerializedError['matcherResult']>().toEqualTypeOf<
   { readonly name: string; readonly pass: boolean } | undefined
