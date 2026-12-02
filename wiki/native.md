@@ -543,6 +543,10 @@ On a terminal, keys control the session:
 
 Off a terminal (CI, a pipe, an agent) it reruns on change and reads no keys. The command ends with the exit code of the last run that finished. `--coverage`, `--shard`, `--detectOpenHandles`, `--timings`, `--update-timings` and `--forceExit` with watch are a usage error that names them. A config with `coverage.enabled` runs without coverage under watch and says so once. File arguments keep every rerun inside the patterns.
 
+## Stopping early with --bail
+
+`provino run --bail` (or `--bail=n`) ends the run once that many tests have failed. No file starts after that, and the files that are running stop too: the test each one is running is given up (its `signal` is aborted), and that test and the ones left in the file are reported as skipped, with the reason `cancelled` in the json report. A test that had already failed stays failed. Hooks such as `afterEach` and `afterAll` still run, so what the file set up is cleaned up. The totals count the cancelled tests as skipped, and the run exits 1. A test stuck in a synchronous loop can't be stopped this way and runs to its end.
+
 ## Not there yet
 
 | What | Today | Status |
