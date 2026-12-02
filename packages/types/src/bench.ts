@@ -7,7 +7,8 @@ import type { RunEnvironment, RunnerId } from './result.ts'
 /**
  * Where a benchmark ran (`.claude/rules/benchmarks.md`): `local` is any laptop or CI box and is a
  * development signal only; `desktop` is the pinned-core container on Tyler's desktop (Phase 0–1
- * provisional numbers); `pinned` is the dedicated bench server. Only `pinned` decides GO.
+ * provisional numbers); `pinned` is D66's pinned-core container on a tuned Linux machine, with every
+ * tuning condition read back and recorded in `machine.tuning`. Only `pinned` decides GO.
  * @public
  */
 export type BenchLabel = 'local' | 'desktop' | 'pinned'
@@ -114,8 +115,6 @@ export interface BenchTuning {
   readonly container: boolean
   /** Whether the machine had no network interface but loopback (`--network none`). */
   readonly networkOff: boolean
-  /** The 1-minute load average when the bench started. */
-  readonly loadAvg1?: number
 }
 
 /**

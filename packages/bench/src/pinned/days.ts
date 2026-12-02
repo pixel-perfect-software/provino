@@ -1,6 +1,7 @@
 import type { BenchTuning } from '@provino/types'
 import { BenchError } from '../errors.ts'
 import { finite, isRecord } from '../internal/guards.ts'
+import { mean } from '../stats.ts'
 import { tuningConditions } from './tuning.ts'
 
 /**
@@ -28,15 +29,21 @@ export interface DayRecord {
   readonly label: string
   readonly date: string
   readonly sha: string
-  readonly os: string
   readonly machineId: string
   readonly cpuModel: string
+  readonly cpuCount: number
+  readonly memoryMb: number
+  readonly osRelease: string
   readonly node: string
   readonly tuning: BenchTuning | undefined
   /** Jest's results on app-500, by cache state. */
   readonly jest: Readonly<
-    Partial<Record<Cache, { readonly medianMs: number; readonly version: string }>>
+    Partial<
+      Record<Cache, { readonly medianMs: number; readonly version: string; readonly ok: boolean }>
+    >
   >
+  /** The cache states that have more than one Jest app-500 entry. */
+  readonly duplicates: readonly Cache[]
 }
 
 /**
@@ -97,12 +104,21 @@ function flag(
   return found
 }
 
+function count(
+  value: Readonly<Record<string, unknown>>,
+  key: string,
+  path: string,
+  source: string,
+): number {
+  const found = field(value, key, path, source)
+  if (!finite(found)) throw invalid(source, `${path}.${key}`, 'a number')
+  return found
+}
+
 function parseTuning(value: unknown, source: string): BenchTuning | undefined {
   if (value === undefined) return undefined
   const path = 'machine.tuning'
   if (!isRecord(value)) throw invalid(source, path, 'an object')
-  const load = value.loadAvg1
-  if (load !== undefined && !finite(load)) throw invalid(source, `${path}.loadAvg1`, 'a number')
   return {
     governor: text(value, 'governor', path, source),
     turbo: member(value, 'turbo', ['off', 'on', 'unknown'], path, source),
@@ -113,7 +129,6 @@ function parseTuning(value: unknown, source: string): BenchTuning | undefined {
     onlineCores: text(value, 'onlineCores', path, source),
     container: flag(value, 'container', path, source),
     networkOff: flag(value, 'networkOff', path, source),
-    ...(load === undefined ? {} : { loadAvg1: load }),
   }
 }
 
@@ -140,7 +155,8 @@ export function parseDayRecord(json: string, source: string): DayRecord {
   if (!isRecord(machine)) throw invalid(source, 'machine', 'an object')
   const results = field(value, 'results', 'record', source)
   if (!Array.isArray(results)) throw invalid(source, 'results', 'an array')
-  const jest: { -readonly [Key in Cache]?: { medianMs: number; version: string } } = {}
+  const jest: { -readonly [Key in Cache]?: { medianMs: number; version: string; ok: boolean } } = {}
+  const duplicates: Cache[] = []
   results.forEach((entry: unknown, index) => {
     const path = `results[${index}]`
     if (!isRecord(entry)) throw invalid(source, path, 'an object')
@@ -149,21 +165,31 @@ export function parseDayRecord(json: string, source: string): DayRecord {
     if (!isRecord(subject)) throw invalid(source, `${path}.subject`, 'an object')
     if (!isRecord(wall)) throw invalid(source, `${path}.wall`, 'an object')
     const medianMs = field(wall, 'medianMs', `${path}.wall`, source)
-    if (!finite(medianMs)) throw invalid(source, `${path}.wall.medianMs`, 'a number')
+    if (!finite(medianMs) || medianMs <= 0) {
+      throw invalid(source, `${path}.wall.medianMs`, 'a positive number')
+    }
     if (entry.benchId !== SUITE || subject.runner !== 'jest') return
     const cache = member(entry, 'cache', CACHES, path, source)
-    jest[cache] = { medianMs, version: text(subject, 'version', `${path}.subject`, source) }
+    if (jest[cache] !== undefined) duplicates.push(cache)
+    jest[cache] = {
+      medianMs,
+      version: text(subject, 'version', `${path}.subject`, source),
+      ok: entry.ok === true,
+    }
   })
   return {
     label,
     date,
     sha: text(ref, 'sha', 'ref', source),
-    os: text(machine, 'os', 'machine', source),
     machineId: text(machine, 'id', 'machine', source),
     cpuModel: text(machine, 'cpuModel', 'machine', source),
+    cpuCount: count(machine, 'cpuCount', 'machine', source),
+    memoryMb: count(machine, 'memoryMb', 'machine', source),
+    osRelease: text(machine, 'osRelease', 'machine', source),
     node: text(machine, 'node', 'machine', source),
     tuning: parseTuning(machine.tuning, source),
     jest,
+    duplicates,
   }
 }
 
@@ -202,15 +228,10 @@ function comparable(inputs: readonly DayInput[]): string[] {
       problems.push(`${source} has no tuning: it was not read on a pinned machine`)
       continue
     }
-    for (const condition of tuningConditions(
-      record.tuning,
-      record.os === 'linux' ? 'linux' : 'darwin',
-    )) {
+    for (const condition of tuningConditions(record.tuning)) {
       if (!condition.ok) problems.push(`${source}: ${condition.id}: ${condition.detail}`)
     }
   }
-  const first = inputs[0]?.record
-  if (first === undefined) return problems
   const same = (what: string, read: (record: DayRecord) => string | undefined): void => {
     const values = new Set(inputs.flatMap((entry) => read(entry.record) ?? []))
     if (values.size > 1) {
@@ -219,6 +240,10 @@ function comparable(inputs: readonly DayInput[]): string[] {
   }
   same('machine id', (record) => record.machineId)
   same('CPU model', (record) => record.cpuModel)
+  same('CPU count', (record) => String(record.cpuCount))
+  same('memory', (record) => `${record.memoryMb} MB`)
+  same('kernel', (record) => record.osRelease)
+  same('commit', (record) => record.sha)
   same('Node version', (record) => record.node)
   same('pinned cores', (record) => record.tuning?.pinnedCores)
   same('Jest version', (record) => record.jest.warm?.version ?? record.jest.cold?.version)
@@ -251,15 +276,26 @@ export function evaluateDays(inputs: readonly DayInput[]): DaysVerdict {
         problems.push(`${source} has no Jest app-500 ${cache} result`)
         return []
       }
+      if (record.duplicates.includes(cache)) {
+        problems.push(`${source} has more than one Jest app-500 ${cache} result, so none is picked`)
+        return []
+      }
+      if (!found.ok) {
+        problems.push(
+          `${source}: Jest's app-500 ${cache} run did not pass (ok is not true), so its median is not counted`,
+        )
+        return []
+      }
       return [{ cache, source, day: day(record.date), medianMs: found.medianMs }]
     })
-    const mean = samples.reduce((sum, sample) => sum + sample.medianMs, 0) / (samples.length || 1)
+    if (samples.length === 0) continue
+    const average = mean(samples.map((sample) => sample.medianMs))
     for (const sample of samples) {
-      const deviation = mean === 0 ? 0 : (sample.medianMs - mean) / mean
+      const deviation = (sample.medianMs - average) / average
       rows.push({ ...sample, deviation })
-      if (Math.abs(deviation) > PINNED_DAYS_MAX_SPREAD) {
+      if (overLimit(sample.medianMs, average)) {
         problems.push(
-          `${sample.source} (${sample.day}) Jest ${cache} median ${sample.medianMs} ms is ${percent(deviation)} from the mean of ${mean.toFixed(1)} ms; the limit is 2%`,
+          `${sample.source} (${sample.day}) Jest ${cache} median ${sample.medianMs} ms is ${percent(deviation)} from the mean of ${average.toFixed(1)} ms: over the ${PINNED_DAYS_MAX_SPREAD * 100}% limit`,
         )
       }
     }
@@ -267,9 +303,24 @@ export function evaluateDays(inputs: readonly DayInput[]): DaysVerdict {
   return { ok: problems.length === 0, problems, days, rows }
 }
 
-// A signed percentage to three decimals, which never rounds a failure onto the limit.
+// Over the limit at exactly 2%: the comparison is on the medians, with a relative slack far under
+// anything a median can show, so a deviation that is 2% in decimal but a hair over in binary passes.
+function overLimit(median: number, average: number): boolean {
+  return Math.abs(median - average) > PINNED_DAYS_MAX_SPREAD * average * (1 + 1e-9)
+}
+
+// A signed percentage to three decimals, with more for a failure that would print as the limit
+// itself, so a line that says it is over never shows 2.000%.
 function percent(deviation: number): string {
-  const text = (deviation * 100).toFixed(3)
+  const limit = PINNED_DAYS_MAX_SPREAD * 100
+  let text = (deviation * 100).toFixed(3)
+  for (
+    let digits = 4;
+    Math.abs(deviation * 100) > limit && Math.abs(Number(text)) <= limit && digits <= 12;
+    digits++
+  ) {
+    text = (deviation * 100).toFixed(digits)
+  }
   return `${deviation > 0 ? '+' : ''}${text}%`
 }
 

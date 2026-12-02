@@ -119,7 +119,7 @@ podman run --rm -v provino-corpus:/corpus --entrypoint pnpm provino-bench provin
 podman run --rm --network none -v provino-corpus:/corpus --entrypoint pnpm provino-bench provino-harness corpus probe
 ```
 
-On macOS the corpus is isolated by a `sandbox-exec` profile. Inside this container there is no profile to apply, so `probe` shows that the container itself holds. It makes the same attempts (TCP, DNS, HTTPS, a host socket, the planted canary and ssh files) and refuses to pass unless: each network attempt failed **and** the network namespace holds nothing but loopback; no well-known host socket (the container engine's, the system bus, the ssh agent) connected; and the two root-only files could not be read as the unprivileged user (a denial, not just "no such file"). Every other `corpus` command that runs third-party code repeats the probe first and stops on a failure. Offline reinstalls and runs use `--network none` and, for timed runs, the same `--cpuset-cpus` as above.
+On macOS the corpus is isolated by a `sandbox-exec` profile. Inside this container there is no profile to apply, so `probe` shows that the container itself holds. It makes the same attempts (TCP, DNS, HTTPS, a host socket, the planted canary and ssh files) and refuses to pass unless: each network attempt failed **and** the network namespace holds nothing but loopback; no well-known host socket (the container engine's, the system bus, the ssh agent) connected (this check is best-effort: it tries those paths only, and the verdict line says so); and the two root-only files could not be read as the unprivileged user (a denial, not just "no such file"). Every other `corpus` command that runs third-party code repeats the probe first and stops on a failure. Offline reinstalls and runs use `--network none` and, for timed runs, the same `--cpuset-cpus` as above.
 
 ## 9. The kill-check
 
@@ -137,4 +137,4 @@ The verdict is the R6 gate's, unchanged: it is provisional unless the label is `
 - **`pinned` fails with all cores allowed:** `--cpuset-cpus` is missing, or the engine ignored it (rootless without cpuset delegation). Run the engine as root.
 - **`isolated` fails after a reboot:** the kernel command line lost `isolcpus`; check `cat /proc/cmdline`.
 - **`governor` is `unreadable`:** the pinned cores have no `cpufreq` directory: a virtual machine, or a driver that doesn't expose one.
-- **The 3-day check fails by a little on one day:** don't drop the record. Find what ran then (`journalctl`, the `loadAvg1` in the record), fix it, and repeat the days.
+- **The 3-day check fails by a little on one day:** don't drop the record. Find what ran then (`journalctl`), fix it, and repeat the days.

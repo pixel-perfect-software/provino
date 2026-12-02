@@ -84,8 +84,11 @@ export interface CliDeps {
   readonly now?: () => Date
   /** The machine's tuning (`undefined` off Linux). Default: read from `/sys` and `/proc`. */
   readonly readTuning?: () => BenchTuning | undefined
-  /** The platform named when a `pinned` run is refused off Linux. Default: this one. */
-  readonly platform?: NodeJS.Platform
+}
+
+// The machine's tuning as it is right now.
+function readTuningNow(deps: CliDeps): BenchTuning | undefined {
+  return (deps.readTuning ?? readHostTuning)()
 }
 
 const processIo: CliIo = {
@@ -128,23 +131,19 @@ async function prepareRun(
   defaultName: string,
   deps: CliDeps,
   paths: BenchPaths,
-): Promise<{
-  readonly ref: RunRef
-  readonly out: string
-  readonly tuning: BenchTuning | undefined
-}> {
+): Promise<{ readonly ref: RunRef; readonly out: string }> {
   const now = deps.now?.()
   const ref = readRunRef({ cwd: paths.repoRoot, ...(now === undefined ? {} : { now }) })
   requireCleanTree(command.label, ref)
-  // The tuning is read now, before any run, so a pinned run on an untuned machine costs nothing.
-  const tuning = (deps.readTuning ?? readHostTuning)()
-  if (command.label === 'pinned') requirePinnedMachine(tuning, deps.platform ?? process.platform)
+  // Read now, before any run, so a pinned run on an untuned machine costs nothing. The record keeps
+  // the reading taken after the runs (`readTuningNow`), which `buildRecord` judges again.
+  if (command.label === 'pinned') requirePinnedMachine(readTuningNow(deps))
   const out =
     command.out === undefined
       ? defaultOutPath(ref, defaultName, paths.resultsDir)
       : resolve(command.out)
   await prepareOutput(out)
-  return { ref, out, tuning }
+  return { ref, out }
 }
 
 // The `run` command. Everything that can fail without running a benchmark is done first: reading
@@ -159,7 +158,7 @@ async function runCommand(
   paths: BenchPaths,
 ): Promise<number> {
   const { suite, label } = command
-  const { ref, out, tuning } = await prepareRun(command, suite.name, deps, paths)
+  const { ref, out } = await prepareRun(command, suite.name, deps, paths)
   const plans = expandVariants(command.runners, command.isolations, command.pools).map((variant) =>
     planVariant(suite, variant, { paths, bin: command.bin }),
   )
@@ -186,7 +185,7 @@ async function runCommand(
     environment,
     machineId: command.machineId ?? defaultMachineId(label),
     results,
-    tuning,
+    tuning: readTuningNow(deps),
   })
   await persistRecord(record, out, io, () => io.out(formatSummary(record)))
   return results.every((result) => result.ok) ? 0 : 1
@@ -286,7 +285,7 @@ async function killCheckCommand(
   paths: BenchPaths,
 ): Promise<number> {
   const { label, dryRun } = command
-  const { ref, out, tuning } = await prepareRun(
+  const { ref, out } = await prepareRun(
     command,
     dryRun ? 'kill-check-dry-run' : 'kill-check',
     deps,
@@ -347,7 +346,7 @@ async function killCheckCommand(
     environment,
     machineId: command.machineId ?? defaultMachineId(label),
     results,
-    tuning,
+    tuning: readTuningNow(deps),
   })
   const outcome = await persistRecord(record, out, io, () => {
     io.out(formatSummary(record))
@@ -360,10 +359,7 @@ async function killCheckCommand(
 
 // The `tuning` command: the conditions `pinned` needs, each read from this machine.
 function tuningCommand(io: CliIo, deps: CliDeps): number {
-  const conditions = tuningConditions(
-    (deps.readTuning ?? readHostTuning)(),
-    deps.platform ?? process.platform,
-  )
+  const conditions = tuningConditions(readTuningNow(deps))
   for (const line of formatConditions(conditions)) io.out(line)
   return conditions.every((condition) => condition.ok) ? 0 : 1
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
+import { CONTAINER_ENV } from '@provino/harness'
 import type { BenchTuning } from '@provino/types'
 import { BenchError } from '../errors.ts'
 
@@ -121,7 +122,6 @@ export function readTuning(probe: HostProbe): BenchTuning | undefined {
   if (probe.platform !== 'linux') return undefined
   const status = /^Cpus_allowed_list:\s*(.*)$/m.exec(probe.read('/proc/self/status') ?? '')
   const pinned = parseCpuList(status?.[1] ?? '') ?? []
-  const load = Number.parseFloat((probe.read('/proc/loadavg') ?? '').split(' ')[0] ?? '')
   return {
     governor: governorOf(probe, pinned),
     ...turboOf(probe),
@@ -129,9 +129,12 @@ export function readTuning(probe: HostProbe): BenchTuning | undefined {
     pinnedCores: formatCpuList(pinned),
     isolatedCores: formatCpuList(cpuList(probe, `${CPU}/isolated`)),
     onlineCores: formatCpuList(cpuList(probe, `${CPU}/online`)),
-    container: probe.env.PROVINO_BENCH_CONTAINER === '1',
+    // The variable only says the image was built for the job; the engine's marker file says a
+    // container is running it.
+    container:
+      probe.env[CONTAINER_ENV] === '1' &&
+      (probe.read('/run/.containerenv') !== undefined || probe.read('/.dockerenv') !== undefined),
     networkOff: !probe.externalNetwork(),
-    ...(Number.isFinite(load) ? { loadAvg1: load } : {}),
   }
 }
 
@@ -178,7 +181,8 @@ export interface TuningCondition {
 }
 
 function subsetOf(inner: readonly number[], outer: readonly number[]): boolean {
-  return inner.every((core) => outer.includes(core))
+  const allowed = new Set(outer)
+  return inner.every((core) => allowed.has(core))
 }
 
 /**
@@ -186,16 +190,13 @@ function subsetOf(inner: readonly number[], outer: readonly number[]): boolean {
  * is `linux`. The conditions are in the order a setup fixes them.
  * @public
  */
-export function tuningConditions(
-  tuning: BenchTuning | undefined,
-  platform: NodeJS.Platform,
-): readonly TuningCondition[] {
+export function tuningConditions(tuning: BenchTuning | undefined): readonly TuningCondition[] {
   if (tuning === undefined) {
     return [
       {
         id: 'linux',
         ok: false,
-        detail: `this host is ${platform}, which exposes none of the tuning`,
+        detail: 'no tuning could be read: this host is not Linux',
         fix: 'run on the Linux bench machine, inside the bench container',
       },
     ]
@@ -210,7 +211,7 @@ export function tuningConditions(
       ok: tuning.container,
       detail: tuning.container
         ? 'inside the bench container'
-        : 'not inside the bench container (PROVINO_BENCH_CONTAINER is not 1)',
+        : `not inside the bench container (${CONTAINER_ENV} is not 1, or no /run/.containerenv or /.dockerenv)`,
       fix: 'run the bench through the container image (wiki/pinned-bench.md)',
     },
     {
@@ -272,11 +273,8 @@ export function formatConditions(conditions: readonly TuningCondition[]): string
  * condition that doesn't hold and its fix.
  * @public
  */
-export function requirePinnedMachine(
-  tuning: BenchTuning | undefined,
-  platform: NodeJS.Platform,
-): void {
-  const unmet = tuningConditions(tuning, platform).filter((condition) => !condition.ok)
+export function requirePinnedMachine(tuning: BenchTuning | undefined): void {
+  const unmet = tuningConditions(tuning).filter((condition) => !condition.ok)
   if (unmet.length === 0) return
   throw new BenchError(
     'BENCH_NOT_PINNED',

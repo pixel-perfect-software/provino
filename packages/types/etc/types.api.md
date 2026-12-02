@@ -143,7 +143,6 @@ export interface BenchTuning {
     readonly container: boolean;
     readonly governor: string;
     readonly isolatedCores: string;
-    readonly loadAvg1?: number;
     readonly networkOff: boolean;
     readonly onlineCores: string;
     readonly pinnedCores: string;

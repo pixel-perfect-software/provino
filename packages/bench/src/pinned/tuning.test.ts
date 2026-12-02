@@ -20,7 +20,7 @@ function files(overrides: Readonly<Record<string, string | undefined>> = {}) {
     [`${CPU}/smt/control`]: 'off\n',
     [`${CPU}/intel_pstate/no_turbo`]: '1\n',
     '/proc/self/status': 'Name:\tnode\nCpus_allowed_list:\t2-5\nMems_allowed:\t1\n',
-    '/proc/loadavg': '0.04 0.10 0.09 1/300 12345\n',
+    '/run/.containerenv': '',
   }
   for (const core of [0, 1, 2, 3, 4, 5, 6, 7])
     base[`${CPU}/cpu${core}/cpufreq/scaling_governor`] = 'performance\n'
@@ -44,7 +44,7 @@ function probe(
 }
 
 function failing(tuning: ReturnType<typeof readTuning>): string[] {
-  return tuningConditions(tuning, 'linux')
+  return tuningConditions(tuning)
     .filter((condition) => !condition.ok)
     .map((condition) => condition.id)
 }
@@ -70,10 +70,9 @@ test('a fully tuned host reads back every condition and fails none', () => {
     onlineCores: '0-7',
     container: true,
     networkOff: true,
-    loadAvg1: 0.04,
   })
   assert.deepEqual(failing(tuning), [])
-  assert.doesNotThrow(() => requirePinnedMachine(tuning, 'linux'))
+  assert.doesNotThrow(() => requirePinnedMachine(tuning))
 })
 
 test('the AMD and acpi-cpufreq boost switch is read when intel_pstate is absent', () => {
@@ -136,11 +135,20 @@ test('outside the container, or with a network interface, the label is refused',
   assert.deepEqual(failing(readTuning(probe(files(), { external: true }))), ['network'])
 })
 
+test('the container is read back: the variable alone, or a marker file alone, is not enough', () => {
+  const noMarker = files({ '/run/.containerenv': undefined })
+  assert.deepEqual(failing(readTuning(probe(noMarker))), ['container'])
+  assert.deepEqual(
+    failing(readTuning(probe(files({ '/run/.containerenv': undefined, '/.dockerenv': '' })))),
+    [],
+  )
+})
+
 test('a host that is not Linux has no tuning, and is refused with the reason', () => {
   assert.equal(readTuning(probe(files(), { platform: 'darwin' })), undefined)
   assert.deepEqual(
-    tuningConditions(undefined, 'darwin').map((condition) => [condition.id, condition.ok]),
-    [['linux', false]],
+    tuningConditions(undefined).map((condition) => [condition.id, condition.ok, condition.detail]),
+    [['linux', false, 'no tuning could be read: this host is not Linux']],
   )
 })
 
@@ -149,7 +157,7 @@ test('requirePinnedMachine names every unmet condition and what to run', () => {
     probe(files({ [`${CPU}/smt/control`]: 'on\n', [`${CPU}/intel_pstate/no_turbo`]: '0\n' })),
   )
   assert.throws(
-    () => requirePinnedMachine(tuning, 'linux'),
+    () => requirePinnedMachine(tuning),
     (error) =>
       error instanceof BenchError &&
       error.code === 'BENCH_NOT_PINNED' &&

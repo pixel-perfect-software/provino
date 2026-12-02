@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'provino'
 import { BenchError } from '../errors.ts'
+import { type PinnedRecordOptions, pinnedRecordJson, TUNED } from '../internal/test-helpers.ts'
 import {
   type DayInput,
   evaluateDays,
@@ -10,74 +11,9 @@ import {
   parseDayRecord,
 } from './days.ts'
 
-const TUNING = {
-  governor: 'performance',
-  turbo: 'off',
-  turboControl: 'intel_pstate/no_turbo',
-  smt: 'off',
-  pinnedCores: '2-5',
-  isolatedCores: '2-5',
-  onlineCores: '0-7',
-  container: true,
-  networkOff: true,
-  loadAvg1: 0.1,
-}
-
-interface Options {
-  readonly warm?: number
-  readonly cold?: number
-  readonly label?: string
-  readonly tuning?: Record<string, unknown> | null
-  readonly node?: string
-  readonly jest?: string
-  readonly machine?: string
-  readonly withJest?: boolean
-  readonly suite?: string
-}
-
-function wall(median: number) {
-  return { runs: 10, medianMs: median }
-}
-
-// A record as `provino-bench` writes it, cut to the fields the check reads plus enough shape to
-// parse. `date` is the day the bench started.
-function text(date: string, options: Options = {}): string {
-  const jest = options.jest ?? '30.5.2'
-  const results =
-    options.withJest === false
-      ? []
-      : (['warm', 'cold'] as const).map((cache) => ({
-          benchId: options.suite ?? 'app-500',
-          cache,
-          subject: { runner: 'jest', version: jest, isolation: 'runner-default', command: 'jest' },
-          wall: wall(cache === 'warm' ? (options.warm ?? 1000) : (options.cold ?? 4000)),
-          ok: true,
-        }))
-  return JSON.stringify({
-    schemaVersion: 1,
-    label: options.label ?? 'pinned',
-    ref: { sha: 'a'.repeat(40), date, dirty: false },
-    machine: {
-      os: 'linux',
-      osRelease: '6.8.0',
-      arch: 'x64',
-      cpuModel: 'Some CPU',
-      cpuCount: 4,
-      memoryMb: 32768,
-      node: options.node ?? 'v26.14.0',
-      runners: { jest },
-      ci: false,
-      id: options.machine ?? 'pinned-linux-x64',
-      governor: 'performance',
-      ...(options.tuning === null ? {} : { tuning: options.tuning ?? TUNING }),
-    },
-    results,
-  })
-}
-
-function input(date: string, options?: Options): DayInput {
+function input(date: string, options?: PinnedRecordOptions): DayInput {
   const source = `${date.slice(0, 10)}.json`
-  return { source, record: parseDayRecord(text(date, options), source) }
+  return { source, record: parseDayRecord(pinnedRecordJson(date, options), source) }
 }
 
 const THREE = ['2026-12-10T08:00:00.000Z', '2026-12-11T08:00:00.000Z', '2026-12-12T08:00:00.000Z']
@@ -152,7 +88,7 @@ test('only pinned records count, and only a tuned pinned record', () => {
   const untuned = evaluateDays([
     input(THREE[0] as string),
     input(THREE[1] as string),
-    input(THREE[2] as string, { tuning: { ...TUNING, smt: 'on' } }),
+    input(THREE[2] as string, { tuning: { ...TUNED, smt: 'on' } }),
   ])
   assert.match(untuned.problems.join('\n'), /2026-12-12\.json.*smt/)
   const none = evaluateDays([
@@ -168,7 +104,7 @@ test('records from different machines, Node or Jest versions are not compared', 
     ['machine', { machine: 'other' }, /machine id/],
     ['node', { node: 'v26.15.0' }, /Node/],
     ['jest', { jest: '30.6.0' }, /Jest/],
-    ['cores', { tuning: { ...TUNING, pinnedCores: '2-4', isolatedCores: '2-4' } }, /pinned cores/],
+    ['cores', { tuning: { ...TUNED, pinnedCores: '2-4', isolatedCores: '2-4' } }, /pinned cores/],
   ] as const) {
     const verdict = evaluateDays([
       input(THREE[0] as string),
@@ -190,6 +126,55 @@ test('a record with no Jest app-500 result is a problem, not skipped', () => {
   assert.match(verdict.problems.join('\n'), /2026-12-12\.json.*no Jest app-500/)
 })
 
+test('records from another kernel, core count, memory or commit are not compared', () => {
+  for (const [name, change, pattern] of [
+    ['kernel', { osRelease: '6.9.0' }, /kernel/],
+    ['cores', { cpuCount: 8 }, /CPU count/],
+    ['memory', { memoryMb: 16384 }, /memory/],
+    ['commit', { sha: 'b'.repeat(40) }, /commit/],
+  ] as const) {
+    const verdict = evaluateDays([
+      input(THREE[0] as string),
+      input(THREE[1] as string),
+      input(THREE[2] as string, change),
+    ])
+    assert.equal(verdict.ok, false, name)
+    assert.match(verdict.problems.join('\n'), pattern, name)
+  }
+})
+
+test('a Jest result that did not pass is a problem and is never counted', () => {
+  const verdict = evaluateDays([
+    input(THREE[0] as string),
+    input(THREE[1] as string),
+    input(THREE[2] as string, { ok: false }),
+  ])
+  assert.equal(verdict.ok, false)
+  assert.match(verdict.problems.join('\n'), /2026-12-12\.json.*did not pass/)
+  assert.ok(verdict.rows.every((row) => row.source !== '2026-12-12.json'))
+})
+
+test('two Jest app-500 results for one cache state are a problem, not last-wins', () => {
+  const verdict = evaluateDays([
+    input(THREE[0] as string),
+    input(THREE[1] as string),
+    input(THREE[2] as string, { duplicateWarm: true }),
+  ])
+  assert.equal(verdict.ok, false)
+  assert.match(verdict.problems.join('\n'), /2026-12-12\.json has more than one Jest app-500 warm/)
+})
+
+test('a deviation that would print as the limit prints with more digits', () => {
+  // The mean of 100, 100, 100 and c is (300 + c) / 4; c = 102.7 is 2.00039% above it.
+  const days = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13']
+  const verdict = evaluateDays(
+    days.map((day, index) => input(`${day}T08:00:00.000Z`, { warm: index === 3 ? 102.7 : 100 })),
+  )
+  assert.equal(verdict.ok, false)
+  assert.doesNotMatch(formatDays(verdict).join('\n'), /\+2\.000%/)
+  assert.match(verdict.problems.join('\n'), /over the 2% limit/)
+})
+
 test('no records is a problem', () => {
   const verdict = evaluateDays([])
   assert.equal(verdict.ok, false)
@@ -200,11 +185,17 @@ test('a record that is not a bench record is refused with the first wrong path',
   for (const [bad, pattern] of [
     ['not json', /not JSON/],
     [JSON.stringify({ schemaVersion: 2 }), /schemaVersion/],
-    [JSON.stringify({ ...JSON.parse(text(THREE[0] as string)), results: 'x' }), /results/],
+    [
+      JSON.stringify({ ...JSON.parse(pinnedRecordJson(THREE[0] as string)), results: 'x' }),
+      /results/,
+    ],
     [
       JSON.stringify({
-        ...JSON.parse(text(THREE[0] as string)),
-        machine: { ...JSON.parse(text(THREE[0] as string)).machine, tuning: { governor: 1 } },
+        ...JSON.parse(pinnedRecordJson(THREE[0] as string)),
+        machine: {
+          ...JSON.parse(pinnedRecordJson(THREE[0] as string)).machine,
+          tuning: { governor: 1 },
+        },
       }),
       /machine\.tuning\.governor/,
     ],

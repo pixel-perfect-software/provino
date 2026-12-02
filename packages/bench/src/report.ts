@@ -9,6 +9,7 @@ import type {
   RunRef,
 } from '@provino/types'
 import { BenchError } from './errors.ts'
+import { requirePinnedMachine } from './pinned/tuning.ts'
 import { DEFAULT_COLD_RUNS, DEFAULT_WARM_RUNS } from './run-bench.ts'
 import { type RatioInterval, ratioCi } from './stats.ts'
 import { RESULTS_DIR } from './suites.ts'
@@ -57,7 +58,7 @@ export const LABEL_POLICY: Readonly<Record<BenchLabel, LabelPolicy>> = {
     minWarm: DEFAULT_WARM_RUNS,
     minCold: DEFAULT_COLD_RUNS,
     requireClean: true,
-    note: 'dedicated bench server',
+    note: "D66's pinned-core container on a tuned Linux machine, every condition read back",
   },
 }
 
@@ -146,10 +147,11 @@ export function buildRecord(input: {
   readonly environment: RunEnvironment
   readonly machineId: string
   readonly results: readonly BenchResult[]
-  /** What the machine was tuned to; read on Linux, absent elsewhere. */
+  /** What the machine was tuned to; read on Linux, absent elsewhere. A `pinned` record needs it, met. */
   readonly tuning?: BenchTuning | undefined
 }): BenchRecord {
   requireCleanTree(input.label, input.ref)
+  if (input.label === 'pinned') requirePinnedMachine(input.tuning)
   for (const { subject, cache, wall } of input.results) {
     const problem = runsProblem(input.label, cache, wall.runs)
     if (problem !== undefined) {
@@ -166,9 +168,7 @@ export function buildRecord(input: {
     machine: {
       ...input.environment,
       id: input.machineId,
-      ...(input.tuning === undefined
-        ? {}
-        : { governor: input.tuning.governor, tuning: input.tuning }),
+      ...(input.tuning === undefined ? {} : { tuning: input.tuning }),
     },
     results: input.results,
   }

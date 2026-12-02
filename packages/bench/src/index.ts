@@ -18,27 +18,6 @@ export {
   type SuiteVerdict,
 } from './kill-check.ts'
 export type { StatusParity } from './parity.ts'
-export {
-  type DayInput,
-  type DayRecord,
-  type DaysVerdict,
-  evaluateDays,
-  formatDays,
-  PINNED_DAYS_MAX_SPREAD,
-  PINNED_DAYS_MIN,
-  parseDayRecord,
-} from './pinned/days.ts'
-export {
-  formatConditions,
-  formatCpuList,
-  type HostProbe,
-  parseCpuList,
-  readHostTuning,
-  readTuning,
-  requirePinnedMachine,
-  type TuningCondition,
-  tuningConditions,
-} from './pinned/tuning.ts'
 export { buildRecord, LABEL_POLICY, type LabelPolicy, parseLabel } from './report.ts'
 export {
   type BenchSpec,
