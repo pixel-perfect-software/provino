@@ -728,6 +728,7 @@ export type DependencyExtractorFactory = () => DependencyExtractor;
 export interface DescribeRetry {
     readonly logErrorsBeforeRetry?: boolean | undefined;
     readonly numRetries: number;
+    readonly todoEachAttempt?: boolean | undefined;
     readonly waitBeforeRetry?: number | undefined;
 }
 
