@@ -73,7 +73,6 @@ export type {
   SandboxPolicy,
 } from './sandbox.ts'
 export {
-  assertSandboxPlatform,
   BLOCKED_ATTEMPTS,
   CONTAINER_CANARY,
   CONTAINER_ENV,

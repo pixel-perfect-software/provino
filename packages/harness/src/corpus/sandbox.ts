@@ -10,9 +10,10 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CONTAINER_CANARY, CONTAINER_ENV } from '../container.ts'
 import { HarnessError } from '../errors.ts'
 import { isRecord } from '../internal/guards.ts'
-import type { CommandWrap } from '../run-process.ts'
+import type { CommandWrap, ProcessResult } from '../run-process.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
 import { homeDir, tmpDir } from './paths.ts'
 
@@ -189,20 +190,7 @@ export function sandboxWrap(profileFile: string): CommandWrap {
   return (command, args) => sandboxed(profileFile, command, args)
 }
 
-/**
- * The variable the bench container's image sets to `1`. It only says the image was built for the
- * job: the probe, not this variable, shows the container isolates.
- * @public
- */
-export const CONTAINER_ENV = 'PROVINO_BENCH_CONTAINER'
-
-/**
- * The file the bench image plants for the probe's `canary` attempt: readable by root only, while
- * the corpus runs as an unprivileged user, so a read that works is a leak. The probe's `ssh` file
- * is the same, `<home>/.ssh/provino-probe-canary`.
- * @public
- */
-export const CONTAINER_CANARY = '/opt/provino-canary/secret.txt'
+export { CONTAINER_CANARY, CONTAINER_ENV }
 
 /**
  * What isolates third-party code on this platform: a Seatbelt profile on macOS, or the bench
@@ -220,17 +208,6 @@ export function sandboxKind(
     'HARNESS_CORPUS_NO_SANDBOX',
     `the corpus runs third-party tests only under macOS Seatbelt or inside the Linux bench container (this is ${platform}${platform === 'linux' ? `, and ${CONTAINER_ENV} is not 1` : ''})`,
   )
-}
-
-/**
- * Refuses a platform with no sandbox: see `sandboxKind`.
- * @public
- */
-export function assertSandboxPlatform(
-  platform: NodeJS.Platform = process.platform,
-  env: Readonly<Record<string, string | undefined>> = process.env,
-): void {
-  sandboxKind(platform, env)
 }
 
 /**
@@ -348,6 +325,22 @@ export interface ProbeVerdict {
   readonly problems: readonly string[]
 }
 
+// Whether a failed attempt shows the isolation did it. In the container the `socket` attempt can
+// only be best-effort: it tries a few well-known paths, and an `ENOENT` on each proves none is mounted
+// there, not that no socket is reachable. A network attempt counts only when the namespace is empty.
+function isAttributable(
+  mode: ProbeMode,
+  name: ProbeName,
+  facts: { readonly denied: boolean; readonly controlWorked: boolean; readonly contained: boolean },
+): boolean {
+  const network = NETWORK_ATTEMPTS.has(name)
+  if (mode === 'container') {
+    if (name === 'socket') return true
+    return network ? facts.contained : facts.denied
+  }
+  return network ? facts.denied || facts.controlWorked : facts.denied
+}
+
 /**
  * Judges a probe, failing closed. Inside the profile every blocked attempt must have failed, and
  * the failure must be attributable to the sandbox: a denial code (`EPERM`, `EACCES`), or the same
@@ -391,17 +384,7 @@ export function evaluateProbe(
     const denied = attempt.code !== undefined && DENIAL_CODES.has(attempt.code)
     const controlWorked = find(control, name)?.outcome === 'ok'
     // A file read is attributable to the profile only by the denial code: ENOENT is "no such file".
-    const attributable =
-      mode === 'container'
-        ? name === 'socket'
-          ? true
-          : NETWORK_ATTEMPTS.has(name)
-            ? contained
-            : denied
-        : NETWORK_ATTEMPTS.has(name)
-          ? denied || controlWorked
-          : denied
-    if (!attributable) {
+    if (!isAttributable(mode, name, { denied, controlWorked, contained })) {
       lines.push(
         `${name.padEnd(9)} INCONCLUSIVE (${attempt.code ?? 'failed'}; not a denial, and it did not work outside the profile either)`,
       )
@@ -410,7 +393,11 @@ export function evaluateProbe(
       )
       continue
     }
-    lines.push(`${name.padEnd(9)} blocked (${attempt.code ?? 'failed'})`)
+    const note =
+      mode === 'container' && name === 'socket'
+        ? '; best-effort: only the engine, system bus and ssh agent paths were tried, so this shows none of them is mounted, not that no socket is'
+        : ''
+    lines.push(`${name.padEnd(9)} blocked (${attempt.code ?? 'failed'}${note})`)
   }
   if (mode === 'container') {
     if (contained) {
@@ -520,26 +507,64 @@ export async function listenOutsideRun(): Promise<OutsideSocket> {
   }
 }
 
+// What both probes share: the probe directory with its own HOME and TMPDIR, and the home whose
+// `.ssh` the child reads.
+async function prepareProbe(options: ProbeOptions): Promise<{
+  readonly deps: CorpusDeps
+  readonly probeDir: string
+  readonly home: string
+  readonly env: ReturnType<typeof sandboxEnv>
+}> {
+  const probeDir = path.join(options.workRoot, '_probe')
+  await mkdir(probeDir, { recursive: true })
+  await mkdir(homeDir(probeDir), { recursive: true })
+  await mkdir(tmpDir(probeDir), { recursive: true })
+  return {
+    deps: options.deps ?? defaultDeps,
+    probeDir,
+    home: options.home ?? os.userInfo().homedir,
+    env: sandboxEnv({ runDir: probeDir }),
+  }
+}
+
+// The probe fails closed: no output, or a verdict that is not ok, is a leak.
+function failClosed(message: string): never {
+  throw new HarnessError('HARNESS_CORPUS_SANDBOX_LEAK', message)
+}
+
+function requireAttempts(
+  attempts: readonly ProbeAttempt[],
+  result: ProcessResult,
+  where: string,
+): void {
+  if (attempts.length === 0) {
+    failClosed(
+      `the probe printed nothing ${where} (${exitText(result)}), so the sandbox cannot be trusted: ${tailOf(result, 400)}`,
+    )
+  }
+}
+
+function requireOk(verdict: ProbeVerdict, what: string): ProbeVerdict {
+  if (!verdict.ok) {
+    failClosed(`the ${what} probe failed:\n${verdict.lines.map((line) => `  ${line}`).join('\n')}`)
+  }
+  return verdict
+}
+
 /**
- * Runs the probe (T12.10's sandbox check): the parent listens on a unix socket outside the run's
- * directories; the child makes the attempts once inside the profile
- * and once outside it as a control, and `evaluateProbe` judges both. Throws
- * `HARNESS_CORPUS_SANDBOX_LEAK` when the verdict is not ok, so `corpus run` can never start on a
- * profile that leaks. On a platform without Seatbelt it throws `HARNESS_CORPUS_NO_SANDBOX`.
+ * Runs the probe (T12.10's sandbox check) and throws `HARNESS_CORPUS_SANDBOX_LEAK` when its
+ * verdict is not ok, so `corpus run` can never start on an isolation that leaks. On macOS the
+ * parent listens on a unix socket outside the run's directories; the child makes the attempts once
+ * inside the Seatbelt profile and once outside it as a control, and `evaluateProbe` judges both. In
+ * the Linux bench container it runs the child once (see `runContainerProbe`). On any other
+ * platform it throws `HARNESS_CORPUS_NO_SANDBOX`.
  * @public
  */
 export async function runProbe(options: ProbeOptions): Promise<ProbeVerdict> {
-  const mode = sandboxKind(options.platform, options.env)
-  if (mode === 'container') return runContainerProbe(options)
-  const deps = options.deps ?? defaultDeps
-  const probeDir = path.join(options.workRoot, '_probe')
-  await mkdir(probeDir, { recursive: true })
+  if (sandboxKind(options.platform, options.env) === 'container') return runContainerProbe(options)
+  const { deps, probeDir, home, env } = await prepareProbe(options)
   const canary = path.join(await canaryDir(options.workRoot), CANARY_FILE)
-  const home = options.home ?? os.userInfo().homedir
   const profile = await writeProfile({ runDir: probeDir, workRoot: options.workRoot, home })
-  const env = sandboxEnv({ runDir: probeDir })
-  await mkdir(homeDir(probeDir), { recursive: true })
-  await mkdir(tmpDir(probeDir), { recursive: true })
   const outsideSocket = await (options.listen ?? listenOutsideRun)()
   try {
     const childArgs = [
@@ -565,21 +590,9 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeVerdict> {
       return { result, attempts: parseProbeOutput(result.streams?.stdout ?? '') }
     }
     const inside = await run(true)
-    if (inside.attempts.length === 0) {
-      throw new HarnessError(
-        'HARNESS_CORPUS_SANDBOX_LEAK',
-        `the probe printed nothing inside the profile (${exitText(inside.result)}), so the sandbox cannot be trusted: ${tailOf(inside.result, 400)}`,
-      )
-    }
+    requireAttempts(inside.attempts, inside.result, 'inside the profile')
     const outside = await run(false)
-    const verdict = evaluateProbe(inside.attempts, outside.attempts)
-    if (!verdict.ok) {
-      throw new HarnessError(
-        'HARNESS_CORPUS_SANDBOX_LEAK',
-        `the sandbox probe failed:\n${verdict.lines.map((line) => `  ${line}`).join('\n')}`,
-      )
-    }
-    return verdict
+    return requireOk(evaluateProbe(inside.attempts, outside.attempts), 'sandbox')
   } finally {
     await outsideSocket.close()
   }
@@ -590,13 +603,7 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeVerdict> {
 // outside the namespace can be reached from it, and the child looks for the host's well-known
 // sockets instead). The image planted the canary and ssh files where only root can read them.
 async function runContainerProbe(options: ProbeOptions): Promise<ProbeVerdict> {
-  const deps = options.deps ?? defaultDeps
-  const probeDir = path.join(options.workRoot, '_probe')
-  await mkdir(probeDir, { recursive: true })
-  const home = options.home ?? os.userInfo().homedir
-  const env = sandboxEnv({ runDir: probeDir })
-  await mkdir(homeDir(probeDir), { recursive: true })
-  await mkdir(tmpDir(probeDir), { recursive: true })
+  const { deps, probeDir, home, env } = await prepareProbe(options)
   const result = await deps.run(
     process.execPath,
     [
@@ -611,18 +618,6 @@ async function runContainerProbe(options: ProbeOptions): Promise<ProbeVerdict> {
     { cwd: probeDir, env, timeoutMs: 60_000, keepStreams: true },
   )
   const attempts = parseProbeOutput(result.streams?.stdout ?? '')
-  if (attempts.length === 0) {
-    throw new HarnessError(
-      'HARNESS_CORPUS_SANDBOX_LEAK',
-      `the probe printed nothing in the container (${exitText(result)}), so it cannot be trusted: ${tailOf(result, 400)}`,
-    )
-  }
-  const verdict = evaluateProbe(attempts, undefined, 'container')
-  if (!verdict.ok) {
-    throw new HarnessError(
-      'HARNESS_CORPUS_SANDBOX_LEAK',
-      `the container probe failed:\n${verdict.lines.map((line) => `  ${line}`).join('\n')}`,
-    )
-  }
-  return verdict
+  requireAttempts(attempts, result, 'in the container')
+  return requireOk(evaluateProbe(attempts, undefined, 'container'), 'container')
 }

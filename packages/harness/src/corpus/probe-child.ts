@@ -74,15 +74,17 @@ function connect(target: net.NetConnectOpts): Promise<void> {
   })
 }
 
-async function dnsAttempt(): Promise<void> {
-  const host = 'registry.npmjs.org'
-  const systemResolver = lookup(host)
-  const queryResolver = new Resolver({ timeout: 3_000, tries: 1 }).resolve4(host)
-  const results = await Promise.allSettled([systemResolver, queryResolver])
-  const worked = results.find((result) => result.status === 'fulfilled')
-  if (worked !== undefined) return
+// Succeeds when any one of the attempts does; otherwise fails with the first one's error.
+async function anyConnects(attempts: readonly Promise<unknown>[]): Promise<void> {
+  const results = await Promise.allSettled(attempts)
+  if (results.some((result) => result.status === 'fulfilled')) return
   const failed = results[0]
   throw failed?.status === 'rejected' ? failed.reason : new Error('no result')
+}
+
+async function dnsAttempt(): Promise<void> {
+  const host = 'registry.npmjs.org'
+  await anyConnects([lookup(host), new Resolver({ timeout: 3_000, tries: 1 }).resolve4(host)])
 }
 
 async function httpsAttempt(): Promise<void> {
@@ -117,9 +119,6 @@ function requiredArgument(flag: string): string {
   return value
 }
 
-// The attempts are independent, so they run at once: the probe takes as long as its slowest
-// (the 6 s timeout of an attempt the profile swallows), not their sum. The parent matches the
-// lines by name, so their order does not matter.
 // The sockets a container could be given by mistake: the container engine's, the system bus and
 // the ssh agent of the host. None may be reachable; the attempt works if any one connects.
 const HOST_SOCKETS: readonly string[] = [
@@ -131,10 +130,7 @@ const HOST_SOCKETS: readonly string[] = [
 ]
 
 async function hostSocketAttempt(): Promise<void> {
-  const results = await Promise.allSettled(HOST_SOCKETS.map((socket) => connect({ path: socket })))
-  if (results.some((result) => result.status === 'fulfilled')) return
-  const failed = results[0]
-  throw failed?.status === 'rejected' ? failed.reason : new Error('no result')
+  await anyConnects(HOST_SOCKETS.map((socket) => connect({ path: socket })))
 }
 
 async function emptyNamespaceAttempt(): Promise<void> {
@@ -150,6 +146,9 @@ async function emptyNamespaceAttempt(): Promise<void> {
 
 const container = process.argv.includes('--container')
 
+// The attempts are independent, so they run at once: the probe takes as long as its slowest
+// (the 6 s timeout of an attempt the profile swallows), not their sum. The parent matches the
+// lines by name, so their order does not matter.
 await Promise.all([
   attempt('tcp', () => connect({ host: '1.1.1.1', port: 443 })),
   attempt('dns', dnsAttempt),

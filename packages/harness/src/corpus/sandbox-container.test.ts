@@ -5,7 +5,6 @@ import assert from 'node:assert/strict'
 import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
 import {
-  assertSandboxPlatform,
   CONTAINER_CANARY,
   CONTAINER_ENV,
   evaluateProbe,
@@ -13,6 +12,7 @@ import {
   type ProbeAttempt,
   parseProbeOutput,
   runProbe,
+  sandboxKind,
 } from './sandbox.ts'
 import { fakeDeps, finished, tempDir } from './test-support.ts'
 
@@ -44,17 +44,14 @@ function output(attempts: readonly ProbeAttempt[]): string {
 }
 
 test('a Linux sandbox exists only inside the bench container', () => {
-  assert.doesNotThrow(() => assertSandboxPlatform('linux', IN_CONTAINER))
-  assert.throws(() => assertSandboxPlatform('linux', {}), code('HARNESS_CORPUS_NO_SANDBOX'))
+  assert.equal(sandboxKind('linux', IN_CONTAINER), 'container')
+  assert.throws(() => sandboxKind('linux', {}), code('HARNESS_CORPUS_NO_SANDBOX'))
   assert.throws(
-    () => assertSandboxPlatform('linux', { [CONTAINER_ENV]: '0' }),
+    () => sandboxKind('linux', { [CONTAINER_ENV]: '0' }),
     code('HARNESS_CORPUS_NO_SANDBOX'),
   )
-  assert.throws(
-    () => assertSandboxPlatform('win32', IN_CONTAINER),
-    code('HARNESS_CORPUS_NO_SANDBOX'),
-  )
-  assert.doesNotThrow(() => assertSandboxPlatform('darwin', {}))
+  assert.throws(() => sandboxKind('win32', IN_CONTAINER), code('HARNESS_CORPUS_NO_SANDBOX'))
+  assert.equal(sandboxKind('darwin', {}), 'seatbelt')
 })
 
 test('the netns attempt is read from the child like any other', () => {
@@ -66,6 +63,7 @@ test('the netns attempt is read from the child like any other', () => {
 test('a contained probe passes with no control run: the network attempts failed with the namespace empty', () => {
   const verdict = evaluateProbe(CONTAINED, undefined, 'container')
   assert.equal(verdict.ok, true, verdict.problems.join('; '))
+  assert.match(verdict.lines.join('\n'), /socket\s+blocked \(ENOENT; best-effort/)
 })
 
 test('without an empty network namespace a failed network attempt proves nothing', () => {
