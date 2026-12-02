@@ -343,7 +343,7 @@ export interface SnapshotPolicy {
     readonly formatter: 'prettier' | 'none'
     /**
      * Writes inline snapshots into the source, in the coordinator, or `null`: an inline snapshot
-     * that would be written fails instead. Jest: `@provino/dialect-jest/inline-snapshots`
+     * that would be written fails instead. Jest: `@provino/dialect-jest/internal/inline-snapshots`
      * `jestInlineSnapshotWriter`. Vitest: `null` until T7.11's Vitest half. Provino's own key.
      */
     readonly writer: Behaviour<InlineSnapshotWriterFactory> | null
@@ -365,13 +365,13 @@ export interface SnapshotPolicy {
   /**
    * Builds the resolver of a project that names its own resolver module
    * (`SerializedProjectConfig.snapshotResolver`), or `null`: such a project is refused. Jest:
-   * `@provino/dialect-jest/runtime` `jestSnapshotResolver` (`SnapshotResolver.ts`). Vitest: `null`
+   * `@provino/dialect-jest/internal/runtime` `jestSnapshotResolver` (`SnapshotResolver.ts`). Vitest: `null`
    * (its `resolveSnapshotPath` is T11.16's). Provino's own key.
    */
   readonly resolverFactory: Behaviour<SnapshotResolverFactory> | null
   /**
    * The shape a matcher's `this.snapshotState` has, or `null` for the file's snapshot state
-   * itself. Jest: `@provino/dialect-jest/runtime` `jestSnapshotStateView`, the members of
+   * itself. Jest: `@provino/dialect-jest/internal/runtime` `jestSnapshotStateView`, the members of
    * jest-snapshot 30.5's `SnapshotState` that a matcher outside Jest reads, writes and calls
    * (`_counters`, `_updateSnapshot`, the four counts, `match`, `fail`, ...: jest-image-snapshot,
    * and jest-snapshot's own matchers called from a custom one). Vitest: `null` until T7.6 records

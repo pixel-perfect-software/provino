@@ -6,9 +6,9 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { jestPolicy } from '@provino/dialect-jest'
-import { jestDependencyExtractor } from '@provino/dialect-jest/affected'
-import { globalSetupFailure as jestGlobalSetupFailure } from '@provino/dialect-jest/global-setup'
-import { jestEnvironmentConditions } from '@provino/dialect-jest/runtime'
+import { jestDependencyExtractor } from '@provino/dialect-jest/internal/affected'
+import { globalSetupFailure as jestGlobalSetupFailure } from '@provino/dialect-jest/internal/global-setup'
+import { jestEnvironmentConditions } from '@provino/dialect-jest/internal/runtime'
 import { vitestEnvironmentConditions } from '@provino/dialect-vitest/runtime'
 import { scanSource } from '@provino/loader/graph'
 import { globalSetupFailure as neutralGlobalSetupFailure } from '@provino/policy/behaviours'
@@ -130,7 +130,7 @@ const lists = (g: Golden, files: readonly string[]): boolean =>
 const extractorMatches = (g: Golden, value: unknown): boolean => {
   let extract: (code: string) => readonly string[]
   if (value === null) extract = (code) => scanSource(code).edges.map((edge) => edge.specifier)
-  else if (refTo('@provino/dialect-jest/affected', 'jestDependencyExtractor')(value)) {
+  else if (refTo('@provino/dialect-jest/internal/affected', 'jestDependencyExtractor')(value)) {
     const extractor = jestDependencyExtractor()
     extract = (code) => [...extractor.extract(code, '', () => new Set<string>())]
   } else return false
@@ -321,7 +321,7 @@ const THROWN_BY_FIXTURE: Readonly<Record<string, () => unknown>> = {
 
 /** The behaviours a `globalSetup.failure` ref can name, by the module it is in. */
 const FAILURES: readonly { readonly module: string; readonly fn: GlobalSetupFailure }[] = [
-  { module: '@provino/dialect-jest/global-setup', fn: jestGlobalSetupFailure },
+  { module: '@provino/dialect-jest/internal/global-setup', fn: jestGlobalSetupFailure },
   { module: '@provino/policy/behaviours', fn: neutralGlobalSetupFailure },
 ]
 

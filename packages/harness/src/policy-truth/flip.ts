@@ -153,7 +153,10 @@ const REF_FLIPS: Readonly<Record<string, readonly unknown[]>> = {
   // view's export name in another module (`ecosystem/image-snapshot-*`, `custom-snapshot-*`).
   'snapshot.contextView': [
     neutralPolicy.snapshot.contextView,
-    { module: import.meta.resolve('@provino/dialect-jest/runtime'), export: 'jestSnapshotPrinter' },
+    {
+      module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
+      export: 'jestSnapshotPrinter',
+    },
     { module: import.meta.resolve('@provino/policy/behaviours'), export: 'jestSnapshotStateView' },
   ],
 }

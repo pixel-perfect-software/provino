@@ -53,6 +53,25 @@ describe('the real manifest', () => {
   })
 })
 
+describe('subpath entries', () => {
+  test('an entry under internal/ belongs to its package, not to a node of the directory (D234)', () => {
+    const nested = manifest({
+      '@provino/a': node(5, 'both'),
+      '@provino/a/internal/node': node(5, 'coordinator'),
+      '@provino/a/plain': node(5, 'coordinator'),
+    })
+    const parents = Object.fromEntries(nested.nodes.map((n) => [n.name, n.parent]))
+    assert.equal(parents['@provino/a/internal/node'], '@provino/a')
+    assert.equal(parents['@provino/a/plain'], '@provino/a')
+    assert.equal(parents['@provino/a'], undefined)
+  })
+
+  test("the Jest dialect's internal entries are its own in the real manifest", () => {
+    const entry = real.nodes.find((n) => n.name === '@provino/dialect-jest/internal/runtime')
+    assert.equal(entry?.parent, '@provino/dialect-jest')
+  })
+})
+
 const real = await loadManifest(MANIFEST_PATH)
 describe('the rules the real manifest must keep (CLAUDE.md non-negotiables 1 and 3)', () => {
   const top = real.nodes.filter((n) => n.parent === undefined)

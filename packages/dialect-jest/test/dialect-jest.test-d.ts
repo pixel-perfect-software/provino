@@ -7,7 +7,7 @@ import {
   jestMockPolicy,
   jestPolicy,
 } from '@provino/dialect-jest'
-import { jestInlineSnapshotWriter } from '@provino/dialect-jest/inline-snapshots'
+import { jestInlineSnapshotWriter } from '@provino/dialect-jest/internal/inline-snapshots'
 import {
   type JestGlobals,
   type JestGlobalsHost,
@@ -20,7 +20,7 @@ import {
   jestModuleScope,
   jestSnapshotResolver,
   jestSnapshotStateView,
-} from '@provino/dialect-jest/runtime'
+} from '@provino/dialect-jest/internal/runtime'
 import { moduleRef } from '@provino/policy'
 import type {
   Dialect,

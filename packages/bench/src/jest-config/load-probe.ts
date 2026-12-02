@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks'
 const dir = process.argv[2]
 if (dir === undefined) throw new Error('usage: load-probe.ts <dir>')
 const start = performance.now()
-const { findJestConfig, loadJestConfig } = await import('@provino/dialect-jest/node')
+const { findJestConfig, loadJestConfig } = await import('@provino/dialect-jest/internal/node')
 const imported = performance.now()
 const loaded = await loadJestConfig(findJestConfig(dir))
 const end = performance.now()

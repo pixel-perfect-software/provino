@@ -1,6 +1,6 @@
 // T5.4: the Jest dialect's `.each` title formatter, which `/runtime` exports for the policy's
 // `core.formatEachTitle`, and the table kind its optional fourth argument takes.
-import { type EachTableKind, formatEachTitle } from '@provino/dialect-jest/runtime'
+import { type EachTableKind, formatEachTitle } from '@provino/dialect-jest/internal/runtime'
 import type { FormatEachTitle } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 

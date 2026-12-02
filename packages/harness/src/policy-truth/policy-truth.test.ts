@@ -14,7 +14,7 @@ import {
   type JestSnapshotMatchOptions,
   type JestSnapshotStateView,
   jestSnapshotStateView,
-} from '@provino/dialect-jest/runtime'
+} from '@provino/dialect-jest/internal/runtime'
 import { isModuleRef } from '@provino/policy'
 import type { HoistPolicy, SnapshotViewSource } from '@provino/types'
 import {

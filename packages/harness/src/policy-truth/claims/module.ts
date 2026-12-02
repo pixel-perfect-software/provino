@@ -290,7 +290,7 @@ export const moduleClaims: Claims = {
       'packages/dialect-jest/src/runtime/format-mapper-miss.test.ts',
       'a single target prints as itself',
       {
-        module: import.meta.resolve('@provino/dialect-jest/runtime'),
+        module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
         export: 'formatMapperMiss',
       },
       "jest-resolve's configuration error: `resolve/mapper-miss` records the text, and the provino end-to-end test holds the formatter to it",

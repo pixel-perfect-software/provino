@@ -24,7 +24,10 @@ describe('the umbrella names every module a worker is given by file (D21)', () =
   test("the umbrella's own entries are its exports and its bin", () => {
     const entries = umbrellaEntries(join(ROOT, 'packages', 'provino'))
     assert.equal(entries.index, 'src/index.ts')
-    assert.equal(entries.jest, 'src/jest.ts')
+    assert.equal(entries.config, 'src/config.ts')
+    // D234: no dialect subpath (`provino/jest`, `provino/vitest`).
+    assert.equal(entries.jest, undefined)
+    assert.equal(entries.vitest, undefined)
     assert.equal(entries.cli, 'src/cli.ts')
     // The add-ons' engine (D187) is the umbrella's; their own files are not (B27f).
     assert.equal(entries['internal/jest-runtime'], 'src/internal/engine/jest-runtime.ts')
@@ -91,7 +94,7 @@ describe('the worker-ref plugin', () => {
   })
 
   test("an add-on's file fails the build: its refs are the add-on's own (D187)", () => {
-    for (const specifier of ['@provino/dialect-jest/runtime', '@provino/dialect-vitest']) {
+    for (const specifier of ['@provino/dialect-jest/internal/runtime', '@provino/dialect-vitest']) {
       assert.throws(
         () => hooks.transform.handler(`import.meta.resolve('${specifier}')`, '/x/a.ts'),
         /an add-on's file is the add-on's own to name, D187/,

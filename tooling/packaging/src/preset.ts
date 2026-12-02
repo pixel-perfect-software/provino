@@ -210,8 +210,10 @@ function packagePlugins(
  * An add-on's subpath a worker imports (D187): built on its own, so it shares no chunk with the
  * coordinator's entries and a worker reads one file of the add-on (a small module both sides use,
  * such as `jest-require.ts`, is then in both outputs; neither holds state another reads).
+ * `@provino/dialect-jest`'s is `./internal/runtime` (D234: no semver promise), the Vitest one's
+ * `./runtime`.
  */
-const WORKER_SUBPATHS: ReadonlySet<string> = new Set(['./runtime'])
+const WORKER_SUBPATHS: ReadonlySet<string> = new Set(['./runtime', './internal/runtime'])
 
 /**
  * The tsdown configs of the package in `dir`: `packageConfig` for every package but an add-on
@@ -224,12 +226,10 @@ export function packageConfigs(dir: string): UserConfig[] {
   const manifest = readManifest(dir)
   if (!isAddOn(manifest)) return [config]
   const entries = entriesOf(manifest)
-  for (const subpath of WORKER_SUBPATHS) {
-    if (!entries.some((entry) => entry.subpath === subpath)) {
-      throw new Error(
-        `${manifest.name}: an add-on needs a "${subpath}" export with a provino-source file`,
-      )
-    }
+  if (!entries.some((entry) => WORKER_SUBPATHS.has(entry.subpath))) {
+    throw new Error(
+      `${manifest.name}: an add-on needs a "${[...WORKER_SUBPATHS].join('" or "')}" export with a provino-source file`,
+    )
   }
   const worker = new Set(
     entries.filter((entry) => WORKER_SUBPATHS.has(entry.subpath)).map((entry) => entry.name),

@@ -1183,7 +1183,7 @@ describe('a config the worker cannot use', () => {
       { environment: { ...base.environment, module: 3 } },
       // A ref that crosses must be absolute: the worker can't resolve a package from here.
       { environment: { ...base.environment, module: '@provino/env-node' } },
-      { globals: { module: '@provino/dialect-jest/runtime', export: 'jestGlobals' } },
+      { globals: { module: '@provino/dialect-jest/internal/runtime', export: 'jestGlobals' } },
       { globals: { module: 'x' } },
       { setupFiles: 'setup.js' },
       { setupFilesAfterEnv: [1] },

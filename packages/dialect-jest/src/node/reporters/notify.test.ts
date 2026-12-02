@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { AggregatedResult } from '@provino/dialect-jest/results'
+import type { AggregatedResult } from '@provino/dialect-jest/internal/results'
 import { afterAll, describe, it } from 'provino'
 import {
   createNotifyReporter,

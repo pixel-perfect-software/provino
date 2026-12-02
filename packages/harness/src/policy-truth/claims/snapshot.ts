@@ -1,7 +1,7 @@
 // The evidence for the `snapshot` and `expect` slices (T1.7). The `.snap` files the runners wrote
 // are in the black-box goldens; `policy/expect-shape` observes the runner's own `expect`.
 import { isDeepStrictEqual } from 'node:util'
-import { jestSnapshotStateView } from '@provino/dialect-jest/runtime'
+import { jestSnapshotStateView } from '@provino/dialect-jest/internal/runtime'
 import type { SnapshotViewMatchOptions, SnapshotViewSource } from '@provino/types'
 import type { Golden } from '../../golden.ts'
 import { type Claims, corpus, each, golden, inert, own, pending } from '../evidence.ts'
@@ -103,7 +103,7 @@ const matcherStateUnder =
   (value: unknown): MatcherStateBuilder =>
   (source) => {
     if (value === null) return source
-    if (refTo('@provino/dialect-jest/runtime', 'jestSnapshotStateView')(value)) {
+    if (refTo('@provino/dialect-jest/internal/runtime', 'jestSnapshotStateView')(value)) {
       return jestSnapshotStateView(source)
     }
     return undefined
@@ -331,8 +331,10 @@ export const snapshotClaims: Claims = {
   'snapshot.inline.writer': each(
     golden('snapshot/inline-written', {
       matches: (g, value) =>
-        refTo('@provino/dialect-jest/inline-snapshots', 'jestInlineSnapshotWriter')(value) &&
-        capturedFile(g, 'inline-written.test.ts').includes('toMatchInlineSnapshot(`'),
+        refTo(
+          '@provino/dialect-jest/internal/inline-snapshots',
+          'jestInlineSnapshotWriter',
+        )(value) && capturedFile(g, 'inline-written.test.ts').includes('toMatchInlineSnapshot(`'),
     }),
     pending('T7.11', "Vitest writes inline snapshots too; its writer is T7.11's Vitest half"),
   ),
@@ -357,7 +359,7 @@ export const snapshotClaims: Claims = {
   'snapshot.resolverFactory': each(
     golden('snapshot/resolver-custom', {
       matches: (g, value) =>
-        refTo('@provino/dialect-jest/runtime', 'jestSnapshotResolver')(value) &&
+        refTo('@provino/dialect-jest/internal/runtime', 'jestSnapshotResolver')(value) &&
         typeof observedOf(g).files?.['__snaps__/written.test.ts.snap'] === 'string',
     }),
     pending('T11.16', "Vitest's `resolveSnapshotPath` comes with its config reader"),
@@ -506,7 +508,7 @@ export const snapshotClaims: Claims = {
       'packages/dialect-jest/src/runtime/snapshot-printer.test.ts',
       'the policy`s printer ref loads',
       {
-        module: import.meta.resolve('@provino/dialect-jest/runtime'),
+        module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
         export: 'jestSnapshotPrinter',
       },
       'Jest 30.5 pretty-format, its plugin order and its words: the snapshot corpus holds the bytes, this test the ref',
@@ -559,7 +561,10 @@ export const expectClaims: Claims = {
     own(
       'packages/dialect-jest/src/runtime/expect-table.test.ts',
       'matcherTable',
-      { module: import.meta.resolve('@provino/dialect-jest/runtime'), export: 'jestExpectTable' },
+      {
+        module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
+        export: 'jestExpectTable',
+      },
       "the dialect's vendored matchers, which the expect corpus holds to every Jest message golden (T7.5)",
     ),
     own(

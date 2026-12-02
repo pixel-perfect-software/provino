@@ -20,7 +20,7 @@ export const jestExpectPolicy: ExpectPolicy = {
   // Resolved here, so the worker's loader finds it from any package (a bare specifier would
   // resolve from @provino/policy).
   matcherTable: moduleRef<MatcherTableFactory>(
-    import.meta.resolve('@provino/dialect-jest/runtime'),
+    import.meta.resolve('@provino/dialect-jest/internal/runtime'),
     'jestExpectTable',
   ),
   // claim: expect.outsideTestCounts (fixtures/expect/policies/assertions-outside-test)

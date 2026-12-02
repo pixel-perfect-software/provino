@@ -372,7 +372,7 @@ export const jestEnvironmentFor: EnvironmentResolver = (request) => {
     : {}
   const docblock = isRecord(request.options) ? request.options : {}
   return {
-    module: import.meta.resolve('@provino/dialect-jest/runtime'),
+    module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
     export: 'jestEnvironment',
     options: {
       module: found,

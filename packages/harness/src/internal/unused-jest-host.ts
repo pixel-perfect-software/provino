@@ -1,7 +1,7 @@
 // The host `jestGlobals` is given by the corpora that run a file through `@provino/core` without a
 // worker. It lives here, not in `mock-corpus/run-mock.ts`, because the runtime corpus needs it too
 // and `run-mock.ts` reads the runtime corpus (a cycle) and installs the observe globals when loaded.
-import type { JestGlobalsHost } from '@provino/dialect-jest/runtime'
+import type { JestGlobalsHost } from '@provino/dialect-jest/internal/runtime'
 import type { MockRegistry } from '@provino/mock'
 import { neutralPolicy } from '@provino/policy'
 import type { FakeClock } from '@provino/timers'

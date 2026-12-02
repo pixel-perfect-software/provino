@@ -53,18 +53,13 @@ export function publicPackages(root: string = ROOT): readonly WorkspacePackage[]
 }
 
 /**
- * The packages D67 promises semver for before 1.0: `provino`, the dialects, the environments and
- * `@provino/types`. Their API reports are committed and a change to a `@public` signature needs a
- * changeset. Every other published package is `@beta` as a whole: its `@public` tags say a symbol
- * is exported on purpose, and promise nothing, so it has no report.
+ * The packages semver is promised for (D67, narrowed by D234 for 1.0): `provino` (its public
+ * subpaths) and `@provino/dialect-jest` (its root entry; its `internal/*` subpaths are a protocol
+ * between same-version builds and get no report). Their API reports are committed and a change to
+ * a `@public` signature needs a changeset. Every other published package (`@provino/types`, the
+ * environments, the experimental `@provino/dialect-vitest` among them) is `@beta` as a whole: its
+ * `@public` tags say a symbol is exported on purpose, and promise nothing, so it has no report. The
+ * user-facing types are re-exported from `provino/*`.
  * @internal
  */
-export const SEMVER_PACKAGES: readonly string[] = [
-  'provino',
-  '@provino/dialect-jest',
-  '@provino/dialect-vitest',
-  '@provino/env-happy-dom',
-  '@provino/env-jsdom',
-  '@provino/env-node',
-  '@provino/types',
-]
+export const SEMVER_PACKAGES: readonly string[] = ['provino', '@provino/dialect-jest']

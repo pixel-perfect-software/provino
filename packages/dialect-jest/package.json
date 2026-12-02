@@ -20,32 +20,32 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./affected": {
+    "./internal/affected": {
       "provino-source": "./src/affected/index.ts",
       "types": "./dist/affected/index.d.ts",
       "import": "./dist/affected/index.js"
     },
-    "./global-setup": {
+    "./internal/global-setup": {
       "provino-source": "./src/global-setup/index.ts",
       "types": "./dist/global-setup/index.d.ts",
       "import": "./dist/global-setup/index.js"
     },
-    "./inline-snapshots": {
+    "./internal/inline-snapshots": {
       "provino-source": "./src/inline-snapshots/index.ts",
       "types": "./dist/inline-snapshots/index.d.ts",
       "import": "./dist/inline-snapshots/index.js"
     },
-    "./node": {
+    "./internal/node": {
       "provino-source": "./src/node/index.ts",
       "types": "./dist/node/index.d.ts",
       "import": "./dist/node/index.js"
     },
-    "./results": {
+    "./internal/results": {
       "provino-source": "./src/results/index.ts",
       "types": "./dist/results/index.d.ts",
       "import": "./dist/results/index.js"
     },
-    "./runtime": {
+    "./internal/runtime": {
       "provino-source": "./src/runtime/index.ts",
       "types": "./dist/runtime/index.d.ts",
       "import": "./dist/runtime/index.js"

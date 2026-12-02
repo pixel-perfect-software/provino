@@ -1,7 +1,7 @@
 // What `--collectTests` prints without `--json`: jest-core 30.5.2 `runJest.ts` `printCollectedResults`
 // (L104-L121), `printCollectedTestTree` (L43-L71) and `printCollectedTestSummary` (L73-L102), with
 // `VerboseReporter.groupTestsBySuites` (jest-reporters VerboseReporter.ts L54-L73) for the tree.
-import type { AggregatedResult, AssertionResult } from '@provino/dialect-jest/results'
+import type { AggregatedResult, AssertionResult } from '@provino/dialect-jest/internal/results'
 
 /**
  * The colours the text uses; `@provino/reporters`' `Style` has them all.
