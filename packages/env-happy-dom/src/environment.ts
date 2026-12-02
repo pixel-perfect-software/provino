@@ -1,7 +1,7 @@
 // The happy-dom test environment: a fresh `GlobalWindow` per file on the worker's own global,
 // fully restored afterwards. Track 8 (T8.3): happy-dom's `GlobalWindow` reuses the host's built-ins
-// (so a node is an `Object` of the test's realm with no re-linking), `happyDOM.abort()` then
-// `close()` cancels its timers and fetches at teardown.
+// (so a node is an `Object` of the test's realm with no re-linking), `happyDOM.close()` aborts
+// its timers and fetches at teardown.
 import {
   createFileProcess,
   leakReport,
@@ -15,6 +15,12 @@ import type {
   EnvironmentTeardownReport,
 } from '@provino/types'
 import { HappyDomEnvironmentError } from './errors.ts'
+import { loadHappyDom } from './internal/load.ts'
+
+/** What `prepare` keeps of the project's happy-dom: the window class. */
+interface Prepared {
+  readonly GlobalWindow: typeof import('happy-dom').GlobalWindow
+}
 
 /**
  * The options of the happy-dom environment: `url` (default `http://localhost:3000`), `width`,
@@ -22,22 +28,6 @@ import { HappyDomEnvironmentError } from './errors.ts'
  * @public
  */
 export type HappyDomEnvironmentOptions = EnvironmentOptionsMap['happy-dom']
-
-/** What `prepare` keeps of the project's happy-dom. */
-interface HappyDomModule {
-  readonly GlobalWindow: new (options: Record<string, unknown>) => GlobalWindowLike
-}
-
-/** The members of a `GlobalWindow` this environment uses. */
-interface GlobalWindowLike {
-  readonly happyDOM: {
-    abort(): Promise<void>
-    close(): Promise<void>
-  }
-}
-
-/** Names happy-dom lacks and Node has; copied when the window has none. */
-const NODE_FILLS = ['structuredClone', 'BroadcastChannel', 'MessageChannel', 'MessagePort'] as const
 
 /** Keys the window answers that its own names may not list; Vitest copies the same ones. */
 const ADDITIONAL_KEYS = [
@@ -53,7 +43,7 @@ const ADDITIONAL_KEYS = [
   'FormData',
 ] as const
 
-function isPrepared(value: unknown): value is HappyDomModule {
+function isPrepared(value: unknown): value is Prepared {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -65,10 +55,10 @@ function isPrepared(value: unknown): value is HappyDomModule {
 /**
  * The happy-dom test environment.
  *
- * `prepare` imports the project's `happy-dom` once per worker (a missing package is
- * `ENV_HAPPY_DOM_NOT_INSTALLED`). `setup` makes a new `GlobalWindow` from the options, puts it on
- * the worker's `globalThis` with `populateGlobal` and returns that global. `teardown` aborts the
- * window's pending work, closes it and puts the global back from a descriptor snapshot taken before
+ * `prepare` imports the project's `happy-dom` once per worker (a missing happy-dom is
+ * `ENV_HAPPY_DOM_NOT_INSTALLED`; any other load error is rethrown). `setup` makes a new `GlobalWindow` from the options, puts it on
+ * the worker's `globalThis` with `populateGlobal` and returns that global. `teardown` closes the
+ * window (which aborts its pending work) and puts the global back from a descriptor snapshot taken before
  * the window went on, so afterwards the global's property names and every original descriptor equal
  * what `setup` saw. A key it cannot restore is a warning, not a failure (decision D22).
  *
@@ -83,17 +73,9 @@ function isPrepared(value: unknown): value is HappyDomModule {
 export const happyDomEnvironment: Environment<'happy-dom', HappyDomEnvironmentOptions> = {
   name: 'happy-dom',
   realms: ['worker'],
-  async prepare(): Promise<HappyDomModule> {
-    try {
-      const { GlobalWindow } = await import('happy-dom')
-      return { GlobalWindow: GlobalWindow as unknown as HappyDomModule['GlobalWindow'] }
-    } catch (cause) {
-      throw new HappyDomEnvironmentError(
-        'ENV_HAPPY_DOM_NOT_INSTALLED',
-        "The happy-dom environment needs the 'happy-dom' package (version 21): install it as a dev dependency.",
-        { cause },
-      )
-    }
+  async prepare(): Promise<Prepared> {
+    const { GlobalWindow } = await loadHappyDom()
+    return { GlobalWindow }
   },
   setup(context, prepared): EnvironmentInstance {
     if (context.realm !== 'worker') {
@@ -118,14 +100,6 @@ export const happyDomEnvironment: Environment<'happy-dom', HappyDomEnvironmentOp
       settings: { ...settings, disableErrorCapturing: true },
     })
 
-    const nodeGlobals = globalThis as unknown as Record<string, unknown>
-    const winGlobals = win as unknown as Record<string, unknown>
-    for (const name of NODE_FILLS) {
-      if (nodeGlobals[name] !== undefined && winGlobals[name] === undefined) {
-        winGlobals[name] = nodeGlobals[name]
-      }
-    }
-
     const snapshot = snapshotProperties(globalThis)
     const populated = populateGlobal(globalThis, win, {
       bindFunctions: true,
@@ -139,7 +113,7 @@ export const happyDomEnvironment: Environment<'happy-dom', HappyDomEnvironmentOp
       async teardown(): Promise<EnvironmentTeardownReport | undefined> {
         let leaked: readonly (string | symbol)[] = []
         try {
-          await win.happyDOM.abort()
+          // happy-dom 21's `close()` aborts the pending timers and fetches itself.
           await win.happyDOM.close()
         } finally {
           // The snapshot alone restores, the populated keys included (see env-jsdom, D22).

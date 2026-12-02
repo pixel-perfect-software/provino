@@ -4,6 +4,7 @@
 import type { EnvironmentSetupContext } from '@provino/types'
 import { describe, expect, it } from 'provino'
 import { type HappyDomEnvironmentOptions, happyDomEnvironment } from './index.ts'
+import { loadHappyDom } from './internal/load.ts'
 
 type Key = string | symbol
 
@@ -68,8 +69,6 @@ interface Dom {
   }
   requestAnimationFrame(callback: () => void): number
   readonly DOMException: new (message: string) => object
-  readonly structuredClone: unknown
-  readonly MessageChannel: unknown
 }
 const dom = (): Dom => globalThis as unknown as Dom
 
@@ -131,15 +130,6 @@ describe('the happy-dom environment', () => {
     })
   })
 
-  it('fills what happy-dom lacks from Node', async () => {
-    await guarded(async () => {
-      const instance = await setUp()
-      expect(typeof dom().structuredClone).toBe('function')
-      expect(typeof dom().MessageChannel).toBe('function')
-      await instance.teardown()
-    })
-  })
-
   it("cancels the window's own timers at teardown", async () => {
     await guarded(async () => {
       const instance = await setUp()
@@ -181,6 +171,25 @@ describe('the happy-dom environment', () => {
     expect(() => happyDomEnvironment.setup(context({}, 'context'), prepared)).toThrow(
       expect.objectContaining({ code: 'ENV_HAPPY_DOM_REALM_UNSUPPORTED' }),
     )
+  })
+
+  it('maps a missing happy-dom to its code and rethrows any other load error', async () => {
+    const missing = Object.assign(
+      new Error("Cannot find package 'happy-dom' imported from /x.js"),
+      {
+        code: 'ERR_MODULE_NOT_FOUND',
+      },
+    )
+    await expect(loadHappyDom(() => Promise.reject(missing))).rejects.toMatchObject({
+      code: 'ENV_HAPPY_DOM_NOT_INSTALLED',
+      cause: missing,
+    })
+    const nested = Object.assign(new Error("Cannot find package 'other' imported from /x.js"), {
+      code: 'ERR_MODULE_NOT_FOUND',
+    })
+    await expect(loadHappyDom(() => Promise.reject(nested))).rejects.toBe(nested)
+    const broken = new SyntaxError('bad')
+    await expect(loadHappyDom(() => Promise.reject(broken))).rejects.toBe(broken)
   })
 
   it('refuses a setup with nothing prepared', () => {
