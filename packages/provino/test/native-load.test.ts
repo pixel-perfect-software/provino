@@ -157,6 +157,10 @@ function forbidden(pkg: string, processes: readonly LoadLog[]): string[] {
     for (const path of pathsOf(log)) {
       const posixPath = path.split(sep).join('/')
       if (BANNED.test(posixPath)) out.add(posixPath)
+      // D232: a native run that doesn't name `happy-dom` loads neither its environment nor the library.
+      if (/(?:^|\/)node_modules\/happy-dom\//.test(posixPath)) out.add(`happy-dom: ${posixPath}`)
+      if (path.startsWith(dist) && path.endsWith(join('worker', 'env-happy-dom.js')))
+        out.add('environment chunk: worker/env-happy-dom.js')
       for (const addOn of Object.values(ADD_ON_DISTS))
         if (path.startsWith(addOn + sep)) out.add(`add-on file: ${posixPath}`)
       if (path.startsWith(dist) && chunks.has(path.slice(dist.length).split(sep).join('/'))) {
@@ -240,6 +244,32 @@ describe('a native run loads nothing from Jest or Vitest (B27e, row 8)', () => {
       assert.deepEqual(forbidden(PACKAGE, processes), [])
     })
   }
+
+  test('a project that names happy-dom loads its environment and the library, and the check sees it', async () => {
+    const project = await makeProject(
+      {
+        'package.json': '{"type":"module"}\n',
+        'tests/a.test.ts': NATIVE_FILES.a,
+        'tests/b.test.ts': NATIVE_FILES.b,
+      },
+      "export default { include: ['tests/**/*.test.ts'], environment: 'happy-dom' }\n",
+    )
+    linkProvino(project.dir, PACKAGE)
+    const logs = scratch('provino-native-happy-dom-')
+    const run = runBuilt(['--pool', 'forks'], {
+      cwd: project.dir,
+      bin: join(PACKAGE, 'dist', 'cli.js'),
+      preloads: ['load-recorder'],
+      env: { PROVINO_LOAD_LOG: logs },
+    })
+    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
+    const found = forbidden(PACKAGE, readLoadLogs(logs))
+    assert.ok(found.includes('environment chunk: worker/env-happy-dom.js'), found.join(', '))
+    assert.ok(
+      found.some((path) => path.startsWith('happy-dom: ')),
+      found.join(', '),
+    )
+  })
 
   test("projects: ['packages/*'] of native sub-configs loads no dialect either", async () => {
     assert.deepEqual(forbidden(PACKAGE, await runOf(PACKAGE, 'forks', 'projects')), [])

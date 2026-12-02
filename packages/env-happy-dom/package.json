@@ -1,0 +1,44 @@
+{
+  "name": "@provino/env-happy-dom",
+  "version": "0.1.0-rc.17",
+  "description": "Provino's own happy-dom test environment: a fresh GlobalWindow per file, put on the worker's global and removed exactly afterwards.",
+  "homepage": "https://github.com/pixel-perfect-software/provino#readme",
+  "bugs": {
+    "url": "https://github.com/pixel-perfect-software/provino/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pixel-perfect-software/provino.git",
+    "directory": "packages/env-happy-dom"
+  },
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "provino-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": "^22.15.0 || >=24"
+  },
+  "scripts": {
+    "build": "tsdown --config ../../tooling/packaging/tsdown.config.ts",
+    "test": "node ../../node_modules/provino-runner/dist/cli.js run"
+  },
+  "dependencies": {
+    "@provino/env-shared": "workspace:*",
+    "@provino/types": "workspace:*"
+  },
+  "peerDependencies": {
+    "happy-dom": ">=21 <22"
+  },
+  "devDependencies": {
+    "happy-dom": "catalog:"
+  }
+}

@@ -1,7 +1,13 @@
 // `provino/environment`: the test environments Provino ships, and what a custom one is written
-// against. `happy-dom` joins in T8.
+// against.
 import type { DefineEnvironment } from '@provino/types'
 
+export {
+  HappyDomEnvironmentError,
+  type HappyDomEnvironmentErrorCode,
+  type HappyDomEnvironmentOptions,
+  happyDomEnvironment,
+} from '@provino/env-happy-dom'
 export {
   JsdomEnvironmentError,
   type JsdomEnvironmentErrorCode,

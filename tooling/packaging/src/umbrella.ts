@@ -42,6 +42,8 @@ export const WORKER_ENTRIES: Readonly<Record<string, string>> = {
   '@provino/policy/behaviours': 'worker/policy-behaviours',
   '@provino/env-node': 'worker/env-node',
   '@provino/env-jsdom': 'worker/env-jsdom',
+  // happy-dom's environment, loaded only by a project whose `environment` is `happy-dom` (D232).
+  '@provino/env-happy-dom': 'worker/env-happy-dom',
   // The native runtime (B27b, D186): the served `provino` module and its globals, for a project
   // with no dialect.
   '@provino/api': 'worker/api',
