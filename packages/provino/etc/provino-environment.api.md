@@ -7,6 +7,29 @@
 import { Context } from 'node:vm';
 
 // @public
+type AnyFunction = (...args: never[]) => unknown;
+
+// @public
+interface Environment<Name extends string = string, Options = Record<string, never>, G extends object = typeof globalThis> {
+    readonly conditions?: readonly string[];
+    // (undocumented)
+    readonly name: Name;
+    prepare?(options: Options): unknown;
+    readonly realms: readonly EnvironmentRealm[];
+    // (undocumented)
+    setup(context: EnvironmentSetupContext<Options>, prepared: unknown): EnvironmentInstance<G> | Promise<EnvironmentInstance<G>>;
+}
+
+// @public
+interface EnvironmentInstance<G extends object = typeof globalThis> {
+    readonly context?: Context;
+    readonly global: G;
+    readonly globalReads?: GlobalReadWatch;
+    onTestEvent?(event: LifecycleEvent): void | PromiseLike<void>;
+    teardown(): void | EnvironmentTeardownReport | Promise<void | EnvironmentTeardownReport>;
+}
+
+// @public
 export interface EnvironmentOptionsMap {
     // (undocumented)
     readonly "happy-dom": {
@@ -27,6 +50,42 @@ export interface EnvironmentOptionsMap {
     };
     // (undocumented)
     readonly node: Record<string, never>;
+}
+
+// @public
+type EnvironmentRealm = "worker" | "context";
+
+// @public
+type EnvironmentScope = "file" | "worker";
+
+// @public
+interface EnvironmentSetupContext<Options> {
+    // (undocumented)
+    readonly console: Console;
+    // (undocumented)
+    readonly options: Options;
+    readonly pragmas: Pragmas;
+    readonly processObject?: ProcessObject;
+    // (undocumented)
+    readonly realm: EnvironmentRealm;
+    // (undocumented)
+    readonly scope: EnvironmentScope;
+    readonly signal: AbortSignal;
+    // (undocumented)
+    readonly testPath: string;
+    readonly windowIntrinsics?: WindowIntrinsics;
+}
+
+// @public
+interface EnvironmentTeardownReport {
+    readonly leakedGlobals: readonly string[];
+    readonly perFileModules?: readonly string[];
+}
+
+// @public
+interface GlobalReadWatch {
+    covers(key: string, descriptor: PropertyDescriptor): boolean;
+    watch(onRead: () => void): () => void;
 }
 
 // @public
@@ -62,6 +121,122 @@ export type JsdomEnvironmentErrorCode = "ENV_JSDOM_NOT_INSTALLED" | "ENV_JSDOM_N
 export type JsdomEnvironmentOptions = EnvironmentOptionsMap["jsdom"];
 
 // @public
+type LifecycleEvent = {
+    readonly type: "file-setup";
+    readonly root: LifecycleRef;
+    readonly testNamePattern?: string;
+} | {
+    readonly type: "file-teardown";
+} | {
+    readonly type: "define-suite-start";
+    readonly ref: LifecycleRef;
+    readonly parent: LifecycleRef;
+    readonly mode: LifecycleMode;
+} | {
+    readonly type: "define-suite-end";
+    readonly ref: LifecycleRef;
+    readonly mode: LifecycleMode;
+} | {
+    readonly type: "define-hook";
+    readonly hook: LifecycleHookRef;
+    readonly owner: LifecycleRef;
+    readonly kind: LifecycleHookKind;
+    readonly fn: AnyFunction;
+    readonly timeoutMs: number | undefined;
+} | {
+    readonly type: "define-test";
+    readonly ref: LifecycleRef;
+    readonly parent: LifecycleRef;
+    readonly fn: AnyFunction | undefined;
+    readonly mode: LifecycleMode;
+    readonly concurrent: boolean;
+    readonly failing: boolean;
+    readonly timeoutMs: number | undefined;
+} | {
+    readonly type: "run-start";
+    readonly timeoutMs: number;
+} | {
+    readonly type: "run-end";
+} | {
+    readonly type: "suite-start";
+    readonly ref: LifecycleRef;
+} | {
+    readonly type: "suite-end";
+    readonly ref: LifecycleRef;
+} | {
+    readonly type: "suite-retry";
+    readonly ref: LifecycleRef;
+    readonly keepEarlierErrors: boolean;
+} | {
+    readonly type: "concurrent-start" | "concurrent-end";
+    readonly ref: LifecycleRef;
+    readonly tests: readonly LifecycleRef[];
+} | {
+    readonly type: "test-start";
+    readonly ref: LifecycleRef;
+    readonly id: TaskId;
+} | {
+    readonly type: "test-started";
+    readonly ref: LifecycleRef;
+} | {
+    readonly type: "test-skip";
+    readonly ref: LifecycleRef;
+} | {
+    readonly type: "test-todo";
+    readonly ref: LifecycleRef;
+} | {
+    readonly type: "test-done";
+    readonly ref: LifecycleRef;
+    readonly errors: readonly unknown[];
+} | {
+    readonly type: "test-retry";
+    readonly ref: LifecycleRef;
+    readonly keepEarlierErrors: boolean;
+} | {
+    readonly type: "hook-start";
+    readonly hook: LifecycleHookRef;
+    readonly owner: LifecycleRef;
+    readonly kind: LifecycleHookKind;
+    readonly test: LifecycleRef | undefined;
+} | {
+    readonly type: "hook-end";
+    readonly hook: LifecycleHookRef;
+    readonly owner: LifecycleRef;
+    readonly kind: LifecycleHookKind;
+    readonly test: LifecycleRef | undefined;
+    readonly failed: boolean;
+    readonly error: unknown;
+} | {
+    readonly type: "fn-start";
+    readonly ref: LifecycleRef;
+} | {
+    readonly type: "fn-end";
+    readonly ref: LifecycleRef;
+    readonly failed: boolean;
+    readonly error: unknown;
+};
+
+// @public
+type LifecycleHookKind = "beforeAll" | "beforeEach" | "afterEach" | "afterAll" | "aroundAll" | "aroundEach";
+
+// @public
+interface LifecycleHookRef {
+    // (undocumented)
+    readonly kind: LifecycleHookKind;
+}
+
+// @public
+type LifecycleMode = "only" | "skip" | "todo" | undefined;
+
+// @public
+interface LifecycleRef {
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly type: "file" | "suite" | "test";
+}
+
+// @public
 export const nodeEnvironment: Environment<"node">;
 
 // @public
@@ -73,6 +248,20 @@ export class NodeEnvironmentError extends Error {
 
 // @public
 export type NodeEnvironmentErrorCode = "ENV_NODE_REALM_UNSUPPORTED";
+
+// @public
+type Pragmas = Readonly<Record<string, string | readonly string[]>>;
+
+// @public
+type ProcessObject = "per-file" | "shared";
+
+// @public
+type TaskId = string & {
+    readonly __brand: "TaskId";
+};
+
+// @public
+type WindowIntrinsics = "worker" | "window";
 
 // (No @packageDocumentation comment for this package)
 

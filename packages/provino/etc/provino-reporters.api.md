@@ -11,6 +11,16 @@ export const AGENT_VARIABLES: readonly (readonly [agent: string, variable: strin
 export function agentReporter(options: TextReporterOptions): Reporter;
 
 // @public
+interface ConsoleEntry {
+    readonly level: string | null;
+    readonly origin: string | null;
+    // (undocumented)
+    readonly stream: "stdout" | "stderr";
+    // (undocumented)
+    readonly text: string;
+}
+
+// @public
 export type CoverageMetric = "statements" | "branches" | "functions" | "lines";
 
 // @public
@@ -46,6 +56,13 @@ export function defaultReporter(options: DefaultReporterOptions): Reporter;
 export type DefaultReporterOptions = TextReporterOptions;
 
 // @public
+type DefineReporter = <const N extends string>(reporter: Reporter & {
+    readonly name: N;
+}) => Reporter & {
+    readonly name: N;
+};
+
+// @public
 export const defineReporter: DefineReporter;
 
 // @public
@@ -64,6 +81,14 @@ export function dotReporter(options: TextReporterOptions): Reporter;
 
 // @public
 export type Environment = Readonly<Record<string, string | undefined>>;
+
+// @public
+interface FailureTextBlock {
+    // (undocumented)
+    readonly taskId?: TaskId;
+    // (undocumented)
+    readonly text: string;
+}
 
 // @public
 export interface FileInfo {
@@ -299,7 +324,32 @@ export interface ReporterEvents {
 export type ReporterHandlers = { readonly [K in keyof ReporterEvents]?: (...args: ReporterEvents[K]) => void | Promise<void>; };
 
 // @public
+interface ReportPolicy {
+    readonly defaultReporters: readonly string[];
+    readonly displaySeparator: string;
+    readonly failureTitleBullet: string | null;
+    readonly listTestsForSingleFile: boolean;
+    readonly resultStatusSkipped: "pending" | "skipped";
+}
+
+// @public
 export type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup";
+
+// @public
+interface RunEnvironment {
+    // (undocumented)
+    readonly arch: string;
+    // (undocumented)
+    readonly ci: boolean;
+    readonly cpuCount: number;
+    // (undocumented)
+    readonly cpuModel: string;
+    readonly memoryMb: number;
+    readonly node: string;
+    readonly os: string;
+    readonly osRelease: string;
+    readonly runners: Readonly<Record<string, string>>;
+}
 
 // @public
 export interface RunInfo {
@@ -558,6 +608,12 @@ export interface SourceMapV3 {
 }
 
 // @public
+interface StopProgress {
+    readonly linkClosed: boolean;
+    readonly stopped: boolean;
+}
+
+// @public
 export type Style = TextStyle;
 
 // @public
@@ -675,7 +731,28 @@ export interface TextSink {
 }
 
 // @public
+interface TextStyle {
+    badge(word: string, colour: "green" | "red" | "yellow"): string;
+    // (undocumented)
+    bold(text: string): string;
+    // (undocumented)
+    dim(text: string): string;
+    // (undocumented)
+    green(text: string): string;
+    inverse(text: string): string;
+    // (undocumented)
+    magenta(text: string): string;
+    // (undocumented)
+    red(text: string): string;
+    // (undocumented)
+    yellow(text: string): string;
+}
+
+// @public
 export type UnhandledErrorOrigin = "uncaughtException" | "unhandledRejection" | "late-done" | "late-registration" | "runner";
+
+// @public
+type UnhandledErrors = "fail-run" | "ignore";
 
 // @public
 export function verboseReporter(options: TextReporterOptions): Reporter;
