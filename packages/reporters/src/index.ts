@@ -1,8 +1,9 @@
 // @provino/reporters: the reporter bus and the built-in reporters: `default`, `verbose`, `dot`,
 // `agent` (text), `json` (the `NormalizedRun`, also `normalized-json`), `junit` and
 // `github-actions` (T9.7), with the detection they follow (a terminal, CI, an agent, colour).
-// Not built yet: `blob` (T9.8).
+// `blob` and the merge of its files (T9.8) are `@provino/reporters/blob`.
 export { agentReporter } from './agent/reporter.ts'
+export { DEFAULT_BLOB_DIR } from './blob-dir.ts'
 export { createReporterBus, type ReporterBusHandle } from './bus.ts'
 export { type DefaultReporterOptions, defaultReporter } from './default/reporter.ts'
 export { defineReporter } from './define.ts'

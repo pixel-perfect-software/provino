@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import type { ResolvedProject } from '@provino/config'
@@ -5,6 +6,7 @@ import {
   agentReporter,
   type ConsoleEntry,
   createStyle,
+  DEFAULT_BLOB_DIR,
   defaultReporter,
   detectOutput,
   dotReporter,
@@ -22,10 +24,16 @@ import {
   type TextSink,
   verboseReporter,
 } from '@provino/reporters'
+import type { BlobReporter, BlobReporterOptions, BlobRun } from '@provino/reporters/blob'
 import type { HtmlReporterOptions } from '@provino/reporters/html'
 import type { LiveTerminal, ProvinoReporter } from '@provino/reporters/live'
 import type { FileInfo, FileResult, Reporter, RunSummary, TextStyle } from '@provino/types'
-import type { HtmlChoiceOptions, ProvinoChoiceOptions, ReporterChoice } from '../types.ts'
+import type {
+  BlobChoiceOptions,
+  HtmlChoiceOptions,
+  ProvinoChoiceOptions,
+  ReporterChoice,
+} from '../types.ts'
 import { pinnedSink, pinnedStream } from './live-terminal.ts'
 import {
   BUILT_IN_REPORTERS,
@@ -120,14 +128,22 @@ export interface ReporterContext {
    * single-file rule, `selectsProvino`).
    */
   readonly fileCount?: () => Promise<number>
+  /** The `blob` reporter's: where it writes when it names no directory, and whether the run collects coverage. */
+  readonly blob?: { readonly dir?: string; readonly coverage: boolean }
+  /** The run plays blob reports (`--merge-reports`): a `blob` reporter beside it is refused. */
+  readonly merging?: boolean
 }
 
 /** Makes the `html` reporter: `htmlReporter` of `@provino/reporters/html`, which `reportersFor` loads when it is chosen. */
 type MakeHtml = (options: HtmlReporterOptions) => Reporter
 
-/** What a reporter is built from: the run's context, and the `html` factory when `html` is chosen. */
+/** Makes the `blob` reporter, with the run's identity already read: `reportersFor` loads it when `blob` is chosen. */
+type MakeBlob = (options: Pick<BlobReporterOptions, 'outputDir'>) => BlobReporter
+
+/** What a reporter is built from: the run's context, and the `html` and `blob` factories when chosen. */
 interface BuildContext extends ReporterContext {
   readonly makeHtml?: MakeHtml
+  readonly makeBlob?: MakeBlob
 }
 
 /**
@@ -138,6 +154,8 @@ interface BuildContext extends ReporterContext {
  */
 export interface ReporterSet {
   readonly reporters: Reporter[]
+  /** The `blob` reporter, when one is chosen: the run keeps its raw coverage takes in it. */
+  readonly blob?: BlobReporter
   readonly terminal?: LiveTerminal
 }
 
@@ -178,6 +196,8 @@ interface Built {
   readonly reporter: Reporter
   /** A document reporter (`DOCUMENT_REPORTERS`): where it writes. Other reporters write none. */
   readonly writes?: 'stdout' | 'file'
+  /** The same reporter, when it is the `blob` one: the run hands it its coverage takes. */
+  readonly blob?: BlobReporter
 }
 
 function isDirectory(path: string): boolean {
@@ -261,7 +281,7 @@ function documentPath(
 }
 
 /** The names `builtIn` builds: every built-in that is neither a document nor Provino's own. */
-type TextReporterName = Exclude<BuiltInReporterName, DocumentReporterName | 'provino'>
+type TextReporterName = Exclude<BuiltInReporterName, DocumentReporterName | 'provino' | 'blob'>
 
 /**
  * One reporter choice, checked once: what `reportersFor` builds it from. Every option rule (the
@@ -272,6 +292,7 @@ export type ParsedChoice =
   | { readonly kind: 'text'; readonly name: TextReporterName }
   | { readonly kind: 'document'; readonly name: DocumentReporterName; readonly options: unknown }
   | { readonly kind: 'provino'; readonly options: ProvinoChoiceOptions }
+  | { readonly kind: 'blob'; readonly options: BlobChoiceOptions }
   | { readonly kind: 'object'; readonly reporter: Reporter }
 
 /**
@@ -309,6 +330,19 @@ function htmlOptions(options: unknown): Readonly<Record<string, unknown>> {
   return given
 }
 
+/** The options of a `blob` reporter choice, checked: `outputDir` (a non-empty string) and nothing else. */
+function blobOptions(options: unknown): BlobChoiceOptions {
+  const given = recordOptions('blob', options)
+  for (const key of Object.keys(given)) {
+    if (key !== 'outputDir') {
+      throw new UsageError(`the blob reporter has no "${key}" option (it takes outputDir)`)
+    }
+  }
+  const outputDir = optionalString('blob', given, 'outputDir')
+  if (outputDir === '') throw new UsageError('the "outputDir" option of the blob reporter is empty')
+  return outputDir === undefined ? {} : { outputDir }
+}
+
 /**
  * Checks one reporter choice and says what it is: a built-in by name, a document reporter with its
  * options, `html` with its `outputFile`, `provino` with its options, or a reporter object. Anything
@@ -318,6 +352,7 @@ function htmlOptions(options: unknown): Readonly<Record<string, unknown>> {
 export function parseReporterChoice(choice: unknown): ParsedChoice {
   if (typeof choice === 'string' && isBuiltInReporter(choice)) {
     if (choice === 'provino') return { kind: 'provino', options: {} }
+    if (choice === 'blob') return { kind: 'blob', options: {} }
     if (isDocumentReporter(choice)) return { kind: 'document', name: choice, options: undefined }
     // What is left of the built-in names after the three cases above.
     const name: TextReporterName = choice
@@ -328,6 +363,7 @@ export function parseReporterChoice(choice: unknown): ParsedChoice {
     if (rest.length === 0 && name === 'provino') {
       return { kind: 'provino', options: provinoOptions(options) }
     }
+    if (rest.length === 0 && name === 'blob') return { kind: 'blob', options: blobOptions(options) }
     if (rest.length === 0 && typeof name === 'string' && isDocumentReporter(name)) {
       return { kind: 'document', name, options: name === 'html' ? htmlOptions(options) : options }
     }
@@ -335,7 +371,7 @@ export function parseReporterChoice(choice: unknown): ParsedChoice {
     return { kind: 'object', reporter: choice }
   }
   throw new UsageError(
-    `unknown reporter ${describeChoice(choice)}; use ${BUILT_IN_REPORTERS.map((name) => JSON.stringify(name)).join(', ')}, ["json", { outputFile }], ["junit", { outputFile }], ["html", { outputFile }], ["provino", {}] or a reporter object`,
+    `unknown reporter ${describeChoice(choice)}; use ${BUILT_IN_REPORTERS.map((name) => JSON.stringify(name)).join(', ')}, ["json", { outputFile }], ["junit", { outputFile }], ["html", { outputFile }], ["blob", { outputDir }], ["provino", {}] or a reporter object`,
   )
 }
 
@@ -356,6 +392,9 @@ export function hostReporterChoice(
     // Checked by `htmlOptions`: `outputFile` (a string) is all it can hold.
     const given = parsed.options as HtmlChoiceOptions
     return Object.keys(given).length === 0 ? 'html' : ['html', given]
+  }
+  if (parsed.kind === 'blob') {
+    return Object.keys(parsed.options).length === 0 ? 'blob' : ['blob', parsed.options]
   }
   throw new UsageError(`unknown host reporter "${name}"`)
 }
@@ -485,6 +524,39 @@ function builtIn(name: TextReporterName, context: ReporterContext, target: TextT
   }
 }
 
+/** The `blob` reporter: in its own `outputDir`, else the run's `blobDir`, else `blob-report`, from `cwd`. */
+function blobFor(options: BlobChoiceOptions, context: BuildContext): Built {
+  if (context.makeBlob === undefined) throw new Error('the blob reporter is loaded by reportersFor')
+  const reporter = context.makeBlob({
+    outputDir: resolve(context.cwd, options.outputDir ?? context.blob?.dir ?? DEFAULT_BLOB_DIR),
+  })
+  return { reporter, writes: 'file', blob: reporter }
+}
+
+/** The commit `dir` is checked out at, or `undefined` outside a git checkout (or without git). */
+function gitCommit(dir: string): Promise<string | undefined> {
+  return new Promise((done) => {
+    execFile('git', ['rev-parse', 'HEAD'], { cwd: dir }, (error, stdout) => {
+      const commit = stdout.trim()
+      done(error === null && commit !== '' ? commit : undefined)
+    })
+  })
+}
+
+/**
+ * What ties a run's shards together, recorded in its blob: the commit of the project's checkout
+ * and, when the environment gives one, `PROVINO_BLOB_RUN_ID` (CI's run id, say). The whole run's
+ * file list is the orchestrator's `RunInfo.shard.listHash`.
+ */
+async function blobRunOf(context: ReporterContext): Promise<BlobRun> {
+  const commit = await gitCommit(context.project.rootDir)
+  const id = context.env.PROVINO_BLOB_RUN_ID?.trim()
+  return {
+    ...(commit === undefined ? {} : { commit }),
+    ...(id === undefined || id === '' ? {} : { id }),
+  }
+}
+
 /** Builds a checked choice; `provino` is built by `reportersFor` itself. */
 function reporterFor(choice: ParsedChoice, context: BuildContext, target: TextTarget): Built {
   switch (choice.kind) {
@@ -494,6 +566,8 @@ function reporterFor(choice: ParsedChoice, context: BuildContext, target: TextTa
       return documentReporter(choice.name, context, choice.options)
     case 'object':
       return text(choice.reporter)
+    case 'blob':
+      return blobFor(choice.options, context)
     case 'provino':
       throw new Error('the provino reporter is built by reportersFor')
   }
@@ -627,6 +701,21 @@ async function implicitChoices(
     : named
 }
 
+/** Loads `@provino/reporters/blob` and reads the run's identity: what makes a `blob` reporter. */
+async function blobMaker(context: ReporterContext): Promise<MakeBlob> {
+  const [{ blobReporter }, run] = await Promise.all([
+    import('@provino/reporters/blob'),
+    blobRunOf(context),
+  ])
+  return ({ outputDir }) =>
+    blobReporter({
+      ...(outputDir === undefined ? {} : { outputDir }),
+      version: packageVersion(),
+      coverage: context.blob?.coverage === true,
+      run,
+    })
+}
+
 /**
  * The reporters for a run: `choices`, else the policy's `report.defaultReporters` (each a
  * built-in name) as the environment reshapes them (`implicitChoices`). Each choice is checked
@@ -650,6 +739,11 @@ export async function reportersFor(
     ...(context.display?.colour === undefined ? {} : { colour: context.display.colour }),
   })
   const parsed = (choices ?? (await implicitChoices(context, output))).map(parseReporterChoice)
+  const blobs = parsed.filter((choice) => choice.kind === 'blob').length
+  if (blobs > 1) throw new UsageError('the blob reporter is named more than once')
+  if (blobs > 0 && context.merging === true) {
+    throw new UsageError('--merge-reports plays blob reports: it can not also write one (blob)')
+  }
   const provinoAt = parsed.flatMap((choice, index) => (choice.kind === 'provino' ? [index] : []))
   if (provinoAt.length > 1) throw new UsageError('the provino reporter is named more than once')
   const at = provinoAt[0]
@@ -666,7 +760,13 @@ export async function reportersFor(
     const makeHtml = parsed.some((choice) => choice.kind === 'document' && choice.name === 'html')
       ? (await import('@provino/reporters/html')).htmlReporter
       : undefined
-    const building: BuildContext = { ...context, ...(makeHtml === undefined ? {} : { makeHtml }) }
+    // So is the blob reporter's, with what ties the run's shards together read once.
+    const makeBlob: MakeBlob | undefined = blobs === 0 ? undefined : await blobMaker(context)
+    const building: BuildContext = {
+      ...context,
+      ...(makeHtml === undefined ? {} : { makeHtml }),
+      ...(makeBlob === undefined ? {} : { makeBlob }),
+    }
     const drawing = provino !== undefined && output.live
     const target: TextTarget = drawing
       ? { stream: provino.terminal.passthrough, output: { ...output, live: false } }
@@ -684,7 +784,12 @@ export async function reportersFor(
     const reporters = built
       .toSorted((a, b) => Number(a.writes !== undefined) - Number(b.writes !== undefined))
       .map((entry) => entry.reporter)
-    return drawing ? { reporters, terminal: provino.terminal } : { reporters }
+    const blob = built.find((entry) => entry.blob !== undefined)?.blob
+    return {
+      reporters,
+      ...(blob === undefined ? {} : { blob }),
+      ...(drawing ? { terminal: provino.terminal } : {}),
+    }
   } catch (error) {
     // Nothing is drawn before `run:start`, but the terminal is the reporter's from here on.
     provino?.terminal.restore()

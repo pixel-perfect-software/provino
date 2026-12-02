@@ -7,6 +7,7 @@ import { run } from '../run.ts'
 import type { ReporterChoice, RunOptions } from '../types.ts'
 import { reportAddOnFailure, setAddOnRoot } from './add-on.ts'
 import { detectProject } from './detect.ts'
+import { withMergeDefault } from './merge-flags.ts'
 import type { NativeWatchIo, WatchMode } from './native-watch.ts'
 import { quickAnswer } from './quick.ts'
 import {
@@ -187,6 +188,21 @@ function parseReporters(
   return known.map((name) => choiceFor(name, owner, outputFile))
 }
 
+/** `--blob-dir <dir>`: the `outputDir` of the `blob` reporter, which must be named too. */
+function withBlobDir(
+  reporters: readonly ReporterChoice[],
+  outputDir: string | undefined,
+): readonly ReporterChoice[] {
+  if (outputDir === undefined) return reporters
+  if (outputDir === '') throw new UsageError('--blob-dir needs a directory')
+  if (!reporters.includes('blob')) {
+    throw new UsageError(
+      '--blob-dir names where the blob reporter writes: give --reporter blob too',
+    )
+  }
+  return reporters.map((choice) => (choice === 'blob' ? ['blob', { outputDir }] : choice))
+}
+
 /**
  * Parses the arguments after `run`. A flag it doesn't know or a missing or bad value is a
  * `UsageError`; with no `--config` the file is found later (`runCommand`). Every positional
@@ -200,7 +216,10 @@ export function parseRunArgs(
   let parsed: ReturnType<typeof parse>
   try {
     const [flags, tail] = splitAtDashDash(args)
-    parsed = parse([...bailWithCount(flags).map(longFormOfShortWithEquals), ...tail])
+    parsed = parse([
+      ...withMergeDefault(bailWithCount(flags)).map(longFormOfShortWithEquals),
+      ...tail,
+    ])
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error), { cause: error })
   }
@@ -215,6 +234,7 @@ export function parseRunArgs(
     const refused = [
       ...(values.coverage === true ? ['--coverage'] : []),
       ...(values.shard === undefined ? [] : ['--shard']),
+      ...(values['merge-reports'] === undefined ? [] : ['--merge-reports']),
       ...(values.detectOpenHandles === true ? ['--detectOpenHandles'] : []),
       ...(values.timings === undefined ? [] : ['--timings']),
       ...(values['update-timings'] === true ? ['--update-timings'] : []),
@@ -230,7 +250,7 @@ export function parseRunArgs(
     throw new UsageError(`--pool must be one of ${POOL_KINDS.join(', ')} (got "${values.pool}")`)
   }
   const names = values.reporter ?? []
-  const reporters = parseReporters(names, values.outputFile)
+  const reporters = withBlobDir(parseReporters(names, values.outputFile), values['blob-dir'])
   const views = viewsOf(values.tree, values.map)
   const options: ParsedRunOptions = {
     ...(values.config === undefined ? {} : { config: values.config }),
@@ -260,6 +280,7 @@ export function parseRunArgs(
       : { fileTimeoutMs: parseWhole(values.fileTimeout, '--fileTimeout') }),
     ...(values.shard === undefined ? {} : { shard: parseShard(values.shard) }),
     ...(values.timings === undefined ? {} : { timingsFile: values.timings }),
+    ...(values['merge-reports'] === undefined ? {} : { mergeReports: values['merge-reports'] }),
     ...(values['update-timings'] === true ? { updateTimings: true } : {}),
     ...(values['no-emoji'] === true ? { emoji: false as const } : {}),
     ...(values.watchAll === true
@@ -296,6 +317,8 @@ const OPTIONS = {
   timings: { type: 'string' },
   'update-timings': { type: 'boolean' },
   'no-emoji': { type: 'boolean' },
+  'merge-reports': { type: 'string' },
+  'blob-dir': { type: 'string' },
   tree: { type: 'boolean' },
   map: { type: 'boolean' },
   watch: { type: 'boolean' },

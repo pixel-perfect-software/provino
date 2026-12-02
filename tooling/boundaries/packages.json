@@ -379,6 +379,15 @@
       "neutral": true,
       "bannedPackages": "native"
     },
+    "@provino/reporters/blob": {
+      "dir": "packages/reporters/src/blob",
+      "layer": 4,
+      "runsIn": "coordinator",
+      "deps": ["@provino/types", "@provino/reporters"],
+      "slices": ["report"],
+      "neutral": true,
+      "bannedPackages": "native"
+    },
     "@provino/orchestrator": {
       "dir": "packages/orchestrator",
       "layer": 5,

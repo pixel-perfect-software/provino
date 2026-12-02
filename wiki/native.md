@@ -163,6 +163,25 @@ export default defineConfig({
 - `--coverage` with `--watch` is a usage error. A config with `coverage.enabled` under watch runs without coverage and says so once on stderr.
 - The totals and the files in `lcov.info` equal what `provino jest --coverage` reports for an equivalent project and provider.
 
+## Merging shards
+
+Shards that run on separate machines write a blob report each, and one more command merges them:
+
+```sh
+# on each of N machines (i is 1 to N)
+provino run --shard i/N --reporter blob --coverage
+# on one machine, with every machine's blob-report/ copied into one directory
+provino run --merge-reports --reporter json --outputFile results.json --coverage
+```
+
+- **`--reporter blob`** writes the run's whole result, and the raw coverage of a run that collects it, to `blob-report/blob-<i>-of-<N>.jsonl` (`blob.jsonl` for an unsharded run). `--blob-dir <dir>` (with `--reporter blob`) or `['blob', { outputDir }]` names another directory. A run that writes a blob reports no coverage and checks no threshold: those are the merge's, since a shard holds a part of the run. Name `default` beside `blob` to see the shard's own output too.
+- **`--merge-reports [dir]`** (default `blob-report`) runs no test. It plays the blobs through the reporters you name, as one run, then writes the merged coverage reports, checks the thresholds and ends with the exit code one unsharded run gives. `--merge-reports` takes the directory only when the next word is not a flag: before a test path pattern write `--merge-reports=dir`. Run it from a checkout at the same path as the shards when coverage is on (the data holds absolute paths).
+- Each blob records what ties a run's shards together: the commit the checkout was at, a hash of the whole list of test files the shards were cut from, and `PROVINO_BLOB_RUN_ID` when the environment sets it (set it to your CI run's id to tell apart two runs of one commit).
+- It refuses (exit 2, with the reason) a directory with no blob, a file that is cut off or is not a blob, a blob of another format or Provino version, and a set that is not every shard of one run: a missing or repeated shard, shards of different counts or projects, of another commit, run id or file list, a file in two blobs, or coverage collected in only some. Blobs that hold coverage must be merged with coverage on, so the thresholds are checked. `--shard`, `--timings`, `--update-timings` and `--watch` are refused beside it, and so is `--reporter blob`.
+- The merged events give each shard's workers numbers of their own, and put each event's time on one clock, as if the shards had started together. The HTML report's timeline is stamped as the merge plays the blobs, so it shows the merge's own few milliseconds, not the shards' run.
+- Under `provino jest` both are Provino's own flags, taken out before Jest's parser sees them: `--reporters=blob` (a host reporter name, as `html` is) and `--merge-reports`; `--json`, `--coverage` and the other reporters work on the merge as on a run.
+- The merged result is the shards' files, snapshots, unhandled errors and coverage; the run's time is the slowest shard's.
+
 ## Projects
 
 `projects` runs several projects in one invocation. An entry is a glob, a directory, or an inline object:
@@ -553,7 +572,7 @@ Off a terminal (CI, a pipe, an agent) it reruns on change and reads no keys. The
 | --- | --- | --- |
 | Snapshot files with no test file | Not reported as obsolete, and `-u` leaves them: only the entries inside a file that ran are checked | Not planned |
 | `snapshotResolver`, `toMatchFileSnapshot` | Not there: snapshots sit in `__snapshots__` beside the test | Not planned |
-| Coverage `--merge-reports`, and the AST converter for V8 coverage | A run converts V8's data with `v8-to-istanbul`; reports from earlier runs are not merged | Planned |
+| The AST converter for V8 coverage | A run converts V8's data with `v8-to-istanbul` | Planned |
 | `plugins`, `alsoServe` | A non-empty list is refused by name | Planned |
 | `isolation: 'realm'` | Not available yet: asking for it fails the file with "the realm tier is not implemented yet". A `jsdom` project runs on the `registry` tier like any other | Planned |
 

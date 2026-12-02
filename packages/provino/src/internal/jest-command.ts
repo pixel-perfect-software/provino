@@ -1,7 +1,7 @@
 // `provino jest <jest arguments>` (T11.13, U3): the Jest command line, parsed by the Jest dialect's
 // own parser, layered over the project Jest's config reader finds, run by the same coordinator
 // as `provino run`, and ended with Jest's exit codes.
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { type ResolvedProject, resolveNeutralProject } from '@provino/config'
@@ -65,7 +65,9 @@ import {
   withChangedCoverage,
 } from './jest-selection.ts'
 import type { JestWatchInput } from './jest-watch.ts'
+import { checkMergeReports } from './merge-flags.ts'
 import { takeProvinoFlags } from './provino-flags.ts'
+import { realPathOr } from './real-path.ts'
 import { HOST_REPORTERS } from './reporter-names.ts'
 import { type DisplayOptions, outputFor, styleFor } from './reporters.ts'
 import {
@@ -308,15 +310,6 @@ interface ShardRequest {
   readonly timingsFile: string | undefined
 }
 
-/** The real path of the working directory, as jest-config's `normalize` keeps it (`tryRealpath`). */
-function realCwd(cwd: string): string {
-  try {
-    return realpathSync(cwd)
-  } catch {
-    return cwd
-  }
-}
-
 /**
  * A project's files that `--filter` keeps: the filter is called with their absolute paths once per
  * project, as Jest's `runJest` calls it, however often the run asks (the reporters' file count and
@@ -521,7 +514,8 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
   /** What `--filter` threw (loading it, its `setup`, or a bad result): Jest ends with that error's stack. */
   let filterError: unknown
   try {
-    const { rest, timingsFile, updateTimings, noEmoji, views } = takeProvinoFlags(args)
+    const { rest, timingsFile, updateTimings, noEmoji, views, mergeReports, blobDir } =
+      takeProvinoFlags(args)
     const parsed = jestCli.parse(rest)
     if (report(parsed.diagnostics, stderr)) return usage
     const parsedRequest = jestCli.toRunRequest(parsed.argv)
@@ -599,6 +593,13 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     // `--watch` / `--watchAll` (B23c Phase 8): Jest's watch loop on a watch session, which selects
     // every run's files itself. Imported here, so the `watch` chunk of the bundle (B23f) loads
     // only under these flags.
+    checkMergeReports({
+      mergeReports,
+      watch: request.mode === 'run' && (read.globalConfig.watch || read.globalConfig.watchAll),
+      shard: read.globalConfig.shard !== undefined,
+      timingsFile: timingsFile !== undefined,
+      updateTimings,
+    })
     if (request.mode === 'run' && (read.globalConfig.watch || read.globalConfig.watchAll)) {
       let watchFilter: JestFilter | undefined
       try {
@@ -640,7 +641,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         read.globalConfig,
         projects,
         selectedConfigs,
-        realCwd(cwd),
+        realPathOr(cwd),
         io.affectedLookup,
       )
     } catch (error) {
@@ -849,7 +850,11 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
             globalConfig: read.globalConfig,
             configs: selectedConfigs,
             // Jest decides from the tests it will run (`tests.some(...)`, `shouldRunInBand`).
-            filesPerProject: async () => (await runFiles()).map((list) => list.length),
+            // A merge runs no file, so it looks for none.
+            filesPerProject: async () =>
+              mergeReports === undefined
+                ? (await runFiles()).map((list) => list.length)
+                : projects.map(() => 0),
             results: reporterResults,
             output: outputFor({ env, stderr, ci: read.globalConfig.ci, colour: request.colour }),
             env,
@@ -872,7 +877,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         ? [
             noRootConfigHintReporter({
               rootDir: read.globalConfig.rootDir,
-              cwd: realCwd(cwd),
+              cwd: realPathOr(cwd),
               write: (text) => void stderr.write(text),
             }),
           ]
@@ -886,7 +891,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
       others,
       // Jest prints a file's path from the working directory (`config.cwd`, the real path of
       // `process.cwd()`, jest-reporters `relativePath`), whatever the config's `rootDir` is.
-      root: realCwd(cwd),
+      root: realPathOr(cwd),
       cwd,
       stdout,
       stderr,
@@ -938,6 +943,8 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
       // Jest's `--shard=i/n` (validated by the config reader, as Jest's `normalize` does).
       ...(shard === undefined ? {} : { shard }),
       ...timingsOf({ timingsFile, updateTimings }),
+      ...(mergeReports === undefined ? {} : { mergeReports }),
+      ...(blobDir === undefined ? {} : { blobDir }),
       // The root config's hooks, which Jest runs beside the projects' own (`runGlobalHook`).
       ...(runHooks === undefined ? {} : { globalSetup: runHooks }),
       ...(io.signal === undefined ? {} : { signal: io.signal }),

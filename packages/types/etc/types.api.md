@@ -3008,10 +3008,10 @@ export interface RunInfo {
     readonly projects: readonly string[];
     // (undocumented)
     readonly root: string;
-    // (undocumented)
     readonly shard?: {
         readonly index: number;
         readonly count: number;
+        readonly listHash?: string;
     };
     readonly startTime: number;
     // (undocumented)

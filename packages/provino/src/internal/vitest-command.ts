@@ -92,7 +92,7 @@ const REFUSED_REPORTERS: Readonly<Record<string, string>> = {
   tap: 'not supported under provino vitest',
   'tap-flat': 'not supported under provino vitest',
   'hanging-process': 'not supported under provino vitest',
-  blob: 'not supported: --merge-reports is not built',
+  blob: 'not supported under provino vitest (provino run and provino jest write blob reports)',
   html: 'not supported: @vitest/ui is not run',
   tree: 'not supported under provino vitest',
 }

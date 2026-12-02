@@ -71,7 +71,7 @@ import {
 } from './pool.ts'
 import { resolveLocations, selectFiles } from './select.ts'
 import { createHistorySequencer } from './sequencer.ts'
-import { checkShard, type ShardSpec, shardFiles } from './shard.ts'
+import { checkShard, listHashOf, type ShardSpec, shardFiles } from './shard.ts'
 import {
   mergedSnapshots,
   type SnapshotMember,
@@ -834,8 +834,13 @@ export async function runProjectsOn(
   // what the workers send. Its modules (and `@provino/coverage/node` behind them) load only when a
   // project collects (T1.10, T7.12): a run without coverage imports none of them.
   const coverageStore = projects.some((project) => project.config.coverage !== undefined)
-    ? (await import('./coverage-store.ts')).createRawCoverageStore()
+    ? (await import('./coverage-store.ts')).createRawCoverageStore({
+        // A run that only hands its takes on (a blob's shard) keeps none of them.
+        retain: options.coverage?.rawOnly !== true,
+      })
     : undefined
+  /** The store the run finishes its coverage from: none for a run that only hands its takes on. */
+  const finishing = options.coverage?.rawOnly === true ? undefined : coverageStore
   /** Keeps a worker's `coverage` event, and hands the take to `onTake`. */
   const keepCoverage = (
     workerId: number,
@@ -1477,6 +1482,9 @@ export async function runProjectsOn(
       projects: projects.map((project) => project.name),
       startTime: startedAt,
       watch: host !== undefined,
+      ...(shard === undefined
+        ? {}
+        : { shard: { index: shard.index, count: shard.count, listHash: listHashOf(everyFile) } }),
       inBand: kind === 'inline',
       ...(poolWorkers === undefined ? {} : { workers: poolWorkers }),
     }
@@ -1491,10 +1499,10 @@ export async function runProjectsOn(
       // finds no data, and the run fails. Without the flag Jest ends before it schedules anything
       // (`threshold-no-tests-no-flag`). No project had a file, so none is added as untested.
       const coverage =
-        coverageStore === undefined || cut || options.coverage?.reportEmptyRun !== true
+        finishing === undefined || cut || options.coverage?.reportEmptyRun !== true
           ? undefined
           : await (await import('./coverage.ts')).finishCoverage(
-              coverageStore,
+              finishing,
               [],
               options.coverage,
               members[0]?.project,
@@ -1635,10 +1643,10 @@ export async function runProjectsOn(
     // Jest's CoverageReporter reports at the end of a run that was not interrupted, over the
     // projects that had a file to run (`_addUntestedFiles`' test contexts).
     const coverage =
-      coverageStore === undefined || cut
+      finishing === undefined || cut
         ? undefined
         : await (await import('./coverage.ts')).finishCoverage(
-            coverageStore,
+            finishing,
             found
               .filter((entry) => entry.discovered.length > 0)
               .map((entry) => entry.member.project),

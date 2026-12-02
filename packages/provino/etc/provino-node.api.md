@@ -5,6 +5,11 @@
 ```ts
 
 // @public
+export interface BlobChoiceOptions {
+    readonly outputDir?: string;
+}
+
+// @public
 export interface HtmlChoiceOptions {
     readonly outputFile?: string;
 }
@@ -25,7 +30,7 @@ export interface NormalizedJsonChoiceOptions {
 export type ProvinoChoiceOptions = ProvinoViews;
 
 // @public
-export type ReporterChoice = "default" | "verbose" | "dot" | "agent" | "github-actions" | "summary" | "json" | "normalized-json" | "junit" | "provino" | "html" | readonly ["json" | "normalized-json", NormalizedJsonChoiceOptions] | readonly ["junit", JUnitChoiceOptions] | readonly ["provino", ProvinoChoiceOptions] | readonly ["html", HtmlChoiceOptions] | Reporter;
+export type ReporterChoice = "default" | "verbose" | "dot" | "agent" | "github-actions" | "summary" | "json" | "normalized-json" | "junit" | "provino" | "html" | "blob" | readonly ["blob", BlobChoiceOptions] | readonly ["json" | "normalized-json", NormalizedJsonChoiceOptions] | readonly ["junit", JUnitChoiceOptions] | readonly ["provino", ProvinoChoiceOptions] | readonly ["html", HtmlChoiceOptions] | Reporter;
 
 // @public
 export function run(options: RunOptions): Promise<RunResult>;
@@ -45,6 +50,7 @@ export interface RunOptions {
     readonly forceSignal?: AbortSignal;
     readonly maxFilesPerWorker?: number;
     readonly maxWorkers?: number;
+    readonly mergeReports?: string;
     readonly passWithNoTests?: boolean;
     readonly pool?: PoolKind;
     readonly reporters?: readonly ReporterChoice[];

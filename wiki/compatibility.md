@@ -17,7 +17,7 @@ Provino's tests compare almost everything here with Jest 30.5, either against re
 - Running in band as Jest does: `-i`, one file, one worker, or up to 20 files that ran under a second last time (and no `workerIdleMemoryLimit`) run in Provino's own process, so a test sees a global that `globalSetup` set.
 - Test path patterns, `--runTestsByPath`, `-t`, `-u`/`--updateSnapshot`, `-w`/`-i`, `--ci`, `--passWithNoTests`, `--no-cache`, `--listTests [--json]`, `--showConfig` and `--clearCache`.
 - `--json`, `--outputFile`, `--useStderr`, `--testLocationInResults` and `testResultsProcessor`: the results file has Jest's keys and values, and the processor gets and returns Jest's object. `--collectTests` imports each file, runs no test and prints Jest's tree or JSON.
-- `--bail`, `--forceExit`, `--detectOpenHandles`, `workerIdleMemoryLimit`, and `--shard=i/n`. A shard is Jest's split, or a cut by time from a timings file, with Provino's own `--timings` and `--update-timings`.
+- `--bail`, `--forceExit`, `--detectOpenHandles`, `workerIdleMemoryLimit`, and `--shard=i/n`. A shard is Jest's split, or a cut by time from a timings file, with Provino's own `--timings` and `--update-timings`. Shards run on separate machines are merged afterwards with Provino's own `--reporters=blob` and `--merge-reports` (see [Merging shards](native.md#merging-shards)); `--merge-reports` plays them through the reporters you name, `--json`, coverage reports and thresholds included, and exits as one unsharded run would.
 - Ctrl+C stops the run and exits 130; a second Ctrl+C kills every worker at once. SIGTERM exits 143.
 - `globalSetup` and `globalTeardown`, run once per project and path, as Jest runs them.
 - Running only what changed: `-o`/`--onlyChanged`, `--changedSince`, `--lastCommit`, `--changedFilesWithAncestor` (git, hg and Sapling, with Jest's own commands), `--findRelatedTests` (the tests whose imports reach the given files, read with Jest's own rules: mocks, `moduleNameMapper`, a project's `dependencyExtractor`), and `--onlyFailures`/`-f` (the files that failed last time), for a run and for `--listTests`, with Jest's no-tests texts and exit codes.
@@ -83,7 +83,6 @@ These are the gaps the code itself names. Any other difference from Jest is a bu
 
 | Gap | What happens today | Status |
 | --- | --- | --- |
-| Coverage from saved reports: `--merge-reports` | Not built. Workers and shards merge into one report in one run, but not from reports written earlier | Planned |
 | Coverage HTML report | Written, but not compared byte for byte with Jest's (the other reporters are) | Not planned |
 | Coverage under `provino run --config` | `provino jest` reads Jest's coverage keys. A [native project](native.md#coverage) has its own `coverage` key with short names (`include`, `exclude`, `reporters`, `directory`, `thresholds`) and `v8` as the default provider | Not planned |
 | Coverage of a TypeScript file Provino's in-place strip can't take (a non-`declare` enum, a namespace with values, a parameter property, a decorator under `experimentalDecorators`, …) | The file is compiled and remapped instead, so a statement, function or branch end can be `null` and a `line` missing in `coverage-final.json` | Not planned |

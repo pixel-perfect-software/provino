@@ -72,7 +72,7 @@ function collect(events: readonly WorkerEvent[]): readonly RawCoverage[] {
 }
 
 describe("the store keeps a V8 module's code and map once", () => {
-  it('a second take of the same path keeps its name only, and add returns what was sent', () => {
+  it('a second take of the same path keeps its name only, and add returns what is kept', () => {
     const store = createRawCoverageStore()
     const module = {
       url: 'file:///p/a.ts',
@@ -92,16 +92,41 @@ describe("the store keeps a V8 module's code and map once", () => {
     })
     const first = store.add(1, event(1))
     const second = store.add(2, event(2))
-    // As each worker sent it: both carried the code.
-    for (const take of [first, second]) {
-      assert.deepEqual(take.kind === 'v8' ? take.modules : undefined, [module])
-    }
     const kept = store.entries.map((take) => (take.kind === 'v8' ? take.modules : undefined))
     assert.deepEqual(kept, [
       [module],
       [{ url: 'file:///p/a.ts', wrapperLength: 3, transformKey: 'k1' }],
     ])
+    // What `onTake` hands on (a blob's shard) is what the store keeps: the code once.
+    assert.deepEqual([first, second], store.entries)
     assert.deepEqual([...store.v8Modules], ['k1'])
+  })
+
+  it('a store that retains nothing keeps no take, and reads each as one that does', () => {
+    const store = createRawCoverageStore({ retain: false })
+    const module = {
+      url: 'file:///p/b.ts',
+      wrapperLength: 3,
+      transformKey: 'k2',
+      code: 'y',
+      map: null,
+    }
+    const event = (workerId: number): Extract<WorkerEvent, { readonly type: 'coverage' }> => ({
+      type: 'coverage',
+      fileId: null,
+      payload: {
+        type: 'json',
+        json: JSON.stringify({ kind: 'v8', workerId, scripts: [], modules: [module] }),
+      },
+      t: 0,
+    })
+    store.add(1, event(1))
+    const second = store.add(2, event(2))
+    assert.deepEqual(store.entries, [])
+    assert.deepEqual(second.kind === 'v8' ? second.modules : undefined, [
+      { url: 'file:///p/b.ts', wrapperLength: 3, transformKey: 'k2' },
+    ])
+    assert.deepEqual([...store.v8Modules], ['k2'])
   })
 })
 

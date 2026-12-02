@@ -34,12 +34,19 @@ export interface RunCoverageHooks {
    */
   readonly onUntested?: { readonly start: () => void; readonly end: () => void }
   /**
-   * Called with each take a worker sends, decoded, as it arrives: what a run that is one shard of
+   * Called with each take a worker sends, as it arrives, decoded as the run's store holds it (a V8
+   * module's code only in the first take that had it): what a run that is one shard of
    * several keeps, so the shards' takes can be finished together (`finishCoverage`). A V8 run's
    * shards merge only this way, as Jest's per-file results do (`mergeProcessCovs`): V8 leaves out
    * a block whose count is its parent's, so two shards' converted maps have different branches.
    */
   readonly onTake?: (raw: RawCoverage) => void
+  /**
+   * Keep the takes and finish nothing: the run reports no coverage (`RunSummary.coverage` is
+   * absent, no threshold is checked, no untested file is covered). What a shard that writes a blob
+   * does, as `--merge-reports` finishes the coverage of every shard together.
+   */
+  readonly rawOnly?: boolean
   /**
    * The thresholds to check the run's coverage against (T8.11), in config order. The failures,
    * worded by the first project's policy (`coverage.thresholdMessages`), are
