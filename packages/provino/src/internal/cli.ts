@@ -7,6 +7,7 @@ import { run } from '../run.ts'
 import type { ReporterChoice, RunOptions } from '../types.ts'
 import { reportAddOnFailure, setAddOnRoot } from './add-on.ts'
 import { detectProject } from './detect.ts'
+import { withMergeDefault } from './merge-flags.ts'
 import type { NativeWatchIo, WatchMode } from './native-watch.ts'
 import { quickAnswer } from './quick.ts'
 import {
@@ -200,7 +201,10 @@ export function parseRunArgs(
   let parsed: ReturnType<typeof parse>
   try {
     const [flags, tail] = splitAtDashDash(args)
-    parsed = parse([...bailWithCount(flags).map(longFormOfShortWithEquals), ...tail])
+    parsed = parse([
+      ...withMergeDefault(bailWithCount(flags)).map(longFormOfShortWithEquals),
+      ...tail,
+    ])
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error), { cause: error })
   }
@@ -215,6 +219,7 @@ export function parseRunArgs(
     const refused = [
       ...(values.coverage === true ? ['--coverage'] : []),
       ...(values.shard === undefined ? [] : ['--shard']),
+      ...(values['merge-reports'] === undefined ? [] : ['--merge-reports']),
       ...(values.detectOpenHandles === true ? ['--detectOpenHandles'] : []),
       ...(values.timings === undefined ? [] : ['--timings']),
       ...(values['update-timings'] === true ? ['--update-timings'] : []),
@@ -225,6 +230,18 @@ export function parseRunArgs(
         `${refused.join(', ')} in watch mode ${refused.length === 1 ? 'is' : 'are'} not supported yet`,
       )
     }
+  }
+  if (values['merge-reports'] !== undefined) {
+    // It runs no test: what only a run uses has nothing to act on.
+    const refused = [
+      ...(values.shard === undefined ? [] : ['--shard']),
+      ...(values.timings === undefined ? [] : ['--timings']),
+      ...(values['update-timings'] === true ? ['--update-timings'] : []),
+    ]
+    if (refused.length > 0) {
+      throw new UsageError(`--merge-reports runs no test, so ${refused.join(', ')} has no effect`)
+    }
+    if (values['merge-reports'] === '') throw new UsageError('--merge-reports needs a directory')
   }
   if (values.pool !== undefined && !isPoolKind(values.pool)) {
     throw new UsageError(`--pool must be one of ${POOL_KINDS.join(', ')} (got "${values.pool}")`)
@@ -260,6 +277,8 @@ export function parseRunArgs(
       : { fileTimeoutMs: parseWhole(values.fileTimeout, '--fileTimeout') }),
     ...(values.shard === undefined ? {} : { shard: parseShard(values.shard) }),
     ...(values.timings === undefined ? {} : { timingsFile: values.timings }),
+    ...(values['merge-reports'] === undefined ? {} : { mergeReports: values['merge-reports'] }),
+    ...(values['blob-dir'] === undefined ? {} : { blobDir: values['blob-dir'] }),
     ...(values['update-timings'] === true ? { updateTimings: true } : {}),
     ...(values['no-emoji'] === true ? { emoji: false as const } : {}),
     ...(values.watchAll === true
@@ -296,6 +315,8 @@ const OPTIONS = {
   timings: { type: 'string' },
   'update-timings': { type: 'boolean' },
   'no-emoji': { type: 'boolean' },
+  'merge-reports': { type: 'string' },
+  'blob-dir': { type: 'string' },
   tree: { type: 'boolean' },
   map: { type: 'boolean' },
   watch: { type: 'boolean' },

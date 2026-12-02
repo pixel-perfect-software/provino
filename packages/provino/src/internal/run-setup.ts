@@ -245,7 +245,7 @@ export function executeOptionsOf(
     // Jest's single-file rule decides between `provino` and a listing of the one file's tests
     // (`selectsProvino`), so the reporters may need the count before the run: asked only then. A
     // sharded run's count is the shard's, which only the run knows; it is left to the run.
-    ...(options.shard === undefined && others.length === 0
+    ...(options.shard === undefined && options.mergeReports === undefined && others.length === 0
       ? {
           fileCount: async () =>
             selectByPatterns(await discoverProject(project), fileFilters, project, cwd).length,
@@ -262,6 +262,8 @@ export function executeOptionsOf(
     ...(options.bail === undefined || options.bail === 0 ? {} : { bail: { count: options.bail } }),
     ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
     ...(options.shard === undefined ? {} : { shard: options.shard }),
+    ...(options.mergeReports === undefined ? {} : { mergeReports: options.mergeReports }),
+    ...(options.blobDir === undefined ? {} : { blobDir: options.blobDir }),
     ...timingsOf(options),
   }
 }

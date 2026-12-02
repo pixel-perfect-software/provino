@@ -18,6 +18,7 @@ export const BUILT_IN_REPORTERS = [
   'summary',
   'provino',
   'html',
+  'blob',
 ] as const
 
 /**
@@ -26,7 +27,7 @@ export const BUILT_IN_REPORTERS = [
  * terminal output (B26); `html` is the static report (B26 Phase 5).
  * @internal
  */
-export const HOST_REPORTERS = ['provino', 'html'] as const
+export const HOST_REPORTERS = ['provino', 'html', 'blob'] as const
 
 /**
  * A host reporter's name.

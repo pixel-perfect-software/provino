@@ -46,6 +46,18 @@ export interface HtmlChoiceOptions {
 }
 
 /**
+ * The options the `blob` reporter takes through `run()`.
+ * @public
+ */
+export interface BlobChoiceOptions {
+  /**
+   * The directory the run's blob report goes in, relative to `cwd` (created). Default:
+   * `blob-report`. A run writes one file, `blob.jsonl`, or `blob-<i>-of-<n>.jsonl` for a shard.
+   */
+  readonly outputDir?: string
+}
+
+/**
  * One reporter for `run()`: a built-in by name, `json` (or its older name `normalized-json`) or
  * `junit` with options, or a reporter object (`defineReporter` from `@provino/reporters`).
  *
@@ -55,6 +67,9 @@ export interface HtmlChoiceOptions {
  * - `github-actions`: error annotations on `stderr`.
  * - `summary`: the totals alone, on `stderr`.
  * - `provino`: Provino's own output on `stderr`, live on a terminal (the default there).
+ * - `blob`: the run's whole result in a file in `outputDir` (default `blob-report`), for
+ *   `mergeReports` to play the shards of one run through the reporters later. A run that writes
+ *   one reports no coverage and checks no threshold: the merge does.
  * - `html`: a static, self-contained HTML report (a test tree, a status map, time by folder and a
  *   per-worker timeline), written at the end of the run to `outputFile` or `provino-report.html`
  *   in the project root, never to `stdout`.
@@ -72,6 +87,8 @@ export type ReporterChoice =
   | 'junit'
   | 'provino'
   | 'html'
+  | 'blob'
+  | readonly ['blob', BlobChoiceOptions]
   | readonly ['json' | 'normalized-json', NormalizedJsonChoiceOptions]
   | readonly ['junit', JUnitChoiceOptions]
   | readonly ['provino', ProvinoChoiceOptions]
@@ -141,6 +158,16 @@ export interface RunOptions {
    * thresholds are the config's `coverage` key. Not under watch: a watch run collects none.
    */
   readonly coverage?: boolean
+  /**
+   * Run no test: play the blob reports in this directory (written by the `blob` reporter, one per
+   * shard of one run) through the chosen reporters, as the whole run's would be, and end with the
+   * exit code one unsharded run would give. With coverage on, the shards' coverage is merged, its
+   * reports written and its thresholds checked. A set that is not the shards of one run, or was
+   * written by another Provino version, is a usage error (exit 2).
+   */
+  readonly mergeReports?: string
+  /** Where a `blob` reporter named without an `outputDir` writes. Default: `blob-report`. */
+  readonly blobDir?: string
   /** Order the run by, and record it in, the results cache. Default `true`. */
   readonly cache?: boolean
   /** Where the `normalized-json` reporter writes without an `outputFile`. Default: `process.stdout`. */

@@ -1,6 +1,7 @@
 // Provino's own flags on a `provino jest` command line, which Jest's parser would refuse as unknown:
 // taken out before it sees the rest.
 import type { ProvinoChoiceOptions } from '../types.ts'
+import { DEFAULT_BLOB_DIR } from './merge-flags.ts'
 import { UsageError } from './usage-error.ts'
 import { viewsOf } from './views.ts'
 
@@ -15,6 +16,10 @@ export interface ProvinoFlags {
   readonly timingsFile: string | undefined
   /** `--update-timings`. */
   readonly updateTimings: boolean
+  /** `--merge-reports [dir]`: play the blob reports in `dir`, run no test. */
+  readonly mergeReports: string | undefined
+  /** `--blob-dir <dir>`: where the `blob` reporter writes. */
+  readonly blobDir: string | undefined
   /** `--no-emoji`: the `provino` reporter draws plain symbols. */
   readonly noEmoji: boolean
   /** `--tree` and `--map`: the views the `provino` reporter prints; `{}` when neither is given. */
@@ -37,6 +42,8 @@ export function takeProvinoFlags(args: readonly string[]): ProvinoFlags {
   let noEmoji = false
   let tree = false
   let map = false
+  let mergeReports: string | undefined
+  let blobDir: string | undefined
   // `--timings=-x` names a file called `-x`; the next argument of `--timings x` that starts with `-` is a flag.
   const needsPath = (value: string | undefined, spaced: boolean): string => {
     if (value === undefined || value === '' || (spaced && value.startsWith('-'))) {
@@ -58,6 +65,26 @@ export function takeProvinoFlags(args: readonly string[]): ProvinoFlags {
       tree = true
     } else if (arg === '--map') {
       map = true
+    } else if (arg === '--merge-reports') {
+      const next = args[index + 1]
+      // A bare flag (last, or before another flag) is the default directory.
+      if (next === undefined || next.startsWith('-') || next === '') {
+        mergeReports = DEFAULT_BLOB_DIR
+      } else {
+        mergeReports = next
+        index++
+      }
+    } else if (arg.startsWith('--merge-reports=')) {
+      mergeReports = arg.slice('--merge-reports='.length)
+      if (mergeReports === '') throw new UsageError('--merge-reports needs a directory')
+    } else if (arg === '--blob-dir') {
+      blobDir = args[++index]
+      if (blobDir === undefined || blobDir === '' || blobDir.startsWith('-')) {
+        throw new UsageError('--blob-dir needs a directory')
+      }
+    } else if (arg.startsWith('--blob-dir=')) {
+      blobDir = arg.slice('--blob-dir='.length)
+      if (blobDir === '') throw new UsageError('--blob-dir needs a directory')
     } else if (arg === '--timings') {
       timingsFile = needsPath(args[++index], true)
     } else if (arg.startsWith('--timings=')) {
@@ -70,6 +97,8 @@ export function takeProvinoFlags(args: readonly string[]): ProvinoFlags {
     rest,
     timingsFile,
     updateTimings,
+    mergeReports,
+    blobDir,
     noEmoji,
     views: viewsOf(tree, map),
   }

@@ -62,6 +62,16 @@ Options of provino run:
       --update-timings              After the run, write each file that ran, with its time, into the
                                     timings file (provino jest takes this and --timings too). Not
                                     with --shard: refresh it on an unsharded run
+      --reporter blob               Write the run's whole result, and its raw coverage, to a file in
+                                    blob-report/ (blob.jsonl, or blob-<i>-of-<n>.jsonl for a shard),
+                                    for --merge-reports. A run that writes one reports no coverage
+                                    and checks no threshold: the merge does
+      --blob-dir <dir>              Where the blob reporter writes (default: blob-report)
+      --merge-reports [dir]         Run no test: play the blob reports in dir (default: blob-report),
+                                    the shards of one run, through the reporters, coverage reports
+                                    and thresholds included, and exit as one unsharded run would
+                                    (provino jest takes this and --blob-dir too). A bare flag takes
+                                    the default; before a test path pattern write --merge-reports=dir
       --no-emoji                    The provino reporter draws plain symbols, not emoji (also
                                     PROVINO_EMOJI=0; provino jest takes it too)
       --tree                        After the run, print the files folder by folder: a passing file

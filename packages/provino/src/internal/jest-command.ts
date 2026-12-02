@@ -521,7 +521,8 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
   /** What `--filter` threw (loading it, its `setup`, or a bad result): Jest ends with that error's stack. */
   let filterError: unknown
   try {
-    const { rest, timingsFile, updateTimings, noEmoji, views } = takeProvinoFlags(args)
+    const { rest, timingsFile, updateTimings, noEmoji, views, mergeReports, blobDir } =
+      takeProvinoFlags(args)
     const parsed = jestCli.parse(rest)
     if (report(parsed.diagnostics, stderr)) return usage
     const parsedRequest = jestCli.toRunRequest(parsed.argv)
@@ -938,6 +939,8 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
       // Jest's `--shard=i/n` (validated by the config reader, as Jest's `normalize` does).
       ...(shard === undefined ? {} : { shard }),
       ...timingsOf({ timingsFile, updateTimings }),
+      ...(mergeReports === undefined ? {} : { mergeReports }),
+      ...(blobDir === undefined ? {} : { blobDir }),
       // The root config's hooks, which Jest runs beside the projects' own (`runGlobalHook`).
       ...(runHooks === undefined ? {} : { globalSetup: runHooks }),
       ...(io.signal === undefined ? {} : { signal: io.signal }),
