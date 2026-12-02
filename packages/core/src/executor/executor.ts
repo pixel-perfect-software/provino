@@ -701,6 +701,24 @@ export class Executor {
       switch (event.type) {
         case 'test-end':
           keep(event.id, [...event.result.errors, ...event.result.retryErrors])
+          if (event.result.state === 'todo') {
+            // circus reports a todo test's `test_done` for every describe attempt, so the dropped
+            // one is an attempt that ended retried (`cli/retry-entire-describe-todo`); it never
+            // started one, so there is no `test-attempt-start` to match.
+            this.#emit(
+              {
+                type: 'test-attempt-end',
+                id: event.id,
+                attempt: Math.max(0, (event.result.attempts ?? 1) - 1),
+                repeat: 0,
+                state: 'skip',
+                errors: [],
+                willRetry: true,
+                t: event.t,
+              },
+              hold.parent,
+            )
+          }
           break
         case 'suite-end':
           break
@@ -974,8 +992,16 @@ export class Executor {
           ref: test,
         })
       }
-      const extra: ResultExtra | undefined =
+      let extra: ResultExtra | undefined =
         test.mode === 'skip' ? { skipReason: test.skipReason ?? 'unknown' } : undefined
+      if (hold !== undefined) {
+        // A skipped or todo test is met once for each attempt of the describe it is in, and its
+        // `attempts` count them, as circus's `test.invocations` does
+        // (`cli/retry-entire-describe-todo`).
+        const before = this.#describeAttempts.get(test.id) ?? 0
+        this.#describeAttempts.set(test.id, before + 1)
+        extra = { ...extra, attempts: before + 1 }
+      }
       this.#endTask(hold, 'test-end', test.id, test.mode, start, [], extra)
       return test.mode
     }

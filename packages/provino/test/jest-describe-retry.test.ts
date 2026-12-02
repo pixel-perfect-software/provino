@@ -11,7 +11,7 @@ import type { Json } from './mask.ts'
 import { loadFixture, materialize } from './recorded.ts'
 import { spawnCli } from './support.ts'
 
-const ID = 'cli/retry-entire-describe-reporter'
+const IDS = ['cli/retry-entire-describe-reporter', 'cli/retry-entire-describe-todo'] as const
 const RESULTS = '.harness-out/jest.json'
 
 interface Assertion {
@@ -35,35 +35,36 @@ function assertions(results: Json | null | undefined, where: string): string[] {
 }
 
 describe('provino jest reports a describe-level retry as Jest 30.5.2 did', () => {
-  it(`calls onTestCaseResult once per describe attempt, and the results hold the last attempt (${ID})`, async () => {
-    const fixture = await loadFixture(ID)
-    const project = await materialize(fixture)
-    try {
-      await mkdir(join(project.root, '.harness-out'), { recursive: true })
-      const ended = await spawnCli(
-        [
-          'jest',
-          `--config=${join(project.root, 'jest.config.json')}`,
-          '--ci',
-          '--json',
-          `--outputFile=${RESULTS}`,
-        ],
-        { cwd: project.root },
-      )
-      const golden = fixture.golden.observed
-      assert.equal(ended.code, golden?.exitCode, ended.stderr)
-      const calls = await readFile(join(project.root, 'calls.txt'), 'utf8')
-      const recorded = golden?.files?.['calls.txt']
-      assert.ok(typeof recorded === 'string' && recorded.length > 0, 'the recording has calls')
-      assert.equal(calls, recorded, ended.stderr)
-      const ours = JSON.parse(await readFile(join(project.root, RESULTS), 'utf8')) as Json
-      assert.deepEqual(
-        assertions(ours, 'Provino'),
-        assertions(golden?.json?.[RESULTS], ID),
-        ended.stderr,
-      )
-    } finally {
-      await project.dispose()
-    }
-  })
+  for (const ID of IDS)
+    it(`calls onTestCaseResult once per describe attempt, and the results hold the last attempt (${ID})`, async () => {
+      const fixture = await loadFixture(ID)
+      const project = await materialize(fixture)
+      try {
+        await mkdir(join(project.root, '.harness-out'), { recursive: true })
+        const ended = await spawnCli(
+          [
+            'jest',
+            `--config=${join(project.root, 'jest.config.json')}`,
+            '--ci',
+            '--json',
+            `--outputFile=${RESULTS}`,
+          ],
+          { cwd: project.root },
+        )
+        const golden = fixture.golden.observed
+        assert.equal(ended.code, golden?.exitCode, ended.stderr)
+        const calls = await readFile(join(project.root, 'calls.txt'), 'utf8')
+        const recorded = golden?.files?.['calls.txt']
+        assert.ok(typeof recorded === 'string' && recorded.length > 0, 'the recording has calls')
+        assert.equal(calls, recorded, ended.stderr)
+        const ours = JSON.parse(await readFile(join(project.root, RESULTS), 'utf8')) as Json
+        assert.deepEqual(
+          assertions(ours, 'Provino'),
+          assertions(golden?.json?.[RESULTS], ID),
+          ended.stderr,
+        )
+      } finally {
+        await project.dispose()
+      }
+    })
 })

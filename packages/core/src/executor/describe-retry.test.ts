@@ -511,6 +511,26 @@ describe('describe retry', () => {
     assert.equal(log.filter((entry) => entry === 'test-start block > only > c').length, 1)
   })
 
+  test('a todo test is reported retried for a dropped attempt, and counts every attempt', async () => {
+    const run = await runScript(({ describe }, step, runtime) => {
+      describe('block', () => {
+        runtime.setDescribeRetry(retry(1))
+        flaky(runtime.api, step, 'a', 1)
+        runtime.api.test.todo('later')
+      })
+    })
+    const todo = eventsOf(run.events, 'test-attempt-end').filter((event) => event.state === 'skip')
+    assert.deepEqual(
+      todo.map((event) => [event.attempt, event.willRetry]),
+      [[0, true]],
+    )
+    const ends = eventsOf(run.events, 'test-end').filter((event) => event.result.state === 'todo')
+    assert.deepEqual(
+      ends.map((event) => event.result.attempts),
+      [2],
+    )
+  })
+
   test('setDescribeRetry says started once no block is being collected', async () => {
     let seen: string | undefined
     await runScript(({ test }, _step, runtime) => {

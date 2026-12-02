@@ -435,7 +435,10 @@ export function createJestResults<Config extends ProjectConfigLike>(
           : {
               ...known,
               result: {
-                state: retried.state,
+                // A todo test's dropped describe attempt reaches here as a skipped attempt: circus
+                // reports its `test_done` as a todo (`cli/retry-entire-describe-todo`).
+                state:
+                  retried.state === 'skip' && known.task.mode === 'todo' ? 'todo' : retried.state,
                 durationMs: 0,
                 startTime: 0,
                 errors: retried.errors,
