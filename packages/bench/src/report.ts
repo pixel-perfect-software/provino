@@ -4,6 +4,7 @@ import type {
   BenchRecord,
   BenchResult,
   BenchSubject,
+  BenchTuning,
   RunEnvironment,
   RunRef,
 } from '@provino/types'
@@ -145,6 +146,8 @@ export function buildRecord(input: {
   readonly environment: RunEnvironment
   readonly machineId: string
   readonly results: readonly BenchResult[]
+  /** What the machine was tuned to; read on Linux, absent elsewhere. */
+  readonly tuning?: BenchTuning | undefined
 }): BenchRecord {
   requireCleanTree(input.label, input.ref)
   for (const { subject, cache, wall } of input.results) {
@@ -160,7 +163,13 @@ export function buildRecord(input: {
     schemaVersion: 1,
     label: input.label,
     ref: input.ref,
-    machine: { ...input.environment, id: input.machineId },
+    machine: {
+      ...input.environment,
+      id: input.machineId,
+      ...(input.tuning === undefined
+        ? {}
+        : { governor: input.tuning.governor, tuning: input.tuning }),
+    },
     results: input.results,
   }
 }

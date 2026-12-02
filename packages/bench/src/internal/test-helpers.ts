@@ -149,6 +149,7 @@ export function assertBenchRecord(value: unknown): asserts value is BenchRecord 
       'ci',
       'id',
       'governor',
+      'tuning',
     ],
     'record.machine',
   )
@@ -159,6 +160,31 @@ export function assertBenchRecord(value: unknown): asserts value is BenchRecord 
   num(machine, 'memoryMb', 'record.machine')
   bool(machine, 'ci', 'record.machine')
   optionalStr(machine, 'governor', 'record.machine')
+  if (machine.tuning !== undefined) {
+    const tuning = object(machine.tuning, 'record.machine.tuning')
+    noExtra(
+      tuning,
+      [
+        'governor',
+        'turbo',
+        'turboControl',
+        'smt',
+        'pinnedCores',
+        'isolatedCores',
+        'onlineCores',
+        'container',
+        'networkOff',
+        'loadAvg1',
+      ],
+      'record.machine.tuning',
+    )
+    for (const key of ['governor', 'turbo', 'turboControl', 'smt', 'pinnedCores']) {
+      str(tuning, key, 'record.machine.tuning')
+    }
+    for (const key of ['isolatedCores', 'onlineCores']) str(tuning, key, 'record.machine.tuning')
+    bool(tuning, 'container', 'record.machine.tuning')
+    bool(tuning, 'networkOff', 'record.machine.tuning')
+  }
   const runners = object(machine.runners, 'record.machine.runners')
   for (const key of Object.keys(runners)) str(runners, key, 'record.machine.runners')
 

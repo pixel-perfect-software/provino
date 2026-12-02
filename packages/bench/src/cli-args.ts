@@ -38,6 +38,8 @@ export type CliCommand =
   | { readonly command: 'help' }
   | { readonly command: 'generate'; readonly suite: SuiteSpec }
   | { readonly command: 'list-tests'; readonly dir: string }
+  | { readonly command: 'tuning' }
+  | { readonly command: 'pinned-days'; readonly files: readonly string[] }
   | {
       readonly command: 'check'
       readonly suite: SuiteSpec
@@ -115,6 +117,8 @@ Usage:
                     [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}] [--out <file>] [--machine-id <id>]
   provino-bench kill-check [--label local|desktop|pinned] [--dry-run] [--out <file>]
                     [--machine-id <id>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+  provino-bench tuning
+  provino-bench pinned-days <record.json> <record.json> <record.json> [...]
   provino-bench profile <suite> --runner provino|provino-native|jest [--bin source|built]
                     [--cache warm|cold] [--pool forks|threads] [--maxWorkers n]
                     [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
@@ -164,6 +168,12 @@ kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, warm and cold
   or when no verdict was reached (a refusal or a failure: it prints an error and no VERDICT line).
   --dry-run runs Jest in Provino's place, so every ratio is about 1.0 and the verdict is NO-GO; it
   needs --label local and is never a result, and its exit 1 says nothing about the plumbing.
+tuning: reads the machine's governor, turbo, SMT, pinned and isolated cores, container and network from
+  /sys and /proc and prints each condition the pinned label needs as ok or FAIL, with the host
+  command that fixes it. Exit 0 when all hold. kill-check and run check it first for --label pinned.
+pinned-days: T12.14's bar. Jest's median on app-500, warm and cold, in saved pinned records from at
+  least 3 different UTC days, must each be within 2% of their mean. A record from another machine,
+  Node or Jest, or on an untuned machine, is a problem. Exit 0 on PASS, 1 on FAIL.
 instructions: T12.13's regression guard, with T2.12's, T5.14's and T3.12's. Each leg (the app-50,
   mock-heavy-50 and isolate-heavy suites in one inline worker; the loader's e2e fixture; core's
   workload; transform, hoist, resolve and the warm transform cache over fixed corpora) runs on the
@@ -223,6 +233,8 @@ const COMMAND_OPTIONS: Readonly<
   Record<
     | 'generate'
     | 'list-tests'
+    | 'tuning'
+    | 'pinned-days'
     | 'check'
     | 'run'
     | 'kill-check'
@@ -235,6 +247,8 @@ const COMMAND_OPTIONS: Readonly<
 > = {
   generate: [],
   'list-tests': [],
+  tuning: [],
+  'pinned-days': [],
   check: ['runner', 'bin', 'isolation', 'pool', 'timeout'],
   run: [
     'runner',
@@ -458,6 +472,17 @@ export function parseCli(argv: readonly string[]): CliCommand {
     if (suiteName !== undefined) throw usage(`profile --self takes no suite; got ${suiteName}`)
     onlyOptions('profile --self', values)
     return { command, target: { kind: 'self' }, ...profileOptions(values) }
+  }
+  if (command === 'tuning') {
+    onlyOptions(command, values)
+    if (suiteName !== undefined) throw usage(`tuning takes no argument; got ${suiteName}`)
+    return { command }
+  }
+  if (command === 'pinned-days') {
+    onlyOptions(command, values)
+    const files = positionals.slice(1)
+    if (files.length === 0) throw usage('pinned-days needs the saved pinned records to compare')
+    return { command, files }
   }
   if (command === 'list-tests') {
     onlyOptions(command, values)
