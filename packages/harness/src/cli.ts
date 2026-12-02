@@ -11,8 +11,10 @@ import { HarnessError } from './errors.ts'
 import {
   defaultFixturesRoot,
   type Fixture,
+  type FixtureManifest,
   type FixtureProfile,
   findFixtures,
+  notCheckedOnNodeReason,
   readFixture,
   resolveFixtureDirs,
 } from './fixture.ts'
@@ -47,6 +49,11 @@ interface RecordJob {
 }
 
 // provino-harness record [--check] [--keep] [--concurrency <n>] [<fixture dir>...]
+/** The recorder's own skip line: `checked on Node 24 only (this is 26)`, the corpus tests' wording. */
+function skippedWording(manifest: FixtureManifest | undefined, profile: FixtureProfile): string {
+  return (manifest && notCheckedOnNodeReason(manifest, profile)) || 'not checked on this Node'
+}
+
 async function record(command: RecordCommand): Promise<number> {
   const dirs =
     command.fixtures.length > 0 ? await resolveFixtureDirs(command.fixtures) : await findFixtures()
@@ -75,6 +82,8 @@ async function record(command: RecordCommand): Promise<number> {
   const concurrency = command.concurrency ?? DEFAULT_CONCURRENCY
 
   let failed = false
+  let skipped = 0
+  const manifests = new Map(planned.map(({ fixture }) => [fixture.id, fixture.manifest]))
   const produced = new Set<string>()
   const alone = recordings.filter((recording) => recording.serial).length
   const categories = Object.entries(serialByCategory)
@@ -92,7 +101,12 @@ async function record(command: RecordCommand): Promise<number> {
       produced.add(result.goldenPath)
       console.log(`${result.outcome.padEnd(9)} ${result.fixture} (${result.profile})`)
       if (result.workDir !== undefined) console.log(`          kept ${result.workDir}`)
-      if (result.outcome === 'drift') {
+      if (result.outcome === 'skipped') {
+        skipped++
+        console.log(
+          `          golden ${skippedWording(manifests.get(result.fixture), result.profile)}: not run here`,
+        )
+      } else if (result.outcome === 'drift') {
         failed = true
         console.log(`${result.diff ?? ''}\n`)
       } else if (result.outcome === 'missing') {
@@ -102,6 +116,7 @@ async function record(command: RecordCommand): Promise<number> {
     },
     (phase, ms) => console.log(`${phase} phase: ${seconds(ms)}`),
   )
+  if (skipped > 0) console.log(`${skipped} skipped: golden pinned to other Node majors`)
   if (failed) console.error('goldens are out of date: run `pnpm provino-harness record`')
 
   // A golden no fixture and runner produced would never be checked again: a runner dropped from

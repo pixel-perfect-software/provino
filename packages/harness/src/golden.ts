@@ -23,10 +23,11 @@ import { countersOf } from './internal/convert.ts'
 
 /**
  * What happened to a golden: `written` and `unchanged` when recording; `matches`, `drift` and
- * `missing` when checking.
+ * `missing` when checking. `skipped` is a golden pinned by `nodeMajors` to other Node majors than the
+ * running one (so it is neither run nor judged, unless a check finds it missing).
  * @public
  */
-export type RecordOutcome = 'written' | 'unchanged' | 'matches' | 'drift' | 'missing'
+export type RecordOutcome = 'written' | 'unchanged' | 'matches' | 'drift' | 'missing' | 'skipped'
 
 /**
  * A failure as a golden keeps it: no `raw`, because the runner's own text carries stack frames

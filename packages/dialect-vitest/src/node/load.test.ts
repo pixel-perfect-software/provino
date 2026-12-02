@@ -1,5 +1,7 @@
 // B25c: loading a config file: the `__dirname` and `__filename` Vite defines in a bundled config.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { findVitestConfig } from './find.ts'
 import { loadVitestConfig } from './load.ts'
@@ -188,4 +190,38 @@ test('__dirname is defined where nothing declares it, and not where something do
   )
   assert.deepEqual(imported.loaded.config, { test: { name: 'imported' } })
   assert.ok(root.length > 0)
+})
+
+test('on a Node that does not strip types, the config still gets the vite stand-in and __dirname', () => {
+  // A plain Node child, as `@provino/config`'s tests use: inside a Provino worker the loader reads
+  // the TypeScript itself, so an in-process run proves nothing about Node's own load.
+  const root = writeTree({
+    'package.json': '{"type":"module"}',
+    'vitest.config.ts':
+      "import { defineConfig } from 'vite'\nexport default defineConfig({ test: { name: __dirname } })\n",
+    'driver.mjs': [
+      "if (process.env.NO_STRIP) Object.defineProperty(process.features, 'typescript', { value: false })",
+      'const { loadVitestConfig } = await import(process.env.LOAD_URL)',
+      "const loaded = await loadVitestConfig({ path: process.env.CONFIG }, { mode: 'test' })",
+      'console.log(JSON.stringify(loaded.config))',
+      '',
+    ].join('\n'),
+  })
+  const out = spawnSync(
+    process.execPath,
+    ['--experimental-strip-types', '--conditions=provino-source', join(root, 'driver.mjs')],
+    {
+      env: {
+        ...process.env,
+        NO_STRIP: '1',
+        LOAD_URL: new URL('./load.ts', import.meta.url).href,
+        CONFIG: join(root, 'vitest.config.ts'),
+      },
+      encoding: 'utf8',
+    },
+  )
+  assert.equal(out.status, 0, out.stderr)
+  assert.deepEqual(JSON.parse(out.stdout.trim().split('\n').at(-1) ?? ''), {
+    test: { name: root },
+  })
 })
