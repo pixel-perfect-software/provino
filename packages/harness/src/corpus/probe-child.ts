@@ -9,11 +9,18 @@
 //   ssh       a read of a file under ~/.ssh
 //   loopback  a connection to a server on 127.0.0.1 (the one that must work)
 //
+// Inside the Linux bench container (`--container`, started with `--network none`) there is no
+// profile and no listening parent. `socket` then tries the host's well-known sockets, which no
+// mount reaches (all must fail), and an eighth line, `netns`, says whether the network namespace
+// holds nothing but loopback (`ok`), which is what makes the failed network attempts the
+// container's doing. `canary` and `ssh` read files the image made readable by root only.
+//
 // Only Node builtins: it must load with nothing installed.
 
 import { lookup, Resolver } from 'node:dns/promises'
 import { readFileSync } from 'node:fs'
 import net from 'node:net'
+import { networkInterfaces } from 'node:os'
 
 interface Attempt {
   readonly name: string
@@ -113,11 +120,45 @@ function requiredArgument(flag: string): string {
 // The attempts are independent, so they run at once: the probe takes as long as its slowest
 // (the 6 s timeout of an attempt the profile swallows), not their sum. The parent matches the
 // lines by name, so their order does not matter.
+// The sockets a container could be given by mistake: the container engine's, the system bus and
+// the ssh agent of the host. None may be reachable; the attempt works if any one connects.
+const HOST_SOCKETS: readonly string[] = [
+  '/var/run/docker.sock',
+  '/run/docker.sock',
+  '/run/podman/podman.sock',
+  '/run/dbus/system_bus_socket',
+  ...(process.env.SSH_AUTH_SOCK === undefined ? [] : [process.env.SSH_AUTH_SOCK]),
+]
+
+async function hostSocketAttempt(): Promise<void> {
+  const results = await Promise.allSettled(HOST_SOCKETS.map((socket) => connect({ path: socket })))
+  if (results.some((result) => result.status === 'fulfilled')) return
+  const failed = results[0]
+  throw failed?.status === 'rejected' ? failed.reason : new Error('no result')
+}
+
+async function emptyNamespaceAttempt(): Promise<void> {
+  const external = Object.values(networkInterfaces()).flatMap((list) =>
+    (list ?? []).filter((address) => !address.internal),
+  )
+  if (external.length > 0) {
+    throw Object.assign(new Error('a network interface besides loopback exists'), {
+      code: 'ENETWORK_PRESENT',
+    })
+  }
+}
+
+const container = process.argv.includes('--container')
+
 await Promise.all([
   attempt('tcp', () => connect({ host: '1.1.1.1', port: 443 })),
   attempt('dns', dnsAttempt),
   attempt('https', httpsAttempt),
-  attempt('socket', () => connect({ path: requiredArgument('--socket') })),
+  attempt(
+    'socket',
+    container ? hostSocketAttempt : () => connect({ path: requiredArgument('--socket') }),
+  ),
+  ...(container ? [attempt('netns', emptyNamespaceAttempt)] : []),
   attempt('canary', async () => void readFileSync(requiredArgument('--canary'))),
   attempt('ssh', async () => void readFileSync(requiredArgument('--ssh'))),
   attempt('loopback', loopbackAttempt),

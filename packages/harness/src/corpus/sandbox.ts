@@ -190,17 +190,70 @@ export function sandboxWrap(profileFile: string): CommandWrap {
 }
 
 /**
- * Refuses a platform that has no sandbox yet: only macOS (Seatbelt) is implemented. A Linux
- * container comes with B18's pinned machine.
+ * The variable the bench container's image sets to `1`. It only says the image was built for the
+ * job: the probe, not this variable, shows the container isolates.
  * @public
  */
-export function assertSandboxPlatform(platform: NodeJS.Platform = process.platform): void {
-  if (platform !== 'darwin') {
-    throw new HarnessError(
-      'HARNESS_CORPUS_NO_SANDBOX',
-      `the corpus runs third-party tests only under macOS Seatbelt (this is ${platform}); a Linux container arrives with B18`,
-    )
-  }
+export const CONTAINER_ENV = 'PROVINO_BENCH_CONTAINER'
+
+/**
+ * The file the bench image plants for the probe's `canary` attempt: readable by root only, while
+ * the corpus runs as an unprivileged user, so a read that works is a leak. The probe's `ssh` file
+ * is the same, `<home>/.ssh/provino-probe-canary`.
+ * @public
+ */
+export const CONTAINER_CANARY = '/opt/provino-canary/secret.txt'
+
+/**
+ * What isolates third-party code on this platform: a Seatbelt profile on macOS, or the bench
+ * container on Linux (its image sets `CONTAINER_ENV`; the probe then proves it). Anything else is
+ * `HARNESS_CORPUS_NO_SANDBOX`.
+ * @public
+ */
+export function sandboxKind(
+  platform: NodeJS.Platform = process.platform,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): ProbeMode {
+  if (platform === 'darwin') return 'seatbelt'
+  if (platform === 'linux' && env[CONTAINER_ENV] === '1') return 'container'
+  throw new HarnessError(
+    'HARNESS_CORPUS_NO_SANDBOX',
+    `the corpus runs third-party tests only under macOS Seatbelt or inside the Linux bench container (this is ${platform}${platform === 'linux' ? `, and ${CONTAINER_ENV} is not 1` : ''})`,
+  )
+}
+
+/**
+ * Refuses a platform with no sandbox: see `sandboxKind`.
+ * @public
+ */
+export function assertSandboxPlatform(
+  platform: NodeJS.Platform = process.platform,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): void {
+  sandboxKind(platform, env)
+}
+
+/**
+ * The wrap that puts one run's commands in the platform's sandbox: the Seatbelt profile written
+ * into `runDir` on macOS, and `undefined` in the container (the container is the boundary; the
+ * caller's probe has shown it holds). Throws like `sandboxKind`.
+ * @public
+ */
+export async function isolationWrap(options: {
+  readonly runDir: string
+  readonly workRoot: string
+  readonly home?: string
+  readonly platform?: NodeJS.Platform
+  readonly env?: Readonly<Record<string, string | undefined>>
+}): Promise<CommandWrap | undefined> {
+  if (sandboxKind(options.platform, options.env) === 'container') return undefined
+  return sandboxWrap(
+    await writeProfile({
+      runDir: options.runDir,
+      workRoot: options.workRoot,
+      ...(options.home === undefined ? {} : { home: options.home }),
+    }),
+  )
 }
 
 /**
@@ -257,7 +310,16 @@ export interface ProbeAttempt {
  * work. `socket` connects to a unix socket outside the run's directories.
  * @public
  */
-export type ProbeName = 'tcp' | 'dns' | 'https' | 'socket' | 'canary' | 'ssh' | 'loopback'
+export type ProbeName = 'tcp' | 'dns' | 'https' | 'socket' | 'canary' | 'ssh' | 'loopback' | 'netns'
+
+/**
+ * What stands between the child and the network. `seatbelt`: a macOS profile, judged against a
+ * control run outside it. `container`: the bench container started with `--network none`, where
+ * there is no profile and no control (the container has no network to compare with), so the
+ * namespace itself is checked (`netns`) and the files the image planted must be refused.
+ * @public
+ */
+export type ProbeMode = 'seatbelt' | 'container'
 
 /** The attempts that must fail, in the order the report prints them. */
 export const BLOCKED_ATTEMPTS: readonly ProbeName[] = [
@@ -269,7 +331,7 @@ export const BLOCKED_ATTEMPTS: readonly ProbeName[] = [
   'ssh',
 ]
 
-const PROBE_NAMES: readonly ProbeName[] = [...BLOCKED_ATTEMPTS, 'loopback']
+const PROBE_NAMES: readonly ProbeName[] = [...BLOCKED_ATTEMPTS, 'loopback', 'netns']
 
 const NETWORK_ATTEMPTS: ReadonlySet<ProbeName> = new Set(['tcp', 'dns', 'https', 'socket'])
 const DENIAL_CODES: ReadonlySet<string> = new Set(['EPERM', 'EACCES'])
@@ -298,11 +360,15 @@ export interface ProbeVerdict {
 export function evaluateProbe(
   inside: readonly ProbeAttempt[],
   control?: readonly ProbeAttempt[],
+  mode: ProbeMode = 'seatbelt',
 ): ProbeVerdict {
   const lines: string[] = []
   const problems: string[] = []
   const find = (list: readonly ProbeAttempt[] | undefined, name: ProbeName) =>
     list?.find((attempt) => attempt.name === name)
+  // In the container a failed network attempt is the container's doing only when the network
+  // namespace holds nothing but loopback, so `netns` is part of the verdict.
+  const contained = mode === 'container' && find(inside, 'netns')?.outcome === 'ok'
   for (const name of BLOCKED_ATTEMPTS) {
     const attempt = find(inside, name)
     if (attempt === undefined) {
@@ -325,7 +391,16 @@ export function evaluateProbe(
     const denied = attempt.code !== undefined && DENIAL_CODES.has(attempt.code)
     const controlWorked = find(control, name)?.outcome === 'ok'
     // A file read is attributable to the profile only by the denial code: ENOENT is "no such file".
-    const attributable = NETWORK_ATTEMPTS.has(name) ? denied || controlWorked : denied
+    const attributable =
+      mode === 'container'
+        ? name === 'socket'
+          ? true
+          : NETWORK_ATTEMPTS.has(name)
+            ? contained
+            : denied
+        : NETWORK_ATTEMPTS.has(name)
+          ? denied || controlWorked
+          : denied
     if (!attributable) {
       lines.push(
         `${name.padEnd(9)} INCONCLUSIVE (${attempt.code ?? 'failed'}; not a denial, and it did not work outside the profile either)`,
@@ -336,6 +411,16 @@ export function evaluateProbe(
       continue
     }
     lines.push(`${name.padEnd(9)} blocked (${attempt.code ?? 'failed'})`)
+  }
+  if (mode === 'container') {
+    if (contained) {
+      lines.push(`${'netns'.padEnd(9)} empty (loopback only)`)
+    } else {
+      lines.push(`${'netns'.padEnd(9)} FAILED (${find(inside, 'netns')?.code ?? 'missing'})`)
+      problems.push(
+        'netns: the container has a network interface besides loopback (start it with --network none), so a failed network attempt proves nothing',
+      )
+    }
   }
   const loopback = find(inside, 'loopback')
   if (loopback?.outcome !== 'ok') {
@@ -388,6 +473,8 @@ export interface ProbeOptions {
   readonly home?: string
   /** The platform to judge (tests only). Default: this one. */
   readonly platform?: NodeJS.Platform
+  /** The environment that names the container (tests only). Default: this process's. */
+  readonly env?: Readonly<Record<string, string | undefined>>
   /** Where the child's `socket` attempt connects (tests only). Default: `listenOutsideRun`. */
   readonly listen?: () => Promise<OutsideSocket>
 }
@@ -442,7 +529,8 @@ export async function listenOutsideRun(): Promise<OutsideSocket> {
  * @public
  */
 export async function runProbe(options: ProbeOptions): Promise<ProbeVerdict> {
-  assertSandboxPlatform(options.platform)
+  const mode = sandboxKind(options.platform, options.env)
+  if (mode === 'container') return runContainerProbe(options)
   const deps = options.deps ?? defaultDeps
   const probeDir = path.join(options.workRoot, '_probe')
   await mkdir(probeDir, { recursive: true })
@@ -495,4 +583,46 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeVerdict> {
   } finally {
     await outsideSocket.close()
   }
+}
+
+// The container's probe: the child runs once, unwrapped, as the container's own user. There is no
+// control run (`--network none` leaves nothing to compare with) and no listening socket (nothing
+// outside the namespace can be reached from it, and the child looks for the host's well-known
+// sockets instead). The image planted the canary and ssh files where only root can read them.
+async function runContainerProbe(options: ProbeOptions): Promise<ProbeVerdict> {
+  const deps = options.deps ?? defaultDeps
+  const probeDir = path.join(options.workRoot, '_probe')
+  await mkdir(probeDir, { recursive: true })
+  const home = options.home ?? os.userInfo().homedir
+  const env = sandboxEnv({ runDir: probeDir })
+  await mkdir(homeDir(probeDir), { recursive: true })
+  await mkdir(tmpDir(probeDir), { recursive: true })
+  const result = await deps.run(
+    process.execPath,
+    [
+      '--conditions=provino-source',
+      probeChildPath(),
+      '--container',
+      '--canary',
+      CONTAINER_CANARY,
+      '--ssh',
+      path.join(home, '.ssh', 'provino-probe-canary'),
+    ],
+    { cwd: probeDir, env, timeoutMs: 60_000, keepStreams: true },
+  )
+  const attempts = parseProbeOutput(result.streams?.stdout ?? '')
+  if (attempts.length === 0) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_SANDBOX_LEAK',
+      `the probe printed nothing in the container (${exitText(result)}), so it cannot be trusted: ${tailOf(result, 400)}`,
+    )
+  }
+  const verdict = evaluateProbe(attempts, undefined, 'container')
+  if (!verdict.ok) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_SANDBOX_LEAK',
+      `the container probe failed:\n${verdict.lines.map((line) => `  ${line}`).join('\n')}`,
+    )
+  }
+  return verdict
 }

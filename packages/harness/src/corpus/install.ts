@@ -14,7 +14,7 @@ import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
 import { digestFile, diskUsageMb, readSrcMarker } from './fetch.ts'
 import type { CorpusRepo } from './manifest.ts'
 import { homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
-import { baseEnv, sandboxWrap, writeProfile } from './sandbox.ts'
+import { baseEnv, isolationWrap } from './sandbox.ts'
 
 const INSTALL_TIMEOUT_MS = 30 * 60_000
 
@@ -409,18 +409,11 @@ export async function installRepo(
   }
   // The rebuilds run the packages' own install scripts, so they run under the sandbox (a repository
   // with none needs no profile, and the install itself needs the network).
-  const profile =
+  const rebuildWrap =
     (repo.rebuild ?? []).length === 0
       ? undefined
-      : await writeProfile({ runDir: paths.dir, workRoot: options.workRoot })
-  const wallMs =
-    installed.wallMs +
-    (await rebuildPackages(
-      repo,
-      plan,
-      deps,
-      profile === undefined ? undefined : sandboxWrap(profile),
-    ))
+      : await isolationWrap({ runDir: paths.dir, workRoot: options.workRoot })
+  const wallMs = installed.wallMs + (await rebuildPackages(repo, plan, deps, rebuildWrap))
   const { versions, problems } = await runnerVersions(repo, paths)
   if (problems.length > 0) {
     throw new HarnessError(
@@ -516,10 +509,9 @@ export async function reinstallOffline(
   }
   await prepareDirs(paths)
   const plan = installPlan(repo, { workRoot: options.workRoot, offline: true })
-  const profile = await writeProfile({ runDir: paths.dir, workRoot: options.workRoot })
+  const wrap = await isolationWrap({ runDir: paths.dir, workRoot: options.workRoot })
   for (const dir of await findNodeModules(paths.src))
     await rm(dir, { recursive: true, force: true })
-  const wrap = sandboxWrap(profile)
   const result = await runInstall(plan, deps, wrap)
   // The first install ran the same rebuilds before it recorded its fingerprint.
   const rebuildMs = result.exitCode === 0 ? await rebuildPackages(repo, plan, deps, wrap) : 0

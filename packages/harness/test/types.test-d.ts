@@ -63,6 +63,7 @@ import {
   type CorpusRunner,
   type CorpusSelection,
   type CorpusSubject,
+  evaluateProbe,
   type FetchResult,
   fetchRepo,
   flakyKeys,
@@ -74,6 +75,7 @@ import {
   installRepo,
   type PinChange,
   type ProbeAttempt,
+  type ProbeMode,
   type ProbeName,
   type ProbeVerdict,
   parseCorpusManifest,
@@ -85,6 +87,7 @@ import {
   runProbe,
   runReference,
   type SelfDiff,
+  sandboxKind,
   selectRepos,
   selfDiff,
   tarballUrl,
@@ -459,8 +462,11 @@ expectTypeOf<CorpusRunner>().toEqualTypeOf<'jest' | 'vitest'>()
 expectTypeOf<CorpusSelection['kind']>().toEqualTypeOf<'all' | 'pilot' | 'ids'>()
 expectTypeOf<Extract<CorpusSelection, { kind: 'ids' }>['ids']>().toEqualTypeOf<readonly string[]>()
 expectTypeOf<ProbeName>().toEqualTypeOf<
-  'tcp' | 'dns' | 'https' | 'socket' | 'canary' | 'ssh' | 'loopback'
+  'tcp' | 'dns' | 'https' | 'socket' | 'canary' | 'ssh' | 'loopback' | 'netns'
 >()
+expectTypeOf<ProbeMode>().toEqualTypeOf<'seatbelt' | 'container'>()
+expectTypeOf(sandboxKind).returns.toEqualTypeOf<ProbeMode>()
+expectTypeOf(evaluateProbe).parameter(2).toEqualTypeOf<ProbeMode | undefined>()
 expectTypeOf<PinChange['outcome']>().toEqualTypeOf<'new' | 'same'>()
 expectTypeOf<GateReport['subjects']>().toEqualTypeOf<readonly GateSubject[]>()
 expectTypeOf<CorpusDeps['run']>().parameters.toEqualTypeOf<
@@ -520,6 +526,9 @@ void installRepo({} as CorpusRepo, { deps: {} as CorpusDeps })
 
 // @ts-expect-error the sandbox platform is a Node platform name
 void runProbe({ workRoot: '/w', platform: 'macos' })
+
+// @ts-expect-error a probe mode is seatbelt or container
+void evaluateProbe([], undefined, 'docker')
 
 // @ts-expect-error a test key in the flaky list is a string, so the runs are what `flakyKeys` takes
 void flakyKeys(['a.test.ts::x#0'])
