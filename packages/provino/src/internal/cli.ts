@@ -457,7 +457,7 @@ async function runCommand(
 ): Promise<number> {
   const cwd = io.cwd ?? process.cwd()
   const config = parsed.options.config ?? (await nearestProvinoConfig(cwd))
-  // A config's `provino/jest` resolves from the config's directory (D187).
+  // A config's `dialect: 'jest'` loads the add-on from the config's directory (D187).
   setAddOnRoot(dirname(resolve(cwd, config)))
   const { watch, ...options } = parsed.options
   if (watch !== undefined) {

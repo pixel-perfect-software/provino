@@ -108,11 +108,10 @@ describe('provino installed without an add-on (B27f, D187)', () => {
     assert.equal(run.stderr, JEST_LINE)
   })
 
-  test("a config that imports provino/jest is the Jest line, exit 1 (Node's ERR_MODULE_NOT_FOUND mapped)", () => {
+  test('a config with jest options and no dialect key is the Jest line, exit 1 (its options key loads the add-on)', () => {
     const pkg = alone()
     const dir = project(pkg, {
-      'provino.config.ts':
-        "import { jestDialect } from 'provino/jest'\nvoid jestDialect\nexport default { include: ['*.test.js'] }\n",
+      'provino.config.ts': "export default { jest: {}, include: ['*.test.js'] }\n",
       'a.test.js': jestTest,
     })
     const run = bin(pkg, dir, ['run'])

@@ -1,5 +1,5 @@
 // `provino jest --watch` and `--watchAll` (B23c Phase 8, T9.11): Jest's watch driver
-// (`@provino/dialect-jest/node`'s `startJestWatch`) over the orchestrator's watch session. This is
+// (`@provino/dialect-jest/internal/node`'s `startJestWatch`) over the orchestrator's watch session. This is
 // the host the driver is given: each run selects its files as Jest's `runJest` does (the changed
 // files under `--watch`, everything under `--watchAll`, the patterns a key set, the failed tests of
 // the last run under `f`), builds the reporters again (Jest calls `createTestScheduler` for every
@@ -24,7 +24,7 @@ import {
   jestWatchRunErrorText,
   processJestResults,
   startJestWatch,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import {
   type ChangeSource,
   createWatchSession,

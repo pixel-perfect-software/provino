@@ -7,29 +7,6 @@
 import { Context } from 'node:vm';
 
 // @public
-export const defineEnvironment: DefineEnvironment;
-
-// @public
-export interface Environment<Name extends string = string, Options = Record<string, never>, G extends object = typeof globalThis> {
-    readonly conditions?: readonly string[];
-    // (undocumented)
-    readonly name: Name;
-    prepare?(options: Options): unknown;
-    readonly realms: readonly EnvironmentRealm[];
-    // (undocumented)
-    setup(context: EnvironmentSetupContext<Options>, prepared: unknown): EnvironmentInstance<G> | Promise<EnvironmentInstance<G>>;
-}
-
-// @public
-export interface EnvironmentInstance<G extends object = typeof globalThis> {
-    readonly context?: Context;
-    readonly global: G;
-    readonly globalReads?: GlobalReadWatch;
-    onTestEvent?(event: LifecycleEvent): void | PromiseLike<void>;
-    teardown(): void | EnvironmentTeardownReport | Promise<void | EnvironmentTeardownReport>;
-}
-
-// @public
 export interface EnvironmentOptionsMap {
     // (undocumented)
     readonly "happy-dom": {
@@ -50,36 +27,6 @@ export interface EnvironmentOptionsMap {
     };
     // (undocumented)
     readonly node: Record<string, never>;
-}
-
-// @public
-export type EnvironmentRealm = "worker" | "context";
-
-// @public
-export type EnvironmentScope = "file" | "worker";
-
-// @public
-export interface EnvironmentSetupContext<Options> {
-    // (undocumented)
-    readonly console: Console;
-    // (undocumented)
-    readonly options: Options;
-    readonly pragmas: Pragmas;
-    readonly processObject?: ProcessObject;
-    // (undocumented)
-    readonly realm: EnvironmentRealm;
-    // (undocumented)
-    readonly scope: EnvironmentScope;
-    readonly signal: AbortSignal;
-    // (undocumented)
-    readonly testPath: string;
-    readonly windowIntrinsics?: WindowIntrinsics;
-}
-
-// @public
-export interface EnvironmentTeardownReport {
-    readonly leakedGlobals: readonly string[];
-    readonly perFileModules?: readonly string[];
 }
 
 // @public
@@ -126,15 +73,6 @@ export class NodeEnvironmentError extends Error {
 
 // @public
 export type NodeEnvironmentErrorCode = "ENV_NODE_REALM_UNSUPPORTED";
-
-// @public
-export type Pragmas = Readonly<Record<string, string | readonly string[]>>;
-
-// @public
-export type ProcessObject = "per-file" | "shared";
-
-// @public
-export type WindowIntrinsics = "worker" | "window";
 
 // (No @packageDocumentation comment for this package)
 

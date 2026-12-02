@@ -1,6 +1,6 @@
 // The public API of provino/node.
-import type { PoolKind, Reporter, RunSummary } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
+import type { PoolKind } from 'provino/config'
 import {
   type HtmlChoiceOptions,
   type JUnitChoiceOptions,
@@ -11,6 +11,7 @@ import {
   type RunResult,
   run,
 } from 'provino/node'
+import type { Reporter, RunSummary } from 'provino/reporters'
 
 // The entry exports `run` and nothing else as a value.
 expectTypeOf<keyof typeof import('provino/node')>().toEqualTypeOf<'run'>()

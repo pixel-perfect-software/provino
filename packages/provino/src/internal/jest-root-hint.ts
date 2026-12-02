@@ -5,7 +5,7 @@
 // defaults, which fails them in ways that look like Provino's; the line points at the way out.
 import { readdirSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
-import { JEST_CONFIG_CANDIDATES, packageJsonKey } from '@provino/dialect-jest/node'
+import { JEST_CONFIG_CANDIDATES, packageJsonKey } from '@provino/dialect-jest/internal/node'
 import type { FileInfo, Reporter, RunInfo } from '@provino/types'
 
 /** The directories named in the line before it says "…". */

@@ -40,6 +40,24 @@ export function dotReporter(options: TextReporterOptions): Reporter;
 export type Environment = Readonly<Record<string, string | undefined>>;
 
 // @public
+export interface FileResult {
+    readonly childOrder?: readonly TaskId[];
+    // (undocumented)
+    readonly durationMs: number;
+    // (undocumented)
+    readonly errors: readonly SerializedError[];
+    // (undocumented)
+    readonly file: FileInfo;
+    readonly heapUsedBytes?: number;
+    readonly leaks?: true;
+    readonly resultsDiscarded?: true;
+    readonly snapshot?: SnapshotFileReport;
+    // (undocumented)
+    readonly state: "pass" | "fail" | "skip";
+    readonly workerExit?: WorkerExit;
+}
+
+// @public
 export function githubActionsReporter(options: GitHubActionsReporterOptions): Reporter;
 
 // @public
@@ -105,6 +123,84 @@ export interface Reporter extends ReporterHandlers {
     readonly lastError?: () => SerializedError | undefined;
     // (undocumented)
     readonly name: string;
+}
+
+// @public
+export interface ReporterEvents {
+    // (undocumented)
+    "file:collected": [file: FileInfo, event: RuntimeEventOf<"file-collect-end">];
+    "file:end": [result: FileResult];
+    // (undocumented)
+    "file:queued": [file: FileInfo];
+    "file:start": [file: FileInfo, workerId: number];
+    // (undocumented)
+    "hook:end": [owner: FileTask | SuiteTask, event: RuntimeEventOf<"hook-end">];
+    // (undocumented)
+    "hook:start": [owner: FileTask | SuiteTask, event: RuntimeEventOf<"hook-start">];
+    // (undocumented)
+    "run:end": [summary: RunSummary];
+    // (undocumented)
+    "run:start": [info: RunInfo, files: readonly FileInfo[]];
+    // (undocumented)
+    "task:end": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-end" | "test-end">];
+    // (undocumented)
+    "task:start": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-start" | "test-start">];
+    // (undocumented)
+    "test:attempt-end": [test: TestTask, event: RuntimeEventOf<"test-attempt-end">];
+    // (undocumented)
+    "test:attempt-start": [test: TestTask, event: RuntimeEventOf<"test-attempt-start">];
+    // (undocumented)
+    "watch:rerun": [changed: readonly string[], trigger: "change" | "key" | "restart"];
+    // (undocumented)
+    "watch:waiting": [];
+    // (undocumented)
+    annotation: [test: TestTask, event: RuntimeEventOf<"annotation">];
+    // (undocumented)
+    console: [file: FileInfo, event: RuntimeEventOf<"console">];
+    // (undocumented)
+    coverage: [summary: CoverageSummary];
+    error: [error: SerializedError, origin: "coordinator" | "reporter" | "globalSetup"];
+    unhandled: [file: FileInfo | null, event: RuntimeEventOf<"unhandled-error">];
+}
+
+// @public
+export type ReporterHandlers = { readonly [K in keyof ReporterEvents]?: (...args: ReporterEvents[K]) => void | Promise<void>; };
+
+// @public
+export type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup";
+
+// @beta
+export interface RunInfo {
+    readonly inBand?: boolean;
+    // (undocumented)
+    readonly projects: readonly string[];
+    // (undocumented)
+    readonly root: string;
+    readonly shard?: {
+        readonly index: number;
+        readonly count: number;
+        readonly listHash?: string;
+    };
+    readonly startTime: number;
+    // (undocumented)
+    readonly watch: boolean;
+    readonly workers?: number;
+}
+
+// @public
+export interface RunSummary {
+    readonly coverage?: CoverageSummary;
+    // (undocumented)
+    readonly durationMs: number;
+    // (undocumented)
+    readonly files: readonly FileResult[];
+    readonly openHandles?: readonly OpenHandle[];
+    // (undocumented)
+    readonly reason: RunEndReason;
+    readonly snapshots?: SnapshotRunSummary;
+    readonly snapshotsFail?: boolean;
+    // (undocumented)
+    readonly unhandled: readonly SerializedError[];
 }
 
 // @public

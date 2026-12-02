@@ -20,7 +20,7 @@ const VITE_CONFIG = /^vite\.config\.(ts|mts|cts|js|mjs|cjs)$/
 
 /**
  * The Jest config files a directory may hold besides `package.json`: jest-config 30.5.2's
- * `JEST_CONFIG_EXT_ORDER` after `jest.config`. A copy of `@provino/dialect-jest/node`'s
+ * `JEST_CONFIG_EXT_ORDER` after `jest.config`. A copy of `@provino/dialect-jest/internal/node`'s
  * `JEST_CONFIG_CANDIDATES` (`detect.test.ts` holds them equal), so the walk loads no Jest dialect
  * code on a native project (D115, `speed`; B27f installs the dialect apart).
  * @internal

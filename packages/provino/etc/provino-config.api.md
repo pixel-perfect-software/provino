@@ -5,12 +5,10 @@
 ```ts
 
 import { Context } from 'node:vm';
-import { StandardSchemaV1 } from '@standard-schema/spec';
 
 // @public
 export interface BaseConfig {
     readonly define?: Readonly<Record<string, JsonValue>>;
-    readonly dialects?: readonly Dialect[];
     // (undocumented)
     readonly environment?: string;
     readonly environmentOptions?: Readonly<Record<string, JsonValue>>;
@@ -28,6 +26,17 @@ export interface BaseConfig {
     readonly setupFiles?: readonly string[];
     // (undocumented)
     readonly timeouts?: ConfigTimeouts;
+}
+
+// @public
+export interface ConfigCoverage {
+    readonly directory?: string;
+    readonly enabled?: boolean;
+    readonly exclude?: readonly string[];
+    readonly include?: readonly string[];
+    readonly provider?: "v8" | "istanbul";
+    readonly reporters?: readonly (CoverageReporterName | readonly [CoverageReporterName, Readonly<Record<string, JsonValue>>])[];
+    readonly thresholds?: Readonly<Record<string, MetricThresholds>>;
 }
 
 // @public
@@ -66,6 +75,26 @@ export interface ConfigIssue {
 }
 
 // @public
+export interface ConfigResolve {
+    readonly aliases?: Readonly<Record<string, string>>;
+    readonly conditions?: readonly string[];
+    readonly tsconfig?: "auto" | false | (string & {});
+}
+
+// @public
+export interface ConfigTimeouts {
+    // (undocumented)
+    readonly hook?: number;
+    // (undocumented)
+    readonly teardown?: number;
+    // (undocumented)
+    readonly test?: number;
+}
+
+// @public
+export type CoverageReporterName = "clover" | "cobertura" | "html" | "html-spa" | "json" | "json-summary" | "lcov" | "lcovonly" | "none" | "teamcity" | "text" | "text-lcov" | "text-summary";
+
+// @public
 export function defineConfig<const Config extends ProvinoConfig>(config: Config): Config;
 
 // @public
@@ -78,10 +107,19 @@ export interface DialectRegistry {}
 export function formatConfigIssue(issue: ConfigIssue): string;
 
 // @public
+export type IsolationTier = "none" | "registry" | "realm" | "process";
+
+// @public
+export type MetricThresholds = { readonly [M in CoverageMetric]?: number; };
+
+// @public
 export type PluginKeys = { readonly [N in keyof PluginRegistry & string as N extends ReservedConfigKey | DialectName ? never : N]?: PluginRegistry[N]; };
 
 // @public
 export interface PluginRegistry {}
+
+// @public
+export type PoolKind = "forks" | "threads" | "inline";
 
 // @public
 export interface ProjectConfig extends BaseConfig, ProjectKeys, DialectKeys, PluginKeys {}

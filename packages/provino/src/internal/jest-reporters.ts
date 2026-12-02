@@ -17,7 +17,7 @@ import {
   jestUpdateCommand,
   loadJestNotifier,
   loadJestReporters,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import {
   type ConsoleEntry,
   createStyle,

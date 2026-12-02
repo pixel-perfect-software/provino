@@ -25,4 +25,13 @@ export {
   type TextSink,
   verboseReporter,
 } from '@provino/reporters'
-export type { Reporter } from '@provino/types'
+// The types a reporter is written against, so a user needs no `@provino/types` (D234).
+export type {
+  FileResult,
+  Reporter,
+  ReporterEvents,
+  ReporterHandlers,
+  RunEndReason,
+  RunInfo,
+  RunSummary,
+} from '@provino/types'

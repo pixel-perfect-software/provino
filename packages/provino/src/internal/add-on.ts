@@ -92,7 +92,7 @@ export function isPackageNotFound(error: unknown, name: string): boolean {
 
 /**
  * The add-on failure `error` is or was caused by (`@provino/config` wraps what its `loadDialects`
- * threw, and what a config file's own `import 'provino/jest'` threw), or `undefined`: an
+ * threw, and what a config file's own import of an add-on threw), or `undefined`: an
  * `AddOnError`, or Node's `ERR_MODULE_NOT_FOUND` for an add-on, as `PROVINO_DIALECT_NOT_INSTALLED`.
  * @internal
  */
@@ -261,7 +261,7 @@ export function addOnSpecifier(
 
 /**
  * The root `provino`'s own static imports of an add-on resolve from: `provino jest`'s and
- * `provino vitest`'s files, and `provino/jest` or `provino/vitest` in a config file. The CLI
+ * `provino vitest`'s files. The CLI
  * sets it once, from the project it runs (`main`); `run()` never does, so under a library caller
  * those imports resolve from `provino` itself, and each `run()` resolves its own `jestDialect` by
  * `addOnSpecifier`. Node keeps one module per URL: the first root an add-on comes from is the one

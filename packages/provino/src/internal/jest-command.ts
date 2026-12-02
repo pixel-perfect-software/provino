@@ -32,7 +32,7 @@ import {
   packageJsonKey,
   processJestResults,
   readJestConfigs,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import {
   type AffectedLookupOptions,
   type ChangeSource,

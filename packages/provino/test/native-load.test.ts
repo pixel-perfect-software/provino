@@ -87,7 +87,7 @@ const dialectChunks = memoize((dist: string): ReadonlySet<string> => {
   for (const [path, source] of sources) {
     if (/^worker\/(?:jest-|vitest-runtime)/.test(path)) found.add(path)
     // Since B27f (D187) the dialects are add-ons: a chunk that imports one is dialect code too
-    // (`provino jest`'s and `provino vitest`'s commands, `provino/jest`, `provino/vitest`).
+    // (`provino jest`'s and `provino vitest`'s commands).
     const requests = moduleRequests(path, source)
     if (
       requests.some(({ specifier }) => /^@provino\/dialect-(?:jest|vitest)(?:\/|$)/.test(specifier))
@@ -247,8 +247,9 @@ describe('a native run loads nothing from Jest or Vitest (B27e, row 8)', () => {
 
   test('the dialect chunks are found in the build', () => {
     const chunks = dialectChunks(join(PACKAGE, 'dist'))
-    // The chunks that import an add-on (B27f, D187): the two commands and the two re-exports.
-    for (const wanted of ['jest.js', 'vitest.js', 'jest-node.js', 'vitest-node.js']) {
+    // The chunks that import an add-on (B27f, D187): the two commands (D234 removed the
+    // `provino/jest` and `provino/vitest` re-exports).
+    for (const wanted of ['jest-node.js', 'vitest-node.js']) {
       assert.ok(chunks.has(wanted), `${wanted}: ${[...chunks].join(', ')}`)
     }
     // The coordinator's own chunk holds no dialect value, and no chunk inlines one: each is its
