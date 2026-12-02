@@ -4,7 +4,6 @@
 import type { JsonValue } from './clone-safe.ts'
 import type { MetricThresholds, SerializedCoverageConfig } from './coverage.ts'
 import type {
-  Dialect,
   DialectName,
   DialectRegistry,
   GlobalsFactory,
@@ -205,8 +204,6 @@ export interface BaseConfig {
    * Provino transforms take it, not a `node_modules` package Node loads itself.
    */
   readonly define?: Readonly<Record<string, JsonValue>>
-  /** Dialects to load. Default: the two built-ins. */
-  readonly dialects?: readonly Dialect[]
   readonly plugins?: readonly ProvinoPlugin[]
 }
 

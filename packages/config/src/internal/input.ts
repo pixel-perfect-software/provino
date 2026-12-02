@@ -31,7 +31,6 @@ const PROJECT_KEYS: readonly string[] = Object.keys({
   timeouts: true,
   resolve: true,
   define: true,
-  dialects: true,
   plugins: true,
   name: true,
   root: true,
@@ -105,7 +104,7 @@ function pluginNamesOf(input: Readonly<Record<string, unknown>>): readonly strin
 
 /**
  * The keys a config may carry: the project keys, the run's (top level only), the name of each of
- * `dialects` (a dialect's options) and of each plugin it lists. `parseInput`'s
+ * the caller's `dialects` (a dialect's options) and of each plugin it lists. `parseInput`'s
  * `CONFIG_UNKNOWN_KEY` and `needsMoreDialects` both read this one list, so the lazy load can't
  * drift from the check.
  */
@@ -124,8 +123,8 @@ function knownKeys(
 
 /**
  * Whether `input` may need a dialect that `known` lacks: it names a `dialect` that isn't there,
- * or has an own key `knownKeys` doesn't hold (a dialect's options key, `jest`). A config with its
- * own `dialects` never does (they replace the caller's). Read before `parseInput`, so it trusts
+ * or has an own key `knownKeys` doesn't hold (a dialect's options key, `jest`). Read before
+ * `parseInput`, so it trusts
  * nothing: a key that turns out to be wrong is reported by `parseInput` as before.
  * @internal
  */
@@ -134,7 +133,7 @@ export function needsMoreDialects(
   known: readonly Dialect[],
   topLevel: boolean,
 ): boolean {
-  if (!isRecord(input) || input.dialects !== undefined) return false
+  if (!isRecord(input)) return false
   if (typeof input.dialect === 'string' && !known.some((d) => d.name === input.dialect)) return true
   const keys = new Set(knownKeys(input, known, topLevel))
   return Object.keys(input).some((key) => !keys.has(key))
@@ -150,7 +149,6 @@ export interface ParsedInput {
   readonly name: string | undefined
   readonly root: string | undefined
   readonly dialect: string | undefined
-  readonly dialects: readonly Dialect[] | undefined
   readonly include: readonly string[] | undefined
   readonly exclude: readonly string[] | undefined
   readonly environment: string | undefined
@@ -227,15 +225,6 @@ function optional<Value>(
   if (value === undefined) return undefined
   if (!guard(value)) throw invalid(key, expected, value)
   return value
-}
-
-function isDialect(value: unknown): value is Dialect {
-  if (!isRecord(value) || typeof value.name !== 'string' || value.name === '') return false
-  return typeof value.policy === 'function' || isRecord(value.policy)
-}
-
-function isDialectList(value: unknown): value is readonly Dialect[] {
-  return Array.isArray(value) && value.every(isDialect)
 }
 
 function isTier(value: unknown): value is IsolationTier {
@@ -533,31 +522,20 @@ function parseDefine(input: object): Readonly<Record<string, JsonValue>> | undef
 /**
  * Checks the keys `resolveProject` reads, and refuses the ones nothing handles yet. A key that
  * isn't one of them is `CONFIG_UNKNOWN_KEY`, unless it is the name of a dialect in `dialects` (the
- * config's own, else `defaultDialects`: the options of a dialect the project doesn't list are
- * not a key) or of a plugin the config lists. `topLevel` is false for an inline project, which
+ * caller's: the options of a dialect it doesn't give are not a key) or of a plugin the config
+ * lists. A config has no `dialects` key of its own (D234): `dialect` names one of the caller's. `topLevel` is false for an inline project, which
  * takes none of the keys that belong to the whole run.
  * @internal
  */
 export function parseInput(
   input: ProvinoConfigInput,
-  defaultDialects: readonly Dialect[],
+  dialects: readonly Dialect[],
   topLevel = true,
 ): ParsedInput {
   if (!isRecord(input)) {
     throw new ConfigError('CONFIG_INVALID', `the config must be an object (got ${describe(input)})`)
   }
-  const dialects = optional(
-    input,
-    'dialects',
-    'an array of dialects (each with a name and a policy)',
-    isDialectList,
-  )
-  assertKnownKeys(
-    input,
-    knownKeys(input, dialects ?? defaultDialects, topLevel),
-    '',
-    topLevel ? [] : TOP_LEVEL_KEYS,
-  )
+  assertKnownKeys(input, knownKeys(input, dialects, topLevel), '', topLevel ? [] : TOP_LEVEL_KEYS)
   for (const key of UNSUPPORTED) {
     const value: unknown = Reflect.get(input, key)
     if (value === undefined) continue
@@ -570,7 +548,6 @@ export function parseInput(
     name: optional(input, 'name', 'a string', isString),
     root: optional(input, 'root', 'a string', isString),
     dialect: optional(input, 'dialect', 'a string', isString),
-    dialects,
     include: optional(input, 'include', 'an array of strings', isStringArray),
     exclude: optional(input, 'exclude', 'an array of strings', isStringArray),
     environment: optional(input, 'environment', 'a string', isString),
