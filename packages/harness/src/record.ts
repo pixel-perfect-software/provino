@@ -38,6 +38,7 @@ import {
   toGolden,
 } from './golden.ts'
 import { compareStrings, isNotFound } from './internal/guards.ts'
+import { seedPerfCache } from './internal/perf-cache.ts'
 import {
   assertCheckoutKeepsJestFrames,
   assertEarlierRunComplete,
@@ -54,7 +55,6 @@ import {
   vitestConfigSource,
   vitestRecorderReporters,
 } from './internal/runner-config.ts'
-import { seedPerfCache } from './internal/perf-cache.ts'
 import { hermeticGitEnv, initRepo, runScmSteps, withoutGitVariables } from './internal/scm.ts'
 import { assertTraceFromOneFile, readTrace } from './internal/trace.ts'
 import { isNodeModules, walkFiles } from './internal/walk.ts'
