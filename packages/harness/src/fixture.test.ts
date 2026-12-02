@@ -1031,6 +1031,28 @@ test('before under run.exact takes the editor-style flags the recorder would own
   )
 })
 
+test('a before entry takes timings and remove, and refuses their bad shapes', () => {
+  const entry = { argv: [], timings: { 'a.test.ts': 10, 'b.test.ts': null }, remove: ['order.txt'] }
+  const manifest = (before: unknown) =>
+    JSON.stringify({ ...VALID, runners: ['jest'], before: [before] })
+  assert.deepEqual(parseFixtureManifest(manifest(entry)).before, [entry])
+  for (const bad of [
+    { ...entry, timings: {} },
+    { ...entry, timings: [] },
+    { ...entry, timings: { 'a.test.ts': '10' } },
+    { ...entry, timings: { 'a.test.ts': -1 } },
+    { ...entry, timings: { 'a.test.ts': Number.POSITIVE_INFINITY } },
+    { ...entry, timings: { '../a.test.ts': 10 } },
+    { ...entry, remove: [] },
+    { ...entry, remove: 'order.txt' },
+    { ...entry, remove: ['/tmp/order.txt'] },
+    { ...entry, remove: [1] },
+    { ...entry, other: true },
+  ]) {
+    assert.throws(() => parseFixtureManifest(manifest(bad)), rejects('HARNESS_FIXTURE_BAD_BEFORE'))
+  }
+})
+
 test('run.exact refuses a Jest config of the fixture beside the recorder’s', () => {
   const run = { exact: true, argv: { jest: ['--ci=false'] }, capture: ['exitCode'] }
   const withFiles = (files: Record<string, string>) =>
