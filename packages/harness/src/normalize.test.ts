@@ -648,19 +648,24 @@ test('a context is compiled once and can normalize many failures', () => {
   assert.deepEqual([...fired].sort(), ['root', 'stack'])
 })
 
-test("placeholders: the babel-plugin-jest-hoist 'Allowed objects' list loses the running Node's own globals and keeps the rest", () => {
+test("placeholders: Jest's hoist 'Allowed objects' list keeps the plugin's own names and one marker for the rest", () => {
   const placeholders = rule('placeholders')
-  const line = (names: readonly string[]): string =>
+  const message = (names: readonly string[]): string =>
     `    Invalid variable access: x\n    Allowed objects: ${names.join(', ')}.\n    Note: kept`
-  const jestOwn = ['__dirname', 'expect', 'jest', 'module', 'require', 'SomeNewName']
-  // Whatever globals the running Node has or later gains, the text is the same.
+  const own = ['Generator', '__dirname', 'expect', 'jest', 'module', 'require']
+  const expected = message(['<node globals>', ...own])
+  // Whatever globals the host has (or later gains, or a test runner adds), the text is the same.
+  assert.equal(placeholders(message(['Array', 'Map', 'process', 'URL', ...own])), expected)
+  assert.equal(placeholders(message(['Array', 'fetch', 'NewerGlobal', 'URL', ...own])), expected)
+  assert.equal(placeholders(message(['Array', ...own])), expected)
+  // A list that lost its Node globals reads differently.
+  assert.equal(placeholders(message(own)), message(own))
+  // Names the plugin does not add are dropped even when the host happens to have them as globals.
+  assert.equal(placeholders(message(['describe', 'it', ...own])), expected)
+  // Other text, and an "Allowed objects:" line not after the plugin's "Invalid variable access:", stay.
+  assert.equal(placeholders('Allowed objects: A, B.'), 'Allowed objects: A, B.')
   assert.equal(
-    placeholders(line(['Array', 'Map', 'console', 'process', 'URL', ...jestOwn])),
-    placeholders(
-      line(['Array', 'Map', 'console', 'process', 'URL', 'fetch', 'Storage', ...jestOwn]),
-    ),
+    placeholders('Other: x\n    Allowed objects: A, B.'),
+    'Other: x\n    Allowed objects: A, B.',
   )
-  assert.equal(placeholders(line(['Array', ...jestOwn])), line(jestOwn))
-  // Other text, and a line with no list, are not touched.
-  assert.equal(placeholders('Allowed objects: none here'), 'Allowed objects: none here')
 })

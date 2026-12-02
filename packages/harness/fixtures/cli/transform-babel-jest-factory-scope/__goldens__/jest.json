@@ -8,7 +8,7 @@
       "file": "factory-scope.test.tsx",
       "status": "crashed",
       "fileError": {
-        "message": "● Test suite failed to run\n\n    ReferenceError: <root>/factory-scope.test.tsx: The module factory of `jest.mock()` is not allowed to reference any out-of-scope variables.\n    Invalid variable access: window\n    Allowed objects: Generator, GeneratorFunction, InternalError, __dirname, __filename, arguments, expect, exports, jest, module, require.\n    Note: This is a precaution to guard against uninitialized mock variables. If it is ensured that the mock is required lazily, variable names prefixed with `mock` (case insensitive) are permitted."
+        "message": "● Test suite failed to run\n\n    ReferenceError: <root>/factory-scope.test.tsx: The module factory of `jest.mock()` is not allowed to reference any out-of-scope variables.\n    Invalid variable access: window\n    Allowed objects: <node globals>, Generator, GeneratorFunction, InternalError, __dirname, __filename, arguments, expect, exports, jest, module, require.\n    Note: This is a precaution to guard against uninitialized mock variables. If it is ensured that the mock is required lazily, variable names prefixed with `mock` (case insensitive) are permitted."
       },
       "tests": []
     }

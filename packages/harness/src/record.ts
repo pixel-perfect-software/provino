@@ -38,7 +38,7 @@ import {
   serializeGolden,
   toGolden,
 } from './golden.ts'
-import { compareStrings, isNotFound } from './internal/guards.ts'
+import { compareStrings, isNotFound, readIfExists } from './internal/guards.ts'
 import {
   assertCheckoutKeepsJestFrames,
   assertEarlierRunComplete,
@@ -904,16 +904,20 @@ export async function recordRead(
     )
   }
 
+  const target = goldenPath(fixture.dir, profile)
+  const common = {
+    fixture: fixture.id,
+    runner: runnerOfProfile(profile),
+    profile,
+    goldenPath: target,
+  }
+
   // A golden whose text is Node's own (`nodeMajors`) is checked, and recorded, only on those majors:
-  // on another one it is left as it is, as the corpus checks leave it.
+  // on another one it is left as it is, as the corpus checks leave it. A check still reports one that
+  // does not exist, which needs no runner and is the same on every Node.
   if (!checkedOnNode(fixture.manifest, profile)) {
-    return {
-      fixture: fixture.id,
-      runner: runnerOfProfile(profile),
-      profile,
-      goldenPath: goldenPath(fixture.dir, profile),
-      outcome: 'skipped',
-    }
+    const missing = options.check === true && (await readIfExists(target)) === undefined
+    return { ...common, outcome: missing ? 'missing' : 'skipped' }
   }
 
   if (runnerOfProfile(profile) === 'jest') {
@@ -943,13 +947,9 @@ export async function recordRead(
   }
   if (!keep) await removeWorkDir(workDir)
 
-  const target = goldenPath(fixture.dir, profile)
   const committed = await commitGolden(target, text, options.check === true)
   return {
-    fixture: fixture.id,
-    runner: runnerOfProfile(profile),
-    profile,
-    goldenPath: target,
+    ...common,
     ...committed,
     ...(keep ? { workDir } : {}),
   }
