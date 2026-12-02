@@ -29,22 +29,6 @@ const CONFIG = jestConfigJson()
 const provino = (args: readonly string[], cwd: string) => spawnCli(['jest', ...args], { cwd })
 
 describe('what provino jest does not run is said, not ignored', () => {
-  it('refuses what watch mode cannot run yet by name', async () => {
-    const dir = await tree({ 'jest.config.json': CONFIG, 'tests/a.test.js': passing('a') })
-    // No flag is refused on its own since B23c Phase 8 built --watch and --watchAll; what a watch
-    // session can't apply yet is, before anything runs.
-    for (const flags of [
-      ['--watchAll', '--coverage'],
-      ['--watchAll', '--detectOpenHandles'],
-      ['--watchAll', '--collectTests'],
-    ]) {
-      const ended = await provino(flags, dir)
-      assert.equal(ended.code, 1, `${flags.join(' ')}: ${ended.stderr}`)
-      assert.match(ended.stderr, new RegExp(`${flags[1]} in watch mode is not supported yet`))
-      assert.doesNotMatch(ended.stderr, /PASS/, `${flags.join(' ')} ran nothing`)
-    }
-  })
-
   it('applies the flags that change how a run looks, and says nothing about them (D54, T9.7)', async () => {
     const dir = await tree({ 'jest.config.json': CONFIG, 'tests/a.test.js': passing('a') })
     for (const flags of [

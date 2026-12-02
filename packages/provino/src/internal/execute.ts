@@ -236,6 +236,7 @@ function run(
     ...(options.shard === undefined ? {} : { shard: options.shard }),
     ...(options.timings === undefined ? {} : { timings: options.timings }),
     ...(options.coverage === undefined ? {} : { coverage: options.coverage }),
+    ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
   }
   if (options.session !== undefined) return options.session.run(perRun)
   // The bin's compile cache for the forked workers' own startup, and for them only (see
@@ -255,7 +256,6 @@ function run(
     ...(options.runInBand === true ? { runInBand: true } : {}),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
-    ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
     ...(options.globalSetup === undefined ? {} : { globalSetup: options.globalSetup }),
   })
 }

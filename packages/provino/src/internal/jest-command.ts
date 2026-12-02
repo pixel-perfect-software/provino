@@ -626,6 +626,9 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
             noEmoji,
           ),
         views,
+        // Jest's watch has `passWithNoTests` on, so a run that finds no file still reports coverage.
+        coverage: (config) =>
+          coverageFor(config, true, { cwd, env, stdout, stderr, colour: request.colour }),
         ...(watchFilter === undefined ? {} : { filter: watchFilter }),
         ...(hooks === undefined ? {} : { globalSetup: hooks }),
         ...(io.stdin === undefined ? {} : { stdin: io.stdin }),

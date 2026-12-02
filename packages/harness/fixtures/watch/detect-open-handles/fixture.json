@@ -1,0 +1,30 @@
+{
+  "description": "`--watchAll --detectOpenHandles`: Jest runs in band and prints the handles each run left open after its summary, run after run (the interval of the saved file's own run). Jest only.",
+  "runners": ["jest"],
+  "scm": {
+    "steps": [
+      {
+        "commit": "base"
+      }
+    ]
+  },
+  "watch": {
+    "argv": ["--watchAll", "--detectOpenHandles"],
+    "tty": false,
+    "steps": [
+      {
+        "waitRun": 1
+      },
+      {
+        "write": {
+          "leak.test.ts": "// A test that leaves an interval running after the file is done.\ntest('leaks an interval, saved', () => {\n  setInterval(() => {}, 1000)\n})\n"
+        }
+      },
+      {
+        "waitRun": 2
+      }
+    ],
+    "capture": ["runs", "transcript"],
+    "keepLines": "^(Jest has detected|  ●|at <root>/leak\\.test\\.ts|Tests:|Test Suites:)"
+  }
+}

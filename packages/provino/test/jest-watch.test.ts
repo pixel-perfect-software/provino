@@ -39,6 +39,7 @@ const TERMINAL_IDS = [
   'change-watch',
   'change-watch-all',
   'offline-restart',
+  'coverage-changed',
 ]
 
 /** Starts `provino jest --watch` on a fake terminal with the signal already aborted. */
@@ -102,7 +103,13 @@ describe('provino jest --watch shutdown (a fake terminal, no waits)', () => {
 })
 
 describe('provino jest --watch in this process, against the watch/* goldens of Jest 30.5.2', () => {
-  for (const name of [...TERMINAL_IDS, 'non-interactive']) {
+  for (const name of [
+    ...TERMINAL_IDS,
+    'non-interactive',
+    'coverage-all',
+    'collect-tests',
+    'detect-open-handles',
+  ]) {
     it(`watch/${name}`, { timeout: SESSION_MS + 30_000 }, async () => {
       await playInProcess(await loadFixture(`watch/${name}`))
     })

@@ -655,6 +655,12 @@ export interface RunHost {
   ) => Promise<readonly DiscoveredFile[]>
   /** The recorded graph at `path`, opened once for the session, so its affected index reads the one each run writes. */
   readonly openRecordedGraph: (path: string) => Promise<RecordedGraph>
+  /**
+   * Retires every worker and resolves once all have exited. A run whose coverage is V8's asks, before
+   * its files and after them: a worker sends its V8 take as it stops, so a warm worker would bring
+   * an earlier run's files into this one.
+   */
+  readonly stopWorkers: () => Promise<void>
   /** The changed paths a worker has not been told about, which go with its next file. */
   readonly staleModules: (workerId: number) => readonly string[]
   /**
@@ -1559,9 +1565,17 @@ export async function runProjectsOn(
     if (options.detectOpenHandles === true) {
       handles = collectOpenHandles({ roots: members.map((m) => m.project.rootDir) })
     }
+    // A V8 take is the worker's whole life: a session starts this run's workers fresh and ends them
+    // with it (the take comes as each one stops, before the coverage is finished below).
+    const takesAtStop =
+      host !== undefined &&
+      coverageStore !== undefined &&
+      members.some((member) => member.project.config.coverage?.provider === 'v8')
+    if (takesAtStop) await host.stopWorkers()
     running = queue.map((entry) => runFile(entry))
     pool.drain()
     await Promise.all(running)
+    if (takesAtStop) await host.stopWorkers()
     // The history is complete; writing it overlaps the workers' shutdown.
     await Promise.all([pool.close(), writeCache()])
     // Each project's snapshot files that no test file has, as Jest's scheduler finds them once

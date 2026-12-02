@@ -88,14 +88,11 @@ export interface WatchSessionOptions extends WatchSessionRunSettings {
 
 /**
  * One run of a session: `RunProjectOptions` without what the session fixes. `signal` is the
- * session's own (`interrupt`), and `detectOpenHandles` needs every worker stopped after the run,
- * which a session never does.
+ * session's own (`interrupt`). `detectOpenHandles` needs the files to run in this process, so a run
+ * may ask for it only on a session made with `runInBand` (`ORCH_BAD_OPTION` otherwise).
  * @beta
  */
-export type WatchRunOptions = Omit<
-  RunProjectOptions,
-  keyof WatchSessionRunSettings | 'signal' | 'detectOpenHandles'
->
+export type WatchRunOptions = Omit<RunProjectOptions, keyof WatchSessionRunSettings | 'signal'>
 
 /**
  * A watch session.
@@ -155,6 +152,8 @@ export async function createWatchSession(
     : (options.pool?.kind ?? first.policy.orchestrator.pool.default)
   const { factory, poolOptions, exitWritesData } = poolSettings(options, kind)
   const stale = createStaleModules()
+  /** Called as a worker leaves (exits, or fails to start): `stopWorkers` waits on them. */
+  const exitWaiters: (() => void)[] = []
   const depsTables = new Map<number, DepsTable>()
 
   // Every worker the pool starts hears of each change from the moment it starts, until it exits.
@@ -167,10 +166,12 @@ export async function createWatchSession(
         transport.onExit(() => {
           stale.forget(init.workerId)
           depsTables.delete(init.workerId)
+          for (const waiting of exitWaiters.splice(0)) waiting()
         })
         return transport
       } catch (error) {
         stale.forget(init.workerId)
+        for (const waiting of exitWaiters.splice(0)) waiting()
         throw error
       }
     },
@@ -330,6 +331,13 @@ export async function createWatchSession(
       inherited.delete(workerId)
       return stale.take(workerId)
     },
+    stopWorkers: async () => {
+      // Every worker, now (idle ones) or as its file ends, and the wait is for each to be gone.
+      pool.retire(() => true)
+      while (stale.workers().length > 0) {
+        await new Promise<void>((resolve) => exitWaiters.push(resolve))
+      }
+    },
     onProvided: (values) => {
       // A warm worker keeps what its project was provided when it booted: new values need new
       // workers, for that project alone.
@@ -413,6 +421,12 @@ export async function createWatchSession(
       }
       if (running !== undefined) {
         throw new OrchestratorError('ORCH_BAD_OPTION', 'A watch run is already going.')
+      }
+      if (runOptions.detectOpenHandles === true && !inBand) {
+        throw new OrchestratorError(
+          'ORCH_BAD_OPTION',
+          'detectOpenHandles needs the files in this process: make the watch session with runInBand.',
+        )
       }
       const runController = new AbortController()
       controller = runController
