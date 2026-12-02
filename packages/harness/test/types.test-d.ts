@@ -228,7 +228,7 @@ expectTypeOf<RecordOptions>().not.toHaveProperty('timeoutMs')
 expectTypeOf<RecordOptions>().not.toHaveProperty('workRoot')
 expectTypeOf<RecordOptions>().not.toHaveProperty('env')
 expectTypeOf<RecordOutcome>().toEqualTypeOf<
-  'written' | 'unchanged' | 'matches' | 'drift' | 'missing'
+  'written' | 'unchanged' | 'matches' | 'drift' | 'missing' | 'skipped'
 >()
 expectTypeOf<RecordResult['outcome']>().toEqualTypeOf<RecordOutcome>()
 expectTypeOf<HarnessErrorCode>().toExtend<string>()
