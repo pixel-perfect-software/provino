@@ -37,6 +37,13 @@ test('the teardown timeout is Provino`s own: 5000 ms, the hook timeout', () => {
   assert.equal(resolved.core.timeouts.teardown, resolved.core.timeouts.hook)
 })
 
+// Lazy variables are Provino's own API, so `lazy.readInBeforeAll` is Provino's: a test-scoped value
+// read in a suite hook is `LAZY_SCOPE`, as under the neutral policy. T1.7 claims it as own.
+test('readInBeforeAll is Provino`s own: a test-scoped read in a suite hook is an error', () => {
+  assert.equal(resolved.lazy.readInBeforeAll, 'error')
+  assert.equal(resolved.lazy.readInBeforeAll, neutralPolicy.lazy.readInBeforeAll)
+})
+
 test('the mock slice is whole, so no `mock.*` key is left at the neutral value', () => {
   assert.deepEqual(Object.keys(jestMockPolicy).sort(), Object.keys(neutralPolicy.mock).sort())
   assert.deepEqual(

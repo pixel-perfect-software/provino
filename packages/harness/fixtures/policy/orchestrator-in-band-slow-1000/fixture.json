@@ -1,0 +1,18 @@
+{
+  "description": "Jest's own choice to run in band from the files' last times (T1.7, orchestrator.inBand.slowMs). Two workers, two files, and a `before` run after which the recorder sets their recorded times to 10 ms and 1000 ms (its `timings`). A time of 1000 ms is not fast (`timing < 1000`): the files run in forked workers. Each test is named after where it runs. Jest only.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "maxWorkers": 2
+    }
+  },
+  "before": [
+    {
+      "argv": [],
+      "timings": {
+        "f01.test.ts": 10,
+        "f02.test.ts": 1000
+      }
+    }
+  ]
+}

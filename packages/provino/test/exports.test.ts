@@ -140,9 +140,11 @@ const EXPORTED_NAMES: Readonly<Record<string, readonly string[]>> = {
     'verboseReporter',
   ],
   'provino/environment': [
+    'HappyDomEnvironmentError',
     'JsdomEnvironmentError',
     'NodeEnvironmentError',
     'defineEnvironment',
+    'happyDomEnvironment',
     'jsdomEnvironment',
     'nodeEnvironment',
   ],

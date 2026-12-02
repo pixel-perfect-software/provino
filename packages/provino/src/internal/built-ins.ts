@@ -24,6 +24,11 @@ export const NODE_ENVIRONMENT: EnvironmentModule = {
 export const ENVIRONMENTS: Readonly<Record<string, EnvironmentModule>> = {
   node: NODE_ENVIRONMENT,
   jsdom: { module: import.meta.resolve('@provino/env-jsdom'), export: 'jsdomEnvironment' },
+  // Opt-in (D232): a native project names it; jsdom stays the default DOM.
+  'happy-dom': {
+    module: import.meta.resolve('@provino/env-happy-dom'),
+    export: 'happyDomEnvironment',
+  },
 }
 
 /**

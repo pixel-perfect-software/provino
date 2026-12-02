@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import type { BenchRecord, BenchResult, BenchSubject } from '@provino/types'
+import type { BenchRecord, BenchResult, BenchSubject, BenchTuning } from '@provino/types'
 import { test } from 'provino'
-import { code, testEnvironment, testRecord } from './internal/test-helpers.ts'
+import { code, TUNED, testEnvironment, testRecord } from './internal/test-helpers.ts'
 import {
   BENCH_LABELS,
   buildRecord,
@@ -124,7 +124,7 @@ test('the footer says what the label means', () => {
   )
   assert.match(
     formatSummary(record([runs('jest', 'warm', 10)], 'pinned')),
-    /\[pinned\] .*dedicated/,
+    /\[pinned\] .*pinned-core container/,
   )
 })
 
@@ -187,6 +187,7 @@ function recordOf(
       environment,
       machineId: `${label}-darwin-arm64`,
       results,
+      ...(label === 'pinned' ? { tuning: TUNED } : {}),
     })
 }
 
@@ -230,6 +231,40 @@ test('a record that can be quoted must hold the R5 run counts; a local one may b
   assert.throws(recordOf('pinned', [runs('jest', 'warm', 1)]), (error) =>
     (error as Error).message.includes('at least 10 warm and 5 cold'),
   )
+})
+
+test('a pinned record must carry a tuning in which every condition holds', () => {
+  const full = [runs('jest', 'warm', 10), runs('jest', 'cold', 5)]
+  const build = (tuning: BenchTuning | undefined) => () =>
+    buildRecord({
+      label: 'pinned',
+      ref: { sha, date, dirty: false },
+      environment,
+      machineId: 'pinned-linux-x64',
+      results: full,
+      tuning,
+    })
+  assert.throws(build(undefined), code('BENCH_NOT_PINNED'))
+  assert.throws(
+    build({ ...TUNED, turbo: 'on' }),
+    (error) => code('BENCH_NOT_PINNED')(error) && /turbo/.test((error as Error).message),
+  )
+  assert.deepEqual(build(TUNED)().machine.tuning, TUNED)
+  assert.equal(build(TUNED)().machine.governor, undefined)
+  // the other labels take any tuning, or none
+  for (const label of ['local', 'desktop'] as const) {
+    assert.equal(
+      buildRecord({
+        label,
+        ref: { sha, date, dirty: false },
+        environment,
+        machineId: label,
+        results: full,
+        tuning: { ...TUNED, turbo: 'on' },
+      }).machine.tuning?.turbo,
+      'on',
+    )
+  }
 })
 
 test('a record that can be quoted must come from a clean tree; a local one may be dirty', () => {

@@ -316,6 +316,26 @@ describe('checkOrder: each kind of violation', () => {
     )
   })
 
+  it('a skip test-attempt-end that will retry needs no start: a todo test dropped with its describe attempt', () => {
+    const skipEnd = (willRetry: boolean): RuntimeEvent => ({
+      type: 'test-attempt-end',
+      id: T0,
+      attempt: 0,
+      repeat: 0,
+      state: 'skip',
+      errors: [],
+      willRetry,
+      t: 0,
+    })
+    assert.deepEqual(violations(file([testStart(T0), skipEnd(true), testEnd(T0, 'todo')])), [])
+    // Any other end without a start is still one.
+    assert.ok(
+      violations(file([testStart(T0), skipEnd(false), testEnd(T0)])).includes(
+        `${T0}: test-attempt-end with no open attempt`,
+      ),
+    )
+  })
+
   it('test-end inside an open attempt', () => {
     assert.deepEqual(violations(file([testStart(T0), attemptStart(T0), testEnd(T0)])), [
       `${T0}: test-end inside an open attempt`,

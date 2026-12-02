@@ -1,0 +1,72 @@
+# The pinned bench machine's container (T12.14, DECISIONS D66): the toolchain mise.toml pins, this
+# repository built inside, and nothing else running. Build it from a fresh clone with the network on;
+# every timed run and corpus run then starts with the network off and the cores pinned. The commands,
+# the host setup and the 3-day check are in wiki/pinned-bench.md.
+#
+#   podman build -f packages/bench/container/Containerfile -t provino-bench .
+#
+# `container.test.ts` holds NODE_VERSION and PNPM_VERSION to mise.toml, and keeps npm out of the build.
+ARG NODE_VERSION=26.14.0
+ARG PNPM_VERSION=12.25.1
+# Node 26 no longer ships Corepack, and the corpus installs every repository through `corepack <pm>@<v>`
+# (packages/harness/src/corpus/install.ts). It comes from its own GitHub release, held to this checksum
+# (the release asset's sha256); bump both together.
+ARG COREPACK_VERSION=0.36.0
+ARG COREPACK_SHA256=9128cfe26aee0c99f4fc68c15c6b8b12309a68be0de2c012cdfea2a463cb722f
+
+FROM node:${NODE_VERSION}-bookworm-slim
+ARG PNPM_VERSION
+ARG COREPACK_VERSION
+ARG COREPACK_SHA256
+
+# The probe reads this to know the image was built for the job (it then proves the container holds).
+ENV PROVINO_BENCH_CONTAINER=1
+ENV PROVINO_CORPUS_DIR=/corpus
+ENV COREPACK_HOME=/home/node/.cache/corepack
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+ENV COREPACK_ENABLE_AUTO_PIN=0
+
+# git: every record names its commit and refuses a dirty tree. procps: `ps` samples a run's tree RSS.
+# curl: fetches the Corepack release below.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git procps \
+ && rm -rf /var/lib/apt/lists/*
+
+# Corepack, checksummed, and its pnpm shim. npm is never run.
+RUN curl -fsSL -o /tmp/corepack.tgz "https://github.com/nodejs/corepack/releases/download/v${COREPACK_VERSION}/corepack.tgz" \
+ && echo "${COREPACK_SHA256}  /tmp/corepack.tgz" | sha256sum -c - \
+ && mkdir /opt/corepack \
+ && tar -xzf /tmp/corepack.tgz -C /opt/corepack --strip-components=1 \
+ && rm /tmp/corepack.tgz \
+ && chmod +x /opt/corepack/dist/corepack.js /opt/corepack/dist/pnpm.js \
+ && ln -s /opt/corepack/dist/corepack.js /usr/local/bin/corepack \
+ && ln -s /opt/corepack/dist/pnpm.js /usr/local/bin/pnpm
+
+# The probe's canary and ssh files: readable by root only, so a read by the unprivileged user below
+# must fail with a denial (EACCES), which is what the probe needs to see.
+RUN mkdir -p /opt/provino-canary /home/node/.ssh \
+ && echo 'provino-corpus-canary: a read by the corpus user is a leak' > /opt/provino-canary/secret.txt \
+ && echo 'provino-probe-canary' > /home/node/.ssh/provino-probe-canary \
+ && chmod 0700 /opt/provino-canary /home/node/.ssh \
+ && chmod 0600 /opt/provino-canary/secret.txt /home/node/.ssh/provino-probe-canary
+
+# Where records and the corpus go: named volumes mounted here take these owners and modes.
+RUN mkdir -p /corpus /work/packages/bench/.results && chown -R node:node /work /corpus
+USER node
+WORKDIR /work
+
+# pnpm's own version, into Corepack's cache, so a run with no network never downloads it.
+RUN corepack prepare pnpm@${PNPM_VERSION} --activate
+
+# Dependencies first, so a source change reuses this layer.
+COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml /work/
+RUN pnpm fetch
+
+# CI=1 is for the build only: a pinned record reads machine.ci, and runners take their CI mode from it.
+COPY --chown=node:node . /work
+RUN git config --global --add safe.directory /work \
+ && CI=1 pnpm install --frozen-lockfile --offline \
+ && CI=1 pnpm build
+
+ENTRYPOINT ["pnpm", "provino-bench"]
+CMD ["tuning"]

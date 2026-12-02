@@ -730,7 +730,7 @@ export class Executor {
         return { children, errors }
       }
       // Only `RuntimeEvent`s are dropped, once the next attempt is sure to run.
-      this.#drop(hold, retry.logErrorsBeforeRetry === true ? dropped : undefined)
+      this.#drop(hold, retry, retry.logErrorsBeforeRetry === true ? dropped : undefined)
       left--
     }
   }
@@ -740,24 +740,53 @@ export class Executor {
    * discarded (kept in `dropped`, by test, when `logErrorsBeforeRetry` asks), and each of its test
    * attempts is reported as one that was retried, as circus reports every `test_done`.
    */
-  #drop(hold: Hold, dropped: Map<TaskId, SerializedError[]> | undefined): void {
-    const keep = (id: TaskId, errors: readonly SerializedError[]): void => {
-      if (dropped === undefined || errors.length === 0) return
-      const kept = dropped.get(id) ?? []
+  #drop(
+    hold: Hold,
+    retry: DescribeRetry,
+    dropped: Map<TaskId, SerializedError[]> | undefined,
+  ): void {
+    const keep = (
+      into: Map<TaskId, SerializedError[]>,
+      id: TaskId,
+      errors: readonly SerializedError[],
+    ): void => {
+      if (errors.length === 0) return
+      const kept = into.get(id) ?? []
       kept.push(...errors)
-      dropped.set(id, kept)
+      into.set(id, kept)
     }
     for (const event of hold.events) {
       switch (event.type) {
         case 'test-end':
-          keep(event.id, [...event.result.errors, ...event.result.retryErrors])
+          if (dropped !== undefined) {
+            keep(dropped, event.id, [...event.result.errors, ...event.result.retryErrors])
+          }
+          if (event.result.state === 'todo' && retry.todoEachAttempt === true) {
+            // A todo test never starts an attempt, so the dropped one is reported as an attempt
+            // that ended retried with no start (the dialect's `todoEachAttempt`): a start would
+            // be a second `onTestCaseStart` in the Jest collector (`cli/retry-entire-describe-todo`).
+            const attempt = event.result.attempts - 1
+            this.#emit(
+              {
+                type: 'test-attempt-end',
+                id: event.id,
+                attempt,
+                repeat: 0,
+                state: 'skip',
+                errors: [],
+                willRetry: true,
+                t: event.t,
+              },
+              hold.parent,
+            )
+          }
           break
         case 'suite-end':
           break
         case 'unhandled-error':
           if (event.ownerId !== null) {
             this.#config.processErrors.forget(event.ownerId)
-            keep(event.ownerId, [event.error])
+            if (dropped !== undefined) keep(dropped, event.ownerId, [event.error])
           }
           break
         case 'test-attempt-end':
@@ -1046,10 +1075,16 @@ export class Executor {
         await this.#tell(life, { type: 'test-start', ref: test, id: test.id })
         await this.#tell(life, { type: mode === 'skip' ? 'test-skip' : 'test-todo', ref: test })
       }
-      const extra: ResultExtra | undefined =
-        mode === 'todo'
-          ? undefined
-          : { skipReason: test.mode === 'skip' ? (test.skipReason ?? 'unknown') : 'cancelled' }
+      const skipReason = test.mode === 'skip' ? (test.skipReason ?? 'unknown') : 'cancelled'
+      let extra: ResultExtra | undefined = mode === 'todo' ? undefined : { skipReason }
+      if (hold !== undefined) {
+        // A skipped or todo test is met once for each attempt of the describe it is in, and its
+        // `attempts` count them, as circus's `test.invocations` does
+        // (`cli/retry-entire-describe-todo`).
+        const attempts = (this.#describeAttempts.get(test.id) ?? 0) + 1
+        this.#describeAttempts.set(test.id, attempts)
+        extra = mode === 'todo' ? { attempts } : { skipReason, attempts }
+      }
       this.#endTask(hold, 'test-end', test.id, mode, start, [], extra)
       return mode
     }

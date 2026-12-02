@@ -1,6 +1,7 @@
-import { resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { basename, resolve } from 'node:path'
 import { HarnessError, readRunEnvironment } from '@provino/harness'
-import type { BenchLabel, BenchResult, NormalizedRun, RunRef } from '@provino/types'
+import type { BenchLabel, BenchResult, BenchTuning, NormalizedRun, RunRef } from '@provino/types'
 import { type CheckResult, checkRunner } from './check.ts'
 import { type CliCommand, parseCli, USAGE } from './cli-args.ts'
 import { readRunRef } from './environment.ts'
@@ -26,6 +27,13 @@ import {
   type StatusParity,
   unavailableParity,
 } from './parity.ts'
+import { type DayInput, evaluateDays, formatDays, parseDayRecord } from './pinned/days.ts'
+import {
+  formatConditions,
+  readHostTuning,
+  requirePinnedMachine,
+  tuningConditions,
+} from './pinned/tuning.ts'
 import {
   buildRecord,
   defaultMachineId,
@@ -74,6 +82,13 @@ export interface CliDeps {
   readonly readLists?: (dir: string) => Promise<TestLists>
   readonly paths?: BenchPaths
   readonly now?: () => Date
+  /** The machine's tuning (`undefined` off Linux). Default: read from `/sys` and `/proc`. */
+  readonly readTuning?: () => BenchTuning | undefined
+}
+
+// The machine's tuning as it is right now.
+function readTuningNow(deps: CliDeps): BenchTuning | undefined {
+  return (deps.readTuning ?? readHostTuning)()
 }
 
 const processIo: CliIo = {
@@ -120,6 +135,9 @@ async function prepareRun(
   const now = deps.now?.()
   const ref = readRunRef({ cwd: paths.repoRoot, ...(now === undefined ? {} : { now }) })
   requireCleanTree(command.label, ref)
+  // Read now, before any run, so a pinned run on an untuned machine costs nothing. The record keeps
+  // the reading taken after the runs (`readTuningNow`), which `buildRecord` judges again.
+  if (command.label === 'pinned') requirePinnedMachine(readTuningNow(deps))
   const out =
     command.out === undefined
       ? defaultOutPath(ref, defaultName, paths.resultsDir)
@@ -167,6 +185,7 @@ async function runCommand(
     environment,
     machineId: command.machineId ?? defaultMachineId(label),
     results,
+    tuning: readTuningNow(deps),
   })
   await persistRecord(record, out, io, () => io.out(formatSummary(record)))
   return results.every((result) => result.ok) ? 0 : 1
@@ -327,6 +346,7 @@ async function killCheckCommand(
     environment,
     machineId: command.machineId ?? defaultMachineId(label),
     results,
+    tuning: readTuningNow(deps),
   })
   const outcome = await persistRecord(record, out, io, () => {
     io.out(formatSummary(record))
@@ -335,6 +355,31 @@ async function killCheckCommand(
     return verdict.outcome
   })
   return outcome === 'GO' ? 0 : 1
+}
+
+// The `tuning` command: the conditions `pinned` needs, each read from this machine.
+function tuningCommand(io: CliIo, deps: CliDeps): number {
+  const conditions = tuningConditions(readTuningNow(deps))
+  for (const line of formatConditions(conditions)) io.out(line)
+  return conditions.every((condition) => condition.ok) ? 0 : 1
+}
+
+// The `pinned-days` command: T12.14's bar over saved records. A file that can't be read or isn't a
+// record stops the check (exit 1 with the reason): no record is skipped.
+async function pinnedDaysCommand(files: readonly string[], io: CliIo): Promise<number> {
+  const inputs: DayInput[] = []
+  for (const file of files) {
+    let json: string
+    try {
+      json = await readFile(file, 'utf8')
+    } catch (cause) {
+      throw new BenchError('BENCH_DAYS_INVALID', `${file}: ${errorMessage(cause)}`, { cause })
+    }
+    inputs.push({ source: basename(file), record: parseDayRecord(json, basename(file)) })
+  }
+  const verdict = evaluateDays(inputs)
+  for (const line of formatDays(verdict)) io.out(line)
+  return verdict.ok ? 0 : 1
 }
 
 // The `check` command: each runner once, then each Provino runner against Jest when both ran and
@@ -434,6 +479,10 @@ export async function runCli(
         return 0
       case 'list-tests':
         return await listTestsCommand(command.dir, io, deps.readLists)
+      case 'tuning':
+        return tuningCommand(io, deps)
+      case 'pinned-days':
+        return await pinnedDaysCommand(command.files, io)
       case 'check':
         return await checkCommand(command, io, paths)
       case 'run':

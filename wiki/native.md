@@ -84,7 +84,7 @@ A `.ts` config loads on every supported Node. Node reads it when it can strip th
 | `exclude` | Globs to leave out. Default `**/node_modules/**` and `**/dist/**`. A list you give **replaces** the default, so keep `**/node_modules/**` in it |
 | `root` | The project's directory, relative to the config file's directory (default: that directory). It must exist |
 | `name` | The project's name, printed before its files when a run has several projects |
-| `environment` | `node` (default) or `jsdom`. `jsdom` needs the `jsdom` package (`>=26 <32`; jsdom 31 itself needs Node 22.22.2, 24.15 or later) |
+| `environment` | `node` (default), `jsdom` or `happy-dom`. `jsdom` needs the `jsdom` package (`>=26 <32`; jsdom 31 itself needs Node 22.22.2, 24.15 or later). `happy-dom` is opt-in and needs the `happy-dom` package (`>=21 <22`): a fresh `GlobalWindow` per file, `url`, `width`, `height` and `settings` as `environmentOptions` (`settings.disableErrorCapturing` is always forced to `true`, so setting it has no effect). happy-dom has `matchMedia`, `ResizeObserver`, `scrollIntoView`, `animate` and client rects itself, so none of jsdom's stand-ins are installed for it |
 | `environmentOptions` | Options for the environment, as JSON (`{ url: 'http://example.test/' }` for `jsdom`). A native `jsdom` project also gets stand-ins for what jsdom lacks: `window.matchMedia` (never matches), no-op `scrollIntoView`, `animate` and `ResizeObserver`, and a `getClientRects` that gives a connected element that is displayed (it and every ancestor) one empty box, so a focus trap finds its tab stops. Each is added only where the window has none, and your own assignment replaces it. Turn them off with `environmentOptions: { standIns: false }` |
 | `isolation` | How files are kept apart in a worker: `registry` (default, for `jsdom` too: a fresh module registry per file; a package from `node_modules` is shared unless its load reads a file's window or globals, or writes a global, in which case it is loaded again per file), `none` (modules load once per worker and are shared: faster, but a file can see what an earlier one left; see [Isolation `none`](#isolation-none); a test file that calls `mock` or `unmock` runs at `registry` on its own, see Module mocks), `process` (a worker per file). `realm` is not available yet |
 | `globals` | `true` installs the API as globals (see [globals](#globals)) |
@@ -555,7 +555,6 @@ Off a terminal (CI, a pipe, an agent) it reruns on change and reads no keys. The
 | `snapshotResolver`, `toMatchFileSnapshot` | Not there: snapshots sit in `__snapshots__` beside the test | Not planned |
 | Coverage `--merge-reports`, and the AST converter for V8 coverage | A run converts V8's data with `v8-to-istanbul`; reports from earlier runs are not merged | Planned |
 | `plugins`, `alsoServe` | A non-empty list is refused by name | Planned |
-| `environment: 'happy-dom'` | Not available: a native project's environments are `node` and `jsdom`, and any other name is refused (`unknown environment "happy-dom"; the known environments are "node", "jsdom"`) | Planned |
 | `isolation: 'realm'` | Not available yet: asking for it fails the file with "the realm tier is not implemented yet". A `jsdom` project runs on the `registry` tier like any other | Planned |
 
 ## Coming from Jest

@@ -471,3 +471,17 @@ test('--isolation and --pool are refused for a run of only jest or vitest, and f
   usageError(['profile', 'app-5', '--runner', 'provino', '--pool', 'forks', '--pool', 'threads'])
   usageError(['profile', 'app-5', '--runner', 'provino', '--isolation', 'none'])
 })
+
+test('tuning takes nothing, and pinned-days takes record files', () => {
+  assert.deepEqual(parseCli(['tuning']), { command: 'tuning' })
+  usageError(['tuning', 'app-5'])
+  usageError(['tuning', '--label', 'pinned'])
+  assert.deepEqual(parseCli(['pinned-days', 'a.json', 'b.json', 'c.json']), {
+    command: 'pinned-days',
+    files: ['a.json', 'b.json', 'c.json'],
+  })
+  usageError(['pinned-days'])
+  usageError(['pinned-days', 'a.json', '--out', 'x'])
+  assert.match(USAGE, /provino-bench tuning/)
+  assert.match(USAGE, /provino-bench pinned-days <record\.json>/)
+})

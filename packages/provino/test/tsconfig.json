@@ -24,6 +24,9 @@
       "path": "../../dialect-vitest"
     },
     {
+      "path": "../../env-happy-dom"
+    },
+    {
       "path": "../../env-jsdom"
     },
     {

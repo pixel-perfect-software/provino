@@ -83,6 +83,22 @@ export interface EnvironmentTeardownReport {
 }
 
 // @public
+export const happyDomEnvironment: Environment<"happy-dom", HappyDomEnvironmentOptions>;
+
+// @public
+export class HappyDomEnvironmentError extends Error {
+    constructor(code: HappyDomEnvironmentErrorCode, message: string, options?: ErrorOptions);
+    // (undocumented)
+    readonly code: HappyDomEnvironmentErrorCode;
+}
+
+// @public
+export type HappyDomEnvironmentErrorCode = "ENV_HAPPY_DOM_NOT_INSTALLED" | "ENV_HAPPY_DOM_NOT_PREPARED" | "ENV_HAPPY_DOM_REALM_UNSUPPORTED";
+
+// @public
+export type HappyDomEnvironmentOptions = EnvironmentOptionsMap["happy-dom"];
+
+// @public
 export const jsdomEnvironment: Environment<"jsdom", JsdomEnvironmentOptions>;
 
 // @public

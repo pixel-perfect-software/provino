@@ -262,7 +262,8 @@ export function createJestReporterHost<Config extends ProjectConfigLike>(
       },
       // An attempt that will be retried is reported as a failed test, as `test_done` is for it.
       async 'test:attempt-end'(task, event) {
-        if (!event.willRetry) return
+        // A skipped test has no case result in jest-circus, whatever core emits for it.
+        if (!event.willRetry || task.mode === 'skip') return
         await gate.run(task.fileId, async () => {
           const test = testOf(task.fileId)
           const assertion = results.assertionOf(task, event)

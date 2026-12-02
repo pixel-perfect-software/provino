@@ -516,7 +516,8 @@ export const jestPolicy: PolicyOverrides = {
     pool: { default: 'forks' },
     // Jest 30.5.2's `shouldRunInBand` (jest-core `testSchedulerHelper.ts`: `SLOW_TEST_TIME` 1000,
     // `tests.length <= 20`). A single file runs inline: `policy/orchestrator-run-in-band`.
-    // `fastFileCount` and `slowMs` are read from testSchedulerHelper.ts L10 and L76 (claims pending B14).
+    // `fastFileCount` and `slowMs` are recorded too, from runs over set perf-cache times:
+    // `policy/orchestrator-in-band-fast-20`, `-fast-21` and `-slow-1000`.
     inBand: { single: true, fastFileCount: 20, slowMs: 1000 },
     // Recorded from Jest 30.5.2: `cli/shard-1-of-3`, `-2-of-3` and `-3-of-3` (jest-test-sequencer's
     // `shard`: the sha1 of the root-relative path, then slices by count).
