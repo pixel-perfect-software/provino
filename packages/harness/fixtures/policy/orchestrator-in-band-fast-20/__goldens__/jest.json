@@ -1,0 +1,465 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "policy/orchestrator-in-band-fast-20",
+  "files": [
+    {
+      "file": "f01.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f01.test.ts",
+            "path": [
+              "f01 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f02.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f02.test.ts",
+            "path": [
+              "f02 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f03.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f03.test.ts",
+            "path": [
+              "f03 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f04.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f04.test.ts",
+            "path": [
+              "f04 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f05.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f05.test.ts",
+            "path": [
+              "f05 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f06.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f06.test.ts",
+            "path": [
+              "f06 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f07.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f07.test.ts",
+            "path": [
+              "f07 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f08.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f08.test.ts",
+            "path": [
+              "f08 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f09.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f09.test.ts",
+            "path": [
+              "f09 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f10.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f10.test.ts",
+            "path": [
+              "f10 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f11.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f11.test.ts",
+            "path": [
+              "f11 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f12.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f12.test.ts",
+            "path": [
+              "f12 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f13.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f13.test.ts",
+            "path": [
+              "f13 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f14.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f14.test.ts",
+            "path": [
+              "f14 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f15.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f15.test.ts",
+            "path": [
+              "f15 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f16.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f16.test.ts",
+            "path": [
+              "f16 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f17.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f17.test.ts",
+            "path": [
+              "f17 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f18.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f18.test.ts",
+            "path": [
+              "f18 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f19.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f19.test.ts",
+            "path": [
+              "f19 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "f20.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "f20.test.ts",
+            "path": [
+              "f20 runs in: inline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true
+}

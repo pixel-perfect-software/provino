@@ -485,8 +485,8 @@ export const coreClaims: Claims = {
     // Core reads it for every hook and test body (`executor.ts` builds its limiters from it), so
     // it isn't inert, and no runtime-corpus run tells the values apart.
     pending(
-      'Tyler',
-      'core reads it for every hook, but Jest runs no each-hooks around a concurrent test, and no fixture found tells the values apart',
+      'D47',
+      "no fixture tells it apart: jest-circus 30.5.2 runs each concurrent test whole (its each-hooks, then its body) in one slot of its describe's own p-limit, and one describe's group at a time, so hooks that share the limit hold the same peak",
     ),
     pending(
       'D47',
@@ -722,8 +722,13 @@ export const coreClaims: Claims = {
 }
 
 export const lazyClaims: Claims = {
-  'lazy.readInBeforeAll': pending(
-    'T6.5',
-    "Provino's lazy variables are its own API, so the value is ours and needs a test, which comes with @provino/lazy's reads (T6.5, no bundle yet)",
+  'lazy.readInBeforeAll': each(
+    own(
+      'packages/dialect-jest/src/dialect.test.ts',
+      'readInBeforeAll',
+      'error',
+      "Provino's lazy variables are its own API, so the value is ours: a test-scoped value read in a suite hook is `LAZY_SCOPE`, as under the neutral policy",
+    ),
+    pending('T6.5', "the Vitest dialect's value is not pinned by a test yet"),
   ),
 }

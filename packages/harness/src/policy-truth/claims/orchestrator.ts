@@ -57,6 +57,41 @@ const affectedVitestPending = pending(
   "Vitest's `--changed` and its graph are not recorded; the neutral value stands until then",
 )
 
+/**
+ * Whether an `orchestrator-in-band-*` golden's files ran in the runner's own process: each test is
+ * named `<file> runs in: <where>`, and every one must say the same.
+ */
+const ranInBand = (g: Golden): boolean => {
+  const places = new Set(
+    titlesOf(g)
+      .filter((title) => title.includes(' runs in: '))
+      .map((title) => title.slice(title.indexOf(' runs in: ') + ' runs in: '.length)),
+  )
+  if (places.size !== 1) {
+    throw new Error(
+      `${g.suite} (${g.runner}) ran its files in ${[...places].join(' and ') || 'no place'}`,
+    )
+  }
+  return places.has('inline')
+}
+/**
+ * The largest time each `orchestrator-in-band-*` fixture's global teardown gave a file
+ * (`timings.json`): Jest's next run read it from its perf cache.
+ */
+const SLOWEST_RECORDED_MS: Readonly<Record<string, number>> = {
+  'policy/orchestrator-in-band-fast-20': 999,
+  'policy/orchestrator-in-band-slow-1000': 1000,
+}
+/** Whether a candidate `fastFileCount` predicts where the golden's files ran (all are fast). */
+const fastFileCountMatches = (g: Golden, value: unknown): boolean =>
+  typeof value === 'number' && ranInBand(g) === g.files.length <= value
+/** Whether a candidate `slowMs` predicts where the golden's files ran (at most 20 of them). */
+const slowMsMatches = (g: Golden, value: unknown): boolean => {
+  const slowest = SLOWEST_RECORDED_MS[g.suite]
+  if (slowest === undefined) throw new Error(`${g.suite} names no recorded time`)
+  return typeof value === 'number' && ranInBand(g) === slowest < value
+}
+
 /** The test files a `changed/*` listing golden holds (`--listTests`), root-relative. */
 const listedTests = (g: Golden): readonly string[] =>
   capturedFile(g, '.harness-out/jest.json')
@@ -329,9 +364,21 @@ export const orchestratorClaims: Claims = {
       'Vitest watches when stdin is a TTY outside CI and agents (configDefaults.watch); a recorded run has no TTY, so no run shows that half',
     ),
   ),
-  'orchestrator.watch.initialRun': pending(
-    'T9.11',
-    'watch mode is not built, and a recorded run cannot enter it',
+  // `--watch` with one of two test files changed since the last commit (`watch/usage-watch`):
+  // Jest's first run is that file alone.
+  'orchestrator.watch.initialRun': each(
+    golden('watch/usage-watch', {
+      read: (g) => {
+        const runs = (observedOf(g) as { readonly runs?: unknown }).runs
+        const [run] = Array.isArray(runs) ? (runs as { files?: { path?: unknown }[] }[]) : []
+        const files = (run?.files ?? []).map((file) => file.path)
+        return oneOf(files, [
+          ['changed', isDeepStrictEqual(files, ['a.test.ts'])],
+          ['all', isDeepStrictEqual(files.toSorted(), ['a.test.ts', 'b.test.ts'])],
+        ])
+      },
+    }),
+    pending('T9.11', "no Vitest fixture records a watch session's first run"),
   ),
   // A key during a run (`watch/key-during-run`): Jest's run log has the interrupted run with no
   // file, the one it killed left out. `provino`'s `jest-watch.test.ts` holds the bin to it.
@@ -401,11 +448,17 @@ export const orchestratorClaims: Claims = {
     ],
     affectedVitestPending,
   ),
+  // `--findRelatedTests` for two sources after a full run that loaded both
+  // (`changed/related-computed-require`): Jest lists only the test that requires its source by a
+  // string, not the one whose path is built at run time, which a recorded graph would add.
   'orchestrator.affected.graph': each(
-    pending(
-      'T9.12',
-      'no `changed/*` recording runs `-o` after a run whose loaded modules a recorded graph would read, so static and recorded selection give the same files on every one',
-    ),
+    golden('changed/related-computed-require', {
+      read: (g) =>
+        oneOf(listedTests(g), [
+          ['static', lists(g, ['literal.test.ts'])],
+          ['recorded-then-static', lists(g, ['computed.test.ts', 'literal.test.ts'])],
+        ]),
+    }),
     affectedVitestPending,
   ),
   // An edge resolves with `require`, `node` and `default`, not `import` (SearchSource passes no
@@ -599,13 +652,22 @@ export const orchestratorClaims: Claims = {
   'orchestrator.inBand.single': golden('orchestrator-run-in-band', {
     read: (g) => titleAfter(g, 'the only file runs in: ') === 'inline',
   }),
-  'orchestrator.inBand.fastFileCount': pending(
-    'B14',
-    'jest-core testSchedulerHelper.ts L76 (`tests.length <= 20`): no fixture warms the timings cache',
+  // The `orchestrator-in-band-*` runs: a `before` run's global teardown sets each file's time in
+  // Jest's perf cache, then two workers. 20 files at 10 ms and one at 999 ms ran inline; 21 files at
+  // 10 ms forked, and so did two files at 10 ms and 1000 ms.
+  'orchestrator.inBand.fastFileCount': each(
+    [
+      golden('orchestrator-in-band-fast-20', { matches: fastFileCountMatches }),
+      golden('orchestrator-in-band-fast-21', { matches: fastFileCountMatches }),
+    ],
+    pending('B14', 'no Vitest fixture records a run whose files have recorded times'),
   ),
-  'orchestrator.inBand.slowMs': pending(
-    'B14',
-    'jest-core testSchedulerHelper.ts L10 (`SLOW_TEST_TIME`): no fixture warms the timings cache',
+  'orchestrator.inBand.slowMs': each(
+    [
+      golden('orchestrator-in-band-fast-20', { matches: slowMsMatches }),
+      golden('orchestrator-in-band-slow-1000', { matches: slowMsMatches }),
+    ],
+    pending('B14', 'no Vitest fixture records a run whose files have recorded times'),
   ),
   // Jest 30.5.2's `--shard=i/3` over 8 files (`cli/shard-1-of-3` to `-3-of-3`): each shard ran the
   // slice of the sha1 order of the paths (3, 3, 2 files), which a path-sorted slice would not give.
@@ -623,9 +685,22 @@ export const orchestratorClaims: Claims = {
       golden('cli/vitest-shard-3-of-3', { read: vitestShardSplit }),
     ],
   ),
-  'orchestrator.sequence.unknownFirst': pending(
-    'B21',
-    "T9.6's sequencer; a recorded run lists files by path, so the order needs the sequencer's own code in a fixture (D27)",
+  // Three files run in band, two with times a `before` run's global teardown set (300 and 200 ms)
+  // and one with none (`orchestrator-sequence-unknown-first`): Jest ran the one with no time first.
+  'orchestrator.sequence.unknownFirst': each(
+    golden('orchestrator-sequence-unknown-first', {
+      read: (g) => {
+        const order = capturedFile(g, 'order.txt').trim().split('\n')
+        return oneOf(order, [
+          [true, isDeepStrictEqual(order, ['new.test.ts', 'long.test.ts', 'short.test.ts'])],
+          [false, isDeepStrictEqual(order, ['long.test.ts', 'short.test.ts', 'new.test.ts'])],
+        ])
+      },
+    }),
+    pending(
+      'B21',
+      "T9.6's sequencer; a recorded run lists files by path, so the order needs the sequencer's own code in a fixture (D27)",
+    ),
   ),
   'orchestrator.globalSetup.signature': golden('orchestrator-global-setup', {
     read: (g) => {
@@ -731,9 +806,24 @@ export const reportClaims: Claims = {
     golden('cli/report-single-file', { read: (g) => stderrOf(g).includes('✓ adds') }),
     pending('T11.16', 'no Vitest fixture records a run of one file under its default reporter'),
   ),
-  'report.resultStatusSkipped': pending(
-    'T11.8',
-    "the word Jest's --json uses for a skipped test is T11.8's to write; the recorder keeps only the converted status",
+  // `--json` with an `it.skip` (`cli/json-file-states`): the word Jest's results file gives it.
+  'report.resultStatusSkipped': each(
+    golden('cli/json-file-states', {
+      read: (g) => {
+        const results = observedOf(g).json?.['.harness-out/jest.json'] as
+          | { readonly testResults?: readonly { readonly assertionResults?: readonly unknown[] }[] }
+          | undefined
+        const skipped = (results?.testResults ?? [])
+          .flatMap((file) => file.assertionResults ?? [])
+          .find((test) => (test as { fullName?: unknown }).fullName === 'skipped one')
+        if (skipped === undefined) throw new Error(`${g.suite} (${g.runner}) has no "skipped one"`)
+        return (skipped as { status?: unknown }).status
+      },
+    }),
+    pending(
+      'T11.8',
+      'no Vitest fixture records the word its JSON reporter uses for a skipped test',
+    ),
   ),
 }
 

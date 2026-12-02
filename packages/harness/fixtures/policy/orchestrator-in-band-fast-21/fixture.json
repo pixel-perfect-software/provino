@@ -1,0 +1,15 @@
+{
+  "description": "Jest's own choice to run in band from the files' last times (T1.7, orchestrator.inBand.fastFileCount). Two workers, 21 files, and a `before` run whose global teardown sets each recorded time to 10 ms. One file over 20: the files run in forked workers. Each test is named after where it runs. Jest only.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "globalTeardown": "<rootDir>/inject-timings.ts",
+      "maxWorkers": 2
+    }
+  },
+  "before": [
+    {
+      "argv": []
+    }
+  ]
+}

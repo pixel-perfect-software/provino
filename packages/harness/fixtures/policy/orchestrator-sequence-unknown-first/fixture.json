@@ -1,0 +1,18 @@
+{
+  "description": "Where Jest's sequencer puts a file with no recorded time (T1.7, orchestrator.sequence.unknownFirst; @jest/test-sequencer's `sort`). The `before` run records the files' times and its global teardown replaces them: long.test.ts 300 ms, short.test.ts 200 ms, and no entry for new.test.ts. The captured run is in band (one worker), so order.txt, which each test appends its file's name to, is the order Jest ran the files in: new.test.ts first, then the longest. Jest only.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "globalTeardown": "<rootDir>/inject-timings.ts",
+      "maxWorkers": 1
+    }
+  },
+  "before": [
+    {
+      "argv": []
+    }
+  ],
+  "run": {
+    "capture": ["exitCode", "file:order.txt"]
+  }
+}

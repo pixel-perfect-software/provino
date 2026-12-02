@@ -60,15 +60,8 @@ const CLAIM_KEYS: ReadonlySet<string> = new Set(Object.keys(CLAIMS))
  */
 const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   // Behaviour another bundle builds; its first fixture records the value.
-  'jest orchestrator.sequence.unknownFirst': 'B21',
-  'jest orchestrator.watch.initialRun': 'T9.11',
-  'jest orchestrator.inBand.fastFileCount': 'B14',
-  'jest orchestrator.inBand.slowMs': 'B14',
   'vitest orchestrator.inBand.fastFileCount': 'B14',
   'vitest orchestrator.inBand.slowMs': 'B14',
-  'jest orchestrator.affected.graph': 'T9.12',
-  'jest report.resultStatusSkipped': 'T11.8',
-  'jest lazy.readInBeforeAll': 'T6.5',
   'vitest snapshot.inline.formatter': 'T7.11',
   'vitest snapshot.inline.writer': 'T7.11',
   'vitest snapshot.resolverFactory': 'T11.16',
@@ -132,9 +125,8 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest coverage.thresholdMessages.belowMinimum': 'B25',
   'vitest coverage.thresholdMessages.notFound': 'B25',
   // B25 Phase 1's contract keys: each phase that builds the behaviour records both runners' values.
-  // Core reads it, and no fixture found tells the values apart: a question for Tyler.
-  'jest core.concurrency.limitHooks': 'Tyler',
   // No fixture tells the value apart: D47 keeps the research value.
+  'jest core.concurrency.limitHooks': 'D47',
   'jest expect.matcherNamespace': 'D47',
   'jest mock.between.order': 'D47',
   'vitest core.concurrency.limitHooks': 'D47',
