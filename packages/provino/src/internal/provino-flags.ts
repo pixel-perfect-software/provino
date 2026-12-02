@@ -1,7 +1,9 @@
 // Provino's own flags on a `provino jest` command line, which Jest's parser would refuse as unknown:
 // taken out before it sees the rest.
+
+import { DEFAULT_BLOB_DIR } from '@provino/reporters'
 import type { ProvinoChoiceOptions } from '../types.ts'
-import { DEFAULT_BLOB_DIR } from './merge-flags.ts'
+import { isBare } from './merge-flags.ts'
 import { UsageError } from './usage-error.ts'
 import { viewsOf } from './views.ts'
 
@@ -28,7 +30,7 @@ export interface ProvinoFlags {
 
 /**
  * Takes Provino's own `--timings <file>` / `--timings=<file>`, `--update-timings`, `--no-emoji`,
- * `--tree` and `--map` out of a `provino jest` command line, since Jest's parser would refuse them
+ * `--tree`, `--map`, `--merge-reports [dir]` and `--blob-dir <dir>` out of a `provino jest` command line, since Jest's parser would refuse them
  * as unknown flags.
  * Everything after a `--` is Jest's (a path pattern named like a flag is a pattern), and a
  * `--timings` whose value is missing, empty or another flag is a usage error, so it never takes the
@@ -45,11 +47,14 @@ export function takeProvinoFlags(args: readonly string[]): ProvinoFlags {
   let mergeReports: string | undefined
   let blobDir: string | undefined
   // `--timings=-x` names a file called `-x`; the next argument of `--timings x` that starts with `-` is a flag.
-  const needsPath = (value: string | undefined, spaced: boolean): string => {
-    if (value === undefined || value === '' || (spaced && value.startsWith('-'))) {
-      throw new UsageError('--timings needs the path of a timings file')
-    }
-    return value
+  const needsValue = (
+    flag: string,
+    noun: string,
+    value: string | undefined,
+    spaced: boolean,
+  ): string => {
+    if (spaced ? isBare(value) : value === '') throw new UsageError(`${flag} needs ${noun}`)
+    return value as string
   }
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] as string
@@ -66,29 +71,29 @@ export function takeProvinoFlags(args: readonly string[]): ProvinoFlags {
     } else if (arg === '--map') {
       map = true
     } else if (arg === '--merge-reports') {
-      const next = args[index + 1]
       // A bare flag (last, or before another flag) is the default directory.
-      if (next === undefined || next.startsWith('-') || next === '') {
-        mergeReports = DEFAULT_BLOB_DIR
-      } else {
-        mergeReports = next
-        index++
-      }
+      const next = args[index + 1]
+      mergeReports = isBare(next) ? DEFAULT_BLOB_DIR : (args[++index] as string)
     } else if (arg.startsWith('--merge-reports=')) {
-      mergeReports = arg.slice('--merge-reports='.length)
-      if (mergeReports === '') throw new UsageError('--merge-reports needs a directory')
+      mergeReports = needsValue(
+        '--merge-reports',
+        'a directory',
+        arg.slice('--merge-reports='.length),
+        false,
+      )
     } else if (arg === '--blob-dir') {
-      blobDir = args[++index]
-      if (blobDir === undefined || blobDir === '' || blobDir.startsWith('-')) {
-        throw new UsageError('--blob-dir needs a directory')
-      }
+      blobDir = needsValue('--blob-dir', 'a directory', args[++index], true)
     } else if (arg.startsWith('--blob-dir=')) {
-      blobDir = arg.slice('--blob-dir='.length)
-      if (blobDir === '') throw new UsageError('--blob-dir needs a directory')
+      blobDir = needsValue('--blob-dir', 'a directory', arg.slice('--blob-dir='.length), false)
     } else if (arg === '--timings') {
-      timingsFile = needsPath(args[++index], true)
+      timingsFile = needsValue('--timings', 'the path of a timings file', args[++index], true)
     } else if (arg.startsWith('--timings=')) {
-      timingsFile = needsPath(arg.slice('--timings='.length), false)
+      timingsFile = needsValue(
+        '--timings',
+        'the path of a timings file',
+        arg.slice('--timings='.length),
+        false,
+      )
     } else {
       rest.push(arg)
     }

@@ -166,8 +166,6 @@ export interface RunOptions {
    * written by another Provino version, is a usage error (exit 2).
    */
   readonly mergeReports?: string
-  /** Where a `blob` reporter named without an `outputDir` writes. Default: `blob-report`. */
-  readonly blobDir?: string
   /** Order the run by, and record it in, the results cache. Default `true`. */
   readonly cache?: boolean
   /** Where the `normalized-json` reporter writes without an `outputFile`. Default: `process.stdout`. */

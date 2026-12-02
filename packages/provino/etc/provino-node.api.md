@@ -38,7 +38,6 @@ export function run(options: RunOptions): Promise<RunResult>;
 // @public
 export interface RunOptions {
     readonly bail?: number;
-    readonly blobDir?: string;
     readonly cache?: boolean;
     readonly ci?: boolean;
     readonly config: string;

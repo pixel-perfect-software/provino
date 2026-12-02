@@ -29,6 +29,11 @@
       "provino-source": "./src/html/index.ts",
       "types": "./dist/html/index.d.ts",
       "import": "./dist/html/index.js"
+    },
+    "./blob": {
+      "provino-source": "./src/blob/index.ts",
+      "types": "./dist/blob/index.d.ts",
+      "import": "./dist/blob/index.js"
     }
   },
   "files": [

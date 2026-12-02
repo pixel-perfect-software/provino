@@ -3,13 +3,18 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import type { TextSink } from '../sink.ts'
 
+/** A temp file's name beside `path`, unique to this process and call, to rename over `path`. */
+export function temporaryPath(path: string): string {
+  return `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+}
+
 /**
  * Writes `text` to a temp file beside `path` and renames it over `path`, so a reader (or a second
  * run writing the same path) never sees half a file. A failed write removes the temp file.
  */
 export async function writeAtomically(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
-  const temp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+  const temp = temporaryPath(path)
   try {
     await writeFile(temp, text)
     await rename(temp, path)

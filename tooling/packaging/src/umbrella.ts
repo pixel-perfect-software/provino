@@ -138,9 +138,9 @@ const MARK = '__provino_ref__:'
 const COORDINATOR = new RegExp(
   [
     'orchestrator[\\/]src[\\/](?!worker[\\/])',
-    // The live terminal output and the HTML report are chunks of their own (`LIVE`, `HTML`),
-    // loaded only when they are chosen.
-    'reporters[\\/]src[\\/](?!live[\\/]|html[\\/])',
+    // The live terminal output, the HTML report and the blob reports are chunks of their own
+    // (`LIVE`, `HTML`, `BLOB`), loaded only when they are chosen.
+    'reporters[\\/]src[\\/](?!live[\\/]|html[\\/]|blob[\\/])',
     'config[\\/]src[\\/]',
     'snapshot[\\/]src[\\/]node[\\/]',
     // provino's own files, but not the bin's light ones, nor the engine entries an add-on imports
@@ -264,6 +264,13 @@ const LIVE = /[\\/]packages[\\/]reporters[\\/]src[\\/]live[\\/](?!.*\.test\.ts$)
  * minification, and `packages/provino/test/exports.test.ts` runs the built page's script.
  */
 const HTML = /[\\/]packages[\\/]reporters[\\/]src[\\/]html[\\/](?!.*\.test\.ts$)/
+
+/**
+ * The blob reports (T9.8): `@provino/reporters/blob`, the `blob` reporter and the merge of its
+ * files. `provino` imports it with `await import()` only when `blob` is chosen or
+ * `--merge-reports` is given, so another run loads none of it.
+ */
+const BLOB = /[\\/]packages[\\/]reporters[\\/]src[\\/]blob[\\/](?!.*\.test\.ts$)/
 
 /**
  * `@provino/lazy`'s forwarders (`api.ts`) and the three leaves they import: `import 'provino'` and
@@ -430,6 +437,13 @@ export function umbrellaPasses(dir: string): UserConfig[] {
             {
               name: 'html',
               test: HTML,
+              priority: 5,
+              includeDependenciesRecursively: false,
+            },
+            // The blob reports: loaded by a dynamic import for `blob` or `--merge-reports` only.
+            {
+              name: 'blob',
+              test: BLOB,
               priority: 5,
               includeDependenciesRecursively: false,
             },

@@ -188,6 +188,21 @@ function parseReporters(
   return known.map((name) => choiceFor(name, owner, outputFile))
 }
 
+/** `--blob-dir <dir>`: the `outputDir` of the `blob` reporter, which must be named too. */
+function withBlobDir(
+  reporters: readonly ReporterChoice[],
+  outputDir: string | undefined,
+): readonly ReporterChoice[] {
+  if (outputDir === undefined) return reporters
+  if (outputDir === '') throw new UsageError('--blob-dir needs a directory')
+  if (!reporters.includes('blob')) {
+    throw new UsageError(
+      '--blob-dir names where the blob reporter writes: give --reporter blob too',
+    )
+  }
+  return reporters.map((choice) => (choice === 'blob' ? ['blob', { outputDir }] : choice))
+}
+
 /**
  * Parses the arguments after `run`. A flag it doesn't know or a missing or bad value is a
  * `UsageError`; with no `--config` the file is found later (`runCommand`). Every positional
@@ -231,23 +246,11 @@ export function parseRunArgs(
       )
     }
   }
-  if (values['merge-reports'] !== undefined) {
-    // It runs no test: what only a run uses has nothing to act on.
-    const refused = [
-      ...(values.shard === undefined ? [] : ['--shard']),
-      ...(values.timings === undefined ? [] : ['--timings']),
-      ...(values['update-timings'] === true ? ['--update-timings'] : []),
-    ]
-    if (refused.length > 0) {
-      throw new UsageError(`--merge-reports runs no test, so ${refused.join(', ')} has no effect`)
-    }
-    if (values['merge-reports'] === '') throw new UsageError('--merge-reports needs a directory')
-  }
   if (values.pool !== undefined && !isPoolKind(values.pool)) {
     throw new UsageError(`--pool must be one of ${POOL_KINDS.join(', ')} (got "${values.pool}")`)
   }
   const names = values.reporter ?? []
-  const reporters = parseReporters(names, values.outputFile)
+  const reporters = withBlobDir(parseReporters(names, values.outputFile), values['blob-dir'])
   const views = viewsOf(values.tree, values.map)
   const options: ParsedRunOptions = {
     ...(values.config === undefined ? {} : { config: values.config }),
@@ -278,7 +281,6 @@ export function parseRunArgs(
     ...(values.shard === undefined ? {} : { shard: parseShard(values.shard) }),
     ...(values.timings === undefined ? {} : { timingsFile: values.timings }),
     ...(values['merge-reports'] === undefined ? {} : { mergeReports: values['merge-reports'] }),
-    ...(values['blob-dir'] === undefined ? {} : { blobDir: values['blob-dir'] }),
     ...(values['update-timings'] === true ? { updateTimings: true } : {}),
     ...(values['no-emoji'] === true ? { emoji: false as const } : {}),
     ...(values.watchAll === true

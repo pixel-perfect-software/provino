@@ -1,7 +1,7 @@
 // `provino jest <jest arguments>` (T11.13, U3): the Jest command line, parsed by the Jest dialect's
 // own parser, layered over the project Jest's config reader finds, run by the same coordinator
 // as `provino run`, and ended with Jest's exit codes.
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { type ResolvedProject, resolveNeutralProject } from '@provino/config'
@@ -65,7 +65,9 @@ import {
   withChangedCoverage,
 } from './jest-selection.ts'
 import type { JestWatchInput } from './jest-watch.ts'
+import { checkMergeReports } from './merge-flags.ts'
 import { takeProvinoFlags } from './provino-flags.ts'
+import { realPathOr } from './real-path.ts'
 import { HOST_REPORTERS } from './reporter-names.ts'
 import { type DisplayOptions, outputFor, styleFor } from './reporters.ts'
 import {
@@ -306,15 +308,6 @@ async function readProjects(
 interface ShardRequest {
   readonly shard: ShardSpec | undefined
   readonly timingsFile: string | undefined
-}
-
-/** The real path of the working directory, as jest-config's `normalize` keeps it (`tryRealpath`). */
-function realCwd(cwd: string): string {
-  try {
-    return realpathSync(cwd)
-  } catch {
-    return cwd
-  }
 }
 
 /**
@@ -600,6 +593,13 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     // `--watch` / `--watchAll` (B23c Phase 8): Jest's watch loop on a watch session, which selects
     // every run's files itself. Imported here, so the `watch` chunk of the bundle (B23f) loads
     // only under these flags.
+    checkMergeReports({
+      mergeReports,
+      watch: request.mode === 'run' && (read.globalConfig.watch || read.globalConfig.watchAll),
+      shard: read.globalConfig.shard !== undefined,
+      timingsFile: timingsFile !== undefined,
+      updateTimings,
+    })
     if (request.mode === 'run' && (read.globalConfig.watch || read.globalConfig.watchAll)) {
       let watchFilter: JestFilter | undefined
       try {
@@ -641,7 +641,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         read.globalConfig,
         projects,
         selectedConfigs,
-        realCwd(cwd),
+        realPathOr(cwd),
         io.affectedLookup,
       )
     } catch (error) {
@@ -850,7 +850,11 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
             globalConfig: read.globalConfig,
             configs: selectedConfigs,
             // Jest decides from the tests it will run (`tests.some(...)`, `shouldRunInBand`).
-            filesPerProject: async () => (await runFiles()).map((list) => list.length),
+            // A merge runs no file, so it looks for none.
+            filesPerProject: async () =>
+              mergeReports === undefined
+                ? (await runFiles()).map((list) => list.length)
+                : projects.map(() => 0),
             results: reporterResults,
             output: outputFor({ env, stderr, ci: read.globalConfig.ci, colour: request.colour }),
             env,
@@ -873,7 +877,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         ? [
             noRootConfigHintReporter({
               rootDir: read.globalConfig.rootDir,
-              cwd: realCwd(cwd),
+              cwd: realPathOr(cwd),
               write: (text) => void stderr.write(text),
             }),
           ]
@@ -887,7 +891,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
       others,
       // Jest prints a file's path from the working directory (`config.cwd`, the real path of
       // `process.cwd()`, jest-reporters `relativePath`), whatever the config's `rootDir` is.
-      root: realCwd(cwd),
+      root: realPathOr(cwd),
       cwd,
       stdout,
       stderr,

@@ -6,12 +6,57 @@ import type { FileInfo, RawCoverage, ReporterEvents, RunInfo, RunSummary } from 
 /**
  * The version of the blob format. A reader refuses any other: a change to a line, to the events
  * kept or to how a set is checked is a new number.
- * @public
  */
 export const BLOB_FORMAT = 1
 
 /**
- * The first line: who wrote the file, and the run's start (what `run:start` carried).
+ * The events a blob keeps, in no particular order: all but the ones a merge makes itself
+ * (`run:start`, `coverage`, `run:end`) and the watch ones. The reporter keeps these, and the
+ * reader takes no other name.
+ */
+export const BLOB_EVENTS = [
+  'file:queued',
+  'file:start',
+  'file:collected',
+  'task:start',
+  'test:attempt-start',
+  'test:attempt-end',
+  'task:end',
+  'hook:start',
+  'hook:end',
+  'annotation',
+  'console',
+  'unhandled',
+  'file:end',
+  'error',
+] as const
+
+/** Holds every name of `BLOB_EVENTS` to a bus event. */
+type BusEvent<T extends keyof ReporterEvents> = T
+
+/** The name of an event a blob keeps. */
+export type BlobEventName = BusEvent<(typeof BLOB_EVENTS)[number]>
+
+/** Whether `name` is the name of an event a blob keeps. */
+export function isBlobEventName(name: unknown): name is BlobEventName {
+  return (BLOB_EVENTS as readonly unknown[]).includes(name)
+}
+
+/**
+ * What ties the shards of one run together: a merge refuses blobs that disagree on any of it. The
+ * whole run's file list is `RunInfo.shard.listHash`.
+ * @public
+ */
+export interface BlobRun {
+  /** The commit the run's root was checked out at (`git rev-parse HEAD`), in a git checkout. */
+  readonly commit?: string
+  /** The id the run was given (`PROVINO_BLOB_RUN_ID`), the same for every shard of it. */
+  readonly id?: string
+}
+
+/**
+ * The first line: who wrote the file, which run it was a part of, and the run's start (what
+ * `run:start` carried).
  * @public
  */
 export interface BlobHeader {
@@ -20,20 +65,12 @@ export interface BlobHeader {
   readonly provino: string
   /** Whether the run collected coverage, so its takes are in the file (possibly none). */
   readonly coverage: boolean
+  readonly run: BlobRun
   readonly info: RunInfo
   readonly files: readonly FileInfo[]
 }
 
-/** The events a blob keeps: all but the ones a merge makes itself (`run:start`, `coverage`, `run:end`) and the watch ones. */
-export type BlobEventName = Exclude<
-  keyof ReporterEvents,
-  'run:start' | 'run:end' | 'coverage' | 'watch:waiting' | 'watch:rerun'
->
-
-/**
- * One line of a blob, as the reporter writes it.
- * @public
- */
+/** One line of a blob, as the reporter writes it. */
 export type BlobLine =
   | readonly ['h', BlobHeader]
   | readonly ['e', BlobEventName, readonly unknown[]]

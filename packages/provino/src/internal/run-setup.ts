@@ -263,7 +263,6 @@ export function executeOptionsOf(
     ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
     ...(options.shard === undefined ? {} : { shard: options.shard }),
     ...(options.mergeReports === undefined ? {} : { mergeReports: options.mergeReports }),
-    ...(options.blobDir === undefined ? {} : { blobDir: options.blobDir }),
     ...timingsOf(options),
   }
 }

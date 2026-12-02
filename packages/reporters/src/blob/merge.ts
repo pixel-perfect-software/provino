@@ -7,7 +7,7 @@ import type {
   RunSummary,
   SnapshotRunSummary,
 } from '@provino/types'
-import { BlobError, type BlobEventName } from './format.ts'
+import { BlobError } from './format.ts'
 import type { LoadedBlob } from './read.ts'
 
 /**
@@ -20,15 +20,23 @@ export interface BlobMerge {
   readonly files: readonly FileInfo[]
   /** Whether the shards collected coverage. */
   readonly coverage: boolean
-  /** Every shard's raw coverage takes, their worker ids made apart. */
+  /** Every shard's raw coverage takes, their worker ids made apart as the events' are. */
   readonly takes: readonly RawCoverage[]
   /** The run's summary without its coverage (the caller finishes that from `takes`). */
   readonly summary: RunSummary
-  /** Sends `run:start` and every event of the run, shard by shard: all but `run:end`, which the caller sends. */
+  /**
+   * Sends `run:start` and every event of the run, shard by shard: all but `run:end`, which the
+   * caller sends. Each shard's workers get ids of their own (a shard's worker 1 is not another's),
+   * and each event's time `t` is moved onto the first shard's clock, as if every shard had started
+   * at the merged run's `startTime`: the shards ran side by side.
+   */
   play(bus: ReporterBus): Promise<void>
 }
 
-const SIGNAL_REASONS: readonly RunSummary['reason'][] = ['interrupted', 'terminated', 'hangup']
+/** Whether a run ended by a signal (`interrupted`, `terminated`, `hangup`): not `passed` or `failed`. */
+function signalled(reason: RunSummary['reason']): boolean {
+  return reason !== 'passed' && reason !== 'failed'
+}
 
 /** A blob's name for a message: its shard, else its file. */
 function nameOf(blob: LoadedBlob): string {
@@ -40,8 +48,30 @@ function refuse(message: string): never {
   throw new BlobError('BLOB_SET', message)
 }
 
+/** What two blobs disagree on of what ties a run's shards together, or `undefined` when nothing. */
+function otherRun(a: LoadedBlob, b: LoadedBlob): string | undefined {
+  const differ = (
+    what: string,
+    x: string | undefined,
+    y: string | undefined,
+  ): string | undefined =>
+    x === y
+      ? undefined
+      : `its ${what} is ${y ?? 'not recorded'} where the other's is ${x ?? 'not recorded'}`
+  return (
+    differ('commit', a.header.run.commit, b.header.run.commit) ??
+    differ('run id (PROVINO_BLOB_RUN_ID)', a.header.run.id, b.header.run.id) ??
+    (a.header.info.shard?.listHash === b.header.info.shard?.listHash
+      ? undefined
+      : 'it was cut from another list of test files')
+  )
+}
+
 /** Checks that `blobs` are the shards of one run, written by `version`, and returns them in shard order. */
-function checked(blobs: readonly LoadedBlob[], version: string): readonly LoadedBlob[] {
+function checked(
+  blobs: readonly LoadedBlob[],
+  version: string,
+): readonly [LoadedBlob, ...LoadedBlob[]] {
   for (const blob of blobs) {
     if (blob.header.provino !== version) {
       throw new BlobError(
@@ -61,9 +91,9 @@ function checked(blobs: readonly LoadedBlob[], version: string): readonly Loaded
       `${blobs.length} blobs from unsharded runs (${blobs.map((blob) => blob.file).join(', ')}): only the shards of one run (--shard i/n) can be merged`,
     )
   }
-  const ordered = blobs.toSorted(
+  const ordered: [LoadedBlob, ...LoadedBlob[]] = [first, ...blobs.slice(1)].toSorted(
     (a, b) => (a.header.info.shard?.index ?? 0) - (b.header.info.shard?.index ?? 0),
-  )
+  ) as [LoadedBlob, ...LoadedBlob[]]
   const count = first.header.info.shard?.count
   if (count !== undefined) {
     const seen = new Map<number, LoadedBlob>()
@@ -91,6 +121,10 @@ function checked(blobs: readonly LoadedBlob[], version: string): readonly Loaded
   for (const blob of ordered) {
     if (JSON.stringify(blob.header.info.projects) !== projects) {
       refuse(`${nameOf(blob)} ran other projects than ${nameOf(first)}: they are not one run`)
+    }
+    const other = otherRun(first, blob)
+    if (other !== undefined) {
+      refuse(`${nameOf(blob)} is not of the same run as ${nameOf(first)}: ${other}`)
     }
     if (blob.header.coverage !== first.header.coverage) {
       refuse(
@@ -138,7 +172,7 @@ function mergeSnapshots(parts: readonly SnapshotRunSummary[]): SnapshotRunSummar
 
 function mergeSummaries(blobs: readonly LoadedBlob[]): RunSummary {
   const summaries = blobs.map((blob) => blob.summary)
-  const signal = summaries.find((summary) => SIGNAL_REASONS.includes(summary.reason))
+  const signal = summaries.find((summary) => signalled(summary.reason))
   const reason: RunSummary['reason'] =
     signal?.reason ??
     (summaries.some((summary) => summary.reason === 'failed') ? 'failed' : 'passed')
@@ -157,16 +191,20 @@ function mergeSummaries(blobs: readonly LoadedBlob[]): RunSummary {
   }
 }
 
-/** Each shard's workers are its own: ids from two shards must not meet in one coverage store. */
-const WORKER_ID_STRIDE = 1_000_000
+/** The highest worker id a blob names (its `file:start` events and its takes), or -1 for none. */
+function highestWorker(blob: LoadedBlob): number {
+  let highest = -1
+  for (const [name, args] of blob.events) {
+    if (name === 'file:start' && typeof args[1] === 'number') highest = Math.max(highest, args[1])
+  }
+  for (const take of blob.takes) highest = Math.max(highest, take.workerId)
+  return highest
+}
 
-async function replay<K extends BlobEventName>(
-  bus: ReporterBus,
-  name: K,
-  args: readonly unknown[],
-): Promise<void> {
-  // The blob's format version says what each event carries.
-  await bus.emit(name, ...(args as ReporterEvents[K]))
+/** A runtime event (the second argument of most bus events) with its time moved by `shift` ms. */
+function shifted(arg: unknown, shift: number): unknown {
+  if (shift === 0 || typeof arg !== 'object' || arg === null || !('t' in arg)) return arg
+  return typeof arg.t === 'number' ? { ...arg, t: arg.t + shift } : arg
 }
 
 /**
@@ -178,7 +216,6 @@ async function replay<K extends BlobEventName>(
 export function mergeBlobs(blobs: readonly LoadedBlob[], version: string): BlobMerge {
   const ordered = checked(blobs, version)
   const [first] = ordered
-  if (first === undefined) throw new BlobError('BLOB_NONE', 'no blob reports to merge')
   const files = ordered.flatMap((blob) => blob.header.files)
   const { shard: _shard, workers: _workers, ...rest } = first.header.info
   const workers = ordered.reduce((sum, blob) => sum + (blob.header.info.workers ?? 0), 0)
@@ -187,11 +224,19 @@ export function mergeBlobs(blobs: readonly LoadedBlob[], version: string): BlobM
     ...(workers === 0 ? {} : { workers }),
     inBand: ordered.every((blob) => blob.header.info.inBand === true),
   }
-  const takes = ordered.flatMap((blob, index) =>
-    blob.takes.map(
-      (raw): RawCoverage => ({ ...raw, workerId: raw.workerId + index * WORKER_ID_STRIDE }),
-    ),
-  )
+  // Each shard's worker ids start past the last shard's highest, so no two shards share one.
+  const offsets: number[] = []
+  let next = 0
+  for (const blob of ordered) {
+    offsets.push(next)
+    next += highestWorker(blob) + 1
+  }
+  const takes = ordered.flatMap((blob, index) => {
+    const offset = offsets[index] ?? 0
+    return offset === 0
+      ? blob.takes
+      : blob.takes.map((raw): RawCoverage => ({ ...raw, workerId: raw.workerId + offset }))
+  })
   return {
     info,
     files,
@@ -200,8 +245,20 @@ export function mergeBlobs(blobs: readonly LoadedBlob[], version: string): BlobM
     summary: mergeSummaries(ordered),
     async play(bus) {
       await bus.emit('run:start', info, files)
-      for (const blob of ordered) {
-        for (const [name, args] of blob.events) await replay(bus, name, args)
+      for (const [index, blob] of ordered.entries()) {
+        const offset = offsets[index] ?? 0
+        const shift = info.startTime - blob.header.info.startTime
+        for (const [name, args] of blob.events) {
+          const [head, second, ...tail] = args
+          const moved =
+            name === 'file:start'
+              ? [head, (second as number) + offset, ...tail]
+              : args.length < 2
+                ? args
+                : [head, shifted(second, shift), ...tail]
+          // The blob's format version says what each event carries (`readBlob` checked the name).
+          await bus.emit(name, ...(moved as ReporterEvents[typeof name]))
+        }
       }
     },
   }

@@ -1,12 +1,12 @@
+import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import type { ResolvedProject } from '@provino/config'
 import {
   agentReporter,
-  type BlobReporter,
-  blobReporter,
   type ConsoleEntry,
   createStyle,
+  DEFAULT_BLOB_DIR,
   defaultReporter,
   detectOutput,
   dotReporter,
@@ -24,6 +24,7 @@ import {
   type TextSink,
   verboseReporter,
 } from '@provino/reporters'
+import type { BlobReporter, BlobReporterOptions, BlobRun } from '@provino/reporters/blob'
 import type { HtmlReporterOptions } from '@provino/reporters/html'
 import type { LiveTerminal, ProvinoReporter } from '@provino/reporters/live'
 import type { FileInfo, FileResult, Reporter, RunSummary, TextStyle } from '@provino/types'
@@ -129,14 +130,20 @@ export interface ReporterContext {
   readonly fileCount?: () => Promise<number>
   /** The `blob` reporter's: where it writes when it names no directory, and whether the run collects coverage. */
   readonly blob?: { readonly dir?: string; readonly coverage: boolean }
+  /** The run plays blob reports (`--merge-reports`): a `blob` reporter beside it is refused. */
+  readonly merging?: boolean
 }
 
 /** Makes the `html` reporter: `htmlReporter` of `@provino/reporters/html`, which `reportersFor` loads when it is chosen. */
 type MakeHtml = (options: HtmlReporterOptions) => Reporter
 
-/** What a reporter is built from: the run's context, and the `html` factory when `html` is chosen. */
+/** Makes the `blob` reporter, with the run's identity already read: `reportersFor` loads it when `blob` is chosen. */
+type MakeBlob = (options: Pick<BlobReporterOptions, 'outputDir'>) => BlobReporter
+
+/** What a reporter is built from: the run's context, and the `html` and `blob` factories when chosen. */
 interface BuildContext extends ReporterContext {
   readonly makeHtml?: MakeHtml
+  readonly makeBlob?: MakeBlob
 }
 
 /**
@@ -154,10 +161,6 @@ export interface ReporterSet {
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isBlob(reporter: Reporter): reporter is BlobReporter {
-  return reporter.name === 'blob' && 'takeCoverage' in reporter
 }
 
 function isReporter(value: unknown): value is Reporter {
@@ -193,6 +196,8 @@ interface Built {
   readonly reporter: Reporter
   /** A document reporter (`DOCUMENT_REPORTERS`): where it writes. Other reporters write none. */
   readonly writes?: 'stdout' | 'file'
+  /** The same reporter, when it is the `blob` one: the run hands it its coverage takes. */
+  readonly blob?: BlobReporter
 }
 
 function isDirectory(path: string): boolean {
@@ -520,12 +525,36 @@ function builtIn(name: TextReporterName, context: ReporterContext, target: TextT
 }
 
 /** The `blob` reporter: in its own `outputDir`, else the run's `blobDir`, else `blob-report`, from `cwd`. */
-function blobFor(options: BlobChoiceOptions, context: ReporterContext): BlobReporter {
-  return blobReporter({
-    outputDir: resolve(context.cwd, options.outputDir ?? context.blob?.dir ?? 'blob-report'),
-    version: packageVersion(),
-    coverage: context.blob?.coverage === true,
+function blobFor(options: BlobChoiceOptions, context: BuildContext): Built {
+  if (context.makeBlob === undefined) throw new Error('the blob reporter is loaded by reportersFor')
+  const reporter = context.makeBlob({
+    outputDir: resolve(context.cwd, options.outputDir ?? context.blob?.dir ?? DEFAULT_BLOB_DIR),
   })
+  return { reporter, writes: 'file', blob: reporter }
+}
+
+/** The commit `dir` is checked out at, or `undefined` outside a git checkout (or without git). */
+function gitCommit(dir: string): Promise<string | undefined> {
+  return new Promise((done) => {
+    execFile('git', ['rev-parse', 'HEAD'], { cwd: dir }, (error, stdout) => {
+      const commit = stdout.trim()
+      done(error === null && commit !== '' ? commit : undefined)
+    })
+  })
+}
+
+/**
+ * What ties a run's shards together, recorded in its blob: the commit of the project's checkout
+ * and, when the environment gives one, `PROVINO_BLOB_RUN_ID` (CI's run id, say). The whole run's
+ * file list is the orchestrator's `RunInfo.shard.listHash`.
+ */
+async function blobRunOf(context: ReporterContext): Promise<BlobRun> {
+  const commit = await gitCommit(context.project.rootDir)
+  const id = context.env.PROVINO_BLOB_RUN_ID?.trim()
+  return {
+    ...(commit === undefined ? {} : { commit }),
+    ...(id === undefined || id === '' ? {} : { id }),
+  }
 }
 
 /** Builds a checked choice; `provino` is built by `reportersFor` itself. */
@@ -538,7 +567,7 @@ function reporterFor(choice: ParsedChoice, context: BuildContext, target: TextTa
     case 'object':
       return text(choice.reporter)
     case 'blob':
-      return { reporter: blobFor(choice.options, context), writes: 'file' }
+      return blobFor(choice.options, context)
     case 'provino':
       throw new Error('the provino reporter is built by reportersFor')
   }
@@ -672,6 +701,21 @@ async function implicitChoices(
     : named
 }
 
+/** Loads `@provino/reporters/blob` and reads the run's identity: what makes a `blob` reporter. */
+async function blobMaker(context: ReporterContext): Promise<MakeBlob> {
+  const [{ blobReporter }, run] = await Promise.all([
+    import('@provino/reporters/blob'),
+    blobRunOf(context),
+  ])
+  return ({ outputDir }) =>
+    blobReporter({
+      ...(outputDir === undefined ? {} : { outputDir }),
+      version: packageVersion(),
+      coverage: context.blob?.coverage === true,
+      run,
+    })
+}
+
 /**
  * The reporters for a run: `choices`, else the policy's `report.defaultReporters` (each a
  * built-in name) as the environment reshapes them (`implicitChoices`). Each choice is checked
@@ -695,6 +739,11 @@ export async function reportersFor(
     ...(context.display?.colour === undefined ? {} : { colour: context.display.colour }),
   })
   const parsed = (choices ?? (await implicitChoices(context, output))).map(parseReporterChoice)
+  const blobs = parsed.filter((choice) => choice.kind === 'blob').length
+  if (blobs > 1) throw new UsageError('the blob reporter is named more than once')
+  if (blobs > 0 && context.merging === true) {
+    throw new UsageError('--merge-reports plays blob reports: it can not also write one (blob)')
+  }
   const provinoAt = parsed.flatMap((choice, index) => (choice.kind === 'provino' ? [index] : []))
   if (provinoAt.length > 1) throw new UsageError('the provino reporter is named more than once')
   const at = provinoAt[0]
@@ -711,7 +760,13 @@ export async function reportersFor(
     const makeHtml = parsed.some((choice) => choice.kind === 'document' && choice.name === 'html')
       ? (await import('@provino/reporters/html')).htmlReporter
       : undefined
-    const building: BuildContext = { ...context, ...(makeHtml === undefined ? {} : { makeHtml }) }
+    // So is the blob reporter's, with what ties the run's shards together read once.
+    const makeBlob: MakeBlob | undefined = blobs === 0 ? undefined : await blobMaker(context)
+    const building: BuildContext = {
+      ...context,
+      ...(makeHtml === undefined ? {} : { makeHtml }),
+      ...(makeBlob === undefined ? {} : { makeBlob }),
+    }
     const drawing = provino !== undefined && output.live
     const target: TextTarget = drawing
       ? { stream: provino.terminal.passthrough, output: { ...output, live: false } }
@@ -729,7 +784,7 @@ export async function reportersFor(
     const reporters = built
       .toSorted((a, b) => Number(a.writes !== undefined) - Number(b.writes !== undefined))
       .map((entry) => entry.reporter)
-    const blob = built.map((entry) => entry.reporter).find(isBlob)
+    const blob = built.find((entry) => entry.blob !== undefined)?.blob
     return {
       reporters,
       ...(blob === undefined ? {} : { blob }),

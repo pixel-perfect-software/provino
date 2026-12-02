@@ -16,9 +16,8 @@ import type { FileFilter, Reporter, ReporterBus, RunSummary, SerializedError } f
 import type { ProvinoChoiceOptions, ReporterChoice, RunOptions, RunResult } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
 import { hookTerminal, streamOver } from './live-terminal.ts'
-import { loadMerge, playMerge } from './merge-reports.ts'
+import { checkMergeReports } from './merge-flags.ts'
 import { type DisplayOptions, reportersFor, type TextExtras } from './reporters.ts'
-import { UsageError } from './usage-error.ts'
 
 /**
  * What a run of an already-resolved project needs: the part of a run that `run()` (a
@@ -138,6 +137,13 @@ export function timingsOf(options: {
  */
 export async function executeProject(options: ExecuteOptions): Promise<RunResult> {
   const { project, cwd, stdout, stderr } = options
+  checkMergeReports({
+    mergeReports: options.mergeReports,
+    watch: options.session !== undefined,
+    shard: options.shard !== undefined,
+    timingsFile: options.timings?.file !== undefined,
+    updateTimings: options.timings?.update === true,
+  })
   // What reporters threw (the bus tells every other reporter as an `error` of source `reporter`).
   const thrown: SerializedError[] = []
   const chosen = await reportersFor(options.reporters, {
@@ -151,27 +157,31 @@ export async function executeProject(options: ExecuteOptions): Promise<RunResult
     ...(options.views === undefined ? {} : { views: options.views }),
     ...(options.session === undefined ? {} : { watch: true as const }),
     ...(options.fileCount === undefined ? {} : { fileCount: options.fileCount }),
+    ...(options.mergeReports === undefined ? {} : { merging: true }),
     blob: {
       ...(options.blobDir === undefined ? {} : { dir: options.blobDir }),
       coverage: options.coverage !== undefined,
     },
   })
-  if (chosen.blob !== undefined && options.mergeReports !== undefined) {
-    chosen.terminal?.restore()
-    throw new UsageError('--merge-reports plays blob reports: it can not also write one (blob)')
-  }
-  // A shard that writes a blob reports no coverage and checks no threshold: the merge does, over
-  // every shard's raw takes.
-  const blobbing = chosen.blob !== undefined
-  const runOptions: ExecuteOptions = blobbing
-    ? {
-        ...options,
-        ...(options.coverage === undefined
-          ? {}
-          : { coverage: { rawOnly: true, onTake: (raw) => chosen.blob?.takeCoverage(raw) } }),
-      }
-    : options
-  const keep = (reporter: Reporter): boolean => !blobbing || reporter.name !== 'coverage'
+  // A shard that writes a blob reports no coverage and checks no threshold (so the coverage
+  // reporter has nothing to write): the merge does, over every shard's raw takes, which go to the
+  // blob as well as to the caller's own `onTake`.
+  const { blob } = chosen
+  const { coverage } = options
+  const runOptions: ExecuteOptions =
+    blob === undefined || coverage === undefined
+      ? options
+      : {
+          ...options,
+          coverage: {
+            ...coverage,
+            rawOnly: true,
+            onTake: (raw) => {
+              coverage.onTake?.(raw)
+              blob.takeCoverage(raw)
+            },
+          },
+        }
   // Hooked as soon as the terminal exists, so nothing after this leaves it hidden.
   const { terminal } = chosen
   let unhook = terminal === undefined ? undefined : hookTerminal(terminal, stderr)
@@ -190,8 +200,8 @@ export async function executeProject(options: ExecuteOptions): Promise<RunResult
           } satisfies Reporter,
         ]
       : []),
-    ...(options.leadingReporters ?? []).filter(keep),
-    ...chosen.reporters.filter(keep),
+    ...(options.leadingReporters ?? []),
+    ...chosen.reporters,
   ])
 
   // With a live footer, the workers' own stderr goes above it, at the next frame.
@@ -214,7 +224,7 @@ export async function executeProject(options: ExecuteOptions): Promise<RunResult
   } finally {
     restoreTerminal()
     // A blob left open by a run that ended without `run:end` is closed and removed.
-    await chosen.blob?.abandon()
+    await blob?.abandon()
   }
 
   // A reporter that failed (a JSON file that couldn't be written) fails the run. The default
@@ -270,6 +280,8 @@ async function run(
   }
   if (options.session !== undefined) return options.session.run(perRun)
   if (options.mergeReports !== undefined) {
+    // Loaded only for a merge, as the blob module behind it is.
+    const { loadMerge, playMerge } = await import('./merge-reports.ts')
     const merge = await loadMerge(options.mergeReports, cwd)
     return playMerge({
       merge,

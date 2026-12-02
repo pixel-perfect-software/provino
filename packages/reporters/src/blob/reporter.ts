@@ -1,13 +1,15 @@
-import { randomBytes } from 'node:crypto'
-import { mkdir, open, rename, rm } from 'node:fs/promises'
+import { type FileHandle, mkdir, open, rename, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import type { RawCoverage, Reporter, ReporterEvents, RunInfo } from '@provino/types'
+import type { RawCoverage, Reporter, ReporterHandlers, RunInfo } from '@provino/types'
+import { DEFAULT_BLOB_DIR } from '../blob-dir.ts'
+import { temporaryPath } from '../internal/write-file.ts'
 import {
+  BLOB_EVENTS,
   BLOB_FORMAT,
   BlobError,
-  type BlobEventName,
   type BlobHeader,
   type BlobLine,
+  type BlobRun,
   blobFileName,
 } from './format.ts'
 
@@ -16,12 +18,17 @@ import {
  * @public
  */
 export interface BlobReporterOptions {
-  /** The directory the run's blob goes in (created). A run writes one file: `blob.jsonl`, or `blob-<i>-of-<n>.jsonl` for a shard. */
-  readonly outputDir: string
+  /**
+   * The directory the run's blob goes in (created; default `blob-report`). A run writes one file:
+   * `blob.jsonl`, or `blob-<i>-of-<n>.jsonl` for a shard.
+   */
+  readonly outputDir?: string
   /** The Provino version, recorded so a merge refuses a set from two versions. */
   readonly version: string
   /** Whether the run collects coverage: its raw takes (`takeCoverage`) are kept in the file. */
   readonly coverage?: boolean
+  /** What ties this run's shards together (its commit, its id), recorded so a merge can check it. */
+  readonly run?: BlobRun
 }
 
 /**
@@ -33,8 +40,6 @@ export interface BlobReporter extends Reporter {
   takeCoverage(raw: RawCoverage): void
   /** Closes the file and removes it unless `run:end` finished it: for a run that ended without one. */
   abandon(): Promise<void>
-  /** The file the run wrote, once `run:end` has been handled. */
-  written(): string | undefined
 }
 
 /** Written to the file in pieces about this big, so a long run holds a bounded buffer. */
@@ -54,15 +59,16 @@ const FLUSH_BYTES = 256 * 1024
  * @public
  */
 export function blobReporter(options: BlobReporterOptions): BlobReporter {
-  const directory = resolve(options.outputDir)
+  const directory = resolve(options.outputDir ?? DEFAULT_BLOB_DIR)
   let temp: string | undefined
   let target: string | undefined
-  let handle: Awaited<ReturnType<typeof open>> | undefined
+  let handle: FileHandle | undefined
   let buffer = ''
   /** Writes in order; each failure is kept and thrown at `run:end`. */
   let chain: Promise<void> = Promise.resolve()
   let failure: unknown
-  let done: string | undefined
+  /** Set once the file is renamed to its name: nothing is left to remove. */
+  let finished = false
 
   const flush = (): Promise<void> => {
     const chunk = buffer
@@ -87,12 +93,8 @@ export function blobReporter(options: BlobReporterOptions): BlobReporter {
     return buffer.length >= FLUSH_BYTES ? flush() : undefined
   }
 
-  const keep =
-    <K extends BlobEventName>(name: K) =>
-    (...args: ReporterEvents[K]): Promise<void> | undefined =>
-      append(['e', name, args])
-
   async function discard(): Promise<void> {
+    if (finished) return
     const file = handle
     handle = undefined
     buffer = ''
@@ -101,14 +103,24 @@ export function blobReporter(options: BlobReporterOptions): BlobReporter {
     if (temp !== undefined) await rm(temp, { force: true })
   }
 
+  // One handler per kept event, each writing its arguments as they came. What a reporter threw is
+  // each run's own business, not part of its result. `fromEntries` loses the per-name types the
+  // handlers have: each takes its event's arguments as `unknown[]` and writes them as they are.
+  const kept = Object.fromEntries(
+    BLOB_EVENTS.map((name) => [
+      name,
+      (...args: unknown[]) =>
+        name === 'error' && args[1] === 'reporter' ? undefined : append(['e', name, args]),
+    ]),
+  ) as ReporterHandlers
+
   return {
+    ...kept,
     name: 'blob',
 
     takeCoverage(raw) {
       void append(['t', raw])
     },
-
-    written: () => done,
 
     abandon: discard,
 
@@ -120,35 +132,18 @@ export function blobReporter(options: BlobReporterOptions): BlobReporter {
         )
       }
       target = join(directory, blobFileName(info.shard))
-      temp = `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`
+      temp = temporaryPath(target)
       await mkdir(directory, { recursive: true })
       handle = await open(temp, 'wx')
       const header: BlobHeader = {
         format: BLOB_FORMAT,
         provino: options.version,
         coverage: options.coverage === true,
+        run: options.run ?? {},
         info,
         files,
       }
       await append(['h', header])
-    },
-
-    'file:queued': keep('file:queued'),
-    'file:start': keep('file:start'),
-    'file:collected': keep('file:collected'),
-    'task:start': keep('task:start'),
-    'test:attempt-start': keep('test:attempt-start'),
-    'test:attempt-end': keep('test:attempt-end'),
-    'task:end': keep('task:end'),
-    'hook:start': keep('hook:start'),
-    'hook:end': keep('hook:end'),
-    annotation: keep('annotation'),
-    console: keep('console'),
-    unhandled: keep('unhandled'),
-    'file:end': keep('file:end'),
-    // What a reporter threw is each run's own business, not part of its result.
-    error(error, origin) {
-      return origin === 'reporter' ? undefined : append(['e', 'error', [error, origin]])
     },
 
     async 'run:end'(summary) {
@@ -163,7 +158,7 @@ export function blobReporter(options: BlobReporterOptions): BlobReporter {
         handle = undefined
         await file.close()
         await rename(temp, target)
-        done = target
+        finished = true
       } catch (error) {
         await discard()
         throw error

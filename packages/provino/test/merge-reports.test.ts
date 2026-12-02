@@ -5,8 +5,10 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { Reporter } from '@provino/types'
 import { describe, test } from 'provino'
-import { nativeProject, once, runBin } from './support.ts'
+import { run as runInProcess } from './node-entry.ts'
+import { Collect, nativeProject, once, QUIET_ENV, runBin } from './support.ts'
 
 const SRC: Readonly<Record<string, string>> = {
   'src/shared.ts': 'export const twice = (n: number): number => (n > 0 ? n * 2 : 0)\n',
@@ -89,16 +91,19 @@ function byName(results: unknown): unknown {
 
 const SHARDS = [1, 2, 3, 4] as const
 
+/** The same under both commands. */
+const COVERAGE_FLAG = '--coverage'
+const COVERAGE_FILE = 'coverage/coverage-final.json'
+const shardFlag = (index: number): string => `--shard=${index}/4`
+
 interface Way {
   /** The command and what it reads its project from. */
   readonly command: readonly string[]
   /** What the command adds to write the run's `json` report to `file`. */
   readonly json: (file: string) => readonly string[]
   readonly blob: readonly string[]
-  readonly coverageFlag: string
-  readonly shard: (index: number) => string
-  /** Where the coverage reporters wrote, from the project. */
-  readonly coverage: string
+  /** The exit code of a usage error: Provino's 2, or Jest's 1 under `provino jest`. */
+  readonly usage: number
   readonly read: (dir: string, file: string) => Promise<unknown>
 }
 
@@ -107,20 +112,21 @@ const WAYS: Readonly<Record<'run' | 'jest', Way>> = {
     command: ['run', '--config', 'provino.config.mjs', '--maxWorkers', '2'],
     json: (file) => ['--reporter', 'json', '--outputFile', file],
     blob: ['--reporter', 'blob'],
-    coverageFlag: '--coverage',
-    shard: (index) => `--shard=${index}/4`,
-    coverage: 'coverage/coverage-final.json',
+    usage: 2,
     read: async (dir, file) => untimed(await readJson(dir, file)),
   },
   jest: {
     command: ['jest', '--config', 'jest.config.json', '--ci', '--maxWorkers=2'],
     json: (file) => ['--json', `--outputFile=${file}`],
     blob: ['--reporters=blob'],
-    coverageFlag: '--coverage',
-    shard: (index) => `--shard=${index}/4`,
-    coverage: 'coverage/coverage-final.json',
+    usage: 1,
     read: async (dir, file) => byName(await readJson(dir, file)),
   },
+}
+
+/** What a run printed, for an assertion's message. */
+function out(ended: { readonly stdout: string; readonly stderr: string }): string {
+  return `${ended.stdout}\n${ended.stderr}`
 }
 
 async function project(
@@ -148,19 +154,19 @@ describe('--reporter blob and --merge-reports', () => {
     describe(`provino ${name}`, () => {
       test('4 merged shards give the json report, and the coverage, of one unsharded run', async () => {
         const { dir, way } = await project(name, FILES)
-        const one = await run(dir, [...way.command, ...way.json('one.json'), way.coverageFlag])
-        assert.equal(one.status, 1, `${one.stdout}\n${one.stderr}`)
-        const coverageOne = await readJson(dir, way.coverage)
+        const one = await run(dir, [...way.command, ...way.json('one.json'), COVERAGE_FLAG])
+        assert.equal(one.status, 1, out(one))
+        const coverageOne = await readJson(dir, COVERAGE_FILE)
         await rm(join(dir, 'coverage'), { recursive: true })
 
         for (const index of SHARDS) {
           const shard = await run(dir, [
             ...way.command,
-            way.shard(index),
+            shardFlag(index),
             ...way.blob,
             '--blob-dir',
             'blobs',
-            way.coverageFlag,
+            COVERAGE_FLAG,
           ])
           // A shard fails for its own failing file only.
           assert.ok(shard.status === 0 || shard.status === 1, shard.stderr)
@@ -179,23 +185,48 @@ describe('--reporter blob and --merge-reports', () => {
           ...way.command,
           '--merge-reports=blobs',
           ...way.json('merged.json'),
-          way.coverageFlag,
+          COVERAGE_FLAG,
         ])
-        assert.equal(merged.status, one.status, `${merged.stdout}\n${merged.stderr}`)
+        assert.equal(merged.status, one.status, out(merged))
         assert.deepEqual(await way.read(dir, 'merged.json'), await way.read(dir, 'one.json'))
-        assert.deepEqual(await readJson(dir, way.coverage), coverageOne)
+        assert.deepEqual(await readJson(dir, COVERAGE_FILE), coverageOne)
+
+        // Blobs that hold coverage, merged with coverage off, would check no threshold: refused.
+        const uncovered = await run(dir, [...way.command, '--merge-reports=blobs'])
+        assert.equal(uncovered.status, way.usage, out(uncovered))
+        assert.match(
+          uncovered.stderr,
+          /the shards collected coverage, but this merge has coverage off/,
+        )
+      })
+
+      test('--watch, --shard, --timings and --update-timings are refused beside --merge-reports', async () => {
+        const { dir, way } = await project(name, PASSING)
+        for (const extra of [
+          ['--watch'],
+          [shardFlag(1)],
+          ['--timings', 't.json'],
+          ['--update-timings'],
+        ]) {
+          const ended = await run(dir, [...way.command, '--merge-reports', ...extra])
+          assert.equal(ended.status, way.usage, `${extra.join(' ')}: ${out(ended)}`)
+          assert.match(
+            ended.stderr,
+            /--merge-reports (runs no test, so --[a-z-]+ has nothing to act on|in watch mode)/,
+          )
+        }
       })
 
       test('the merge runs no test, and a bare --merge-reports reads blob-report', async () => {
         const { dir, way } = await project(name, PASSING)
         for (const index of SHARDS) {
-          const shard = await run(dir, [...way.command, way.shard(index), ...way.blob])
+          const shard = await run(dir, [...way.command, shardFlag(index), ...way.blob])
           assert.equal(shard.status, 0, shard.stderr)
         }
         // The tests are gone: only the blobs can say they passed.
         await rm(join(dir, 'tests'), { recursive: true })
         const merged = await run(dir, [...way.command, '--merge-reports'])
-        assert.equal(merged.status, 0, `${merged.stdout}\n${merged.stderr}`)
+        assert.equal(merged.status, 0, out(merged))
         assert.match(merged.stderr, /Tests:\s+.*\d+ passed/)
       })
 
@@ -203,19 +234,65 @@ describe('--reporter blob and --merge-reports', () => {
         const { dir, way } = await project(name, PASSING, {
           thresholds: { statements: 100 },
         })
-        const args = [...way.command, way.coverageFlag]
+        const args = [...way.command, COVERAGE_FLAG]
         const one = await run(dir, args)
-        assert.equal(one.status, 1, `${one.stdout}\n${one.stderr}`)
+        assert.equal(one.status, 1, out(one))
         for (const index of SHARDS) {
-          const shard = await run(dir, [...args, way.shard(index), ...way.blob])
+          const shard = await run(dir, [...args, shardFlag(index), ...way.blob])
           assert.equal(shard.status, 0, `shard ${index}: ${shard.stderr}`)
         }
         const merged = await run(dir, [...args, '--merge-reports'])
-        assert.equal(merged.status, 1, `${merged.stdout}\n${merged.stderr}`)
+        assert.equal(merged.status, 1, out(merged))
         assert.equal(merged.stderr.includes('threshold'), one.stderr.includes('threshold'))
       })
     })
   }
+
+  describe('run()', () => {
+    test('refuses a shard, the timings file and its update beside mergeReports', async () => {
+      const { dir } = await project('run', PASSING)
+      for (const extra of [
+        { shard: { index: 1, count: 4 } },
+        { timingsFile: 't.json' },
+        { updateTimings: true },
+      ] as const) {
+        const stderr = new Collect()
+        const result = await runInProcess({
+          config: join(dir, 'provino.config.mjs'),
+          cwd: dir,
+          env: QUIET_ENV,
+          stderr,
+          mergeReports: 'blob-report',
+          ...extra,
+        })
+        assert.equal(result.exitCode, 2, stderr.text)
+        assert.match(stderr.text, /--merge-reports runs no test/)
+      }
+    })
+
+    test('a reporter of the caller’s named coverage still hears a run that writes a blob', async () => {
+      const { dir } = await project('run', PASSING)
+      let ended = false
+      const mine: Reporter = {
+        name: 'coverage',
+        'run:end': () => {
+          ended = true
+        },
+      }
+      const stderr = new Collect()
+      const result = await runInProcess({
+        config: join(dir, 'provino.config.mjs'),
+        cwd: dir,
+        env: QUIET_ENV,
+        stderr,
+        coverage: true,
+        reporters: [['blob', { outputDir: 'mine' }], mine],
+      })
+      assert.equal(result.exitCode, 0, stderr.text)
+      assert.equal(ended, true, 'the reporter named coverage was dropped')
+      assert.deepEqual(await readdir(join(dir, 'mine')), ['blob.jsonl'])
+    })
+  })
 
   describe('refuses what is not the shards of one run', () => {
     const way = WAYS.run
@@ -223,7 +300,7 @@ describe('--reporter blob and --merge-reports', () => {
     const made = once(async () => {
       const { dir } = await project('run', PASSING)
       for (const index of SHARDS) {
-        const shard = await run(dir, [...way.command, way.shard(index), ...way.blob])
+        const shard = await run(dir, [...way.command, shardFlag(index), ...way.blob])
         assert.equal(shard.status, 0, shard.stderr)
       }
       await cp(join(dir, 'blob-report'), join(dir, 'pristine'), { recursive: true })
@@ -295,7 +372,7 @@ describe('--reporter blob and --merge-reports', () => {
       const both = await run(dir, [...way.command, '--merge-reports', ...way.blob])
       assert.equal(both.status, 2)
       assert.match(both.stderr, /can not also write one/)
-      const bare = await run(dir, [...way.command, '--merge-reports', way.coverageFlag])
+      const bare = await run(dir, [...way.command, '--merge-reports', COVERAGE_FLAG])
       assert.equal(bare.status, 2)
       assert.match(bare.stderr, /the blobs hold none/)
     })
