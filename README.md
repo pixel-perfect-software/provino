@@ -136,7 +136,7 @@ It reads your `jest.config.*` and transformers, writes snapshot files as Jest do
 
 ## 🚧 Not in place yet
 
-A native project has no `happy-dom` environment, no `isolation: 'realm'` and no coverage from saved reports (`--merge-reports`) yet (all Planned), and `snapshotResolver` and `toMatchFileSnapshot` are Not planned. [Provino-native projects](wiki/native.md#not-there-yet) has the table.
+A native project has no `isolation: 'realm'` and no coverage from saved reports (`--merge-reports`) yet (all Planned), and `snapshotResolver` and `toMatchFileSnapshot` are Not planned. [Provino-native projects](wiki/native.md#not-there-yet) has the table.
 
 Under `provino jest`, a flag Provino can't run yet is refused by name, and [Jest compatibility](wiki/compatibility.md) lists every gap. `provino vitest` runs much of a Vitest project's command line, but it isn't a supported path yet; a Vitest suite can move to [native](wiki/native.md).
 

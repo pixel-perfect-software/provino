@@ -9,6 +9,7 @@
       "@provino/coverage",
       "@provino/dialect-jest",
       "@provino/dialect-vitest",
+      "@provino/env-happy-dom",
       "@provino/env-jsdom",
       "@provino/env-node",
       "@provino/env-shared",

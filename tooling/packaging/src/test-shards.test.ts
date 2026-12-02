@@ -52,6 +52,7 @@ const WEIGHTS: Readonly<Record<string, number | readonly number[]>> = {
   '@provino/loader': 38,
   '@provino/lazy': 23,
   '@provino/env-jsdom': 21,
+  '@provino/env-happy-dom': 8,
   '@provino/core': 20,
   '@provino/timers': 15,
   '@provino/env-shared': 12,

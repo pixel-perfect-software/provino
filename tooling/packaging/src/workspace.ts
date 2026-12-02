@@ -63,6 +63,7 @@ export const SEMVER_PACKAGES: readonly string[] = [
   'provino',
   '@provino/dialect-jest',
   '@provino/dialect-vitest',
+  '@provino/env-happy-dom',
   '@provino/env-jsdom',
   '@provino/env-node',
   '@provino/types',

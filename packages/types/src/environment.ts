@@ -241,9 +241,17 @@ export interface EnvironmentOptionsMap {
     readonly jsdom?: Readonly<Record<string, unknown>>
   }
   readonly 'happy-dom': {
+    /** The window's `location`. Default `http://localhost:3000`. */
     readonly url?: string
+    /** The window's `innerWidth`. happy-dom's default when absent. */
     readonly width?: number
+    /** The window's `innerHeight`. happy-dom's default when absent. */
     readonly height?: number
+    /**
+     * happy-dom's own `settings` bag. `disableErrorCapturing` is always forced to `true` (an error in
+     * the file's code is the runtime's to charge, not happy-dom's to capture), so a value set here
+     * for it is overridden.
+     */
     readonly settings?: Readonly<Record<string, unknown>>
   }
 }

@@ -15,6 +15,7 @@
     { "path": "../coverage" },
     { "path": "../dialect-jest" },
     { "path": "../dialect-vitest" },
+    { "path": "../env-happy-dom" },
     { "path": "../env-jsdom" },
     { "path": "../env-node" },
     { "path": "../lazy" },
