@@ -1,5 +1,5 @@
 // @provino/config: loads a config file and resolves its project or projects (T1.4, B27d). Not
-// built yet: `plugins`, `alsoServe`, and the Oxc fallback for a `.ts` file Node can't load (T1.4).
+// built yet: `plugins`, `alsoServe` (T1.4).
 
 export { hasProvinoTag } from '@provino/transform'
 export { type ResolvedCoverage, withCoverage } from './coverage.ts'

@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { extname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ConfigEnv, ProvinoConfigInput } from '@provino/types'
 import { ConfigError } from './errors.ts'
-import { describe, isRecord } from './internal/input.ts'
+import { describe, isRecord, messageOf } from './internal/input.ts'
+import {
+  importViaOxc,
+  isNodeRefusal,
+  TS_EXTENSIONS,
+  watchNodeAttempt,
+} from './internal/oxc-import.ts'
 import { type ResolvedProject, type ResolveProjectOptions, resolveProject } from './resolve.ts'
 
 /** What `loadProject` does when the caller gives no `ConfigEnv`. */
@@ -73,6 +79,34 @@ function importFresh(file: string): Promise<unknown> {
 }
 
 /**
+ * `importFresh` for a config. A TypeScript config goes through Provino's Oxc transform
+ * (`importViaOxc`) when this Node doesn't strip types (22.15 to 22.17), or when Node's refusal of
+ * the config or of a file it imports (an `enum`, a namespace with values, a parameter property)
+ * comes before any of it has run. A refusal after that, from a `require` or a dynamic `import()`
+ * the running config made, is not retried: a config's top-level code never runs twice. It is
+ * thrown with a message that says so.
+ */
+async function importWithTypeScriptFallback(file: string): Promise<unknown> {
+  if (!TS_EXTENSIONS.has(extname(file))) return importFresh(file)
+  if (!process.features.typescript) return importViaOxc(file, importFresh)
+  const attempt = watchNodeAttempt(file)
+  try {
+    return await importFresh(file)
+  } catch (error) {
+    if (!isNodeRefusal(error)) throw error
+    if (attempt.started()) {
+      throw new Error(
+        `Node can't load a TypeScript file this config imports once it is running (${messageOf(error)}). Provino doesn't run a config twice, so it can't retry through its own transform: import the file at the top of the config, or keep it to syntax Node strips (no enum, no namespace with values, no parameter property).`,
+        { cause: error },
+      )
+    }
+  } finally {
+    attempt.stop()
+  }
+  return importViaOxc(file, importFresh)
+}
+
+/**
  * A CommonJS file compiled from `export default` (tsc, Babel) sets `exports.__esModule = true` and
  * `exports.default = …`, which Node's ESM loader hands over as `default` = the whole `exports`
  * object. Unwraps it as Jest's `interopRequireDefault` does. Also how the coordinator reads the
@@ -86,24 +120,17 @@ export function interopDefault(value: unknown): unknown {
 }
 
 /**
- * Imports a `provino.config.*` and returns its default export, unwrapped as
- * `interopRequireDefault` does for a CommonJS file compiled from `export default`: how
- * `loadConfigFile` reads it (build-plan §6). The Jest dialect reads Jest's files as jest-util's
- * `requireOrImportModule` does instead (cached, as in Jest). Node's own loader reads the file, so
- * `.mjs`, `.js` (per the nearest `package.json`'s `type`), `.mts` and `.ts` load as Node loads them
- * (type stripping needs Node 22.18+, or `--experimental-strip-types`). Every call reads the file
- * again (see `freshUrl`).
- *
- * Throws `ConfigError`: `CONFIG_LOAD_FAILED` when the import throws (the error is the `cause`),
- * `CONFIG_INVALID` when the module has no default export. Exported for dialect readers that load a
- * runner's own config file the same way (the Vitest dialect's `load.ts`, B25c).
- * @internal
+ * Imports `path` with `importer` and returns its default export, unwrapped as
+ * `interopRequireDefault` does for a CommonJS file compiled from `export default`.
  */
-export async function importConfigModule(path: string): Promise<unknown> {
+async function importDefault(
+  path: string,
+  importer: (file: string) => Promise<unknown>,
+): Promise<unknown> {
   const file = resolve(path)
   let namespace: unknown
   try {
-    namespace = await importFresh(file)
+    namespace = await importer(file)
   } catch (cause) {
     throw new ConfigError('CONFIG_LOAD_FAILED', `can't load the config file "${file}"`, { cause })
   }
@@ -117,10 +144,29 @@ export async function importConfigModule(path: string): Promise<unknown> {
 }
 
 /**
+ * Imports a config file and returns its default export, unwrapped as `interopRequireDefault`
+ * does for a CommonJS file compiled from `export default`. The Jest dialect reads Jest's files as
+ * jest-util's `requireOrImportModule` does instead (cached, as in Jest). Node's own loader reads
+ * the file, so `.mjs`, `.js` (per the nearest `package.json`'s `type`), `.mts` and `.ts` load as
+ * Node loads them, and a TypeScript file Node can't take is an error: `loadConfigFile`'s Oxc
+ * fallback is not here, since a dialect reader that calls this installs hooks of its own. Every
+ * call reads the file again (see `freshUrl`).
+ *
+ * Throws `ConfigError`: `CONFIG_LOAD_FAILED` when the import throws (the error is the `cause`),
+ * `CONFIG_INVALID` when the module has no default export. Exported for dialect readers that load a
+ * runner's own config file the same way (the Vitest dialect's `load.ts`, B25c).
+ * @internal
+ */
+export function importConfigModule(path: string): Promise<unknown> {
+  return importDefault(path, importFresh)
+}
+
+/**
  * Imports a config file and returns what its default export gives: the object itself, or what a
  * function (sync or async) returns when called with `env`. The import is `importConfigModule`'s,
- * so a file edited between two calls in one process gives the new contents (the modules it
- * imports are still cached by Node).
+ * except that a TypeScript file Node can't take loads through Oxc
+ * (`importWithTypeScriptFallback`). A file edited between two calls in one process gives the new
+ * contents (the modules it imports are still cached by Node).
  *
  * Throws `ConfigError`: `CONFIG_LOAD_FAILED` when the import or the function throws (the error is
  * the `cause`), `CONFIG_INVALID` when there is no default export or it doesn't give an object. The
@@ -129,7 +175,7 @@ export async function importConfigModule(path: string): Promise<unknown> {
  */
 export async function loadConfigFile(path: string, env: ConfigEnv): Promise<ProvinoConfigInput> {
   const file = resolve(path)
-  let value = await importConfigModule(file)
+  let value = await importDefault(file, importWithTypeScriptFallback)
   if (typeof value === 'function') {
     try {
       value = await value(env)

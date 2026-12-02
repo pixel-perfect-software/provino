@@ -8,9 +8,9 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { describe, test } from 'node:test'
 import {
-  checkedOnNode,
   defaultFixturesRoot,
   findFixtures,
+  notCheckedOnNodeReason,
   readFixture,
   testFilesFor,
 } from './fixture.ts'
@@ -58,9 +58,8 @@ test('the tests named as having no location belong to pairs in the corpus', () =
 for (const fixture of fixtures) {
   describe(fixture.id, () => {
     for (const profile of fixture.manifest.runners) {
-      const skip = checkedOnNode(fixture.manifest, profile)
-        ? false
-        : `the ${profile} golden is checked on Node ${fixture.manifest.nodeMajors?.[profile]?.join(', ')} only`
+      const reason = notCheckedOnNodeReason(fixture.manifest, profile)
+      const skip = reason === false ? false : `the ${profile} golden is ${reason}`
       test(profile, { skip }, async () => {
         const label = pairLabel(fixture, profile)
         const golden = await readGolden(fixture.dir, profile)

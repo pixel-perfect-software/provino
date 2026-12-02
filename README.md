@@ -105,7 +105,7 @@ pnpm exec provino            # run every test file
 pnpm exec provino --watch    # rerun the files a change reaches
 ```
 
-A `.ts` config needs Node 22.18 or later; on 22.15 to 22.17 use `provino.config.mjs` ([why](wiki/native.md#the-config)). [Provino-native projects](wiki/native.md) has the config keys, the test API, mocks and watch mode.
+A `.ts` config loads on every supported Node ([how](wiki/native.md#the-config)). [Provino-native projects](wiki/native.md) has the config keys, the test API, mocks and watch mode.
 
 ### Coming from Jest
 
