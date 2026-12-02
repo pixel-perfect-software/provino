@@ -100,7 +100,7 @@ A `.ts` config loads on every supported Node. Node reads it when it can strip th
 
 Reporters are not config keys: name them on the command line (`--reporter`). A key the config does not know is a usage error that names the nearest one: `unknown config key "incude"; did you mean "include"?` (exit 2). A non-empty `plugins` or `alsoServe` is refused by name too.
 
-Naming a dialect (`dialect: 'jest'`) makes the project a Jest project, which needs [`@provino/dialect-jest`](compatibility.md) installed.
+Naming a dialect (`dialect: 'jest'`) makes the project a Jest project, which needs [`@provino/dialect-jest`](compatibility.md) installed. The name type-checks once the add-on's types are in your program: add `import type {} from '@provino/dialect-jest'` to the config. The config types (`ProvinoConfigInput`, `ConfigCoverage`, `PoolKind` and the rest) come from `provino/config`, the environments' options from `provino/environment` and the reporter types from `provino/reporters`; nothing you write needs `@provino/types`.
 
 ### define
 
