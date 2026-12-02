@@ -244,6 +244,7 @@ export async function createWatchSession(
         detach()
         return Promise.resolve()
       },
+      cancelRunning: (reason) => pool.cancelRunning(reason),
       interrupt: (interruptOptions) => pool.interrupt(interruptOptions),
       retire: (which) => pool.retire(which),
       resetFailures: () => pool.resetFailures(),

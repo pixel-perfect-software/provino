@@ -267,9 +267,9 @@ export interface RunProjectOptions {
    * End the run once this many tests have failed (`--bail`). When it is checked is the policy's
    * `orchestrator.bail.checkAfter` (the first project's): after each file (Jest: the files that
    * have ended are all reported, the others are never started, the files still running are killed
-   * and, as in Jest, not reported, and the run ends `failed`), or after each test (Vitest: no
-   * file starts, and the files running go on to their end, since a running file can't be
-   * cancelled before T5.12).
+   * and, as in Jest, not reported, and the run ends `failed`), or after each test (the neutral
+   * policy and Vitest: no file starts, and the files running are cancelled: each stops its
+   * running test, skips the rest as `cancelled`, and is reported with what it ran).
    */
   readonly bail?: { readonly count: number }
   /**
@@ -1059,14 +1059,18 @@ export async function runProjectsOn(
     failedTests += count
     checkBail()
   }
-  /** Reached `bail.count`: no more files start, and under Jest's rule the running ones are killed. */
+  /**
+   * Reached `bail.count`: no more files start. Under Jest's rule (checked after each file) the
+   * running files are killed, as Jest's own exit does; under the rule checked after each test they
+   * are cancelled (T5.12): each stops its running test, skips the rest as `cancelled` and is
+   * reported with what it ran.
+   */
   function checkBail(): void {
     if (bail === undefined || bailed || failedTests < bail.count) return
     bailed = true
     pool.cancelQueued()
-    // A file already running can't be cancelled before T5.12: Jest's rule (checked after each
-    // file) kills it, as Jest's own exit does; Vitest's (after each test) lets it end.
     if (bailAfter === 'file') void pool.close()
+    else pool.cancelRunning('bail')
   }
   let handles: OpenHandleTracker | undefined
   /** Each queued file's run, once every file has been asked for. */

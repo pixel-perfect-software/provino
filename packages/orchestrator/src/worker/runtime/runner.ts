@@ -618,6 +618,11 @@ function rethrow(errors: readonly unknown[], message: string): void {
  * slow coordinator by more than one file. `false` when `signal` aborted first (or already had):
  * a cancelled file never starts.
  */
+/** The text of a file's cancel: the message of what its signal was aborted with (`Cancelled: bail`). */
+function cancelReason(reason: unknown): string {
+  return reason instanceof Error ? reason.message : 'Cancelled'
+}
+
 async function writableUnlessAborted(
   sink: { writable(): Promise<void> },
   signal: AbortSignal,
@@ -1288,13 +1293,25 @@ export function createRuntimeRunner(): WorkerRunner {
         // An environment that listens (Jest's `handleTestEvent`) gets the file's lifecycle events.
         const environment = set.instance
         const listens = environment.onTestEvent !== undefined
-        await fileScope.run(thisFile, () =>
-          worker.runtime.runFile(job.file, {
-            fileId: job.fileId,
-            ...filtersOf(job, worker.shuffleSeed),
-            ...(listens ? { lifecycle: (event) => environment.onTestEvent?.(event) } : {}),
-          }),
-        )
+        // A `cancel` (a test-level bail, the coordinator going away) reaches core while the file
+        // runs (T5.12): its running test is given up and the tests left are skipped as cancelled.
+        const { signal } = context
+        const cancel = (): void => worker.runtime.cancel(cancelReason(signal.reason))
+        signal.addEventListener('abort', cancel, { once: true })
+        try {
+          const running = fileScope.run(thisFile, () =>
+            worker.runtime.runFile(job.file, {
+              fileId: job.fileId,
+              ...filtersOf(job, worker.shuffleSeed),
+              ...(listens ? { lifecycle: (event) => environment.onTestEvent?.(event) } : {}),
+            }),
+          )
+          // Aborted already (between the setup and here): the file starts cancelled.
+          if (signal.aborted) cancel()
+          await running
+        } finally {
+          signal.removeEventListener('abort', cancel)
+        }
         // A collect-only file ran no test: `finish` would save the file and report every stored
         // snapshot as unchecked. A file whose snapshots never opened reports none.
         if (job.collectOnly !== true) snapshotReport = openSnapshots?.lifecycle.finish() ?? null

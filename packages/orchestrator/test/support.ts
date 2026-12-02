@@ -419,6 +419,7 @@ export function recorder(): { reporter: Reporter; seen: Seen[] } {
         name: task.name,
         type: task.type,
         state: event.result.state,
+        ...(event.result.skipReason === undefined ? {} : { skipReason: event.result.skipReason }),
       }),
     console: (file, event) => note('console', file.fileId, file.path, { text: event.text }),
     'file:end': (result) =>

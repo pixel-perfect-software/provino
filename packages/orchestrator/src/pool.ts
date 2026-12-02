@@ -171,9 +171,15 @@ export interface Pool {
   /**
    * Gives up the files still waiting for a worker (they resolve `aborted`) and leaves the ones
    * already running alone: no file starts from now on. A run that bails by test count uses it,
-   * since a running file can't be cancelled before T5.12.
+   * with `cancelRunning`.
    */
   cancelQueued(): void
+  /**
+   * Sends `cancel` to every worker running a file (T5.12): each running file stops its running
+   * test, skips the tests left as `cancelled`, and ends with its `fileDone` as usual, so its
+   * outcome is `done` and its worker is kept. A test-level `bail` uses it after `cancelQueued`.
+   */
+  cancelRunning(reason: 'sigint' | 'bail' | 'watch-rerun'): void
   /**
    * Aborts what is waiting or running (a running file's worker is killed at once), stops every
    * worker (`stop`, the teardown timeout, SIGTERM, SIGKILL) and resolves once all have exited.
@@ -798,6 +804,11 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       // Nothing more will come, and what is left is running: idle workers have no next file.
       draining = true
       pump()
+    },
+    cancelRunning(reason) {
+      for (const slot of slots) {
+        if (slot.state === 'busy' && usable(slot)) slot.connection.cancel(reason)
+      }
     },
     interrupt(options) {
       settleWaiters({ type: 'aborted' })

@@ -80,6 +80,7 @@ const SKIP_REASONS: readonly SkipReason[] = [
   'name-filter',
   'condition',
   'dynamic',
+  'cancelled',
   'unknown',
 ]
 const STREAMS: readonly ConsoleEntry['stream'][] = ['stdout', 'stderr']

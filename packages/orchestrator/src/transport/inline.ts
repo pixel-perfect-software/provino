@@ -6,8 +6,8 @@
 // entry's `main` has settled and the link has closed. Killing one only closes the coordinator's end
 // of the link; the worker is told by its port's `close` event and tears itself down (`startWorker`'s
 // best-effort `runner.stop`), and `main` settles after that. The exit is reported then, so the next
-// inline worker in this process can install what this one released. A file that can't be cancelled
-// (T5.12) holds that stop back, so the wait is bounded by the teardown timeout.
+// inline worker in this process can install what this one released. A file the cancel can't end at
+// once (a hook, a synchronous loop) holds that stop back, so the wait is bounded by the teardown timeout.
 import { MessageChannel } from 'node:worker_threads'
 import { messagePortLink } from '@provino/rpc'
 import type {
