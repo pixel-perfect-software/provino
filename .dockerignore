@@ -7,6 +7,11 @@ docs
 .tsc
 .refs
 .env*
-.claude
+# Gitignored private files only. The tracked files under .claude/ must stay: the image copies .git,
+# and a tracked file missing from the tree makes `git status` dirty, which a pinned run refuses.
+.claude/settings.local.json
+.claude/worktrees
+.claude/context/ai-context/handoff.md
+CLAUDE.local.md
 packages/bench/.results
 packages/bench/.suites
