@@ -270,6 +270,13 @@ export interface FixtureScm {
  */
 export interface FixtureBeforeRun {
   readonly argv: readonly string[]
+  /**
+   * The time each test file (root-relative path) is given in Jest's perf cache after this run, in
+   * ms; `null` removes the file's entry (`internal/perf-cache.ts`).
+   */
+  readonly timings?: Readonly<Record<string, number | null>>
+  /** Files this run leaves that the recorder removes after it (root-relative paths). */
+  readonly remove?: readonly string[]
 }
 
 /**
@@ -1163,8 +1170,10 @@ export function parseScmSteps(steps: unknown, source: string, field: string): Sc
 }
 
 /**
- * `before` is a non-empty array of `{ argv }` (arrays of strings that set no option the recorder
- * owns), for a fixture that runs only Jest.
+ * `before` is a non-empty array of `{ argv, timings?, remove? }` (`argv` an array of strings that
+ * set no option the recorder owns; `timings` a non-empty object of root-relative test paths to a
+ * time in ms or `null`; `remove` a non-empty array of root-relative paths), for a fixture that
+ * runs only Jest.
  */
 function parseBefore(
   before: unknown,
@@ -1183,10 +1192,14 @@ function parseBefore(
     throw bad('must be a non-empty array of { "argv": [...] }')
   }
   return before.map((entry, index) => {
-    if (!isRecord(entry) || Object.keys(entry).length !== 1 || !('argv' in entry)) {
-      throw bad(`entry ${index} must be { "argv": [...] }`)
+    if (
+      !isRecord(entry) ||
+      !('argv' in entry) ||
+      Object.keys(entry).some((key) => !BEFORE_KEYS.includes(key))
+    ) {
+      throw bad(`entry ${index} must be { "argv": [...], "timings"?: {...}, "remove"?: [...] }`)
     }
-    const { argv } = entry
+    const { argv, timings, remove } = entry
     if (!Array.isArray(argv) || !argv.every((arg): arg is string => typeof arg === 'string')) {
       throw bad(`entry ${index} must give "argv" an array of strings`)
     }
@@ -1194,8 +1207,49 @@ function parseBefore(
     if (owned !== undefined) {
       throw bad(`entry ${index} gives "${owned}", which the recorder or "mockCleanup" sets`)
     }
-    return { argv }
+    return {
+      argv,
+      ...(timings === undefined ? {} : { timings: parseBeforeTimings(timings, index, bad) }),
+      ...(remove === undefined ? {} : { remove: parseBeforeRemove(remove, index, bad) }),
+    }
   })
+}
+
+const BEFORE_KEYS: readonly string[] = ['argv', 'timings', 'remove']
+
+function parseBeforeTimings(
+  timings: unknown,
+  index: number,
+  bad: (reason: string) => HarnessError,
+): Record<string, number | null> {
+  if (!isRecord(timings) || Object.keys(timings).length === 0) {
+    throw bad(`entry ${index} must give "timings" a non-empty object of test paths to times`)
+  }
+  const parsed: Record<string, number | null> = {}
+  for (const [file, time] of Object.entries(timings)) {
+    if (!staysInside(file))
+      throw bad(`entry ${index} times "${file}", which is outside the fixture`)
+    if (time !== null && (typeof time !== 'number' || !Number.isFinite(time) || time < 0)) {
+      throw bad(`entry ${index} gives "${file}" a time that is not null or a number of ms`)
+    }
+    parsed[file] = time
+  }
+  return parsed
+}
+
+function parseBeforeRemove(
+  remove: unknown,
+  index: number,
+  bad: (reason: string) => HarnessError,
+): string[] {
+  if (
+    !Array.isArray(remove) ||
+    remove.length === 0 ||
+    !remove.every((file): file is string => typeof file === 'string' && staysInside(file))
+  ) {
+    throw bad(`entry ${index} must give "remove" a non-empty array of paths inside the fixture`)
+  }
+  return remove
 }
 
 const WATCH_FIELDS: readonly string[] = [

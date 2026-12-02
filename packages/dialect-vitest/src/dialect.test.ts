@@ -60,6 +60,13 @@ test('the context a test receives is a function that throws done`s deprecation',
   )
 })
 
+// Lazy variables are Provino's own API, so `lazy.readInBeforeAll` is Provino's: a test-scoped value
+// read in a suite hook is `LAZY_SCOPE`, as under the neutral policy. T1.7 claims it as own.
+test('readInBeforeAll is Provino`s own: a test-scoped read in a suite hook is an error', () => {
+  assert.equal(resolved.lazy.readInBeforeAll, 'error')
+  assert.equal(resolved.lazy.readInBeforeAll, neutralPolicy.lazy.readInBeforeAll)
+})
+
 test('the mock and module slices are whole, so none of their keys is left at the neutral value', () => {
   assert.deepEqual(Object.keys(vitestMockPolicy).sort(), Object.keys(neutralPolicy.mock).sort())
   assert.deepEqual(Object.keys(vitestModulePolicy).sort(), Object.keys(neutralPolicy.module).sort())

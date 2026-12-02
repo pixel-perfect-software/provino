@@ -1,0 +1,16 @@
+{
+  "description": "--findRelatedTests for two sources after a full run (`before`) that loaded both: src/literal.ts, which literal.test.ts requires by a string, and src/computed.ts, which computed.test.ts requires by a path it builds at run time. Jest selects by the static graph alone, so only literal.test.ts is listed. Jest only.",
+  "runners": ["jest"],
+  "before": [
+    {
+      "argv": []
+    }
+  ],
+  "run": {
+    "argv": {
+      "jest": ["--listTests", "--findRelatedTests", "src/literal.ts", "src/computed.ts"]
+    },
+    "capture": ["exitCode", "file:.harness-out/jest.json"],
+    "sortStdout": "json"
+  }
+}

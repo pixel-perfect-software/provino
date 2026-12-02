@@ -39,6 +39,7 @@ import {
   toGolden,
 } from './golden.ts'
 import { compareStrings, isNotFound, readIfExists } from './internal/guards.ts'
+import { seedPerfCache } from './internal/perf-cache.ts'
 import {
   assertCheckoutKeepsJestFrames,
   assertEarlierRunComplete,
@@ -606,6 +607,8 @@ async function runUnderRunner(
   const logs = { runLog: path.join(outDir, 'runs.jsonl'), doneLog: path.join(outDir, 'done.txt') }
 
   let commandArgs: (extra: readonly string[]) => string[]
+  // Where Jest keeps its perf cache, which a `before` entry's `timings` rewrite.
+  let jestCacheDirectory: string | undefined
   if (runner === 'jest') {
     // An exact run has no `--config`: Jest finds this file from the work directory, as it finds a
     // project's own.
@@ -615,6 +618,7 @@ async function runUnderRunner(
       ? path.join(workDir, 'jest.config.json')
       : path.join(outDir, 'jest.config.json')
     const config = jestConfig(workDir, TRANSFORMER_PATH, setupFile, configOptions)
+    jestCacheDirectory = config.cacheDirectory
     await writeFile(
       configFile,
       `${JSON.stringify(watch === undefined ? config : watchJestConfig(config, logs), null, 2)}\n`,
@@ -770,6 +774,17 @@ async function runUnderRunner(
     )
     await rm(outputFile, { force: true })
     await rm(traceFile, { force: true })
+    // The run has ended, so Jest's `cacheResults` has written its perf cache: give each file the
+    // fixture's time, so the captured run reads exact times.
+    if (entry.timings !== undefined) {
+      await seedPerfCache(
+        jestCacheDirectory ?? path.join(workDir, '.jest-cache'),
+        entry.timings,
+        [paths.realWorkDir, paths.workDir],
+        `${fixture.id} (${profile}, "before" run)`,
+      )
+    }
+    for (const file of entry.remove ?? []) await rm(path.join(workDir, file), { force: true })
   }
 
   const result = await runOnce(extraArgs, spec !== undefined)

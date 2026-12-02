@@ -1,0 +1,23 @@
+{
+  "description": "Where Jest's sequencer puts a file with no recorded time (T1.7, orchestrator.sequence.unknownFirst; @jest/test-sequencer's `sort`). The `before` run records the files' times, then the recorder replaces them (its `timings`: long.test.ts 300 ms, short.test.ts 200 ms, and no entry for new.test.ts) and removes the order.txt it wrote. The captured run is in band (one worker), so order.txt, which each test appends its file's name to, is the order Jest ran the files in: new.test.ts first, then the longest. Jest only.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "before": [
+    {
+      "argv": [],
+      "timings": {
+        "long.test.ts": 300,
+        "short.test.ts": 200,
+        "new.test.ts": null
+      },
+      "remove": ["order.txt"]
+    }
+  ],
+  "run": {
+    "capture": ["exitCode", "file:order.txt"]
+  }
+}

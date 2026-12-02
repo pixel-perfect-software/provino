@@ -125,6 +125,15 @@ export function capturedFile(golden: Golden, file: string): string {
   return text
 }
 
+/** A JSON file a black-box run left (`json:<path>` or the runner's results file), parsed. */
+export function capturedJson(golden: Golden, file: string): unknown {
+  const value = observedOf(golden).json?.[file]
+  if (value === undefined) {
+    throw new ObservationError(`${golden.suite} (${golden.runner}) left no JSON ${file}`)
+  }
+  return value
+}
+
 /** Picks the value whose case holds, or fails naming what the golden showed. */
 export function oneOf<T>(shown: unknown, cases: readonly (readonly [T, boolean])[]): T {
   const matching = cases.filter(([, holds]) => holds)
