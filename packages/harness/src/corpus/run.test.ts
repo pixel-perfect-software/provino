@@ -34,10 +34,12 @@ import {
 } from './run.ts'
 import {
   type Call,
+  CONTAINER_HOST,
   fakeDeps,
   finished,
   makeRepo,
   makeSubject,
+  SEATBELT_HOST,
   tempDir,
   writeTree,
 } from './test-support.ts'
@@ -421,6 +423,7 @@ test('the sandboxed run wraps the runner and the prepare steps in the same profi
   await runReference(repo, subject, 1, {
     workRoot: work,
     deps: spy,
+    isolation: SEATBELT_HOST,
     runSubject: async (options) => {
       wrapped = options.wrap?.('node', ['x.js'])
       return subjectResult()
@@ -435,6 +438,37 @@ test('the sandboxed run wraps the runner and the prepare steps in the same profi
   assert.equal(wrapped?.args[0], '-f')
   assert.equal(wrapped?.args[1], prepared[0]?.args[1], 'one profile for both')
   assert.deepEqual(wrapped?.args.slice(2), ['node', 'x.js'])
+})
+
+test('in the bench container the run has no wrap at all', async () => {
+  const { repo, work } = await workWithTree({ 'node_modules/.bin/build': '#!/bin/sh\n' })
+  let wrap: unknown = 'unset'
+  await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(
+      () => undefined,
+      fakeDeps(() => undefined, REAL),
+    ),
+    isolation: CONTAINER_HOST,
+    runSubject: async (options) => {
+      wrap = options.wrap
+      return subjectResult()
+    },
+  })
+  assert.equal(wrap, undefined)
+})
+
+test('a Linux host outside the container refuses the run', async () => {
+  const { repo, work } = await workWithTree({})
+  await assert.rejects(
+    runReference(repo, makeSubject(), 1, {
+      workRoot: work,
+      deps: fakeDeps(() => undefined, REAL),
+      isolation: { platform: 'linux', env: {} },
+      runSubject: async () => subjectResult(),
+    }),
+    hasCode('HARNESS_CORPUS_NO_SANDBOX'),
+  )
 })
 
 test('a prepare step that fails, or times out, stops the run before the runner starts', async () => {

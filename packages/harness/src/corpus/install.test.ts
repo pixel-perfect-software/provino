@@ -21,10 +21,12 @@ import {
 import { repoPaths } from './paths.ts'
 import {
   type Call,
+  CONTAINER_HOST,
   fakeDeps,
   finished,
   makeRepo,
   makeSubject,
+  SEATBELT_HOST,
   tempDir,
   writeTree,
 } from './test-support.ts'
@@ -315,7 +317,12 @@ test('rebuild packages run with scripts on after the frozen install', async () =
     await installRunner(paths.src, '30.5.2')
     return finished(0, '', '', { wallMs: 10 })
   })
-  const record = await installRepo(repo, { workRoot: work, deps, now: NOW })
+  const record = await installRepo(repo, {
+    workRoot: work,
+    deps,
+    isolation: SEATBELT_HOST,
+    now: NOW,
+  })
   const [frozen, rebuild] = deps.calls.filter((call) => call.command !== 'du')
   assert.equal(frozen?.command, 'corepack', 'the install itself needs the network')
   assert.equal(frozen?.options.env.npm_config_ignore_scripts, 'true')
@@ -324,6 +331,36 @@ test('rebuild packages run with scripts on after the frozen install', async () =
   assert.deepEqual(rebuild?.args.slice(2), ['corepack', 'pnpm@12.4.2', 'rebuild', 'esbuild'])
   assert.equal(rebuild?.options.env.npm_config_ignore_scripts, 'false')
   assert.equal(record.wallMs, 20, 'the rebuild counts toward the install time')
+})
+
+test('in the bench container the rebuild runs as it is, with no profile', async () => {
+  const repo = makeRepo({
+    install: { name: 'pnpm', version: '12.4.2', lockfile: 'pnpm-lock.yaml' },
+    rebuild: ['esbuild'],
+  })
+  const { work, paths } = await workWithTree(repo)
+  const deps = fakeDeps(async (call: Call) => {
+    if (call.command === 'du') return finished(0, '1\tx')
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  await installRepo(repo, { workRoot: work, deps, isolation: CONTAINER_HOST, now: NOW })
+  const [, rebuild] = deps.calls.filter((call) => call.command !== 'du')
+  assert.equal(rebuild?.command, 'corepack')
+  assert.deepEqual(rebuild?.args.slice(0, 3), ['pnpm@12.4.2', 'rebuild', 'esbuild'])
+})
+
+test('a Linux host outside the container refuses to rebuild third-party packages', async () => {
+  const repo = makeRepo({ rebuild: ['sharp'] })
+  const { work, paths } = await workWithTree(repo)
+  const deps = fakeDeps(async () => {
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  await assert.rejects(
+    installRepo(repo, { workRoot: work, deps, isolation: { platform: 'linux', env: {} } }),
+    hasCode('HARNESS_CORPUS_NO_SANDBOX'),
+  )
 })
 
 test('a repository with nothing to rebuild writes no sandbox profile for its online install', async () => {
@@ -354,7 +391,10 @@ test('a failing rebuild names the package', async () => {
     }
     return finished(1, '', 'gyp ERR')
   })
-  await assert.rejects(installRepo(repo, { workRoot: work, deps }), /rebuilding sharp exited 1/)
+  await assert.rejects(
+    installRepo(repo, { workRoot: work, deps, isolation: SEATBELT_HOST }),
+    /rebuilding sharp exited 1/,
+  )
 })
 
 test('readInstallRecord is undefined for no file or a malformed one', async () => {
@@ -395,7 +435,12 @@ test('the offline re-install deletes node_modules, runs in the sandbox and check
     await reinstall()
     return finished(0, '', '', { wallMs: 77 })
   })
-  const outcome = await reinstallOffline(repo, { workRoot: work, deps, now: NOW })
+  const outcome = await reinstallOffline(repo, {
+    workRoot: work,
+    deps,
+    isolation: SEATBELT_HOST,
+    now: NOW,
+  })
   assert.equal(outcome.ok, true)
   assert.equal(outcome.fingerprint, record.fingerprint)
   assert.equal(outcome.wallMs, 77)
@@ -416,7 +461,7 @@ test('an offline re-install that gives another tree fails, and the record says s
     return finished(0)
   })
   await assert.rejects(
-    reinstallOffline(repo, { workRoot: work, deps, now: NOW }),
+    reinstallOffline(repo, { workRoot: work, deps, isolation: SEATBELT_HOST, now: NOW }),
     /gave another tree/,
   )
   assert.equal((await readInstallRecord(repo, work))?.offline?.ok, false)
@@ -428,6 +473,7 @@ test('an offline re-install whose package manager fails reports its output', asy
     reinstallOffline(repo, {
       workRoot: work,
       deps: fakeDeps(() => finished(1, '', 'ENOTCACHED')),
+      isolation: SEATBELT_HOST,
       now: NOW,
     }),
     /exited 1:\nENOTCACHED/,
@@ -503,6 +549,7 @@ test('the offline re-install rebuilds the same packages, so the fingerprints agr
       seen.push(call)
       return install(call)
     }),
+    isolation: SEATBELT_HOST,
     now: NOW,
   })
   assert.equal(outcome.fingerprint, record.fingerprint)

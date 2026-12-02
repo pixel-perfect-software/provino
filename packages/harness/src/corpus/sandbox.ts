@@ -211,6 +211,15 @@ export function sandboxKind(
 }
 
 /**
+ * The host `sandboxKind` judges: tests give one, and the commands never do.
+ * @public
+ */
+export interface IsolationHost {
+  readonly platform?: NodeJS.Platform
+  readonly env?: Readonly<Record<string, string | undefined>>
+}
+
+/**
  * The wrap that puts one run's commands in the platform's sandbox: the Seatbelt profile written
  * into `runDir` on macOS, and `undefined` in the container (the container is the boundary; the
  * caller's probe has shown it holds). Throws like `sandboxKind`.
