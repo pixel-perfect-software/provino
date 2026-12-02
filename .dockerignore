@@ -1,0 +1,12 @@
+# The bench container's build context (packages/bench/container/Containerfile).
+# The private plan repo is cloned at docs/ and must never reach an image.
+docs
+**/node_modules
+**/dist
+.turbo
+.tsc
+.refs
+.env*
+.claude
+packages/bench/.results
+packages/bench/.suites

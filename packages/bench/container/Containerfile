@@ -1,0 +1,48 @@
+# The pinned bench machine's container (T12.14, DECISIONS D66): the toolchain mise.toml pins, this
+# repository built inside, and nothing else running. Build it from a fresh clone with the network on;
+# every timed run and corpus run then starts with the network off and the cores pinned. The commands,
+# the host setup and the 3-day check are in wiki/pinned-bench.md.
+#
+#   podman build -f packages/bench/container/Containerfile -t provino-bench .
+#
+# `container.test.ts` holds the two versions below to mise.toml.
+ARG NODE_VERSION=26.14.0
+ARG PNPM_VERSION=12.25.1
+
+FROM node:${NODE_VERSION}-bookworm-slim
+ARG PNPM_VERSION
+
+# The probe reads this to know the image was built for the job (it then proves the container holds).
+ENV PROVINO_BENCH_CONTAINER=1
+ENV PROVINO_CORPUS_DIR=/corpus
+ENV CI=1
+
+# git: every record names its commit and refuses a dirty tree. procps: `ps` samples a run's tree RSS.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git procps \
+ && rm -rf /var/lib/apt/lists/*
+
+# pnpm is the one tool only npm can bootstrap (Node 26 no longer ships Corepack).
+RUN npm install --global pnpm@${PNPM_VERSION}
+
+# The probe's canary and ssh files: readable by root only, so a read by the unprivileged user below
+# must fail with a denial (EACCES), which is what the probe needs to see.
+RUN mkdir -p /opt/provino-canary /home/node/.ssh \
+ && echo 'provino-corpus-canary: a read by the corpus user is a leak' > /opt/provino-canary/secret.txt \
+ && echo 'provino-probe-canary' > /home/node/.ssh/provino-probe-canary \
+ && chown -R root:root /opt/provino-canary /home/node/.ssh \
+ && chmod 0700 /opt/provino-canary /home/node/.ssh \
+ && chmod 0600 /opt/provino-canary/secret.txt /home/node/.ssh/provino-probe-canary
+
+# Where records and the corpus go: named volumes mounted here take these owners and modes.
+RUN mkdir -p /work /corpus /work/packages/bench/.results && chown -R node:node /work /corpus
+USER node
+WORKDIR /work
+
+COPY --chown=node:node . /work
+RUN git config --global --add safe.directory /work \
+ && pnpm install --frozen-lockfile \
+ && pnpm build
+
+ENTRYPOINT ["pnpm", "provino-bench"]
+CMD ["tuning"]
