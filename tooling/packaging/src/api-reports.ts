@@ -63,15 +63,23 @@ export interface Extraction {
 }
 
 /**
- * The API Extractor configuration for one entry point. `includeForgottenExports` puts the types
- * a declaration uses but doesn't export into the report, so a change to their shape is seen by
- * the changeset gate; `ae-forgotten-export` stays a warning.
+ * Runs API Extractor on an entry point's built declarations. `ae-missing-release-tag` is an
+ * error: an export with none of `@public`, `@beta` or `@internal` fails (Track 1 §Types and public
+ * API). The generated report is returned, never written beside the committed one.
  * @internal
  */
-export function extractorConfigObject(entry: ApiEntry, workDir: string): IConfigFile {
+export function extract(entry: ApiEntry, workDir: string): Extraction {
+  if (!existsSync(entry.dts)) {
+    return {
+      entry,
+      errors: [`${entry.dts} does not exist: build the package first`],
+      forgotten: [],
+      report: undefined,
+    }
+  }
   const stem = reportStem(entry.pkg, entry.name)
-  const reportFolder = join(workDir, stem, 'report')
-  return {
+  const reportFileName = `${stem}.api.md`
+  const configObject = {
     projectFolder: entry.pkg.dir,
     newlineKind: 'lf',
     mainEntryPointFilePath: entry.dts,
@@ -92,9 +100,9 @@ export function extractorConfigObject(entry: ApiEntry, workDir: string): IConfig
     },
     apiReport: {
       enabled: true,
-      reportFolder,
+      reportFolder: join(workDir, stem, 'report'),
       reportTempFolder: join(workDir, stem, 'temp'),
-      reportFileName: `${stem}.api.md`,
+      reportFileName,
       includeForgottenExports: true,
     },
     docModel: { enabled: false },
@@ -108,39 +116,20 @@ export function extractorConfigObject(entry: ApiEntry, workDir: string): IConfig
           logLevel: ExtractorLogLevel.Error,
           addToApiReportFile: false,
         },
-        'ae-forgotten-export': { logLevel: ExtractorLogLevel.Warning, addToApiReportFile: false },
       },
       tsdocMessageReporting: { default: { logLevel: ExtractorLogLevel.None } },
     },
-  }
-}
-
-/**
- * Runs API Extractor on an entry point's built declarations. `ae-missing-release-tag` is an
- * error: an export with none of `@public`, `@beta` or `@internal` fails (Track 1 §Types and public
- * API). Forgotten exports are in the report (a bundled declaration file keeps the types it
- * doesn't export). The generated report is returned, never written beside the committed one.
- * @internal
- */
-export function extract(entry: ApiEntry, workDir: string): Extraction {
-  if (!existsSync(entry.dts)) {
-    return {
-      entry,
-      errors: [`${entry.dts} does not exist: build the package first`],
-      forgotten: [],
-      report: undefined,
-    }
-  }
-  const stem = reportStem(entry.pkg, entry.name)
-  const reportFolder = join(workDir, stem, 'report')
-  mkdirSync(reportFolder, { recursive: true })
-  const config = ExtractorConfig.prepare({
-    configObject: extractorConfigObject(entry, workDir),
-    configObjectFullPath: join(entry.pkg.dir, 'api-extractor.json'),
-    packageJsonFullPath: join(entry.pkg.dir, 'package.json'),
-  })
-  const errors: string[] = []
-  const untagged: { readonly name: string; readonly error: string }[] = []
+  } as const satisfies IConfigFile
+  const prepare = (object: IConfigFile): ExtractorConfig =>
+    ExtractorConfig.prepare({
+      configObject: object,
+      configObjectFullPath: join(entry.pkg.dir, 'api-extractor.json'),
+      packageJsonFullPath: join(entry.pkg.dir, 'package.json'),
+    })
+  const config = prepare(configObject)
+  // API Extractor writes no report into a folder that doesn't exist.
+  mkdirSync(config.reportFolder, { recursive: true })
+  const errors: ExtractorMessage[] = []
   const forgotten = new Set<string>()
   const result = Extractor.invoke(config, {
     // `localBuild` writes the report instead of failing on a difference: the comparison with the
@@ -149,44 +138,87 @@ export function extract(entry: ApiEntry, workDir: string): Extraction {
     messageCallback(message: ExtractorMessage) {
       message.handled = true
       if (message.messageId === 'ae-forgotten-export') {
-        const name = /"([^"]+)"/.exec(message.text)?.[1]
+        const name = quotedName(message.text)
         if (name !== undefined) forgotten.add(name)
       }
-      if (message.logLevel === ExtractorLogLevel.Error) {
-        const where =
-          message.sourceFilePath === undefined
-            ? ''
-            : ` (${message.sourceFilePath}:${message.sourceFileLine ?? 0})`
-        const error = `${message.messageId}: ${message.text}${where}`
-        const name = /^"([^"]+)"/.exec(message.text)?.[1]
-        if (message.messageId === 'ae-missing-release-tag' && name !== undefined) {
-          untagged.push({ name, error })
-        } else {
-          errors.push(error)
-        }
-      }
+      if (message.logLevel === ExtractorLogLevel.Error) errors.push(message)
     },
   })
-  // A forgotten export is in the report as the declaration file has it, with the tag its source
-  // gave it or none: the entry's own exports are the ones that must be tagged.
-  for (const { name, error } of untagged) if (!forgotten.has(name)) errors.push(error)
-  const file = join(reportFolder, `${stem}.api.md`)
-  const report = existsSync(file) ? readFileSync(file, 'utf8') : undefined
-  if (!result.succeeded && errors.length === 0 && untagged.length === 0) {
-    errors.push('API Extractor failed')
+  // API Extractor raises `ae-missing-release-tag` for a forgotten type only because forgotten
+  // exports are included; a second pass without them, on the same program, names the untagged
+  // exports alone, so an export whose local name a forgotten type shares keeps its error.
+  const untaggedExports = new Set<string>()
+  if (errors.some((message) => forgivable(message, forgotten))) {
+    Extractor.invoke(
+      prepare({
+        ...configObject,
+        apiReport: { enabled: false, includeForgottenExports: false },
+      }),
+      {
+        compilerState: result.compilerState,
+        localBuild: true,
+        messageCallback(message: ExtractorMessage) {
+          message.handled = true
+          const name = quotedName(message.text)
+          if (message.messageId === 'ae-missing-release-tag' && name !== undefined) {
+            untaggedExports.add(name)
+          }
+        },
+      },
+    )
   }
-  return { entry, errors, forgotten: [...forgotten].sort(), report }
+  const forgiven = errors.filter(
+    (message) =>
+      forgivable(message, forgotten) && !untaggedExports.has(quotedName(message.text) ?? ''),
+  )
+  const kept = errors.filter((message) => !forgiven.includes(message)).map(describeMessage)
+  // `errorCount` tallies every error-level message, the forgiven ones too: a failure they don't
+  // account for is never passed silently.
+  if (!result.succeeded && kept.length === 0 && result.errorCount !== forgiven.length) {
+    kept.push('API Extractor failed')
+  }
+  const file = join(config.reportFolder, reportFileName)
+  const report = existsSync(file) ? readFileSync(file, 'utf8') : undefined
+  return { entry, errors: kept, forgotten: [...forgotten].sort(), report }
+}
+
+/** The first double-quoted name in a message's text: `"Opts" is part of …` gives `Opts`. */
+function quotedName(text: string): string | undefined {
+  return /"([^"]+)"/.exec(text)?.[1]
+}
+
+/** An `ae-missing-release-tag` naming a forgotten type, which may need no tag. */
+function forgivable(message: ExtractorMessage, forgotten: ReadonlySet<string>): boolean {
+  const name = quotedName(message.text)
+  return message.messageId === 'ae-missing-release-tag' && name !== undefined && forgotten.has(name)
+}
+
+function describeMessage(message: ExtractorMessage): string {
+  const where =
+    message.sourceFilePath === undefined
+      ? ''
+      : ` (${message.sourceFilePath}:${message.sourceFileLine ?? 0})`
+  return `${message.messageId}: ${message.text}${where}`
 }
 
 /** One top-level declaration of a report, and the release tag above it. */
 interface ReportBlock {
   readonly tag: 'public' | 'beta' | 'alpha' | 'internal' | 'none'
+  /** The block as the report has it, its `// @tag` line included, trimmed. */
   readonly text: string
+  /** Whether it declares something the entry exports, rather than a forgotten export. */
+  readonly exported: boolean
+  /** The name it declares (`interface Foo` gives `Foo`), `undefined` when it can't be read. */
+  readonly name: string | undefined
 }
+
+const DECLARATION =
+  /^(?:export\s+)?(?:declare\s+)?(?:abstract\s+class|const\s+enum|class|interface|type|enum|function|namespace|module|let|var|const)\s+([\w$]+)/
 
 /**
  * The declarations of an API report: its code fence, split at blank lines, each with its release
- * tag (the `// @public` comment API Extractor writes above it).
+ * tag (the `// @public` comment API Extractor writes above it), whether it is exported and its
+ * name, both read from its first line that isn't a comment.
  * @internal
  */
 export function reportBlocks(report: string): readonly ReportBlock[] {
@@ -197,51 +229,63 @@ export function reportBlocks(report: string): readonly ReportBlock[] {
     .filter((block) => block !== '')
     .map((text) => {
       const tag = /^\/\/ @(public|beta|alpha|internal)\b/m.exec(text)?.[1]
-      return { tag: (tag ?? 'none') as ReportBlock['tag'], text }
+      const code = text.split('\n').find((line) => !line.trimStart().startsWith('//')) ?? ''
+      return {
+        tag: (tag ?? 'none') as ReportBlock['tag'],
+        text,
+        exported: /^export\b/.test(code),
+        name: DECLARATION.exec(code)?.[1],
+      }
     })
 }
 
 /**
- * Whether a `@public` declaration was added, removed or changed between two reports. A change to
- * a `@beta` or `@internal` one is not a change to what users can rely on. A tier change counts
- * when either side is `@public`.
+ * Whether a `@public` declaration changed between two reports. An exported declaration counts
+ * when a `@public` one is added, removed or changed, a tier change included. Forgotten exports
+ * are grouped by name, whatever their tag, their texts joined in report order: a name in both
+ * reports counts when its text changed and either side has a `@public` block, and a name in one
+ * report only does not count. A block whose name can't be read is treated as an export.
  * @internal
  */
 export function publicApiChanged(before: string | undefined, after: string | undefined): boolean {
-  const publicTexts = (
-    report: string | undefined,
-    exported: boolean,
-  ): ReadonlyMap<string, string> =>
-    new Map(
-      report === undefined
-        ? []
-        : reportBlocks(report)
-            .filter((block) => block.tag === 'public' && isExported(block.text) === exported)
-            .map((block) => [exported ? block.text : declarationName(block.text), block.text]),
+  if (before === after) return false
+  const oldBlocks = before === undefined ? [] : reportBlocks(before)
+  const newBlocks = after === undefined ? [] : reportBlocks(after)
+  const publicExports = (blocks: readonly ReportBlock[]): ReadonlySet<string> =>
+    new Set(
+      blocks
+        .filter((block) => block.tag === 'public' && (block.exported || block.name === undefined))
+        .map((block) => block.text),
     )
-  const old = publicTexts(before, true)
-  const now = publicTexts(after, true)
-  if (old.size !== now.size || [...now.keys()].some((text) => !old.has(text))) return true
-  // A `@public` type the entry uses but doesn't export (a forgotten export) counts only when its
-  // shape changed: one that first appears is the report becoming complete, not a change.
-  const oldHidden = publicTexts(before, false)
-  return [...publicTexts(after, false)].some(
-    ([name, text]) => oldHidden.has(name) && oldHidden.get(name) !== text,
-  )
+  const old = publicExports(oldBlocks)
+  const now = publicExports(newBlocks)
+  if (old.size !== now.size || [...now].some((text) => !old.has(text))) return true
+  const oldForgotten = forgottenByName(oldBlocks)
+  return [...forgottenByName(newBlocks)].some(([name, group]) => {
+    const previous = oldForgotten.get(name)
+    return (
+      previous !== undefined &&
+      previous.text !== group.text &&
+      (previous.isPublic || group.isPublic)
+    )
+  })
 }
 
-/** Whether a report block declares something the entry exports. */
-function isExported(text: string): boolean {
-  return /^export\b/m.test(text.replace(/^\s*\/\/.*$/gm, '').trim())
-}
-
-/** The name a report block declares (`interface Foo` gives `Foo`), or the text when unreadable. */
-function declarationName(text: string): string {
-  return (
-    /^(?:declare )?(?:abstract )?(?:interface|type|class|enum|function|const|namespace)\s+([\w$]+)/m.exec(
-      text.replace(/^\s*\/\/.*$/gm, '').trim(),
-    )?.[1] ?? text
-  )
+/** The forgotten exports of a report by name: their texts joined, and whether any is `@public`. */
+function forgottenByName(
+  blocks: readonly ReportBlock[],
+): ReadonlyMap<string, { readonly text: string; readonly isPublic: boolean }> {
+  const groups = new Map<string, { text: string; isPublic: boolean }>()
+  for (const { exported, name, tag, text } of blocks) {
+    if (exported || name === undefined) continue
+    const group = groups.get(name)
+    if (group === undefined) groups.set(name, { text, isPublic: tag === 'public' })
+    else {
+      group.text += `\n\n${text}`
+      group.isPublic ||= tag === 'public'
+    }
+  }
+  return groups
 }
 
 /**
