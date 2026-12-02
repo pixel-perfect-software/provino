@@ -1473,6 +1473,7 @@ export async function runProjectsOn(
       projects: projects.map((project) => project.name),
       startTime: startedAt,
       watch: host !== undefined,
+      ...(shard === undefined ? {} : { shard: { index: shard.index, count: shard.count } }),
       inBand: kind === 'inline',
       ...(poolWorkers === undefined ? {} : { workers: poolWorkers }),
     }
@@ -1487,7 +1488,10 @@ export async function runProjectsOn(
       // finds no data, and the run fails. Without the flag Jest ends before it schedules anything
       // (`threshold-no-tests-no-flag`). No project had a file, so none is added as untested.
       const coverage =
-        coverageStore === undefined || cut || options.coverage?.reportEmptyRun !== true
+        coverageStore === undefined ||
+        cut ||
+        options.coverage?.rawOnly === true ||
+        options.coverage?.reportEmptyRun !== true
           ? undefined
           : await (await import('./coverage.ts')).finishCoverage(
               coverageStore,
@@ -1631,7 +1635,7 @@ export async function runProjectsOn(
     // Jest's CoverageReporter reports at the end of a run that was not interrupted, over the
     // projects that had a file to run (`_addUntestedFiles`' test contexts).
     const coverage =
-      coverageStore === undefined || cut
+      coverageStore === undefined || cut || options.coverage?.rawOnly === true
         ? undefined
         : await (await import('./coverage.ts')).finishCoverage(
             coverageStore,

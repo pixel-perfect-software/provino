@@ -41,6 +41,12 @@ export interface RunCoverageHooks {
    */
   readonly onTake?: (raw: RawCoverage) => void
   /**
+   * Keep the takes and finish nothing: the run reports no coverage (`RunSummary.coverage` is
+   * absent, no threshold is checked, no untested file is covered). What a shard that writes a blob
+   * does, as `--merge-reports` finishes the coverage of every shard together.
+   */
+  readonly rawOnly?: boolean
+  /**
    * The thresholds to check the run's coverage against (T8.11), in config order. The failures,
    * worded by the first project's policy (`coverage.thresholdMessages`), are
    * `CoverageSummary.thresholdFailures`, and any of them fails the run.
