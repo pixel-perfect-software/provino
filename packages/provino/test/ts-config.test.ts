@@ -1,11 +1,10 @@
 // T1.4: a `provino.config.ts` Node's type stripping can't take (an enum, a parameter property, a
 // local helper with an enum) loads through Provino's own Oxc transform, on the source bin and the
 // built one, and the project's tests run.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, test } from 'provino'
-import { type BinKind, runBin, whenFileEnds } from './support.ts'
+import { type BinKind, runBin, scratch } from './support.ts'
 
 const FILES: Readonly<Record<string, string>> = {
   'package.json': '{"type":"module"}\n',
@@ -22,12 +21,11 @@ const FILES: Readonly<Record<string, string>> = {
 }
 
 function project(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'provino-tsconfig-')))
+  const dir = scratch('provino-tsconfig-')
   for (const [name, text] of Object.entries(FILES)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true })
     writeFileSync(join(dir, name), text)
   }
-  whenFileEnds(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
 
