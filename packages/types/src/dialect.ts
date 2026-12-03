@@ -31,13 +31,16 @@ export interface DialectRegistry {}
  */
 export type DialectName = keyof DialectRegistry & string
 
+// Track 11 adds signals.
 /**
- * What `detect` sees when scoring how well a dialect fits a project (Track 11 adds signals).
+ * What `detect` sees when scoring how well a dialect fits a project.
  * @public
  */
 export interface DetectContext {
   readonly root: string
+  /** The root `package.json`, or `undefined` when there is none. */
   readonly packageJson: Readonly<Record<string, unknown>> | undefined
+  /** The config files found in the root. */
   readonly configFiles: readonly string[]
 }
 
@@ -46,9 +49,12 @@ export interface DetectContext {
  * @public
  */
 export interface Diagnostic {
+  /** `error` or `warning`. */
   readonly level: 'error' | 'warning'
+  /** A stable code for the problem. */
   readonly code: string
   readonly message: string
+  /** The config key the problem is about, when there is one. */
   readonly key?: string
 }
 
@@ -68,7 +74,9 @@ export type ConfigSource =
  * @public
  */
 export interface ConfigReadOutcome<Value> {
+  /** What the step produced. */
   readonly value: Value
+  /** The warnings the step found. */
   readonly diagnostics: readonly Diagnostic[]
 }
 
@@ -79,15 +87,18 @@ export interface ConfigReadOutcome<Value> {
  * @public
  */
 export interface NeutralAlias {
+  /** The regular expression source a specifier must match. */
   readonly pattern: string
+  /** The replacements to try, in order; `$1` and the like refer to the match. */
   readonly targets: readonly string[]
 }
 
 /**
- * The resolver keys of a project (T3.3). Absent keys keep the resolver's defaults.
+ * The resolver keys of a project. Absent keys keep the resolver's defaults.
  * @public
  */
 export interface NeutralResolution {
+  /** Directory names searched for packages, such as `node_modules`. */
   readonly moduleDirectories?: readonly string[]
   /** Absolute directories. */
   readonly modulePaths?: readonly string[]
@@ -106,8 +117,11 @@ export interface NeutralResolution {
  * @public
  */
 export interface NeutralTransform {
+  /** The regular expression source a file path must match. */
   readonly pattern: string
+  /** The transformer: an absolute path, or the bare name of a package the runner ships. */
   readonly module: string
+  /** The options handed to the transformer. */
   readonly options: JsonValue
   /**
    * The transformer checks what a hoisted mock factory references itself, so Provino's hoister
@@ -129,32 +143,39 @@ export interface NeutralTransform {
 export interface NeutralDiscovery {
   /** Absolute directories to look in. */
   readonly roots: readonly string[]
+  /** File extensions, without the dot. */
   readonly extensions: readonly string[]
+  /** The patterns a test file matches, as globs or as regular expressions. */
   readonly includePatterns: {
     readonly kind: 'glob' | 'regex'
     readonly patterns: readonly string[]
   }
+  /** Regular expression sources of paths that are never test files. */
   readonly excludePatterns: readonly string[]
+  /** Regular expression sources of paths the file crawl skips. */
   readonly crawlIgnorePatterns: readonly string[]
 }
 
 /**
  * One project as a dialect's config reader hands it to the neutral config (`resolveNeutralProject`
  * in `@provino/config`). It stays in the coordinator, but holds no `RegExp` and no function, and
- * every path in it is absolute (D21), so what is built from it can cross to a worker.
+ * every path in it is absolute, so what is built from it can cross to a worker.
  * @public
  */
 export interface NeutralProject {
   /** `''` when the config gives none. */
   readonly name: string
+  /** Absolute path of the project root. */
   readonly rootDir: string
+  /** How the project finds its test files. */
   readonly discovery: NeutralDiscovery
   /** Absolute paths, run before the test framework is installed (Jest's `setupFiles`). */
   readonly setupFiles: readonly string[]
   /** Absolute paths, run after it (Jest's `setupFilesAfterEnv`, Vitest's `setupFiles`). */
   readonly setupFilesAfterEnv: readonly string[]
-  /** Absolute paths, or `[]`. Run in the coordinator, once per distinct path (T9.15). */
+  /** Absolute paths, or `[]`. Run in the coordinator, once per distinct path. */
   readonly globalSetup: readonly string[]
+  /** Absolute paths of the global teardown modules, or `[]`. */
   readonly globalTeardown: readonly string[]
   /**
    * What a global setup or teardown function receives under the policy's
@@ -183,6 +204,7 @@ export interface NeutralProject {
      */
     readonly resolverOptions?: { readonly [key: string]: JsonValue }
   }
+  /** The module-mapping rules, in order. */
   readonly aliases: readonly NeutralAlias[]
   /**
    * Module mappers, in order, run after `aliases`: a factory's `ModuleRef` and the data it is
@@ -206,6 +228,7 @@ export interface NeutralProject {
   readonly seed?: number
   /** Shuffle each file's suites with the seed (Jest's `randomize`). Absent means the declared order. */
   readonly randomize?: true
+  /** The transform rules, in order. */
   readonly transforms: readonly NeutralTransform[]
   /**
    * The patterns of the transform entries the dialect left out of `transforms` because Provino's
@@ -241,7 +264,7 @@ export interface NeutralProject {
   }
   /**
    * A cache directory the config sets itself (an absolute path), as opposed to a runner's own
-   * default. Provino keeps its caches under `<cacheDirectory>/provino` when it is set (D70), and
+   * default. Provino keeps its caches under `<cacheDirectory>/provino` when it is set, and
    * under `<rootDir>/node_modules/.cache/provino` when it isn't.
    */
   readonly cacheDirectory?: string
@@ -261,7 +284,7 @@ export interface NeutralProject {
 }
 
 /**
- * Reads a runner's own config (Track 11's contract): `find` it, `load` what the file gives,
+ * Reads a runner's own config: `find` it, `load` what the file gives,
  * `resolve` that the way the runner does (presets, defaults, `<rootDir>`, paths), and turn the
  * result into neutral projects. `Raw` and `Resolved` are the dialect's own shapes; the methods are
  * declared as methods, so a reader of any `Raw` and `Resolved` is a `ConfigReader`.
@@ -276,8 +299,11 @@ export interface ConfigReader<Raw = unknown, Resolved = unknown> {
    * finds nothing throws.
    */
   find(cwd: string, explicit?: string): Promise<ConfigSource | undefined>
+  /** Loads the raw config the found source holds. */
   load(source: ConfigSource): Promise<Raw>
+  /** Resolves the raw config as the runner does: presets, defaults, `<rootDir>` and paths. */
   resolve(raw: Raw, source: ConfigSource): Promise<ConfigReadOutcome<Resolved>>
+  /** Turns the resolved config into neutral projects. */
   toNeutral(resolved: Resolved): ConfigReadOutcome<readonly NeutralProject[]>
 }
 
@@ -286,9 +312,13 @@ export interface ConfigReader<Raw = unknown, Resolved = unknown> {
  * @public
  */
 export interface FlagSpec {
+  /** The flag as typed, with its dashes (`--runInBand`). */
   readonly name: string
+  /** The short form or alias as typed, with its dashes, when there is one: `-t`, or `--alias` when it is longer than a letter. */
   readonly short?: string
+  /** Whether the flag takes a value. */
   readonly takesValue: boolean
+  /** What the flag does, for help text. */
   readonly description: string
 }
 
@@ -298,15 +328,18 @@ export interface FlagSpec {
  * @public
  */
 export interface ApiModule {
+  /** The specifier a test imports. */
   readonly specifier: string
+  /** The module that implements it. */
   readonly module: string
 }
 
 /**
- * Per-dialect loader settings: mock hoisting (Track 3) and specifier aliases (U9).
+ * Per-dialect loader settings: mock hoisting and specifier aliases.
  * @public
  */
 export interface LoaderPolicies {
+  /** How mock calls move above the imports. */
   readonly hoist?: HoistPolicy
   /** Specifier → module that serves it, applied at resolve (`@jest/globals`, `vitest/*`). */
   readonly specifierAliases?: Readonly<Record<string, string>>
@@ -317,7 +350,9 @@ export interface LoaderPolicies {
  * @public
  */
 export interface ReporterAdapter {
+  /** The runner's name for the reporter. */
   readonly name: string
+  /** The module that implements it. */
   readonly module: string
 }
 
@@ -422,9 +457,10 @@ export type ModuleScopeFactory = {
  * @public
  */
 export interface ModuleScope {
+  /** The names each module gets its own value of. */
   readonly names: readonly string[]
   /**
-   * Module specifiers the runner itself serves (Jest's `@jest/globals`; U9's `expect`,
+   * Module specifiers the runner itself serves (Jest's `@jest/globals`, `expect`,
    * `@jest/expect` and `jest-mock`). An import of one never reaches the resolver, the mapper
    * rules or a mock: the value is the factory's result under that key, for the importing module.
    */
@@ -435,6 +471,7 @@ export interface ModuleScope {
    * is answered before the mapper (Jest's `@jest/globals`).
    */
   readonly mappable?: readonly string[]
+  /** Builds the values of `names` for each module. */
   readonly factory: ModuleRef<ModuleScopeFactory>
 }
 
@@ -454,18 +491,23 @@ export type GlobalsFactory = {
  * @public
  */
 export interface Dialect<Name extends string = string, Options = unknown> {
+  /** The name a config's `dialect` key uses. */
   readonly name: Name
   /** The upstream version it mirrors, e.g. `'30.5'`. */
   readonly version: string
   /** Scores how well the dialect fits a project; the highest score wins. */
   readonly detect?: (context: DetectContext) => number | Promise<number>
+  /** Policy values that differ from the neutral ones, or a function that builds them from the dialect's options. */
   readonly policy: PolicyOverrides | DialectPolicyFactory<Options>
   /** Validates `config[name]`. */
   readonly options?: StandardSchemaV1<unknown, Options>
+  /** Reads the runner's own config files. */
   readonly configReader?: ConfigReader
-  /** Parses this runner's command line into a `RunRequest` (Track 11 T11.7). */
+  /** Parses this runner's command line into a `RunRequest`. */
   readonly cli?: CliDialect
+  /** The command-line flags the runner accepts. */
   readonly flags?: readonly FlagSpec[]
+  /** Modules the dialect serves to tests, such as `@jest/globals`. */
   readonly modules?: readonly ApiModule[]
   /**
    * The globals it injects: `factory` builds them in the worker (by `ModuleRef`, so a closure
@@ -475,11 +517,13 @@ export interface Dialect<Name extends string = string, Options = unknown> {
     readonly factory: ModuleRef<GlobalsFactory>
     readonly names: readonly string[]
   }
+  /** Settings for the module loader: mock hoisting and specifier aliases. */
   readonly loader?: LoaderPolicies
   /** Bindings each module gets its own value of; `names` are declared only when globals are injected. */
   readonly moduleScope?: ModuleScope
   /** Resolves the environment a test file's docblock names (Jest's `@jest-environment`), in the worker. */
   readonly environmentResolver?: ModuleRef<EnvironmentResolver>
+  /** Maps the runner's reporter names to the modules that implement them. */
   readonly reporterAdapters?: readonly ReporterAdapter[]
   /** Type entry points, e.g. `'@provino/dialect-jest/globals'`. */
   readonly typeEntries?: readonly string[]

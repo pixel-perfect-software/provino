@@ -14,9 +14,7 @@ export type CoverageMetric = "statements" | "branches" | "functions" | "lines";
 export interface CoverageSummary {
     readonly map: Readonly<Record<string, IstanbulFileCoverageData>>;
     readonly sources?: Readonly<Record<string, string>>;
-    // (undocumented)
     readonly thresholdFailures: readonly string[];
-    // (undocumented)
     readonly totals: { readonly [M in CoverageMetric]: CoverageTotals; };
     readonly untestedFailures?: readonly {
         readonly path: string;
@@ -26,10 +24,8 @@ export interface CoverageSummary {
 
 // @public
 export interface CoverageTotals {
-    // (undocumented)
     readonly covered: number;
     readonly pct: number;
-    // (undocumented)
     readonly total: number;
 }
 
@@ -73,7 +69,6 @@ export interface FileInfo {
     // (undocumented)
     readonly fileId: TaskId;
     readonly path: string;
-    // (undocumented)
     readonly project: string;
     readonly projectIndex?: number;
     readonly runPath?: string;
@@ -82,29 +77,22 @@ export interface FileInfo {
 // @public
 export interface FileResult {
     readonly childOrder?: readonly TaskId[];
-    // (undocumented)
     readonly durationMs: number;
-    // (undocumented)
     readonly errors: readonly SerializedError[];
-    // (undocumented)
     readonly file: FileInfo;
     readonly heapUsedBytes?: number;
     readonly leaks?: true;
     readonly resultsDiscarded?: true;
     readonly snapshot?: SnapshotFileReport;
-    // (undocumented)
     readonly state: "pass" | "fail" | "skip";
     readonly workerExit?: WorkerExit;
 }
 
 // @public
 export interface FileTask extends TaskBase {
-    // (undocumented)
     readonly children: readonly TaskId[];
     readonly path: string;
-    // (undocumented)
     readonly projectName: string;
-    // (undocumented)
     readonly type: "file";
 }
 
@@ -113,7 +101,6 @@ export function githubActionsReporter(options: GitHubActionsReporterOptions): Re
 
 // @public
 export interface GitHubActionsReporterOptions {
-    // (undocumented)
     readonly stream: TextSink;
     readonly workspace?: string;
 }
@@ -132,46 +119,34 @@ export interface InlineSnapshotEdit {
 
 // @public
 export interface IstanbulFileCoverageData {
-    // (undocumented)
     readonly b: Readonly<Record<string, readonly number[]>>;
-    // (undocumented)
     readonly branchMap: Readonly<Record<string, {
         readonly loc?: IstanbulRange;
         readonly type: string;
         readonly locations: readonly IstanbulRange[];
         readonly line?: number;
     }>>;
-    // (undocumented)
     readonly _coverageSchema?: string;
-    // (undocumented)
     readonly f: Readonly<Record<string, number>>;
-    // (undocumented)
     readonly fnMap: Readonly<Record<string, {
         readonly name: string;
         readonly decl: IstanbulRange;
         readonly loc: IstanbulRange;
         readonly line?: number;
     }>>;
-    // (undocumented)
     readonly hash?: string;
-    // (undocumented)
     readonly inputSourceMap?: SourceMapV3;
-    // (undocumented)
     readonly path: string;
-    // (undocumented)
     readonly s: Readonly<Record<string, number>>;
-    // (undocumented)
     readonly statementMap: Readonly<Record<string, IstanbulRange>>;
 }
 
 // @public
 export interface IstanbulRange {
-    // (undocumented)
     readonly end: {
         readonly line: number;
         readonly column: number | null;
     };
-    // (undocumented)
     readonly start: {
         readonly line: number;
         readonly column: number | null;
@@ -235,9 +210,7 @@ export interface OutputEnvironment {
 
 // @public
 export interface OutputStream {
-    // (undocumented)
     readonly columns?: number | undefined;
-    // (undocumented)
     readonly isTTY?: boolean | undefined;
 }
 
@@ -250,37 +223,22 @@ export interface Reporter extends ReporterHandlers {
 
 // @public
 export interface ReporterEvents {
-    // (undocumented)
     "file:collected": [file: FileInfo, event: RuntimeEventOf<"file-collect-end">];
     "file:end": [result: FileResult];
-    // (undocumented)
     "file:queued": [file: FileInfo];
     "file:start": [file: FileInfo, workerId: number];
-    // (undocumented)
     "hook:end": [owner: FileTask | SuiteTask, event: RuntimeEventOf<"hook-end">];
-    // (undocumented)
     "hook:start": [owner: FileTask | SuiteTask, event: RuntimeEventOf<"hook-start">];
-    // (undocumented)
     "run:end": [summary: RunSummary];
-    // (undocumented)
     "run:start": [info: RunInfo, files: readonly FileInfo[]];
-    // (undocumented)
     "task:end": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-end" | "test-end">];
-    // (undocumented)
     "task:start": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-start" | "test-start">];
-    // (undocumented)
     "test:attempt-end": [test: TestTask, event: RuntimeEventOf<"test-attempt-end">];
-    // (undocumented)
     "test:attempt-start": [test: TestTask, event: RuntimeEventOf<"test-attempt-start">];
-    // (undocumented)
     "watch:rerun": [changed: readonly string[], trigger: "change" | "key" | "restart"];
-    // (undocumented)
     "watch:waiting": [];
-    // (undocumented)
     annotation: [test: TestTask, event: RuntimeEventOf<"annotation">];
-    // (undocumented)
     console: [file: FileInfo, event: RuntimeEventOf<"console">];
-    // (undocumented)
     coverage: [summary: CoverageSummary];
     error: [error: SerializedError, origin: "coordinator" | "reporter" | "globalSetup"];
     unhandled: [file: FileInfo | null, event: RuntimeEventOf<"unhandled-error">];
@@ -295,7 +253,6 @@ export type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | 
 // @public
 export interface RunInfo {
     readonly inBand?: boolean;
-    // (undocumented)
     readonly projects: readonly string[];
     // (undocumented)
     readonly root: string;
@@ -305,7 +262,6 @@ export interface RunInfo {
         readonly listHash?: string;
     };
     readonly startTime: number;
-    // (undocumented)
     readonly watch: boolean;
     // @beta
     readonly workers?: number;
@@ -317,16 +273,12 @@ export type RunMode = "run" | "skip" | "only" | "todo";
 // @public
 export interface RunSummary {
     readonly coverage?: CoverageSummary;
-    // (undocumented)
     readonly durationMs: number;
-    // (undocumented)
     readonly files: readonly FileResult[];
     readonly openHandles?: readonly OpenHandle[];
-    // (undocumented)
     readonly reason: RunEndReason;
     readonly snapshots?: SnapshotRunSummary;
     readonly snapshotsFail?: boolean;
-    // (undocumented)
     readonly unhandled: readonly SerializedError[];
 }
 
@@ -437,26 +389,19 @@ export type RuntimeHookKind = HookKind | "aroundAll" | "aroundEach" | "onTestFin
 // @public
 export interface SerializedError {
     readonly __record?: never;
-    // (undocumented)
     readonly cause?: SerializedError;
-    // (undocumented)
     readonly code?: string;
     readonly details?: JsonValue;
     readonly diff?: string;
     readonly enumerableFields?: readonly ("name" | "message" | "stack")[];
-    // (undocumented)
     readonly errors?: readonly SerializedError[];
-    // (undocumented)
     readonly location?: SourceLocation;
     readonly matcherResult?: {
         readonly name: string;
         readonly pass: boolean;
     };
-    // (undocumented)
     readonly message: string;
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly stack?: string;
 }
 
@@ -465,52 +410,36 @@ export type SkipReason = "modifier" | "only-filter" | "name-filter" | "condition
 
 // @public
 export interface SnapshotCounters {
-    // (undocumented)
     readonly added: number;
-    // (undocumented)
     readonly filesAdded: number;
-    // (undocumented)
     readonly filesRemoved: number;
-    // (undocumented)
     readonly filesUnmatched: number;
-    // (undocumented)
     readonly filesUpdated: number;
-    // (undocumented)
     readonly matched: number;
-    // (undocumented)
     readonly total: number;
     readonly unchecked: number;
-    // (undocumented)
     readonly unmatched: number;
-    // (undocumented)
     readonly updated: number;
 }
 
 // @public
 export interface SnapshotFileReport {
-    // (undocumented)
     readonly added: number;
     readonly file: string | null;
     readonly fileDeleted: boolean;
     readonly inline?: readonly InlineSnapshotEdit[];
-    // (undocumented)
     readonly matched: number;
     readonly unchecked: number;
-    // (undocumented)
     readonly uncheckedKeys: readonly string[];
-    // (undocumented)
     readonly unmatched: number;
-    // (undocumented)
     readonly updated: number;
 }
 
 // @public
 export interface SnapshotRunSummary {
-    // (undocumented)
     readonly counters: SnapshotCounters;
     readonly files: readonly string[];
     readonly filesRemovedList?: readonly string[];
-    // (undocumented)
     readonly uncheckedKeysByFile: readonly {
         readonly file: string;
         readonly keys: readonly string[];
@@ -520,31 +449,20 @@ export interface SnapshotRunSummary {
 
 // @public
 export interface SourceLocation {
-    // (undocumented)
     readonly column: number;
-    // (undocumented)
     readonly file: string;
-    // (undocumented)
     readonly line: number;
 }
 
 // @public
 export interface SourceMapV3 {
-    // (undocumented)
     readonly file?: string | null;
-    // (undocumented)
     readonly ignoreList?: readonly number[];
-    // (undocumented)
     readonly mappings: string;
-    // (undocumented)
     readonly names: readonly string[];
-    // (undocumented)
     readonly sourceRoot?: string;
-    // (undocumented)
     readonly sources: readonly (string | null)[];
-    // (undocumented)
     readonly sourcesContent?: readonly (string | null)[];
-    // (undocumented)
     readonly version: 3;
 }
 
@@ -556,34 +474,22 @@ interface StopProgress {
 
 // @public
 export interface SuiteTask extends TaskBase {
-    // (undocumented)
     readonly children: readonly TaskId[];
-    // (undocumented)
     readonly concurrent: boolean;
-    // (undocumented)
     readonly each: boolean;
-    // (undocumented)
     readonly shuffle: boolean;
-    // (undocumented)
     readonly type: "suite";
 }
 
 // @public
 export interface TaskBase {
-    // (undocumented)
     readonly fileId: TaskId;
-    // (undocumented)
     readonly id: TaskId;
-    // (undocumented)
     readonly location: SourceLocation | null;
-    // (undocumented)
     readonly meta: Readonly<Record<string, JsonValue>>;
-    // (undocumented)
     readonly mode: RunMode;
-    // (undocumented)
     readonly name: string;
     readonly parentId: TaskId | null;
-    // (undocumented)
     readonly tags: readonly string[];
 }
 
@@ -598,22 +504,17 @@ export type TaskNode = FileTask | SuiteTask | TestTask;
 // @public
 export interface TaskResult {
     readonly assertions: number;
-    // (undocumented)
     readonly attempts: number;
     readonly childOrder?: readonly TaskId[];
-    // (undocumented)
     readonly durationMs: number;
-    // (undocumented)
     readonly errors: readonly SerializedError[];
     readonly lazies?: readonly LazyEvaluation[];
     readonly note?: string;
     readonly passingAssertions: number;
-    // (undocumented)
     readonly repeatIndex: number;
     readonly retryErrors: readonly SerializedError[];
     readonly skipReason?: SkipReason;
     readonly startTime: number;
-    // (undocumented)
     readonly state: TaskState;
 }
 
@@ -622,19 +523,14 @@ export type TaskState = "queued" | "running" | "pass" | "fail" | "skip" | "todo"
 
 // @public
 export interface TestTask extends TaskBase {
-    // (undocumented)
     readonly concurrent: boolean;
     readonly dupIndex: number;
-    // (undocumented)
     readonly each: boolean;
     readonly expectFail: boolean;
     readonly fullName: readonly string[];
-    // (undocumented)
     readonly repeats: number;
     readonly retry: number;
-    // (undocumented)
     readonly timeoutMs: number;
-    // (undocumented)
     readonly type: "test";
 }
 
@@ -646,13 +542,11 @@ export interface TextReporterOptions {
     readonly live?: boolean;
     readonly noStackTrace?: boolean;
     readonly silent?: boolean;
-    // (undocumented)
     readonly stream: TextSink;
 }
 
 // @public
 export interface TextSink {
-    // (undocumented)
     write(chunk: string): unknown;
 }
 

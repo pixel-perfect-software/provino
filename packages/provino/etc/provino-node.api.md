@@ -11,9 +11,7 @@ type AnyFunction = (...args: never[]) => unknown;
 
 // @public
 interface ApiModule {
-    // (undocumented)
     readonly module: string;
-    // (undocumented)
     readonly specifier: string;
 }
 
@@ -29,13 +27,9 @@ type AsymmetricFactory = (...sample: never[]) => AsymmetricMatcherLike;
 // @public
 interface AsymmetricMatcherLike {
     readonly $$typeof: symbol;
-    // (undocumented)
     asymmetricMatch(other: unknown, customTesters?: readonly EqualityTester[]): boolean;
-    // (undocumented)
     getExpectedType?(): string;
-    // (undocumented)
     toAsymmetricMatcher?(): string;
-    // (undocumented)
     toString(): string;
 }
 
@@ -66,9 +60,7 @@ interface BoundaryTurns {
 
 // @public
 interface ChangedFiles {
-    // (undocumented)
     readonly changedFiles: readonly string[];
-    // (undocumented)
     readonly repos: {
         readonly git: readonly string[];
         readonly hg: readonly string[];
@@ -80,7 +72,6 @@ interface ChangedFiles {
 interface ChangedFilesOptions {
     readonly changedSince?: string;
     readonly lastCommit?: boolean;
-    // (undocumented)
     readonly roots: readonly string[];
     readonly withAncestor?: boolean;
 }
@@ -94,7 +85,6 @@ interface CliDialect<Argv = unknown> {
         readonly argv: Argv;
         readonly diagnostics: readonly Diagnostic[];
     };
-    // (undocumented)
     toRunRequest(argv: Argv): RunRequest;
 }
 
@@ -102,19 +92,14 @@ interface CliDialect<Argv = unknown> {
 interface ConfigReader<Raw = unknown, Resolved = unknown> {
     readonly candidates: readonly string[];
     find(cwd: string, explicit?: string): Promise<ConfigSource | undefined>;
-    // (undocumented)
     load(source: ConfigSource): Promise<Raw>;
-    // (undocumented)
     resolve(raw: Raw, source: ConfigSource): Promise<ConfigReadOutcome<Resolved>>;
-    // (undocumented)
     toNeutral(resolved: Resolved): ConfigReadOutcome<readonly NeutralProject[]>;
 }
 
 // @public
 interface ConfigReadOutcome<Value> {
-    // (undocumented)
     readonly diagnostics: readonly Diagnostic[];
-    // (undocumented)
     readonly value: Value;
 }
 
@@ -234,9 +219,7 @@ interface CoveragePolicy {
 interface CoverageSummary {
     readonly map: Readonly<Record<string, IstanbulFileCoverageData>>;
     readonly sources?: Readonly<Record<string, string>>;
-    // (undocumented)
     readonly thresholdFailures: readonly string[];
-    // (undocumented)
     readonly totals: { readonly [M in CoverageMetric]: CoverageTotals; };
     readonly untestedFailures?: readonly {
         readonly path: string;
@@ -246,10 +229,8 @@ interface CoverageSummary {
 
 // @public
 interface CoverageTotals {
-    // (undocumented)
     readonly covered: number;
     readonly pct: number;
-    // (undocumented)
     readonly total: number;
 }
 
@@ -271,7 +252,6 @@ interface DefaultRetry {
 interface DefinitionErrorInfo {
     readonly code: string;
     readonly key: string;
-    // (undocumented)
     readonly kind: DefinitionErrorKind;
     readonly message: string;
     readonly params: Readonly<Record<string, string>>;
@@ -282,9 +262,7 @@ type DefinitionErrorKind = "parse" | "dependency" | "access";
 
 // @public
 interface DependencyExtractor {
-    // (undocumented)
     readonly cacheKey?: string;
-    // (undocumented)
     extract(code: string, path: string, fallback: (code: string) => Set<string>): Iterable<string>;
 }
 
@@ -304,9 +282,7 @@ type DescribeRetryResult = "set" | "started";
 
 // @public
 interface DetectContext {
-    // (undocumented)
     readonly configFiles: readonly string[];
-    // (undocumented)
     readonly packageJson: Readonly<Record<string, unknown>> | undefined;
     // (undocumented)
     readonly root: string;
@@ -314,11 +290,8 @@ interface DetectContext {
 
 // @public
 interface Diagnostic {
-    // (undocumented)
     readonly code: string;
-    // (undocumented)
     readonly key?: string;
-    // (undocumented)
     readonly level: "error" | "warning";
     // (undocumented)
     readonly message: string;
@@ -327,27 +300,20 @@ interface Diagnostic {
 // @public
 interface Dialect<Name extends string = string, Options = unknown> {
     readonly cli?: CliDialect;
-    // (undocumented)
     readonly configReader?: ConfigReader;
     readonly detect?: (context: DetectContext) => number | Promise<number>;
     readonly environmentResolver?: ModuleRef<EnvironmentResolver>;
-    // (undocumented)
     readonly flags?: readonly FlagSpec[];
     readonly globals?: {
         readonly factory: ModuleRef<GlobalsFactory>;
         readonly names: readonly string[];
     };
-    // (undocumented)
     readonly loader?: LoaderPolicies;
-    // (undocumented)
     readonly modules?: readonly ApiModule[];
     readonly moduleScope?: ModuleScope;
-    // (undocumented)
     readonly name: Name;
     readonly options?: StandardSchemaV1<unknown, Options>;
-    // (undocumented)
     readonly policy: PolicyOverrides | DialectPolicyFactory<Options>;
-    // (undocumented)
     readonly reporterAdapters?: readonly ReporterAdapter[];
     readonly typeEntries?: readonly string[];
     readonly version: string;
@@ -369,15 +335,12 @@ interface EnvironmentPragmaRequest {
     readonly base: EnvironmentRef;
     readonly name: string;
     readonly options: JsonValue;
-    // (undocumented)
     readonly rootDir: string;
-    // (undocumented)
     readonly testPath: string;
 }
 
 // @public
 interface EnvironmentRef {
-    // (undocumented)
     readonly export: string;
     readonly module: string;
     readonly options: {
@@ -390,9 +353,7 @@ interface EnvironmentRef {
 
 // @public
 interface EnvironmentRequest {
-    // (undocumented)
     readonly conditions?: readonly string[];
-    // (undocumented)
     readonly name: string;
     readonly options?: {
         readonly [key: string]: JsonValue;
@@ -460,7 +421,6 @@ interface ExpectTable {
     readonly chain?: (actual: unknown, name: string, call: MatcherCall) => unknown;
     customAsymmetric(name: string, matcher: Matcher): CustomAsymmetricBuilder;
     readonly equals?: TesterContext["equals"];
-    // (undocumented)
     readonly matchers: MatcherSet;
     readonly messages: ExpectTableMessages;
     readonly promiseMatchers: MatcherSet;
@@ -472,7 +432,6 @@ type ExpectTableMessages = Omit<ExpectMessages, PolicyMessageKey> & Partial<Pick
 
 // @public
 interface FactoryReferenceRule {
-    // (undocumented)
     readonly allowGlobals: ReadonlySet<string>;
     readonly allowPattern: RegExp;
     readonly hoistPureConsts: boolean;
@@ -481,11 +440,8 @@ interface FactoryReferenceRule {
 // @public
 interface FileFilter {
     readonly ignoreCase?: boolean;
-    // (undocumented)
     readonly kind: "regex" | "substring" | "path" | "pathLine";
-    // (undocumented)
     readonly line?: number;
-    // (undocumented)
     readonly value: string;
 }
 
@@ -496,7 +452,6 @@ interface FileInfo {
     // (undocumented)
     readonly fileId: TaskId;
     readonly path: string;
-    // (undocumented)
     readonly project: string;
     readonly projectIndex?: number;
     readonly runPath?: string;
@@ -506,16 +461,12 @@ interface FileInfo {
 interface FileRegistry extends Disposable {
     // (undocumented)
     [Symbol.dispose](): void;
-    // (undocumented)
     dispose(): LeakReport;
-    // (undocumented)
     readonly file: string;
     import<T = unknown>(specifier: string, parent?: ModuleId | null, evaluated?: () => void): Promise<T>;
-    // (undocumented)
     importActual<T = unknown>(specifier: string, parent?: ModuleId | null): Promise<T>;
     invalidate(specifier: string, parent?: ModuleId | null): void;
     isolateModules<R>(fn: () => R): R;
-    // (undocumented)
     isolateModulesAsync<R>(fn: () => Promise<R>): Promise<R>;
     leakTargets?(): readonly object[];
     loadedModules(): readonly ModuleId[];
@@ -523,50 +474,37 @@ interface FileRegistry extends Disposable {
     require<T = unknown>(specifier: string, parent?: ModuleId | null): T;
     requireActual<T = unknown>(specifier: string, parent?: ModuleId | null): T;
     resetModules(): void;
-    // (undocumented)
     readonly tier: Exclude<IsolationTier, "process">;
-    // (undocumented)
     unregisterMock(specifier: string, parent: ModuleId | null): void;
 }
 
 // @public
 interface FileResult {
     readonly childOrder?: readonly TaskId[];
-    // (undocumented)
     readonly durationMs: number;
-    // (undocumented)
     readonly errors: readonly SerializedError[];
-    // (undocumented)
     readonly file: FileInfo;
     readonly heapUsedBytes?: number;
     readonly leaks?: true;
     readonly resultsDiscarded?: true;
     readonly snapshot?: SnapshotFileReport;
-    // (undocumented)
     readonly state: "pass" | "fail" | "skip";
     readonly workerExit?: WorkerExit;
 }
 
 // @public
 interface FileTask extends TaskBase {
-    // (undocumented)
     readonly children: readonly TaskId[];
     readonly path: string;
-    // (undocumented)
     readonly projectName: string;
-    // (undocumented)
     readonly type: "file";
 }
 
 // @public
 interface FlagSpec {
-    // (undocumented)
     readonly description: string;
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly short?: string;
-    // (undocumented)
     readonly takesValue: boolean;
 }
 
@@ -594,9 +532,7 @@ type FormatValue = (value: unknown) => string;
 
 // @public
 interface GlobalSetupArgs {
-    // (undocumented)
     readonly globalConfig: object;
-    // (undocumented)
     readonly projectConfig: object;
 }
 
@@ -642,10 +578,8 @@ interface HoistPolicy<Calls extends string = string, Values extends string = str
         readonly exportName: string;
     }[];
     readonly chainable: boolean;
-    // (undocumented)
     readonly factoryReferences: "allow" | FactoryReferenceRule;
     readonly globalCallbackScopes?: readonly string[];
-    // (undocumented)
     readonly hoistCalls: { readonly [M in Calls]: HoistArgRule; };
     readonly hoistValues: readonly Values[];
     readonly id: string;
@@ -656,9 +590,7 @@ interface HoistPolicy<Calls extends string = string, Values extends string = str
     readonly messages: { readonly [Code in HoistErrorCode]: string; } & {
         readonly HOIST_EXPORTED_VALUE: string;
     };
-    // (undocumented)
     readonly objects: readonly MockObjectMatcher[];
-    // (undocumented)
     readonly placement: "enclosing-block" | "top-level-only";
     readonly reExports: "in-order" | "static";
     readonly rewriteImportArg: readonly string[];
@@ -690,7 +622,6 @@ interface InlineSnapshotEdit {
 // @public
 interface InlineSnapshotWriteOptions {
     readonly prettierPath: string | null;
-    // (undocumented)
     readonly rootDir: string;
 }
 
@@ -705,46 +636,34 @@ type IsolationTier = "none" | "registry" | "realm" | "process";
 
 // @public
 interface IstanbulFileCoverageData {
-    // (undocumented)
     readonly b: Readonly<Record<string, readonly number[]>>;
-    // (undocumented)
     readonly branchMap: Readonly<Record<string, {
         readonly loc?: IstanbulRange;
         readonly type: string;
         readonly locations: readonly IstanbulRange[];
         readonly line?: number;
     }>>;
-    // (undocumented)
     readonly _coverageSchema?: string;
-    // (undocumented)
     readonly f: Readonly<Record<string, number>>;
-    // (undocumented)
     readonly fnMap: Readonly<Record<string, {
         readonly name: string;
         readonly decl: IstanbulRange;
         readonly loc: IstanbulRange;
         readonly line?: number;
     }>>;
-    // (undocumented)
     readonly hash?: string;
-    // (undocumented)
     readonly inputSourceMap?: SourceMapV3;
-    // (undocumented)
     readonly path: string;
-    // (undocumented)
     readonly s: Readonly<Record<string, number>>;
-    // (undocumented)
     readonly statementMap: Readonly<Record<string, IstanbulRange>>;
 }
 
 // @public
 interface IstanbulRange {
-    // (undocumented)
     readonly end: {
         readonly line: number;
         readonly column: number | null;
     };
-    // (undocumented)
     readonly start: {
         readonly line: number;
         readonly column: number | null;
@@ -779,36 +698,27 @@ interface LazyPolicy {
 
 // @public
 interface LeakReport {
-    // (undocumented)
     readonly activeResources: readonly string[];
-    // (undocumented)
     readonly inlinedForMocks: readonly ModuleId[];
-    // (undocumented)
     readonly listenersAdded: readonly string[];
-    // (undocumented)
     readonly prototypePatches: readonly string[];
-    // (undocumented)
     readonly restored: readonly string[];
 }
 
 // @public
 interface LegacySnapshotSerializer {
-    // (undocumented)
     print(...rest: never[]): string;
-    // (undocumented)
     test(value: unknown): boolean;
 }
 
 // @public
 interface LoaderPolicies {
-    // (undocumented)
     readonly hoist?: HoistPolicy;
     readonly specifierAliases?: Readonly<Record<string, string>>;
 }
 
 // @public
 interface MapperHit {
-    // (undocumented)
     readonly candidates: readonly string[];
     readonly declared?: readonly string[];
     readonly onMiss: "error" | "continue";
@@ -817,15 +727,10 @@ interface MapperHit {
 
 // @public
 interface MapperMiss {
-    // (undocumented)
     readonly declared: readonly string[];
-    // (undocumented)
     readonly resolver: string | undefined;
-    // (undocumented)
     readonly rule: string;
-    // (undocumented)
     readonly specifier: string;
-    // (undocumented)
     readonly tried: readonly string[];
 }
 
@@ -834,25 +739,18 @@ type Matcher = (received: never, ...expected: never[]) => MatcherResult | Promis
 
 // @public
 interface MatcherCall {
-    // (undocumented)
     readonly isNot: boolean;
-    // (undocumented)
     readonly matcherName: string;
     readonly message?: string;
-    // (undocumented)
     readonly promise: PromiseVoice;
     readonly settlement?: "resolved" | "rejected";
 }
 
 // @public
 interface MatcherResult {
-    // (undocumented)
     readonly actual?: unknown;
-    // (undocumented)
     readonly expected?: unknown;
-    // (undocumented)
     readonly message: () => string;
-    // (undocumented)
     readonly pass: boolean;
 }
 
@@ -964,7 +862,6 @@ interface ModuleHost {
 interface ModuleHostContext {
     readonly options: JsonValue;
     resolve(specifier: string, importer: string | undefined): string | null;
-    // (undocumented)
     readonly root: string;
 }
 
@@ -983,9 +880,7 @@ type ModuleHostResolution = {
 
 // @public
 interface ModuleHostSource {
-    // (undocumented)
     readonly code: string;
-    // (undocumented)
     readonly map: SourceMapV3 | null;
 }
 
@@ -996,9 +891,7 @@ type ModuleId = string & {
 
 // @public
 interface ModuleMapper {
-    // (undocumented)
     readonly id: string;
-    // (undocumented)
     map(specifier: string, context: ResolveContext): MapperHit | null;
 }
 
@@ -1025,7 +918,6 @@ interface ModuleMockRegistry {
     decideUnresolved(specifier: string, importer: string): MockDecision;
     dispose(): void;
     enterIsolation(caller?: string, other?: string): void;
-    // (undocumented)
     exitIsolation(): void;
     generation(): number;
     materialize(id: string, options?: MaterializeOptions): unknown;
@@ -1070,21 +962,16 @@ interface ModulePolicy {
 
 // @public
 interface ModuleRef<Fn extends AnyFunction = AnyFunction> {
-    // (undocumented)
     readonly __fn?: Fn;
-    // (undocumented)
     readonly export: string;
-    // (undocumented)
     readonly module: string;
 }
 
 // @public
 interface ModuleScope {
-    // (undocumented)
     readonly factory: ModuleRef<ModuleScopeFactory>;
     readonly mappable?: readonly string[];
     readonly modules?: readonly string[];
-    // (undocumented)
     readonly names: readonly string[];
 }
 
@@ -1095,21 +982,15 @@ type ModuleScopeFactory = {
 
 // @public
 interface NeutralAlias {
-    // (undocumented)
     readonly pattern: string;
-    // (undocumented)
     readonly targets: readonly string[];
 }
 
 // @public
 interface NeutralDiscovery {
-    // (undocumented)
     readonly crawlIgnorePatterns: readonly string[];
-    // (undocumented)
     readonly excludePatterns: readonly string[];
-    // (undocumented)
     readonly extensions: readonly string[];
-    // (undocumented)
     readonly includePatterns: {
         readonly kind: "glob" | "regex";
         readonly patterns: readonly string[];
@@ -1122,11 +1003,9 @@ interface NeutralProject {
     readonly affected?: {
         readonly extractor?: ModuleRef;
     };
-    // (undocumented)
     readonly aliases: readonly NeutralAlias[];
     readonly cacheDirectory?: string;
     readonly coverage?: SerializedCoverageConfig;
-    // (undocumented)
     readonly discovery: NeutralDiscovery;
     readonly environment: {
         readonly name: string;
@@ -1138,7 +1017,6 @@ interface NeutralProject {
     readonly fakeTimers?: Readonly<Record<string, JsonValue>>;
     readonly globalSetup: readonly string[];
     readonly globalSetupArgs?: GlobalSetupArgs;
-    // (undocumented)
     readonly globalTeardown: readonly string[];
     readonly globalValues?: Readonly<Record<string, JsonValue>>;
     readonly importMetaEnv?: Readonly<Record<string, string | boolean>>;
@@ -1149,7 +1027,6 @@ interface NeutralProject {
     readonly provide?: Readonly<Record<string, unknown>>;
     readonly randomize?: true;
     readonly resolution?: NeutralResolution;
-    // (undocumented)
     readonly rootDir: string;
     readonly seed?: number;
     readonly setupFiles: readonly string[];
@@ -1160,7 +1037,6 @@ interface NeutralProject {
     readonly transformConfig?: Readonly<Record<string, JsonValue>>;
     readonly transformHoistedMarkers?: readonly string[];
     readonly transformIgnorePatterns: readonly string[];
-    // (undocumented)
     readonly transforms: readonly NeutralTransform[];
     readonly watch?: {
         readonly ignorePatterns: readonly string[];
@@ -1170,7 +1046,6 @@ interface NeutralProject {
 // @public
 interface NeutralResolution {
     readonly esmExtensions?: readonly string[];
-    // (undocumented)
     readonly moduleDirectories?: readonly string[];
     readonly modulePaths?: readonly string[];
     readonly resolver?: string;
@@ -1180,11 +1055,8 @@ interface NeutralResolution {
 // @public
 interface NeutralTransform {
     readonly checksMockFactories?: boolean;
-    // (undocumented)
     readonly module: string;
-    // (undocumented)
     readonly options: JsonValue;
-    // (undocumented)
     readonly pattern: string;
 }
 
@@ -1345,9 +1217,7 @@ interface Reporter extends ReporterHandlers {
 
 // @public
 interface ReporterAdapter {
-    // (undocumented)
     readonly module: string;
-    // (undocumented)
     readonly name: string;
 }
 
@@ -1356,37 +1226,22 @@ export type ReporterChoice = "default" | "verbose" | "dot" | "agent" | "github-a
 
 // @public
 interface ReporterEvents {
-    // (undocumented)
     "file:collected": [file: FileInfo, event: RuntimeEventOf<"file-collect-end">];
     "file:end": [result: FileResult];
-    // (undocumented)
     "file:queued": [file: FileInfo];
     "file:start": [file: FileInfo, workerId: number];
-    // (undocumented)
     "hook:end": [owner: FileTask | SuiteTask, event: RuntimeEventOf<"hook-end">];
-    // (undocumented)
     "hook:start": [owner: FileTask | SuiteTask, event: RuntimeEventOf<"hook-start">];
-    // (undocumented)
     "run:end": [summary: RunSummary];
-    // (undocumented)
     "run:start": [info: RunInfo, files: readonly FileInfo[]];
-    // (undocumented)
     "task:end": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-end" | "test-end">];
-    // (undocumented)
     "task:start": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-start" | "test-start">];
-    // (undocumented)
     "test:attempt-end": [test: TestTask, event: RuntimeEventOf<"test-attempt-end">];
-    // (undocumented)
     "test:attempt-start": [test: TestTask, event: RuntimeEventOf<"test-attempt-start">];
-    // (undocumented)
     "watch:rerun": [changed: readonly string[], trigger: "change" | "key" | "restart"];
-    // (undocumented)
     "watch:waiting": [];
-    // (undocumented)
     annotation: [test: TestTask, event: RuntimeEventOf<"annotation">];
-    // (undocumented)
     console: [file: FileInfo, event: RuntimeEventOf<"console">];
-    // (undocumented)
     coverage: [summary: CoverageSummary];
     error: [error: SerializedError, origin: "coordinator" | "reporter" | "globalSetup"];
     unhandled: [file: FileInfo | null, event: RuntimeEventOf<"unhandled-error">];
@@ -1408,7 +1263,6 @@ interface ReportPolicy {
 interface ResolveContext {
     readonly conditions: readonly string[];
     readonly importer: string;
-    // (undocumented)
     readonly kind: ResolveKind;
 }
 
@@ -1427,7 +1281,6 @@ type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup
 // @public
 interface RunInfo {
     readonly inBand?: boolean;
-    // (undocumented)
     readonly projects: readonly string[];
     // (undocumented)
     readonly root: string;
@@ -1437,7 +1290,6 @@ interface RunInfo {
         readonly listHash?: string;
     };
     readonly startTime: number;
-    // (undocumented)
     readonly watch: boolean;
     // @beta
     readonly workers?: number;
@@ -1488,7 +1340,6 @@ interface RunRequest {
     readonly ci?: boolean;
     readonly color?: boolean;
     readonly configPath?: string;
-    // (undocumented)
     readonly fileFilters: readonly FileFilter[];
     readonly inBand: boolean;
     readonly json: boolean;
@@ -1509,16 +1360,12 @@ export interface RunResult {
 // @public
 interface RunSummary {
     readonly coverage?: CoverageSummary;
-    // (undocumented)
     readonly durationMs: number;
-    // (undocumented)
     readonly files: readonly FileResult[];
     readonly openHandles?: readonly OpenHandle[];
-    // (undocumented)
     readonly reason: RunEndReason;
     readonly snapshots?: SnapshotRunSummary;
     readonly snapshotsFail?: boolean;
-    // (undocumented)
     readonly unhandled: readonly SerializedError[];
 }
 
@@ -1638,7 +1485,6 @@ interface SerializedCoverageConfig {
     readonly includeRoot: boolean;
     readonly instrumentRoot?: string;
     readonly projectRoot: string;
-    // (undocumented)
     readonly provider: "v8" | "istanbul";
     readonly sourcesRelatedToTestsInChangedFiles?: readonly string[];
     readonly testFiles: readonly string[];
@@ -1649,26 +1495,19 @@ interface SerializedCoverageConfig {
 // @public
 interface SerializedError {
     readonly __record?: never;
-    // (undocumented)
     readonly cause?: SerializedError;
-    // (undocumented)
     readonly code?: string;
     readonly details?: JsonValue;
     readonly diff?: string;
     readonly enumerableFields?: readonly ("name" | "message" | "stack")[];
-    // (undocumented)
     readonly errors?: readonly SerializedError[];
-    // (undocumented)
     readonly location?: SourceLocation;
     readonly matcherResult?: {
         readonly name: string;
         readonly pass: boolean;
     };
-    // (undocumented)
     readonly message: string;
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly stack?: string;
 }
 
@@ -1680,9 +1519,7 @@ interface SerializedModuleHost {
 
 // @public
 interface SerializedModuleMapper {
-    // (undocumented)
     readonly factory: ModuleRef<ModuleMapperFactory>;
-    // (undocumented)
     readonly options: JsonValue;
 }
 
@@ -1699,9 +1536,7 @@ type ShuffleFactory = (seed: number) => <T extends ShuffleItem>(items: T[]) => T
 
 // @public
 interface ShuffleItem {
-    // (undocumented)
     readonly concurrent?: boolean | undefined;
-    // (undocumented)
     readonly type: "file" | "suite" | "test";
 }
 
@@ -1713,42 +1548,28 @@ type SliceName = keyof PolicySlices;
 
 // @public
 interface SnapshotCounters {
-    // (undocumented)
     readonly added: number;
-    // (undocumented)
     readonly filesAdded: number;
-    // (undocumented)
     readonly filesRemoved: number;
-    // (undocumented)
     readonly filesUnmatched: number;
-    // (undocumented)
     readonly filesUpdated: number;
-    // (undocumented)
     readonly matched: number;
-    // (undocumented)
     readonly total: number;
     readonly unchecked: number;
-    // (undocumented)
     readonly unmatched: number;
-    // (undocumented)
     readonly updated: number;
 }
 
 // @public
 interface SnapshotFileReport {
-    // (undocumented)
     readonly added: number;
     readonly file: string | null;
     readonly fileDeleted: boolean;
     readonly inline?: readonly InlineSnapshotEdit[];
-    // (undocumented)
     readonly matched: number;
     readonly unchecked: number;
-    // (undocumented)
     readonly uncheckedKeys: readonly string[];
-    // (undocumented)
     readonly unmatched: number;
-    // (undocumented)
     readonly updated: number;
 }
 
@@ -1763,13 +1584,10 @@ interface SnapshotMessageInfo {
     readonly expand: boolean;
     readonly expected: string | undefined;
     readonly hint: string;
-    // (undocumented)
     readonly isInline: boolean;
     readonly key: string;
-    // (undocumented)
     readonly matcherName: string;
     readonly properties?: object;
-    // (undocumented)
     readonly received: unknown;
 }
 
@@ -1822,7 +1640,6 @@ interface SnapshotPolicy {
 
 // @public
 interface SnapshotPrinter {
-    // (undocumented)
     readonly messages: SnapshotMessages;
     serialize(value: unknown, options: SnapshotSerializeOptions): string;
 }
@@ -1832,11 +1649,8 @@ type SnapshotPrinterFactory = () => SnapshotPrinter;
 
 // @public
 interface SnapshotResolver {
-    // (undocumented)
     resolveSnapshotPath(testPath: string): string;
-    // (undocumented)
     resolveTestPath(snapshotPath: string): string;
-    // (undocumented)
     readonly testPathForConsistencyCheck: string;
 }
 
@@ -1845,11 +1659,9 @@ type SnapshotResolverFactory = (exports: unknown, extension: string) => Snapshot
 
 // @public
 interface SnapshotRunSummary {
-    // (undocumented)
     readonly counters: SnapshotCounters;
     readonly files: readonly string[];
     readonly filesRemovedList?: readonly string[];
-    // (undocumented)
     readonly uncheckedKeysByFile: readonly {
         readonly file: string;
         readonly keys: readonly string[];
@@ -1865,9 +1677,7 @@ interface SnapshotSerializeOptions {
 
 // @public
 interface SnapshotSerializer {
-    // (undocumented)
     serialize(value: unknown, ...rest: never[]): string;
-    // (undocumented)
     test(value: unknown): boolean;
 }
 
@@ -1876,12 +1686,9 @@ type SnapshotViewFactory = (state: SnapshotViewSource) => object;
 
 // @public
 interface SnapshotViewMatchOptions {
-    // (undocumented)
     readonly inlineSnapshot?: string | undefined;
-    // (undocumented)
     readonly isInline: boolean;
     readonly key?: string | undefined;
-    // (undocumented)
     readonly received: unknown;
     readonly stack?: (() => string) | undefined;
     readonly testFailing?: boolean | undefined;
@@ -1894,9 +1701,7 @@ interface SnapshotViewMatchResult {
     readonly actual: string;
     readonly count: number;
     readonly expected: string | undefined;
-    // (undocumented)
     readonly key: string;
-    // (undocumented)
     readonly pass: boolean;
 }
 
@@ -1921,31 +1726,20 @@ interface SnapshotViewSource {
 
 // @public
 interface SourceLocation {
-    // (undocumented)
     readonly column: number;
-    // (undocumented)
     readonly file: string;
-    // (undocumented)
     readonly line: number;
 }
 
 // @public
 interface SourceMapV3 {
-    // (undocumented)
     readonly file?: string | null;
-    // (undocumented)
     readonly ignoreList?: readonly number[];
-    // (undocumented)
     readonly mappings: string;
-    // (undocumented)
     readonly names: readonly string[];
-    // (undocumented)
     readonly sourceRoot?: string;
-    // (undocumented)
     readonly sources: readonly (string | null)[];
-    // (undocumented)
     readonly sourcesContent?: readonly (string | null)[];
-    // (undocumented)
     readonly version: 3;
 }
 
@@ -1957,34 +1751,22 @@ interface StopProgress {
 
 // @public
 interface SuiteTask extends TaskBase {
-    // (undocumented)
     readonly children: readonly TaskId[];
-    // (undocumented)
     readonly concurrent: boolean;
-    // (undocumented)
     readonly each: boolean;
-    // (undocumented)
     readonly shuffle: boolean;
-    // (undocumented)
     readonly type: "suite";
 }
 
 // @public
 interface TaskBase {
-    // (undocumented)
     readonly fileId: TaskId;
-    // (undocumented)
     readonly id: TaskId;
-    // (undocumented)
     readonly location: SourceLocation | null;
-    // (undocumented)
     readonly meta: Readonly<Record<string, JsonValue>>;
-    // (undocumented)
     readonly mode: RunMode;
-    // (undocumented)
     readonly name: string;
     readonly parentId: TaskId | null;
-    // (undocumented)
     readonly tags: readonly string[];
 }
 
@@ -1999,22 +1781,17 @@ type TaskNode = FileTask | SuiteTask | TestTask;
 // @public
 interface TaskResult {
     readonly assertions: number;
-    // (undocumented)
     readonly attempts: number;
     readonly childOrder?: readonly TaskId[];
-    // (undocumented)
     readonly durationMs: number;
-    // (undocumented)
     readonly errors: readonly SerializedError[];
     readonly lazies?: readonly LazyEvaluation[];
     readonly note?: string;
     readonly passingAssertions: number;
-    // (undocumented)
     readonly repeatIndex: number;
     readonly retryErrors: readonly SerializedError[];
     readonly skipReason?: SkipReason;
     readonly startTime: number;
-    // (undocumented)
     readonly state: TaskState;
 }
 
@@ -2023,25 +1800,19 @@ type TaskState = "queued" | "running" | "pass" | "fail" | "skip" | "todo";
 
 // @public
 interface TesterContext {
-    // (undocumented)
     equals(a: unknown, b: unknown, customTesters?: EqualityTester[], strictCheck?: boolean): boolean;
 }
 
 // @public
 interface TestTask extends TaskBase {
-    // (undocumented)
     readonly concurrent: boolean;
     readonly dupIndex: number;
-    // (undocumented)
     readonly each: boolean;
     readonly expectFail: boolean;
     readonly fullName: readonly string[];
-    // (undocumented)
     readonly repeats: number;
     readonly retry: number;
-    // (undocumented)
     readonly timeoutMs: number;
-    // (undocumented)
     readonly type: "test";
 }
 

@@ -72,6 +72,7 @@ type IsOverloaded<T> = T extends {
     : true
   : false
 
+/** Whether `A` and `B` are exactly the same type. */
 type Same<A, B> = (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2 ? true : false
 
 /**
@@ -97,31 +98,49 @@ export type MockSettledResult<R> =
  * @public
  */
 export interface MockState<T extends MockTarget = UnknownFunction> {
+  /** The arguments of each call, oldest first. */
   calls: Array<MockParameters<T>>
+  /** The `this` of each call, oldest first. */
   contexts: unknown[]
+  /** The instance each call made, oldest first. */
   instances: Array<MockReturn<T>>
+  /** A number for each call that rises across every mock in the file, so calls of different mocks can be put in order. */
   invocationCallOrder: number[]
+  /** The outcome of each call: what it returned, what it threw, or `incomplete` while it still runs. */
   results: Array<MockResult<MockReturn<T>>>
+  /** The settled outcome of each call whose result was a promise. Present only when the dialect records it (`settledResults`). */
   settledResults?: Array<MockSettledResult<MockReturn<T>>>
+  /** The arguments of the most recent call. The dialect decides (`lastCallKey`) whether the key exists after the first call or always. */
   lastCall?: MockParameters<T> | undefined
 }
 
 /**
- * The methods every mock has, under every policy (Track 4 L228): a policy changes defaults and
+ * The methods every mock has, under every policy: a policy changes defaults and
  * return values, never whether a method exists.
  * @public
  */
 export interface MockInstance<T extends MockTarget = UnknownFunction> {
+  /** What the mock recorded: calls, results and instances. */
   readonly mock: MockState<T>
+  /** Always `true`; libraries look for it to recognise a mock. */
   readonly _isMockFunction: true
+  /** Returns the name set with `mockName`. */
   getMockName(): string
+  /** Sets the name shown in assertion messages. */
   mockName(name: string): this
+  /** Returns the implementation set with `mockImplementation`, if any. */
   getMockImplementation(): MockImplementation<T> | undefined
+  /** Clears the recorded calls and results and keeps the implementation. */
   mockClear(): this
+  /** Clears the recorded state and drops the implementations. What the mock then does depends on the project's dialect. */
   mockReset(): this
+  /** Resets the mock and, for a spy, puts the original method back. */
   mockRestore(): void
+  /** Sets what the mock does when called. */
   mockImplementation(implementation: MockImplementation<T>): this
+  /** Sets what the mock does for the next call only; later calls fall back to the implementation. */
   mockImplementationOnce(implementation: MockImplementation<T>): this
+  /** Runs `callback` with `implementation` in place, then puts the earlier one back; a promise from `callback` is awaited first. */
   withImplementation(
     implementation: MockImplementation<T>,
     callback: () => Promise<unknown>,
@@ -130,17 +149,27 @@ export interface MockInstance<T extends MockTarget = UnknownFunction> {
     implementation: MockImplementation<T>,
     callback: () => unknown,
   ): this | undefined
+  /** Makes the mock return its `this`. */
   mockReturnThis(): this
+  /** Makes the mock return `value`. */
   mockReturnValue(value: MockReturn<T>): this
+  /** Makes the next call return `value`. */
   mockReturnValueOnce(value: MockReturn<T>): this
+  /** Makes the mock return a promise that resolves to `value`. */
   mockResolvedValue(value: Awaited<MockReturn<T>>): this
+  /** Makes the next call return a promise that resolves to `value`. */
   mockResolvedValueOnce(value: Awaited<MockReturn<T>>): this
+  /** Makes the mock return a promise that rejects with `value`. */
   mockRejectedValue(value: unknown): this
+  /** Makes the next call return a promise that rejects with `value`. */
   mockRejectedValueOnce(value: unknown): this
+  /** Makes the mock throw `value`. */
   mockThrow(value: unknown): this
+  /** Makes the next call throw `value`. */
   mockThrowOnce(value: unknown): this
   /** A sub-mock that answers the calls whose arguments equal these. */
   whenCalledWith(...args: unknown[]): Mock<T>
+  /** Does what `mockRestore` does, so a mock declared with `using` is restored at the end of its scope. */
   [Symbol.dispose](): void
 }
 
@@ -149,7 +178,9 @@ export interface MockInstance<T extends MockTarget = UnknownFunction> {
  * @public
  */
 export interface Mock<T extends MockTarget = UnknownFunction> extends MockInstance<T> {
+  /** Calls the mock. */
   (...args: MockParameters<T>): MockReturn<T>
+  /** Constructs through the mock. */
   new (...args: MockParameters<T>): MockReturn<T>
 }
 
@@ -186,6 +217,7 @@ export interface CreateMockOptions<T extends MockTarget = UnknownFunction> {
 export interface Replaced<V = unknown> {
   /** Sets another value; the original is still what `restore` puts back. */
   replaceValue(value: V): Replaced<V>
+  /** Puts the original value back. */
   restore(): void
 }
 

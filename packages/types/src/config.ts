@@ -84,8 +84,11 @@ export interface ConfigCoverage {
  * @public
  */
 export interface ConfigTimeouts {
+  /** Default timeout of a test, in milliseconds. */
   readonly test?: number
+  /** Default timeout of a hook (`beforeEach`, `afterAll` and the rest), in milliseconds. */
   readonly hook?: number
+  /** Timeout of each teardown function, in milliseconds: one a hook returns, a cleanup registered with `onTestFinished`, a file or worker teardown. Environment and global teardown use the orchestrator's own timeout. */
   readonly teardown?: number
 }
 
@@ -143,7 +146,9 @@ export type DialectKeys = {
  * @public
  */
 export interface BaseConfig {
+  /** Glob patterns, relative to the project root, of the test files to run. */
   readonly include?: readonly string[]
+  /** Glob patterns, relative to the project root, of files to leave out of the run. */
   readonly exclude?: readonly string[]
   /** The test environment: `node` (the default), `jsdom` or `happy-dom`. */
   readonly environment?: BuiltinEnvironmentName
@@ -158,7 +163,9 @@ export interface BaseConfig {
   readonly setupFiles?: readonly string[]
   /** The environment's options (`EnvironmentRef.options`). */
   readonly environmentOptions?: Readonly<Record<string, JsonValue>>
+  /** Default timeouts; see `ConfigTimeouts`. */
   readonly timeouts?: ConfigTimeouts
+  /** How module specifiers resolve: aliases, export conditions and the tsconfig. */
   readonly resolve?: ConfigResolve
   /**
    * Compile-time replacements in the project's own modules, as a bundler's `define` makes them
@@ -183,7 +190,9 @@ export type ConfigIsolationTier = 'none' | 'registry' | 'process'
  * @public
  */
 export interface ProjectConfig extends BaseConfig, DialectKeys {
+  /** The project's name, shown in reports and matched by project filters. */
   readonly name?: string
+  /** The project's root directory; relative paths in the config resolve from it. */
   readonly root?: string
   /** The project-wide dialect. Without one: the highest `detect` score, else neutral. */
   readonly dialect?: DialectName
@@ -275,6 +284,7 @@ export interface NativeRuntimeRefs {
 export interface ConfigEnv {
   /** `watch` under `provino run --watch` (each load of the config), else `run`. */
   readonly command: 'run' | 'watch'
+  /** The mode the config is loaded in: `'test'` under `provino run`. Only `provino vitest --mode` sets another value. */
   readonly mode: string
 }
 
@@ -331,7 +341,7 @@ export interface SerializedTransformConfig {
  * @public
  */
 export interface SerializedModuleHost {
-  /** Its `module` absolute (D21). */
+  /** Its `module` absolute. */
   readonly factory: ModuleRef<ModuleHostFactory>
   /** Structured-clone data (the worker's config check refuses anything else). */
   readonly options: JsonValue

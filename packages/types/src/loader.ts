@@ -27,14 +27,14 @@ export type ModuleFormat = 'esm' | 'cjs' | 'json' | 'builtin' | 'addon' | 'wasm'
 export type ModuleId = string & { readonly __brand: 'ModuleId' }
 
 /**
- * Builds a mocked module's value (Track 4).
+ * Builds a mocked module's value.
  * @public
  */
 export type MockFactory<T = unknown> = (importOriginal: () => Promise<unknown>) => T | Promise<T>
 
 /**
  * How a module is mocked: by a factory, by redirecting to another module, by automocking, or not
- * at all (`unmock`). The policy holds the factory's result shape. Track 4 builds these; the loader
+ * at all (`unmock`). The policy holds the factory's result shape. The mock engine builds these; the loader
  * decides where they apply.
  * @public
  */
@@ -271,7 +271,7 @@ export interface MaterializeOptions {
 export type LoadActual = (id: string, importer: string, options?: LoadActualOptions) => unknown
 
 /**
- * One test file's module-mock registry (Track 4, `@provino/mock` implements it). The loader asks
+ * One test file's module-mock registry (`@provino/mock` implements it). The loader asks
  * `decide` on every import, `require` and `import()` edge and `materialize` for a mocked id; the
  * registry owns everything between (registrations, `__mocks__`, the factory's result, automock,
  * the isolation overlay).
@@ -329,6 +329,7 @@ export interface ModuleMockRegistry {
   setAutomock(enabled: boolean): void
   /** Opens `isolateModules`'s overlay; throws the dialect's `nested-isolation` text if one is open. */
   enterIsolation(caller?: string, other?: string): void
+  /** Closes the overlay `enterIsolation` opened. */
   exitIsolation(): void
   /**
    * Whether anything can be mocked now: a registration, automock-all, or root mocks to apply
@@ -475,10 +476,15 @@ export interface CompiledModuleInfo {
  * @public
  */
 export interface LeakReport {
+  /** What the teardown put back. */
   readonly restored: readonly string[]
+  /** Prototype patches the file made. */
   readonly prototypePatches: readonly string[]
+  /** Listeners the file added and did not remove. */
   readonly listenersAdded: readonly string[]
+  /** Resources still open when the file ended. */
   readonly activeResources: readonly string[]
+  /** Modules loaded inline so a mock could reach them. */
   readonly inlinedForMocks: readonly ModuleId[]
 }
 
@@ -487,7 +493,9 @@ export interface LeakReport {
  * @public
  */
 export interface FileRegistry extends Disposable {
+  /** Path of the test file this registry belongs to. */
   readonly file: string
+  /** The isolation tier the file runs at. */
   readonly tier: Exclude<IsolationTier, 'process'>
   /**
    * With no `parent`, the runner loading a setup or test file: that module itself is never mocked
@@ -505,11 +513,12 @@ export interface FileRegistry extends Disposable {
    * `decide`, as in Jest. An ES module comes as its exports' view (`ModulePolicy.interopDefault`).
    */
   requireActual<T = unknown>(specifier: string, parent?: ModuleId | null): T
+  /** Imports the real module, bypassing the mock of that module only. */
   importActual<T = unknown>(specifier: string, parent?: ModuleId | null): Promise<T>
   /**
-   * Track 4's dialect facades call these, from the module that made the call (`parent`, else the
+   * The dialects' mock facades call these, from the module that made the call (`parent`, else the
    * test file). Under tier `none` `registerMock` throws `LOADER_MOCK_ISOLATION_NONE`: every file
-   * of the worker shares one module graph, which no mock can be right for (D223).
+   * of the worker shares one module graph, which no mock can be right for.
    */
   registerMock<T>(
     specifier: string,
@@ -517,6 +526,7 @@ export interface FileRegistry extends Disposable {
     spec: MockSpec<T>,
     options?: RegisterMockOptions,
   ): void
+  /** Removes the mock registered for `specifier`. */
   unregisterMock(specifier: string, parent: ModuleId | null): void
   /** Forgets every module instance, and the module-mock values the module registry owns. */
   resetModules(): void
@@ -529,8 +539,9 @@ export interface FileRegistry extends Disposable {
   invalidate(specifier: string, parent?: ModuleId | null): void
   /** A fresh instance map and module-mock overlay for `fn`'s loads. */
   isolateModules<R>(fn: () => R): R
+  /** Like `isolateModules`, for an async callback. */
   isolateModulesAsync<R>(fn: () => Promise<R>): Promise<R>
-  /** For affected-test selection (Track 9). */
+  /** For affected-test selection. */
   loadedModules(): readonly ModuleId[]
   /**
    * The objects a file's own code reaches through its `require` and `import` (what a leaked
@@ -540,6 +551,7 @@ export interface FileRegistry extends Disposable {
    */
   leakTargets?(): readonly object[]
   [Symbol.dispose](): void
+  /** Ends the file's registry, undoing what it patched, and reports what it found. */
   dispose(): LeakReport
 }
 

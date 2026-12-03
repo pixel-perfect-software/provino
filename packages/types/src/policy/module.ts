@@ -19,10 +19,15 @@ export interface ModuleMessages {
  * @public
  */
 export interface MapperMiss {
+  /** The specifier as written. */
   readonly specifier: string
+  /** The matching rule, as text. */
   readonly rule: string
+  /** The rule's targets as configured. */
   readonly declared: readonly string[]
+  /** What each target resolved to. */
   readonly tried: readonly string[]
+  /** The project's custom resolver as configured, or `undefined`. */
   readonly resolver: string | undefined
 }
 
@@ -34,34 +39,37 @@ export interface MapperMiss {
 export type FormatMapperMiss = (miss: MapperMiss) => string
 
 /**
- * The `module` slice, read by `@provino/loader` (Track 2) and `@provino/mock` (Track 4): module
- * mocks, interop and registry resets. Track 2's `LoaderPolicy` and Track 4's `ModuleMockPolicy`,
- * merged under Track 1's names.
+ * The `module` slice, read by `@provino/loader` and `@provino/mock`: module
+ * mocks, interop and registry resets.
  *
  * Hoisting is per dialect, not here: see `Dialect.loader.hoist`.
  * @public
  */
 export interface ModulePolicy {
+  // research: track-01 L207, track-04 L308
   /**
-   * What a `jest.mock`/`vi.mock` factory returns. Also Track 4's `factoryResult` and Track 11's
-   * `moduleFactoryResult`. Track 1 lists it as behaviour; Track 4's data form is used.
+   * What a `jest.mock`/`vi.mock` factory returns.
    * Jest: `module-value` (returns `module.exports`). Vitest: `namespace` (needs `default`).
-   * research: track-01 L207, track-04 L308
    */
   readonly factoryShape: 'module-value' | 'namespace'
+  // research: track-02 L453, track-04 L311
   /**
-   * Whether root `__mocks__` beside `node_modules` apply without a mock call. Replaces Track 1's
-   * `rootMocksDir` (§6). Jest: `true`. Vitest: `false`. research: track-02 L453, track-04 L311
+   * Whether root `__mocks__` beside `node_modules` apply without a mock call. Jest: `true`. Vitest: `false`.
    */
   readonly rootMocksAutoApply: boolean
-  /** Whether every module is automocked. Also Track 4's `automockAll`. Jest: `false`. Vitest: n/a (`false`). research: track-01 L209 */
+  // research: track-01 L209
+  /** Whether every module is automocked. Jest: `false`. Vitest: n/a (`false`). */
   readonly automock: boolean
-  /** How the real module is loaded inside a mock. Jest: `sync-require`. Vitest: `async-import`. research: track-01 L210 */
+  // research: track-01 L210
+  /** How the real module is loaded inside a mock. Jest: `sync-require`. Vitest: `async-import`. */
   readonly actual: 'sync-require' | 'async-import'
-  /** Whether the module registry resets between tests. Jest: `false`. Vitest: `false`. research: track-01 L213 */
+  // research: track-01 L213
+  /** Whether the module registry resets between tests. Jest: `false`. Vitest: `false`. */
   readonly resetModulesBetween: boolean
-  /** Whether CJS globals (`require`, `module`, `__dirname`) are injected. Jest: `true`. Vitest: `true`. research: track-01 L214 */
+  // research: track-01 L214
+  /** Whether CJS globals (`require`, `module`, `__dirname`) are injected. Jest: `true`. Vitest: `true`. */
   readonly injectCjsGlobals: boolean
+  // research: track-02 L452 (mod corpus agrees for both)
   /**
    * The module shapes the runner hands out, `babel` (modules compiled by Babel's CommonJS interop)
    * or `node` (Node's ES namespaces). It decides:
@@ -74,25 +82,29 @@ export interface ModulePolicy {
    *   non-enumerable `__esModule` and the names sorted (`babel`), or a `Module` namespace in source
    *   order (`node`).
    *
-   * Jest: `babel`. Vitest: `node`. research: track-02 L452 (mod corpus agrees for both)
+   * Jest: `babel`. Vitest: `node`.
    */
   readonly interopDefault: 'babel' | 'node'
-  /** Whether `resetModules()` also clears registered mocks. Jest: `false`. Vitest: `false`. research: track-02 L454 */
+  // research: track-02 L454
+  /** Whether `resetModules()` also clears registered mocks. Jest: `false`. Vitest: `false`. */
   readonly resetModulesClearsMocks: boolean
-  /** Whether a mock factory's promise is awaited. Jest: `false`. Vitest: `true`. research: track-04 L309 */
+  // research: track-04 L309
+  /** Whether a mock factory's promise is awaited. Jest: `false`. Vitest: `true`. */
   readonly awaitFactory: boolean
   /**
    * A mocked module reached on the sync path (a `require`, or an ES module a `require` evaluates)
    * when `awaitFactory` would make it a Promise. `settle`: a factory whose result is no thenable is
    * the module at once, and an automock or manual mock loads through the sync actual path; a
    * factory that returns a thenable, or a graph with top-level await, is still refused by name.
-   * `refuse`: every such mock is refused ("its mock is asynchronous"). Provino's own key (D7), read
+   * `refuse`: every such mock is refused ("its mock is asynchronous"). Provino's own key, read
    * only under `awaitFactory`. Neutral: `settle`. Jest and Vitest: `refuse` (nothing changes there).
    */
   readonly syncMocks: 'settle' | 'refuse'
-  /** Reading an export the factory didn't return. Values: B14 records them. research: track-04 L310 */
+  // research: track-04 L310 B14 records the values.
+  /** Reading an export the factory didn't return. Values are not recorded yet. */
   readonly missingFactoryExport: 'undefined' | 'throw'
-  /** Whether mocking a module that doesn't exist needs a `virtual` flag. Jest: `true`. Vitest: `false`. research: track-04 L313 */
+  // research: track-04 L313
+  /** Whether mocking a module that doesn't exist needs a `virtual` flag. Jest: `true`. Vitest: `false`. */
   readonly requireVirtualFlag: boolean
   /**
    * Whether a mock can stand in for a relative path that isn't on disk. When `false`, the mock is
@@ -115,10 +127,10 @@ export interface ModulePolicy {
    * `mod-reset-modules` (Jest 30.5.2, Vitest 5.0.5).
    */
   readonly mockValueOwner: 'module-registry' | 'registration'
+  // research: track-04 L314
   /**
    * How an automock is built: from module metadata (`metadata`), or by walking the exports deeply
-   * (`deep`). Track 4 names the values `'jest-metadata' | 'vitest'`; renamed so neutral code never
-   * compares a runner name. Jest: `metadata`. Vitest: `deep`. research: track-04 L314
+   * (`deep`). The values name the behaviour, never a runner. Jest: `metadata`. Vitest: `deep`.
    */
   readonly automockShape: 'metadata' | 'deep'
   /**
@@ -129,6 +141,7 @@ export interface ModulePolicy {
    * Recorded by `mod-conditions` (Jest 30.5.2, Vitest 5.0.5).
    */
   readonly mockResolveKind: 'require' | 'import'
+  // T11.16 records the Vitest value.
   /**
    * The kind a module's edges resolve as, which decides the package `exports` conditions they are
    * looked up with. `as-written`: each edge is its own kind, an `import` or `import()` adds the
@@ -146,10 +159,11 @@ export interface ModulePolicy {
    * with its CJS conditions (an `import` its transform turned into `require` too) and every edge of
    * an ES module with its ESM ones (`jest-runtime` `internals/Resolution.ts`, `shouldLoadAsEsm` in
    * `jest-resolve`); recorded by `env/conditions-import-node`, `-jsdom`, `-custom` and `-esm`
-   * (Jest 30.5.2). Vitest: `as-written`, pending T11.16. Neutral: `as-written` (speed: no format
+   * (Jest 30.5.2). Vitest: `as-written`, not recorded yet. Neutral: `as-written` (speed: no format
    * lookup per importer).
    */
   readonly edgeResolveKind: 'as-written' | 'importer-format'
+  // T11.16 records the Vitest value.
   /**
    * Whether an edge's lookup adds the `module-sync` export condition (a dual package's entry an ES
    * module and `require(esm)` can both load). `never`: no edge adds it. `import-and-sync-require`:
@@ -161,9 +175,9 @@ export interface ModulePolicy {
    * edge's.
    *
    * Jest: `import-and-sync-require`, as jest-runtime builds its ESM conditions with `module-sync`
-   * and its CJS ones with it only when `supportsSyncEvaluate` (`internals/Resolution.ts` L35-48,
+   * and its CJS ones with it only when `supportsSyncEvaluate` (`internals/Resolution.ts` lines 35-48,
    * `nodeCapabilities.ts`); recorded by `env/conditions-import-module-sync` (Jest 30.5.2). Vitest:
-   * `never`, pending T11.16. Neutral: `never` (speed: no capability probe, as before).
+   * `never`, not recorded yet. Neutral: `never` (speed: no capability probe, as before).
    */
   readonly moduleSyncCondition: 'never' | 'import-and-sync-require'
   /**
@@ -176,13 +190,13 @@ export interface ModulePolicy {
    * default export an object that answers each name with itself. Neither is transformed, cached
    * or instrumented, and a mock still decides first.
    *
-   * Provino's own key (D7, no ground truth applies): `built-in` for a project with no dialect,
+   * Provino's own key (no ground truth applies): `built-in` for a project with no dialect,
    * `off` for both dialects (Jest maps such files with `moduleNameMapper`, and real Vitest hands
    * them to Vite). Neutral: `off`.
    */
   readonly assetImports: 'off' | 'built-in'
   /**
-   * Whether a mock reaches the modules in `node_modules` that import the mocked one (T2.6, D39). When
+   * Whether a mock reaches the modules in `node_modules` that import the mocked one. When
    * `true`, a package whose imports lead to a module the file mocks is loaded per file through that
    * file's registry (inlined), so the mock reaches it; the next file sees the shared module. When
    * `false`, such a package stays shared, loaded natively, and sees the real module.
@@ -192,9 +206,10 @@ export interface ModulePolicy {
    * by `mod-shared-dep` and `mod-shared-dep-root` (Jest 30.5.2, Vitest 5.0.5). Neutral: `true`.
    */
   readonly mocksReachShared: boolean
+  // D221.
   /**
    * Whether a shared node_modules package that reads a per-file global while it first loads is
-   * evaluated again in each later test file (D127, P42). When `true`, the worker watches each
+   * evaluated again in each later test file. When `true`, the worker watches each
    * package's first native load from a user module or the runner: one that reads a test global
    * (a hook, `jest`, `expect`, …) or a global the file's environment installed (`document`,
    * `window`, …) is, with the modules that load did, loaded through each later file's registry
@@ -206,9 +221,10 @@ export interface ModulePolicy {
    * recorded by `ecosystem/rtl-cleanup` and `ecosystem/jest-canvas-mock` (Jest 30.5.2). Vitest:
    * `true`, as each isolated file evaluates an externalized package again; recorded by
    * `module/vitest-externals-two-files` (Vitest 5.0.5). Neutral: `false`
-   * (speed: one evaluation per worker). A native project: `true` (`nativeModulePolicy`, D221).
+   * (speed: one evaluation per worker). A native project: `true` (`nativeModulePolicy`).
    */
   readonly reevaluateHookingExternals: boolean
+  // D221.
   /**
    * Whether a shared external whose first load, while a test file runs, adds a key to the global or
    * replaces one is evaluated per file from the next file on, with what that load evaluated, as
@@ -223,19 +239,21 @@ export interface ModulePolicy {
    * 30.5.2). Vitest: `true`, recorded by `module/vitest-externals-two-files` (Vitest 5.0.5).
    * Neutral: `false` (speed: one evaluation per worker,
    * and no second walk of the global per watched load). A native project: `true`
-   * (`nativeModulePolicy`, D221).
+   * (`nativeModulePolicy`).
    */
   readonly reevaluatePatchingExternals: boolean
-  /** Paths `automock` leaves real (Jest `unmockedModulePathPatterns`). Jest: `[]`. Vitest: `[]`. research: track-04 L316 */
+  // research: track-04 L316
+  /** Paths `automock` leaves real (Jest `unmockedModulePathPatterns`). Jest: `[]`. Vitest: `[]`. */
   readonly unmockedPathPatterns: readonly RegExp[]
   /**
    * What a failing frame in a transformed file is called. `mapped-name`: the name the file's source
    * map holds at the frame's own position (the identifier called there), so a failed matcher's
    * frame reads `at Object.toBe (x.test.ts:6:15)`, as Jest's source-map support does. `engine`: the
    * name V8 gave the frame (`at Object.<anonymous>`). Jest: `mapped-name`, recorded by
-   * `cli/failure-frames` (DV88). Vitest: `engine`, not recorded yet (T11.16). Neutral: `engine`.
+   * `cli/failure-frames`. Vitest: `engine`, not recorded yet. Neutral: `engine`.
    */
   readonly stackFrameNames: 'mapped-name' | 'engine'
+  // T11.16 records the Vitest value.
   /**
    * What a shared external's native load sees of the patches the process's own code made to
    * Node's CommonJS loader (`Module.prototype.require`, `Module._load`, `Module._resolveFilename`;
@@ -245,7 +263,7 @@ export interface ModulePolicy {
    * the test files reaches a test file's modules, as jest-runtime loads them itself and never calls
    * Node's loader (`require`s a module makes later, outside its load, are not covered). Jest:
    * `skip`, recorded by `cli/module-patch-outer-realm` (Jest 30.5.2). Vitest: `apply`, not recorded
-   * (T11.16: an externalized dependency loads through Node). Neutral: `apply`.
+   * (an externalized dependency loads through Node). Neutral: `apply`.
    */
   readonly nativeLoadPatches: 'apply' | 'skip'
   /**

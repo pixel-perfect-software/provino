@@ -10,6 +10,7 @@ import type { SnapshotPlugin } from './policy/snapshot.ts'
  * @public
  */
 export interface TesterContext {
+  /** Deep equality, optionally with custom testers; `strictCheck` also compares types and `undefined` properties. */
   equals(a: unknown, b: unknown, customTesters?: EqualityTester[], strictCheck?: boolean): boolean
 }
 
@@ -30,9 +31,13 @@ export type EqualityTester = (
  * @public
  */
 export interface MatcherResult {
+  /** Whether the assertion holds (before `.not` is applied). */
   readonly pass: boolean
+  /** Builds the failure message; called only when the assertion fails. */
   readonly message: () => string
+  /** The received value, shown in the diff when set. */
   readonly actual?: unknown
+  /** The expected value, shown in the diff when set. */
   readonly expected?: unknown
 }
 
@@ -57,16 +62,22 @@ export interface MatcherSet {
 }
 
 /**
- * Per-test matcher state (Track 7 §Per-test state, plus Jest 30.5's fields). Matchers read it as
+ * Per-test matcher state (plus Jest 30.5's fields). Matchers read it as
  * `this`; `expect.getState()` returns it. Mutable: the engine counts into it.
  * @public
  */
 export interface MatcherState {
+  /** How many assertions the test has made. */
   assertionCalls: number
+  /** The count `expect.assertions(n)` set, or `null`. */
   expectedAssertionsNumber: number | null
+  /** The error reported when the assertion count differs from `expectedAssertionsNumber`. */
   expectedAssertionsNumberError?: Error
+  /** Whether `expect.hasAssertions()` was called. */
   isExpectingAssertions: boolean
+  /** The error reported when `hasAssertions()` was called and no assertion ran. */
   isExpectingAssertionsError?: Error
+  /** How many assertions passed. */
   numPassingAsserts: number
   /** Failures held back by `dontThrow()` (snapshot matchers, `expect.soft`) until the test ends. */
   suppressedErrors: Error[]
@@ -86,6 +97,7 @@ export interface MatcherState {
   currentTestId?: string
   /** The test is `test.failing` (`test.fails`): a failed assertion is its expected outcome. */
   testFailing?: boolean
+  /** Path of the running test file. */
   testPath?: string
   /** The file's snapshot state (`@provino/snapshot/runtime`), set by the worker. */
   snapshotState?: unknown
@@ -94,16 +106,20 @@ export interface MatcherState {
 }
 
 /**
- * The asymmetric-matcher protocol both runners share (Track 7 F3): any object with this shape
+ * The asymmetric-matcher protocol both runners share: any object with this shape
  * works inside `toEqual`, `toHaveBeenCalledWith` and the rest.
  * @public
  */
 export interface AsymmetricMatcherLike {
   /** `Symbol.for('jest.asymmetricMatcher')`: pretty-format's plugin keys on it. */
   readonly $$typeof: symbol
+  /** Whether `other` matches the pattern this object stands for. */
   asymmetricMatch(other: unknown, customTesters?: readonly EqualityTester[]): boolean
+  /** A short name for the matcher, used in messages. */
   toString(): string
+  /** The text shown when the matcher is printed in a message. */
   toAsymmetricMatcher?(): string
+  /** The type the matcher expects, shown in messages. */
   getExpectedType?(): string
 }
 
@@ -132,8 +148,11 @@ export type PromiseVoice = '' | 'resolves' | 'rejects'
  * @public
  */
 export interface MatcherCall {
+  /** The name of the matcher called. */
   readonly matcherName: string
+  /** Whether the call was negated with `.not`. */
   readonly isNot: boolean
+  /** Whether the call ran under `.resolves` or `.rejects`, or neither. */
   readonly promise: PromiseVoice
   /** `expect(actual, message)`'s message, where the table takes one. */
   readonly message?: string
@@ -232,6 +251,7 @@ export type ExpectTableMessages = Omit<ExpectMessages, PolicyMessageKey> &
  * @public
  */
 export interface ExpectTable {
+  /** The matchers `expect(…)` offers. */
   readonly matchers: MatcherSet
   /** Replacements used under `.resolves`/`.rejects` (Jest's `toThrow` reads a rejection). */
   readonly promiseMatchers: MatcherSet
@@ -281,24 +301,37 @@ export type CustomAsymmetricBuilder = (
   sample: readonly unknown[],
 ) => AsymmetricMatcherLike
 
+// T7.13 makes it augmentable and types `T`.
 /**
  * The built-in matchers, by the return type `R` (`void`, or `Promise<void>` under
  * `.resolves`/`.rejects`). A dialect registers a subset at runtime; an unregistered name reads
- * `undefined`. T7.13 makes it augmentable and types `T`.
+ * `undefined`. It is not augmentable yet, and `T` is not typed.
  * @public
  */
 export interface Matchers<R extends void | Promise<void> = void> {
+  /** Passes when the received value is `expected` by `Object.is`. */
   toBe(expected: unknown): R
+  /** Passes when the received number is within `numDigits` decimal digits of `expected`. */
   toBeCloseTo(expected: number, numDigits?: number): R
+  /** Passes when the received value is not `undefined`. */
   toBeDefined(): R
+  /** Passes when the received value is falsy. */
   toBeFalsy(): R
+  /** Passes when the received number is greater than `expected`. */
   toBeGreaterThan(expected: number | bigint): R
+  /** Passes when the received number is at least `expected`. */
   toBeGreaterThanOrEqual(expected: number | bigint): R
+  /** Passes when the received value is an instance of the class `expected`. */
   toBeInstanceOf(expected: unknown): R
+  /** Passes when the received number is less than `expected`. */
   toBeLessThan(expected: number | bigint): R
+  /** Passes when the received number is at most `expected`. */
   toBeLessThanOrEqual(expected: number | bigint): R
+  /** Passes when the received value is `NaN`. */
   toBeNaN(): R
+  /** Passes when the received value is `null`. */
   toBeNull(): R
+  /** Passes when the received value is truthy. */
   toBeTruthy(): R
   /** Native mode's own matcher: `typeof received` is `expected`. */
   toBeTypeOf(
@@ -312,33 +345,56 @@ export interface Matchers<R extends void | Promise<void> = void> {
       | 'symbol'
       | 'undefined',
   ): R
+  /** Passes when the received value is `undefined`. */
   toBeUndefined(): R
+  /** Passes when the received array, string or iterable contains `expected` (compared with `===` for items). */
   toContain(expected: unknown): R
+  /** Passes when the received array has an item that equals `expected` recursively. */
   toContainEqual(expected: unknown): R
+  /** Passes when the received value equals `expected` recursively; properties that are `undefined` are ignored. */
   toEqual(expected: unknown): R
+  /** Passes when the received value has a `length` of `expected`. */
   toHaveLength(expected: number): R
+  /** Passes when the received object has the property at `path`, and equals `value` when one is given. */
   toHaveProperty(path: string | readonly (string | number)[], value?: unknown): R
+  /** Passes when the received string contains `expected` or matches it as a regular expression. */
   toMatch(expected: string | RegExp): R
+  /** Passes when the received object has the properties of `expected`, recursively; extra properties are allowed. */
   toMatchObject(expected: object | readonly object[]): R
   /** Native mode's own matcher: the predicate accepts `received`. */
   toSatisfy(predicate: (received: never) => unknown): R
+  /** Like `toEqual`, and also compares types, `undefined` properties and sparse arrays. */
   toStrictEqual(expected: unknown): R
+  /** Passes when the received function throws; `expected` narrows it to an error, a message or a pattern. */
   toThrow(expected?: unknown): R
+  /** Passes when the mock was called at least once. */
   toHaveBeenCalled(): R
+  /** Passes when the mock was called exactly `expected` times. */
   toHaveBeenCalledTimes(expected: number): R
+  /** Passes when the mock was called at least once with these arguments. */
   toHaveBeenCalledWith(...expected: readonly unknown[]): R
+  /** Passes when the mock's latest call had these arguments. */
   toHaveBeenLastCalledWith(...expected: readonly unknown[]): R
+  /** Passes when the mock's `nth` call (counting from 1) had these arguments. */
   toHaveBeenNthCalledWith(nth: number, ...expected: readonly unknown[]): R
+  /** Passes when the mock returned at least once without throwing. */
   toHaveReturned(): R
+  /** Passes when the mock returned exactly `expected` times. */
   toHaveReturnedTimes(expected: number): R
+  /** Passes when the mock returned `expected` at least once. */
   toHaveReturnedWith(expected: unknown): R
+  /** Passes when the mock's latest call returned `expected`. */
   toHaveLastReturnedWith(expected: unknown): R
+  /** Passes when the mock's `nth` call (counting from 1) returned `expected`. */
   toHaveNthReturnedWith(nth: number, expected: unknown): R
-  /** Compares with the snapshot stored in the file's `.snap` (Track 7, T7.10). */
+  /** Compares with the snapshot stored in the file's `.snap`. */
   toMatchSnapshot(propertiesOrHint?: object | string, hint?: string): R
-  /** Compares with the snapshot written in the test's source (T7.10; the writer is T7.11). */
+  // T7.10; the writer is T7.11.
+  /** Compares with the snapshot written in the test's source. */
   toMatchInlineSnapshot(propertiesOrSnapshot?: object | string, snapshot?: string): R
+  /** Passes when the error the received function throws has the message stored in the file's snapshot. */
   toThrowErrorMatchingSnapshot(hint?: string): R
+  /** Passes when the error the received function throws has the message written in the test's source. */
   toThrowErrorMatchingInlineSnapshot(snapshot?: string): R
 }
 
@@ -386,10 +442,15 @@ export type PollAssertion = Matchers<Promise<void>> & {
  * @public
  */
 export interface InvertibleAsymmetric {
+  /** Matches an array that contains every item of `sample`. */
   arrayContaining(sample: readonly unknown[]): AsymmetricMatcherLike
+  /** Matches a number within `numDigits` decimal digits of `expected`. */
   closeTo(expected: number, numDigits?: number): AsymmetricMatcherLike
+  /** Matches an object that has every property of `sample`. */
   objectContaining(sample: object): AsymmetricMatcherLike
+  /** Matches a string that contains `expected`. */
   stringContaining(expected: string): AsymmetricMatcherLike
+  /** Matches a string that matches `expected`, a string or a regular expression. */
   stringMatching(expected: string | RegExp): AsymmetricMatcherLike
 }
 
@@ -399,13 +460,21 @@ export interface InvertibleAsymmetric {
  * @public
  */
 export interface ExpectStatic extends InvertibleAsymmetric {
+  /** Starts an assertion on `actual`; `message` is shown when it fails, where the dialect's table takes one. */
   (actual: unknown, message?: string): Assertion
+  /** The asymmetric factories, inverted. */
   readonly not: InvertibleAsymmetric & { readonly [asymmetric: string]: unknown }
+  /** Matches any value of the given constructor's type. */
   any(type: unknown): AsymmetricMatcherLike
+  /** Matches anything but `null` and `undefined`. */
   anything(): AsymmetricMatcherLike
+  /** Registers custom matchers. */
   extend(matchers: MatcherSet): void
+  /** Adds custom testers that `toEqual` and the other equality matchers try first. */
   addEqualityTesters(testers: readonly EqualityTester[]): void
+  /** Fails the test unless exactly `expected` assertions run. */
   assertions(expected: number): void
+  /** Fails the test unless at least one assertion runs. */
   hasAssertions(): void
   /** Present when `ExpectPolicy.soft` is on: a failure is recorded and the test goes on. */
   soft?: (actual: unknown, message?: string) => Assertion
@@ -413,9 +482,12 @@ export interface ExpectStatic extends InvertibleAsymmetric {
   poll?: (fn: (context: PollContext) => unknown, options?: PollOptions) => PollAssertion
   /** Present when the dialect's table words it (`ExpectMessages.unreachable`). */
   unreachable?: (message?: string) => never
+  /** Returns the matcher state of the running test. */
   getState(): MatcherState
+  /** Merges `state` into the matcher state of the running test. */
   setState(state: Partial<MatcherState>): void
   /** Adds a snapshot serializer for the running file, ahead of the others. */
   addSnapshotSerializer(plugin: SnapshotPlugin): void
+  /** Any other factory the dialect's table registers, by name. */
   readonly [asymmetric: string]: unknown
 }

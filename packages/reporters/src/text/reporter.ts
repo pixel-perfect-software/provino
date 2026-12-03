@@ -45,6 +45,7 @@ import { verboseList } from './verbose.ts'
  * @public
  */
 export interface TextReporterOptions {
+  /** Where the text goes, such as `process.stderr`. */
   readonly stream: TextSink
   /** ANSI colours. Default `false`. */
   readonly color?: boolean

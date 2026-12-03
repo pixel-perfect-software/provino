@@ -9,16 +9,12 @@ export interface BaseConfig {
     readonly define?: Readonly<Record<string, JsonValue>>;
     readonly environment?: BuiltinEnvironmentName;
     readonly environmentOptions?: Readonly<Record<string, JsonValue>>;
-    // (undocumented)
     readonly exclude?: readonly string[];
     readonly globals?: boolean;
-    // (undocumented)
     readonly include?: readonly string[];
     readonly isolation?: IsolationTier;
-    // (undocumented)
     readonly resolve?: ConfigResolve;
     readonly setupFiles?: readonly string[];
-    // (undocumented)
     readonly timeouts?: ConfigTimeouts;
 }
 
@@ -39,7 +35,6 @@ export interface ConfigCoverage {
 // @public
 export interface ConfigEnv {
     readonly command: "run" | "watch";
-    // (undocumented)
     readonly mode: string;
 }
 
@@ -52,11 +47,8 @@ export interface ConfigResolve {
 
 // @public
 export interface ConfigTimeouts {
-    // (undocumented)
     readonly hook?: number;
-    // (undocumented)
     readonly teardown?: number;
-    // (undocumented)
     readonly test?: number;
 }
 
@@ -80,14 +72,12 @@ export interface DialectRegistry {}
 
 // @public
 interface EnvironmentOptionsMap {
-    // (undocumented)
     readonly "happy-dom": {
         readonly url?: string;
         readonly width?: number;
         readonly height?: number;
         readonly settings?: Readonly<Record<string, JsonValue>>;
     };
-    // (undocumented)
     readonly jsdom: {
         readonly html?: string;
         readonly url?: string;
@@ -97,7 +87,6 @@ interface EnvironmentOptionsMap {
         readonly standIns?: boolean;
         readonly jsdom?: Readonly<Record<string, JsonValue>>;
     };
-    // (undocumented)
     readonly node: Record<string, never>;
 }
 
@@ -118,9 +107,7 @@ export type PoolKind = "forks" | "threads" | "inline";
 // @public
 export interface ProjectConfig extends BaseConfig, DialectKeys {
     readonly dialect?: DialectName;
-    // (undocumented)
     readonly name?: string;
-    // (undocumented)
     readonly root?: string;
 }
 

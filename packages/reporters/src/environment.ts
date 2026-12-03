@@ -80,7 +80,9 @@ export type EnvVars = Readonly<Record<string, string | undefined>>
  * @public
  */
 export interface OutputStream {
+  /** Whether the stream is a terminal. */
   readonly isTTY?: boolean | undefined
+  /** The terminal's width in columns. */
   readonly columns?: number | undefined
 }
 

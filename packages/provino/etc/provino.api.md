@@ -33,13 +33,9 @@ type Assertion<R extends void | Promise<void> = void> = Matchers<R> & {
 // @public
 interface AsymmetricMatcherLike {
     readonly $$typeof: symbol;
-    // (undocumented)
     asymmetricMatch(other: unknown, customTesters?: readonly EqualityTester[]): boolean;
-    // (undocumented)
     getExpectedType?(): string;
-    // (undocumented)
     toAsymmetricMatcher?(): string;
-    // (undocumented)
     toString(): string;
 }
 
@@ -55,28 +51,19 @@ type CheckKey<K extends string> = string extends K ? "Error: lazy keys must be s
 // @public
 type ClassLike = abstract new (...args: never[]) => unknown;
 
-// @public (undocumented)
+// @public
 type ColumnOf<Row extends readonly unknown[], I> = Row extends unknown ? I extends keyof Row ? Row[I] : never : never;
 
 // @public
 interface CommonOptions {
-    // (undocumented)
     readonly concurrent?: boolean;
-    // (undocumented)
     readonly meta?: Readonly<Record<string, JsonValue>>;
-    // (undocumented)
     readonly only?: boolean;
-    // (undocumented)
     readonly repeats?: number;
-    // (undocumented)
     readonly retry?: RetryOption;
-    // (undocumented)
     readonly skip?: boolean;
-    // (undocumented)
     readonly tags?: string | readonly string[];
-    // (undocumented)
     readonly timeout?: number;
-    // (undocumented)
     readonly todo?: boolean;
 }
 
@@ -85,17 +72,14 @@ type ContextOutput<R, Out> = Omit<Out, keyof R | keyof LazyApi<Empty, never, nev
 
 // @public
 interface DefineContext<S extends Scope = "test"> {
-    // (undocumented)
     readonly key: string;
     onCleanup(fn: () => unknown): void;
-    // (undocumented)
     readonly scope: S;
     readonly signal: AbortSignal;
-    // (undocumented)
     readonly task: S extends "test" ? TaskInfo : undefined;
 }
 
-// @public (undocumented)
+// @public
 type DepsFor<T, L extends string, W extends string, S extends Scope> = S extends "test" ? Values<T> : S extends "file" ? Values<Pick<T, L & keyof T>> : Values<Pick<T, W & keyof T>>;
 
 // @public
@@ -103,16 +87,14 @@ export const describe: ProvinoApi["describe"];
 
 // @public
 interface EachFunction<Register> {
-    // (undocumented)
     (table: TemplateStringsArray, ...values: readonly unknown[]): Register extends "test" ? (name: string, fn: (row: Readonly<Record<string, unknown>>) => unknown, timeoutMs?: number) => void : (name: string, body: (row: Readonly<Record<string, unknown>>) => unknown, timeoutMs?: number) => void;
-    // (undocumented)
     <const Row>(rows: readonly Row[]): Register extends "test" ? (name: string, fn: (...args: EachRowArgs<Row>) => unknown, timeoutMs?: number) => void : (name: string, body: (...args: EachRowArgs<Row>) => unknown, timeoutMs?: number) => void;
 }
 
 // @public
 type EachRowArgs<Row> = [Row] extends [readonly unknown[]] ? RowColumns<Row> : [Row];
 
-// @public (undocumented)
+// @public
 type Empty = {};
 
 // @public
@@ -123,31 +105,20 @@ export const expect: ProvinoApi["expect"];
 
 // @public
 interface ExpectStatic extends InvertibleAsymmetric {
-    // (undocumented)
     (actual: unknown, message?: string): Assertion;
-    // (undocumented)
     readonly [asymmetric: string]: unknown;
-    // (undocumented)
     addEqualityTesters(testers: readonly EqualityTester[]): void;
     addSnapshotSerializer(plugin: SnapshotPlugin): void;
-    // (undocumented)
     any(type: unknown): AsymmetricMatcherLike;
-    // (undocumented)
     anything(): AsymmetricMatcherLike;
-    // (undocumented)
     assertions(expected: number): void;
-    // (undocumented)
     extend(matchers: MatcherSet): void;
-    // (undocumented)
     getState(): MatcherState;
-    // (undocumented)
     hasAssertions(): void;
-    // (undocumented)
     readonly not: InvertibleAsymmetric & {
         readonly [asymmetric: string]: unknown;
     };
     poll?: (fn: (context: PollContext) => unknown, options?: PollOptions) => PollAssertion;
-    // (undocumented)
     setState(state: Partial<MatcherState>): void;
     soft?: (actual: unknown, message?: string) => Assertion;
     unreachable?: (message?: string) => never;
@@ -163,7 +134,6 @@ interface FakeTimersConfig {
     readonly doNotFake?: readonly FakeMethod[] | undefined;
     readonly legacyFakeTimers?: boolean | undefined;
     readonly loopLimit?: number | undefined;
-    // (undocumented)
     readonly now?: number | Date | TemporalTimelike | undefined;
     readonly shouldAdvanceTime?: boolean | undefined;
     readonly shouldClearNativeTimers?: boolean | undefined;
@@ -174,12 +144,9 @@ interface FakeTimersConfig {
 
 // @public
 interface FileTask extends TaskBase {
-    // (undocumented)
     readonly children: readonly TaskId[];
     readonly path: string;
-    // (undocumented)
     readonly projectName: string;
-    // (undocumented)
     readonly type: "file";
 }
 
@@ -194,11 +161,8 @@ type FixtureFunction<V, C extends object> = (context: TestContext & C, use: Fixt
 
 // @public
 interface FixtureOptions {
-    // (undocumented)
     readonly auto?: boolean;
-    // (undocumented)
     readonly injected?: boolean;
-    // (undocumented)
     readonly scope?: Scope;
 }
 
@@ -208,28 +172,20 @@ type Fixtures<T extends object, C extends object = object> = { readonly [K in ke
 // @public
 export interface FixtureTestApi<C extends object = object> extends TestApi<C> {
     afterAll(fn: (context: C, suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     afterEach(fn: (context: TestContext & C, suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     aroundAll(fn: (runSuite: () => Promise<void>, suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     aroundEach(fn: (runTest: () => Promise<void>, context: TestContext & C, suite: HookSuite) => unknown, timeoutMs?: number): void;
     beforeAll(fn: (context: C, suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     beforeEach(fn: (context: TestContext & C, suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     readonly describe: SuiteApi;
-    // (undocumented)
     extend<T extends object>(fixtures: Fixtures<T, C>): FixtureTestApi<C & T>;
     // (undocumented)
     extend<K extends string, V>(key: K, build: FixtureBuilder<V, C>): FixtureTestApi<C & { readonly [P in K]: Awaited<V>; }>;
     // (undocumented)
     extend<K extends string, V>(key: K, options: FixtureOptions, build: FixtureBuilder<V, C>): FixtureTestApi<C & { readonly [P in K]: Awaited<V>; }>;
-    // (undocumented)
     override(fixtures: { readonly [K in keyof C]?: FixtureEntry<C[K], C>; }): void;
     // (undocumented)
     override<K extends keyof C & string>(key: K, build: FixtureBuilder<C[K] | Promise<C[K]>, C>): void;
-    // (undocumented)
     readonly suite: SuiteApi;
 }
 
@@ -267,15 +223,10 @@ export function includeExamples<R, A extends unknown[]>(group: SharedExamples<R,
 
 // @public
 interface InvertibleAsymmetric {
-    // (undocumented)
     arrayContaining(sample: readonly unknown[]): AsymmetricMatcherLike;
-    // (undocumented)
     closeTo(expected: number, numDigits?: number): AsymmetricMatcherLike;
-    // (undocumented)
     objectContaining(sample: object): AsymmetricMatcherLike;
-    // (undocumented)
     stringContaining(expected: string): AsymmetricMatcherLike;
-    // (undocumented)
     stringMatching(expected: string | RegExp): AsymmetricMatcherLike;
 }
 
@@ -294,7 +245,7 @@ type IsOverloaded<T> = T extends {
     (...args: infer A2): infer R2;
 } ? Same<[A1, R1], [A2, R2]> extends true ? false : true : false;
 
-// @public (undocumented)
+// @public
 type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never;
 
 // @public
@@ -324,14 +275,10 @@ interface LazyApi<T, L extends string, W extends string, E extends string> {
 
 // @public
 export class LazyError extends Error {
-    // (undocumented)
     static override [Symbol.hasInstance](value: unknown): boolean;
     constructor(code: LazyErrorCode, message: string, options?: LazyErrorOptions);
-    // (undocumented)
     readonly code: LazyErrorCode;
-    // (undocumented)
     readonly site: SourceLocation | undefined;
-    // (undocumented)
     readonly sites: readonly SourceLocation[];
 }
 
@@ -340,7 +287,6 @@ export type LazyErrorCode = "LAZY_RESERVED" | "LAZY_DUPLICATE" | "LAZY_INVALID" 
 
 // @public
 interface LazyErrorOptions {
-    // (undocumented)
     readonly cause?: unknown;
     readonly site?: SourceLocation;
     readonly sites?: readonly SourceLocation[];
@@ -351,15 +297,12 @@ type LazyRoot = Lazy<Empty>;
 
 // @public
 interface LegacySnapshotSerializer {
-    // (undocumented)
     print(...rest: never[]): string;
-    // (undocumented)
     test(value: unknown): boolean;
 }
 
 // @public
 interface LetOptions<S extends Scope> {
-    // (undocumented)
     readonly scope?: S;
     readonly timeout?: number;
 }
@@ -369,101 +312,60 @@ type Matcher = (received: never, ...expected: never[]) => MatcherResult | Promis
 
 // @public
 interface MatcherCall {
-    // (undocumented)
     readonly isNot: boolean;
-    // (undocumented)
     readonly matcherName: string;
     readonly message?: string;
-    // (undocumented)
     readonly promise: PromiseVoice;
     readonly settlement?: "resolved" | "rejected";
 }
 
 // @public
 interface MatcherResult {
-    // (undocumented)
     readonly actual?: unknown;
-    // (undocumented)
     readonly expected?: unknown;
-    // (undocumented)
     readonly message: () => string;
-    // (undocumented)
     readonly pass: boolean;
 }
 
 // @public
 interface Matchers<R extends void | Promise<void> = void> {
-    // (undocumented)
     toBe(expected: unknown): R;
-    // (undocumented)
     toBeCloseTo(expected: number, numDigits?: number): R;
-    // (undocumented)
     toBeDefined(): R;
-    // (undocumented)
     toBeFalsy(): R;
-    // (undocumented)
     toBeGreaterThan(expected: number | bigint): R;
-    // (undocumented)
     toBeGreaterThanOrEqual(expected: number | bigint): R;
-    // (undocumented)
     toBeInstanceOf(expected: unknown): R;
-    // (undocumented)
     toBeLessThan(expected: number | bigint): R;
-    // (undocumented)
     toBeLessThanOrEqual(expected: number | bigint): R;
-    // (undocumented)
     toBeNaN(): R;
-    // (undocumented)
     toBeNull(): R;
-    // (undocumented)
     toBeTruthy(): R;
     toBeTypeOf(expected: "bigint" | "boolean" | "function" | "number" | "object" | "string" | "symbol" | "undefined"): R;
-    // (undocumented)
     toBeUndefined(): R;
-    // (undocumented)
     toContain(expected: unknown): R;
-    // (undocumented)
     toContainEqual(expected: unknown): R;
-    // (undocumented)
     toEqual(expected: unknown): R;
-    // (undocumented)
     toHaveBeenCalled(): R;
-    // (undocumented)
     toHaveBeenCalledTimes(expected: number): R;
-    // (undocumented)
     toHaveBeenCalledWith(...expected: readonly unknown[]): R;
-    // (undocumented)
     toHaveBeenLastCalledWith(...expected: readonly unknown[]): R;
-    // (undocumented)
     toHaveBeenNthCalledWith(nth: number, ...expected: readonly unknown[]): R;
-    // (undocumented)
     toHaveLastReturnedWith(expected: unknown): R;
-    // (undocumented)
     toHaveLength(expected: number): R;
-    // (undocumented)
     toHaveNthReturnedWith(nth: number, expected: unknown): R;
-    // (undocumented)
     toHaveProperty(path: string | readonly (string | number)[], value?: unknown): R;
-    // (undocumented)
     toHaveReturned(): R;
-    // (undocumented)
     toHaveReturnedTimes(expected: number): R;
-    // (undocumented)
     toHaveReturnedWith(expected: unknown): R;
-    // (undocumented)
     toMatch(expected: string | RegExp): R;
     toMatchInlineSnapshot(propertiesOrSnapshot?: object | string, snapshot?: string): R;
-    // (undocumented)
     toMatchObject(expected: object | readonly object[]): R;
     toMatchSnapshot(propertiesOrHint?: object | string, hint?: string): R;
     toSatisfy(predicate: (received: never) => unknown): R;
-    // (undocumented)
     toStrictEqual(expected: unknown): R;
-    // (undocumented)
     toThrow(expected?: unknown): R;
-    // (undocumented)
     toThrowErrorMatchingInlineSnapshot(snapshot?: string): R;
-    // (undocumented)
     toThrowErrorMatchingSnapshot(hint?: string): R;
 }
 
@@ -476,35 +378,26 @@ interface MatcherSet {
 // @public
 interface MatcherState {
     [key: string]: unknown;
-    // (undocumented)
     assertionCalls: number;
     currentTestId?: string;
     currentTestName?: string;
     currentTestPath?: readonly string[];
     expand?: boolean;
-    // (undocumented)
     expectedAssertionsNumber: number | null;
-    // (undocumented)
     expectedAssertionsNumberError?: Error;
-    // (undocumented)
     isExpectingAssertions: boolean;
-    // (undocumented)
     isExpectingAssertionsError?: Error;
-    // (undocumented)
     numPassingAsserts: number;
     pendingAsync: Set<PendingAssertion>;
     snapshotState?: unknown;
     suppressedErrors: Error[];
     testFailing?: boolean;
-    // (undocumented)
     testPath?: string;
 }
 
 // @public
 export interface Mock<T extends MockTarget = UnknownFunction> extends MockInstance<T> {
-    // (undocumented)
     (...args: MockParameters<T>): MockReturn<T>;
-    // (undocumented)
     new (...args: MockParameters<T>): MockReturn<T>;
 }
 
@@ -531,48 +424,27 @@ export type MockImplementation<T extends MockTarget> = IsOverloaded<T> extends t
 
 // @public
 export interface MockInstance<T extends MockTarget = UnknownFunction> {
-    // (undocumented)
     [Symbol.dispose](): void;
-    // (undocumented)
     getMockImplementation(): MockImplementation<T> | undefined;
-    // (undocumented)
     getMockName(): string;
-    // (undocumented)
     readonly _isMockFunction: true;
-    // (undocumented)
     readonly mock: MockState<T>;
-    // (undocumented)
     mockClear(): this;
-    // (undocumented)
     mockImplementation(implementation: MockImplementation<T>): this;
-    // (undocumented)
     mockImplementationOnce(implementation: MockImplementation<T>): this;
-    // (undocumented)
     mockName(name: string): this;
-    // (undocumented)
     mockRejectedValue(value: unknown): this;
-    // (undocumented)
     mockRejectedValueOnce(value: unknown): this;
-    // (undocumented)
     mockReset(): this;
-    // (undocumented)
     mockResolvedValue(value: Awaited<MockReturn<T>>): this;
-    // (undocumented)
     mockResolvedValueOnce(value: Awaited<MockReturn<T>>): this;
-    // (undocumented)
     mockRestore(): void;
-    // (undocumented)
     mockReturnThis(): this;
-    // (undocumented)
     mockReturnValue(value: MockReturn<T>): this;
-    // (undocumented)
     mockReturnValueOnce(value: MockReturn<T>): this;
-    // (undocumented)
     mockThrow(value: unknown): this;
-    // (undocumented)
     mockThrowOnce(value: unknown): this;
     whenCalledWith(...args: unknown[]): Mock<T>;
-    // (undocumented)
     withImplementation(implementation: MockImplementation<T>, callback: () => Promise<unknown>): Promise<this | undefined>;
     // (undocumented)
     withImplementation(implementation: MockImplementation<T>, callback: () => unknown): this | undefined;
@@ -613,32 +485,25 @@ type MockSettledResult<R> = {
 
 // @public
 interface MockState<T extends MockTarget = UnknownFunction> {
-    // (undocumented)
     calls: Array<MockParameters<T>>;
-    // (undocumented)
     contexts: unknown[];
-    // (undocumented)
     instances: Array<MockReturn<T>>;
-    // (undocumented)
     invocationCallOrder: number[];
-    // (undocumented)
     lastCall?: MockParameters<T> | undefined;
-    // (undocumented)
     results: Array<MockResult<MockReturn<T>>>;
-    // (undocumented)
     settledResults?: Array<MockSettledResult<MockReturn<T>>>;
 }
 
 // @public
 type MockTarget = FunctionLike | ClassLike;
 
-// @public (undocumented)
+// @public
 type Narrowing<T, K> = K extends keyof T ? T[K] : unknown;
 
-// @public (undocumented)
+// @public
 type NextL<L extends string, K extends string, S extends Scope> = S extends "test" ? Exclude<L, K> : L | K;
 
-// @public (undocumented)
+// @public
 type NextW<W extends string, K extends string, S extends Scope> = S extends "worker" ? W | K : Exclude<W, K>;
 
 // @public
@@ -719,7 +584,6 @@ export type ProvinoApi = {
 // @public
 export class ProvinoApiError extends Error {
     constructor(code: ProvinoApiErrorCode, message: string, options?: ErrorOptions);
-    // (undocumented)
     readonly code: ProvinoApiErrorCode;
 }
 
@@ -744,62 +608,38 @@ export interface ProvinoMocks {
 
 // @public
 export interface ProvinoSpyOn {
-    // (undocumented)
     <T extends object, K extends SpyableKeys<T>>(object: T, key: K): SpiedMethod<Required<T>[K]>;
-    // (undocumented)
     <T extends object, K extends keyof T>(object: T, key: K, access: "get"): SpiedGetter<T[K]>;
-    // (undocumented)
     <T extends object, K extends keyof T>(object: T, key: K, access: "set"): SpiedSetter<T[K]>;
 }
 
 // @public
 export interface ProvinoTimers {
-    // (undocumented)
     advanceTimersByTime(ms: number): ProvinoTimers;
-    // (undocumented)
     advanceTimersByTimeAsync(ms: number): Promise<ProvinoTimers>;
-    // (undocumented)
     advanceTimersToNextFrame(): ProvinoTimers;
-    // (undocumented)
     advanceTimersToNextTimer(steps?: number): ProvinoTimers;
-    // (undocumented)
     advanceTimersToNextTimerAsync(steps?: number): Promise<ProvinoTimers>;
-    // (undocumented)
     clearAllTimers(): ProvinoTimers;
-    // (undocumented)
     getMockedSystemTime(): Date | null;
-    // (undocumented)
     getRealSystemTime(): number;
-    // (undocumented)
     getTimerCount(): number;
-    // (undocumented)
     isFakeTimers(): boolean;
-    // (undocumented)
     now(): number;
-    // (undocumented)
     runAllTicks(): ProvinoTimers;
-    // (undocumented)
     runAllTimers(): ProvinoTimers;
-    // (undocumented)
     runAllTimersAsync(): Promise<ProvinoTimers>;
-    // (undocumented)
     runOnlyPendingTimers(): ProvinoTimers;
-    // (undocumented)
     runOnlyPendingTimersAsync(): Promise<ProvinoTimers>;
-    // (undocumented)
     setSystemTime(time?: SystemTime | string): ProvinoTimers;
-    // (undocumented)
     setTimerTickMode(mode: TimerTickMode): ProvinoTimers;
-    // (undocumented)
     useFakeTimers(config?: FakeTimersConfig): ProvinoTimers;
-    // (undocumented)
     useRealTimers(): ProvinoTimers;
 }
 
 // @public
 interface Replaced<V = unknown> {
     replaceValue(value: V): Replaced<V>;
-    // (undocumented)
     restore(): void;
 }
 
@@ -833,60 +673,45 @@ type RunMode = "run" | "skip" | "only" | "todo";
 
 // @public
 interface RuntimeApi {
-    // (undocumented)
     afterAll(fn: (suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     afterEach(fn: (context: TestContext, suite: HookSuite) => unknown, timeoutMs?: number): void;
     aroundAll(fn: (runSuite: () => Promise<void>, suite: HookSuite) => unknown, timeoutMs?: number): void;
     aroundEach(fn: (runTest: () => Promise<void>, context: TestContext, suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     beforeAll(fn: (suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     beforeEach(fn: (context: TestContext, suite: HookSuite) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     readonly describe: SuiteApi;
-    // (undocumented)
     readonly it: TestApi;
     onTestFailed(fn: (context: TestContext) => unknown, timeoutMs?: number): void;
     onTestFinished(fn: (context: TestContext) => unknown, timeoutMs?: number): void;
-    // (undocumented)
     readonly suite: SuiteApi;
-    // (undocumented)
     readonly test: TestApi;
 }
 
-// @public (undocumented)
+// @public
 type Same<A, B> = (<G>() => G extends A ? 1 : 2) extends (<G>() => G extends B ? 1 : 2) ? true : false;
 
 // @public
 type Scope = "test" | "file" | "worker";
 
-// @public (undocumented)
+// @public
 type ScopeOf<L extends string, W extends string, K> = K extends W ? "worker" : K extends L ? "file" : "test";
 
 // @public
 interface SerializedError {
     readonly __record?: never;
-    // (undocumented)
     readonly cause?: SerializedError;
-    // (undocumented)
     readonly code?: string;
     readonly details?: JsonValue;
     readonly diff?: string;
     readonly enumerableFields?: readonly ("name" | "message" | "stack")[];
-    // (undocumented)
     readonly errors?: readonly SerializedError[];
-    // (undocumented)
     readonly location?: SourceLocation;
     readonly matcherResult?: {
         readonly name: string;
         readonly pass: boolean;
     };
-    // (undocumented)
     readonly message: string;
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly stack?: string;
 }
 
@@ -895,9 +720,7 @@ type Shape<N extends number, S extends unknown[] = []> = S["length"] extends N ?
 
 // @public
 interface SharedContext<R, A> {
-    // (undocumented)
     readonly __context?: (r: R) => A;
-    // (undocumented)
     readonly name: string;
 }
 
@@ -906,9 +729,7 @@ export function sharedContext<R, Out>(name: string, body: ($: SharedLazy<R>) => 
 
 // @public
 interface SharedExamples<R, A extends unknown[] = []> {
-    // (undocumented)
     readonly __requires?: (r: R, ...a: A) => void;
-    // (undocumented)
     readonly name: string;
 }
 
@@ -923,19 +744,14 @@ type SnapshotPlugin = SnapshotSerializer | LegacySnapshotSerializer;
 
 // @public
 interface SnapshotSerializer {
-    // (undocumented)
     serialize(value: unknown, ...rest: never[]): string;
-    // (undocumented)
     test(value: unknown): boolean;
 }
 
 // @public
 interface SourceLocation {
-    // (undocumented)
     readonly column: number;
-    // (undocumented)
     readonly file: string;
-    // (undocumented)
     readonly line: number;
 }
 
@@ -968,25 +784,15 @@ export const suite: ProvinoApi["suite"];
 
 // @public
 export interface SuiteApi {
-    // (undocumented)
     (name: string | StackMarker, body?: SuiteBody, timeoutMs?: number): void;
-    // (undocumented)
     (name: string | StackMarker, options: SuiteOptions, body?: SuiteBody): void;
-    // (undocumented)
     readonly concurrent: SuiteApi;
-    // (undocumented)
     readonly each: EachFunction<"suite">;
-    // (undocumented)
     readonly for: ForFunction<"suite">;
-    // (undocumented)
     readonly only: SuiteApi;
-    // (undocumented)
     runIf(condition: unknown): SuiteApi;
-    // (undocumented)
     readonly skip: SuiteApi;
-    // (undocumented)
     skipIf(condition: unknown): SuiteApi;
-    // (undocumented)
     readonly todo: SuiteApi;
 }
 
@@ -995,21 +801,15 @@ type SuiteBody = () => unknown;
 
 // @public
 interface SuiteOptions extends CommonOptions {
-    // (undocumented)
     readonly shuffle?: boolean;
 }
 
 // @public
 interface SuiteTask extends TaskBase {
-    // (undocumented)
     readonly children: readonly TaskId[];
-    // (undocumented)
     readonly concurrent: boolean;
-    // (undocumented)
     readonly each: boolean;
-    // (undocumented)
     readonly shuffle: boolean;
-    // (undocumented)
     readonly type: "suite";
 }
 
@@ -1018,20 +818,13 @@ type SystemTime = number | Date | TemporalTimelike;
 
 // @public
 interface TaskBase {
-    // (undocumented)
     readonly fileId: TaskId;
-    // (undocumented)
     readonly id: TaskId;
-    // (undocumented)
     readonly location: SourceLocation | null;
-    // (undocumented)
     readonly meta: Readonly<Record<string, JsonValue>>;
-    // (undocumented)
     readonly mode: RunMode;
-    // (undocumented)
     readonly name: string;
     readonly parentId: TaskId | null;
-    // (undocumented)
     readonly tags: readonly string[];
 }
 
@@ -1042,20 +835,15 @@ type TaskId = string & {
 
 // @public
 interface TaskInfo {
-    // (undocumented)
     readonly file: string;
     readonly fullName: string;
-    // (undocumented)
     readonly name: string;
-    // (undocumented)
     readonly repeat: number;
-    // (undocumented)
     readonly retry: number;
 }
 
 // @public
 interface TemporalTimelike {
-    // (undocumented)
     readonly epochMilliseconds: number;
 }
 
@@ -1064,56 +852,38 @@ export const test: ProvinoApi["test"];
 
 // @public
 export interface TestApi<C extends object = object> {
-    // (undocumented)
     (name: string | StackMarker, fn?: TestFunction<C>, timeoutMs?: number): void;
-    // (undocumented)
     (name: string | StackMarker, options: TestOptions, fn?: TestFunction<C>): void;
-    // (undocumented)
     readonly concurrent: TestApi<C>;
-    // (undocumented)
     readonly each: EachFunction<"test">;
     readonly failing: TestApi<C>;
     readonly fails: TestApi<C>;
-    // (undocumented)
     readonly for: ForFunction<"test">;
-    // (undocumented)
     readonly only: TestApi<C>;
-    // (undocumented)
     runIf(condition: unknown): TestApi<C>;
-    // (undocumented)
     readonly skip: TestApi<C>;
-    // (undocumented)
     skipIf(condition: unknown): TestApi<C>;
-    // (undocumented)
     readonly todo: TestApi<C>;
 }
 
 // @public
 interface TestContext {
-    // (undocumented)
     annotate(message: string, kind?: string): Promise<void>;
-    // (undocumented)
     onTestFailed(fn: (ctx: TestContext) => void | Promise<void>, timeoutMs?: number): void;
-    // (undocumented)
     onTestFinished(fn: (ctx: TestContext) => void | Promise<void>, timeoutMs?: number): void;
     readonly signal: AbortSignal;
-    // (undocumented)
     skip(note?: string): never;
-    // (undocumented)
     skip(condition: boolean, note?: string): void;
-    // (undocumented)
     readonly task: Readonly<TestTask>;
 }
 
 // @public
 interface TestContextLike {
-    // (undocumented)
     readonly task: object;
 }
 
 // @public
 interface TesterContext {
-    // (undocumented)
     equals(a: unknown, b: unknown, customTesters?: EqualityTester[], strictCheck?: boolean): boolean;
 }
 
@@ -1122,25 +892,19 @@ type TestFunction<C extends object = object> = (context: WithFixtures<C>) => unk
 
 // @public
 interface TestOptions extends CommonOptions {
-    // (undocumented)
     readonly fails?: boolean;
 }
 
 // @public
 interface TestTask extends TaskBase {
-    // (undocumented)
     readonly concurrent: boolean;
     readonly dupIndex: number;
-    // (undocumented)
     readonly each: boolean;
     readonly expectFail: boolean;
     readonly fullName: readonly string[];
-    // (undocumented)
     readonly repeats: number;
     readonly retry: number;
-    // (undocumented)
     readonly timeoutMs: number;
-    // (undocumented)
     readonly type: "test";
 }
 
@@ -1173,7 +937,7 @@ type Values<T> = { readonly [K in keyof T]: T[K]; };
 // @public
 type WithFixtures<C extends object> = [keyof C] extends [never] ? TestContext : TestContext & C;
 
-// @public (undocumented)
+// @public
 type Zip<S extends unknown[], Row extends readonly unknown[]> = { [I in keyof S]: ColumnOf<Row, I>; };
 
 // (No @packageDocumentation comment for this package)

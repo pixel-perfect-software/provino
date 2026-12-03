@@ -39,8 +39,11 @@ export interface ApiHost extends GlobalsHost {
  * @public
  */
 export interface ProvinoSpyOn {
+  /** Spies on a method of `object`. */
   <T extends object, K extends SpyableKeys<T>>(object: T, key: K): SpiedMethod<Required<T>[K]>
+  /** Spies on the getter of an accessor property. */
   <T extends object, K extends keyof T>(object: T, key: K, access: 'get'): SpiedGetter<T[K]>
+  /** Spies on the setter of an accessor property. */
   <T extends object, K extends keyof T>(object: T, key: K, access: 'set'): SpiedSetter<T[K]>
 }
 
@@ -63,25 +66,45 @@ export interface ProvinoMocks {
  * @public
  */
 export interface ProvinoTimers {
+  /** Replaces the real timers with a fake clock, for this file until `useRealTimers`. */
   useFakeTimers(config?: FakeTimersConfig): ProvinoTimers
+  /** Puts the real timers back. */
   useRealTimers(): ProvinoTimers
+  /** Whether the fake clock is installed. */
   isFakeTimers(): boolean
+  /** Runs every pending timer, and any timer they schedule, until none is left. */
   runAllTimers(): ProvinoTimers
+  /** Like `runAllTimers`, and lets promise callbacks run between timers. */
   runAllTimersAsync(): Promise<ProvinoTimers>
+  /** Runs the timers pending now, not those they schedule. */
   runOnlyPendingTimers(): ProvinoTimers
+  /** Like `runOnlyPendingTimers`, and lets promise callbacks run between timers. */
   runOnlyPendingTimersAsync(): Promise<ProvinoTimers>
+  /** Moves the clock forward by `ms` milliseconds, running the timers that come due. */
   advanceTimersByTime(ms: number): ProvinoTimers
+  /** Like `advanceTimersByTime`, and lets promise callbacks run between timers. */
   advanceTimersByTimeAsync(ms: number): Promise<ProvinoTimers>
+  /** Moves the clock to the next timer and runs it. `steps` repeats that where the dialect honours it (`advanceToNextTimerHonorsSteps`). */
   advanceTimersToNextTimer(steps?: number): ProvinoTimers
+  /** Like `advanceTimersToNextTimer`, and lets promise callbacks run between timers. */
   advanceTimersToNextTimerAsync(steps?: number): Promise<ProvinoTimers>
+  /** Moves the clock to the next animation frame and runs its callbacks. */
   advanceTimersToNextFrame(): ProvinoTimers
+  /** Runs what was queued with `process.nextTick` or `queueMicrotask`, while one of them is faked. */
   runAllTicks(): ProvinoTimers
+  /** Cancels every pending timer. */
   clearAllTimers(): ProvinoTimers
+  /** How many timers are pending. */
   getTimerCount(): number
+  /** Sets the date the clock reports without running any timer. */
   setSystemTime(time?: SystemTime | string): ProvinoTimers
+  /** The real current time in milliseconds, whatever the fake clock says. */
   getRealSystemTime(): number
+  /** The fake clock's date, or `null` when timers are real. Where the dialect allows `setSystemTime` without fake timers (`setSystemTimeWithoutFakes`), it returns that date instead. */
   getMockedSystemTime(): Date | null
+  /** Sets how the clock moves: see `TimerTickMode`. */
   setTimerTickMode(mode: TimerTickMode): ProvinoTimers
+  /** The clock's current time in milliseconds. */
   now(): number
 }
 
@@ -115,7 +138,7 @@ export type ProvinoMock = <T extends object = Record<string, unknown>>(
 export type ProvinoExpect = ExpectStatic
 
 /**
- * Provino's native test API (D185): what `import { … } from 'provino'` binds in a project with no
+ * Provino's native test API: what `import { … } from 'provino'` binds in a project with no
  * dialect, built once per worker. The lazy variables are `provino`'s too, but read their own slot.
  * A type alias, not an interface, so it is a `GlobalsFactory`'s record.
  * @public

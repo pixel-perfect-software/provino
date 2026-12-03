@@ -75,8 +75,11 @@ export interface DefineContext<S extends Scope = 'test'> {
   onCleanup(fn: () => unknown): void
   /** Aborted on timeout, bail and Ctrl-C. */
   readonly signal: AbortSignal
+  /** The key being defined. */
   readonly key: string
+  /** The scope the value is defined in. */
   readonly scope: S
+  /** The running test; `undefined` for a `file` or `worker` value. */
   readonly task: S extends 'test' ? TaskInfo : undefined
 }
 
@@ -94,6 +97,7 @@ export interface OverrideContext<P, S extends Scope> extends DefineContext<S> {
  * @public
  */
 export interface LetOptions<S extends Scope> {
+  /** How long the value lives: `test` (the default; memoized per test), `file` or `worker`. */
   readonly scope?: S
   /** Milliseconds before the definition is aborted with `LAZY_TIMEOUT`. */
   readonly timeout?: number
@@ -104,21 +108,27 @@ export interface LetOptions<S extends Scope> {
  * @public
  */
 export interface TestContextLike {
+  /** The test's task; its presence is what marks the object as a context. */
   readonly task: object
 }
 
+/** The dependencies a definition of scope `S` can read: a test value reads everything, a file value only file and worker keys, a worker value only worker keys. */
 type DepsFor<T, L extends string, W extends string, S extends Scope> = S extends 'test'
   ? Values<T>
   : S extends 'file'
     ? Values<Pick<T, L & keyof T>>
     : Values<Pick<T, W & keyof T>>
+/** The type under key `K` of `T`, or `unknown` when `T` has no such key. */
 type Narrowing<T, K> = K extends keyof T ? T[K] : unknown
+/** The file-scoped keys after defining `K` in scope `S`. */
 type NextL<L extends string, K extends string, S extends Scope> = S extends 'test'
   ? Exclude<L, K>
   : L | K
+/** The worker-scoped keys after defining `K` in scope `S`. */
 type NextW<W extends string, K extends string, S extends Scope> = S extends 'worker'
   ? W | K
   : Exclude<W, K>
+/** The scope a key was defined in: `worker`, `file` or else `test`. */
 type ScopeOf<L extends string, W extends string, K> = K extends W
   ? 'worker'
   : K extends L
@@ -181,6 +191,7 @@ export type Lazy<
 > = Values<T> & LazyApi<T, L, W, E>
 
 // biome-ignore lint/complexity/noBannedTypes: `{}` is the identity of the key intersection (no key yet); `object` or `Record<never, never>` would change what `Values` and `AddKey` give
+/** The handle with no keys yet: the identity of the key intersection. */
 type Empty = {}
 
 /**
@@ -202,7 +213,9 @@ export type SharedLazy<R> = Values<R> & Pick<LazyApi<R, never, never, never>, 'l
  * @public
  */
 export interface SharedExamples<R, A extends unknown[] = []> {
+  /** The name given to `sharedExamples`. */
   readonly name: string
+  /** Type only, never set: records the keys the examples need. */
   readonly __requires?: (r: R, ...a: A) => void
 }
 
@@ -211,7 +224,9 @@ export interface SharedExamples<R, A extends unknown[] = []> {
  * @public
  */
 export interface SharedContext<R, A> {
+  /** The name given to `sharedContext`. */
   readonly name: string
+  /** Type only, never set: records the keys the context needs and adds. */
   readonly __context?: (r: R) => A
 }
 

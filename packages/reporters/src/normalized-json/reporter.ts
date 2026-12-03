@@ -55,8 +55,8 @@ function runEnvironment(options: HostNormalizedJsonReporterOptions): RunEnvironm
 }
 
 /**
- * The `normalized-json` reporter (U4): collects the run's events and, at `run:end`, writes one
- * `NormalizedRun` (Track 12's result model) to a file or a stream. It is the same model the
+ * The `normalized-json` reporter: collects the run's events and, at `run:end`, writes one
+ * `NormalizedRun` (the result model) to a file or a stream. It is the same model the
  * harness's converters write for Jest and Vitest, so a Provino run diffs against theirs.
  *
  * - A test's identity is its file, its `fullName` and its `dupIndex`; its status comes from its

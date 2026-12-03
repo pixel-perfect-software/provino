@@ -1,3 +1,12 @@
+/**
+ * Types for the globals the Jest dialect injects into a test file: `describe`, `it`, `test`,
+ * the hooks and `expect`. Import it for its types only (`import 'provino/globals'`, or list it
+ * in `compilerOptions.types`); it has no effect at run time.
+ *
+ * @remarks
+ * A project with no dialect and `globals: true` uses `provino/globals/native` instead. The two
+ * cannot be used in one program.
+ */
 // `provino/globals`: ambient declarations for the globals the Jest dialect injects into a test
 // file (`describe`, `it`, `test`, the hooks and `expect`), typed with `provino`'s own types: `it`
 // and `test` are `TestApi` (a Jest project's have no `extend`). Import it for its types only, for a

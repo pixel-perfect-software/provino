@@ -7,7 +7,9 @@
  * @public
  */
 export interface ChangedFiles {
+  /** Every changed file, absolute. */
   readonly changedFiles: readonly string[]
+  /** The changed files by the kind of repository that reported them. */
   readonly repos: {
     readonly git: readonly string[]
     readonly hg: readonly string[]
@@ -20,6 +22,7 @@ export interface ChangedFiles {
  * @public
  */
 export interface ChangedFilesOptions {
+  /** The absolute directories to look in. */
   readonly roots: readonly string[]
   /** Files changed since this ref (`--changedSince`). */
   readonly changedSince?: string
@@ -44,7 +47,9 @@ export type ChangedFilesProvider = (options: ChangedFilesOptions) => Promise<Cha
  * @public
  */
 export interface DependencyExtractor {
+  /** Returns the specifiers `code` depends on. */
   extract(code: string, path: string, fallback: (code: string) => Set<string>): Iterable<string>
+  /** Names the extractor's version, so cached edges are dropped when it changes. */
   readonly cacheKey?: string
 }
 
