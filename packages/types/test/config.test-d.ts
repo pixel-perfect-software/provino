@@ -4,11 +4,13 @@ import type {
   CloneSafe,
   ConfigCoverage,
   ConfigEnv,
+  ConfigIsolationTier,
   ConfigResolve,
   ConfigTimeouts,
   CoverageReporterName,
   DialectKeys,
   GlobalsFactory,
+  IsolationTier,
   MatcherTableFactory,
   ModuleRef,
   ModuleScopeFactory,
@@ -52,6 +54,9 @@ expectTypeOf<ConfigResolve['tsconfig']>().not.toEqualTypeOf<false | string | und
 expectTypeOf<
   'timeouts' | 'resolve' | 'environmentOptions' | 'pool' | 'maxWorkers' | 'execArgv'
 >().toExtend<ReservedConfigKey>()
+// A config's tiers are the engine's, without `realm` (not built).
+expectTypeOf<ConfigIsolationTier>().toExtend<IsolationTier>()
+expectTypeOf<ConfigIsolationTier>().toEqualTypeOf<Exclude<IsolationTier, 'realm'>>()
 // Every key of the config is reserved but the dialects' own option keys: a new key must be listed
 // in `ReservedConfigKey`, or this fails.
 expectTypeOf<keyof ProvinoConfigInput>().toEqualTypeOf<ReservedConfigKey | keyof DialectKeys>()

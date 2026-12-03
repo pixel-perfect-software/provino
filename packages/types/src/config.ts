@@ -173,7 +173,7 @@ export interface BaseConfig {
  * The isolation tiers a config may name: `IsolationTier` without `realm`, which is not built yet.
  * @public
  */
-export type ConfigIsolationTier = Exclude<IsolationTier, 'realm'>
+export type ConfigIsolationTier = 'none' | 'registry' | 'process'
 
 /**
  * One project's config.

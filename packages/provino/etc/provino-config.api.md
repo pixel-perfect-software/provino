@@ -132,10 +132,7 @@ interface EnvironmentOptionsMap {
 export function formatConfigIssue(issue: ConfigIssue): string;
 
 // @public
-export type IsolationTier = Exclude<IsolationTier_2, "realm">;
-
-// @public
-type IsolationTier_2 = "none" | "registry" | "realm" | "process";
+export type IsolationTier = "none" | "registry" | "process";
 
 // @public
 type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
