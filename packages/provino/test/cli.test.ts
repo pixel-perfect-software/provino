@@ -252,3 +252,24 @@ describe('provino --help', () => {
     }
   })
 })
+
+describe('provino run: summary beside a text reporter', () => {
+  const mixed = { 'tests/ok.test.js': passing('works'), 'tests/bad.test.js': failing('breaks') }
+
+  for (const name of ['default', 'verbose', 'agent']) {
+    it(`${name} with summary prints the totals once, and each alone still prints them`, async () => {
+      const project = await makeProject(mixed)
+      const run = (...reporters: string[]) =>
+        spawnCli(
+          ['run', '--config', project.config, ...reporters.flatMap((r) => ['--reporter', r])],
+          { cwd: project.dir },
+        )
+      const count = (stderr: string) => stderr.match(/^Tests: /gm)?.length ?? 0
+      const beside = await run(name, 'summary')
+      assert.equal(beside.code, 1, beside.stderr)
+      assert.equal(count(beside.stderr), 1, beside.stderr)
+      assert.equal(count((await run('summary')).stderr), 1)
+      assert.equal(count((await run(name)).stderr), 1)
+    })
+  }
+})
