@@ -125,7 +125,6 @@ const EXPORTED_NAMES: Readonly<Record<string, readonly string[]>> = {
   'provino/config': ['defineConfig'],
   'provino/node': ['run'],
   'provino/reporters': [
-    'AGENT_VARIABLES',
     'agentReporter',
     'createStyle',
     'defaultReporter',
@@ -133,7 +132,6 @@ const EXPORTED_NAMES: Readonly<Record<string, readonly string[]>> = {
     'detectOutput',
     'dotReporter',
     'githubActionsReporter',
-    'jsonReporter',
     'junitReporter',
     'normalizedJsonReporter',
     'verboseReporter',

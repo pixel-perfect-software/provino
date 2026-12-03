@@ -5,20 +5,7 @@
 ```ts
 
 // @public
-export const AGENT_VARIABLES: readonly (readonly [agent: string, variable: string])[];
-
-// @public
 export function agentReporter(options: TextReporterOptions): Reporter;
-
-// @public
-interface ConsoleEntry {
-    readonly level: string | null;
-    readonly origin: string | null;
-    // (undocumented)
-    readonly stream: "stdout" | "stderr";
-    // (undocumented)
-    readonly text: string;
-}
 
 // @public
 export type CoverageMetric = "statements" | "branches" | "functions" | "lines";
@@ -47,13 +34,10 @@ export interface CoverageTotals {
 }
 
 // @public
-export function createStyle(enabled: boolean): Style;
+export function createStyle(enabled: boolean): TextStyle;
 
 // @public
-export function defaultReporter(options: DefaultReporterOptions): Reporter;
-
-// @public
-export type DefaultReporterOptions = TextReporterOptions;
+export function defaultReporter(options: TextReporterOptions): Reporter;
 
 // @public
 type DefineReporter = <const N extends string>(reporter: Reporter & {
@@ -68,8 +52,8 @@ export const defineReporter: DefineReporter;
 // @public
 export interface DetectOptions {
     readonly ci?: boolean;
-    readonly colour?: boolean;
-    readonly env?: Environment;
+    readonly color?: boolean;
+    readonly env?: EnvVars;
     readonly stream?: OutputStream;
 }
 
@@ -80,15 +64,7 @@ export function detectOutput(options?: DetectOptions): OutputEnvironment;
 export function dotReporter(options: TextReporterOptions): Reporter;
 
 // @public
-export type Environment = Readonly<Record<string, string | undefined>>;
-
-// @public
-interface FailureTextBlock {
-    // (undocumented)
-    readonly taskId?: TaskId;
-    // (undocumented)
-    readonly text: string;
-}
+export type EnvVars = Readonly<Record<string, string | undefined>>;
 
 // @public
 export interface FileInfo {
@@ -137,7 +113,6 @@ export function githubActionsReporter(options: GitHubActionsReporterOptions): Re
 
 // @public
 export interface GitHubActionsReporterOptions {
-    readonly report: ReportPolicy;
     // (undocumented)
     readonly stream: TextSink;
     readonly workspace?: string;
@@ -204,9 +179,6 @@ export interface IstanbulRange {
 }
 
 // @public
-export function jsonReporter(options: NormalizedJsonReporterOptions): Reporter;
-
-// @public
 export type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
     readonly [key: string]: JsonValue;
 };
@@ -217,9 +189,7 @@ export function junitReporter(options: JUnitReporterOptions): Reporter;
 // @public
 export interface JUnitReporterOptions {
     readonly name?: string;
-    readonly now?: () => number;
     readonly outputFile?: string;
-    readonly report: ReportPolicy;
     readonly stream?: TextSink;
 }
 
@@ -238,15 +208,11 @@ export function normalizedJsonReporter(options: NormalizedJsonReporterOptions): 
 
 // @public
 export interface NormalizedJsonReporterOptions {
-    readonly ci?: boolean;
-    readonly env?: RunEnvironment;
-    readonly now?: () => number;
     readonly outputFile?: string;
     readonly runner: string;
     readonly runnerVersion: string;
     readonly stream?: TextSink;
     readonly suite: string;
-    readonly unhandledErrors?: UnhandledErrors;
 }
 
 // @public
@@ -260,7 +226,7 @@ export interface OpenHandle {
 export interface OutputEnvironment {
     readonly agent: string | undefined;
     readonly ci: boolean;
-    readonly colour: boolean;
+    readonly color: boolean;
     readonly columns: number;
     readonly githubActions: boolean;
     readonly live: boolean;
@@ -324,32 +290,7 @@ export interface ReporterEvents {
 export type ReporterHandlers = { readonly [K in keyof ReporterEvents]?: (...args: ReporterEvents[K]) => void | Promise<void>; };
 
 // @public
-interface ReportPolicy {
-    readonly defaultReporters: readonly string[];
-    readonly displaySeparator: string;
-    readonly failureTitleBullet: string | null;
-    readonly listTestsForSingleFile: boolean;
-    readonly resultStatusSkipped: "pending" | "skipped";
-}
-
-// @public
 export type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup";
-
-// @public
-interface RunEnvironment {
-    // (undocumented)
-    readonly arch: string;
-    // (undocumented)
-    readonly ci: boolean;
-    readonly cpuCount: number;
-    // (undocumented)
-    readonly cpuModel: string;
-    readonly memoryMb: number;
-    readonly node: string;
-    readonly os: string;
-    readonly osRelease: string;
-    readonly runners: Readonly<Record<string, string>>;
-}
 
 // @public
 export interface RunInfo {
@@ -614,9 +555,6 @@ interface StopProgress {
 }
 
 // @public
-export type Style = TextStyle;
-
-// @public
 export interface SuiteTask extends TaskBase {
     // (undocumented)
     readonly children: readonly TaskId[];
@@ -702,26 +640,14 @@ export interface TestTask extends TaskBase {
 
 // @public
 export interface TextReporterOptions {
-    readonly closingLine?: (summary: RunSummary, style: TextStyle) => string | undefined;
-    readonly colour?: boolean;
+    readonly color?: boolean;
     readonly columns?: number;
-    readonly consoleTrace?: (file: FileInfo, entry: ConsoleEntry) => string;
     readonly expand?: boolean;
-    readonly failureSummaryThreshold?: number;
-    readonly failureText?: (file: FileResult) => readonly FailureTextBlock[] | undefined;
-    readonly fileNotes?: (file: FileResult, style: TextStyle) => readonly string[] | undefined;
     readonly live?: boolean;
     readonly noStackTrace?: boolean;
-    readonly report: ReportPolicy;
-    readonly seed?: number;
     readonly silent?: boolean;
-    readonly snapshotsAlways?: true;
-    readonly snapshotSummary?: (summary: RunSummary, style: TextStyle) => readonly string[] | undefined;
     // (undocumented)
     readonly stream: TextSink;
-    readonly summary?: false;
-    readonly verbose?: false;
-    readonly verboseRun?: true;
 }
 
 // @public
@@ -731,8 +657,8 @@ export interface TextSink {
 }
 
 // @public
-interface TextStyle {
-    badge(word: string, colour: "green" | "red" | "yellow"): string;
+export interface TextStyle {
+    badge(word: string, color: "green" | "red" | "yellow"): string;
     // (undocumented)
     bold(text: string): string;
     // (undocumented)
@@ -750,9 +676,6 @@ interface TextStyle {
 
 // @public
 export type UnhandledErrorOrigin = "uncaughtException" | "unhandledRejection" | "late-done" | "late-registration" | "runner";
-
-// @public
-type UnhandledErrors = "fail-run" | "ignore";
 
 // @public
 export function verboseReporter(options: TextReporterOptions): Reporter;

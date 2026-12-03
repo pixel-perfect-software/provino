@@ -69,10 +69,10 @@ export const OUTPUT_VARIABLES: readonly string[] = [
 ]
 
 /**
- * The environment variables, as `process.env` has them.
+ * The environment variables `detectOutput` reads, as `process.env` has them.
  * @public
  */
-export type Environment = Readonly<Record<string, string | undefined>>
+export type EnvVars = Readonly<Record<string, string | undefined>>
 
 /**
  * The stream the output goes to: what a `tty.WriteStream` says about itself, and nothing else the
@@ -90,7 +90,7 @@ export interface OutputStream {
  */
 export interface DetectOptions {
   /** The environment variables. Default: `process.env`. */
-  readonly env?: Environment
+  readonly env?: EnvVars
   /** The stream the reporters write to. Default: none, so not a terminal. */
   readonly stream?: OutputStream
   /**
@@ -99,8 +99,8 @@ export interface DetectOptions {
    * case and surrounding spaces.
    */
   readonly ci?: boolean
-  /** Colour on or off whatever the environment says (Jest's `--colors` and `--no-colors`). */
-  readonly colour?: boolean
+  /** Colour on or off whatever the environment says (`--color` and `--no-color`). */
+  readonly color?: boolean
 }
 
 /**
@@ -122,7 +122,7 @@ export interface OutputEnvironment {
    * `TERM=dumb` and not an agent's has them (escape sequences are noise to what an agent reads).
    * CI alone does not: a CI log without a terminal stays plain unless `FORCE_COLOR` is set.
    */
-  readonly colour: boolean
+  readonly color: boolean
   /**
    * The output may be redrawn in place (a status block of the running files): a terminal that is
    * not `TERM=dumb`, in a run that is neither CI nor an agent's.
@@ -148,7 +148,7 @@ function isSet(value: string | undefined): value is string {
  * this and hands the answer to the reporters, so they and the run never disagree.
  * @internal
  */
-export function isCi(env: Environment): boolean {
+export function isCi(env: EnvVars): boolean {
   return isSet(env.CI)
 }
 
@@ -165,7 +165,7 @@ function widthOf(columns: number | undefined): number {
 }
 
 /** The agent that runs the process (std-env's name for it), or `undefined`. */
-function agentOf(env: Environment, tty: boolean): string | undefined {
+function agentOf(env: EnvVars, tty: boolean): string | undefined {
   const named = env.AI_AGENT
   if (isSet(named)) {
     const name = named.trim().toLowerCase()
@@ -186,7 +186,7 @@ function agentOf(env: Environment, tty: boolean): string | undefined {
  * `FORCE_COLOR` over `NO_COLOR` over the terminal, as Node's own `getColorDepth` orders them; a
  * terminal an agent runs in has none unless `FORCE_COLOR` asks.
  */
-function colourOf(env: Environment, tty: boolean, agent: string | undefined): boolean {
+function colorOf(env: EnvVars, tty: boolean, agent: string | undefined): boolean {
   const forced = env.FORCE_COLOR?.trim().toLowerCase()
   if (forced !== undefined) return forced !== '0' && forced !== 'false'
   if (env.NO_COLOR !== undefined && env.NO_COLOR !== '') return false
@@ -203,14 +203,14 @@ export function detectOutput(options: DetectOptions = {}): OutputEnvironment {
   const tty = options.stream?.isTTY === true
   const ci = options.ci ?? isCi(env)
   const agent = agentOf(env, tty)
-  const colour = options.colour ?? colourOf(env, tty, agent)
+  const color = options.color ?? colorOf(env, tty, agent)
   const dumb = env.TERM === 'dumb'
   return {
     tty,
     ci,
     agent,
     githubActions: isSet(env.GITHUB_ACTIONS),
-    colour,
+    color,
     live: tty && !dumb && !ci && agent === undefined,
     columns: widthOf(options.stream?.columns),
   }

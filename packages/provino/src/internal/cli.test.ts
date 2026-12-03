@@ -5,15 +5,21 @@ import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import { describe, it, onTestFinished } from 'provino'
 import { main, parseRunArgs } from './cli.ts'
+import { parseReporterChoice } from './reporters.ts'
 import { USAGE } from './usage.ts'
 import { UsageError } from './usage-error.ts'
 import { packageVersion } from './version.ts'
 
+function isUsageError(error: unknown, message: RegExp): boolean {
+  return (
+    error instanceof UsageError && error.code === 'PROVINO_USAGE' && message.test(error.message)
+  )
+}
+
 function usageError(args: readonly string[], message: RegExp): void {
   assert.throws(
     () => parseRunArgs(args),
-    (error) =>
-      error instanceof UsageError && error.code === 'PROVINO_USAGE' && message.test(error.message),
+    (error) => isUsageError(error, message),
   )
 }
 
@@ -50,7 +56,7 @@ describe('parseRunArgs', () => {
     usageError(['-c', 'c.mjs', '--reporter', 'provino', '--reporter', 'provino'], /more than once/)
   })
 
-  it('--outputFile goes to html alone, and beside json or junit it is theirs (D146)', () => {
+  it('--outputFile goes to html alone, and beside normalized-json or junit it is theirs (D146)', () => {
     const reportersOf = (args: readonly string[]) => {
       const parsed = parseRunArgs(['-c', 'c.mjs', ...args])
       return parsed.type === 'run' ? parsed.options.reporters : undefined
@@ -61,8 +67,15 @@ describe('parseRunArgs', () => {
     // With no file, html is its name and writes its default (provino-report.html in the root).
     assert.deepEqual(reportersOf(['--reporter', 'html']), ['html'])
     assert.deepEqual(
-      reportersOf(['--reporter', 'html', '--reporter', 'json', '--outputFile', 'r.json']),
-      ['html', ['json', { outputFile: 'r.json' }]],
+      reportersOf([
+        '--reporter',
+        'html',
+        '--reporter',
+        'normalized-json',
+        '--outputFile',
+        'r.json',
+      ]),
+      ['html', ['normalized-json', { outputFile: 'r.json' }]],
     )
     assert.deepEqual(
       reportersOf(['--reporter', 'junit', '--reporter', 'html', '--outputFile', 'r.xml']),
@@ -74,7 +87,7 @@ describe('parseRunArgs', () => {
         '-c',
         'c.mjs',
         '--reporter',
-        'json',
+        'normalized-json',
         '--reporter',
         'junit',
         '--reporter',
@@ -82,12 +95,59 @@ describe('parseRunArgs', () => {
         '--outputFile',
         'x',
       ],
-      /--outputFile is one path, and json and junit each write a document/,
+      /--outputFile is one path, and normalized-json and junit each write a document/,
     )
     usageError(
       ['-c', 'c.mjs', '--reporter', 'agent', '--outputFile', 'x'],
-      /--outputFile needs --reporter json, normalized-json, junit or html/,
+      /--outputFile needs --reporter normalized-json, junit or html/,
     )
+  })
+
+  it('json is no reporter of provino run or run(): the refusal names normalized-json (D235)', () => {
+    usageError(['-c', 'c.mjs', '--reporter', 'json'], /"json".*"normalized-json"/)
+    usageError(
+      ['-c', 'c.mjs', '--reporter', 'json', '--outputFile', 'r.json'],
+      /"json".*"normalized-json"/,
+    )
+    for (const choice of ['json', ['json', { outputFile: 'r.json' }]]) {
+      assert.throws(
+        () => parseReporterChoice(choice),
+        (error) => isUsageError(error, /"json".*"normalized-json"/),
+      )
+    }
+    assert.deepEqual(parseReporterChoice('normalized-json'), {
+      kind: 'document',
+      name: 'normalized-json',
+      options: undefined,
+    })
+  })
+
+  it('--reporters is --reporter, and the kebab-case flags have camelCase names too', () => {
+    const optionsOf = (args: readonly string[]) => {
+      const parsed = parseRunArgs(['-c', 'c.mjs', ...args])
+      assert.equal(parsed.type, 'run')
+      return parsed.type === 'run' ? parsed.options : undefined
+    }
+    assert.deepEqual(
+      optionsOf(['--reporters', 'dot', '--reporters=agent', '--reporter', 'junit'])?.reporters,
+      ['dot', 'agent', 'junit'],
+    )
+    usageError(
+      ['-c', 'c.mjs', '--reporters', 'dot', '--reporter', 'dot'],
+      /--reporter dot is given more than once/,
+    )
+    assert.equal(optionsOf(['--updateTimings'])?.updateTimings, true)
+    assert.equal(optionsOf(['--mergeReports'])?.mergeReports, 'blob-report')
+    assert.equal(optionsOf(['--mergeReports', 'shards'])?.mergeReports, 'shards')
+    assert.equal(optionsOf(['--mergeReports=shards', 'math'])?.mergeReports, 'shards')
+    assert.deepEqual(optionsOf(['--reporter', 'blob', '--blobDir', 'out'])?.reporters, [
+      ['blob', { outputDir: 'out' }],
+    ])
+    assert.deepEqual(optionsOf(['--reporter', 'blob', '--blobDir=out'])?.reporters, [
+      ['blob', { outputDir: 'out' }],
+    ])
+    // After `--` a camelCase word is a test path pattern, as any other is.
+    assert.deepEqual(optionsOf(['--', '--updateTimings'])?.testPathPatterns, ['--updateTimings'])
   })
 
   it('--tree and --map are RunOptions.views, whatever reporters are named: choosing and refusing are the run’s (reportersFor)', () => {
@@ -167,7 +227,15 @@ describe('parseRunArgs', () => {
   })
 
   it('names each built-in reporter, and gives --outputFile to the one document reporter', () => {
-    for (const name of ['default', 'verbose', 'dot', 'agent', 'github-actions', 'json', 'junit']) {
+    for (const name of [
+      'default',
+      'verbose',
+      'dot',
+      'agent',
+      'github-actions',
+      'normalized-json',
+      'junit',
+    ]) {
       assert.deepEqual(parseRunArgs(['--config', 'c.mjs', '--reporter', name]), {
         type: 'run',
         options: { config: 'c.mjs', reporters: [name] },
@@ -190,10 +258,17 @@ describe('parseRunArgs', () => {
       },
     )
     assert.deepEqual(
-      parseRunArgs(['--config', 'c.mjs', '--reporter', 'json', '--outputFile', 'r.json']),
+      parseRunArgs([
+        '--config',
+        'c.mjs',
+        '--reporter',
+        'normalized-json',
+        '--outputFile',
+        'r.json',
+      ]),
       {
         type: 'run',
-        options: { config: 'c.mjs', reporters: [['json', { outputFile: 'r.json' }]] },
+        options: { config: 'c.mjs', reporters: [['normalized-json', { outputFile: 'r.json' }]] },
       },
     )
   })
@@ -325,15 +400,24 @@ describe('parseRunArgs', () => {
     )
     usageError(
       ['--config', 'c.mjs', '--outputFile', 'o.json'],
-      /needs --reporter json, normalized-json, junit or html/,
+      /needs --reporter normalized-json, junit or html/,
     )
     usageError(
       ['--config', 'c.mjs', '--reporter', 'default', '--outputFile', 'o.json'],
-      /needs --reporter json, normalized-json, junit or html/,
+      /needs --reporter normalized-json, junit or html/,
     )
     usageError(
-      ['--config', 'c.mjs', '--reporter', 'json', '--reporter', 'junit', '--outputFile', 'o.json'],
-      /--outputFile is one path, and json and junit each write a document/,
+      [
+        '--config',
+        'c.mjs',
+        '--reporter',
+        'normalized-json',
+        '--reporter',
+        'junit',
+        '--outputFile',
+        'o.json',
+      ],
+      /--outputFile is one path, and normalized-json and junit each write a document/,
     )
     for (const bad of ['0', '-1', '1.5', 'abc', '', '1e3', '99999999999999999999']) {
       usageError(['--config', 'c.mjs', '--maxWorkers', bad], /--maxWorkers/)

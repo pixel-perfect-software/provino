@@ -10,17 +10,15 @@ import {
   defaultReporter,
   detectOutput,
   dotReporter,
-  type Environment,
+  type EnvVars,
   type FailureTextBlock,
   githubActionsReporter,
-  jsonReporter,
+  type HostTextReporterOptions,
   junitReporter,
   normalizedJsonReporter,
   type OutputEnvironment,
   type OutputStream,
-  type Style,
   summaryReporter,
-  type TextReporterOptions,
   type TextSink,
   verboseReporter,
 } from '@provino/reporters'
@@ -42,6 +40,7 @@ import {
   type DocumentReporterName,
   isBuiltInReporter,
   isDocumentReporter,
+  renamedReporterMessage,
 } from './reporter-names.ts'
 import { UsageError } from './usage-error.ts'
 import { packageVersion } from './version.ts'
@@ -65,7 +64,7 @@ export interface DisplayOptions {
   /** Leave the stack frames out of the failure messages. */
   readonly noStackTrace?: boolean
   /** Colour on or off, whatever the environment says. */
-  readonly colour?: boolean
+  readonly color?: boolean
   /** `false`: the `provino` reporter draws plain symbols, not emoji (`--no-emoji`). */
   readonly emoji?: false
 }
@@ -113,7 +112,7 @@ export interface ReporterContext {
   readonly stdout: TextSink
   readonly stderr: NodeJS.WritableStream
   /** What the run reads for the terminal, CI, an agent and colour: resolved by the caller. */
-  readonly env: Environment
+  readonly env: EnvVars
   readonly display?: DisplayOptions
   readonly text?: TextExtras
   /**
@@ -224,12 +223,12 @@ function outputStreamOf(stream: object): OutputStream {
  * @internal
  */
 export function styleFor(context: {
-  readonly env: Environment
+  readonly env: EnvVars
   /** The stream whose terminal decides the colour: Jest's chalk reads stdout's. */
   readonly stream: object
   readonly ci: boolean
-  readonly colour?: boolean | undefined
-}): Style {
+  readonly color?: boolean | undefined
+}): TextStyle {
   return styleOf(outputFor({ ...context, stderr: context.stream }))
 }
 
@@ -238,8 +237,8 @@ export function styleFor(context: {
  * decides once.
  * @internal
  */
-export function styleOf(output: OutputEnvironment): Style {
-  return createStyle(output.colour)
+export function styleOf(output: OutputEnvironment): TextStyle {
+  return createStyle(output.color)
 }
 
 /**
@@ -248,16 +247,16 @@ export function styleOf(output: OutputEnvironment): Style {
  * @internal
  */
 export function outputFor(context: {
-  readonly env: Environment
+  readonly env: EnvVars
   readonly stderr: object
   readonly ci: boolean
-  readonly colour?: boolean | undefined
+  readonly color?: boolean | undefined
 }): OutputEnvironment {
   return detectOutput({
     env: context.env,
     stream: outputStreamOf(context.stderr),
     ci: context.ci,
-    ...(context.colour === undefined ? {} : { colour: context.colour }),
+    ...(context.color === undefined ? {} : { color: context.color }),
   })
 }
 
@@ -371,7 +370,8 @@ export function parseReporterChoice(choice: unknown): ParsedChoice {
     return { kind: 'object', reporter: choice }
   }
   throw new UsageError(
-    `unknown reporter ${describeChoice(choice)}; use ${BUILT_IN_REPORTERS.map((name) => JSON.stringify(name)).join(', ')}, ["json", { outputFile }], ["junit", { outputFile }], ["html", { outputFile }], ["blob", { outputDir }], ["provino", {}] or a reporter object`,
+    renamedReporterMessage(Array.isArray(choice) ? choice[0] : choice) ??
+      `unknown reporter ${describeChoice(choice)}; use ${BUILT_IN_REPORTERS.map((name) => JSON.stringify(name)).join(', ')}, ["normalized-json", { outputFile }], ["junit", { outputFile }], ["html", { outputFile }], ["blob", { outputDir }], ["provino", {}] or a reporter object`,
   )
 }
 
@@ -435,9 +435,8 @@ function documentReporter(
       writes,
     }
   }
-  const make = name === 'json' ? jsonReporter : normalizedJsonReporter
   return {
-    reporter: make({
+    reporter: normalizedJsonReporter({
       ...target,
       suite: optionalString(name, given, 'suite') ?? basename(project.rootDir),
       runner: `provino:${project.dialect?.name ?? 'neutral'}`,
@@ -462,13 +461,13 @@ interface TextTarget {
 }
 
 /** The text reporters' options: where the run is shown, in what colour, and what it leaves out. */
-function textOptions(context: ReporterContext, target: TextTarget): TextReporterOptions {
+function textOptions(context: ReporterContext, target: TextTarget): HostTextReporterOptions {
   const { display } = context
   const { output } = target
   return {
     stream: target.stream,
     report: context.project.policy.report,
-    colour: output.colour,
+    color: output.color,
     live: output.live,
     columns: output.columns,
     ...(display?.silent === true ? { silent: true } : {}),
@@ -600,7 +599,7 @@ async function provinoFor(
   return live.provinoReporter({
     stream: pinnedStream(context.stderr),
     live: output.live,
-    colour: output.colour,
+    color: output.color,
     columns: output.columns,
     glyphs: live.GLYPHS[set],
     hyperlinks: live.detectHyperlinks({ env, tty: output.tty, ci: context.project.config.ci }),
@@ -732,11 +731,11 @@ export async function reportersFor(
   if (choices !== undefined && !Array.isArray(choices)) {
     throw new UsageError('the reporters option must be an array')
   }
-  const output = detectOutput({
+  const output = outputFor({
     env: context.env,
-    stream: outputStreamOf(context.stderr),
+    stderr: context.stderr,
     ci: context.project.config.ci,
-    ...(context.display?.colour === undefined ? {} : { colour: context.display.colour }),
+    color: context.display?.color,
   })
   const parsed = (choices ?? (await implicitChoices(context, output))).map(parseReporterChoice)
   const blobs = parsed.filter((choice) => choice.kind === 'blob').length
@@ -776,7 +775,7 @@ export async function reportersFor(
     )
     if (built.filter((entry) => entry.writes === 'stdout').length > 1) {
       throw new UsageError(
-        'two reporters would both write to stdout; give each an outputFile (json, normalized-json and junit write there without one)',
+        'two reporters would both write to stdout; give each an outputFile (normalized-json and junit write there without one)',
       )
     }
     // Last, so it sees every other reporter's failure (the bus tells the reporters after a failing

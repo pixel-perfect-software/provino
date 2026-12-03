@@ -157,7 +157,7 @@ describe('Provino on top of the parse', () => {
       'project', // the command's project choice
       'includeTaskLocation', // the json report's locations
       'run', // provino vitest runs once
-      'color', // RunRequest.colour
+      'color', // RunRequest.color
       'json', // the list command's JSON output
       'filesOnly', // the list command's file list
     ]
@@ -257,8 +257,8 @@ describe('Provino on top of the parse', () => {
     assert.equal(request(['-u', '']).update, undefined)
     assert.equal(request(['--maxWorkers', '2']).maxWorkers, 2)
     assert.equal(request(['--maxWorkers=50%']).maxWorkers, '50%')
-    assert.equal(request([]).colour, undefined)
-    assert.equal(request(['--no-color']).colour, false)
+    assert.equal(request([]).color, undefined)
+    assert.equal(request(['--no-color']).color, false)
     assert.deepEqual(request(['list', '--json']).mode, 'list-files')
     assert.equal(request(['list', '--json']).json, true)
     assert.equal(request(['related', 'a.ts']).passWithNoTests, true)

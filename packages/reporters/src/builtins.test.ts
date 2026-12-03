@@ -18,20 +18,20 @@ import {
   playFixture,
 } from './internal/test-support.ts'
 import { junitReporter } from './junit/reporter.ts'
-import { jsonReporter, normalizedJsonReporter } from './normalized-json/reporter.ts'
+import { normalizedJsonReporter } from './normalized-json/reporter.ts'
 import { ESC } from './style.ts'
-import type { TextReporterOptions } from './text/reporter.ts'
+import type { HostTextReporterOptions } from './text/reporter.ts'
 import { verboseReporter } from './verbose/reporter.ts'
 
 /** Jest's values for the `report` slice (the `policy/report-default` golden). */
 
 /** The text reporters' two modes: a pipe or a file, and a colour terminal. */
 const MODES = {
-  plain: { colour: false, live: false, columns: 80 },
-  tty: { colour: true, live: true, columns: 80 },
+  plain: { color: false, live: false, columns: 80 },
+  tty: { color: true, live: true, columns: 80 },
 } as const
 
-const TEXT: readonly [string, (options: TextReporterOptions) => Reporter][] = [
+const TEXT: readonly [string, (options: HostTextReporterOptions) => Reporter][] = [
   ['default', defaultReporter],
   ['verbose', verboseReporter],
   ['dot', dotReporter],
@@ -82,7 +82,7 @@ describe('the text reporters on the fixture run', () => {
 describe('the file reporters on the fixture run', () => {
   const NOW = Date.UTC(2026, 10, 13, 9, 0, 0)
 
-  test('json is the NormalizedRun document, and normalized-json is the same reporter', async () => {
+  test('normalized-json is the NormalizedRun document', async () => {
     const options = (out: Output) => ({
       stream: out,
       suite: 'fixture',
@@ -91,11 +91,9 @@ describe('the file reporters on the fixture run', () => {
       env: FIXED_ENV,
       now: () => NOW,
     })
-    const json = await playFixture((out) => jsonReporter(options(out)))
-    const alias = await playFixture((out) => normalizedJsonReporter(options(out)))
-    assert.equal(json.text, alias.text)
-    assert.equal(jsonReporter(options(output())).name, 'json')
-    await expectGolden('json', json.text, 'json')
+    const json = await playFixture((out) => normalizedJsonReporter(options(out)))
+    assert.equal(normalizedJsonReporter(options(output())).name, 'normalized-json')
+    await expectGolden('normalized-json', json.text, 'json')
   })
 
   test('junit', async () => {

@@ -1,13 +1,13 @@
 import { dirname, resolve } from 'node:path'
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
 import { ExitCode } from '@provino/orchestrator'
-import type { TextSink } from '@provino/reporters'
+import type { EnvVars } from '@provino/reporters'
 import type { PoolKind } from '@provino/types'
-import { run } from '../run.ts'
-import type { ReporterChoice, RunOptions } from '../types.ts'
+import { runCommandOptions } from '../run.ts'
+import type { CommandRunOptions, ReporterChoice, RunOptions } from '../types.ts'
 import { reportAddOnFailure, setAddOnRoot } from './add-on.ts'
 import { detectProject } from './detect.ts'
-import { withMergeDefault } from './merge-flags.ts'
+import { canonicalFlag, PROVINO_FLAG_ALIASES, withMergeDefault } from './merge-flags.ts'
 import type { NativeWatchIo, WatchMode } from './native-watch.ts'
 import { quickAnswer } from './quick.ts'
 import {
@@ -16,6 +16,7 @@ import {
   DOCUMENT_REPORTERS,
   isBuiltInReporter,
   isDocumentReporter,
+  renamedReporterMessage,
 } from './reporter-names.ts'
 import { USAGE } from './usage.ts'
 import { UsageError } from './usage-error.ts'
@@ -31,7 +32,7 @@ const POOL_KINDS: readonly PoolKind[] = ['forks', 'threads', 'inline']
  * line named one (else it is found by walking up from the working directory, D196).
  * @internal
  */
-export type ParsedRunOptions = Omit<RunOptions, 'config'> & {
+export type ParsedRunOptions = Omit<CommandRunOptions, 'config'> & {
   readonly config?: string
   /** `--watch` (the files a change reaches) or `--watchAll` (every file): see `native-watch.ts`. */
   readonly watch?: WatchMode
@@ -82,6 +83,17 @@ function bailWithCount(args: readonly string[]): string[] {
   }
   return out
 }
+
+/**
+ * The other spellings `provino run` takes for a flag, each with the one it stands for: Jest's
+ * `--reporters`, and a camelCase name for each kebab-case flag of Provino's own, as the flags taken
+ * from Jest are camelCase (`--maxWorkers`, `--fileTimeout`). `--no-cache` and `--no-emoji` are
+ * negations, as Jest's `--no-cache` is, and have none.
+ */
+const FLAG_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['--reporters', '--reporter'],
+  ...PROVINO_FLAG_ALIASES,
+])
 
 /** The bytes in each unit a `--workerMemoryLimit` may name: Jest's, decimal for `kb`/`mb`/`gb`, binary for `kib`/`mib`/`gib`. */
 const BYTE_UNITS: Readonly<Record<string, number>> = {
@@ -150,7 +162,7 @@ function choiceFor(
 
 /**
  * `--reporter` names, with `--outputFile` going to the one reporter that writes a document:
- * `json`, `normalized-json` or `junit`, and `html` only when none of those is named (D146: beside
+ * `normalized-json` or `junit`, and `html` only when none of those is named (D146: beside
  * one of them `--outputFile` is theirs, and `html` writes `provino-report.html` in the run's root).
  * Every name is checked first, so a misspelt one is named as such whatever else is wrong.
  */
@@ -162,7 +174,8 @@ function parseReporters(
   for (const [index, name] of names.entries()) {
     if (!isBuiltInReporter(name)) {
       throw new UsageError(
-        `unknown reporter "${name}" (use ${BUILT_IN_REPORTERS.join(', ')}) for --reporter`,
+        renamedReporterMessage(name) ??
+          `unknown reporter "${name}" (use ${BUILT_IN_REPORTERS.join(', ')}) for --reporter`,
       )
     }
     if (names.indexOf(name) !== index) {
@@ -177,7 +190,7 @@ function parseReporters(
   const owner = toStdout[0] ?? writers[0]
   if (outputFile !== undefined) {
     if (owner === undefined) {
-      throw new UsageError('--outputFile needs --reporter json, normalized-json, junit or html')
+      throw new UsageError('--outputFile needs --reporter normalized-json, junit or html')
     }
     if (toStdout.length > 1) {
       throw new UsageError(
@@ -217,7 +230,9 @@ export function parseRunArgs(
   try {
     const [flags, tail] = splitAtDashDash(args)
     parsed = parse([
-      ...withMergeDefault(bailWithCount(flags)).map(longFormOfShortWithEquals),
+      ...withMergeDefault(
+        bailWithCount(flags.map((flag) => canonicalFlag(flag, FLAG_ALIASES))),
+      ).map(longFormOfShortWithEquals),
       ...tail,
     ])
   } catch (error) {
@@ -356,11 +371,11 @@ function parse(args: readonly string[]) {
  * @internal
  */
 export interface CliIo {
-  readonly stdout?: TextSink
+  readonly stdout?: NodeJS.WritableStream
   readonly stderr?: NodeJS.WritableStream
   readonly cwd?: string
   /** The environment the reporters and `ci` read (the terminal, CI, an agent, colour). Default: the process's. */
-  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly env?: EnvVars
   /** Aborted by the first SIGINT or SIGTERM (the bin's `handleSignals`); the run ends 130 or 143. */
   readonly signal?: AbortSignal
   /** Aborted by the second signal: every worker is killed at once. */
@@ -465,7 +480,7 @@ async function runCommand(
     const { runNativeWatch } = await import('./native-watch.ts')
     return runNativeWatch({ ...options, config, ...ioOptions(io) }, watch, io.watchIo)
   }
-  const { exitCode } = await run({ ...options, config, ...ioOptions(io) })
+  const { exitCode } = await runCommandOptions({ ...options, config, ...ioOptions(io) })
   if (parsed.forceExit === true) {
     if (parsed.options.detectOpenHandles !== true) {
       ;(io.stderr ?? process.stderr).write(

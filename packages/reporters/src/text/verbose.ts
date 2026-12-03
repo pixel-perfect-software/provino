@@ -3,8 +3,15 @@
 // a suite's own tests come first, then its inner suites; a skipped or todo test is listed after the
 // others of its suite (`skipped <title>`, `todo <title>`) unless `expand` keeps declaration order;
 // a blank line ends the list.
-import type { FileTask, SuiteTask, TaskId, TaskNode, TaskResult, TestTask } from '@provino/types'
-import type { Style } from '../style.ts'
+import type {
+  FileTask,
+  SuiteTask,
+  TaskId,
+  TaskNode,
+  TaskResult,
+  TestTask,
+  TextStyle,
+} from '@provino/types'
 
 /** The marks Jest's `specialChars.ICONS` has. */
 const ICONS = { fail: '✕', skip: '○', pass: '✓', todo: '✎' } as const
@@ -27,7 +34,7 @@ function timeSuffix(result: TaskResult): string {
   return ms > 0 ? ` (${ms} ms)` : ''
 }
 
-function icon(state: TaskResult['state'], style: Style): string {
+function icon(state: TaskResult['state'], style: TextStyle): string {
   if (state === 'fail') return style.red(ICONS.fail)
   if (state === 'skip') return style.yellow(ICONS.skip)
   if (state === 'todo') return style.magenta(ICONS.todo)
@@ -43,7 +50,7 @@ function icon(state: TaskResult['state'], style: Style): string {
 export function verboseList(
   tasks: readonly TaskNode[],
   resultOf: (test: TestTask) => TaskResult | undefined,
-  style: Style,
+  style: TextStyle,
   options: VerboseOptions,
   orders: ReadonlyMap<TaskId, readonly TaskId[]> = new Map(),
 ): string[] {

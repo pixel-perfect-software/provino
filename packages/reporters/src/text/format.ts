@@ -10,9 +10,9 @@ import type {
   ReportPolicy,
   SerializedError,
   SnapshotRunSummary,
+  TextStyle,
 } from '@provino/types'
 import { posixRelative } from '../internal/posix-relative.ts'
-import type { Style } from '../style.ts'
 
 /** How deep a `cause` or an aggregate's `errors` are shown. */
 const MAX_NESTING = 3
@@ -71,7 +71,11 @@ export function projectLabel(file: FileInfo, path: string): string {
  * file (`formatTime(runtime, 0)`), then `<n> MB heap size` when the run logged the heap
  * (`--logHeapUsage`), in whole megabytes, joined by commas in one pair of parentheses; `''` for none.
  */
-function headerDetail(durationMs: number, heapUsedBytes: number | undefined, style: Style): string {
+function headerDetail(
+  durationMs: number,
+  heapUsedBytes: number | undefined,
+  style: TextStyle,
+): string {
   const parts: string[] = []
   if (durationMs > SLOW_FILE_MS) parts.push(style.red(`${Number(seconds(durationMs))} s`))
   // Jest tests the number for truth: a file that reports 0 bytes has no heap size.
@@ -85,7 +89,7 @@ function headerDetail(durationMs: number, heapUsedBytes: number | undefined, sty
 export function passLine(
   path: string,
   durationMs: number,
-  style: Style,
+  style: TextStyle,
   heapUsedBytes?: number,
 ): string {
   return `${style.badge('PASS', 'green')} ${path}${headerDetail(durationMs, heapUsedBytes, style)}`
@@ -94,7 +98,7 @@ export function passLine(
 export function failLine(
   path: string,
   durationMs: number,
-  style: Style,
+  style: TextStyle,
   heapUsedBytes?: number,
 ): string {
   return `${style.badge('FAIL', 'red')} ${path}${headerDetail(durationMs, heapUsedBytes, style)}`
@@ -104,7 +108,7 @@ export function failLine(
  * A failure's title line: the policy's bullet then the title. Without a bullet the title is
  * indented two spaces, so it still stands out from the file line above it.
  */
-export function titleLine(report: ReportPolicy, title: string, style: Style): string {
+export function titleLine(report: ReportPolicy, title: string, style: TextStyle): string {
   return `${style.bold(report.failureTitleBullet ?? '  ')}${style.bold(title)}`
 }
 
@@ -248,7 +252,7 @@ export function failureBlock(
   report: ReportPolicy,
   title: string,
   errors: readonly SerializedError[],
-  style: Style,
+  style: TextStyle,
   stackTrace = true,
 ): string {
   return `${titleLine(report, title, style)}\n\n${indent(formatErrors(errors, stackTrace), 4)}\n`
@@ -275,7 +279,7 @@ function lazySite(root: string, site: LazyEvaluation['site']): string {
 export function lazyBlock(
   lazies: readonly LazyEvaluation[] | undefined,
   root: string,
-  style: Style,
+  style: TextStyle,
 ): string {
   if (lazies === undefined || lazies.length === 0) return ''
   const lines = [`Lazy values evaluated before the failure:`]
@@ -344,7 +348,7 @@ export function obsoleteBlock(snapshots: SnapshotRunSummary | undefined): string
  */
 export function snapshotLine(
   snapshots: SnapshotRunSummary | undefined,
-  style: Style,
+  style: TextStyle,
   always = false,
 ): string | undefined {
   if (snapshots === undefined) {
@@ -355,8 +359,8 @@ export function snapshotLine(
     return undefined
   }
   const gone = snapshots.update === 'all' ? 'removed' : 'obsolete'
-  const coloured = (count: number, label: string, colour: (text: string) => string): string =>
-    style.bold(colour(part(count, label)))
+  const coloured = (count: number, label: string, color: (text: string) => string): string =>
+    style.bold(color(part(count, label)))
   const parts = [
     ...(counters.unmatched > 0 ? [coloured(counters.unmatched, 'failed', style.red)] : []),
     ...(counters.unchecked > 0 ? [coloured(counters.unchecked, gone, style.yellow)] : []),
@@ -392,12 +396,12 @@ export function summaryLines(
   durationMs: number,
   snapshots: string | undefined,
   queued: number,
-  style: Style,
+  style: TextStyle,
   seed?: number,
 ): string {
   const bold = (text: string): string => style.bold(text)
-  const counts = (count: number, label: string, colour: (text: string) => string): string =>
-    bold(colour(`${count} ${label}`))
+  const counts = (count: number, label: string, color: (text: string) => string): string =>
+    bold(color(`${count} ${label}`))
   const ran = files.failed + files.passed
   const suitesTotal = Math.max(queued, files.total)
   const suites = [

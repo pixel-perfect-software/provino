@@ -1,6 +1,6 @@
 import { arch, availableParallelism, cpus, platform, release, totalmem } from 'node:os'
 import type { RunEnvironment } from '@provino/types'
-import { type Environment, isCi } from '../environment.ts'
+import { type EnvVars, isCi } from '../environment.ts'
 
 /**
  * The machine and toolchain a run happens on, read from `node:os` and `process`. `runners` maps
@@ -9,7 +9,7 @@ import { type Environment, isCi } from '../environment.ts'
  */
 export function readRunEnvironment(
   runners: Readonly<Record<string, string>>,
-  env: Environment = process.env,
+  env: EnvVars = process.env,
 ): RunEnvironment {
   return {
     os: platform(),

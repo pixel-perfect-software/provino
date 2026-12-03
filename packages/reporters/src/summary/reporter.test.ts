@@ -44,7 +44,7 @@ function together(...reporters: Reporter[]): Reporter {
   return { name: 'together', ...handlers }
 }
 
-const PLAIN = { report: JEST_REPORT, colour: false, live: false, columns: 80 } as const
+const PLAIN = { report: JEST_REPORT, color: false, live: false, columns: 80 } as const
 
 describe('the summary reporter', () => {
   test('prints the totals alone, after a blank line when the last file did not fail', async () => {

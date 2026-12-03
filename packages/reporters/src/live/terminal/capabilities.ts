@@ -2,7 +2,7 @@
 // nothing is asked of the terminal, because a query needs stdin in raw mode and a wait. Both
 // functions are pure and are called once, when the reporter is built.
 
-import type { Environment } from '../../environment.ts'
+import type { EnvVars } from '../../environment.ts'
 import type { GlyphSet } from './glyphs.ts'
 
 /**
@@ -10,7 +10,7 @@ import type { GlyphSet } from './glyphs.ts'
  * @beta
  */
 export interface GlyphOptions {
-  readonly env: Environment
+  readonly env: EnvVars
   /** `process.platform`. */
   readonly platform: string
   /** `false` for `--no-emoji`. Default: on. */
@@ -28,7 +28,7 @@ function isSet(value: string | undefined): boolean {
 }
 
 /** Whether a Windows terminal is one known to draw Unicode. */
-function windowsDrawsUnicode(env: Environment): boolean {
+function windowsDrawsUnicode(env: EnvVars): boolean {
   const term = env.TERM
   return (
     isSet(env.WT_SESSION) ||
@@ -62,7 +62,7 @@ export function detectGlyphs(options: GlyphOptions): GlyphSet {
  * @beta
  */
 export interface HyperlinkOptions {
-  readonly env: Environment
+  readonly env: EnvVars
   /** The output is a terminal. */
   readonly tty: boolean
   /** A CI run. */

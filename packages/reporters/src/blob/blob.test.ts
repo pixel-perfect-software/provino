@@ -13,7 +13,7 @@ import {
   playRun,
   taskId,
 } from '../internal/test-support.ts'
-import { jsonReporter } from '../normalized-json/reporter.ts'
+import { normalizedJsonReporter } from '../normalized-json/reporter.ts'
 import type { TextSink } from '../sink.ts'
 import { BlobError, type BlobErrorCode, type BlobHeader } from './format.ts'
 import { mergeBlobs } from './merge.ts'
@@ -23,8 +23,8 @@ import { blobReporter } from './reporter.ts'
 const OPTIONS = { snapshots: FIXTURE_SNAPSHOTS, durationMs: 1234 }
 const CLOCK = (): number => 0
 
-function json(sink: TextSink): ReturnType<typeof jsonReporter> {
-  return jsonReporter({
+function json(sink: TextSink): ReturnType<typeof normalizedJsonReporter> {
+  return normalizedJsonReporter({
     stream: sink,
     suite: 's',
     runner: 'r',

@@ -492,7 +492,7 @@ export async function runVitestCommand(
         : {}),
       display: {
         ...(silent === true ? { silent: true } : {}),
-        ...(request.colour === undefined ? {} : { colour: request.colour }),
+        ...(request.color === undefined ? {} : { color: request.color }),
       },
       update: request.update,
       // `sequence.shuffle.files`: Vitest's RandomSequencer, in place of its size and history sort,

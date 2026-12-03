@@ -21,16 +21,16 @@ import {
 } from '../internal/test-support.ts'
 import { ESC } from '../style.ts'
 import { verboseReporter } from '../verbose/reporter.ts'
-import type { TextReporterOptions } from './reporter.ts'
+import type { HostTextReporterOptions } from './reporter.ts'
 
 /** Jest's wording, without its one-file listing, which `listTestsForSingleFile` tests apart. */
 const REPORT: ReportPolicy = { ...JEST_REPORT, listTestsForSingleFile: false }
 
 /** Runs `files` through the reporter `make` builds, and returns what it wrote. */
 async function written(
-  make: (options: TextReporterOptions) => Reporter,
+  make: (options: HostTextReporterOptions) => Reporter,
   files: readonly FileSpec[],
-  options: Partial<TextReporterOptions> = {},
+  options: Partial<HostTextReporterOptions> = {},
 ): Promise<string> {
   return playThrough((stream) => make({ stream, report: REPORT, ...options }), files)
 }
@@ -111,7 +111,7 @@ describe('the default reporter: console output', () => {
   })
 
   test('colours warn yellow and error red, and the other titles dim', async () => {
-    const text = await written(defaultReporter, [CONSOLE_FILE], { colour: true })
+    const text = await written(defaultReporter, [CONSOLE_FILE], { color: true })
     assert.match(text, new RegExp(`${ESC}\\[33mconsole\\.warn${ESC}\\[39m`))
     assert.match(text, new RegExp(`${ESC}\\[31mconsole\\.error${ESC}\\[39m`))
     assert.match(text, new RegExp(`${ESC}\\[2mconsole\\.log${ESC}\\[22m`))
@@ -455,7 +455,7 @@ describe('report.listTestsForSingleFile (Jest turns --verbose on for a run of on
     console: [{ text: 'hello\n' }],
   }
   const two: FileSpec = { path: 'b.test.ts', tests: [{ path: ['t'] }] }
-  const jest: Partial<TextReporterOptions> = { report: JEST_REPORT }
+  const jest: Partial<HostTextReporterOptions> = { report: JEST_REPORT }
 
   test('lists the tests of the one file, console first, as verbose does', async () => {
     const asked = await written(defaultReporter, [one], jest)
@@ -616,7 +616,7 @@ describe('the dot reporter', () => {
           tests: [{ path: ['p'] }, { path: ['f'], state: 'fail', errors: [error('x')] }],
         },
       ],
-      { colour: true },
+      { color: true },
     )
     assert.ok(text.startsWith(`${ESC}[32m.${ESC}[39m${ESC}[31mF${ESC}[39m\n`))
   })
@@ -856,7 +856,7 @@ describe('colour', () => {
       { path: 'a.test.ts', tests: [{ path: ['t'] }] },
       { path: 'b.test.ts', tests: [{ path: ['u'], state: 'fail', errors: [error('x')] }] },
     ]
-    const coloured = await written(defaultReporter, files, { colour: true })
+    const coloured = await written(defaultReporter, files, { color: true })
     assert.match(coloured, new RegExp(`${ESC}\\[32m PASS ${ESC}\\[39m`))
     assert.match(coloured, new RegExp(`${ESC}\\[31m FAIL ${ESC}\\[39m`))
     assert.match(coloured, new RegExp(`${ESC}\\[1m  ● ${ESC}\\[22m${ESC}\\[1mu${ESC}\\[22m`))

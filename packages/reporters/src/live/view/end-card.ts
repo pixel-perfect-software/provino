@@ -1,8 +1,7 @@
 // What a run ends with: the verdict and totals, the slowest files, the snapshot totals, what was
 // left open, and the failures listed again, one line each. Pure: built once, at `run:end`.
 
-import type { OpenHandle, RunEndReason } from '@provino/types'
-import type { Style } from '../../style.ts'
+import type { OpenHandle, RunEndReason, TextStyle } from '@provino/types'
 import { openHandlesText } from '../../text/format.ts'
 import type { SlowFile } from '../model/state.ts'
 import type { Glyphs } from '../terminal/glyphs.ts'
@@ -90,7 +89,7 @@ export function endCardLines(
   input: EndCardInput,
   columns: number,
   glyphs: Glyphs,
-  style: Style,
+  style: TextStyle,
 ): string[] {
   const room = Math.max(1, columns - 1)
   const mark =

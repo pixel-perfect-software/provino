@@ -245,7 +245,7 @@ export async function recordProvino(options: {
         '--config',
         resolve(config),
         '--reporter',
-        'json',
+        'normalized-json',
         '--outputFile',
         report,
       ],

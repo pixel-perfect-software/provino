@@ -23,7 +23,7 @@ const stream: TerminalStream = { write: () => true }
 const options: ProvinoReporterOptions = {
   stream,
   live: true,
-  colour: false,
+  color: false,
   columns: 80,
   glyphs: GLYPHS.emoji,
   hyperlinks: false,

@@ -1,13 +1,13 @@
 import type { Reporter } from '@provino/types'
-import { createTextReporter, type TextReporterOptions } from '../text/reporter.ts'
+import { createTextReporter, type HostTextReporterOptions } from '../text/reporter.ts'
 
 /**
- * Options for `summaryReporter`: the text reporters' own (`stream`, `report`, `colour`, `silent`,
+ * Options for `summaryReporter`: the text reporters' own (`stream`, `report`, `color`, `silent`,
  * `noStackTrace`), plus the ones only the summary reads (`failureText`, `failureSummaryThreshold`,
  * `snapshotSummary`, `closingLine`, `verboseRun`).
  * @public
  */
-export type SummaryReporterOptions = TextReporterOptions
+export type SummaryReporterOptions = HostTextReporterOptions
 
 /**
  * The summary alone, as Jest's `SummaryReporter` prints it after the other reporters: a blank line

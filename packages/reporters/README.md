@@ -1,6 +1,6 @@
 # @provino/reporters
 
-The reporter bus and the built-in reporters: `default`, `verbose`, `dot`, `agent`, `json` (also named `normalized-json`), `junit` and `github-actions`.
+The reporter bus and the built-in reporters: `default`, `verbose`, `dot`, `agent`, `normalized-json`, `junit` and `github-actions`.
 
 Two more reporters are entries of their own, loaded only when a run chooses them:
 

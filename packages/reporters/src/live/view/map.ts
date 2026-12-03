@@ -2,13 +2,13 @@
 // squares (`🟩🟥🟨⬜`); the other sets draw a letter in colour (`.` `X` `s` `t`), so the outcome
 // reads without colour too. A legend line says which is which. Pure, built once at `run:end`.
 
+import type { TextStyle } from '@provino/types'
 import {
   type FileKind,
   type Folder,
   type FolderFile,
   folderLabel,
 } from '../../internal/views/folders.ts'
-import type { Style } from '../../style.ts'
 import type { Glyphs } from '../terminal/glyphs.ts'
 import { oneLine } from '../terminal/sanitize.ts'
 import { displayWidth, fitWidth, fitWidthLeft } from '../terminal/width.ts'
@@ -19,7 +19,7 @@ const GAP = 2
 const LABEL_SHARE = 0.4
 
 /** The cell of a kind, in its colour where the cell is a letter (an emoji square has its own). */
-function cellOf(kind: FileKind, glyphs: Glyphs, style: Style): string {
+function cellOf(kind: FileKind, glyphs: Glyphs, style: TextStyle): string {
   const { cell } = glyphs
   const emoji = glyphs.set === 'emoji'
   switch (kind) {
@@ -38,7 +38,7 @@ function cellOf(kind: FileKind, glyphs: Glyphs, style: Style): string {
  * The legend: what each cell means.
  * @beta
  */
-export function mapLegend(glyphs: Glyphs, style: Style): string {
+export function mapLegend(glyphs: Glyphs, style: TextStyle): string {
   const entries: readonly (readonly [FileKind, string])[] = [
     ['pass', 'pass'],
     ['fail', 'fail'],
@@ -60,7 +60,7 @@ export function mapLines(
   folders: readonly Folder<FolderFile>[],
   columns: number,
   glyphs: Glyphs,
-  style: Style,
+  style: TextStyle,
 ): string[] {
   if (folders.length === 0) return []
   const room = Math.max(1, columns - 1)

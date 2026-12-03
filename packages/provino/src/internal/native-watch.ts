@@ -21,7 +21,7 @@ import {
 } from '@provino/orchestrator'
 import { detectOutput, isCi } from '@provino/reporters'
 import type { AffectedSelection } from '@provino/types'
-import type { RunOptions } from '../types.ts'
+import type { CommandRunOptions, RunOptions } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
 import { type ExecuteOptions, executeProject } from './execute.ts'
 import { DOCUMENT_REPORTERS, isDocumentReporter } from './reporter-names.ts'
@@ -76,7 +76,7 @@ export const COVERAGE_NOTICE = 'Provino: coverage is not collected in watch mode
 export const WATCH_HINT = 'Watching: a runs all, f runs the failed, Enter reruns, q quits'
 
 /**
- * The paths a run's own reporters write (a json, junit or html document): a change to one must not
+ * The paths a run's own reporters write (a normalized-json, junit or html document): a change to one must not
  * start another run. `outputFile` is against `cwd`, a default file against each root.
  * @internal
  */
@@ -112,7 +112,7 @@ interface Round {
 }
 
 async function watchLoop(
-  options: RunOptions,
+  options: CommandRunOptions,
   mode: WatchMode,
   io: NativeWatchIo,
   first: ResolvedRun,
@@ -369,7 +369,7 @@ async function watchLoop(
  * @internal
  */
 export async function runNativeWatch(
-  options: RunOptions,
+  options: CommandRunOptions,
   mode: WatchMode,
   io: NativeWatchIo = {},
 ): Promise<number> {

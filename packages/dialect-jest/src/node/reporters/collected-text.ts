@@ -4,7 +4,7 @@
 import type { AggregatedResult, AssertionResult } from '@provino/dialect-jest/internal/results'
 
 /**
- * The colours the text uses; `@provino/reporters`' `Style` has them all.
+ * The colours the text uses; `@provino/reporters`' `TextStyle` has them all.
  * @public
  */
 export interface CollectedTextStyle {

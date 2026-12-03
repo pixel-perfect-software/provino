@@ -4,23 +4,25 @@ import {
   agentReporter,
   createReporterBus,
   createStyle,
-  type DefaultReporterOptions,
   type DetectOptions,
   defaultReporter,
   defineReporter,
   detectOutput,
   dotReporter,
+  type EnvVars,
   type GitHubActionsReporterOptions,
   githubActionsReporter,
+  type HostGitHubActionsReporterOptions,
+  type HostJUnitReporterOptions,
+  type HostNormalizedJsonReporterOptions,
+  type HostTextReporterOptions,
   type JUnitReporterOptions,
-  jsonReporter,
   junitReporter,
   type NormalizedJsonReporterOptions,
   normalizedJsonReporter,
   type OutputEnvironment,
   type OutputStream,
   type ReporterBusHandle,
-  type Style,
   type SummaryReporterOptions,
   summaryReporter,
   type TextReporterOptions,
@@ -79,15 +81,15 @@ expectTypeOf(defaultReporter({ stream: sink, report })).toEqualTypeOf<Reporter>(
 expectTypeOf(
   normalizedJsonReporter({ suite: 's', runner: 'r', runnerVersion: '1' }),
 ).toEqualTypeOf<Reporter>()
-expectTypeOf<NormalizedJsonReporterOptions['env']>().toEqualTypeOf<RunEnvironment | undefined>()
-expectTypeOf<NormalizedJsonReporterOptions['ci']>().toEqualTypeOf<boolean | undefined>()
-expectTypeOf<NormalizedJsonReporterOptions['unhandledErrors']>().toEqualTypeOf<
+expectTypeOf<HostNormalizedJsonReporterOptions['env']>().toEqualTypeOf<RunEnvironment | undefined>()
+expectTypeOf<HostNormalizedJsonReporterOptions['ci']>().toEqualTypeOf<boolean | undefined>()
+expectTypeOf<HostNormalizedJsonReporterOptions['unhandledErrors']>().toEqualTypeOf<
   'fail-run' | 'ignore' | undefined
 >()
 // @ts-expect-error -- only the orchestrator's two policy values
 normalizedJsonReporter({ suite: 's', runner: 'r', runnerVersion: '1', unhandledErrors: 'warn' })
 expectTypeOf<NormalizedJsonReporterOptions['stream']>().toEqualTypeOf<TextSink | undefined>()
-expectTypeOf<DefaultReporterOptions['report']>().toEqualTypeOf<ReportPolicy>()
+expectTypeOf<HostTextReporterOptions['report']>().toEqualTypeOf<ReportPolicy>()
 // Anything with a `write` is a sink: process.stdout, a buffer, a stream that returns a promise.
 const sinks: readonly TextSink[] = [
   process.stdout,
@@ -135,9 +137,13 @@ normalizedJsonReporter({ suite: 's', runner: 'r', runnerVersion: '1', env: 'node
 // @ts-expect-error ci is the run's answer, a boolean, not the CI variable's text
 normalizedJsonReporter({ suite: 's', runner: 'r', runnerVersion: '1', ci: 'true' })
 
-// The text reporters share their options; the default one has had them all along.
-expectTypeOf<DefaultReporterOptions>().toEqualTypeOf<TextReporterOptions>()
-expectTypeOf<TextReporterOptions['colour']>().toEqualTypeOf<boolean | undefined>()
+// The text reporters share their options. A user's (`TextReporterOptions`) hold no policy slice and
+// no dialect hook: those are the host's (`HostTextReporterOptions`), D235 and B31 item 11.
+expectTypeOf<keyof TextReporterOptions>().toEqualTypeOf<
+  'stream' | 'color' | 'live' | 'columns' | 'silent' | 'noStackTrace' | 'expand'
+>()
+expectTypeOf<HostTextReporterOptions>().toExtend<TextReporterOptions>()
+expectTypeOf<TextReporterOptions['color']>().toEqualTypeOf<boolean | undefined>()
 expectTypeOf<TextReporterOptions['live']>().toEqualTypeOf<boolean | undefined>()
 expectTypeOf<TextReporterOptions['columns']>().toEqualTypeOf<number | undefined>()
 expectTypeOf<TextReporterOptions['silent']>().toEqualTypeOf<boolean | undefined>()
@@ -148,20 +154,33 @@ for (const make of [verboseReporter, dotReporter, agentReporter]) {
 }
 // @ts-expect-error the text reporters need their report policy
 verboseReporter({ stream: sink })
-// @ts-expect-error colour is a flag, not the FORCE_COLOR text
-dotReporter({ stream: sink, report, colour: 'always' })
+// @ts-expect-error color is a flag, not the FORCE_COLOR text
+dotReporter({ stream: sink, report, color: 'always' })
+// @ts-expect-error the British spelling is gone (D235: `color`, as `--color`)
+dotReporter({ stream: sink, report, colour: true })
 // @ts-expect-error the width is a number
 agentReporter({ stream: sink, report, columns: '80' })
 
-// json is the normalized-json reporter's options under another name.
-expectTypeOf(jsonReporter).toEqualTypeOf<typeof normalizedJsonReporter>()
-// @ts-expect-error json needs the identity of the run, as normalized-json does
-jsonReporter({ outputFile: 'run.json' })
+// One name for the normalized JSON reporter (D235): `jsonReporter`, `DefaultReporterOptions`, `Style`
+// and `Environment` are gone.
+expectTypeOf<typeof import('@provino/reporters')>().not.toHaveProperty('jsonReporter')
+// @ts-expect-error no DefaultReporterOptions alias
+type _Default = import('@provino/reporters').DefaultReporterOptions
+// @ts-expect-error no Style alias: it is TextStyle
+type _Style = import('@provino/reporters').Style
+// @ts-expect-error the environment variables are EnvVars, not Environment
+type _Environment = import('@provino/reporters').Environment
+
+expectTypeOf<DetectOptions['env']>().toEqualTypeOf<EnvVars | undefined>()
 
 // junit takes the report policy for its separator, and a file or a sink.
 expectTypeOf(junitReporter({ report, outputFile: 'junit.xml' })).toEqualTypeOf<Reporter>()
 expectTypeOf<JUnitReporterOptions['name']>().toEqualTypeOf<string | undefined>()
-expectTypeOf<JUnitReporterOptions['now']>().toEqualTypeOf<(() => number) | undefined>()
+expectTypeOf<HostJUnitReporterOptions['now']>().toEqualTypeOf<(() => number) | undefined>()
+expectTypeOf<HostJUnitReporterOptions['report']>().toEqualTypeOf<ReportPolicy>()
+expectTypeOf<JUnitReporterOptions>().not.toHaveProperty('report')
+expectTypeOf<JUnitReporterOptions>().not.toHaveProperty('now')
+expectTypeOf<NormalizedJsonReporterOptions>().not.toHaveProperty('env')
 // @ts-expect-error junit needs the report policy
 junitReporter({ outputFile: 'junit.xml' })
 // @ts-expect-error the output file is a path
@@ -169,6 +188,8 @@ junitReporter({ report, outputFile: 3 })
 
 expectTypeOf(githubActionsReporter({ stream: sink, report })).toEqualTypeOf<Reporter>()
 expectTypeOf<GitHubActionsReporterOptions['workspace']>().toEqualTypeOf<string | undefined>()
+expectTypeOf<HostGitHubActionsReporterOptions['report']>().toEqualTypeOf<ReportPolicy>()
+expectTypeOf<GitHubActionsReporterOptions>().not.toHaveProperty('report')
 // @ts-expect-error github-actions needs somewhere to write
 githubActionsReporter({ report })
 
@@ -179,11 +200,13 @@ expectTypeOf(
 ).toEqualTypeOf<OutputEnvironment>()
 expectTypeOf<OutputEnvironment['agent']>().toEqualTypeOf<string | undefined>()
 expectTypeOf<
-  OutputEnvironment['colour' | 'live' | 'tty' | 'ci' | 'githubActions']
+  OutputEnvironment['color' | 'live' | 'tty' | 'ci' | 'githubActions']
 >().toEqualTypeOf<boolean>()
 expectTypeOf<OutputEnvironment['columns']>().toEqualTypeOf<number>()
 expectTypeOf<DetectOptions['ci']>().toEqualTypeOf<boolean | undefined>()
-expectTypeOf<DetectOptions['colour']>().toEqualTypeOf<boolean | undefined>()
+expectTypeOf<DetectOptions['color']>().toEqualTypeOf<boolean | undefined>()
+// @ts-expect-error the British spelling is gone (D235)
+detectOutput({ colour: true })
 // process.stdout is an OutputStream, so is a stand-in.
 const streams: readonly OutputStream[] = [process.stdout, { isTTY: false }, {}]
 void streams
@@ -198,24 +221,23 @@ detectOutput({ env: { CI: true } })
 detectOutput({ stream: { isTTY: 'yes' } })
 
 // A style is a set of functions from text to text.
-expectTypeOf(createStyle(true)).toEqualTypeOf<Style>()
+expectTypeOf(createStyle(true)).toEqualTypeOf<TextStyle>()
 expectTypeOf(createStyle(false).red('x')).toEqualTypeOf<string>()
-expectTypeOf<Style['badge']>().parameter(1).toEqualTypeOf<'green' | 'red' | 'yellow'>()
+expectTypeOf<TextStyle['badge']>().parameter(1).toEqualTypeOf<'green' | 'red' | 'yellow'>()
 // @ts-expect-error a badge has one of three colours
 createStyle(true).badge('PASS', 'blue')
 
 // The summary reporter takes the text reporters' options, and the dialect's text builders get the
 // contract's style.
 expectTypeOf(summaryReporter).parameter(0).toEqualTypeOf<SummaryReporterOptions>()
-expectTypeOf<SummaryReporterOptions>().toEqualTypeOf<TextReporterOptions>()
+expectTypeOf<SummaryReporterOptions>().toEqualTypeOf<HostTextReporterOptions>()
 expectTypeOf(summaryReporter).returns.toEqualTypeOf<Reporter>()
-expectTypeOf<Style>().toEqualTypeOf<TextStyle>()
-expectTypeOf<NonNullable<TextReporterOptions['closingLine']>>()
+expectTypeOf<NonNullable<HostTextReporterOptions['closingLine']>>()
   .parameter(1)
   .toEqualTypeOf<TextStyle>()
 // @ts-expect-error `summary` only turns the summary off
-const summaryOn: TextReporterOptions['summary'] = true
+const summaryOn: HostTextReporterOptions['summary'] = true
 // @ts-expect-error a failure text is built from the failed file, not a string
-const wrongFailureText: TextReporterOptions['failureText'] = 'text'
+const wrongFailureText: HostTextReporterOptions['failureText'] = 'text'
 void summaryOn
 void wrongFailureText
