@@ -16,7 +16,7 @@
 // in those, and a test file reaching `provino` must not load a second copy: a copy of `expect`
 // would have its own matchers and its own state, not the test's.
 import type { ProvinoApi } from '@provino/api'
-import type { JestGlobals } from '@provino/dialect-jest/runtime'
+import type { JestGlobals } from '@provino/dialect-jest/internal/runtime'
 import type { Mocked } from '@provino/mock'
 
 export type {

@@ -15,7 +15,9 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Writable } from 'node:stream'
-import type { NormalizedRun } from '@provino/types'
+import { jestDialect, jestPolicy } from '@provino/dialect-jest'
+import { vitestPolicy } from '@provino/dialect-vitest'
+import type { Dialect, JsonValue, NormalizedRun } from '@provino/types'
 import { run } from 'provino/node'
 import { type Fixture, type FixtureRunner, testFilesFor } from '../fixture.ts'
 import { parseNormalizedRun } from '../parse-normalized-run.ts'
@@ -135,11 +137,12 @@ export async function runSnapshotEndToEnd(
 
     const { serializers, format } = configuredSnapshot(fixture, profile)
     const require = createRequire(import.meta.url)
+    const serializerPaths = serializers.map((name) => require.resolve(name))
     const config = path.join(root, 'provino.config.mjs')
     await writeConfig(config, {
       include: runnableFiles(fixture, profile),
       profile,
-      serializers: serializers.map((name) => require.resolve(name)),
+      serializers: serializerPaths,
       format,
     })
 
@@ -162,6 +165,9 @@ export async function runSnapshotEndToEnd(
       maxWorkers: 1,
       cache: false,
       ci: options.ci,
+      ...(profile === 'native'
+        ? {}
+        : { dialects: [snapshotDialect({ profile, serializers: serializerPaths, format })] }),
       ...(options.update ? { updateSnapshot: true } : {}),
       ...(options.pattern === undefined ? {} : { testNamePattern: options.pattern }),
       reporters: [['normalized-json', { outputFile }]],
@@ -212,10 +218,9 @@ async function readIfThere(file: string): Promise<string | null> {
 }
 
 /**
- * Writes the config: under `native` a project with no dialect; else the Jest dialect, with Vitest's
- * snapshot slice over it for the `vitest` profile and the fixture's serializers and format over that. It imports the dialect packages by
- * file URL, so it needs no `node_modules`; this process's `provino-source` condition resolves
- * their own imports.
+ * Writes the config: under `native` a project with no dialect; else one naming `dialect: 'jest'`.
+ * The Jest dialect's value, with Vitest's snapshot slice over it for the `vitest` profile and the
+ * fixture's serializers and format over that, is built by `snapshotDialect` and given to `run()`.
  */
 async function writeConfig(
   file: string,
@@ -240,31 +245,30 @@ async function writeConfig(
     )
     return
   }
-  const jest = import.meta.resolve('@provino/dialect-jest')
-  const vitest = import.meta.resolve('@provino/dialect-vitest')
+  await writeFile(
+    file,
+    `export default { dialect: 'jest', include: ${JSON.stringify(input.include)} }\n`,
+  )
+}
+
+/** The Jest dialect with the profile's snapshot slice, the fixture's serializers and its format. */
+function snapshotDialect(input: {
+  readonly profile: SnapshotProfile
+  readonly serializers: readonly string[]
+  readonly format: Record<string, unknown> | undefined
+}): Dialect {
+  const base = (input.profile === 'vitest' ? vitestPolicy : jestPolicy).snapshot
+  if (base === undefined) throw new Error(`the ${input.profile} policy has no snapshot slice`)
   const { escapeString, printBasicPrototype, ...extra } = input.format ?? {}
-  const text = `import { jestDialect } from ${JSON.stringify(jest)}
-import { vitestPolicy } from ${JSON.stringify(vitest)}
-
-const base = ${input.profile === 'vitest' ? 'vitestPolicy.snapshot' : 'jestDialect.policy.snapshot'}
-const format = {
-  ...base.format,
-  ...${JSON.stringify({ escapeString, printBasicPrototype })},
-  extra: ${JSON.stringify(extra)},
-}
-const dialect = {
-  ...jestDialect,
-  policy: {
-    ...jestDialect.policy,
-    snapshot: { ...base, serializers: ${JSON.stringify(input.serializers)}, format },
-  },
-}
-
-export default {
-  dialect: 'jest',
-  dialects: [dialect],
-  include: ${JSON.stringify(input.include)},
-}
-`
-  await writeFile(file, text)
+  const format = {
+    ...base.format,
+    ...(typeof escapeString === 'boolean' ? { escapeString } : {}),
+    ...(typeof printBasicPrototype === 'boolean' ? { printBasicPrototype } : {}),
+    // The fixture's own JSON: what the generated config used to carry as a literal.
+    extra: JSON.parse(JSON.stringify(extra)) as Readonly<Record<string, JsonValue>>,
+  }
+  return {
+    ...jestDialect,
+    policy: { ...jestPolicy, snapshot: { ...base, serializers: input.serializers, format } },
+  }
 }

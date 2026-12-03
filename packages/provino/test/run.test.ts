@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { jestDialect, jestPolicy } from '@provino/dialect-jest'
 import { describe, it } from 'provino'
 import type { RunOptions, RunResult } from 'provino/node'
 import { run } from './node-entry.ts'
@@ -70,6 +71,24 @@ describe('run()', () => {
     assert.match(ran.stderr, /FAIL tests\/bad\.test\.js/)
     assert.match(ran.stderr, /the bad one/)
     assert.match(ran.stderr, /Test Suites: 1 failed, 1 passed, 2 total/)
+  })
+
+  it('runs a dialect value given in dialects in place of the built-in one of that name', async () => {
+    const project = await makeProject({ 'tests/bad.test.js': failing('the bad one') })
+    const modified = {
+      ...jestDialect,
+      policy: {
+        ...jestPolicy,
+        orchestrator: {
+          ...jestPolicy.orchestrator,
+          exitCodes: { ...jestPolicy.orchestrator?.exitCodes, failure: 7 },
+        },
+      },
+    }
+    const ran = await runProject(project, { dialects: [modified] })
+
+    assert.equal(ran.exitCode, 7, ran.stderr)
+    assert.match(ran.stderr, /FAIL tests\/bad\.test\.js/)
   })
 
   it('resolves the config and an outputFile against cwd', async () => {

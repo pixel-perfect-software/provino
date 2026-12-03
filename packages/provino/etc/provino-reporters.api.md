@@ -21,10 +21,10 @@ interface ConsoleEntry {
 }
 
 // @public
-type CoverageMetric = "statements" | "branches" | "functions" | "lines";
+export type CoverageMetric = "statements" | "branches" | "functions" | "lines";
 
-// @beta
-interface CoverageSummary {
+// @public
+export interface CoverageSummary {
     readonly map: Readonly<Record<string, IstanbulFileCoverageData>>;
     readonly sources?: Readonly<Record<string, string>>;
     // (undocumented)
@@ -37,8 +37,8 @@ interface CoverageSummary {
     }[];
 }
 
-// @beta
-interface CoverageTotals {
+// @public
+export interface CoverageTotals {
     // (undocumented)
     readonly covered: number;
     readonly pct: number;
@@ -90,8 +90,9 @@ interface FailureTextBlock {
     readonly text: string;
 }
 
-// @beta
-interface FileInfo {
+// @public
+export interface FileInfo {
+    // @beta
     readonly expectedMs?: number;
     // (undocumented)
     readonly fileId: TaskId;
@@ -103,7 +104,7 @@ interface FileInfo {
 }
 
 // @public
-interface FileResult {
+export interface FileResult {
     readonly childOrder?: readonly TaskId[];
     // (undocumented)
     readonly durationMs: number;
@@ -121,7 +122,7 @@ interface FileResult {
 }
 
 // @public
-interface FileTask extends TaskBase {
+export interface FileTask extends TaskBase {
     // (undocumented)
     readonly children: readonly TaskId[];
     readonly path: string;
@@ -143,10 +144,10 @@ export interface GitHubActionsReporterOptions {
 }
 
 // @public
-type HookKind = "beforeAll" | "beforeEach" | "afterEach" | "afterAll";
+export type HookKind = "beforeAll" | "beforeEach" | "afterEach" | "afterAll";
 
 // @public
-interface InlineSnapshotEdit {
+export interface InlineSnapshotEdit {
     readonly column: number;
     readonly file: string;
     readonly line: number;
@@ -155,7 +156,7 @@ interface InlineSnapshotEdit {
 }
 
 // @public
-interface IstanbulFileCoverageData {
+export interface IstanbulFileCoverageData {
     // (undocumented)
     readonly b: Readonly<Record<string, readonly number[]>>;
     // (undocumented)
@@ -189,7 +190,7 @@ interface IstanbulFileCoverageData {
 }
 
 // @public
-interface IstanbulRange {
+export interface IstanbulRange {
     // (undocumented)
     readonly end: {
         readonly line: number;
@@ -206,7 +207,7 @@ interface IstanbulRange {
 export function jsonReporter(options: NormalizedJsonReporterOptions): Reporter;
 
 // @public
-type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
+export type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
     readonly [key: string]: JsonValue;
 };
 
@@ -223,7 +224,7 @@ export interface JUnitReporterOptions {
 }
 
 // @public
-interface LazyEvaluation {
+export interface LazyEvaluation {
     readonly chain?: readonly string[];
     readonly failed: boolean;
     readonly key: string;
@@ -249,7 +250,7 @@ export interface NormalizedJsonReporterOptions {
 }
 
 // @public
-interface OpenHandle {
+export interface OpenHandle {
     readonly codeFrame?: string;
     readonly frames: readonly string[];
     readonly type: string;
@@ -282,7 +283,7 @@ export interface Reporter extends ReporterHandlers {
 }
 
 // @public
-interface ReporterEvents {
+export interface ReporterEvents {
     // (undocumented)
     "file:collected": [file: FileInfo, event: RuntimeEventOf<"file-collect-end">];
     "file:end": [result: FileResult];
@@ -320,7 +321,7 @@ interface ReporterEvents {
 }
 
 // @public
-type ReporterHandlers = { readonly [K in keyof ReporterEvents]?: (...args: ReporterEvents[K]) => void | Promise<void>; };
+export type ReporterHandlers = { readonly [K in keyof ReporterEvents]?: (...args: ReporterEvents[K]) => void | Promise<void>; };
 
 // @public
 interface ReportPolicy {
@@ -332,7 +333,7 @@ interface ReportPolicy {
 }
 
 // @public
-type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup";
+export type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup";
 
 // @public
 interface RunEnvironment {
@@ -350,8 +351,8 @@ interface RunEnvironment {
     readonly runners: Readonly<Record<string, string>>;
 }
 
-// @beta
-interface RunInfo {
+// @public
+export interface RunInfo {
     readonly inBand?: boolean;
     // (undocumented)
     readonly projects: readonly string[];
@@ -365,14 +366,15 @@ interface RunInfo {
     readonly startTime: number;
     // (undocumented)
     readonly watch: boolean;
+    // @beta
     readonly workers?: number;
 }
 
 // @public
-type RunMode = "run" | "skip" | "only" | "todo";
+export type RunMode = "run" | "skip" | "only" | "todo";
 
 // @public
-interface RunSummary {
+export interface RunSummary {
     readonly coverage?: CoverageSummary;
     // (undocumented)
     readonly durationMs: number;
@@ -388,7 +390,7 @@ interface RunSummary {
 }
 
 // @public
-type RuntimeEvent = {
+export type RuntimeEvent = {
     readonly type: "file-collect-start";
     readonly fileId: TaskId;
     readonly path: string;
@@ -481,18 +483,18 @@ type RuntimeEvent = {
 };
 
 // @public
-type RuntimeEventOf<Type extends RuntimeEventType> = Extract<RuntimeEvent, {
+export type RuntimeEventOf<Type extends RuntimeEventType> = Extract<RuntimeEvent, {
     readonly type: Type;
 }>;
 
 // @public
-type RuntimeEventType = RuntimeEvent["type"];
+export type RuntimeEventType = RuntimeEvent["type"];
 
 // @public
-type RuntimeHookKind = HookKind | "aroundAll" | "aroundEach" | "onTestFinished" | "onTestFailed" | "teardown";
+export type RuntimeHookKind = HookKind | "aroundAll" | "aroundEach" | "onTestFinished" | "onTestFailed" | "teardown";
 
 // @public
-interface SerializedError {
+export interface SerializedError {
     readonly __record?: never;
     // (undocumented)
     readonly cause?: SerializedError;
@@ -518,10 +520,10 @@ interface SerializedError {
 }
 
 // @public
-type SkipReason = "modifier" | "only-filter" | "name-filter" | "condition" | "dynamic" | "cancelled" | "unknown";
+export type SkipReason = "modifier" | "only-filter" | "name-filter" | "condition" | "dynamic" | "cancelled" | "unknown";
 
 // @public
-interface SnapshotCounters {
+export interface SnapshotCounters {
     // (undocumented)
     readonly added: number;
     // (undocumented)
@@ -544,7 +546,7 @@ interface SnapshotCounters {
 }
 
 // @public
-interface SnapshotFileReport {
+export interface SnapshotFileReport {
     // (undocumented)
     readonly added: number;
     readonly file: string | null;
@@ -562,7 +564,7 @@ interface SnapshotFileReport {
 }
 
 // @public
-interface SnapshotRunSummary {
+export interface SnapshotRunSummary {
     // (undocumented)
     readonly counters: SnapshotCounters;
     readonly files: readonly string[];
@@ -576,7 +578,7 @@ interface SnapshotRunSummary {
 }
 
 // @public
-interface SourceLocation {
+export interface SourceLocation {
     // (undocumented)
     readonly column: number;
     // (undocumented)
@@ -586,7 +588,7 @@ interface SourceLocation {
 }
 
 // @public
-interface SourceMapV3 {
+export interface SourceMapV3 {
     // (undocumented)
     readonly file?: string | null;
     // (undocumented)
@@ -615,7 +617,7 @@ interface StopProgress {
 export type Style = TextStyle;
 
 // @public
-interface SuiteTask extends TaskBase {
+export interface SuiteTask extends TaskBase {
     // (undocumented)
     readonly children: readonly TaskId[];
     // (undocumented)
@@ -629,7 +631,7 @@ interface SuiteTask extends TaskBase {
 }
 
 // @public
-interface TaskBase {
+export interface TaskBase {
     // (undocumented)
     readonly fileId: TaskId;
     // (undocumented)
@@ -648,15 +650,15 @@ interface TaskBase {
 }
 
 // @public
-type TaskId = string & {
+export type TaskId = string & {
     readonly __brand: "TaskId";
 };
 
 // @public
-type TaskNode = FileTask | SuiteTask | TestTask;
+export type TaskNode = FileTask | SuiteTask | TestTask;
 
 // @public
-interface TaskResult {
+export interface TaskResult {
     readonly assertions: number;
     // (undocumented)
     readonly attempts: number;
@@ -678,10 +680,10 @@ interface TaskResult {
 }
 
 // @public
-type TaskState = "queued" | "running" | "pass" | "fail" | "skip" | "todo";
+export type TaskState = "queued" | "running" | "pass" | "fail" | "skip" | "todo";
 
 // @public
-interface TestTask extends TaskBase {
+export interface TestTask extends TaskBase {
     // (undocumented)
     readonly concurrent: boolean;
     readonly dupIndex: number;
@@ -747,7 +749,7 @@ interface TextStyle {
 }
 
 // @public
-type UnhandledErrorOrigin = "uncaughtException" | "unhandledRejection" | "late-done" | "late-registration" | "runner";
+export type UnhandledErrorOrigin = "uncaughtException" | "unhandledRejection" | "late-done" | "late-registration" | "runner";
 
 // @public
 type UnhandledErrors = "fail-run" | "ignore";
@@ -756,7 +758,7 @@ type UnhandledErrors = "fail-run" | "ignore";
 export function verboseReporter(options: TextReporterOptions): Reporter;
 
 // @public
-type WorkerExit = {
+export type WorkerExit = {
     readonly type: "signal";
     readonly signal: NodeJS.Signals;
     readonly likelyOom: boolean;

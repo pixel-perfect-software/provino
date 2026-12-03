@@ -107,16 +107,16 @@ async function detectContext(rootDir: string): Promise<DetectContext> {
 
 /**
  * Picks the project's dialect. A name picks it from `known`; no name picks the one of
- * `detectAmong` (default `known`; the caller passes the eager dialects, so one only `loadDialects`
- * gave is never detected) with the highest `detect` score above zero; a tie is an error rather than a guess, and no match is
- * neutral (`null`).
+ * `detectAmong` (the caller passes the eager dialects, so one only `loadDialects` gave is never
+ * detected) with the highest `detect` score above zero; a tie is an error rather than a guess,
+ * and no match is neutral (`null`).
  * @internal
  */
 export async function selectDialect(
   requested: string | undefined,
   known: readonly Dialect[],
   rootDir: string,
-  detectAmong: readonly Dialect[] = known,
+  detectAmong: readonly Dialect[],
 ): Promise<Dialect | null> {
   if (requested !== undefined) {
     const found = known.find((dialect) => dialect.name === requested)

@@ -32,7 +32,7 @@ const { outputFor } = (await import(
 
 // jest-message-util is the Jest add-on's dependency since B27f (D187), so it is reached through it.
 const here = createRequire(import.meta.url)
-const dialect = createRequire(here.resolve('@provino/dialect-jest/node'))
+const dialect = createRequire(here.resolve('@provino/dialect-jest/internal/node'))
 const fromMessageUtil = createRequire(dialect.resolve('jest-message-util/package.json'))
 const fromChalk = createRequire(fromMessageUtil.resolve('chalk/package.json'))
 const SUPPORTS_COLOR = fromChalk.resolve('supports-color')

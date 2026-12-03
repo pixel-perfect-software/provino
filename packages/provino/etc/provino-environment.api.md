@@ -10,13 +10,7 @@ import { Context } from 'node:vm';
 type AnyFunction = (...args: never[]) => unknown;
 
 // @public
-type DefineEnvironment = <const Name extends string, Options = Record<string, never>, G extends object = typeof globalThis>(environment: Environment<Name, Options, G>) => Environment<Name, Options, G>;
-
-// @public
-export const defineEnvironment: DefineEnvironment;
-
-// @public
-export interface Environment<Name extends string = string, Options = Record<string, never>, G extends object = typeof globalThis> {
+interface Environment<Name extends string = string, Options = Record<string, never>, G extends object = typeof globalThis> {
     readonly conditions?: readonly string[];
     // (undocumented)
     readonly name: Name;
@@ -27,7 +21,7 @@ export interface Environment<Name extends string = string, Options = Record<stri
 }
 
 // @public
-export interface EnvironmentInstance<G extends object = typeof globalThis> {
+interface EnvironmentInstance<G extends object = typeof globalThis> {
     readonly context?: Context;
     readonly global: G;
     readonly globalReads?: GlobalReadWatch;
@@ -59,13 +53,13 @@ export interface EnvironmentOptionsMap {
 }
 
 // @public
-export type EnvironmentRealm = "worker" | "context";
+type EnvironmentRealm = "worker" | "context";
 
 // @public
-export type EnvironmentScope = "file" | "worker";
+type EnvironmentScope = "file" | "worker";
 
 // @public
-export interface EnvironmentSetupContext<Options> {
+interface EnvironmentSetupContext<Options> {
     // (undocumented)
     readonly console: Console;
     // (undocumented)
@@ -83,7 +77,7 @@ export interface EnvironmentSetupContext<Options> {
 }
 
 // @public
-export interface EnvironmentTeardownReport {
+interface EnvironmentTeardownReport {
     readonly leakedGlobals: readonly string[];
     readonly perFileModules?: readonly string[];
 }
@@ -256,10 +250,10 @@ export class NodeEnvironmentError extends Error {
 export type NodeEnvironmentErrorCode = "ENV_NODE_REALM_UNSUPPORTED";
 
 // @public
-export type Pragmas = Readonly<Record<string, string | readonly string[]>>;
+type Pragmas = Readonly<Record<string, string | readonly string[]>>;
 
 // @public
-export type ProcessObject = "per-file" | "shared";
+type ProcessObject = "per-file" | "shared";
 
 // @public
 type TaskId = string & {
@@ -267,7 +261,7 @@ type TaskId = string & {
 };
 
 // @public
-export type WindowIntrinsics = "worker" | "window";
+type WindowIntrinsics = "worker" | "window";
 
 // (No @packageDocumentation comment for this package)
 

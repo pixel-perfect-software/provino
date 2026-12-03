@@ -12,7 +12,7 @@ import type {
   Status,
   Test,
   TestResult,
-} from '@provino/dialect-jest/results'
+} from '@provino/dialect-jest/internal/results'
 import type { TextStyle } from '@provino/types'
 import { hideProvinoFrames } from '../../results/failure-message.ts'
 import { jestConsoleTrace } from './console-trace.ts'

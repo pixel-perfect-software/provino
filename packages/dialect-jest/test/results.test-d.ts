@@ -6,8 +6,8 @@ import type {
   FormattedTestResults,
   Status,
   TestResult,
-} from '@provino/dialect-jest/results'
-import { formatJson, toTestResult } from '@provino/dialect-jest/results'
+} from '@provino/dialect-jest/internal/results'
+import { formatJson, toTestResult } from '@provino/dialect-jest/internal/results'
 import type { FileResult } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 

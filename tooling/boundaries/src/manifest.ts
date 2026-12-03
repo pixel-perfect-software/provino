@@ -353,11 +353,13 @@ function layerOf(value: unknown, at: string): ManifestNode['layer'] {
   throw new TypeError(`${at}.layer must be a whole number, "dev" or "tooling"`)
 }
 
+/** The nearest node `name` is a subpath of: `@provino/x/internal/node`'s is `@provino/x` (D234). */
 function parentOf(name: string, names: ReadonlySet<string>): string | undefined {
-  const cut = name.lastIndexOf('/')
-  if (cut <= 0) return undefined
-  const parent = name.slice(0, cut)
-  return names.has(parent) ? parent : undefined
+  for (let cut = name.lastIndexOf('/'); cut > 0; cut = name.lastIndexOf('/', cut - 1)) {
+    const parent = name.slice(0, cut)
+    if (names.has(parent)) return parent
+  }
+  return undefined
 }
 
 function isRunsIn(value: string): value is RunsIn {

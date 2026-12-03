@@ -1,4 +1,4 @@
-// @provino/dialect-jest/runtime: what the Jest dialect runs in the worker. B08 has the expect
+// @provino/dialect-jest/internal/runtime: what the Jest dialect runs in the worker. B08 has the expect
 // table, B10 the globals (`describe`, `it`, the hooks, `expect` and a minimal `jest`); the full
 // `jest` object, the facades and the behaviour functions come with T1.8, T11.10 and B13 (B14, B17).
 // `formatEachTitle` (T5.4) is the dialect's `core.formatEachTitle` behaviour.

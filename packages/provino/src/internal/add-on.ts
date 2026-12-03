@@ -92,7 +92,7 @@ export function isPackageNotFound(error: unknown, name: string): boolean {
 
 /**
  * The add-on failure `error` is or was caused by (`@provino/config` wraps what its `loadDialects`
- * threw, and what a config file's own `import 'provino/jest'` threw), or `undefined`: an
+ * threw, and what a config file's own import of an add-on threw), or `undefined`: an
  * `AddOnError`, or Node's `ERR_MODULE_NOT_FOUND` for an add-on, as `PROVINO_DIALECT_NOT_INSTALLED`.
  * @internal
  */
@@ -121,6 +121,24 @@ export function reportAddOnFailure(
   if (failure === undefined) return undefined
   stderr.write(`Provino: ${failure.message}\n`)
   return 1
+}
+
+/** Throws `PROVINO_DIALECT_VERSION_MISMATCH` when the add-on file `url` is another version's. */
+function assertVersion(dialect: AddOnDialect, url: string): void {
+  const name = DIALECT_ADD_ONS[dialect]
+  const installed = installedVersion(url, name)
+  if (installed !== undefined && installed !== packageVersion()) {
+    throw new AddOnError(
+      'PROVINO_DIALECT_VERSION_MISMATCH',
+      dialect,
+      `${name} ${installed} is installed, but provino is ${packageVersion()}: ${installCommand(dialect)}`,
+    )
+  }
+}
+
+/** Node's error for a subpath the package's `exports` doesn't name. */
+function isSubpathNotExported(error: unknown): boolean {
+  return error instanceof Error && Reflect.get(error, 'code') === 'ERR_PACKAGE_PATH_NOT_EXPORTED'
 }
 
 /** The `version` of the package `name` that the file `url` belongs to. */
@@ -183,16 +201,34 @@ function ensureHook(): void {
         importAttributes: context.importAttributes,
         parentURL: pathToFileURL(join(base, 'package.json')).href,
       })
+      // An add-on of another version may lack the subpath asked for (D234 moved `/node` to
+      // `/internal/node`): its version is the error then, not the subpath.
+      const resolveIn = (base: string): ReturnType<typeof nextResolve> => {
+        try {
+          return nextResolve(target, from(base))
+        } catch (error) {
+          if (isSubpathNotExported(error)) {
+            let entry: string | undefined
+            try {
+              entry = nextResolve(name, from(base)).url
+            } catch {
+              // No root entry either: the original error stands.
+            }
+            if (entry !== undefined) assertVersion(dialect, entry)
+          }
+          throw error
+        }
+      }
       let resolved: ReturnType<typeof nextResolve> | undefined
       if (root !== undefined) {
         try {
-          resolved = nextResolve(target, from(root))
+          resolved = resolveIn(root)
         } catch (error) {
           if (!isPackageNotFound(error, name)) throw error
         }
       }
       // A root without the add-on: Node's resolution from `provino` itself.
-      resolved ??= nextResolve(target, from(dirname(ownManifest)))
+      resolved ??= resolveIn(dirname(ownManifest))
       if (!checked.has(resolved.url)) {
         checkAddOn(dialect, resolved.url, (peer) =>
           nextResolve(peer, { ...from(dirname(ownManifest)), parentURL: resolved?.url }),
@@ -213,14 +249,7 @@ function ensureHook(): void {
     resolvePeer: (specifier: string) => { readonly url: string },
   ): void {
     const name = DIALECT_ADD_ONS[dialect]
-    const installed = installedVersion(url, name)
-    if (installed !== undefined && installed !== packageVersion()) {
-      throw new AddOnError(
-        'PROVINO_DIALECT_VERSION_MISMATCH',
-        dialect,
-        `${name} ${installed} is installed, but provino is ${packageVersion()}: ${installCommand(dialect)}`,
-      )
-    }
+    assertVersion(dialect, url)
     let peer: string
     try {
       peer = realpathSync(fileURLToPath(resolvePeer('provino/package.json').url))
@@ -261,11 +290,10 @@ export function addOnSpecifier(
 
 /**
  * The root `provino`'s own static imports of an add-on resolve from: `provino jest`'s and
- * `provino vitest`'s files, and `provino/jest` or `provino/vitest` in a config file. The CLI
- * sets it once, from the project it runs (`main`); `run()` never does, so under a library caller
- * those imports resolve from `provino` itself, and each `run()` resolves its own `jestDialect` by
- * `addOnSpecifier`. Node keeps one module per URL: the first root an add-on comes from is the one
- * the process keeps.
+ * `provino vitest`'s files. The CLI sets it once, from the project it runs (`main`); `run()`
+ * never does, so under a library caller those imports resolve from `provino` itself, and each
+ * `run()` resolves its own `jestDialect` by `addOnSpecifier`. Node keeps one module per URL: the
+ * first root an add-on comes from is the one the process keeps.
  * @internal
  */
 export function setAddOnRoot(root: string): void {

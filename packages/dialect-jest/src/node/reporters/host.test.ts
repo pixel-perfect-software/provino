@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createJestResults, type ProjectConfigLike } from '@provino/dialect-jest/results'
+import { createJestResults, type ProjectConfigLike } from '@provino/dialect-jest/internal/results'
 import type {
   FileInfo,
   FileResult,

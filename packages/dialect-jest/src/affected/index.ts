@@ -1,4 +1,4 @@
-// @provino/dialect-jest/affected: Jest's changed-files provider and haste's dependency extractor
+// @provino/dialect-jest/internal/affected: Jest's changed-files provider and haste's dependency extractor
 // (B23c, T9.16, T9.12). A coordinator leaf, loaded by ref like `/global-setup`, with `@provino/types`
 // and Node's built-ins as its only imports.
 import type { ChangedFilesProvider, DependencyExtractorFactory } from '@provino/types'

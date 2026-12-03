@@ -5,18 +5,9 @@
 ```ts
 
 import { Context } from 'node:vm';
-import { StandardSchemaV1 } from '@standard-schema/spec';
 
 // @public
 type AnyFunction = (...args: never[]) => unknown;
-
-// @public
-interface ApiModule {
-    // (undocumented)
-    readonly module: string;
-    // (undocumented)
-    readonly specifier: string;
-}
 
 // @public
 interface AsymmetricFactories {
@@ -43,7 +34,6 @@ interface AsymmetricMatcherLike {
 // @public
 export interface BaseConfig {
     readonly define?: Readonly<Record<string, JsonValue>>;
-    readonly dialects?: readonly Dialect[];
     // (undocumented)
     readonly environment?: string;
     readonly environmentOptions?: Readonly<Record<string, JsonValue>>;
@@ -121,17 +111,7 @@ interface ChangedFilesOptions {
 type ChangedFilesProvider = (options: ChangedFilesOptions) => Promise<ChangedFiles>;
 
 // @public
-interface CliDialect<Argv = unknown> {
-    parse(args: readonly string[]): {
-        readonly argv: Argv;
-        readonly diagnostics: readonly Diagnostic[];
-    };
-    // (undocumented)
-    toRunRequest(argv: Argv): RunRequest;
-}
-
-// @public
-interface ConfigCoverage {
+export interface ConfigCoverage {
     readonly directory?: string;
     readonly enabled?: boolean;
     readonly exclude?: readonly string[];
@@ -177,44 +157,14 @@ export interface ConfigIssue {
 }
 
 // @public
-interface ConfigReader<Raw = unknown, Resolved = unknown> {
-    readonly candidates: readonly string[];
-    find(cwd: string, explicit?: string): Promise<ConfigSource | undefined>;
-    // (undocumented)
-    load(source: ConfigSource): Promise<Raw>;
-    // (undocumented)
-    resolve(raw: Raw, source: ConfigSource): Promise<ConfigReadOutcome<Resolved>>;
-    // (undocumented)
-    toNeutral(resolved: Resolved): ConfigReadOutcome<readonly NeutralProject[]>;
-}
-
-// @public
-interface ConfigReadOutcome<Value> {
-    // (undocumented)
-    readonly diagnostics: readonly Diagnostic[];
-    // (undocumented)
-    readonly value: Value;
-}
-
-// @public
-interface ConfigResolve {
+export interface ConfigResolve {
     readonly aliases?: Readonly<Record<string, string>>;
     readonly conditions?: readonly string[];
     readonly tsconfig?: "auto" | false | (string & {});
 }
 
 // @public
-type ConfigSource = {
-    readonly kind: "file" | "package-json";
-    readonly path: string;
-} | {
-    readonly kind: "inline";
-    readonly path: string;
-    readonly text: string;
-};
-
-// @public
-interface ConfigTimeouts {
+export interface ConfigTimeouts {
     // (undocumented)
     readonly hook?: number;
     // (undocumented)
@@ -442,9 +392,9 @@ interface CoverageProvider {
 }
 
 // @public
-type CoverageReporterName = "clover" | "cobertura" | "html" | "html-spa" | "json" | "json-summary" | "lcov" | "lcovonly" | "none" | "teamcity" | "text" | "text-lcov" | "text-summary";
+export type CoverageReporterName = "clover" | "cobertura" | "html" | "html-spa" | "json" | "json-summary" | "lcov" | "lcovonly" | "none" | "teamcity" | "text" | "text-lcov" | "text-summary";
 
-// @beta
+// @public
 interface CoverageSummary {
     readonly map: Readonly<Record<string, IstanbulFileCoverageData>>;
     readonly sources?: Readonly<Record<string, string>>;
@@ -458,7 +408,7 @@ interface CoverageSummary {
     }[];
 }
 
-// @beta
+// @public
 interface CoverageTotals {
     // (undocumented)
     readonly covered: number;
@@ -472,9 +422,6 @@ type CustomAsymmetricBuilder = (inverse: boolean, sample: readonly unknown[]) =>
 
 // @public
 type DataOnly<T> = T extends AnyFunction ? never : T extends ModuleRef ? T : T extends PolicyAtom ? T : { readonly [K in keyof T]: DataOnly<T[K]>; };
-
-// @public
-type DeepPartial<T> = T extends PolicyAtom ? T : string extends keyof T ? T : { readonly [K in keyof T]?: DeepPartial<T[K]>; };
 
 // @public
 interface DefaultRetry {
@@ -523,66 +470,10 @@ interface DescribeRetry {
 type DescribeRetryResult = "set" | "started";
 
 // @public
-interface DetectContext {
-    // (undocumented)
-    readonly configFiles: readonly string[];
-    // (undocumented)
-    readonly packageJson: Readonly<Record<string, unknown>> | undefined;
-    // (undocumented)
-    readonly root: string;
-}
-
-// @public
-interface Diagnostic {
-    // (undocumented)
-    readonly code: string;
-    // (undocumented)
-    readonly key?: string;
-    // (undocumented)
-    readonly level: "error" | "warning";
-    // (undocumented)
-    readonly message: string;
-}
-
-// @public
-interface Dialect<Name extends string = string, Options = unknown> {
-    readonly cli?: CliDialect;
-    // (undocumented)
-    readonly configReader?: ConfigReader;
-    readonly detect?: (context: DetectContext) => number | Promise<number>;
-    readonly environmentResolver?: ModuleRef<EnvironmentResolver>;
-    // (undocumented)
-    readonly flags?: readonly FlagSpec[];
-    readonly globals?: {
-        readonly factory: ModuleRef<GlobalsFactory>;
-        readonly names: readonly string[];
-    };
-    // (undocumented)
-    readonly loader?: LoaderPolicies;
-    // (undocumented)
-    readonly modules?: readonly ApiModule[];
-    readonly moduleScope?: ModuleScope;
-    // (undocumented)
-    readonly name: Name;
-    readonly options?: StandardSchemaV1<unknown, Options>;
-    // (undocumented)
-    readonly policy: PolicyOverrides | DialectPolicyFactory<Options>;
-    // (undocumented)
-    readonly reporterAdapters?: readonly ReporterAdapter[];
-    readonly typeEntries?: readonly string[];
-    readonly version: string;
-}
-
-// @public
 export type DialectKeys = { readonly [N in DialectName as N extends ReservedConfigKey ? never : N]?: DialectRegistry[N]; };
 
 // @public
 type DialectName = keyof DialectRegistry & string;
-
-// @public
-type DialectPolicyFactory<Options> = {
-    bivarianceHack(options: Options): PolicyOverrides;
-}["bivarianceHack"];
 
 // @public
 export interface DialectRegistry {}
@@ -770,17 +661,6 @@ interface FactoryReferenceRule {
 }
 
 // @public
-interface FileFilter {
-    readonly ignoreCase?: boolean;
-    // (undocumented)
-    readonly kind: "regex" | "substring" | "path" | "pathLine";
-    // (undocumented)
-    readonly line?: number;
-    // (undocumented)
-    readonly value: string;
-}
-
-// @public
 interface FileHistory {
     // (undocumented)
     readonly at: number;
@@ -795,8 +675,9 @@ interface FileHistory {
     readonly tier?: IsolationTier;
 }
 
-// @beta
+// @public
 interface FileInfo {
+    // @beta
     readonly expectedMs?: number;
     // (undocumented)
     readonly fileId: TaskId;
@@ -882,18 +763,6 @@ interface FileTask extends TaskBase {
 }
 
 // @public
-interface FlagSpec {
-    // (undocumented)
-    readonly description: string;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly short?: string;
-    // (undocumented)
-    readonly takesValue: boolean;
-}
-
-// @public
 export function formatConfigIssue(issue: ConfigIssue): string;
 
 // @public
@@ -922,14 +791,6 @@ type FormatValue = (value: unknown) => string;
 interface GlobalReadWatch {
     covers(key: string, descriptor: PropertyDescriptor): boolean;
     watch(onRead: () => void): () => void;
-}
-
-// @public
-interface GlobalSetupArgs {
-    // (undocumented)
-    readonly globalConfig: object;
-    // (undocumented)
-    readonly projectConfig: object;
 }
 
 // @public
@@ -1028,7 +889,7 @@ type InlineSnapshotWriter = (edits: readonly InlineSnapshotEdit[], options: Inli
 type InlineSnapshotWriterFactory = () => InlineSnapshotWriter;
 
 // @public
-type IsolationTier = "none" | "registry" | "realm" | "process";
+export type IsolationTier = "none" | "registry" | "realm" | "process";
 
 // @public
 interface IstanbulFileCoverageData {
@@ -1237,13 +1098,6 @@ interface LifecycleRef {
 }
 
 // @public
-interface LoaderPolicies {
-    // (undocumented)
-    readonly hoist?: HoistPolicy;
-    readonly specifierAliases?: Readonly<Record<string, string>>;
-}
-
-// @public
 interface MapperHit {
     // (undocumented)
     readonly candidates: readonly string[];
@@ -1308,7 +1162,7 @@ interface MaterializeOptions {
 }
 
 // @public
-type MetricThresholds = { readonly [M in CoverageMetric]?: number; };
+export type MetricThresholds = { readonly [M in CoverageMetric]?: number; };
 
 // @public
 type MockCleanupStep = "clear" | "reset" | "restore" | "unstubEnvs" | "unstubGlobals";
@@ -1519,16 +1373,6 @@ interface ModuleRef<Fn extends AnyFunction = AnyFunction> {
 }
 
 // @public
-interface ModuleScope {
-    // (undocumented)
-    readonly factory: ModuleRef<ModuleScopeFactory>;
-    readonly mappable?: readonly string[];
-    readonly modules?: readonly string[];
-    // (undocumented)
-    readonly names: readonly string[];
-}
-
-// @public
 type ModuleScopeFactory = {
     bivarianceHack(host: GlobalsHost): (from: string) => Readonly<Record<string, unknown>>;
 }["bivarianceHack"];
@@ -1539,93 +1383,6 @@ interface NeutralAlias {
     readonly pattern: string;
     // (undocumented)
     readonly targets: readonly string[];
-}
-
-// @public
-interface NeutralDiscovery {
-    // (undocumented)
-    readonly crawlIgnorePatterns: readonly string[];
-    // (undocumented)
-    readonly excludePatterns: readonly string[];
-    // (undocumented)
-    readonly extensions: readonly string[];
-    // (undocumented)
-    readonly includePatterns: {
-        readonly kind: "glob" | "regex";
-        readonly patterns: readonly string[];
-    };
-    readonly roots: readonly string[];
-}
-
-// @public
-interface NeutralProject {
-    readonly affected?: {
-        readonly extractor?: ModuleRef;
-    };
-    // (undocumented)
-    readonly aliases: readonly NeutralAlias[];
-    readonly cacheDirectory?: string;
-    readonly coverage?: SerializedCoverageConfig;
-    // (undocumented)
-    readonly discovery: NeutralDiscovery;
-    readonly environment: {
-        readonly name: string;
-        readonly options: Readonly<Record<string, JsonValue>>;
-        readonly resolverOptions?: {
-            readonly [key: string]: JsonValue;
-        };
-    };
-    readonly fakeTimers?: Readonly<Record<string, JsonValue>>;
-    readonly globalSetup: readonly string[];
-    readonly globalSetupArgs?: GlobalSetupArgs;
-    // (undocumented)
-    readonly globalTeardown: readonly string[];
-    readonly globalValues?: Readonly<Record<string, JsonValue>>;
-    readonly importMetaEnv?: Readonly<Record<string, string | boolean>>;
-    readonly mappers?: readonly SerializedModuleMapper[];
-    readonly moduleHost?: SerializedModuleHost;
-    readonly name: string;
-    readonly policy: PolicyOverrides;
-    readonly provide?: Readonly<Record<string, unknown>>;
-    readonly randomize?: true;
-    readonly resolution?: NeutralResolution;
-    // (undocumented)
-    readonly rootDir: string;
-    readonly seed?: number;
-    readonly setupFiles: readonly string[];
-    readonly setupFilesAfterEnv: readonly string[];
-    readonly snapshotResolver?: string;
-    readonly snapshotSerializers: readonly string[];
-    readonly standInTransformPatterns?: readonly string[];
-    readonly transformConfig?: Readonly<Record<string, JsonValue>>;
-    readonly transformHoistedMarkers?: readonly string[];
-    readonly transformIgnorePatterns: readonly string[];
-    // (undocumented)
-    readonly transforms: readonly NeutralTransform[];
-    readonly watch?: {
-        readonly ignorePatterns: readonly string[];
-    };
-}
-
-// @public
-interface NeutralResolution {
-    readonly esmExtensions?: readonly string[];
-    // (undocumented)
-    readonly moduleDirectories?: readonly string[];
-    readonly modulePaths?: readonly string[];
-    readonly resolver?: string;
-    readonly skipNodeResolution?: boolean;
-}
-
-// @public
-interface NeutralTransform {
-    readonly checksMockFactories?: boolean;
-    // (undocumented)
-    readonly module: string;
-    // (undocumented)
-    readonly options: JsonValue;
-    // (undocumented)
-    readonly pattern: string;
 }
 
 // @public
@@ -1729,9 +1486,6 @@ type PolicyAtom = string | number | boolean | bigint | null | undefined | AnyFun
 type PolicyMessageKey = "requiredAssertions" | "unawaited" | "pollTimeout" | "pollUnsupported" | "outsideTest";
 
 // @public
-type PolicyOverrides = { readonly [K in SliceName]?: DeepPartial<PolicySlices[K]>; };
-
-// @public
 interface PolicySlices {
     // (undocumented)
     readonly core: CorePolicy;
@@ -1756,7 +1510,7 @@ interface PolicySlices {
 }
 
 // @public
-type PoolKind = "forks" | "threads" | "inline";
+export type PoolKind = "forks" | "threads" | "inline";
 
 // @public
 type Pragmas = Readonly<Record<string, string | readonly string[]>>;
@@ -1825,14 +1579,6 @@ interface RegisterMockOptions {
 // @public
 interface Reporter extends ReporterHandlers {
     readonly lastError?: () => SerializedError | undefined;
-    // (undocumented)
-    readonly name: string;
-}
-
-// @public
-interface ReporterAdapter {
-    // (undocumented)
-    readonly module: string;
     // (undocumented)
     readonly name: string;
 }
@@ -1966,7 +1712,7 @@ type RpcResult<Methods> = { [K in keyof Methods]: Methods[K] extends ((...args: 
 // @public
 type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup";
 
-// @beta
+// @public
 interface RunInfo {
     readonly inBand?: boolean;
     // (undocumented)
@@ -1981,29 +1727,12 @@ interface RunInfo {
     readonly startTime: number;
     // (undocumented)
     readonly watch: boolean;
+    // @beta
     readonly workers?: number;
 }
 
 // @public
 type RunMode = "run" | "skip" | "only" | "todo";
-
-// @public
-interface RunRequest {
-    readonly cache?: boolean;
-    readonly ci?: boolean;
-    readonly colour?: boolean;
-    readonly configPath?: string;
-    // (undocumented)
-    readonly fileFilters: readonly FileFilter[];
-    readonly inBand: boolean;
-    readonly json: boolean;
-    readonly maxWorkers?: number | `${number}%`;
-    readonly mode: "run" | "list-files" | "show-config" | "clear-cache";
-    readonly namePattern?: string;
-    readonly passWithNoTests?: boolean;
-    readonly update?: boolean;
-    readonly workerThreads?: boolean;
-}
 
 // @public
 interface RunSummary {

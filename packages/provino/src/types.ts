@@ -1,6 +1,6 @@
 import type { TextSink } from '@provino/reporters'
 import type { ProvinoViews } from '@provino/reporters/live'
-import type { PoolKind, Reporter, RunSummary } from '@provino/types'
+import type { Dialect, PoolKind, Reporter, RunSummary } from '@provino/types'
 
 /**
  * The options the `normalized-json` reporter takes through `run()`.
@@ -102,6 +102,13 @@ export type ReporterChoice =
 export interface RunOptions {
   /** The config file, resolved against `cwd`. */
   readonly config: string
+  /**
+   * Dialect values a config may name with `dialect: '<name>'`, taking the place of the built-in
+   * one of that name. A config has no key for this (D234), so Provino's own harness and bench
+   * supply a modified dialect here. No promise: it may change or go in any release.
+   * @internal
+   */
+  readonly dialects?: readonly Dialect[]
   /** Where relative paths (`config`, an `outputFile`) start. Default: `process.cwd()`. */
   readonly cwd?: string
   /** Default: one fewer than the machine's available parallelism, at least 1. */

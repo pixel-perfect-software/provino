@@ -108,11 +108,10 @@ describe('provino installed without an add-on (B27f, D187)', () => {
     assert.equal(run.stderr, JEST_LINE)
   })
 
-  test("a config that imports provino/jest is the Jest line, exit 1 (Node's ERR_MODULE_NOT_FOUND mapped)", () => {
+  test('a config with jest options and no dialect key is the Jest line, exit 1 (its options key loads the add-on)', () => {
     const pkg = alone()
     const dir = project(pkg, {
-      'provino.config.ts':
-        "import { jestDialect } from 'provino/jest'\nvoid jestDialect\nexport default { include: ['*.test.js'] }\n",
+      'provino.config.ts': "export default { jest: {}, include: ['*.test.js'] }\n",
       'a.test.js': jestTest,
     })
     const run = bin(pkg, dir, ['run'])
@@ -147,7 +146,9 @@ describe('provino installed without an add-on (B27f, D187)', () => {
   test('an add-on of another version is refused before it links: one line, the pinned install, exit 1', () => {
     const pkg = alone()
     // A stand-in add-on in the project (its version not provino's) that would fail if it loaded.
-    // provino is outside the project, so finding it at all is the project-root resolution.
+    // provino is outside the project, so finding it at all is the project-root resolution. Its
+    // subpaths are an older add-on's (`./node`, not `./internal/node`, D234): the version is the
+    // answer, not Node's missing-subpath error.
     const dir = project(pkg, {
       'a.test.js': jestTest,
       'node_modules/@provino/dialect-jest/package.json': JSON.stringify({

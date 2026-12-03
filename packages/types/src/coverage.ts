@@ -289,7 +289,7 @@ export interface RunCoverageOptions {
 
 /**
  * Totals for one metric.
- * @beta
+ * @public
  */
 export interface CoverageTotals {
   readonly total: number
@@ -300,7 +300,7 @@ export interface CoverageTotals {
 
 /**
  * A finished coverage run: totals per metric, and the thresholds it missed.
- * @beta
+ * @public
  */
 export interface CoverageSummary {
   readonly totals: { readonly [M in CoverageMetric]: CoverageTotals }

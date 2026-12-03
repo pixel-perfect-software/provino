@@ -1,4 +1,4 @@
-// @provino/dialect-jest/inline-snapshots: Jest 30.5.2's inline snapshot writer, rebuilt from
+// @provino/dialect-jest/internal/inline-snapshots: Jest 30.5.2's inline snapshot writer, rebuilt from
 // jest-snapshot's `InlineSnapshots.ts` (`saveInlineSnapshots`, L45-L119), `utils.ts`
 // (`processInlineSnapshotsWithBabel` L213-L285, `processPrettierAst` L287-L345, `indent`
 // L137-L169, the grouping L347-L365, `traverseAst` L367-L418) and `worker.ts` (Prettier 3,

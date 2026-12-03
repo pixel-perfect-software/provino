@@ -8,6 +8,6 @@ This package is [Provino](https://github.com/pixel-perfect-software/provino)'s J
 pnpm add -D provino@rc @provino/dialect-jest@rc
 ```
 
-**Versioning:** this package's public API is held to semver before 1.0: its API report is committed in the repository, under `etc/`, and a change to a `@public` signature needs a changeset.
+**Versioning:** this package's root entry is held to semver: its API report is committed in the repository, under `etc/`, and a change to a `@public` signature needs a changeset. Its `internal/*` subpaths are what `provino` loads from it, a protocol between builds of the same version with no promise of their own: import from the root entry only.
 
 [MIT](https://github.com/pixel-perfect-software/provino/blob/main/LICENSE)

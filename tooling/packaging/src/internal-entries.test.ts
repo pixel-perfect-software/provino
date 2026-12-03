@@ -27,7 +27,7 @@ describe("an add-on's build reaches the engine through provino/internal/* (D187)
 
   test('inPackage and isInternalEntry', () => {
     assert.ok(inPackage('@provino/dialect-jest', '@provino/dialect-jest'))
-    assert.ok(inPackage('@provino/dialect-jest/node', '@provino/dialect-jest'))
+    assert.ok(inPackage('@provino/dialect-jest/internal/node', '@provino/dialect-jest'))
     assert.ok(!inPackage('@provino/dialect-jester', '@provino/dialect-jest'))
     assert.ok(isInternalEntry('./internal/jest-runtime') && isInternalEntry('internal/types'))
     assert.ok(!isInternalEntry('./node') && !isInternalEntry('worker/internal'))
@@ -43,7 +43,7 @@ describe("an add-on's build reaches the engine through provino/internal/* (D187)
       'provino/internal/resolver',
     )
     assert.equal(
-      internalTarget('@provino/dialect-jest/results', '@provino/dialect-jest'),
+      internalTarget('@provino/dialect-jest/internal/results', '@provino/dialect-jest'),
       undefined,
     )
     assert.equal(internalTarget('pretty-format', '@provino/dialect-jest'), undefined)

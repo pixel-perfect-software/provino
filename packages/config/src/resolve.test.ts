@@ -195,21 +195,20 @@ describe('resolveProject', () => {
       assert.match(error.message, /none/)
     })
 
-    test('a config’s own `dialects` replaces the caller’s', async () => {
-      const mine = defineDialect({ name: 'mine', version: '1', policy: {} })
-      const project = await resolveWith(
-        { dialects: [mine], dialect: 'mine' as never },
-        { dialects: [pipe] },
+    test('a `dialects` key is CONFIG_UNKNOWN_KEY: a config names its dialect with `dialect` (D234)', async () => {
+      let calls = 0
+      const error = await rejectsWith(
+        resolveWith({ dialects: [] } as never, {
+          loadDialects: async () => {
+            calls++
+            return [pipe]
+          },
+        }),
+        'CONFIG_UNKNOWN_KEY',
       )
-      assert.equal(project.dialect, mine)
-      await rejectsWith(
-        resolveWith({ dialects: [mine], dialect: 'pipe' as never }, { dialects: [pipe] }),
-        'CONFIG_UNKNOWN_DIALECT',
-      )
-    })
-
-    test('a `dialects` entry that is not a dialect is CONFIG_INVALID', async () => {
-      await rejectsWith(resolveWith({ dialects: [{ name: 'x' }] as never }), 'CONFIG_INVALID')
+      assert.match(error.message, /"dialects"/)
+      assert.equal(error.subject, 'dialects')
+      assert.equal(calls, 0)
     })
 
     test('a dialect whose policy has an unknown key is CONFIG_INVALID, with the policy error as the cause', async () => {
@@ -1410,14 +1409,6 @@ describe('resolveProject', () => {
     test('the options of a listed dialect are a key, and of one that is not are not', async () => {
       await resolveWith({ pipe: { a: 1 } } as never, { dialects: [pipe] })
       await rejectsWith(resolveWith({ pipe: { a: 1 } } as never), 'CONFIG_UNKNOWN_KEY')
-    })
-
-    test('a config’s own dialects decide which dialect keys pass', async () => {
-      await resolveWith({ dialects: [dash], dash: {} } as never, { dialects: [pipe] })
-      await rejectsWith(
-        resolveWith({ dialects: [dash], pipe: {} } as never, { dialects: [pipe] }),
-        'CONFIG_UNKNOWN_KEY',
-      )
     })
 
     test('the name of a plugin the config lists is a key', async () => {

@@ -4,7 +4,7 @@
 // file's status, whether it carries errors, and what failed at collection.
 import { pathToFileURL } from 'node:url'
 import { createRuntime, type Runtime } from '@provino/core'
-import { jestGlobals } from '@provino/dialect-jest/runtime'
+import { jestGlobals } from '@provino/dialect-jest/internal/runtime'
 import { createMockRegistry } from '@provino/mock'
 import { createBehaviourLoader, neutralPolicy } from '@provino/policy'
 import type {

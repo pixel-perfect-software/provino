@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { format } from 'node:util'
-import type { AggregatedResult } from '@provino/dialect-jest/results'
+import type { AggregatedResult } from '@provino/dialect-jest/internal/results'
 import type { Reporter } from '@provino/types'
 
 const isDarwin = process.platform === 'darwin'

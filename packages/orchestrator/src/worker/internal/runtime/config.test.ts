@@ -114,7 +114,7 @@ describe('parseProjectConfig', () => {
       // from here.
       ['environment.module', '@provino/env-node'],
       ['environment.module', './env.ts'],
-      ['globals.module', '@provino/dialect-jest/runtime'],
+      ['globals.module', '@provino/dialect-jest/internal/runtime'],
       ['globals.module', 'globals.ts'],
     ]
     for (const [path, value] of cases) {
@@ -188,7 +188,7 @@ describe('parseProjectConfig', () => {
       ['loader.moduleScope', ['jest', 1]],
       ['moduleScope', undefined],
       ['moduleScope', { module: '/x.ts' }],
-      ['moduleScope', moduleRef('@provino/dialect-jest/runtime', 'scope')],
+      ['moduleScope', moduleRef('@provino/dialect-jest/internal/runtime', 'scope')],
       ['moduleScope', moduleRef('./runtime.ts', 'scope')],
     ] as const) {
       assert.throws(

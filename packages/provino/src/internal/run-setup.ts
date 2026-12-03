@@ -101,7 +101,7 @@ export async function resolveRun(options: RunOptions): Promise<ResolvedRun> {
   const root = dirname(configPath)
   const resolved = await resolveProjects(input, {
     configPath,
-    dialects: [],
+    dialects: options.dialects ?? [],
     loadDialects: () => builtInDialects(root),
     environments: ENVIRONMENTS,
     ci: options.ci ?? isCi(env),

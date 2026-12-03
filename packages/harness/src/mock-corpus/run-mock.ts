@@ -6,7 +6,7 @@
 // returned too, so a test that fails inside the fixture (outside `observe`) is seen.
 import { pathToFileURL } from 'node:url'
 import { createRuntime } from '@provino/core'
-import { jestGlobals } from '@provino/dialect-jest/runtime'
+import { jestGlobals } from '@provino/dialect-jest/internal/runtime'
 import { vitestGlobals } from '@provino/dialect-vitest/runtime'
 import { createMockRegistry } from '@provino/mock'
 import { createBehaviourLoader } from '@provino/policy'

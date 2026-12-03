@@ -4,6 +4,6 @@ Provino's own happy-dom test environment: a fresh `GlobalWindow` for each test f
 
 This package is a building block of [Provino](https://github.com/pixel-perfect-software/provino), a test runner for Jest projects, on npm as [`provino`](https://www.npmjs.com/package/provino). The `provino` package ships every `@provino/*` package inlined in one bundle, so you install `provino`, not this package.
 
-**Versioning:** this package's public API is held to semver before 1.0: its API report is committed in the repository, under `etc/`, and a change to a `@public` signature needs a changeset.
+**Versioning:** this package is `@beta` as a whole. There is no semver promise for it before 1.0, and its API can change in any release. What a user needs from it is re-exported from `provino`'s own entries (`provino/config`, `provino/environment`, `provino/reporters`), which are held to semver.
 
 [MIT](https://github.com/pixel-perfect-software/provino/blob/main/LICENSE)

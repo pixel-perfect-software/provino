@@ -4,8 +4,8 @@
 // `createStyle` builds from the run's colour decision.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { createJestGitHubActionsReporter } from '@provino/dialect-jest/node'
-import type { AggregatedResult, TestResult } from '@provino/dialect-jest/results'
+import { createJestGitHubActionsReporter } from '@provino/dialect-jest/internal/node'
+import type { AggregatedResult, TestResult } from '@provino/dialect-jest/internal/results'
 import { afterEach, beforeEach, describe, it, spyOn } from 'provino'
 import { createStyle } from 'provino/reporters'
 
@@ -23,7 +23,7 @@ type Chalk = {
 
 function chalkOracle(): InstanceType<Chalk['Instance']> {
   const here = createRequire(import.meta.url)
-  const dialect = createRequire(here.resolve('@provino/dialect-jest/node'))
+  const dialect = createRequire(here.resolve('@provino/dialect-jest/internal/node'))
   const messageUtil = createRequire(dialect.resolve('jest-message-util'))
   const chalk = messageUtil('chalk') as Chalk
   return new chalk.Instance({ level: 1 })

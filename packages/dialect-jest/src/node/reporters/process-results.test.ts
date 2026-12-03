@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { makeEmptyAggregatedTestResult } from '@provino/dialect-jest/results'
+import { makeEmptyAggregatedTestResult } from '@provino/dialect-jest/internal/results'
 import { describe, it } from 'provino'
 import { processJestResults } from './process-results.ts'
 

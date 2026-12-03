@@ -1,6 +1,6 @@
 # @provino/env-shared
 
-What the DOM environments share (T8.2, B17c). Layer 2, worker side, depends on `@provino/types` only. `@provino/env-node` also uses it (D71). The Jest adapter (`@provino/dialect-jest/runtime`'s `fromJestEnvironment`, T8.5) and the DOM environments (Part 2) use it; its code names none.
+What the DOM environments share (T8.2, B17c). Layer 2, worker side, depends on `@provino/types` only. `@provino/env-node` also uses it (D71). The Jest adapter (`@provino/dialect-jest/internal/runtime`'s `fromJestEnvironment`, T8.5) and the DOM environments (Part 2) use it; its code names none.
 
 ## `populateGlobal(global, win, options)`
 

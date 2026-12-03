@@ -3,7 +3,7 @@
 // transform caches, the affected index of each project, and the file watcher. Each `run` goes
 // through `runProjectsOn` with the session's pool bound to it; what changed since a worker's last
 // file goes with its next one (`stale.ts`). Which files a run selects, and when one starts, is the
-// caller's: Jest's driver lives in `@provino/dialect-jest/node` and reaches this through `provino`.
+// caller's: Jest's driver lives in `@provino/dialect-jest/internal/node` and reaches this through `provino`.
 import { basename, resolve, sep } from 'node:path'
 import type { ResolvedProject } from '@provino/config'
 import type { PoolKind, RunSummary, Transport, TransportFactory, WorkerEvent } from '@provino/types'

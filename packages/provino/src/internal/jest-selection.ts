@@ -5,7 +5,7 @@
 // pattern (jest-config `normalize.ts` L1114-L1154).
 import { resolve } from 'node:path'
 import type { ResolvedProject } from '@provino/config'
-import type { JestGlobalConfig, JestProjectConfig } from '@provino/dialect-jest/node'
+import type { JestGlobalConfig, JestProjectConfig } from '@provino/dialect-jest/internal/node'
 import {
   type AffectedLookup,
   type AffectedLookupOptions,

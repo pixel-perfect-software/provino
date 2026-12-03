@@ -143,13 +143,10 @@ const EXPORTED_NAMES: Readonly<Record<string, readonly string[]>> = {
     'HappyDomEnvironmentError',
     'JsdomEnvironmentError',
     'NodeEnvironmentError',
-    'defineEnvironment',
     'happyDomEnvironment',
     'jsdomEnvironment',
     'nodeEnvironment',
   ],
-  'provino/jest': ['jestDialect', 'jestPolicy'],
-  'provino/vitest': ['vitestDialect', 'vitestPolicy'],
 }
 
 /**
@@ -178,7 +175,9 @@ function assertExports(loadExpr: string, inputType: 'module' | 'commonjs'): void
 
 describe('the umbrella exports (T1.10)', () => {
   test('every subpath but /package.json is source, types, import and default, in that order', () => {
-    assert.ok(SUBPATHS.includes('.') && SUBPATHS.includes('./jest'), SUBPATHS.join(', '))
+    assert.ok(SUBPATHS.includes('.') && SUBPATHS.includes('./config'), SUBPATHS.join(', '))
+    // D234: no dialect subpath; a config names its dialect with `dialect: 'jest'`.
+    assert.ok(!SUBPATHS.includes('./jest') && !SUBPATHS.includes('./vitest'), SUBPATHS.join(', '))
     assert.deepEqual(Object.keys(manifest.exports), [...SUBPATHS, './package.json'])
     for (const subpath of SUBPATHS) {
       const conditions = manifest.exports[subpath] ?? {}
@@ -370,7 +369,7 @@ describe('the worker-side expect (T7.12)', () => {
     // The Jest dialect's runtime is the add-on's own file since B27f (D187), and it reaches the
     // engine through `provino/internal/jest-runtime`.
     const loaded = loadsOf(
-      "await import('provino'); await import('@provino/dialect-jest/runtime')",
+      "await import('provino'); await import('@provino/dialect-jest/internal/runtime')",
     ).urls
     assert.ok(builtFiles(loaded).includes('dialect-jest:runtime/index.js'), loaded.join('\n'))
     assert.ok(builtFiles(loaded).includes('internal/jest-runtime.js'), loaded.join('\n'))
@@ -575,7 +574,7 @@ describe('a Vitest worker (B25b, T1.10)', () => {
     ].sort()
 
   test('starts with at most 10 files from the two packages, the Jest set with the runtime swapped', () => {
-    const jest = workerSet('@provino/dialect-jest/runtime')
+    const jest = workerSet('@provino/dialect-jest/internal/runtime')
     const vitest = workerSet('@provino/dialect-vitest/runtime')
     assert.ok(
       vitest.length <= 10,

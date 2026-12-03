@@ -116,6 +116,15 @@ export const refTo =
   (value: unknown): boolean =>
     isModuleRef(value) && value.module === import.meta.resolve(module) && value.export === name
 
+/** `@provino/dialect-jest`'s worker entry, as its dialect builds its refs (`import.meta.resolve`). */
+export const JEST_RUNTIME_MODULE: string = import.meta.resolve(
+  '@provino/dialect-jest/internal/runtime',
+)
+
+/** Whether a behaviour ref is `name`, exported from `@provino/dialect-jest/internal/runtime`. */
+export const isJestRuntimeRef = (value: unknown, name: string): boolean =>
+  refTo('@provino/dialect-jest/internal/runtime', name)(value)
+
 /** A file a black-box run left, as text. */
 export function capturedFile(golden: Golden, file: string): string {
   const text = observedOf(golden).files?.[file]

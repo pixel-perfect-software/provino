@@ -66,18 +66,6 @@
       "import": "./dist/environment.js",
       "default": "./dist/environment.js"
     },
-    "./jest": {
-      "provino-source": "./src/jest.ts",
-      "types": "./dist/jest.d.ts",
-      "import": "./dist/jest.js",
-      "default": "./dist/jest.js"
-    },
-    "./vitest": {
-      "provino-source": "./src/vitest.ts",
-      "types": "./dist/vitest.d.ts",
-      "import": "./dist/vitest.js",
-      "default": "./dist/vitest.js"
-    },
     "./internal/jest-runtime": {
       "provino-source": "./src/internal/engine/jest-runtime.ts",
       "types": "./dist/internal/jest-runtime.d.ts",

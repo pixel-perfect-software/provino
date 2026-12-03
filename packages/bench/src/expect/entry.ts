@@ -17,7 +17,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { currentTest } from '@provino/core'
 import { jestExpectPolicy } from '@provino/dialect-jest'
-import { jestExpectTable } from '@provino/dialect-jest/runtime'
+import { jestExpectTable } from '@provino/dialect-jest/internal/runtime'
 import { vitestPolicy } from '@provino/dialect-vitest'
 import { vitestExpectTable } from '@provino/dialect-vitest/runtime'
 import {

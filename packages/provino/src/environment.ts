@@ -1,7 +1,6 @@
-// `provino/environment`: the test environments Provino ships, and what a custom one is written
-// against.
-import type { DefineEnvironment } from '@provino/types'
-
+// `provino/environment`: the test environments Provino ships, their options and their errors. The
+// authoring API of a custom environment (`Environment` and its context types)
+// is not public until a config can name one (D234); the engine keeps it internal.
 export {
   HappyDomEnvironmentError,
   type HappyDomEnvironmentErrorCode,
@@ -19,22 +18,4 @@ export {
   type NodeEnvironmentErrorCode,
   nodeEnvironment,
 } from '@provino/env-node'
-export type {
-  Environment,
-  EnvironmentInstance,
-  EnvironmentOptionsMap,
-  EnvironmentRealm,
-  EnvironmentScope,
-  EnvironmentSetupContext,
-  EnvironmentTeardownReport,
-  Pragmas,
-  ProcessObject,
-  WindowIntrinsics,
-} from '@provino/types'
-
-/**
- * Declares a test environment. It returns the environment as it was given, and keeps its literal
- * `name` in the type, so a config can name it.
- * @public
- */
-export const defineEnvironment: DefineEnvironment = (environment) => environment
+export type { EnvironmentOptionsMap } from '@provino/types'

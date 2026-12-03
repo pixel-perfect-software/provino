@@ -553,7 +553,7 @@ export interface TimingsFile {
 
 /**
  * A test file, as reporters see it.
- * @beta
+ * @public
  */
 export interface FileInfo {
   readonly fileId: TaskId
@@ -583,7 +583,7 @@ export interface FileInfo {
 
 /**
  * The run being started.
- * @beta
+ * @public
  */
 export interface RunInfo {
   readonly root: string

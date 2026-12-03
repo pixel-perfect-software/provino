@@ -87,7 +87,7 @@ export interface OrchestratorPolicy {
    * Where the files a change touched come from (`-o`, `--changedSince`, `--lastCommit`,
    * `--changedFilesWithAncestor`, watch's own selection): a provider the coordinator loads, so the
    * commands it runs (git, hg, sl) are the dialect's. Jest: `jestChangedFiles`
-   * (`@provino/dialect-jest/affected`; jest-changed-files rebuilt). Neutral and Vitest: `null`, so a
+   * (`@provino/dialect-jest/internal/affected`; jest-changed-files rebuilt). Neutral and Vitest: `null`, so a
    * selection by changed files is refused with `ORCH_NOT_IMPLEMENTED` (T11.16). research: track-09
    */
   readonly changedFiles: Behaviour<ChangedFilesProvider> | null

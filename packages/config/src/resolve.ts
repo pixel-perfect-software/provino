@@ -46,7 +46,7 @@ import { resolveTransformClaims, resolveTransforms } from './internal/transform.
 export interface ResolveProjectOptions {
   /** The config file's absolute path: `root` and the default `rootDir` are relative to its directory. */
   readonly configPath: string
-  /** The dialects a project may name or have detected. A config's own `dialects` replaces them. */
+  /** The dialects a project may name or have detected. A config has no `dialects` key (D234). */
   readonly dialects: readonly Dialect[]
   /**
    * More dialects, loaded only when a config needs one `dialects` lacks (B27e): it names a
@@ -383,10 +383,10 @@ export async function resolveProjectInput(
     assertDirectory(rootDir),
     selectDialect(
       parsed.dialect,
-      parsed.dialects ?? dialects,
+      dialects,
       rootDir,
       // Detection reads the eager dialects only: one only `loadDialects` gave is named, never guessed.
-      parsed.dialects ?? options.dialects,
+      options.dialects,
     ),
   )
   const dialectLayer =

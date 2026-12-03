@@ -10,7 +10,7 @@ import { copyFile, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { resolveNeutralProject } from '@provino/config'
-import { createJestConfigReader, jestNodeDialect } from '@provino/dialect-jest/node'
+import { createJestConfigReader, jestNodeDialect } from '@provino/dialect-jest/internal/node'
 import { runProject } from '@provino/orchestrator'
 import { createReporterBus, normalizedJsonReporter } from '@provino/reporters'
 import type { NormalizedRun } from '@provino/types'

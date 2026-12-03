@@ -3,7 +3,7 @@
 // JSON path, and nothing is cast.
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import { parseJestCli } from '@provino/dialect-jest/node'
+import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import { HarnessError } from '../errors.ts'
 import { errorMessage, isRecord } from '../internal/guards.ts'
 import { harnessPackageDir } from './paths.ts'

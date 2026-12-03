@@ -208,18 +208,6 @@ export type EnvironmentResolver = (
 ) => EnvironmentRef | Promise<EnvironmentRef>
 
 /**
- * The signature of `defineEnvironment`: it keeps the literal name.
- * @public
- */
-export type DefineEnvironment = <
-  const Name extends string,
-  Options = Record<string, never>,
-  G extends object = typeof globalThis,
->(
-  environment: Environment<Name, Options, G>,
-) => Environment<Name, Options, G>
-
-/**
  * The options each built-in environment takes.
  * @public
  */

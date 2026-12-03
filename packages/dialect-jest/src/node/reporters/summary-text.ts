@@ -4,7 +4,7 @@
 // L21-L47, L125-L170, L217-L257; getSnapshotSummary.ts; getSnapshotStatus.ts;
 // formatTestPath.ts and relativePath.ts). The neutral text reporters call them as hooks.
 import { relative, sep } from 'node:path'
-import type { SnapshotSummary, TestResult } from '@provino/dialect-jest/results'
+import type { SnapshotSummary, TestResult } from '@provino/dialect-jest/internal/results'
 import type { TextStyle } from '@provino/types'
 import type { JestGlobalConfig } from '../types.ts'
 

@@ -1,6 +1,8 @@
 // The public API of provino/node.
-import type { PoolKind, Reporter, RunSummary } from '@provino/types'
+
+import type { Dialect } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
+import type { PoolKind } from 'provino/config'
 import {
   type HtmlChoiceOptions,
   type JUnitChoiceOptions,
@@ -11,6 +13,7 @@ import {
   type RunResult,
   run,
 } from 'provino/node'
+import type { Reporter, RunSummary } from 'provino/reporters'
 
 // The entry exports `run` and nothing else as a value.
 expectTypeOf<keyof typeof import('provino/node')>().toEqualTypeOf<'run'>()
@@ -25,6 +28,7 @@ expectTypeOf<RunOptions['config']>().toEqualTypeOf<string>()
 expectTypeOf<RunOptions['pool']>().toEqualTypeOf<PoolKind | undefined>()
 expectTypeOf<RunOptions['maxWorkers']>().toEqualTypeOf<number | undefined>()
 expectTypeOf<RunOptions['reporters']>().toEqualTypeOf<readonly ReporterChoice[] | undefined>()
+expectTypeOf<RunOptions['dialects']>().toEqualTypeOf<readonly Dialect[] | undefined>()
 expectTypeOf<RunOptions['signal']>().toEqualTypeOf<AbortSignal | undefined>()
 expectTypeOf<RunOptions['stderr']>().toEqualTypeOf<NodeJS.WritableStream | undefined>()
 expectTypeOf<RunOptions['stdout']>().toEqualTypeOf<{ write(chunk: string): unknown } | undefined>()

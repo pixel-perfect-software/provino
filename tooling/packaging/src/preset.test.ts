@@ -10,6 +10,7 @@ import {
   entryFiles,
   PRESET,
   packageConfig,
+  packageConfigs,
 } from './preset.ts'
 import { scratchDir } from './test-support.ts'
 import { publicPackages, ROOT } from './workspace.ts'
@@ -101,6 +102,41 @@ describe('the shared tsdown preset (T1.6)', () => {
           }),
         ),
       /types must be \.\/dist\/index\.d\.ts/,
+    )
+  })
+
+  test('an add-on is held to its own worker subpath, not to any of them (D234)', () => {
+    const addOn = (name: string, subpath: string): string =>
+      scratchDir('addon', {
+        'package.json': JSON.stringify({
+          name,
+          type: 'module',
+          peerDependencies: { provino: 'workspace:*' },
+          exports: {
+            '.': {
+              'provino-source': './src/index.ts',
+              types: './dist/index.d.ts',
+              import: './dist/index.js',
+            },
+            [subpath]: {
+              'provino-source': './src/worker.ts',
+              types: `./dist/${subpath.slice(2)}.d.ts`,
+              import: `./dist/${subpath.slice(2)}.js`,
+            },
+          },
+        }),
+        'src/index.ts': 'export {}\n',
+        'src/worker.ts': 'export {}\n',
+      })
+    assert.equal(packageConfigs(addOn('@provino/dialect-jest', './internal/runtime')).length, 2)
+    assert.equal(packageConfigs(addOn('@provino/dialect-vitest', './runtime')).length, 2)
+    assert.throws(
+      () => packageConfigs(addOn('@provino/dialect-jest', './runtime')),
+      /dialect-jest: an add-on needs a "\.\/internal\/runtime" export/,
+    )
+    assert.throws(
+      () => packageConfigs(addOn('@provino/dialect-vitest', './internal/runtime')),
+      /dialect-vitest: an add-on needs a "\.\/runtime" export/,
     )
   })
 

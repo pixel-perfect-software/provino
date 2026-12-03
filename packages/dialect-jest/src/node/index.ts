@@ -1,4 +1,4 @@
-// @provino/dialect-jest/node: the Jest dialect's coordinator half (B14b). The config reader:
+// @provino/dialect-jest/internal/node: the Jest dialect's coordinator half (B14b). The config reader:
 // find (T11.3), load (T11.4), presets (T11.5), normalize and the neutral projects (T11.6), each a
 // rebuild of `jest-config` 30.5.2 checked against it. `jestNodeDialect` is `jestDialect` with the
 // reader; `.` can't import this entry (the manifest has `/node` depending on `.`), so the reader
@@ -21,7 +21,10 @@ import { type NormalizeOptions, readJestConfigs } from './normalize.ts'
 import { jestProjectToNeutral } from './to-neutral.ts'
 import type { JestGlobalConfig, JestLoadedConfig, JestProjectConfig } from './types.ts'
 
-export * from '@provino/dialect-jest/results'
+/** This package's worker entry, resolved once (`RESOLVE_CALL` reads the literal call). */
+const RUNTIME = import.meta.resolve('@provino/dialect-jest/internal/runtime')
+
+export * from '@provino/dialect-jest/internal/results'
 export {
   JEST_NO_SCM_TEXT,
   jestChangedFilesErrorText,
@@ -252,6 +255,6 @@ export const JEST_ENVIRONMENT_ADAPTER: {
   readonly module: string
   readonly export: 'jestEnvironment'
 } = {
-  module: import.meta.resolve('@provino/dialect-jest/runtime'),
+  module: RUNTIME,
   export: 'jestEnvironment',
 }

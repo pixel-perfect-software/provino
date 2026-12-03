@@ -4,7 +4,7 @@
 // whole run is `cli/github-actions-not-silent`, held by `provino`'s `jest-github-actions.test.ts`;
 // colour against chalk is `provino`'s `jest-github-actions-colour.test.ts`.
 import assert from 'node:assert/strict'
-import type { AggregatedResult, TestResult } from '@provino/dialect-jest/results'
+import type { AggregatedResult, TestResult } from '@provino/dialect-jest/internal/results'
 import { afterAll, afterEach, beforeAll, describe, it } from 'provino'
 import { createJestGitHubActionsReporter, jestResultIcons } from './github-actions.ts'
 

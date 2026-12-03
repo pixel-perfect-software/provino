@@ -14,7 +14,7 @@ import type {
   TestCaseStartInfo,
   TestContext,
   TestResult,
-} from '@provino/dialect-jest/results'
+} from '@provino/dialect-jest/internal/results'
 import type { FileInfo, Reporter, SerializedError, TaskId } from '@provino/types'
 import type { JestGlobalConfig } from '../types.ts'
 
