@@ -8,7 +8,7 @@ Provino's own jsdom environment (Track 8, T8.3's jsdom part; B17c part 3). Runs 
 
 | Path | Role |
 |---|---|
-| `src/environment.ts` | `jsdomEnvironment` (`Environment<'jsdom', JsdomEnvironmentOptions>`, realm `worker`): `prepare`, `setup`, the error-event bridge |
+| `src/environment.ts` | `jsdomEnvironment` (`Environment<'jsdom', JsdomSetupOptions>`, realm `worker`: `JsdomEnvironmentOptions`, JSON as a config gives it, with a `jsdom` bag that may hold a live value a dialect's adapter hands it in the worker, such as a `CookieJar`): `prepare`, `setup`, the error-event bridge |
 | `src/stand-ins.ts` | `installStandIns(window)`: the browser APIs jsdom lacks, when the `standIns` option is on |
 | `src/errors.ts` | `JsdomEnvironmentError`: `ENV_JSDOM_NOT_INSTALLED`, `ENV_JSDOM_NOT_PREPARED`, `ENV_JSDOM_REALM_UNSUPPORTED` |
 

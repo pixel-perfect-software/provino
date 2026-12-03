@@ -60,7 +60,7 @@ async function subjectFor(engine: Engine): Promise<Subject> {
       const policy =
         engine === 'provino-vitest'
           ? (await import('@provino/harness')).vitestMockPolicy
-          : (await import('@provino/dialect-jest')).jestMockPolicy
+          : (await import('@provino/dialect-jest/internal/dialect')).jestMockPolicy
       const registry = createMockRegistry()
       return {
         make: (impl?: (...args: never[]) => unknown) =>

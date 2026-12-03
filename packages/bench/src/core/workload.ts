@@ -12,7 +12,7 @@
 // (B23e), about 129 a test of this shape, not core's overhead, so they are a signal of their own
 // (`turns: 'jest'`, the full Jest policy) with no bar.
 import { createRuntime } from '@provino/core'
-import { jestPolicy } from '@provino/dialect-jest'
+import { jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import { createBehaviourLoader, resolvePolicy } from '@provino/policy'
 import type { BoundaryTurns, CorePolicy } from '@provino/types'
 

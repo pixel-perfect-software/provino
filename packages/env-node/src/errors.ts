@@ -13,8 +13,8 @@ export type NodeEnvironmentErrorCode = 'ENV_NODE_REALM_UNSUPPORTED'
 export class NodeEnvironmentError extends Error {
   readonly code: NodeEnvironmentErrorCode
 
-  constructor(code: NodeEnvironmentErrorCode, message: string) {
-    super(message)
+  constructor(code: NodeEnvironmentErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = 'NodeEnvironmentError'
     this.code = code
   }

@@ -303,7 +303,7 @@ async function watchLoop(
     stderr.write(`Provino: ${basename(old.resolved.configPath)} changed, loading it again\n`)
     let next: Round
     try {
-      next = await open(await resolveRun(options))
+      next = await open(await resolveRun(options, 'watch'))
     } catch (error) {
       if (reportRunError(error, stderr) === undefined) throw error
       stderr.write('Provino: keeping the previous config until it changes again\n')
@@ -375,7 +375,7 @@ export async function runNativeWatch(
 ): Promise<number> {
   const stderr = options.stderr ?? process.stderr
   try {
-    const first = await resolveRun(options)
+    const first = await resolveRun(options, 'watch')
     // A signal that came during the load: nothing to watch.
     if (options.signal?.aborted === true) return 0
     return await watchLoop(options, mode, io, first)

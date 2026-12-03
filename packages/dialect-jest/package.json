@@ -20,6 +20,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./internal/dialect": {
+      "provino-source": "./src/internal-dialect/index.ts",
+      "types": "./dist/internal-dialect/index.d.ts",
+      "import": "./dist/internal-dialect/index.js"
+    },
     "./internal/affected": {
       "provino-source": "./src/affected/index.ts",
       "types": "./dist/affected/index.d.ts",

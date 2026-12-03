@@ -5,7 +5,7 @@
 // `PROVINO_SAMPLE {"mocked": ms, "unmocked": ms}`. Milliseconds per call. The files are generated
 // in memory from a fixed seed. Each cell runs ROUNDS rounds of several calls; the first
 // WARMUP_ROUNDS are discarded, the rest are medians.
-import { jestHoistPolicy } from '@provino/dialect-jest'
+import { jestHoistPolicy } from '@provino/dialect-jest/internal/dialect'
 import { hoistMocks } from '@provino/transform'
 import { keptMedian, ROUNDS, SAMPLE_PREFIX, WARMUP_ROUNDS } from '../internal/limits.ts'
 import { generateTestFile, HOIST_CALL_PATTERN } from './generate.ts'

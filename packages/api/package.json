@@ -11,6 +11,11 @@
       "provino-source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./errors": {
+      "provino-source": "./src/errors.ts",
+      "types": "./dist/errors.d.ts",
+      "import": "./dist/errors.js"
     }
   },
   "files": [
@@ -25,7 +30,6 @@
   },
   "dependencies": {
     "@provino/core": "workspace:*",
-    "@provino/expect": "workspace:*",
     "@provino/lazy": "workspace:*",
     "@provino/mock": "workspace:*",
     "@provino/timers": "workspace:*",

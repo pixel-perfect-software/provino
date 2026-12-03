@@ -137,11 +137,3 @@ export interface ProvinoPlugin<Name extends string = string> {
   readonly configResolved?: (config: ProjectConfig) => void | Promise<void>
   readonly teardown?: () => void | Promise<void>
 }
-
-/**
- * Plugin option types by plugin name. Plugin packages augment it:
- * `declare module '@provino/types' { interface PluginRegistry { msw: MswOptions } }`.
- * @public
- */
-// biome-ignore lint/suspicious/noEmptyInterface: augmented by plugin packages (declaration merging).
-export interface PluginRegistry {}

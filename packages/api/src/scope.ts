@@ -9,7 +9,6 @@
 
 import type { FixtureTestApi } from '@provino/core'
 import {
-  evaluatedLazies,
   includeContext,
   includeExamples,
   itBehavesLike,
@@ -32,6 +31,7 @@ import {
   type UnknownFunction,
 } from '@provino/mock'
 import { createTimerMembers } from '@provino/timers'
+import { ProvinoApiError } from './errors.ts'
 import { moduleMocksOver, PROVINO_MODULE_MOCK_NAMES } from './module-mocks.ts'
 import { moduleRegistryOver } from './module-registry.ts'
 import type {
@@ -57,14 +57,17 @@ export const PROVINO_API_SLOT: unique symbol = Symbol.for('provino.api')
  */
 export const PROVINO_SERVED_MODULE: 'provino' = 'provino'
 
-/** The lazy variables: `provino`'s own exports, which read the lazy runtime's slot when called. */
-const LAZY_EXPORTS = {
-  evaluatedLazies,
+/**
+ * `provino`'s own exports beside the API: the lazy variables, which read the lazy runtime's slot
+ * when called, `LazyError`, and `ProvinoApiError`, the class the API throws.
+ */
+const ENTRY_EXPORTS = {
   includeContext,
   includeExamples,
   itBehavesLike,
   LazyError,
   lazy,
+  ProvinoApiError,
   sharedContext,
   sharedExamples,
 } as const
@@ -199,7 +202,7 @@ export function provinoModuleScope(host: ApiHost): ProvinoModuleScope {
   const scopeOf = (from: string): Readonly<Record<string, unknown>> => {
     const known = scopes.get(from)
     if (known !== undefined) return known
-    const namespace = Object.freeze({ ...api, ...moduleMocksOver(host, from), ...LAZY_EXPORTS })
+    const namespace = Object.freeze({ ...api, ...moduleMocksOver(host, from), ...ENTRY_EXPORTS })
     // The keys of the result are the binding names (none); the served module is not one of them.
     const scope: Readonly<Record<string, unknown>> = Object.freeze(
       Object.defineProperty({}, PROVINO_SERVED_MODULE, { value: namespace, enumerable: false }),

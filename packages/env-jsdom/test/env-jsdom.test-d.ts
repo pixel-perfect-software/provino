@@ -3,6 +3,7 @@ import {
   JsdomEnvironmentError,
   type JsdomEnvironmentErrorCode,
   type JsdomEnvironmentOptions,
+  type JsdomSetupOptions,
   jsdomEnvironment,
 } from '@provino/env-jsdom'
 import type {
@@ -13,7 +14,11 @@ import type {
 } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 
-expectTypeOf(jsdomEnvironment).toEqualTypeOf<Environment<'jsdom', JsdomEnvironmentOptions>>()
+expectTypeOf(jsdomEnvironment).toEqualTypeOf<Environment<'jsdom', JsdomSetupOptions>>()
+// A config's options are JSON; `setup` also takes a live value in the `jsdom` bag (an adapter's jar).
+expectTypeOf<JsdomEnvironmentOptions>().toExtend<JsdomSetupOptions>()
+expectTypeOf<{ jsdom: { cookieJar: object } }>().toExtend<JsdomSetupOptions>()
+expectTypeOf<{ jsdom: { cookieJar: object } }>().not.toExtend<JsdomEnvironmentOptions>()
 expectTypeOf(jsdomEnvironment.name).toEqualTypeOf<'jsdom'>()
 expectTypeOf(jsdomEnvironment.realms).toEqualTypeOf<readonly EnvironmentRealm[]>()
 expectTypeOf<JsdomEnvironmentOptions>().toEqualTypeOf<EnvironmentOptionsMap['jsdom']>()

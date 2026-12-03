@@ -629,9 +629,6 @@ importers:
       '@provino/core':
         specifier: workspace:*
         version: link:../core
-      '@provino/expect':
-        specifier: workspace:*
-        version: link:../expect
       '@provino/lazy':
         specifier: workspace:*
         version: link:../lazy

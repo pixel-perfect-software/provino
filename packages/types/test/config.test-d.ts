@@ -4,10 +4,13 @@ import type {
   CloneSafe,
   ConfigCoverage,
   ConfigEnv,
+  ConfigIsolationTier,
   ConfigResolve,
   ConfigTimeouts,
   CoverageReporterName,
+  DialectKeys,
   GlobalsFactory,
+  IsolationTier,
   MatcherTableFactory,
   ModuleRef,
   ModuleScopeFactory,
@@ -51,7 +54,13 @@ expectTypeOf<ConfigResolve['tsconfig']>().not.toEqualTypeOf<false | string | und
 expectTypeOf<
   'timeouts' | 'resolve' | 'environmentOptions' | 'pool' | 'maxWorkers' | 'execArgv'
 >().toExtend<ReservedConfigKey>()
-// A project's own keys cover the per-project ones; the run's keys are the top level's only.
+// A config's tiers are the engine's, without `realm` (not built).
+expectTypeOf<ConfigIsolationTier>().toEqualTypeOf<Exclude<IsolationTier, 'realm'>>()
+// Every key of the config is reserved but the dialects' own option keys, and so are `plugins` and
+// `alsoServe`, which a config still fails on: a new key must be listed in `ReservedConfigKey`.
+expectTypeOf<keyof ProvinoConfigInput | 'plugins' | 'alsoServe'>().toEqualTypeOf<
+  ReservedConfigKey | keyof DialectKeys
+>() // A project's own keys cover the per-project ones; the run's keys are the top level's only.
 expectTypeOf<ProjectConfig>().toHaveProperty('timeouts')
 expectTypeOf<ProjectConfig>().toHaveProperty('resolve')
 expectTypeOf<ProjectConfig>().not.toHaveProperty('pool')

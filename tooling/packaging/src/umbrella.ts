@@ -273,11 +273,13 @@ const HTML = /[\\/]packages[\\/]reporters[\\/]src[\\/]html[\\/](?!.*\.test\.ts$)
 const BLOB = /[\\/]packages[\\/]reporters[\\/]src[\\/]blob[\\/](?!.*\.test\.ts$)/
 
 /**
- * `@provino/lazy`'s forwarders (`api.ts`) and the three leaves they import: `import 'provino'` and
- * the native runtime (`worker/api`, which serves them) both use them, and `index.js` must not reach
- * `shared.js` for them.
+ * `@provino/lazy`'s forwarders (`api.ts`) and the three leaves they import, and `@provino/api`'s
+ * `ProvinoApiError` (`errors.ts`, which imports nothing): `import 'provino'` and the native runtime
+ * (`worker/api`, which serves them) both use them, so both get one class, and `index.js` must not
+ * reach `shared.js` for them.
  */
-const LAZY_API = /[\\/]packages[\\/]lazy[\\/]src[\\/](?:api|errors|slot|runtime[\\/]site)\.ts$/
+const LAZY_API =
+  /[\\/]packages[\\/](?:lazy[\\/]src[\\/](?:api|errors|slot|runtime[\\/]site)|api[\\/]src[\\/]errors)\.ts$/
 
 /** A source file of a workspace package. */
 const SHARED = /[\\/]packages[\\/][^\\/]+[\\/]src[\\/]/

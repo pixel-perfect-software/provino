@@ -1,12 +1,13 @@
 // The public API of @provino/dialect-jest (B08: the `expect` slice; B10: the dialect value and
 // its globals).
+// The root entry is what a user writes (D234): the options type, and the registration it carries.
+import type { JestDialectOptions } from '@provino/dialect-jest'
 import {
-  type JestDialectOptions,
   jestDialect,
   jestExpectPolicy,
   jestMockPolicy,
   jestPolicy,
-} from '@provino/dialect-jest'
+} from '@provino/dialect-jest/internal/dialect'
 import { jestInlineSnapshotWriter } from '@provino/dialect-jest/internal/inline-snapshots'
 import {
   type JestGlobals,
@@ -36,7 +37,6 @@ import type {
   ModuleScopeFactory,
   PolicyOverrides,
   ProjectConfig,
-  ProvinoConfigInput,
   SnapshotResolverFactory,
   SnapshotViewFactory,
   SnapshotViewMatchResult,
@@ -75,6 +75,9 @@ define({
   globals: { module: 'a', names: [] },
 })
 
+// The root entry holds no value: the dialect's values are `./internal/dialect`'s (D234).
+expectTypeOf<keyof typeof import('@provino/dialect-jest')>().toEqualTypeOf<never>()
+
 // Importing the package registers the dialect: its name is a `DialectName`, `{ dialect: 'jest' }`
 // is a `ProjectConfig`, and `jest` is a config key (a `DialectRegistry` augmentation).
 expectTypeOf<'jest'>().toExtend<DialectName>()
@@ -82,10 +85,6 @@ expectTypeOf<ProjectConfig['dialect']>().toEqualTypeOf<DialectName | undefined>(
 expectTypeOf<ProjectConfig['jest']>().toEqualTypeOf<JestDialectOptions | undefined>()
 expectTypeOf<JestDialectOptions>().toEqualTypeOf<Record<string, never>>()
 expectTypeOf<{ readonly dialect: 'jest' }>().toExtend<ProjectConfig>()
-expectTypeOf<{
-  readonly dialect: 'jest'
-  readonly alsoServe: readonly ['jest']
-}>().toExtend<ProvinoConfigInput>()
 expectTypeOf<{
   readonly dialect: 'jest'
   readonly jest: Record<never, never>
@@ -97,9 +96,6 @@ expectTypeOf<{
 // @ts-expect-error an unregistered dialect name is not a `ProjectConfig`
 const jasmine: ProjectConfig = { dialect: 'jasmine' }
 void jasmine
-// @ts-expect-error `alsoServe` takes registered names too
-const alsoJasmine: ProjectConfig = { alsoServe: ['jasmine'] }
-void alsoJasmine
 // @ts-expect-error the Jest dialect has no options yet
 const jestOptions: ProjectConfig = { dialect: 'jest', jest: { verbose: true } }
 void jestOptions

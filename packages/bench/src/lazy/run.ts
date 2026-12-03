@@ -2,7 +2,7 @@
 // `LazyHost`, under one whole policy (the Jest dialect's, or the neutral one). The behaviours in
 // `behaviours.ts` assert on what these runs record.
 import { createRuntime, type Runtime, type RuntimeApi } from '@provino/core'
-import { jestPolicy } from '@provino/dialect-jest'
+import { jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import { createLazyRuntime, type LazyCore } from '@provino/lazy'
 import { createBehaviourLoader, neutralPolicy, resolvePolicy } from '@provino/policy'
 import type { Policy, RuntimeEvent, SerializedError, TaskResult, TestTask } from '@provino/types'

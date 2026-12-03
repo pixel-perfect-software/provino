@@ -1,6 +1,6 @@
 // The two policy sets the policy corpus runs the fixtures under: each dialect's own `CorePolicy`
 // and `ExpectPolicy`, from `@provino/dialect-jest` and `@provino/dialect-vitest`.
-import { jestExpectPolicy } from '@provino/dialect-jest'
+import { jestExpectPolicy } from '@provino/dialect-jest/internal/dialect'
 import { vitestPolicy } from '@provino/dialect-vitest'
 import { resolvePolicy } from '@provino/policy'
 import type { CorePolicy, ExpectPolicy } from '@provino/types'

@@ -1,25 +1,19 @@
 // `provino/config`: what a `provino.config.*` file and its tools type against.
-export {
-  ConfigError,
-  type ConfigErrorCode,
-  type ConfigIssue,
-  defineConfig,
-  formatConfigIssue,
-} from '@provino/config'
+// No `ConfigError` (D236): nothing public throws it; `run()` prints a config error and exits 2.
+export { defineConfig } from '@provino/config'
 // The types a config is written against, so a user needs no `@provino/types` (D234).
 export type {
   BaseConfig,
+  BuiltinEnvironmentName,
   ConfigCoverage,
   ConfigEnv,
+  ConfigIsolationTier as IsolationTier,
   ConfigResolve,
   ConfigTimeouts,
   CoverageReporterName,
   DialectKeys,
   DialectRegistry,
-  IsolationTier,
   MetricThresholds,
-  PluginKeys,
-  PluginRegistry,
   PoolKind,
   ProjectConfig,
   ProvinoConfig,

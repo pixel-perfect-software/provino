@@ -1,6 +1,7 @@
 import type {
   BaseConfig,
   ConfigCoverage,
+  ConfigIsolationTier,
   ConfigResolve,
   ConfigTimeouts,
   CoverageReporterName,
@@ -11,13 +12,32 @@ import type {
   PoolKind,
   ProjectConfig,
   ProvinoConfigInput,
+  ReservedConfigKey,
 } from '@provino/types'
 import { ConfigError } from '../errors.ts'
 
-/** The tiers config may name. */
-const ISOLATION_TIERS: readonly IsolationTier[] = ['none', 'registry', 'realm', 'process']
+/** The tiers config may name (`realm` is `CONFIG_UNSUPPORTED`: not built yet). */
+const ISOLATION_TIERS: readonly ConfigIsolationTier[] = ['none', 'registry', 'process']
+
+/** Each of `values` in double quotes, comma-separated, as a message lists them. */
+export function quoted(values: readonly string[]): string {
+  return values.map((value) => `"${value}"`).join(', ')
+}
+
+/** `ISOLATION_TIERS` as a message lists them. */
+const QUOTED_TIERS: string = quoted(ISOLATION_TIERS)
 
 const POOL_KINDS: readonly PoolKind[] = ['forks', 'threads', 'inline']
+
+/**
+ * Keys the types no longer have but a config may still hold (`ReservedConfigKey` keeps them, and
+ * this list is derived from it). A non-empty value for one is `CONFIG_UNSUPPORTED` in
+ * `parseInput`: ignoring it silently would run something other than what the file says.
+ */
+const UNSUPPORTED_KEYS: readonly string[] = Object.keys({
+  plugins: true,
+  alsoServe: true,
+} satisfies Record<Exclude<ReservedConfigKey, keyof ProvinoConfigInput>, true>)
 
 /** The keys every project reads (`BaseConfig` and the project keys), in the order they are listed in messages. */
 const PROJECT_KEYS: readonly string[] = Object.keys({
@@ -31,12 +51,10 @@ const PROJECT_KEYS: readonly string[] = Object.keys({
   timeouts: true,
   resolve: true,
   define: true,
-  plugins: true,
   name: true,
   root: true,
   dialect: true,
-  alsoServe: true,
-} satisfies Record<keyof BaseConfig | 'name' | 'root' | 'dialect' | 'alsoServe', true>)
+} satisfies Record<keyof BaseConfig | 'name' | 'root' | 'dialect', true>).concat(UNSUPPORTED_KEYS)
 
 /** The keys only the top-level config has. */
 const TOP_LEVEL_KEYS: readonly string[] = Object.keys({
@@ -154,7 +172,7 @@ export interface ParsedInput {
   readonly include: readonly string[] | undefined
   readonly exclude: readonly string[] | undefined
   readonly environment: string | undefined
-  readonly isolation: IsolationTier | undefined
+  readonly isolation: ConfigIsolationTier | undefined
   readonly globals: boolean | undefined
   readonly setupFiles: readonly string[] | undefined
   readonly environmentOptions: Readonly<Record<string, JsonValue>> | undefined
@@ -171,12 +189,6 @@ export interface ParsedInput {
   /** Top-level only: the entries of `projects`, each a path or glob, or an inline project. */
   readonly projects: readonly (ProjectConfig | string)[] | undefined
 }
-
-/**
- * Keys that parse but are not supported yet. A non-empty value for one is `CONFIG_UNSUPPORTED`:
- * ignoring it silently would run something other than what the file says.
- */
-const UNSUPPORTED: readonly string[] = ['plugins', 'alsoServe']
 
 /** Whether a value is a non-null object that is not an array. */
 export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -229,8 +241,38 @@ function optional<Value>(
   return value
 }
 
-function isTier(value: unknown): value is IsolationTier {
+function isTier(value: unknown): value is ConfigIsolationTier {
   return ISOLATION_TIERS.some((candidate) => candidate === value)
+}
+
+/**
+ * The `isolation` key: a tier a config may name, else `CONFIG_UNSUPPORTED` for `realm` (not built
+ * yet) and `CONFIG_INVALID` for anything else.
+ */
+function parseIsolation(input: object): ConfigIsolationTier | undefined {
+  const value: unknown = Reflect.get(input, 'isolation')
+  if (value === undefined || isTier(value)) return value
+  if (value === 'realm') {
+    throw new ConfigError(
+      'CONFIG_UNSUPPORTED',
+      `config key "isolation" can't be "realm" yet; use one of ${QUOTED_TIERS}`,
+    )
+  }
+  throw invalid('isolation', `one of ${QUOTED_TIERS}`, value)
+}
+
+/**
+ * The tier a project resolved to, held to the ones a config may name: a policy whose isolation
+ * default (`orchestrator.isolationDefault`) gives `realm` fails as the config loads, as an
+ * explicit `isolation: 'realm'` does, never in each worker.
+ * @internal
+ */
+export function assertBuiltTier(tier: IsolationTier, environment: string): ConfigIsolationTier {
+  if (isTier(tier)) return tier
+  throw new ConfigError(
+    'CONFIG_UNSUPPORTED',
+    `the policy's isolation for environment "${environment}" is "${tier}", which isn't built yet; set config key "isolation" to one of ${QUOTED_TIERS}`,
+  )
 }
 
 function isBoolean(value: unknown): value is boolean {
@@ -396,7 +438,7 @@ function assertKnownKeys(
     throw new ConfigError(
       'CONFIG_UNKNOWN_KEY',
       nearest === undefined
-        ? `unknown ${where}; the known keys are ${known.map((name) => `"${name}"`).join(', ')}`
+        ? `unknown ${where}; the known keys are ${quoted(known)}`
         : `unknown ${where}; did you mean "${nearest}"?`,
       path === '' ? { subject: key } : undefined,
     )
@@ -539,7 +581,7 @@ export function parseInput(
     throw new ConfigError('CONFIG_INVALID', `the config must be an object (got ${describe(input)})`)
   }
   assertKnownKeys(input, knownKeys(input, dialects, topLevel), '', topLevel ? [] : TOP_LEVEL_KEYS)
-  for (const key of UNSUPPORTED) {
+  for (const key of UNSUPPORTED_KEYS) {
     const value: unknown = Reflect.get(input, key)
     if (value === undefined) continue
     if (!Array.isArray(value)) throw invalid(key, 'an array', value)
@@ -554,12 +596,7 @@ export function parseInput(
     include: optional(input, 'include', 'an array of strings', isStringArray),
     exclude: optional(input, 'exclude', 'an array of strings', isStringArray),
     environment: optional(input, 'environment', 'a string', isString),
-    isolation: optional(
-      input,
-      'isolation',
-      `one of ${ISOLATION_TIERS.map((t) => `"${t}"`).join(', ')}`,
-      isTier,
-    ),
+    isolation: parseIsolation(input),
     globals: optional(input, 'globals', 'a boolean', isBoolean),
     setupFiles: optional(input, 'setupFiles', 'an array of strings', isStringArray),
     environmentOptions: optional(
@@ -571,12 +608,7 @@ export function parseInput(
     timeouts: parseTimeouts(input),
     resolve: parseResolve(input),
     define: parseDefine(input),
-    pool: optional(
-      input,
-      'pool',
-      `one of ${POOL_KINDS.map((kind) => `"${kind}"`).join(', ')}`,
-      isPoolKind,
-    ),
+    pool: optional(input, 'pool', `one of ${quoted(POOL_KINDS)}`, isPoolKind),
     maxWorkers: optional(input, 'maxWorkers', 'a whole number of at least 1', isWorkerCount),
     execArgv: optional(
       input,

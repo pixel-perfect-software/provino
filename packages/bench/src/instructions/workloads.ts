@@ -5,7 +5,7 @@
 // `provino-source` condition), and the harness, a private package, has no build.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { jestHoistPolicy } from '@provino/dialect-jest'
+import { jestHoistPolicy } from '@provino/dialect-jest/internal/dialect'
 import { createResolver } from '@provino/resolver'
 import { createPipeline, hoistMocks } from '@provino/transform'
 import type { ModuleTransformer, ResolveKind, Resolver } from '@provino/types'

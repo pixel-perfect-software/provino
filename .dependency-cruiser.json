@@ -628,7 +628,7 @@
     },
     {
       "name": "boundary-api",
-      "comment": "@provino/api (layer 5, runs in worker) may import only: @provino/core, @provino/expect, @provino/lazy, @provino/mock, @provino/policy, @provino/timers, @provino/types.",
+      "comment": "@provino/api (layer 5, runs in worker) may import only: @provino/core, @provino/lazy, @provino/mock, @provino/policy, @provino/timers, @provino/types.",
       "severity": "error",
       "from": {
         "path": "^packages/api/"
@@ -645,8 +645,6 @@
           "^@provino/core$",
           "^packages/lazy/",
           "^@provino/lazy$",
-          "^packages/expect/(?!(?:src/table|test)/)",
-          "^@provino/expect$",
           "^packages/mock/",
           "^@provino/mock$",
           "^packages/timers/",
@@ -829,12 +827,12 @@
       "comment": "@provino/dialect-jest (layer 5, runs in both) may import only: @provino/policy, @provino/types.",
       "severity": "error",
       "from": {
-        "path": "^packages/dialect-jest/(?!(?:src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)"
+        "path": "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)"
       },
       "to": {
         "path": "^(?:packages|tooling)/|^@provino/|^provino(?:-|/|$)",
         "pathNot": [
-          "^packages/dialect-jest/(?!(?:src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
+          "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
           "^packages/types/",
           "^@provino/types$",
           "^packages/policy/",
@@ -844,8 +842,29 @@
       }
     },
     {
+      "name": "boundary-dialect-jest-internal-dialect",
+      "comment": "@provino/dialect-jest/internal/dialect (layer 5, runs in both) may import only: @provino/dialect-jest, @provino/policy, @provino/types.",
+      "severity": "error",
+      "from": {
+        "path": "^packages/dialect-jest/src/internal-dialect/"
+      },
+      "to": {
+        "path": "^(?:packages|tooling)/|^@provino/|^provino(?:-|/|$)",
+        "pathNot": [
+          "^packages/dialect-jest/src/internal-dialect/",
+          "^packages/types/",
+          "^@provino/types$",
+          "^packages/policy/",
+          "^@provino/policy$",
+          "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
+          "^@provino/dialect-jest$",
+          "^packages/provino/src/index\\.ts$"
+        ]
+      }
+    },
+    {
       "name": "boundary-dialect-jest-internal-node",
-      "comment": "@provino/dialect-jest/internal/node (layer 5, runs in coordinator) may import only: @provino/config, @provino/dialect-jest, @provino/dialect-jest/internal/results, @provino/policy, @provino/resolver, @provino/transform, @provino/types.",
+      "comment": "@provino/dialect-jest/internal/node (layer 5, runs in coordinator) may import only: @provino/config, @provino/dialect-jest, @provino/dialect-jest/internal/dialect, @provino/dialect-jest/internal/results, @provino/policy, @provino/resolver, @provino/transform, @provino/types.",
       "severity": "error",
       "from": {
         "path": "^packages/dialect-jest/src/node/"
@@ -864,8 +883,10 @@
           "^@provino/resolver$",
           "^packages/transform/(?!(?:src/vite|src/v8cache|test)/)",
           "^@provino/transform$",
-          "^packages/dialect-jest/(?!(?:src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
+          "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
           "^@provino/dialect-jest$",
+          "^packages/dialect-jest/src/internal-dialect/",
+          "^@provino/dialect-jest/internal/dialect$",
           "^packages/dialect-jest/src/results/",
           "^@provino/dialect-jest/internal/results$",
           "^packages/provino/src/index\\.ts$"
@@ -942,7 +963,7 @@
     },
     {
       "name": "boundary-dialect-jest-internal-runtime",
-      "comment": "@provino/dialect-jest/internal/runtime (layer 5, runs in worker) may import only: @provino/core, @provino/dialect-jest, @provino/env-shared, @provino/expect, @provino/lazy, @provino/mock, @provino/policy, @provino/timers, @provino/types.",
+      "comment": "@provino/dialect-jest/internal/runtime (layer 5, runs in worker) may import only: @provino/core, @provino/dialect-jest, @provino/dialect-jest/internal/dialect, @provino/env-shared, @provino/expect, @provino/lazy, @provino/mock, @provino/policy, @provino/timers, @provino/types.",
       "severity": "error",
       "from": {
         "path": "^packages/dialect-jest/src/runtime/"
@@ -967,8 +988,10 @@
           "^@provino/timers$",
           "^packages/env-shared/",
           "^@provino/env-shared$",
-          "^packages/dialect-jest/(?!(?:src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
+          "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
           "^@provino/dialect-jest$",
+          "^packages/dialect-jest/src/internal-dialect/",
+          "^@provino/dialect-jest/internal/dialect$",
           "^packages/provino/src/index\\.ts$"
         ]
       }
@@ -1144,7 +1167,7 @@
     },
     {
       "name": "boundary-provino",
-      "comment": "provino (layer 6, runs in both) may import only: @provino/api, @provino/codemod-lazy, @provino/config, @provino/core, @provino/coverage, @provino/coverage/node, @provino/coverage/runtime, @provino/coverage/test, @provino/dialect-jest, @provino/dialect-jest/internal/affected, @provino/dialect-jest/internal/global-setup, @provino/dialect-jest/internal/inline-snapshots, @provino/dialect-jest/internal/node, @provino/dialect-jest/internal/results, @provino/dialect-jest/internal/runtime, @provino/dialect-jest/test, @provino/dialect-node-test, @provino/dialect-node-test/runtime, @provino/dialect-node-test/test, @provino/dialect-vitest, @provino/dialect-vitest/node, @provino/dialect-vitest/results, @provino/dialect-vitest/runtime, @provino/dialect-vitest/test, @provino/dialect-vitest/vite-bridge, @provino/env-happy-dom, @provino/env-jsdom, @provino/env-node, @provino/env-shared, @provino/eslint-plugin, @provino/expect, @provino/expect/table, @provino/expect/test, @provino/lazy, @provino/loader, @provino/loader/graph, @provino/loader/test, @provino/mock, @provino/native, @provino/native-*, @provino/orchestrator, @provino/orchestrator/test, @provino/orchestrator/worker, @provino/policy, @provino/reporters, @provino/reporters/blob, @provino/reporters/html, @provino/reporters/live, @provino/reporters/test, @provino/resolver, @provino/rpc, @provino/snapshot, @provino/snapshot/inline, @provino/snapshot/node, @provino/snapshot/printer, @provino/snapshot/runtime, @provino/snapshot/test, @provino/timers, @provino/transform, @provino/transform/test, @provino/transform/v8cache, @provino/transform/vite, @provino/types.",
+      "comment": "provino (layer 6, runs in both) may import only: @provino/api, @provino/codemod-lazy, @provino/config, @provino/core, @provino/coverage, @provino/coverage/node, @provino/coverage/runtime, @provino/coverage/test, @provino/dialect-jest, @provino/dialect-jest/internal/affected, @provino/dialect-jest/internal/dialect, @provino/dialect-jest/internal/global-setup, @provino/dialect-jest/internal/inline-snapshots, @provino/dialect-jest/internal/node, @provino/dialect-jest/internal/results, @provino/dialect-jest/internal/runtime, @provino/dialect-jest/test, @provino/dialect-node-test, @provino/dialect-node-test/runtime, @provino/dialect-node-test/test, @provino/dialect-vitest, @provino/dialect-vitest/node, @provino/dialect-vitest/results, @provino/dialect-vitest/runtime, @provino/dialect-vitest/test, @provino/dialect-vitest/vite-bridge, @provino/env-happy-dom, @provino/env-jsdom, @provino/env-node, @provino/env-shared, @provino/eslint-plugin, @provino/expect, @provino/expect/table, @provino/expect/test, @provino/lazy, @provino/loader, @provino/loader/graph, @provino/loader/test, @provino/mock, @provino/native, @provino/native-*, @provino/orchestrator, @provino/orchestrator/test, @provino/orchestrator/worker, @provino/policy, @provino/reporters, @provino/reporters/blob, @provino/reporters/html, @provino/reporters/live, @provino/reporters/test, @provino/resolver, @provino/rpc, @provino/snapshot, @provino/snapshot/inline, @provino/snapshot/node, @provino/snapshot/printer, @provino/snapshot/runtime, @provino/snapshot/test, @provino/timers, @provino/transform, @provino/transform/test, @provino/transform/v8cache, @provino/transform/vite, @provino/types.",
       "severity": "error",
       "from": {
         "path": "^packages/provino/"
@@ -1231,8 +1254,10 @@
           "^@provino/orchestrator$",
           "^packages/orchestrator/src/worker/",
           "^@provino/orchestrator/worker$",
-          "^packages/dialect-jest/(?!(?:src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
+          "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
           "^@provino/dialect-jest$",
+          "^packages/dialect-jest/src/internal-dialect/",
+          "^@provino/dialect-jest/internal/dialect$",
           "^packages/dialect-jest/src/node/",
           "^@provino/dialect-jest/internal/node$",
           "^packages/dialect-jest/src/results/",
@@ -1329,7 +1354,7 @@
     },
     {
       "name": "boundary-harness",
-      "comment": "@provino/harness (dev, runs in dev) may import only: @provino/api, @provino/codemod-lazy, @provino/config, @provino/core, @provino/coverage, @provino/coverage/node, @provino/coverage/runtime, @provino/coverage/test, @provino/dialect-jest, @provino/dialect-jest/internal/affected, @provino/dialect-jest/internal/global-setup, @provino/dialect-jest/internal/inline-snapshots, @provino/dialect-jest/internal/node, @provino/dialect-jest/internal/results, @provino/dialect-jest/internal/runtime, @provino/dialect-jest/test, @provino/dialect-node-test, @provino/dialect-node-test/runtime, @provino/dialect-node-test/test, @provino/dialect-vitest, @provino/dialect-vitest/node, @provino/dialect-vitest/results, @provino/dialect-vitest/runtime, @provino/dialect-vitest/test, @provino/dialect-vitest/vite-bridge, @provino/env-happy-dom, @provino/env-jsdom, @provino/env-node, @provino/env-shared, @provino/eslint-plugin, @provino/expect, @provino/expect/table, @provino/expect/test, @provino/jest-globals, @provino/lazy, @provino/loader, @provino/loader/graph, @provino/loader/test, @provino/mock, @provino/native, @provino/native-*, @provino/orchestrator, @provino/orchestrator/test, @provino/orchestrator/worker, @provino/policy, @provino/reporters, @provino/reporters/blob, @provino/reporters/html, @provino/reporters/live, @provino/reporters/test, @provino/resolver, @provino/rpc, @provino/snapshot, @provino/snapshot/inline, @provino/snapshot/node, @provino/snapshot/printer, @provino/snapshot/runtime, @provino/snapshot/test, @provino/timers, @provino/transform, @provino/transform/test, @provino/transform/v8cache, @provino/transform/vite, @provino/types, @provino/vitest-compat, provino.",
+      "comment": "@provino/harness (dev, runs in dev) may import only: @provino/api, @provino/codemod-lazy, @provino/config, @provino/core, @provino/coverage, @provino/coverage/node, @provino/coverage/runtime, @provino/coverage/test, @provino/dialect-jest, @provino/dialect-jest/internal/affected, @provino/dialect-jest/internal/dialect, @provino/dialect-jest/internal/global-setup, @provino/dialect-jest/internal/inline-snapshots, @provino/dialect-jest/internal/node, @provino/dialect-jest/internal/results, @provino/dialect-jest/internal/runtime, @provino/dialect-jest/test, @provino/dialect-node-test, @provino/dialect-node-test/runtime, @provino/dialect-node-test/test, @provino/dialect-vitest, @provino/dialect-vitest/node, @provino/dialect-vitest/results, @provino/dialect-vitest/runtime, @provino/dialect-vitest/test, @provino/dialect-vitest/vite-bridge, @provino/env-happy-dom, @provino/env-jsdom, @provino/env-node, @provino/env-shared, @provino/eslint-plugin, @provino/expect, @provino/expect/table, @provino/expect/test, @provino/jest-globals, @provino/lazy, @provino/loader, @provino/loader/graph, @provino/loader/test, @provino/mock, @provino/native, @provino/native-*, @provino/orchestrator, @provino/orchestrator/test, @provino/orchestrator/worker, @provino/policy, @provino/reporters, @provino/reporters/blob, @provino/reporters/html, @provino/reporters/live, @provino/reporters/test, @provino/resolver, @provino/rpc, @provino/snapshot, @provino/snapshot/inline, @provino/snapshot/node, @provino/snapshot/printer, @provino/snapshot/runtime, @provino/snapshot/test, @provino/timers, @provino/transform, @provino/transform/test, @provino/transform/v8cache, @provino/transform/vite, @provino/types, @provino/vitest-compat, provino.",
       "severity": "error",
       "from": {
         "path": "^packages/harness/"
@@ -1416,8 +1441,10 @@
           "^@provino/orchestrator$",
           "^packages/orchestrator/src/worker/",
           "^@provino/orchestrator/worker$",
-          "^packages/dialect-jest/(?!(?:src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
+          "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
           "^@provino/dialect-jest$",
+          "^packages/dialect-jest/src/internal-dialect/",
+          "^@provino/dialect-jest/internal/dialect$",
           "^packages/dialect-jest/src/node/",
           "^@provino/dialect-jest/internal/node$",
           "^packages/dialect-jest/src/results/",
@@ -1476,7 +1503,7 @@
     },
     {
       "name": "boundary-bench",
-      "comment": "@provino/bench (dev, runs in dev) may import only: @provino/api, @provino/codemod-lazy, @provino/config, @provino/core, @provino/coverage, @provino/coverage/node, @provino/coverage/runtime, @provino/coverage/test, @provino/dialect-jest, @provino/dialect-jest/internal/affected, @provino/dialect-jest/internal/global-setup, @provino/dialect-jest/internal/inline-snapshots, @provino/dialect-jest/internal/node, @provino/dialect-jest/internal/results, @provino/dialect-jest/internal/runtime, @provino/dialect-jest/test, @provino/dialect-node-test, @provino/dialect-node-test/runtime, @provino/dialect-node-test/test, @provino/dialect-vitest, @provino/dialect-vitest/node, @provino/dialect-vitest/results, @provino/dialect-vitest/runtime, @provino/dialect-vitest/test, @provino/dialect-vitest/vite-bridge, @provino/env-happy-dom, @provino/env-jsdom, @provino/env-node, @provino/env-shared, @provino/eslint-plugin, @provino/expect, @provino/expect/table, @provino/expect/test, @provino/harness, @provino/jest-globals, @provino/lazy, @provino/loader, @provino/loader/graph, @provino/loader/test, @provino/mock, @provino/native, @provino/native-*, @provino/orchestrator, @provino/orchestrator/test, @provino/orchestrator/worker, @provino/policy, @provino/reporters, @provino/reporters/blob, @provino/reporters/html, @provino/reporters/live, @provino/reporters/test, @provino/resolver, @provino/rpc, @provino/snapshot, @provino/snapshot/inline, @provino/snapshot/node, @provino/snapshot/printer, @provino/snapshot/runtime, @provino/snapshot/test, @provino/timers, @provino/transform, @provino/transform/test, @provino/transform/v8cache, @provino/transform/vite, @provino/types, @provino/vitest-compat, provino.",
+      "comment": "@provino/bench (dev, runs in dev) may import only: @provino/api, @provino/codemod-lazy, @provino/config, @provino/core, @provino/coverage, @provino/coverage/node, @provino/coverage/runtime, @provino/coverage/test, @provino/dialect-jest, @provino/dialect-jest/internal/affected, @provino/dialect-jest/internal/dialect, @provino/dialect-jest/internal/global-setup, @provino/dialect-jest/internal/inline-snapshots, @provino/dialect-jest/internal/node, @provino/dialect-jest/internal/results, @provino/dialect-jest/internal/runtime, @provino/dialect-jest/test, @provino/dialect-node-test, @provino/dialect-node-test/runtime, @provino/dialect-node-test/test, @provino/dialect-vitest, @provino/dialect-vitest/node, @provino/dialect-vitest/results, @provino/dialect-vitest/runtime, @provino/dialect-vitest/test, @provino/dialect-vitest/vite-bridge, @provino/env-happy-dom, @provino/env-jsdom, @provino/env-node, @provino/env-shared, @provino/eslint-plugin, @provino/expect, @provino/expect/table, @provino/expect/test, @provino/harness, @provino/jest-globals, @provino/lazy, @provino/loader, @provino/loader/graph, @provino/loader/test, @provino/mock, @provino/native, @provino/native-*, @provino/orchestrator, @provino/orchestrator/test, @provino/orchestrator/worker, @provino/policy, @provino/reporters, @provino/reporters/blob, @provino/reporters/html, @provino/reporters/live, @provino/reporters/test, @provino/resolver, @provino/rpc, @provino/snapshot, @provino/snapshot/inline, @provino/snapshot/node, @provino/snapshot/printer, @provino/snapshot/runtime, @provino/snapshot/test, @provino/timers, @provino/transform, @provino/transform/test, @provino/transform/v8cache, @provino/transform/vite, @provino/types, @provino/vitest-compat, provino.",
       "severity": "error",
       "from": {
         "path": "^packages/bench/"
@@ -1563,8 +1590,10 @@
           "^@provino/orchestrator$",
           "^packages/orchestrator/src/worker/",
           "^@provino/orchestrator/worker$",
-          "^packages/dialect-jest/(?!(?:src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
+          "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
           "^@provino/dialect-jest$",
+          "^packages/dialect-jest/src/internal-dialect/",
+          "^@provino/dialect-jest/internal/dialect$",
           "^packages/dialect-jest/src/node/",
           "^@provino/dialect-jest/internal/node$",
           "^packages/dialect-jest/src/results/",
@@ -1870,7 +1899,7 @@
     },
     {
       "name": "boundary-dialect-jest-test",
-      "comment": "@provino/dialect-jest/test (layer 5, runs in dev) may import only: @provino/config, @provino/core, @provino/dialect-jest, @provino/dialect-jest/internal/affected, @provino/dialect-jest/internal/global-setup, @provino/dialect-jest/internal/inline-snapshots, @provino/dialect-jest/internal/node, @provino/dialect-jest/internal/results, @provino/dialect-jest/internal/runtime, @provino/env-shared, @provino/expect, @provino/lazy, @provino/mock, @provino/policy, @provino/resolver, @provino/timers, @provino/transform, @provino/types.",
+      "comment": "@provino/dialect-jest/test (layer 5, runs in dev) may import only: @provino/config, @provino/core, @provino/dialect-jest, @provino/dialect-jest/internal/affected, @provino/dialect-jest/internal/dialect, @provino/dialect-jest/internal/global-setup, @provino/dialect-jest/internal/inline-snapshots, @provino/dialect-jest/internal/node, @provino/dialect-jest/internal/results, @provino/dialect-jest/internal/runtime, @provino/env-shared, @provino/expect, @provino/lazy, @provino/mock, @provino/policy, @provino/resolver, @provino/timers, @provino/transform, @provino/types.",
       "severity": "error",
       "from": {
         "path": "^packages/dialect-jest/test/"
@@ -1879,8 +1908,10 @@
         "path": "^(?:packages|tooling)/|^@provino/|^provino(?:-|/|$)",
         "pathNot": [
           "^packages/dialect-jest/test/",
-          "^packages/dialect-jest/(?!(?:src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
+          "^packages/dialect-jest/(?!(?:src/internal-dialect|src/node|src/results|src/affected|src/global-setup|src/inline-snapshots|src/runtime|test)/)",
           "^@provino/dialect-jest$",
+          "^packages/dialect-jest/src/internal-dialect/",
+          "^@provino/dialect-jest/internal/dialect$",
           "^packages/dialect-jest/src/node/",
           "^@provino/dialect-jest/internal/node$",
           "^packages/dialect-jest/src/results/",

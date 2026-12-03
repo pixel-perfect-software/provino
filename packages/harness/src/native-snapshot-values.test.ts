@@ -3,7 +3,7 @@
 // to real Jest. The key function is the one the neutral policy and Jest's slice both resolve to.
 // The snapshot corpus's `native` profile holds the bytes end to end.
 import assert from 'node:assert/strict'
-import { jestPolicy } from '@provino/dialect-jest'
+import { jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import { moduleRef, nativeSnapshotPolicy, resolvePolicy } from '@provino/policy'
 import type { SnapshotPrinterFactory } from '@provino/types'
 import { describe, test } from 'provino'

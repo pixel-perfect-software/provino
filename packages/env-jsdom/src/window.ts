@@ -1,7 +1,7 @@
 // The window `setup` builds, from the jsdom the project installed. Kept apart from the environment
 // so a test can build it with each jsdom of the peer range (`>=26 <32`).
 import type { ConstructorOptions, JSDOM } from 'jsdom'
-import type { JsdomEnvironmentOptions } from './environment.ts'
+import type { JsdomSetupOptions } from './environment.ts'
 
 /** The classes of the project's jsdom that `prepare` keeps. */
 export interface JsdomModule {
@@ -56,11 +56,7 @@ function userAgentOptions(
   }
 }
 
-export function createDom(
-  jsdom: JsdomModule,
-  options: JsdomEnvironmentOptions,
-  console: Console,
-): JSDOM {
+export function createDom(jsdom: JsdomModule, options: JsdomSetupOptions, console: Console): JSDOM {
   const virtualConsole = new jsdom.VirtualConsole()
   forwardConsole(virtualConsole, console)
   const agent =

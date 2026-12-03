@@ -226,7 +226,8 @@ export interface EnvironmentOptionsMap {
      * where the window has none. Off unless set; a native project's config turns it on by default.
      */
     readonly standIns?: boolean
-    readonly jsdom?: Readonly<Record<string, unknown>>
+    /** jsdom's own constructor options, as JSON (a config's `environmentOptions` is JSON). */
+    readonly jsdom?: Readonly<Record<string, JsonValue>>
   }
   readonly 'happy-dom': {
     /** The window's `location`. Default `http://localhost:3000`. */
@@ -240,7 +241,7 @@ export interface EnvironmentOptionsMap {
      * the file's code is the runtime's to charge, not happy-dom's to capture), so a value set here
      * for it is overridden.
      */
-    readonly settings?: Readonly<Record<string, unknown>>
+    readonly settings?: Readonly<Record<string, JsonValue>>
   }
 }
 

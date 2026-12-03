@@ -1,7 +1,6 @@
 // The native API's types: what the served `provino` module and `globals: true` hold, typed by the
 // engines they come from, and the host the worker builds them over.
 import type { FixtureTestApi, RuntimeApi, SuiteApi } from '@provino/core'
-import type { createExpect } from '@provino/expect'
 import type {
   Mock,
   Mocked,
@@ -15,7 +14,7 @@ import type {
   UnknownFunction,
 } from '@provino/mock'
 import type { FakeClock, FakeTimersConfig, SystemTime, TimerTickMode } from '@provino/timers'
-import type { GlobalsHost } from '@provino/types'
+import type { ExpectStatic, GlobalsHost } from '@provino/types'
 import type { ProvinoModuleMockName } from './module-mocks.ts'
 
 /**
@@ -27,7 +26,7 @@ export interface ApiHost extends GlobalsHost {
   /** Core's global API: `runtime.api`. */
   readonly api: RuntimeApi
   /** The worker's `expect`, from `createExpect`. */
-  readonly expect: ReturnType<typeof createExpect>
+  readonly expect: ProvinoExpect
   /** The mock registry of the file running now (the worker's, under isolation `none`). */
   mocks(): MockRegistry
   /** The fake clock of the file running now, on the environment's global. */
@@ -108,6 +107,14 @@ export type ProvinoMock = <T extends object = Record<string, unknown>>(
 ) => void
 
 /**
+ * `expect`: called with a value, it returns the matchers; it also holds `extend`, the asymmetric
+ * matchers (`expect.any`, `expect.objectContaining` …) and the assertion counters. Named so a
+ * helper can be typed against it.
+ * @public
+ */
+export type ProvinoExpect = ExpectStatic
+
+/**
  * Provino's native test API (D185): what `import { … } from 'provino'` binds in a project with no
  * dialect, built once per worker. The lazy variables are `provino`'s too, but read their own slot.
  * A type alias, not an interface, so it is a `GlobalsFactory`'s record.
@@ -128,7 +135,7 @@ export type ProvinoApi = {
   readonly onTestFinished: RuntimeApi['onTestFinished']
   readonly onTestFailed: RuntimeApi['onTestFailed']
   /** The worker's `expect`, with its matchers, `extend` and asymmetric matchers. */
-  readonly expect: ReturnType<typeof createExpect>
+  readonly expect: ProvinoExpect
   /** A mock function, running `impl` when it has one. */
   readonly fn: <T extends MockTarget = UnknownFunction>(impl?: T) => Mock<T>
   readonly spyOn: ProvinoSpyOn

@@ -554,7 +554,7 @@ test('the reader finds nothing above a tree with no package.json', async () => {
 })
 
 test('jestNodeDialect is jestDialect with the reader', async () => {
-  const { jestDialect } = await import('@provino/dialect-jest')
+  const { jestDialect } = await import('@provino/dialect-jest/internal/dialect')
   assert.equal(jestNodeDialect.name, 'jest')
   assert.equal(jestNodeDialect.policy, jestDialect.policy)
   assert.equal(jestNodeDialect.globals, jestDialect.globals)

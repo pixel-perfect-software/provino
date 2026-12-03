@@ -33,7 +33,14 @@ import type {
 } from '@provino/types'
 import { ConfigError } from './errors.ts'
 import { dialectPolicy, dialectsFor, loadOnce, selectDialect } from './internal/dialect.ts'
-import { describe, isStringArray, messageOf, parseInput } from './internal/input.ts'
+import {
+  assertBuiltTier,
+  describe,
+  isStringArray,
+  messageOf,
+  parseInput,
+  quoted,
+} from './internal/input.ts'
 import { assertNativeRefs, assertWorkerConfig } from './internal/refs.ts'
 import { resolveSetupFiles } from './internal/setup-files.ts'
 import { resolveTransformClaims, resolveTransforms } from './internal/transform.ts'
@@ -666,7 +673,7 @@ async function finishProject(
     const known = Object.keys(options.environments)
     throw new ConfigError(
       'CONFIG_UNKNOWN_ENVIRONMENT',
-      `unknown environment "${environment}"; the known environments are ${known.length === 0 ? 'none' : known.map((n) => `"${n}"`).join(', ')}`,
+      `unknown environment "${environment}"; the known environments are ${known.length === 0 ? 'none' : quoted(known)}`,
     )
   }
   // A native runtime's per-environment defaults, under the project's own options.
@@ -677,8 +684,10 @@ async function finishProject(
   const { isolationDefault } = policy.orchestrator
   const isolation =
     input.isolation ??
-    entry(isolationDefault.byEnvironment, environment) ??
-    isolationDefault.default
+    assertBuiltTier(
+      entry(isolationDefault.byEnvironment, environment) ?? isolationDefault.default,
+      environment,
+    )
 
   const globalsFactory = policy.core.injectGlobals
     ? (dialect?.globals?.factory ?? native?.globals ?? null)

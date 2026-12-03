@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { jestExpectPolicy } from '@provino/dialect-jest'
+import { jestExpectPolicy } from '@provino/dialect-jest/internal/dialect'
 import { vitestPolicy } from '@provino/dialect-vitest'
 import { resolvePolicy } from '@provino/policy'
 import type { ExpectPolicy } from '@provino/types'

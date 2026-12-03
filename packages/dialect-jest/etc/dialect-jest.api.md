@@ -4,29 +4,8 @@
 
 ```ts
 
-import { Dialect } from 'provino/internal/types';
-import { ExpectPolicy } from 'provino/internal/types';
-import { HoistPolicy } from 'provino/internal/types';
-import { MockPolicy } from 'provino/internal/types';
-import { PolicyOverrides } from 'provino/internal/types';
-
-// @public
-export const jestDialect: Dialect<"jest">;
-
 // @public
 export type JestDialectOptions = Record<string, never>;
-
-// @public
-export const jestExpectPolicy: ExpectPolicy;
-
-// @public
-export const jestHoistPolicy: HoistPolicy<"mock" | "unmock" | "deepUnmock" | "enableAutomock" | "disableAutomock", never>;
-
-// @public
-export const jestMockPolicy: MockPolicy;
-
-// @public
-export const jestPolicy: PolicyOverrides;
 
 // (No @packageDocumentation comment for this package)
 
