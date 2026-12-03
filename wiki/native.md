@@ -74,7 +74,7 @@ Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 ## The config
 
-A config is an object, or a function of `{ command, mode }` that returns one (it may be async). Today it is called with `{ command: 'run', mode: 'test' }`. `defineConfig` types it and returns it as it is.
+A config is an object, or a function of `{ command, mode }` that returns one (it may be async). It is called with `{ command: 'run', mode: 'test' }`, and with `command: 'watch'` under `provino run --watch` (each time the config loads). `defineConfig` types it and returns it as it is.
 
 A `.ts` config loads on every supported Node. Node reads it when it can strip the types (22.18 or later); when it can't (22.15 to 22.17, or a config with an `enum`, a namespace with values or a parameter property), Provino compiles the config and the local `.ts` files it imports itself. Your test files don't depend on this: Provino compiles them itself.
 
@@ -86,7 +86,7 @@ A `.ts` config loads on every supported Node. Node reads it when it can strip th
 | `name` | The project's name, printed before its files when a run has several projects |
 | `environment` | `node` (default), `jsdom` or `happy-dom`. `jsdom` needs the `jsdom` package (`>=26 <32`; jsdom 31 itself needs Node 22.22.2, 24.15 or later). `happy-dom` is opt-in and needs the `happy-dom` package (`>=21 <22`): a fresh `GlobalWindow` per file, `url`, `width`, `height` and `settings` as `environmentOptions` (`settings.disableErrorCapturing` is always forced to `true`, so setting it has no effect). happy-dom has `matchMedia`, `ResizeObserver`, `scrollIntoView`, `animate` and client rects itself, so none of jsdom's stand-ins are installed for it |
 | `environmentOptions` | Options for the environment, as JSON (`{ url: 'http://example.test/' }` for `jsdom`). A native `jsdom` project also gets stand-ins for what jsdom lacks: `window.matchMedia` (never matches), no-op `scrollIntoView`, `animate` and `ResizeObserver`, and a `getClientRects` that gives a connected element that is displayed (it and every ancestor) one empty box, so a focus trap finds its tab stops. Each is added only where the window has none, and your own assignment replaces it. Turn them off with `environmentOptions: { standIns: false }` |
-| `isolation` | How files are kept apart in a worker: `registry` (default, for `jsdom` too: a fresh module registry per file; a package from `node_modules` is shared unless its load reads a file's window or globals, or writes a global, in which case it is loaded again per file), `none` (modules load once per worker and are shared: faster, but a file can see what an earlier one left; see [Isolation `none`](#isolation-none); a test file that calls `mock` or `unmock` runs at `registry` on its own, see Module mocks), `process` (a worker per file). `realm` is not available yet |
+| `isolation` | How files are kept apart in a worker: `registry` (default, for `jsdom` too: a fresh module registry per file; a package from `node_modules` is shared unless its load reads a file's window or globals, or writes a global, in which case it is loaded again per file), `none` (modules load once per worker and are shared: faster, but a file can see what an earlier one left; see [Isolation `none`](#isolation-none); a test file that calls `mock` or `unmock` runs at `registry` on its own, see Module mocks), `process` (a worker per file). `realm` is not available yet: asking for it is a config error (exit 2) |
 | `globals` | `true` installs the API as globals (see [globals](#globals)) |
 | `setupFiles` | Modules imported before each test file: a path (`./test/setup.ts`) or a package name |
 | `timeouts` | `{ test, hook, teardown }` in ms. Defaults 5000, 10000 and 10000; `0` is no limit. A timeout given to a test or hook wins |
@@ -573,8 +573,8 @@ Off a terminal (CI, a pipe, an agent) it reruns on change and reads no keys. The
 | Snapshot files with no test file | Not reported as obsolete, and `-u` leaves them: only the entries inside a file that ran are checked | Not planned |
 | `snapshotResolver`, `toMatchFileSnapshot` | Not there: snapshots sit in `__snapshots__` beside the test | Not planned |
 | The AST converter for V8 coverage | A run converts V8's data with `v8-to-istanbul` | Planned |
-| `plugins`, `alsoServe` | A non-empty list is refused by name | Planned |
-| `isolation: 'realm'` | Not available yet: asking for it fails the file with "the realm tier is not implemented yet". A `jsdom` project runs on the `registry` tier like any other | Planned |
+| `plugins`, `alsoServe` | Not in the config types; a non-empty list is refused by name | Planned |
+| `isolation: 'realm'` | Not available yet: asking for it is a config error, `CONFIG_UNSUPPORTED` (exit 2). A `jsdom` project runs on the `registry` tier like any other | Planned |
 
 ## Coming from Jest
 
