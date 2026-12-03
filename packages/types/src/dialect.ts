@@ -31,8 +31,9 @@ export interface DialectRegistry {}
  */
 export type DialectName = keyof DialectRegistry & string
 
+// Track 11 adds signals.
 /**
- * What `detect` sees when scoring how well a dialect fits a project (Track 11 adds signals).
+ * What `detect` sees when scoring how well a dialect fits a project.
  * @public
  */
 export interface DetectContext {
@@ -93,7 +94,7 @@ export interface NeutralAlias {
 }
 
 /**
- * The resolver keys of a project (T3.3). Absent keys keep the resolver's defaults.
+ * The resolver keys of a project. Absent keys keep the resolver's defaults.
  * @public
  */
 export interface NeutralResolution {
@@ -158,7 +159,7 @@ export interface NeutralDiscovery {
 /**
  * One project as a dialect's config reader hands it to the neutral config (`resolveNeutralProject`
  * in `@provino/config`). It stays in the coordinator, but holds no `RegExp` and no function, and
- * every path in it is absolute (D21), so what is built from it can cross to a worker.
+ * every path in it is absolute, so what is built from it can cross to a worker.
  * @public
  */
 export interface NeutralProject {
@@ -172,7 +173,7 @@ export interface NeutralProject {
   readonly setupFiles: readonly string[]
   /** Absolute paths, run after it (Jest's `setupFilesAfterEnv`, Vitest's `setupFiles`). */
   readonly setupFilesAfterEnv: readonly string[]
-  /** Absolute paths, or `[]`. Run in the coordinator, once per distinct path (T9.15). */
+  /** Absolute paths, or `[]`. Run in the coordinator, once per distinct path. */
   readonly globalSetup: readonly string[]
   /** Absolute paths of the global teardown modules, or `[]`. */
   readonly globalTeardown: readonly string[]
@@ -263,7 +264,7 @@ export interface NeutralProject {
   }
   /**
    * A cache directory the config sets itself (an absolute path), as opposed to a runner's own
-   * default. Provino keeps its caches under `<cacheDirectory>/provino` when it is set (D70), and
+   * default. Provino keeps its caches under `<cacheDirectory>/provino` when it is set, and
    * under `<rootDir>/node_modules/.cache/provino` when it isn't.
    */
   readonly cacheDirectory?: string
@@ -283,7 +284,7 @@ export interface NeutralProject {
 }
 
 /**
- * Reads a runner's own config (Track 11's contract): `find` it, `load` what the file gives,
+ * Reads a runner's own config: `find` it, `load` what the file gives,
  * `resolve` that the way the runner does (presets, defaults, `<rootDir>`, paths), and turn the
  * result into neutral projects. `Raw` and `Resolved` are the dialect's own shapes; the methods are
  * declared as methods, so a reader of any `Raw` and `Resolved` is a `ConfigReader`.
@@ -334,7 +335,7 @@ export interface ApiModule {
 }
 
 /**
- * Per-dialect loader settings: mock hoisting (Track 3) and specifier aliases (U9).
+ * Per-dialect loader settings: mock hoisting and specifier aliases.
  * @public
  */
 export interface LoaderPolicies {
@@ -459,7 +460,7 @@ export interface ModuleScope {
   /** The names each module gets its own value of. */
   readonly names: readonly string[]
   /**
-   * Module specifiers the runner itself serves (Jest's `@jest/globals`; U9's `expect`,
+   * Module specifiers the runner itself serves (Jest's `@jest/globals`, `expect`,
    * `@jest/expect` and `jest-mock`). An import of one never reaches the resolver, the mapper
    * rules or a mock: the value is the factory's result under that key, for the importing module.
    */
@@ -502,7 +503,7 @@ export interface Dialect<Name extends string = string, Options = unknown> {
   readonly options?: StandardSchemaV1<unknown, Options>
   /** Reads the runner's own config files. */
   readonly configReader?: ConfigReader
-  /** Parses this runner's command line into a `RunRequest` (Track 11 T11.7). */
+  /** Parses this runner's command line into a `RunRequest`. */
   readonly cli?: CliDialect
   /** The command-line flags the runner accepts. */
   readonly flags?: readonly FlagSpec[]

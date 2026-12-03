@@ -313,7 +313,7 @@ export function spyOn(
 
 /**
  * Replaces a plain value property until `restore` or the registry's `restoreAll`. Follows
- * jest-mock's `replaceProperty` (index.ts L1448-L1558), but, like `spyOn`, registers its restorer
+ * jest-mock's `replaceProperty` (index.ts lines 1448-1558), but, like `spyOn`, registers its restorer
  * only after the first write has worked.
  * @public
  */

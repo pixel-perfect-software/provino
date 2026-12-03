@@ -6,7 +6,7 @@ import type { ModuleRef } from './policy/behaviour.ts'
 
 /**
  * What kind of reference is being resolved. `import-meta-resolve` is `import.meta.resolve`
- * (Track 2). A mock call's specifier resolves as the kind `ModulePolicy.mockResolveKind` names.
+ *. A mock call's specifier resolves as the kind `ModulePolicy.mockResolveKind` names.
  * @public
  */
 export type ResolveKind = 'import' | 'require' | 'dynamic-import' | 'import-meta-resolve'
@@ -20,7 +20,7 @@ export interface ResolveContext {
   readonly importer: string
   /** Whether the import is `import`, `require` or another kind of edge. */
   readonly kind: ResolveKind
-  /** Environment conditions (Track 8); the kind's own condition is appended by the resolver. */
+  /** Environment conditions; the kind's own condition is appended by the resolver. */
   readonly conditions: readonly string[]
 }
 
@@ -64,7 +64,7 @@ export interface MapperHit {
 }
 
 /**
- * One mapping rule set from a dialect adapter (Track 11). Mappers run in order; the first hit
+ * One mapping rule set from a dialect adapter. Mappers run in order; the first hit
  * wins.
  * @public
  */

@@ -1,9 +1,10 @@
 // What a user writes for the Jest dialect: its options type, and the registration that makes
 // `dialect: 'jest'` a valid config. The root entry holds only this (D234); the dialect's values are
 // `./internal/dialect`'s, a protocol between `provino` and this add-on of the same version.
+// T11.x, B14: Jest's own options arrive with the config reader.
 /**
  * What a project config may put under `jest`: nothing yet, so only an empty object. Jest's own
- * options arrive with the config reader (T11.x, B14).
+ * options arrive with the config reader.
  * @public
  */
 export type JestDialectOptions = Record<string, never>

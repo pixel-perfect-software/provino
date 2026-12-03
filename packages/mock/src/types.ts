@@ -115,7 +115,7 @@ export interface MockState<T extends MockTarget = UnknownFunction> {
 }
 
 /**
- * The methods every mock has, under every policy (Track 4 L228): a policy changes defaults and
+ * The methods every mock has, under every policy: a policy changes defaults and
  * return values, never whether a method exists.
  * @public
  */

@@ -687,7 +687,7 @@ export interface SnapshotFileReport {
   /** The `.snap` file was deleted: it held no snapshot after the run. */
   readonly fileDeleted: boolean
   /**
-   * The inline snapshots to write into the source, for the coordinator's writer (D113); absent
+   * The inline snapshots to write into the source, for the coordinator's writer; absent
    * when there are none. Each source file is written once, after the test file ends.
    */
   readonly inline?: readonly InlineSnapshotEdit[]

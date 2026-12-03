@@ -19,7 +19,7 @@ import type { SourceMapV3, TransformRequest } from './transform.ts'
 export type RunsIn = 'worker' | 'coordinator' | 'both'
 
 /**
- * A pretty-format plugin for snapshots (Track 7 owns the full contract). Runs in the worker.
+ * A pretty-format plugin for snapshots. Runs in the worker.
  * @public
  */
 export interface SnapshotSerializer {

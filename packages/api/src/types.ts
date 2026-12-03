@@ -138,7 +138,7 @@ export type ProvinoMock = <T extends object = Record<string, unknown>>(
 export type ProvinoExpect = ExpectStatic
 
 /**
- * Provino's native test API (D185): what `import { … } from 'provino'` binds in a project with no
+ * Provino's native test API: what `import { … } from 'provino'` binds in a project with no
  * dialect, built once per worker. The lazy variables are `provino`'s too, but read their own slot.
  * A type alias, not an interface, so it is a `GlobalsFactory`'s record.
  * @public

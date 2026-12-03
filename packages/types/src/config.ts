@@ -341,7 +341,7 @@ export interface SerializedTransformConfig {
  * @public
  */
 export interface SerializedModuleHost {
-  /** Its `module` absolute (D21). */
+  /** Its `module` absolute. */
   readonly factory: ModuleRef<ModuleHostFactory>
   /** Structured-clone data (the worker's config check refuses anything else). */
   readonly options: JsonValue

@@ -27,14 +27,14 @@ export type ModuleFormat = 'esm' | 'cjs' | 'json' | 'builtin' | 'addon' | 'wasm'
 export type ModuleId = string & { readonly __brand: 'ModuleId' }
 
 /**
- * Builds a mocked module's value (Track 4).
+ * Builds a mocked module's value.
  * @public
  */
 export type MockFactory<T = unknown> = (importOriginal: () => Promise<unknown>) => T | Promise<T>
 
 /**
  * How a module is mocked: by a factory, by redirecting to another module, by automocking, or not
- * at all (`unmock`). The policy holds the factory's result shape. Track 4 builds these; the loader
+ * at all (`unmock`). The policy holds the factory's result shape. The mock engine builds these; the loader
  * decides where they apply.
  * @public
  */
@@ -271,7 +271,7 @@ export interface MaterializeOptions {
 export type LoadActual = (id: string, importer: string, options?: LoadActualOptions) => unknown
 
 /**
- * One test file's module-mock registry (Track 4, `@provino/mock` implements it). The loader asks
+ * One test file's module-mock registry (`@provino/mock` implements it). The loader asks
  * `decide` on every import, `require` and `import()` edge and `materialize` for a mocked id; the
  * registry owns everything between (registrations, `__mocks__`, the factory's result, automock,
  * the isolation overlay).
@@ -516,9 +516,9 @@ export interface FileRegistry extends Disposable {
   /** Imports the real module, bypassing the mock of that module only. */
   importActual<T = unknown>(specifier: string, parent?: ModuleId | null): Promise<T>
   /**
-   * Track 4's dialect facades call these, from the module that made the call (`parent`, else the
+   * The dialects' mock facades call these, from the module that made the call (`parent`, else the
    * test file). Under tier `none` `registerMock` throws `LOADER_MOCK_ISOLATION_NONE`: every file
-   * of the worker shares one module graph, which no mock can be right for (D223).
+   * of the worker shares one module graph, which no mock can be right for.
    */
   registerMock<T>(
     specifier: string,
@@ -541,7 +541,7 @@ export interface FileRegistry extends Disposable {
   isolateModules<R>(fn: () => R): R
   /** Like `isolateModules`, for an async callback. */
   isolateModulesAsync<R>(fn: () => Promise<R>): Promise<R>
-  /** For affected-test selection (Track 9). */
+  /** For affected-test selection. */
   loadedModules(): readonly ModuleId[]
   /**
    * The objects a file's own code reaches through its `require` and `import` (what a leaked

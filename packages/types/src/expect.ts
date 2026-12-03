@@ -62,7 +62,7 @@ export interface MatcherSet {
 }
 
 /**
- * Per-test matcher state (Track 7 §Per-test state, plus Jest 30.5's fields). Matchers read it as
+ * Per-test matcher state (plus Jest 30.5's fields). Matchers read it as
  * `this`; `expect.getState()` returns it. Mutable: the engine counts into it.
  * @public
  */
@@ -106,7 +106,7 @@ export interface MatcherState {
 }
 
 /**
- * The asymmetric-matcher protocol both runners share (Track 7 F3): any object with this shape
+ * The asymmetric-matcher protocol both runners share: any object with this shape
  * works inside `toEqual`, `toHaveBeenCalledWith` and the rest.
  * @public
  */
@@ -301,10 +301,11 @@ export type CustomAsymmetricBuilder = (
   sample: readonly unknown[],
 ) => AsymmetricMatcherLike
 
+// T7.13 makes it augmentable and types `T`.
 /**
  * The built-in matchers, by the return type `R` (`void`, or `Promise<void>` under
  * `.resolves`/`.rejects`). A dialect registers a subset at runtime; an unregistered name reads
- * `undefined`. T7.13 makes it augmentable and types `T`.
+ * `undefined`. It is not augmentable yet, and `T` is not typed.
  * @public
  */
 export interface Matchers<R extends void | Promise<void> = void> {
@@ -386,9 +387,10 @@ export interface Matchers<R extends void | Promise<void> = void> {
   toHaveLastReturnedWith(expected: unknown): R
   /** Passes when the mock's `nth` call (counting from 1) returned `expected`. */
   toHaveNthReturnedWith(nth: number, expected: unknown): R
-  /** Compares with the snapshot stored in the file's `.snap` (Track 7, T7.10). */
+  /** Compares with the snapshot stored in the file's `.snap`. */
   toMatchSnapshot(propertiesOrHint?: object | string, hint?: string): R
-  /** Compares with the snapshot written in the test's source (T7.10; the writer is T7.11). */
+  // T7.10; the writer is T7.11.
+  /** Compares with the snapshot written in the test's source. */
   toMatchInlineSnapshot(propertiesOrSnapshot?: object | string, snapshot?: string): R
   /** Passes when the error the received function throws has the message stored in the file's snapshot. */
   toThrowErrorMatchingSnapshot(hint?: string): R

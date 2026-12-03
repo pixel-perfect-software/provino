@@ -7,8 +7,8 @@ import type { JsonValue } from './clone-safe.ts'
 import type { HoistPolicy } from './hoist.ts'
 
 /**
- * A standard v3 source map. Shared by transforms (Track 3), the loader (Track 2) and coverage
- * (Track 8).
+ * A standard v3 source map. Shared by transforms, the loader and coverage
+ *.
  * @public
  */
 export interface SourceMapV3 {

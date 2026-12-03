@@ -18,8 +18,7 @@ export interface FileFilter {
 }
 
 /**
- * What a command line asks a run to be. Each dialect's CLI parses its own flags into one of these
- * (Track 11 F5), and `provino` layers it over a project: a field that is absent leaves the
+ * What a command line asks a run to be. Each dialect's CLI parses its own flags into one of these, and `provino` layers it over a project: a field that is absent leaves the
  * project's own setting. A flag that is also a config key (`bail`, `forceExit`,
  * `detectOpenHandles`) is not here: the dialect's config reader merges it into the project's
  * settings, and that is the one place a run reads it.

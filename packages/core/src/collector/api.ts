@@ -154,7 +154,7 @@ export type FixtureBuilder<V, C extends object> = (
 ) => V
 
 /**
- * `test` with fixtures (T5.9): `extend` returns a test whose tests and hooks read the keys it adds;
+ * `test` with fixtures: `extend` returns a test whose tests and hooks read the keys it adds;
  * `override` replaces keys in the describe block it is called in. Present only where
  * `CorePolicy.definitions.extendApi` is `expose`.
  * @public

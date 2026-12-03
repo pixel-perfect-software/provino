@@ -36,7 +36,7 @@ export type RunMode = 'run' | 'skip' | 'only' | 'todo'
 export type TaskState = 'queued' | 'running' | 'pass' | 'fail' | 'skip' | 'todo'
 
 /**
- * Why a test was skipped, when the runner can say (Track 12 needs it for parity). `cancelled`: the
+ * Why a test was skipped, when the runner can say (parity checks need it). `cancelled`: the
  * file was cancelled (a test-level `bail`) before the test ran or while its body ran.
  * @public
  */
@@ -161,9 +161,10 @@ export interface SerializedError {
   readonly cause?: SerializedError
   /** The errors of an `AggregateError`, serialized. */
   readonly errors?: readonly SerializedError[]
+  // T7.6.
   /**
    * The diff a dialect's runner shows under the message, as text: the thrown value's own string
-   * `diff` (the Vitest dialect's failures carry Vitest's `processError` diff, T7.6).
+   * `diff` (the Vitest dialect's failures carry Vitest's `processError` diff).
    */
   readonly diff?: string
   /**

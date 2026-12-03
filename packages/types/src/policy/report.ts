@@ -3,19 +3,23 @@
  * @public
  */
 export interface ReportPolicy {
-  /** Joins name parts in printed titles. Jest: `' › '`. Vitest: `' > '`. research: track-01 L233 */
+  // research: track-01 L233
+  /** Joins name parts in printed titles. Jest: `' › '`. Vitest: `' > '`. */
   readonly displaySeparator: string
-  /** Default reporters. Also Track 9's `reporter.default`. Jest: `['default']`. Vitest: `['default']`. research: track-01 L234, track-09 L562 */
+  // research: track-01 L234, track-09 L562
+  /** Default reporters. Jest: `['default']`. Vitest: `['default']`. */
   readonly defaultReporters: readonly string[]
-  /** Bullet before a failure title, or `null` for none. Jest: `' ●  '`. Vitest: n/a. research: track-01 L234 */
+  // research: track-01 L234
+  /** Bullet before a failure title, or `null` for none. Jest: `' ●  '`. Vitest: n/a. */
   readonly failureTitleBullet: string | null
   /**
    * Whether the default reporter lists every test, as `verbose` does, in a run of exactly one test
    * file. Jest: `true` (`runJest` turns `verbose` on for one file unless `--silent` or `verbose:
    * false`, which the reporter's `silent` and `verbose` options carry). Vitest: `false`. Evidence:
-   * `cli/report-single-file`, `-silent` and `-verbose-false` (B21c).
+   * `cli/report-single-file`, `-silent` and `-verbose-false`.
    */
   readonly listTestsForSingleFile: boolean
-  /** The status word for a skipped test in results. Jest: `pending`. Vitest: `skipped`. research: track-11 L522 */
+  // research: track-11 L522
+  /** The status word for a skipped test in results. Jest: `pending`. Vitest: `skipped`. */
   readonly resultStatusSkipped: 'pending' | 'skipped'
 }

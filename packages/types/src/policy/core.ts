@@ -126,52 +126,53 @@ export type FormatDefinitionError = (error: DefinitionErrorInfo) => {
   readonly message: string
 }
 
+// B14 records the ground truth.
 /**
- * The `core` slice, read by `@provino/core` (Track 5): collection, hooks, timeouts, naming,
+ * The `core` slice, read by `@provino/core`: collection, hooks, timeouts, naming,
  * retries and focus.
  *
  * Each key's comment gives the Jest 30.5 and Vitest 5.0 values from the research. None is
- * checked against the real runners yet; B14 (T1.7) records ground truth for every one.
+ * checked against the real runners yet; ground truth is recorded for every one later.
  * @public
  */
 export interface CorePolicy {
+  // research: track-01 L180, track-05 L313
   /**
-   * Order of each hook kind. Also covers Track 5's `hooks.afterOrder`/`hooks.parallel`, Track 11's
-   * `hookOrder` and Track 12's `hooks.afterOrder`.
+   * Order of each hook kind.
    * Jest: all `declaration`. Vitest: before `declaration`, after `reverse` (`sequence.hooks: 'stack'`).
-   * research: track-01 L180, track-05 L313
    */
   readonly hookOrder: { readonly [K in HookKind]: HookOrder }
+  // research: track-01 L181, track-05 L315, track-12 L528
   /**
-   * Whether `beforeEach`/`afterEach` run around `test.concurrent` tests. Also Track 12's
-   * `concurrent.eachHooks`. Jest: `false`. Vitest: `true`.
-   * research: track-01 L181, track-05 L315, track-12 L528
+   * Whether `beforeEach`/`afterEach` run around `test.concurrent` tests. Jest: `false`. Vitest: `true`.
    */
   readonly eachHooksForConcurrent: boolean
+  // research: track-01 L182, track-05 L316
   /**
    * What a test function's first parameter is: a `done` callback when the function declares one,
-   * or a test context. Also Track 5's `firstArgument` and Track 11's `doneCallback`.
+   * or a test context.
    * Jest: `done-if-arity`. Vitest: `context`.
-   * research: track-01 L182, track-05 L316
    */
   readonly firstArg: 'done-if-arity' | 'context'
-  /** Whether generator functions are accepted as tests. Jest: `true`. Vitest: `false`. research: track-01 L183 */
+  // research: track-01 L183
+  /** Whether generator functions are accepted as tests. Jest: `true`. Vitest: `false`. */
   readonly allowGeneratorFns: boolean
+  // research: track-01 L184, track-05 L315, track-05 L318, track-11 L514 B14 picks the teardown timeout.
   /**
    * Default timeouts in ms, and whether a synchronous overrun of the test timeout fails the test.
-   * Jest: test 5000, hook 5000, catchSyncOverrun `false`; Jest has no teardown timeout, so B14
-   * picks the value that reproduces its behaviour.
+   * Jest: test 5000, hook 5000, catchSyncOverrun `false`; Jest has no teardown timeout, so the value is
+   * picked to reproduce its behaviour.
    * Vitest: 5000 / 10000 / 10000, catchSyncOverrun `true`.
-   * research: track-01 L184, track-05 L315, track-05 L318, track-11 L514
    */
   readonly timeouts: {
     readonly test: number
     readonly hook: number
     readonly teardown: number
     readonly catchSyncOverrun: boolean
+    // Added in B07's review; recorded in B14a.
     /**
      * What a timeout of `0` given to a test or hook means: the default timeout (Jest:
-     * `test.timeout || testTimeout`) or no deadline (Vitest). Added in B07's review; recorded in B14a (T1.7).
+     * `test.timeout || testTimeout`) or no deadline (Vitest).
      */
     readonly zero: 'default' | 'none'
     /**
@@ -187,42 +188,48 @@ export interface CorePolicy {
      */
     readonly message: Behaviour<FormatTimeout> | null
   }
+  // research: track-01 L185, track-05 L321
   /**
    * Joins describe and test names into the full name used for filtering, `currentTestName` and
-   * reports. Also Track 5's `titles.nameJoiner`, Track 7's `testName.join`, Track 9's
-   * `testNamePattern.separator` and Track 11's `testNameJoin`. Jest: `' '`. Vitest: `' > '`.
-   * research: track-01 L185, track-05 L321
+   * reports. Jest: `' '`. Vitest: `' > '`.
    */
   readonly nameSeparator: string
-  /** RegExp flags for `-t`/`testNamePattern`. Jest: `'i'`. Vitest: `''`. research: track-01 L186 */
+  // research: track-01 L186
+  /** RegExp flags for `-t`/`testNamePattern`. Jest: `'i'`. Vitest: `''`. */
   readonly testNamePatternFlags: string
+  // research: track-01 L187, track-05 L312
   /**
-   * A test declared without a function. Also Track 5's `collect.missingTestFn`.
-   * Jest: `throw`. Vitest: `todo`. research: track-01 L187, track-05 L312
+   * A test declared without a function.
+   * Jest: `throw`. Vitest: `todo`.
    */
   readonly missingTestFn: 'throw' | 'todo'
+  // research: track-01 L188, track-05 L311
   /**
-   * An `async` describe callback. Also Track 5's `collect.asyncDescribe`.
-   * Jest: `throw`. Vitest: `await`. research: track-01 L188, track-05 L311
+   * An `async` describe callback.
+   * Jest: `throw`. Vitest: `await`.
    */
   readonly asyncDescribe: 'throw' | 'await'
-  /** A test function that returns a non-promise value. Jest: `fail`. Vitest: `ignore`. research: track-01 L189 */
+  // research: track-01 L189
+  /** A test function that returns a non-promise value. Jest: `fail`. Vitest: `ignore`. */
   readonly nonPromiseReturn: 'fail' | 'ignore'
+  // research: track-01 L190, track-05 L441
   /**
-   * Formats `.each` titles. Also Track 5's `titles.format`.
+   * Formats `.each` titles.
    * Jest: jest-each (`%p` pretty, `%#`, `$var`). Vitest: `%#`/`%$`, `$var` unquoted, `%p` literal.
-   * research: track-01 L190, track-05 L441
    */
   readonly formatEachTitle: Behaviour<FormatEachTitle>
+  // research: track-05 L92 (the words), jest-circus 30.5 `utils.ts` (the formatting)
   /**
    * Prints a value inside a message the runtime builds (`Failed: <reason>` from `done(reason)`,
    * `Returned value: <value>` for a test that returns a non-promise). Jest: pretty-format with
    * `maxDepth: 3`. Vitest: unread (it has no `done` and ignores a returned value), so the neutral
-   * printer. research: track-05 L92 (the words), jest-circus 30.5 `utils.ts` (the formatting)
+   * printer.
    */
   readonly formatValue: Behaviour<FormatValue>
-  /** Maximum length of an interpolated `.each` value, or `null` for none. Jest: `null`. Vitest: 40. research: track-01 L191 */
+  // research: track-01 L191
+  /** Maximum length of an interpolated `.each` value, or `null` for none. Jest: `null`. Vitest: 40. */
   readonly eachTitleTruncate: number | null
+  // research: track-01 L192, track-05 L319
   /**
    * When a failed test retries, and whether the errors of the attempts that were retried are kept
    * on the result (the reporters print them from there). A file can set both for the tests that
@@ -230,7 +237,6 @@ export interface CorePolicy {
    * `timing`, its `logErrorsBeforeRetry` is `keepEarlierErrors`); what it sets wins.
    * Jest: `deferred` (to the end of the suite; `immediate` with `retryImmediately`), earlier errors
    * dropped (kept with `logErrorsBeforeRetry`). Vitest: `immediate`, earlier errors kept.
-   * research: track-01 L192, track-05 L319
    */
   readonly retry: {
     readonly timing: 'deferred' | 'immediate'
@@ -241,7 +247,7 @@ export interface CorePolicy {
      * retries. `ignore-warn`: it is never called, every failure is retried, and the first retry
      * that skips it in a file warns, naming the test and giving `functionConditionWarning`. Vitest
      * 5.0.5 never calls it (recorded: `runtime/retry-condition-function`), and honouring it could
-     * turn a green suite red, so its dialect keeps that outcome and warns (D7). Neutral: `call`.
+     * turn a green suite red, so its dialect keeps that outcome and warns. Neutral: `call`.
      * Jest: `call`, though nothing reads it there: Jest has no `retry` option on a test.
      * Neutral-only key; backed by `runtime/retry-condition-function` (Vitest) and a core test.
      */
@@ -254,100 +260,118 @@ export interface CorePolicy {
      */
     readonly functionConditionWarning: string
   }
+  // research: track-01 L193
   /**
-   * Whether `.only` is allowed. Also Track 5's `only.allowOnly`.
-   * Jest: `always`. Vitest: `not-in-ci`. research: track-01 L193
+   * Whether `.only` is allowed.
+   * Jest: `always`. Vitest: `not-in-ci`.
    */
   readonly allowOnly: 'always' | 'not-in-ci'
-  /** Default `maxConcurrency`. Jest: 5. Vitest: 5. research: track-01 L194, track-05 L317 */
+  // research: track-01 L194, track-05 L317
+  /** Default `maxConcurrency`. Jest: 5. Vitest: 5. */
   readonly maxConcurrency: number
+  // research: track-01 L195, track-07 L462
   /**
-   * An unawaited async assertion (`expect(p).resolves…`) still pending at test end. Track 7 lists
-   * it as `expect.unawaitedAsyncAssertion`; it stays here because the executor decides the
-   * outcome. Jest: `ignore`. Vitest: `fail`. research: track-01 L195, track-07 L462
+   * An unawaited async assertion (`expect(p).resolves…`) still pending at test end. It could
+   * be `expect.unawaitedAsyncAssertion`; it stays here because the executor decides the
+   * outcome. Jest: `ignore`. Vitest: `fail`.
    */
   readonly unawaitedAsyncAssertion: 'ignore' | 'fail'
+  // research: track-01 L196, track-05 L314
   /**
-   * Whether a function returned from a hook runs as its teardown. Also Track 5's
-   * `hooks.beforeReturn`. Jest: `false`. Vitest: `true`. research: track-01 L196, track-05 L314
+   * Whether a function returned from a hook runs as its teardown. Jest: `false`. Vitest: `true`.
    */
   readonly hookReturnsCleanup: boolean
-  /** Whether the dialect's globals are injected at all. Jest: `true`. Vitest: config `globals` (default `false`). research: track-11 L521 */
+  // research: track-11 L521
+  /** Whether the dialect's globals are injected at all. Jest: `true`. Vitest: config `globals` (default `false`). */
   readonly injectGlobals: boolean
   /**
    * Which of the dialect's globals exist while `setupFiles` run: `'all'`, or only the names
    * listed; the rest are installed after `setupFiles` and before `setupFilesAfterEnv`. Jest 30.5:
    * `['jest']` (jest-runner runs `setupFiles` before jest-circus installs `describe`, `expect` and
    * the rest; `jest` is the module's own). Vitest 5.0 and neutral: `'all'` (Vitest has one kind of
-   * setup file, run after its globals). Recorded: `fixtures/policy/core-globals-at-setup` (B14a).
+   * setup file, run after its globals). Recorded: `fixtures/policy/core-globals-at-setup`.
    */
   readonly globalsBeforeSetupFiles: 'all' | readonly string[]
   /**
    * Under `firstArg: 'context'` the context is a function: calling it (a stray `done()`) throws an
    * `Error` with this text. `null` makes the context a plain object, with nothing to call.
    * Jest: `null` (it passes `done`, not a context). Vitest: `done() callback is deprecated, use
-   * promise instead`. Recorded: `runtime/done-callback`, `runtime/context-shape` (B17a).
+   * promise instead`. Recorded: `runtime/done-callback`, `runtime/context-shape`.
    */
   readonly doneDeprecatedMessage: string | null
-  /** Collection (Track 5 `collect.*`). */
+  /** Collection. */
   readonly collect: {
-    /** When describe bodies run. Jest: `immediate`. Vitest: `deferred`. research: track-05 L311 */
+    // research: track-05 L311
+    /** When describe bodies run. Jest: `immediate`. Vitest: `deferred`. */
     readonly describeBody: 'immediate' | 'deferred'
-    /** A describe callback that returns a value. Values: not in the research's table; B14 records them. */
+    // B14 records the values.
+    /** A describe callback that returns a value. Values are not recorded yet. */
     readonly describeReturnValue: 'error' | 'ignore'
-    /** A test or hook registered after collection. Jest: `fail-file`. Vitest: `warn-drop`. research: track-05 L312 */
+    // research: track-05 L312
+    /** A test or hook registered after collection. Jest: `fail-file`. Vitest: `warn-drop`. */
     readonly lateRegistration: 'fail-file' | 'warn-drop'
-    /** A describe with no tests. Jest: `fail-file-if-hooks`. Vitest: `fail-suite`. research: track-05 L312 */
+    // research: track-05 L312
+    /** A describe with no tests. Jest: `fail-file-if-hooks`. Vitest: `fail-suite`. */
     readonly emptyDescribe: 'fail-file-if-hooks' | 'fail-suite' | 'allow'
+    // Added in B07 from the runtime corpus (`collection-nested-test`); recorded in B14a.
     /**
      * `test`, `describe` or a hook called inside a running test: the call records the error on
      * that test and returns (`fail-test`), or throws (`throw`). Both fail the test; the body only
-     * goes on under `fail-test`. Jest: `fail-test`. Vitest: `throw`. Added in B07 from the runtime
-     * corpus (`collection-nested-test`); recorded in B14a (T1.7).
+     * goes on under `fail-test`. Jest: `fail-test`. Vitest: `throw`.
      */
     readonly nestedInTest: 'fail-test' | 'throw'
+    // Added in B07 from the runtime corpus (`collection-todo-with-fn`); recorded in B14a.
     /**
      * `test.todo(name, fn)`: a todo whose body never runs (`todo`), or an error at registration
-     * (`throw`). Jest: `throw`. Vitest: `todo`. Added in B07 from the runtime corpus
-     * (`collection-todo-with-fn`); recorded in B14a (T1.7).
+     * (`throw`). Jest: `throw`. Vitest: `todo`.
      */
     readonly todoWithFn: 'throw' | 'todo'
+    // Added in B07's review; recorded in B14a.
     /**
      * An invalid `.each` table (a value count that doesn't fill its columns, an empty table, no
      * test function): one failing test under the raw title, the rest of the file still running
      * (Jest), or lenient (Vitest drops an incomplete trailing row and registers nothing for an
-     * empty table). Added in B07's review; recorded in B14a (T1.7).
+     * empty table).
      */
     readonly eachTableError: 'failing-test' | 'lenient'
   }
-  /** Hook failure and edge cases (Track 5 `hooks.*`, Track 12 fuzzing). */
+  /** Hook failure and edge cases. */
   readonly hooks: {
-    /** After a failing `after*` hook. Jest: `continue`. Vitest: `abort-chain`. research: track-05 L314 */
+    // research: track-05 L314
+    /** After a failing `after*` hook. Jest: `continue`. Vitest: `abort-chain`. */
     readonly afterError: 'continue' | 'abort-chain'
+    // research: track-05 L314, track-12 L528
     /**
-     * A failing `beforeAll`. Also Track 12's `hooks.beforeAllFailure` (`failTests`/`skipTests`).
-     * Jest: `attach-to-tests`. Vitest: `skip-subtree`. research: track-05 L314, track-12 L528
+     * A failing `beforeAll`.
+     * Jest: `attach-to-tests`. Vitest: `skip-subtree`.
      */
     readonly beforeAllError: 'attach-to-tests' | 'skip-subtree'
-    /** Whether nested hooks still run after a `beforeAll` failure (Track 12). Values: B14 records them. research: track-12 L528 */
+    // research: track-12 L528 B14 records the values.
+    /** Whether nested hooks still run after a `beforeAll` failure. Values are not recorded yet. */
     readonly nestedHooksAfterBeforeAllError: 'run' | 'skip'
-    /** A failing `afterAll`. Jest: `unhandled`. Vitest: `fail-suite`. research: track-05 L314 */
+    // research: track-05 L314
+    /** A failing `afterAll`. Jest: `unhandled`. Vitest: `fail-suite`. */
     readonly afterAllError: 'unhandled' | 'fail-suite'
-    /** Whether hook time counts against the test's timeout. Values: not in the research's table; B14 records them. */
+    // B14 records the values.
+    /** Whether hook time counts against the test's timeout. Values are not recorded yet. */
     readonly timeoutCountsTestTimeout: boolean
-    /** Whether `beforeAll` runs for a block whose tests are all skipped. Jest: `run-before-all`. Vitest: `none`. research: track-12 L528 */
+    // research: track-12 L528
+    /** Whether `beforeAll` runs for a block whose tests are all skipped. Jest: `run-before-all`. Vitest: `none`. */
     readonly skippedBlock: 'run-before-all' | 'none'
   }
-  /** Concurrent tests (Track 5 `concurrency.*`). */
+  /** Concurrent tests. */
   readonly concurrency: {
-    /** How `test.concurrent` tests are grouped. Jest: `hoist-to-first`. Vitest: `consecutive`. research: track-05 L317 */
+    // research: track-05 L317
+    /** How `test.concurrent` tests are grouped. Jest: `hoist-to-first`. Vitest: `consecutive`. */
     readonly grouping: 'hoist-to-first' | 'consecutive'
-    /** Whether `maxConcurrency` also limits hooks. Jest: `false`. Vitest: `true`. research: track-05 L317 */
+    // research: track-05 L317
+    /** Whether `maxConcurrency` also limits hooks. Jest: `false`. Vitest: `true`. */
     readonly limitHooks: boolean
   }
-  /** Error attribution (Track 5 `errors.*`). */
+  /** Error attribution. */
   readonly errors: {
-    /** An error after its test ended. Jest: `fail-owner`. Vitest: `report-run`. research: track-05 L320 */
+    // research: track-05 L320
+    /** An error after its test ended. Jest: `fail-owner`. Vitest: `report-run`. */
     readonly lateErrors: 'fail-owner' | 'report-run'
     /**
      * Where the runtime's process listeners (uncaught exceptions, rejections with no handler,
@@ -357,9 +381,9 @@ export interface CorePolicy {
      * a file runs they are the process's only ones (its own are taken off, and put back when the
      * file ends), and after the file an error Node reports is the process's own listeners'; the
      * runtime keeps listening, and charges it, only for an event the process has no listener of
-     * its own for, where Jest's process would die on it (DV166). Jest: `per-file`
+     * its own for, where Jest's process would die on it. Jest: `per-file`
      * (`cli/rejection-after-run-process-listener`, `cli/rejection-during-run-process-listener`).
-     * Vitest: `alongside`, not recorded (T11.16).
+     * Vitest: `alongside`, not recorded.
      */
     readonly processListeners: 'alongside' | 'per-file'
     /**
@@ -369,44 +393,50 @@ export interface CorePolicy {
      * function's owner still takes it (jest-circus 30.5.2 `unhandledRejectionHandler.ts`,
      * `untilNextEventLoopTurn`). Jest: `false`, its default, and the Jest config reader sets it from
      * the config (`cli/rejection-wait-for-unhandled-rejections` with it on). Vitest: `false`, no
-     * such option (T11.16).
+     * such option.
      */
     readonly waitForUnhandledRejections: boolean
+    // research: track-05 L320
     /**
      * Whether `expect.hasAssertions` is checked on a test that already failed. Jest: `skip`. Vitest:
-     * `skip` too (B14a's `policy/core-outcomes` overruled the research's `check`). The two differ
-     * on `expect.assertions(n)`, which Jest checks on a failed test and Vitest doesn't (B17a's
+     * `skip` too (the recording `policy/core-outcomes` overruled the research's `check`). The two differ
+     * on `expect.assertions(n)`, which Jest checks on a failed test and Vitest doesn't (recorded by
      * `expect/policies/assertions-count`): one key can't say so, and Vitest's policy adds the
-     * count error Vitest wouldn't (a divergence draft). research: track-05 L320
+     * count error Vitest wouldn't (a divergence draft).
      */
     readonly hasAssertionsWhenFailed: 'skip' | 'check'
   }
-  /** `.only` scoping (Track 12 `focus.*`). */
+  /** `.only` scoping. */
   readonly focus: {
-    /** What `.only` narrows. Jest: `file`. Vitest: `suite`. research: track-12 L528 */
+    // research: track-12 L528
+    /** What `.only` narrows. Jest: `file`. Vitest: `suite`. */
     readonly scope: 'file' | 'suite'
-    /** A `.only` inside a skipped describe. Jest: `runs`. Vitest: `skipped`. research: track-12 L528 */
+    // research: track-12 L528
+    /** A `.only` inside a skipped describe. Jest: `runs`. Vitest: `skipped`. */
     readonly insideSkip: 'runs' | 'skipped'
   }
-  /** Result status (Track 12 `status.*`). */
+  /** Result status. */
   readonly status: {
-    /** A `todo` test under a skipped describe. Jest: `skipped`. Vitest: `todo`. research: track-12 L528 */
+    // research: track-12 L528
+    /** A `todo` test under a skipped describe. Jest: `skipped`. Vitest: `todo`. */
     readonly todoUnderSkip: 'skipped' | 'todo'
+    // Added in B07's review; recorded in B14a.
     /**
      * What `.failing`/`.fails` reverses: the body's result only, so a hook error still fails the
      * test (Jest), or the whole attempt's, hooks and callbacks included, once the attempt is over
      * (Vitest). Under `attempt`, `onTestFailed` runs from the real result, before the reversal: it
-     * runs when the body threw (the test then passes). Added in B07's review; recorded in B14a (T1.7).
+     * runs when the body threw (the test then passes).
      */
     readonly expectFail: 'body' | 'attempt'
   }
+  // Added in B07's review; recorded in B14a.
   /**
    * Which stack frame becomes a task's location: the frame that called the API (Jest), or the
    * first frame in the test file, so a test a helper registers points at the helper's call site
-   * (Vitest). Added in B07's review; recorded in B14a (T1.7).
+   * (Vitest).
    */
   readonly locationFrame: 'caller' | 'test-file'
-  /** Custom hook ordering, or `null` to use `hookOrder` (Track 5's optional escape hatch). */
+  /** Custom hook ordering, or `null` to use `hookOrder` (an optional escape hatch). */
   readonly orderHooks: Behaviour<OrderHooks> | null
   /**
    * How a randomized run shuffles a suite's children (Jest's `--randomize`, `--seed`): builds the
@@ -441,12 +471,13 @@ export interface CorePolicy {
    * Vitest: `0` (not recorded yet). Provino's own key.
    */
   readonly boundaryTurns: BoundaryTurns
-  /** The definition table behind fixtures and lazy variables (T5.9, D106). */
+  /** The definition table behind fixtures and lazy variables. */
   readonly definitions: {
+    // B25 open question 10.
     /**
      * Whether the test API carries `test.extend` and `test.override`. `expose`: it does, as
      * Vitest's `test` does. `absent`: it doesn't, so a Jest file that runs under Provino still runs
-     * under Jest (B25 open question 10). Jest: `absent` (Jest 30.5 has no `test.extend`). Vitest
+     * under Jest. Jest: `absent` (Jest 30.5 has no `test.extend`). Vitest
      * and neutral: `expose`. Provino's own key.
      */
     readonly extendApi: 'expose' | 'absent'
@@ -465,7 +496,7 @@ export interface CorePolicy {
      * object pattern is a request for fixtures it can't have, and the hook fails
      * (`suite-hook-no-context`), as Vitest 5.0.5's `validateSuiteHook` refuses it
      * (`runtime/fixture-suite-hook-access`). Vitest: `refuse-fixtures`. Jest and neutral:
-     * `pass-suite`. Provino's own key (B25e).
+     * `pass-suite`. Provino's own key.
      */
     readonly plainSuiteHook: 'pass-suite' | 'refuse-fixtures'
   }
@@ -494,16 +525,16 @@ export interface BoundaryTurns {
   readonly testEnd: number
   /**
    * As a skipped or todo test is passed over (`test_skip`, `test_todo`, and the events around
-   * them). Jest: 18 (`runtime/microtask-turns-skipped`). Vitest: `0`, not recorded yet (T11.16).
+   * them). Jest: 18 (`runtime/microtask-turns-skipped`). Vitest: `0`, not recorded yet.
    */
   readonly skippedTest: number
-  /** As a suite starts (`run_describe_start`). Jest: 7 (`runtime/microtask-turns-describe`). Vitest: `0` (T11.16). */
+  /** As a suite starts (`run_describe_start`). Jest: 7 (`runtime/microtask-turns-describe`). Vitest: `0`. */
   readonly suiteStart: number
-  /** As a suite ends (`run_describe_finish`). Jest: 9 (`runtime/microtask-turns-describe`). Vitest: `0` (T11.16). */
+  /** As a suite ends (`run_describe_finish`). Jest: 9 (`runtime/microtask-turns-describe`). Vitest: `0`. */
   readonly suiteEnd: number
-  /** As the file's run starts, counted from where the file's import settles (`run_start`, and the root block's start). Jest: 14 (`runtime/microtask-turns-run-start`). Vitest: `0` (T11.16). */
+  /** As the file's run starts, counted from where the file's import settles (`run_start`, and the root block's start). Jest: 14 (`runtime/microtask-turns-run-start`). Vitest: `0`. */
   readonly runStart: number
-  /** As a failed test's next attempt starts (`test_retry`). Jest: 7 (`runtime/microtask-turns-retry`). Vitest: `0` (T11.16). */
+  /** As a failed test's next attempt starts (`test_retry`). Jest: 7 (`runtime/microtask-turns-retry`). Vitest: `0`. */
   readonly retry: number
   /**
    * As a test's attempt ends inside jest-circus's retry loop (`rerunTest`), instead of `testEnd`:
