@@ -45,6 +45,8 @@ const LAZY_NAMES = [
   'itBehavesLike',
   'LazyError',
   'lazy',
+  // Not a lazy name: the API's error class, served so `instanceof` meets the class the API throws.
+  'ProvinoApiError',
   'sharedContext',
   'sharedExamples',
 ]
@@ -397,11 +399,14 @@ describe('module mocks', () => {
       unmock(specifier: unknown): void
       importActual(specifier: unknown): Promise<unknown>
       requireActual(specifier: unknown): unknown
+      ProvinoApiError: unknown
     }
     assert.throws(() => misuse.mock(1), isCode('API_MOCK_SPECIFIER'))
     assert.throws(() => misuse.unmock(null), isCode('API_MOCK_SPECIFIER'))
     await assert.rejects(misuse.importActual({}), isCode('API_MOCK_SPECIFIER'))
     assert.throws(() => misuse.requireActual(1), isCode('API_MOCK_SPECIFIER'))
+    // The served `ProvinoApiError` is the class the API throws, so a test's `instanceof` holds.
+    assert.equal(misuse.ProvinoApiError, ProvinoApiError)
     assert.throws(() => misuse.mock('./a', { value: 1 }), isCode('API_MOCK_FACTORY'))
     assert.throws(() => misuse.mock('./a', null), /received null/)
     assert.deepEqual(fileCalls, [])

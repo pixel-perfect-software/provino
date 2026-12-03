@@ -32,6 +32,7 @@ import {
   type UnknownFunction,
 } from '@provino/mock'
 import { createTimerMembers } from '@provino/timers'
+import { ProvinoApiError } from './errors.ts'
 import { moduleMocksOver, PROVINO_MODULE_MOCK_NAMES } from './module-mocks.ts'
 import { moduleRegistryOver } from './module-registry.ts'
 import type {
@@ -57,7 +58,11 @@ export const PROVINO_API_SLOT: unique symbol = Symbol.for('provino.api')
  */
 export const PROVINO_SERVED_MODULE: 'provino' = 'provino'
 
-/** The lazy variables: `provino`'s own exports, which read the lazy runtime's slot when called. */
+/**
+ * `provino`'s own exports beside the API: the lazy variables, which read the lazy runtime's slot
+ * when called, and the API's error class, so a served import of `ProvinoApiError` is the class
+ * the API throws.
+ */
 const LAZY_EXPORTS = {
   evaluatedLazies,
   includeContext,
@@ -65,6 +70,7 @@ const LAZY_EXPORTS = {
   itBehavesLike,
   LazyError,
   lazy,
+  ProvinoApiError,
   sharedContext,
   sharedExamples,
 } as const

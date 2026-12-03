@@ -6,12 +6,17 @@ import {
   beforeAll,
   describe,
   expect,
+  type FixtureTestApi,
   it,
+  type LazyErrorCode,
   lazy,
   type ProvinoApi,
-  type ProvinoWorkerApiError,
+  ProvinoApiError,
+  type ProvinoApiErrorCode,
+  type ProvinoExpect,
+  type SuiteApi,
+  type TestApi,
   test,
-  type WorkerApi,
 } from 'provino'
 import type {
   ConfigCoverage,
@@ -26,6 +31,8 @@ import type {
   ProvinoConfigInput,
 } from 'provino/config'
 import {
+  type BuiltinEnvironment,
+  type BuiltinEnvironmentName,
   type EnvironmentOptionsMap,
   type HappyDomEnvironmentOptions,
   happyDomEnvironment,
@@ -98,23 +105,42 @@ expectTypeOf<keyof typeof import('provino')>().toEqualTypeOf<
   | 'sharedContext'
   | 'sharedExamples'
   | 'test'
-  | 'ProvinoWorkerApiError'
+  | 'ProvinoApiError'
 >()
-// The entry's exports are the native API (`ProvinoApi`). `WorkerApi` (deprecated) is the Jest
-// dialect's eight, as the Jest dialect types them: `test` and `it` there have no `extend`.
+// The entry's exports are the native API (`ProvinoApi`), and its parts have names of their own, so
+// a helper can be typed against them.
 expectTypeOf(describe).toEqualTypeOf<ProvinoApi['describe']>()
 expectTypeOf(it).toEqualTypeOf<ProvinoApi['it']>()
 expectTypeOf(test).toEqualTypeOf<ProvinoApi['test']>()
 expectTypeOf(expect).toEqualTypeOf<ProvinoApi['expect']>()
 expectTypeOf(beforeAll).toEqualTypeOf<ProvinoApi['beforeAll']>()
-expectTypeOf<keyof WorkerApi>().toEqualTypeOf<
-  'afterAll' | 'afterEach' | 'beforeAll' | 'beforeEach' | 'describe' | 'expect' | 'it' | 'test'
+expectTypeOf<ProvinoApi['describe']>().toEqualTypeOf<SuiteApi>()
+expectTypeOf<ProvinoApi['it']>().toEqualTypeOf<FixtureTestApi>()
+expectTypeOf<ProvinoApi['expect']>().toEqualTypeOf<ProvinoExpect>()
+expectTypeOf<FixtureTestApi>().toExtend<TestApi>()
+declare const plainTest: TestApi
+// @ts-expect-error a plain `TestApi` has no `extend`; `FixtureTestApi` does
+plainTest.extend({ db: 1 })
+// `WorkerApi` is gone: `provino/globals` is typed with the names above.
+// @ts-expect-error no WorkerApi export
+export type NoWorkerApi = import('provino').WorkerApi
+// `LazyErrorCode` is written out, so the API report lists every code.
+expectTypeOf<LazyErrorCode>().toEqualTypeOf<
+  | 'LAZY_RESERVED'
+  | 'LAZY_DUPLICATE'
+  | 'LAZY_INVALID'
+  | 'LAZY_NOT_COLLECTING'
+  | 'LAZY_NO_TEST'
+  | 'LAZY_UNDEFINED'
+  | 'LAZY_SCOPE'
+  | 'LAZY_CYCLE'
+  | 'LAZY_EAGER_PENDING'
+  | 'LAZY_IN_CLEANUP'
+  | 'LAZY_BAD_CONTEXT'
+  | 'LAZY_READONLY'
+  | 'LAZY_NO_RUNTIME'
+  | 'LAZY_TIMEOUT'
 >()
-expectTypeOf<WorkerApi['describe']>().toEqualTypeOf<ProvinoApi['describe']>()
-expectTypeOf<WorkerApi['expect']>().toEqualTypeOf<ProvinoApi['expect']>()
-declare const jestTest: WorkerApi['test']
-// @ts-expect-error the Jest dialect's `test` has no `extend`
-jestTest.extend({ db: 1 })
 
 // `lazy` is typed by chaining: a read of a key that was never defined is an error.
 const $lazy = lazy.let('user', () => ({ name: 'Ada' })).let('greeting', ({ user }) => user.name)
@@ -133,17 +159,29 @@ describe()
 // @ts-expect-error a test's body is a function
 it('x', 'not a function')
 
-// The error a use outside a worker throws names the cause by code.
-expectTypeOf<ProvinoWorkerApiError['code']>().toEqualTypeOf<
-  'PROVINO_NO_WORKER_API' | 'PROVINO_NATIVE_ONLY'
->()
-expectTypeOf<ProvinoWorkerApiError>().toExtend<Error>()
+// One error class for the API (D235): `(code, message, options?)`, with every code it throws, the
+// two an export throws outside a worker included.
+expectTypeOf<ProvinoApiError['code']>().toEqualTypeOf<ProvinoApiErrorCode>()
+expectTypeOf<'PROVINO_NO_WORKER_API'>().toExtend<ProvinoApiErrorCode>()
+expectTypeOf<'PROVINO_NATIVE_ONLY'>().toExtend<ProvinoApiErrorCode>()
+expectTypeOf<'API_MOCK_FACTORY'>().toExtend<ProvinoApiErrorCode>()
+expectTypeOf(
+  new ProvinoApiError('PROVINO_NO_WORKER_API', 'message', { cause: new Error('x') }),
+).toExtend<Error>()
+// @ts-expect-error the code comes first
+new ProvinoApiError('describe', 'PROVINO_NO_WORKER_API')
+// @ts-expect-error not a code
+new ProvinoApiError('PROVINO_OTHER', 'message')
+// @ts-expect-error `ProvinoWorkerApiError` is gone (D235)
+export type NoWorkerApiError = import('provino').ProvinoWorkerApiError
 
-// `provino/globals` declares the Jest dialect's eight on `globalThis`, typed as Jest types them,
-// and none of the native API's own names.
-expectTypeOf(globalThis.describe).toEqualTypeOf<WorkerApi['describe']>()
-expectTypeOf(globalThis.expect).toEqualTypeOf<WorkerApi['expect']>()
-expectTypeOf(globalThis.test).toEqualTypeOf<WorkerApi['test']>()
+// `provino/globals` declares the Jest dialect's eight on `globalThis`, typed with `provino`'s own
+// types (no `extend` on `it` and `test`), and none of the native API's own names.
+expectTypeOf(globalThis.describe).toEqualTypeOf<SuiteApi>()
+expectTypeOf(globalThis.expect).toEqualTypeOf<ProvinoExpect>()
+expectTypeOf(globalThis.test).toEqualTypeOf<TestApi>()
+expectTypeOf(globalThis.it).toEqualTypeOf<TestApi>()
+expectTypeOf(globalThis.beforeAll).toEqualTypeOf<ProvinoApi['beforeAll']>()
 // @ts-expect-error `fn` is the native API's; a Jest project's globals have no `fn`
 globalThis.fn
 // @ts-expect-error nor `timers`
@@ -156,6 +194,17 @@ globalThis.test.extend({ db: 1 })
 // until a config can name a custom environment (D234).
 expectTypeOf(nodeEnvironment.name).toEqualTypeOf<'node'>()
 expectTypeOf(jsdomEnvironment.name).toEqualTypeOf<'jsdom'>()
+// Each is typed by its name only: how it is built is the engine's, not the frozen surface.
+expectTypeOf(nodeEnvironment).toEqualTypeOf<BuiltinEnvironment<'node'>>()
+expectTypeOf(jsdomEnvironment).toEqualTypeOf<BuiltinEnvironment<'jsdom'>>()
+expectTypeOf(happyDomEnvironment).toEqualTypeOf<BuiltinEnvironment<'happy-dom'>>()
+expectTypeOf<BuiltinEnvironmentName>().toEqualTypeOf<'node' | 'jsdom' | 'happy-dom'>()
+// @ts-expect-error no `setup` in the public type
+nodeEnvironment.setup
+// @ts-expect-error nor `realms`
+jsdomEnvironment.realms
+// @ts-expect-error nor `prepare`
+happyDomEnvironment.prepare
 expectTypeOf<NodeEnvironmentError>().toExtend<Error>()
 expectTypeOf<EnvironmentOptionsMap['jsdom']>().toEqualTypeOf<JsdomEnvironmentOptions>()
 expectTypeOf<EnvironmentOptionsMap['happy-dom']>().toEqualTypeOf<HappyDomEnvironmentOptions>()
@@ -246,3 +295,28 @@ expectTypeOf(defineConfig({ include: ['a'] })).toExtend<ProvinoConfigInput>()
 defineConfig({ incude: ['a'] })
 // @ts-expect-error `dialects` is gone (D234): `dialect: 'jest'` names the Jest dialect
 defineConfig({ dialects: [] })
+// The environment is one of the built-in names.
+expectTypeOf<ProjectConfig['environment']>().toEqualTypeOf<
+  'node' | 'jsdom' | 'happy-dom' | undefined
+>()
+defineConfig({ environment: 'happy-dom' })
+// @ts-expect-error a config names only a built-in environment
+defineConfig({ environment: 'my-env' })
+// `realm` is not built, so it is no tier a config can name.
+expectTypeOf<IsolationTier>().toEqualTypeOf<'none' | 'registry' | 'process'>()
+// @ts-expect-error the realm tier is not built
+defineConfig({ isolation: 'realm' })
+// @ts-expect-error `plugins` is gone: plugins are not built
+defineConfig({ plugins: [{ name: 'msw' }] })
+// @ts-expect-error `alsoServe` is gone
+export const alsoServe: ProjectConfig = { name: 'a', alsoServe: ['jest'] }
+// @ts-expect-error `PluginRegistry` is not exported
+export type NoPluginRegistry = import('provino/config').PluginRegistry
+// The project and run keys are the exported interfaces' own.
+expectTypeOf<ProjectConfig['name']>().toEqualTypeOf<string | undefined>()
+expectTypeOf<ProvinoConfigInput['maxWorkers']>().toEqualTypeOf<number | undefined>()
+expectTypeOf<ProvinoConfigInput['projects']>().toEqualTypeOf<
+  readonly (ProjectConfig | string)[] | undefined
+>()
+// A config function sees `command: 'watch'` under `provino run --watch`.
+defineConfig(({ command }) => ({ include: [command === 'watch' ? 'a' : 'b'] }))

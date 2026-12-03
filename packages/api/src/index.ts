@@ -14,6 +14,7 @@ export {
 export type {
   ApiHost,
   ProvinoApi,
+  ProvinoExpect,
   ProvinoGlobalsApi,
   ProvinoMock,
   ProvinoMockFactory,

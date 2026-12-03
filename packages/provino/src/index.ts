@@ -5,7 +5,7 @@
 // project, code outside a worker. Its exports are forwarders that read, when they are used, the
 // native API's slot (`Symbol.for('provino.api')`, which the native runtime installs as the worker
 // boots), then the globals a dialect installed (`injectGlobals`, on unless a project turns it
-// off), and throw `PROVINO_NO_WORKER_API` when there is neither. The lazy variables (`lazy`, the
+// off), and throw `ProvinoApiError` `PROVINO_NO_WORKER_API` when there is neither. The lazy variables (`lazy`, the
 // shared examples) are neutral and never globals: they read the runtime the worker puts in a slot of
 // their own, so they work with `injectGlobals` off.
 //
@@ -15,18 +15,21 @@
 // `import 'provino'` loads no `shared.js`, `loading.js` or coordinator chunk. The worker's engine is
 // in those, and a test file reaching `provino` must not load a second copy: a copy of `expect`
 // would have its own matchers and its own state, not the test's.
-import type { ProvinoApi } from '@provino/api'
-import type { JestGlobals } from '@provino/dialect-jest/internal/runtime'
+import { type ProvinoApi, ProvinoApiError } from '@provino/api'
 import type { Mocked } from '@provino/mock'
 
-export type {
-  ProvinoApi,
-  ProvinoMock,
-  ProvinoMockFactory,
-  ProvinoMocks,
-  ProvinoSpyOn,
-  ProvinoTimers,
+export {
+  type ProvinoApi,
+  ProvinoApiError,
+  type ProvinoApiErrorCode,
+  type ProvinoExpect,
+  type ProvinoMock,
+  type ProvinoMockFactory,
+  type ProvinoMocks,
+  type ProvinoSpyOn,
+  type ProvinoTimers,
 } from '@provino/api'
+export type { FixtureTestApi, SuiteApi, TestApi } from '@provino/core'
 export {
   evaluatedLazies,
   includeContext,
@@ -48,24 +51,6 @@ export type {
   MockImplementation,
   MockInstance,
 } from '@provino/mock'
-
-/**
- * The worker API's old name: the Jest dialect's test-definition globals, as the Jest dialect
- * builds them.
- * @deprecated Use `ProvinoApi` in a project with no dialect; `WorkerApi` goes in the next rc.
- * @public
- */
-export type WorkerApi = Pick<
-  JestGlobals,
-  'afterAll' | 'afterEach' | 'beforeAll' | 'beforeEach' | 'describe' | 'expect' | 'it' | 'test'
->
-
-/**
- * The codes of `ProvinoWorkerApiError`: no worker installed the API (`PROVINO_NO_WORKER_API`), or
- * a dialect's worker is running and the name is the native API's alone (`PROVINO_NATIVE_ONLY`).
- * @public
- */
-export type ProvinoWorkerApiErrorCode = 'PROVINO_NO_WORKER_API' | 'PROVINO_NATIVE_ONLY'
 
 /**
  * What a Jest project uses in place of each name only the native API has.
@@ -102,24 +87,21 @@ const NATIVE_ONLY: ReadonlySet<string> = new Set([
 ])
 
 /**
- * Thrown by every `provino` export used where no worker has installed it (outside a test file
- * Provino is running, or in a dialect's project with `injectGlobals` off), and by a name only the
- * native API has, used in a dialect's project.
- * @public
+ * The `ProvinoApiError` a `provino` export throws when there is no API to forward `name` to:
+ * `PROVINO_NATIVE_ONLY` names what a Jest project uses instead, `PROVINO_NO_WORKER_API` says
+ * where the API is installed.
  */
-export class ProvinoWorkerApiError extends Error {
-  readonly code: ProvinoWorkerApiErrorCode
-
-  constructor(name: string, code: ProvinoWorkerApiErrorCode = 'PROVINO_NO_WORKER_API') {
-    const instead = JEST_INSTEAD[name]
-    super(
-      code === 'PROVINO_NATIVE_ONLY'
-        ? `provino: "${name}" is the native API, for a project with no dialect; ${instead === undefined ? "the dialect's globals have no such name" : `in a Jest project use ${instead}`}.`
-        : `provino: "${name}" is only available inside a test file that Provino is running: in a project with no dialect, or with a dialect's globals injected (injectGlobals is on by default).`,
-    )
-    this.name = 'ProvinoWorkerApiError'
-    this.code = code
-  }
+function noWorkerApi(
+  name: string,
+  code: 'PROVINO_NO_WORKER_API' | 'PROVINO_NATIVE_ONLY',
+): ProvinoApiError {
+  const instead = JEST_INSTEAD[name]
+  return new ProvinoApiError(
+    code,
+    code === 'PROVINO_NATIVE_ONLY'
+      ? `provino: "${name}" is the native API, for a project with no dialect; ${instead === undefined ? "the dialect's globals have no such name" : `in a Jest project use ${instead}`}.`
+      : `provino: "${name}" is only available inside a test file that Provino is running: in a project with no dialect, or with a dialect's globals injected (injectGlobals is on by default).`,
+  )
 }
 
 /** Where the native runtime puts its API (`@provino/api`'s `PROVINO_API_SLOT`). */
@@ -138,10 +120,7 @@ function live(name: string): object {
   if ((typeof value === 'function' || typeof value === 'object') && value !== null) return value
   const dialectWorker =
     NATIVE_ONLY.has(name) && typeof Reflect.get(globalThis, 'describe') === 'function'
-  throw new ProvinoWorkerApiError(
-    name,
-    dialectWorker ? 'PROVINO_NATIVE_ONLY' : 'PROVINO_NO_WORKER_API',
-  )
+  throw noWorkerApi(name, dialectWorker ? 'PROVINO_NATIVE_ONLY' : 'PROVINO_NO_WORKER_API')
 }
 
 /**

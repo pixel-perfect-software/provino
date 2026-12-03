@@ -81,7 +81,7 @@ function builtFiles(urls: readonly string[]): string[] {
 const EXPORTED_NAMES: Readonly<Record<string, readonly string[]>> = {
   provino: [
     'LazyError',
-    'ProvinoWorkerApiError',
+    'ProvinoApiError',
     'afterAll',
     'afterEach',
     'aroundAll',
