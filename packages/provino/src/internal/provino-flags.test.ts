@@ -9,12 +9,44 @@ describe('takeProvinoFlags (provino jest)', () => {
       rest: ['a.test', '-t', 'x'],
       timingsFile: undefined,
       updateTimings: false,
+      mergeReports: undefined,
+      blobDir: undefined,
       noEmoji: true,
       views: {},
     })
     assert.deepEqual(takeProvinoFlags(['a.test', '--ci', '--no-emoji']).rest, ['a.test', '--ci'])
     assert.equal(takeProvinoFlags(['a.test', '--ci', '--no-emoji']).noEmoji, true)
     assert.equal(takeProvinoFlags(['a.test']).noEmoji, false)
+  })
+
+  it('takes the camelCase spellings of its own flags, as provino run does', () => {
+    const taken = takeProvinoFlags([
+      '--mergeReports=out',
+      '--blobDir',
+      'b',
+      '--updateTimings',
+      'a.test',
+    ])
+    assert.equal(taken.mergeReports, 'out')
+    assert.equal(taken.blobDir, 'b')
+    assert.equal(taken.updateTimings, true)
+    assert.deepEqual(taken.rest, ['a.test'])
+    assert.equal(takeProvinoFlags(['--mergeReports']).mergeReports, 'blob-report')
+    // Jest's own `--reporters` is left alone.
+    assert.deepEqual(takeProvinoFlags(['--reporters', 'x']).rest, ['--reporters', 'x'])
+  })
+
+  it('takes --merge-reports and --blob-dir, a bare --merge-reports meaning blob-report', () => {
+    const taken = takeProvinoFlags(['--merge-reports', 'out', 'a.test', '--blob-dir=b'])
+    assert.equal(taken.mergeReports, 'out')
+    assert.equal(taken.blobDir, 'b')
+    assert.deepEqual(taken.rest, ['a.test'])
+    assert.equal(takeProvinoFlags(['--merge-reports']).mergeReports, 'blob-report')
+    assert.equal(takeProvinoFlags(['--merge-reports', '--ci']).mergeReports, 'blob-report')
+    assert.equal(takeProvinoFlags(['--merge-reports=x', '--ci']).mergeReports, 'x')
+    assert.equal(takeProvinoFlags(['--', '--merge-reports']).mergeReports, undefined)
+    assert.throws(() => takeProvinoFlags(['--blob-dir']), UsageError)
+    assert.throws(() => takeProvinoFlags(['--merge-reports=']), UsageError)
   })
 
   it('takes --tree and --map, in any place before --, as the provino reporter’s views', () => {

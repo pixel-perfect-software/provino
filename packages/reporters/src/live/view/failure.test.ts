@@ -25,7 +25,7 @@ const context = {
   columns: 120,
   hyperlinks: false,
   cwd: '/project',
-  colour: false,
+  color: false,
 }
 
 const at = (file: string, line: number): SourceLocation => ({ file, line, column: 3 })
@@ -163,7 +163,7 @@ function reporterWith(read: (path: string) => Promise<string | undefined>) {
   const reporter = provinoReporter({
     stream: sink,
     live: true,
-    colour: false,
+    color: false,
     columns: 80,
     glyphs: GLYPHS.emoji,
     hyperlinks: false,
@@ -219,7 +219,7 @@ test('without a terminal a read is waited for, and the run end prints what is le
   const reporter = provinoReporter({
     stream: sink,
     live: false,
-    colour: false,
+    color: false,
     columns: 80,
     glyphs: GLYPHS.emoji,
     hyperlinks: false,

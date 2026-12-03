@@ -308,6 +308,7 @@ const PACKAGE_PHASES: Readonly<Record<string, Phase>> = {
   loader: 'module-load',
   'env-node': 'environment',
   'env-jsdom': 'environment',
+  'env-happy-dom': 'environment',
   'env-shared': 'environment',
   core: 'test-runtime',
   expect: 'test-runtime',

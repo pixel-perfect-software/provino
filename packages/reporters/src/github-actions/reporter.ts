@@ -18,14 +18,23 @@ import { formatErrors, testTitle } from '../text/format.ts'
  * @public
  */
 export interface GitHubActionsReporterOptions {
+  /** Where the annotations go. `provino` passes stderr. */
   readonly stream: TextSink
-  /** The `report` slice: the separator that joins a test's `describe` titles and its own. */
-  readonly report: ReportPolicy
   /**
    * The repository's root (`GITHUB_WORKSPACE`): annotation paths are relative to it, as GitHub
    * wants them. Default: the project root, which is right for a project at the repository's root.
    */
   readonly workspace?: string
+}
+
+/**
+ * What the host that builds the reporter adds: the `report` slice (the separator that joins a
+ * test's `describe` titles and its own). A reporter built through `provino/reporters` gets the
+ * neutral one.
+ * @public
+ */
+export interface HostGitHubActionsReporterOptions extends GitHubActionsReporterOptions {
+  readonly report: ReportPolicy
 }
 
 /** A workflow command's data: `%`, carriage return and line feed escaped (`@actions/core`'s `escapeData`). */
@@ -46,7 +55,7 @@ function escapeProperty(text: string): string {
  * frame, else the test's own line, else just the file. Printed as each file ends.
  * @public
  */
-export function githubActionsReporter(options: GitHubActionsReporterOptions): Reporter {
+export function githubActionsReporter(options: HostGitHubActionsReporterOptions): Reporter {
   const { stream, report } = options
   // An annotation holds no console output, so none is kept; a file's record is freed as it ends.
   const { record, handlers, release, isReleased } = createCollector({ console: false })

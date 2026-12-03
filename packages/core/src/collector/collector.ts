@@ -45,14 +45,23 @@ import { type RetryOption, retryOf } from './retry.ts'
  * @public
  */
 export interface CommonOptions {
+  /** Timeout in milliseconds. A test or hook that gives its own keeps it. */
   readonly timeout?: number
+  /** Retries a failing test: a count, or `{ count, delay, condition }` (`delay` in milliseconds before each retry, `condition` limits which failures retry). */
   readonly retry?: RetryOption
+  /** How many extra times to run the test. Default 0. */
   readonly repeats?: number
+  /** Run the test, or the suite's tests, concurrently with their siblings. */
   readonly concurrent?: boolean
+  /** Skip the test or suite. */
   readonly skip?: boolean
+  /** Run only this test or suite (and other `only` ones) in the file. */
   readonly only?: boolean
+  /** Mark the test or suite as todo: it is listed and not run. */
   readonly todo?: boolean
+  /** One tag or a list of tags, reported with the test. */
   readonly tags?: string | readonly string[]
+  /** JSON metadata attached to the test or suite and reported with it. */
   readonly meta?: Readonly<Record<string, JsonValue>>
 }
 
@@ -61,6 +70,7 @@ export interface CommonOptions {
  * @public
  */
 export interface TestOptions extends CommonOptions {
+  /** The test passes when its body fails. */
   readonly fails?: boolean
 }
 
@@ -70,6 +80,7 @@ export interface TestOptions extends CommonOptions {
  * @public
  */
 export interface SuiteOptions extends CommonOptions {
+  /** Whether the suite's children are shuffled in a run that shuffles. `false` keeps their declared order. */
   readonly shuffle?: boolean
 }
 

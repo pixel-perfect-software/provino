@@ -3,7 +3,7 @@
 // coordinator side of B09 (`connectWorker` over a transport). Until `provino/node` exists this is
 // the bench's own entry, as DECISIONS S4 allows; B11's coordinator replaces it.
 import { relative } from 'node:path'
-import { jestDialect, jestPolicy } from '@provino/dialect-jest'
+import { jestDialect, jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import { connectWorker, fileIdOf, relativePosix, transportFor } from '@provino/orchestrator'
 import { resolvePolicy, serializePolicy } from '@provino/policy'
 import type {

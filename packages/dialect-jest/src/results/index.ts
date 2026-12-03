@@ -1,4 +1,4 @@
-// @provino/dialect-jest/results: Jest's result shapes and how the coordinator builds them from the
+// @provino/dialect-jest/internal/results: Jest's result shapes and how the coordinator builds them from the
 // run's events (D103): the `AggregatedResult` a `testResultsProcessor` and `--json` read.
 export {
   type BuildOptions,

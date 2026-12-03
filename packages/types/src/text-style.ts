@@ -19,5 +19,5 @@ export interface TextStyle {
    * A status word on a coloured block (inverse, bold): Jest's ` PASS ` and ` FAIL ` badges. With
    * colour off it is the bare word, as Jest prints it, so `PASS path` stays a line anyone can match.
    */
-  badge(word: string, colour: 'green' | 'red' | 'yellow'): string
+  badge(word: string, color: 'green' | 'red' | 'yellow'): string
 }

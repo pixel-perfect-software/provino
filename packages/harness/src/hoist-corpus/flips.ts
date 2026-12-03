@@ -2,7 +2,7 @@
 // it must fail, and the keys no input can fail. `hoist-corpus.test.ts` runs every flip against the
 // real hoisters; T1.7's `policy-truth.test.ts` takes a hoisting leaf as backed only when a flip
 // here changes that leaf.
-import { jestHoistPolicy } from '@provino/dialect-jest'
+import { jestHoistPolicy } from '@provino/dialect-jest/internal/dialect'
 import type { HoistPolicy } from '@provino/types'
 import { vitestHoistPolicy } from '../mock-corpus/profiles.ts'
 import type { RunnerName } from './run-recorded.ts'

@@ -1,7 +1,6 @@
 // The native API's types: what the served `provino` module and `globals: true` hold, typed by the
 // engines they come from, and the host the worker builds them over.
 import type { FixtureTestApi, RuntimeApi, SuiteApi } from '@provino/core'
-import type { createExpect } from '@provino/expect'
 import type {
   Mock,
   Mocked,
@@ -15,7 +14,7 @@ import type {
   UnknownFunction,
 } from '@provino/mock'
 import type { FakeClock, FakeTimersConfig, SystemTime, TimerTickMode } from '@provino/timers'
-import type { GlobalsHost } from '@provino/types'
+import type { ExpectStatic, GlobalsHost } from '@provino/types'
 import type { ProvinoModuleMockName } from './module-mocks.ts'
 
 /**
@@ -27,7 +26,7 @@ export interface ApiHost extends GlobalsHost {
   /** Core's global API: `runtime.api`. */
   readonly api: RuntimeApi
   /** The worker's `expect`, from `createExpect`. */
-  readonly expect: ReturnType<typeof createExpect>
+  readonly expect: ProvinoExpect
   /** The mock registry of the file running now (the worker's, under isolation `none`). */
   mocks(): MockRegistry
   /** The fake clock of the file running now, on the environment's global. */
@@ -40,8 +39,11 @@ export interface ApiHost extends GlobalsHost {
  * @public
  */
 export interface ProvinoSpyOn {
+  /** Spies on a method of `object`. */
   <T extends object, K extends SpyableKeys<T>>(object: T, key: K): SpiedMethod<Required<T>[K]>
+  /** Spies on the getter of an accessor property. */
   <T extends object, K extends keyof T>(object: T, key: K, access: 'get'): SpiedGetter<T[K]>
+  /** Spies on the setter of an accessor property. */
   <T extends object, K extends keyof T>(object: T, key: K, access: 'set'): SpiedSetter<T[K]>
 }
 
@@ -64,25 +66,45 @@ export interface ProvinoMocks {
  * @public
  */
 export interface ProvinoTimers {
+  /** Replaces the real timers with a fake clock, for this file until `useRealTimers`. */
   useFakeTimers(config?: FakeTimersConfig): ProvinoTimers
+  /** Puts the real timers back. */
   useRealTimers(): ProvinoTimers
+  /** Whether the fake clock is installed. */
   isFakeTimers(): boolean
+  /** Runs every pending timer, and any timer they schedule, until none is left. */
   runAllTimers(): ProvinoTimers
+  /** Like `runAllTimers`, and lets promise callbacks run between timers. */
   runAllTimersAsync(): Promise<ProvinoTimers>
+  /** Runs the timers pending now, not those they schedule. */
   runOnlyPendingTimers(): ProvinoTimers
+  /** Like `runOnlyPendingTimers`, and lets promise callbacks run between timers. */
   runOnlyPendingTimersAsync(): Promise<ProvinoTimers>
+  /** Moves the clock forward by `ms` milliseconds, running the timers that come due. */
   advanceTimersByTime(ms: number): ProvinoTimers
+  /** Like `advanceTimersByTime`, and lets promise callbacks run between timers. */
   advanceTimersByTimeAsync(ms: number): Promise<ProvinoTimers>
+  /** Moves the clock to the next timer and runs it. `steps` repeats that where the dialect honours it (`advanceToNextTimerHonorsSteps`). */
   advanceTimersToNextTimer(steps?: number): ProvinoTimers
+  /** Like `advanceTimersToNextTimer`, and lets promise callbacks run between timers. */
   advanceTimersToNextTimerAsync(steps?: number): Promise<ProvinoTimers>
+  /** Moves the clock to the next animation frame and runs its callbacks. */
   advanceTimersToNextFrame(): ProvinoTimers
+  /** Runs what was queued with `process.nextTick` or `queueMicrotask`, while one of them is faked. */
   runAllTicks(): ProvinoTimers
+  /** Cancels every pending timer. */
   clearAllTimers(): ProvinoTimers
+  /** How many timers are pending. */
   getTimerCount(): number
+  /** Sets the date the clock reports without running any timer. */
   setSystemTime(time?: SystemTime | string): ProvinoTimers
+  /** The real current time in milliseconds, whatever the fake clock says. */
   getRealSystemTime(): number
+  /** The fake clock's date, or `null` when timers are real. Where the dialect allows `setSystemTime` without fake timers (`setSystemTimeWithoutFakes`), it returns that date instead. */
   getMockedSystemTime(): Date | null
+  /** Sets how the clock moves: see `TimerTickMode`. */
   setTimerTickMode(mode: TimerTickMode): ProvinoTimers
+  /** The clock's current time in milliseconds. */
   now(): number
 }
 
@@ -108,7 +130,15 @@ export type ProvinoMock = <T extends object = Record<string, unknown>>(
 ) => void
 
 /**
- * Provino's native test API (D185): what `import { … } from 'provino'` binds in a project with no
+ * `expect`: called with a value, it returns the matchers; it also holds `extend`, the asymmetric
+ * matchers (`expect.any`, `expect.objectContaining` …) and the assertion counters. Named so a
+ * helper can be typed against it.
+ * @public
+ */
+export type ProvinoExpect = ExpectStatic
+
+/**
+ * Provino's native test API: what `import { … } from 'provino'` binds in a project with no
  * dialect, built once per worker. The lazy variables are `provino`'s too, but read their own slot.
  * A type alias, not an interface, so it is a `GlobalsFactory`'s record.
  * @public
@@ -128,7 +158,7 @@ export type ProvinoApi = {
   readonly onTestFinished: RuntimeApi['onTestFinished']
   readonly onTestFailed: RuntimeApi['onTestFailed']
   /** The worker's `expect`, with its matchers, `extend` and asymmetric matchers. */
-  readonly expect: ReturnType<typeof createExpect>
+  readonly expect: ProvinoExpect
   /** A mock function, running `impl` when it has one. */
   readonly fn: <T extends MockTarget = UnknownFunction>(impl?: T) => Mock<T>
   readonly spyOn: ProvinoSpyOn

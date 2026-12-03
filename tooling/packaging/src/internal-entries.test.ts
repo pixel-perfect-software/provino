@@ -27,7 +27,7 @@ describe("an add-on's build reaches the engine through provino/internal/* (D187)
 
   test('inPackage and isInternalEntry', () => {
     assert.ok(inPackage('@provino/dialect-jest', '@provino/dialect-jest'))
-    assert.ok(inPackage('@provino/dialect-jest/node', '@provino/dialect-jest'))
+    assert.ok(inPackage('@provino/dialect-jest/internal/node', '@provino/dialect-jest'))
     assert.ok(!inPackage('@provino/dialect-jester', '@provino/dialect-jest'))
     assert.ok(isInternalEntry('./internal/jest-runtime') && isInternalEntry('internal/types'))
     assert.ok(!isInternalEntry('./node') && !isInternalEntry('worker/internal'))
@@ -43,7 +43,7 @@ describe("an add-on's build reaches the engine through provino/internal/* (D187)
       'provino/internal/resolver',
     )
     assert.equal(
-      internalTarget('@provino/dialect-jest/results', '@provino/dialect-jest'),
+      internalTarget('@provino/dialect-jest/internal/results', '@provino/dialect-jest'),
       undefined,
     )
     assert.equal(internalTarget('pretty-format', '@provino/dialect-jest'), undefined)
@@ -135,22 +135,25 @@ describe('the registries are one module to a user (REGISTRY_MODULE)', () => {
       ' */',
       'interface DialectRegistry {}',
       'interface Between {}',
-      '/** Plugins by name. */',
-      'export interface PluginRegistry {}',
+      '/** Others by name. */',
+      'export interface OtherRegistry {}',
       'interface DialectRegistryTwo {}',
       '',
     ].join('\n')
     const shared = shareRegistries(code)
-    assert.deepEqual(shared.cut, ['DialectRegistry', 'PluginRegistry'])
+    // An empty interface `provino/config` doesn't export is no registry: it stays where it is.
+    assert.deepEqual(shared.cut, ['DialectRegistry'])
     assert.equal(
       shared.code,
       [
         '/// <reference types="node" />',
         '/// <reference lib="esnext" />',
-        `import type { DialectRegistry, PluginRegistry } from "${REGISTRY_MODULE}";`,
+        `import type { DialectRegistry } from "${REGISTRY_MODULE}";`,
         '/** Another type. */',
         'interface Kept {}',
         'interface Between {}',
+        '/** Others by name. */',
+        'export interface OtherRegistry {}',
         'interface DialectRegistryTwo {}',
         '',
       ].join('\n'),
@@ -168,13 +171,10 @@ describe('the registries are one module to a user (REGISTRY_MODULE)', () => {
     const [plugin] = sharedRegistries()
     const generate = (plugin as unknown as { generateBundle: Generate }).generateBundle
     const chunk = (code: string) => ({ type: 'chunk', fileName: 'index.d.ts', code })
-    const only = { 'index.d.ts': chunk('interface DialectRegistry {}\n') }
-    assert.throws(() => generate({}, only), /PluginRegistry.*update shareRegistries/)
-    const both = {
-      'a.d.ts': chunk('interface DialectRegistry {}\n'),
-      'b.d.ts': { ...chunk('interface PluginRegistry {}\n'), fileName: 'b.d.ts' },
-    }
-    generate({}, both)
-    assert.match(String(Object.values(both)[0]?.code), /^import type \{ DialectRegistry \} from/)
+    const none = { 'index.d.ts': chunk('interface OtherRegistry {}\n') }
+    assert.throws(() => generate({}, none), /DialectRegistry.*update shareRegistries/)
+    const found = { 'a.d.ts': chunk('interface DialectRegistry {}\n') }
+    generate({}, found)
+    assert.match(String(Object.values(found)[0]?.code), /^import type \{ DialectRegistry \} from/)
   })
 })

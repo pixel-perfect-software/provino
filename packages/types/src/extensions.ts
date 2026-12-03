@@ -19,11 +19,13 @@ import type { SourceMapV3, TransformRequest } from './transform.ts'
 export type RunsIn = 'worker' | 'coordinator' | 'both'
 
 /**
- * A pretty-format plugin for snapshots (Track 7 owns the full contract). Runs in the worker.
+ * A pretty-format plugin for snapshots. Runs in the worker.
  * @public
  */
 export interface SnapshotSerializer {
+  /** Whether this serializer handles `value`. */
   test(value: unknown): boolean
+  /** Returns the text for a value `test` accepted. */
   serialize(value: unknown, ...rest: never[]): string
 }
 
@@ -137,11 +139,3 @@ export interface ProvinoPlugin<Name extends string = string> {
   readonly configResolved?: (config: ProjectConfig) => void | Promise<void>
   readonly teardown?: () => void | Promise<void>
 }
-
-/**
- * Plugin option types by plugin name. Plugin packages augment it:
- * `declare module '@provino/types' { interface PluginRegistry { msw: MswOptions } }`.
- * @public
- */
-// biome-ignore lint/suspicious/noEmptyInterface: augmented by plugin packages (declaration merging).
-export interface PluginRegistry {}

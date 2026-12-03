@@ -5,7 +5,7 @@ import type { IsolationTier } from '../isolation.ts'
 import type { Behaviour } from './behaviour.ts'
 
 /**
- * Worker pool kinds (Track 9): child processes, worker threads, or in the coordinator's own
+ * Worker pool kinds: child processes, worker threads, or in the coordinator's own
  * process (`inline`, Jest's `--runInBand`).
  * @public
  */
@@ -16,14 +16,16 @@ export type PoolKind = 'forks' | 'threads' | 'inline'
  * @public
  */
 export interface EnvironmentRequest {
+  /** The environment's name. */
   readonly name: string
   /** The project's options for the environment (Jest's `testEnvironmentOptions`, wrapped by the adapter). */
   readonly options?: { readonly [key: string]: JsonValue }
+  /** Export conditions the resolver uses for the environment. */
   readonly conditions?: readonly string[]
 }
 
 /**
- * Returns the resolver export conditions for an environment (Track 8, consumed through Track 3).
+ * Returns the resolver export conditions for an environment.
  * @public
  */
 export type EnvironmentConditions = (env: EnvironmentRequest) => readonly string[]
@@ -37,7 +39,9 @@ export type EnvironmentConditions = (env: EnvironmentRequest) => readonly string
  * @public
  */
 export interface GlobalSetupArgs {
+  /** The run's global config as the dialect's reader built it. */
   readonly globalConfig: object
+  /** The project's config as the dialect's reader built it. */
   readonly projectConfig: object
 }
 
@@ -54,44 +58,50 @@ export type GlobalSetupFailure = (
 ) => Error
 
 /**
- * The `orchestrator` slice, read by `@provino/orchestrator` (Track 9): discovery, scheduling,
+ * The `orchestrator` slice, read by `@provino/orchestrator`: discovery, scheduling,
  * bail, watch, exit codes, and each file's isolation tier and environment.
  * @public
  */
 export interface OrchestratorPolicy {
-  /** Default test globs. Also Track 11's `defaultInclude`. Jest: `__tests__` plus `.test`/`.spec`. Vitest: `.test`/`.spec` only. research: track-01 L224, track-11 L524 */
+  // research: track-01 L224, track-11 L524
+  /** Default test globs. Jest: `__tests__` plus `.test`/`.spec`. Vitest: `.test`/`.spec` only. */
   readonly include: readonly string[]
-  /** Default excluded globs. research: track-01 L224 */
+  // research: track-01 L224
+  /** Default excluded globs. */
   readonly exclude: readonly string[]
+  // research: track-09 L557
   /**
-   * When the failed-test count is checked against `--bail`. Replaces Track 1's
-   * `bail.{unit,checkpoint}`, Track 5's `bail.granularity` and Track 11's `bailUnit` (§6).
-   * Jest: `file`. Vitest: `test`. research: track-09 L557
+   * When the failed-test count is checked against `--bail`.
+   * Jest: `file`. Vitest: `test`.
    */
   readonly bail: { readonly checkAfter: 'file' | 'test' }
-  /** When watch mode is on without a flag. Also Track 9's `watch.autoInTty`. Jest: `never`. Vitest: `tty-not-ci`. research: track-01 L226, track-09 L561 */
+  // research: track-01 L226, track-09 L561
+  /** When watch mode is on without a flag. Jest: `never`. Vitest: `tty-not-ci`. */
   readonly watchDefault: 'never' | 'tty-not-ci'
-  /** Watch mode settings (Track 9 `watch.*`). */
+  /** Watch mode settings. */
   readonly watch: {
-    /** What the first watch run covers. Jest: `changed` (`all` with `--watchAll`). Vitest: `all`. research: track-09 L560 */
+    // research: track-09 L560
+    /** What the first watch run covers. Jest: `changed` (`all` with `--watchAll`). Vitest: `all`. */
     readonly initialRun: 'changed' | 'all'
+    // T11.16 records the Vitest value.
     /**
      * What a watch run that was interrupted (a key during it) reports of the files it killed:
      * `report` (each fails `Interrupted`) or `drop` (none: no result, as a bailed file has none).
-     * Neutral: `report`. Jest: `drop` (`TestScheduler.ts` L138-L141 and L184-L187 ignore a result once
-     * the watcher is interrupted; recorded by `watch/key-during-run`). Vitest: T11.16.
+     * Neutral: `report`. Jest: `drop` (`TestScheduler.ts` lines 138-141 and 184-187 ignore a result once
+     * the watcher is interrupted; recorded by `watch/key-during-run`). Vitest: not recorded yet.
      */
     readonly interruptedFiles: 'report' | 'drop'
   }
+  // research: track-09
   /**
    * Where the files a change touched come from (`-o`, `--changedSince`, `--lastCommit`,
    * `--changedFilesWithAncestor`, watch's own selection): a provider the coordinator loads, so the
    * commands it runs (git, hg, sl) are the dialect's. Jest: `jestChangedFiles`
-   * (`@provino/dialect-jest/affected`; jest-changed-files rebuilt). Neutral and Vitest: `null`, so a
-   * selection by changed files is refused with `ORCH_NOT_IMPLEMENTED` (T11.16). research: track-09
+   * (`@provino/dialect-jest/internal/affected`; jest-changed-files rebuilt). Neutral and Vitest: `null`, so a
+   * selection by changed files is refused with `ORCH_NOT_IMPLEMENTED`.
    */
   readonly changedFiles: Behaviour<ChangedFilesProvider> | null
-  /** Which files a change reaches: how the dependency graph is read (Track 9, affected-test selection). */
+  /** Which files a change reaches: how the dependency graph is read. */
   readonly affected: {
     /**
      * What reads a file's import specifiers: a `Behaviour` the coordinator loads, or `null` for the
@@ -133,16 +143,17 @@ export interface OrchestratorPolicy {
   /**
    * What an `include` glob (Jest's `testMatch`) is matched against. Jest: `absolute-path`, so a
    * relative glob needs a leading `**\/` or `<rootDir>`. Vitest: `root-relative-path`. Ours.
-   * Evidence: `policy/orchestrator-match-path` (U2, B14c).
+   * Evidence: `policy/orchestrator-match-path`.
    */
   readonly globMatchesOn: 'absolute-path' | 'root-relative-path'
   /**
    * What a file whose tests are only skipped and todo ones, with at least one todo, ends as: Jest
    * marks a suite skipped only when every test is pending, so a todo test makes it `pass`; Vitest's
    * rule is not recorded yet. Neutral: `skip`, since nothing ran. Evidence: `cli/report-todo-only`
-   * (B21c, DV50).
+   *.
    */
   readonly todoOnlyFile: 'pass' | 'skip'
+  // T11.16 records the Vitest value.
   /**
    * What a file that declares no test at all (nothing collected, no error: a helper under
    * `__tests__`, a file of one empty `describe`) ends as. `fail`: the file fails with "no tests",
@@ -154,7 +165,7 @@ export interface OrchestratorPolicy {
    * error, a failed suite, exit 1), also under `--passWithNoTests`, which is about finding no
    * files. Neutral: `fail-unless-pass-with-no-tests`, the rule Vitest 5.0.5's `runFiles` applies
    * to a file with no task (`runner/run.ts`). Vitest: the same value, read from that source and
-   * not yet recorded (T11.16; its `describe` with no test fails the suite as well, which this
+   * not yet recorded (its `describe` with no test fails the suite as well, which this
    * file-level key does not see). Evidence for Jest: `cli/empty-test-file`,
    * `cli/empty-test-file-pass-with-no-tests`, and the files that stay passing,
    * `cli/empty-test-file-skipped-and-todo` and `cli/empty-test-file-name-pattern`.
@@ -167,14 +178,13 @@ export interface OrchestratorPolicy {
    * `cli/report-default` (the `at Object.log (console.test.ts:4:11)` lines).
    */
   readonly consoleOrigin: 'stack' | 'none'
-  /** Whether a run that finds no tests passes. Jest: `false`. Vitest: `false`. research: track-01 L227 */
+  // research: track-01 L227
+  /** Whether a run that finds no tests passes. Jest: `false`. Vitest: `false`. */
   readonly passWithNoTests: boolean
+  // research: track-01 L228, track-09 L563. `usage` is the code for a command line or config the runner refuses before any test is found (U3, B14c); the neutral value is 2, Track 9's `ExitCode.UsageError`, and both dialects record 1 (`cli/unknown-flag`, `cli/bad-config`).
   /**
-   * Exit codes. Also Track 9's `exitCode.failure`. Jest: 1/1/1, and 1 for `usage`. Vitest: 1/1/1,
-   * and 1 for `usage`. research: track-01 L228, track-09 L563. `usage` is the code for a command
-   * line or config the runner refuses before any test is found (U3, B14c); the neutral value is
-   * 2, Track 9's `ExitCode.UsageError`, and both dialects record 1
-   * (`cli/unknown-flag`, `cli/bad-config`).
+   * Exit codes. Jest: 1/1/1, and 1 for `usage`. Vitest: 1/1/1,
+   * and 1 for `usage`.
    */
   readonly exitCodes: {
     readonly failure: number
@@ -182,28 +192,34 @@ export interface OrchestratorPolicy {
     readonly unhandled: number
     readonly usage: number
   }
-  /** What an unhandled error does to the run. Jest: `fail-run`. Vitest: `fail-run`. research: track-01 L229 */
+  // research: track-01 L229
+  /** What an unhandled error does to the run. Jest: `fail-run`. Vitest: `fail-run`. */
   readonly unhandledErrors: 'fail-run' | 'ignore'
-  /** Default coverage provider. Also Track 8's `coverage.defaultProvider`. Jest: `istanbul`. Vitest: `v8`. research: track-01 L230, track-08 L516 */
+  // research: track-01 L230, track-08 L516
+  /** Default coverage provider. Jest: `istanbul`. Vitest: `v8`. */
   readonly coverageProvider: 'v8' | 'istanbul'
+  // research: track-01 L230, track-08 L519
   /**
-   * Default coverage reporters. Also Track 8's `coverage.defaultReporters`.
-   * Jest: json, text, lcov, clover. Vitest: text, html, clover, json. research: track-01 L230, track-08 L519
+   * Default coverage reporters.
+   * Jest: json, text, lcov, clover. Vitest: text, html, clover, json.
    */
   readonly coverageReporters: readonly string[]
-  /** A test slower than this is reported as slow, in ms. Jest: 5000. Vitest: 300. research: track-01 L231 */
+  // research: track-01 L231
+  /** A test slower than this is reported as slow, in ms. Jest: 5000. Vitest: 300. */
   readonly slowTestThresholdMs: number
+  // research: track-01 L232, track-02 L455 DECISIONS D6.
   /**
-   * Isolation tier when config sets none: a default, plus overrides per environment name. Track 1's
-   * scalar, widened to carry Track 2's `defaultTier(environment)` as data.
-   * Jest: `registry` (DECISIONS D6; Track 1 and Track 2 said `realm`). Vitest: `registry`. The neutral
-   * `byEnvironment` is empty until the `realm` tier is built (D207). research: track-01 L232, track-02 L455
+   * Isolation tier when config sets none: a default, plus overrides per environment name. It is a
+   * scalar, widened to carry a per-environment default as data.
+   * Jest: `registry` (the research said `realm`). Vitest: `registry`. The neutral
+   * `byEnvironment` is empty until the `realm` tier is built.
    */
   readonly isolationDefault: {
     readonly default: IsolationTier
     readonly byEnvironment: Readonly<Record<string, IsolationTier>>
   }
-  /** Default test environment. Jest: `node`. Vitest: `node`. research: track-01 L232 */
+  // research: track-01 L232
+  /** Default test environment. Jest: `node`. Vitest: `node`. */
   readonly envDefault: string
   /**
    * The `process` a test file sees, which its environment installs. `per-file`: a copy of the
@@ -237,6 +253,7 @@ export interface OrchestratorPolicy {
    * Neutral: `worker`.
    */
   readonly windowIntrinsics: WindowIntrinsics
+  // D44.
   /**
    * What happens to the one-shot work a file queued on the worker's own timers (a `setImmediate`, a
    * `setTimeout`) when the file's window closes: a file-scoped environment whose global has a
@@ -249,22 +266,24 @@ export interface OrchestratorPolicy {
    * left queued when a jsdom file ends") and `@provino/orchestrator`'s `file-work.ts`. `outlives-file`:
    * nothing is done, and such work runs whenever it is due. Under isolation `none` the environment
    * outlives its files and nothing is done either. Ours (#227): neutral `drain-then-cancel`; Jest
-   * `outlives-file` (a Jest project's window is its own `jest-environment-jsdom`, D44, whose timers
+   * `outlives-file` (a Jest project's window is its own `jest-environment-jsdom`, whose timers
    * the dialect cancels itself); Vitest `outlives-file` (its value before the key).
    */
   readonly windowFileWork: 'drain-then-cancel' | 'outlives-file'
+  // research: track-08 L515
   /**
-   * Docblock pragmas that pick a file's environment. Also Track 11's `environmentPragma`.
-   * Jest: `['jest-environment']`. Vitest: `['vitest-environment', 'jest-environment']`. research: track-08 L515
+   * Docblock pragmas that pick a file's environment.
+   * Jest: `['jest-environment']`. Vitest: `['vitest-environment', 'jest-environment']`.
    */
   readonly environmentPragmas: readonly string[]
+  // research: track-08 L514
   /**
    * Resolver export conditions per environment. Jest: the environment's `exportConditions()`
    * (jsdom `['browser']`, node `['node', 'node-addons']`). Vitest: `['node']` for the built-ins.
-   * research: track-08 L514
    */
   readonly environmentConditions: Behaviour<EnvironmentConditions>
-  /** Default pool. Jest: `forks` (`threads` with `workerThreads`). Vitest: `forks`. research: track-09 L555 */
+  // research: track-09 L555
+  /** Default pool. Jest: `forks` (`threads` with `workerThreads`). Vitest: `forks`. */
   readonly pool: { readonly default: PoolKind }
   /**
    * Whether a small run goes in band (in the coordinator's own process, the `inline` pool) without
@@ -280,6 +299,7 @@ export interface OrchestratorPolicy {
     readonly fastFileCount: number
     readonly slowMs: number
   }
+  // research: track-09 L558
   /**
    * How `--shard=i/n` splits the files when no file has a time in the timings file. `sha1-slice`:
    * the files sorted by the sha1 of their root-relative path, then contiguous slices by count
@@ -288,16 +308,17 @@ export interface OrchestratorPolicy {
    * sorted by path, then contiguous slices by count. With timings, every dialect cuts contiguous
    * slices of the path-sorted files by predicted time. Jest: `sha1-slice` (recorded:
    * `cli/shard-1-of-3` to `3-of-3`). Vitest: `rooted-sha1-slice` (recorded: `cli/vitest-shard-1-of-3`
-   * to `3-of-3`). Neutral: `path-slice`. research: track-09 L558
+   * to `3-of-3`). Neutral: `path-slice`.
    */
   readonly shard: { readonly fallback: ShardFallback }
-  /** Whether files with no timing history run first. Jest: `true`. Vitest: `true`. research: track-09 L559 */
+  // research: track-09 L559
+  /** Whether files with no timing history run first. Jest: `true`. Vitest: `true`. */
   readonly sequence: { readonly unknownFirst: boolean }
+  // research: track-09 L564
   /**
    * The `globalSetup` module's signature: `(globalConfig, projectConfig)`
    * (`global-and-project-config`), or `(project)` returning a teardown (`project-with-teardown`).
-   * Track 9 names the values `'jest' | 'vitest'`; renamed so neutral code never compares a runner
-   * name. Jest: `global-and-project-config`. Vitest: `project-with-teardown`. research: track-09 L564
+   * The values name the behaviour, never a runner. Jest: `global-and-project-config`. Vitest: `project-with-teardown`.
    */
   readonly globalSetup: {
     readonly signature: 'global-and-project-config' | 'project-with-teardown'
@@ -318,6 +339,7 @@ export interface OrchestratorPolicy {
      * Neutral: `once`.
      */
     readonly sharedPath: 'once' | 'per-project'
+    // T11.16 records it.
     /**
      * What a hook that throws, or is no function, is reported as. Jest: the thrown `Error` with
      * its message rewritten in place to `Jest: Got error running {hook} - {path}, reason:
@@ -325,7 +347,7 @@ export interface OrchestratorPolicy {
      * can't be rewritten, a new `Error` with that text, the value printed by pretty-format three
      * levels deep (recorded by `cli/global-setup-throws`, `-typeerror`, `-object` and `-string`).
      * Neutral: an `Error` that names the hook and the path, with the thrown error as its `cause`.
-     * Vitest: the neutral behaviour, until T11.16 records what its source raises.
+     * Vitest: the neutral behaviour, until what its source raises is recorded.
      */
     readonly failure: Behaviour<GlobalSetupFailure>
   }

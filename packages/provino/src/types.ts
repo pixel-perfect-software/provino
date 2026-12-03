@@ -1,6 +1,4 @@
-import type { TextSink } from '@provino/reporters'
-import type { ProvinoViews } from '@provino/reporters/live'
-import type { PoolKind, Reporter, RunSummary } from '@provino/types'
+import type { Dialect, PoolKind, Reporter, RunSummary } from '@provino/types'
 
 /**
  * The options the `normalized-json` reporter takes through `run()`.
@@ -31,7 +29,12 @@ export interface JUnitChoiceOptions {
  * per folder, after it). The one shape of the reporter's `views`.
  * @public
  */
-export type ProvinoChoiceOptions = ProvinoViews
+export interface ProvinoChoiceOptions {
+  /** Print the files folder by folder, before the end card. */
+  readonly tree?: true
+  /** Print one cell per file, a row per folder, after the end card. */
+  readonly map?: true
+}
 
 /**
  * The options the `html` reporter takes through `run()`.
@@ -46,15 +49,31 @@ export interface HtmlChoiceOptions {
 }
 
 /**
- * One reporter for `run()`: a built-in by name, `json` (or its older name `normalized-json`) or
- * `junit` with options, or a reporter object (`defineReporter` from `@provino/reporters`).
+ * The options the `blob` reporter takes through `run()`.
+ * @public
+ */
+export interface BlobChoiceOptions {
+  /**
+   * The directory the run's blob report goes in, relative to `cwd` (created). Default:
+   * `blob-report`. A run writes one file, `blob.jsonl`, or `blob-<i>-of-<n>.jsonl` for a shard.
+   */
+  readonly outputDir?: string
+}
+
+/**
+ * One reporter for `run()`: a built-in by name, `normalized-json` or `junit` with options, or a
+ * reporter object (`defineReporter` from `provino/reporters`).
  *
  * - `default`, `verbose`, `dot`, `agent`: text on `stderr`.
- * - `json`, `normalized-json`: the `NormalizedRun` document, on `stdout` or in `outputFile`.
+ * - `normalized-json`: the `NormalizedRun` document, on `stdout` or in `outputFile`. There is no
+ *   `json` reporter: the name is refused with a usage error that names this one.
  * - `junit`: JUnit XML, on `stdout` or in `outputFile`.
  * - `github-actions`: error annotations on `stderr`.
  * - `summary`: the totals alone, on `stderr`.
  * - `provino`: Provino's own output on `stderr`, live on a terminal (the default there).
+ * - `blob`: the run's whole result in a file in `outputDir` (default `blob-report`), for
+ *   `mergeReports` to play the shards of one run through the reporters later. A run that writes
+ *   one reports no coverage and checks no threshold: the merge does.
  * - `html`: a static, self-contained HTML report (a test tree, a status map, time by folder and a
  *   per-worker timeline), written at the end of the run to `outputFile` or `provino-report.html`
  *   in the project root, never to `stdout`.
@@ -67,12 +86,13 @@ export type ReporterChoice =
   | 'agent'
   | 'github-actions'
   | 'summary'
-  | 'json'
   | 'normalized-json'
   | 'junit'
   | 'provino'
   | 'html'
-  | readonly ['json' | 'normalized-json', NormalizedJsonChoiceOptions]
+  | 'blob'
+  | readonly ['blob', BlobChoiceOptions]
+  | readonly ['normalized-json', NormalizedJsonChoiceOptions]
   | readonly ['junit', JUnitChoiceOptions]
   | readonly ['provino', ProvinoChoiceOptions]
   | readonly ['html', HtmlChoiceOptions]
@@ -85,6 +105,13 @@ export type ReporterChoice =
 export interface RunOptions {
   /** The config file, resolved against `cwd`. */
   readonly config: string
+  /**
+   * Dialect values a config may name with `dialect: '<name>'`, taking the place of the built-in
+   * one of that name. A config has no key for this, so Provino's own harness and bench
+   * supply a modified dialect here. No promise: it may change or go in any release.
+   * @internal
+   */
+  readonly dialects?: readonly Dialect[]
   /** Where relative paths (`config`, an `outputFile`) start. Default: `process.cwd()`. */
   readonly cwd?: string
   /** Default: one fewer than the machine's available parallelism, at least 1. */
@@ -100,13 +127,6 @@ export interface RunOptions {
   readonly reporters?: readonly ReporterChoice[]
   /** `false`: the `provino` reporter draws plain symbols, not emoji (`--no-emoji`). Default: emoji where the terminal draws them. */
   readonly emoji?: false
-  /**
-   * `--tree` and `--map`: views of the `provino` reporter. With `reporters` left out they choose
-   * `provino` in place of `default`, wherever the run is (the environment still adds
-   * `github-actions`); with `provino` among `reporters` they are its options; with other reporters
-   * named and not `provino` the run is a usage error.
-   */
-  readonly views?: ProvinoChoiceOptions
   /** Whether this is a CI run. Default: the `CI` environment variable is set, and not `false` or `0`. */
   readonly ci?: boolean
   /**
@@ -141,10 +161,21 @@ export interface RunOptions {
    * thresholds are the config's `coverage` key. Not under watch: a watch run collects none.
    */
   readonly coverage?: boolean
+  /**
+   * Run no test: play the blob reports in this directory (written by the `blob` reporter, one per
+   * shard of one run) through the chosen reporters, as the whole run's would be, and end with the
+   * exit code one unsharded run would give. With coverage on, the shards' coverage is merged, its
+   * reports written and its thresholds checked. A set that is not the shards of one run, or was
+   * written by another Provino version, is a usage error (exit 2).
+   */
+  readonly mergeReports?: string
   /** Order the run by, and record it in, the results cache. Default `true`. */
   readonly cache?: boolean
-  /** Where the `normalized-json` reporter writes without an `outputFile`. Default: `process.stdout`. */
-  readonly stdout?: TextSink
+  /**
+   * Where the `normalized-json` and `junit` reporters write without an `outputFile`. Default:
+   * `process.stdout`.
+   */
+  readonly stdout?: NodeJS.WritableStream
   /** Where the `default` reporter, usage errors and the workers' own stderr go. Default: `process.stderr`. */
   readonly stderr?: NodeJS.WritableStream
   /**
@@ -197,6 +228,18 @@ export interface RunOptions {
    * an unsharded run.
    */
   readonly updateTimings?: boolean
+}
+
+/**
+ * What the command line hands `run()` beside `RunOptions`: `--tree` and `--map`, the views of the
+ * `provino` reporter. With no reporter named they choose `provino` in place of `default`, wherever
+ * the run is (the environment still adds `github-actions`); with `provino` among `reporters` they
+ * are its options; with other reporters named and not `provino` the run is a usage error. A
+ * caller of `run()` names `['provino', { tree: true }]` in `reporters` instead.
+ * @internal
+ */
+export interface CommandRunOptions extends RunOptions {
+  readonly views?: ProvinoChoiceOptions
 }
 
 /**

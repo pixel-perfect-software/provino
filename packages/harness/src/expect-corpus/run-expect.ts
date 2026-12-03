@@ -5,8 +5,8 @@
 // would carry them, and the passing-assertion count.
 import { pathToFileURL } from 'node:url'
 import { createRuntime, currentTest } from '@provino/core'
-import { jestExpectPolicy, jestMockPolicy } from '@provino/dialect-jest'
-import { jestGlobals } from '@provino/dialect-jest/runtime'
+import { jestExpectPolicy, jestMockPolicy } from '@provino/dialect-jest/internal/dialect'
+import { jestGlobals } from '@provino/dialect-jest/internal/runtime'
 import { vitestMockPolicy } from '@provino/dialect-vitest'
 import { vitestGlobals } from '@provino/dialect-vitest/runtime'
 import {

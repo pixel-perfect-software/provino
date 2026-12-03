@@ -70,8 +70,9 @@ export function inPackage(specifier: string, name: string): boolean {
 }
 
 /**
- * Whether an umbrella subpath (`./internal/jest-runtime`) or entry name (`internal/types`) is one
- * of the add-ons' engine entries: internal, with no API report and no semver promise.
+ * Whether a subpath (`./internal/jest-runtime`) or entry name (`internal/types`) is an `internal/*`
+ * entry of any package, `provino`'s engine entries for the add-ons and `@provino/dialect-jest`'s
+ * own (D234) alike: internal, with no API report and no semver promise.
  * @internal
  */
 export function isInternalEntry(subpathOrName: string): boolean {
@@ -150,7 +151,7 @@ export type PluginList = Extract<NonNullable<UserConfig['plugins']>, readonly un
 export const REGISTRY_MODULE: string = `${UMBRELLA}/config`
 
 /** The registries a program fills by declaration merging, and that `REGISTRY_MODULE` exports. */
-export const REGISTRIES: readonly string[] = ['DialectRegistry', 'PluginRegistry']
+export const REGISTRIES: readonly string[] = ['DialectRegistry']
 
 const AUGMENTATION_SPECIFIER = /declare module (['"])@provino\/types\1/g
 

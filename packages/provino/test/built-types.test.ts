@@ -101,25 +101,29 @@ describe('the built declarations, as a user compiles them', () => {
     consumer(
       {
         'config.ts': [
-          "import { jestDialect } from '@provino/dialect-jest'",
-          "import { vitestDialect } from '@provino/dialect-vitest'",
-          "import { defineConfig, type DialectKeys, type PluginKeys, type ProjectConfig } from 'provino/config'",
+          "import type {} from '@provino/dialect-jest'",
+          "import type {} from '@provino/dialect-vitest'",
+          "import { defineConfig, type DialectKeys, type ProjectConfig } from 'provino/config'",
           "import type { DialectName } from 'provino/internal/types'",
           "declare module 'provino/config' {",
           '  interface DialectRegistry { custom: { level: number } }',
-          '  interface PluginRegistry { msw: { quiet: boolean } }',
           '}',
           "export const jest = defineConfig({ dialect: 'jest', jest: {} })",
           "export const vitest = defineConfig({ dialect: 'vitest', vitest: {} })",
-          'export const both = defineConfig({ dialects: [jestDialect, vitestDialect] })',
+          '// @ts-expect-error: a config has no dialects key (D234)',
+          'export const noDialects = defineConfig({ dialects: [] })',
           '// @ts-expect-error: no dialect is called mocha',
           "export const unknown = defineConfig({ dialect: 'mocha' })",
           "export const custom = defineConfig({ dialect: 'custom', custom: { level: 1 } })",
           '// @ts-expect-error: the option is a number',
           "export const wrong = defineConfig({ dialect: 'custom', custom: { level: 'x' } })",
+          '// @ts-expect-error: plugins are not built, so a config has no plugin keys',
           'export const plugin = defineConfig({ msw: { quiet: true } })',
+          '// @ts-expect-error: nor a plugins key',
+          'export const plugins = defineConfig({ plugins: [] })',
+          '// @ts-expect-error: PluginRegistry is not exported',
+          "export type NoPlugins = import('provino/config').PluginRegistry",
           "export const dialectKey: keyof DialectKeys = 'custom'",
-          "export const pluginKey: keyof PluginKeys = 'msw'",
           "export const projectDialect: ProjectConfig['dialect'] = 'custom'",
           "export const internalCustom: DialectName = 'custom'",
           "export const internalJest: DialectName = 'jest'",
@@ -131,18 +135,19 @@ describe('the built declarations, as a user compiles them', () => {
       true,
     ),
   )
-  // `provino` alone, as a native project has it: `provino/jest` and `provino/vitest` carry the
-  // declarations of their dialect, and `import … from 'provino'` types the main names of the native
-  // API, each used as a value (the names test below covers every export).
+  // `provino` alone, as a native project has it: no dialect's name is registered (a config that
+  // names `dialect: 'jest'` brings it with `import type {} from '@provino/dialect-jest'`; D234 took
+  // `provino/jest` away), and `import … from 'provino'` types the main names of the native API, each
+  // used as a value (the names test below covers every export).
   const alone = once(() =>
     consumer(
       {
         'config.ts': [
-          "import 'provino/jest'",
-          "import 'provino/vitest'",
           "import { defineConfig } from 'provino/config'",
+          "// @ts-expect-error: the Jest dialect's name comes with its add-on's declarations (D234)",
           "export const jest = defineConfig({ dialect: 'jest' })",
-          "export const vitest = defineConfig({ dialect: 'vitest' })",
+          '// @ts-expect-error: the subpath is gone (D234)',
+          "export type * as gone from 'provino/jest'",
           '// @ts-expect-error: no dialect is called mocha',
           "export const unknown = defineConfig({ dialect: 'mocha' })",
           '',
@@ -151,7 +156,7 @@ describe('the built declarations, as a user compiles them', () => {
           'import {',
           '  afterAll, afterEach, aroundAll, aroundEach, beforeAll, beforeEach, describe, expect, fn,',
           '  importActual, isMockFunction, it, lazy, mock, mocked, mocks, onTestFailed, onTestFinished,',
-          '  ProvinoWorkerApiError, replaceProperty, requireActual, sharedExamples, spyOn, stubEnv, stubGlobal, suite, test, timers, unmock,',
+          '  ProvinoApiError, type ProvinoApiErrorCode, type ProvinoExpect, replaceProperty, requireActual, sharedExamples, spyOn, stubEnv, stubGlobal, suite, test, timers, unmock,',
           '  unstubAllEnvs, unstubAllGlobals,',
           "} from 'provino'",
           "mock('./dep.ts')",
@@ -188,8 +193,10 @@ describe('the built declarations, as a user compiles them', () => {
           '  })',
           '})',
           "suite('another', () => { test('runs', () => {}) })",
-          "export const code: 'PROVINO_NO_WORKER_API' | 'PROVINO_NATIVE_ONLY' =",
-          "  new ProvinoWorkerApiError('describe').code",
+          "export const code: ProvinoApiErrorCode = new ProvinoApiError('PROVINO_NO_WORKER_API', 'm').code",
+          'export const typedExpect: ProvinoExpect = expect',
+          "// @ts-expect-error: the code comes first, as every Provino error's does",
+          "export const reversed = new ProvinoApiError('describe', 'PROVINO_NO_WORKER_API')",
           '// @ts-expect-error: an env value is a string or undefined',
           "stubEnv('MODE', 1)",
           '// @ts-expect-error: a stub needs a value',
@@ -211,7 +218,7 @@ describe('the built declarations, as a user compiles them', () => {
       assert.equal(status, 0, output)
     })
 
-    test(`provino alone types the native API, and provino/jest and provino/vitest register their dialect (${compiler})`, () => {
+    test(`provino alone types the native API, and no dialect without its add-on (${compiler})`, () => {
       const { status, output } = compile(compiler, alone())
       assert.equal(status, 0, output)
     })

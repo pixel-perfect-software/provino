@@ -1,34 +1,16 @@
-// `provino/environment`: the test environments Provino ships, and what a custom one is written
-// against. `happy-dom` joins in T8.
-import type { DefineEnvironment } from '@provino/types'
-
-export {
-  JsdomEnvironmentError,
-  type JsdomEnvironmentErrorCode,
-  type JsdomEnvironmentOptions,
-  jsdomEnvironment,
-} from '@provino/env-jsdom'
-export {
-  NodeEnvironmentError,
-  type NodeEnvironmentErrorCode,
-  nodeEnvironment,
-} from '@provino/env-node'
-export type {
-  Environment,
-  EnvironmentInstance,
-  EnvironmentOptionsMap,
-  EnvironmentRealm,
-  EnvironmentScope,
-  EnvironmentSetupContext,
-  EnvironmentTeardownReport,
-  Pragmas,
-  ProcessObject,
-  WindowIntrinsics,
-} from '@provino/types'
-
 /**
- * Declares a test environment. It returns the environment as it was given, and keeps its literal
- * `name` in the type, so a config can name it.
- * @public
+ * The names of the test environments Provino ships (`node`, `jsdom`, `happy-dom`) and the
+ * options each takes. Types only.
+ *
+ * @remarks
+ * A config names an environment by its string (`environment: 'jsdom'`) and passes its options
+ * as `environmentOptions`, so importing this loads no environment.
  */
-export const defineEnvironment: DefineEnvironment = (environment) => environment
+// `provino/environment`: the names of the test environments Provino ships and their options (D236).
+// Types only: a config names an environment by its string (`environment: 'jsdom'`), so the
+// environment objects and the errors their setup throws stay internal to the `env-*` packages, and
+// `import 'provino/environment'` loads none of them. The authoring API of a custom environment is not
+// public until a config can name one (D234).
+export type { HappyDomEnvironmentOptions } from '@provino/env-happy-dom'
+export type { JsdomEnvironmentOptions } from '@provino/env-jsdom'
+export type { BuiltinEnvironmentName, EnvironmentOptionsMap } from '@provino/types'

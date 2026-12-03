@@ -170,6 +170,7 @@ export interface EnvironmentRef {
    * worker rejects it (`ORCH_BAD_CONFIG`).
    */
   readonly module: string
+  /** The name of the export that holds the environment. */
   readonly export: string
   /** What `setup` and `prepare` get as `options`. */
   readonly options: { readonly [key: string]: JsonValue }
@@ -191,7 +192,9 @@ export interface EnvironmentPragmaRequest {
   readonly name: string
   /** The options pragma, parsed (`null` when the file gives none). */
   readonly options: JsonValue
+  /** The project root. */
   readonly rootDir: string
+  /** The test file whose docblock names the environment. */
   readonly testPath: string
   /** The project's own environment, whose options (`testEnvironmentOptions`, `globals`) the file's build on. */
   readonly base: EnvironmentRef
@@ -208,23 +211,13 @@ export type EnvironmentResolver = (
 ) => EnvironmentRef | Promise<EnvironmentRef>
 
 /**
- * The signature of `defineEnvironment`: it keeps the literal name.
- * @public
- */
-export type DefineEnvironment = <
-  const Name extends string,
-  Options = Record<string, never>,
-  G extends object = typeof globalThis,
->(
-  environment: Environment<Name, Options, G>,
-) => Environment<Name, Options, G>
-
-/**
  * The options each built-in environment takes.
  * @public
  */
 export interface EnvironmentOptionsMap {
+  /** The Node environment takes no options. */
   readonly node: Record<string, never>
+  /** Options for the `jsdom` environment. */
   readonly jsdom: {
     readonly html?: string
     readonly url?: string
@@ -238,13 +231,23 @@ export interface EnvironmentOptionsMap {
      * where the window has none. Off unless set; a native project's config turns it on by default.
      */
     readonly standIns?: boolean
-    readonly jsdom?: Readonly<Record<string, unknown>>
+    /** jsdom's own constructor options, as JSON (a config's `environmentOptions` is JSON). */
+    readonly jsdom?: Readonly<Record<string, JsonValue>>
   }
+  /** Options for the `happy-dom` environment. */
   readonly 'happy-dom': {
+    /** The window's `location`. Default `http://localhost:3000`. */
     readonly url?: string
+    /** The window's `innerWidth`. happy-dom's default when absent. */
     readonly width?: number
+    /** The window's `innerHeight`. happy-dom's default when absent. */
     readonly height?: number
-    readonly settings?: Readonly<Record<string, unknown>>
+    /**
+     * happy-dom's own `settings` bag. `disableErrorCapturing` is always forced to `true` (an error in
+     * the file's code is the runtime's to charge, not happy-dom's to capture), so a value set here
+     * for it is overridden.
+     */
+    readonly settings?: Readonly<Record<string, JsonValue>>
   }
 }
 

@@ -5,7 +5,7 @@
 // here; under `vi` it is the one `vitestGlobals` ships (B25f), over the same host.
 import { pathToFileURL } from 'node:url'
 import { createRuntime, currentTest } from '@provino/core'
-import { jestGlobals } from '@provino/dialect-jest/runtime'
+import { jestGlobals } from '@provino/dialect-jest/internal/runtime'
 import { vitestGlobals } from '@provino/dialect-vitest/runtime'
 import { createMockRegistry } from '@provino/mock'
 import { createBehaviourLoader } from '@provino/policy'

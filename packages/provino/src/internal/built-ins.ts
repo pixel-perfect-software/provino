@@ -1,5 +1,10 @@
 import { nativeHoistPolicy } from '@provino/policy'
-import type { Dialect, EnvironmentRef, NativeRuntimeRefs } from '@provino/types'
+import type {
+  BuiltinEnvironmentName,
+  Dialect,
+  EnvironmentRef,
+  NativeRuntimeRefs,
+} from '@provino/types'
 import { addOnFailure, addOnSpecifier } from './add-on.ts'
 
 /**
@@ -21,9 +26,14 @@ export const NODE_ENVIRONMENT: EnvironmentModule = {
  * The environments `provino` ships, by name, as the absolute refs a worker imports.
  * @internal
  */
-export const ENVIRONMENTS: Readonly<Record<string, EnvironmentModule>> = {
+export const ENVIRONMENTS: Readonly<Record<BuiltinEnvironmentName, EnvironmentModule>> = {
   node: NODE_ENVIRONMENT,
   jsdom: { module: import.meta.resolve('@provino/env-jsdom'), export: 'jsdomEnvironment' },
+  // Opt-in (D232): a native project names it; jsdom stays the default DOM.
+  'happy-dom': {
+    module: import.meta.resolve('@provino/env-happy-dom'),
+    export: 'happyDomEnvironment',
+  },
 }
 
 /**
@@ -89,8 +99,8 @@ function nativeRuntime(served: string): NativeRuntimeRefs {
  */
 export async function builtInDialects(root: string): Promise<readonly Dialect[]> {
   try {
-    const { jestDialect }: typeof import('@provino/dialect-jest') = await import(
-      addOnSpecifier('jest', '', root)
+    const { jestDialect }: typeof import('@provino/dialect-jest/internal/dialect') = await import(
+      addOnSpecifier('jest', '/internal/dialect', root)
     )
     return [jestDialect]
   } catch (error) {

@@ -38,13 +38,14 @@ const API_NAMES = [
   'onTestFailed',
 ] as const
 
-const LAZY_NAMES = [
-  'evaluatedLazies',
+/** `provino`'s own exports the namespace serves beside the API. */
+const ENTRY_NAMES = [
   'includeContext',
   'includeExamples',
   'itBehavesLike',
   'LazyError',
   'lazy',
+  'ProvinoApiError',
   'sharedContext',
   'sharedExamples',
 ]
@@ -157,7 +158,7 @@ describe('provinoModuleScope', () => {
     const namespace = served(host)
     assert.deepEqual(
       Object.keys(namespace).sort(),
-      [...API_NAMES, ...OWN_NAMES, ...MODULE_NAMES, ...LAZY_NAMES].sort(),
+      [...API_NAMES, ...OWN_NAMES, ...MODULE_NAMES, ...ENTRY_NAMES].sort(),
     )
     for (const name of API_NAMES) assert.equal(namespace[name], host.api[name], name)
     assert.equal(namespace.expect, host.expect)
@@ -177,7 +178,7 @@ describe('provinoModuleScope', () => {
     assert.ok(Object.isFrozen(a))
     const first = a.provino as Record<string, unknown>
     const second = b.provino as Record<string, unknown>
-    for (const name of [...API_NAMES, ...OWN_NAMES, ...LAZY_NAMES]) {
+    for (const name of [...API_NAMES, ...OWN_NAMES, ...ENTRY_NAMES]) {
       assert.equal(first[name], second[name], name)
     }
     // Only the module-mock members are the module's own: they resolve from it.
@@ -397,11 +398,14 @@ describe('module mocks', () => {
       unmock(specifier: unknown): void
       importActual(specifier: unknown): Promise<unknown>
       requireActual(specifier: unknown): unknown
+      ProvinoApiError: unknown
     }
     assert.throws(() => misuse.mock(1), isCode('API_MOCK_SPECIFIER'))
     assert.throws(() => misuse.unmock(null), isCode('API_MOCK_SPECIFIER'))
     await assert.rejects(misuse.importActual({}), isCode('API_MOCK_SPECIFIER'))
     assert.throws(() => misuse.requireActual(1), isCode('API_MOCK_SPECIFIER'))
+    // The served `ProvinoApiError` is the class the API throws, so a test's `instanceof` holds.
+    assert.equal(misuse.ProvinoApiError, ProvinoApiError)
     assert.throws(() => misuse.mock('./a', { value: 1 }), isCode('API_MOCK_FACTORY'))
     assert.throws(() => misuse.mock('./a', null), /received null/)
     assert.deepEqual(fileCalls, [])

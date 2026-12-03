@@ -18,6 +18,7 @@ import { convertVitest } from './convert-vitest.ts'
 import { readRunEnvironment } from './environment.ts'
 import { HarnessError } from './errors.ts'
 import {
+  checkedOnNode,
   type Fixture,
   type FixtureProfile,
   type FixtureRun,
@@ -37,7 +38,8 @@ import {
   serializeGolden,
   toGolden,
 } from './golden.ts'
-import { compareStrings, isNotFound } from './internal/guards.ts'
+import { compareStrings, isNotFound, readIfExists } from './internal/guards.ts'
+import { seedPerfCache } from './internal/perf-cache.ts'
 import {
   assertCheckoutKeepsJestFrames,
   assertEarlierRunComplete,
@@ -605,6 +607,8 @@ async function runUnderRunner(
   const logs = { runLog: path.join(outDir, 'runs.jsonl'), doneLog: path.join(outDir, 'done.txt') }
 
   let commandArgs: (extra: readonly string[]) => string[]
+  // Where Jest keeps its perf cache, which a `before` entry's `timings` rewrite.
+  let jestCacheDirectory: string | undefined
   if (runner === 'jest') {
     // An exact run has no `--config`: Jest finds this file from the work directory, as it finds a
     // project's own.
@@ -614,6 +618,7 @@ async function runUnderRunner(
       ? path.join(workDir, 'jest.config.json')
       : path.join(outDir, 'jest.config.json')
     const config = jestConfig(workDir, TRANSFORMER_PATH, setupFile, configOptions)
+    jestCacheDirectory = config.cacheDirectory
     await writeFile(
       configFile,
       `${JSON.stringify(watch === undefined ? config : watchJestConfig(config, logs), null, 2)}\n`,
@@ -769,6 +774,17 @@ async function runUnderRunner(
     )
     await rm(outputFile, { force: true })
     await rm(traceFile, { force: true })
+    // The run has ended, so Jest's `cacheResults` has written its perf cache: give each file the
+    // fixture's time, so the captured run reads exact times.
+    if (entry.timings !== undefined) {
+      await seedPerfCache(
+        jestCacheDirectory ?? path.join(workDir, '.jest-cache'),
+        entry.timings,
+        [paths.realWorkDir, paths.workDir],
+        `${fixture.id} (${profile}, "before" run)`,
+      )
+    }
+    for (const file of entry.remove ?? []) await rm(path.join(workDir, file), { force: true })
   }
 
   const result = await runOnce(extraArgs, spec !== undefined)
@@ -903,6 +919,22 @@ export async function recordRead(
     )
   }
 
+  const target = goldenPath(fixture.dir, profile)
+  const common = {
+    fixture: fixture.id,
+    runner: runnerOfProfile(profile),
+    profile,
+    goldenPath: target,
+  }
+
+  // A golden whose text is Node's own (`nodeMajors`) is checked, and recorded, only on those majors:
+  // on another one it is left as it is, as the corpus checks leave it. A check still reports one that
+  // does not exist, which needs no runner and is the same on every Node.
+  if (!checkedOnNode(fixture.manifest, profile)) {
+    const missing = options.check === true && (await readIfExists(target)) === undefined
+    return { ...common, outcome: missing ? 'missing' : 'skipped' }
+  }
+
   if (runnerOfProfile(profile) === 'jest') {
     assertCheckoutKeepsJestFrames(await realpath(REPO_ROOT), `${fixture.id} (${profile})`)
   }
@@ -930,13 +962,9 @@ export async function recordRead(
   }
   if (!keep) await removeWorkDir(workDir)
 
-  const target = goldenPath(fixture.dir, profile)
   const committed = await commitGolden(target, text, options.check === true)
   return {
-    fixture: fixture.id,
-    runner: runnerOfProfile(profile),
-    profile,
-    goldenPath: target,
+    ...common,
     ...committed,
     ...(keep ? { workDir } : {}),
   }

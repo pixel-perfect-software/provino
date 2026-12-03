@@ -1,6 +1,6 @@
 // The two dialects T1.7 checks, as the corpora and the claims see them: the resolved policy, the
 // loader's hoisting rules, the globals' names and the profile whose goldens stand for it.
-import { jestDialect, jestHoistPolicy, jestPolicy } from '@provino/dialect-jest'
+import { jestDialect, jestHoistPolicy, jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import { vitestDialect, vitestHoistPolicy, vitestPolicy } from '@provino/dialect-vitest'
 import { resolvePolicy } from '@provino/policy'
 import type { Dialect, HoistPolicy, Policy } from '@provino/types'

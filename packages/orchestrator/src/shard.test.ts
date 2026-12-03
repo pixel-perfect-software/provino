@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict'
 import { hash } from 'node:crypto'
 import type { ScheduleInput } from '@provino/types'
-import { describe, it } from 'provino'
+import { describe, expect, it } from 'provino'
 import type { DiscoveredFile } from './discover.ts'
 import { seededRandom } from './schedule-sim.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import {
   checkShard,
+  listHashOf,
   predictedWeights,
   sha1Shard,
   shardFiles,
@@ -378,5 +379,26 @@ describe('checkShard', () => {
         `${index}/${count}`,
       )
     }
+  })
+})
+
+describe("listHashOf: the whole list a run's shards are cut from", () => {
+  const found = (...paths: string[]): { discovered: DiscoveredFile[] } => ({
+    discovered: paths.map((relativePath) => ({
+      path: `/r/${relativePath}`,
+      relativePath,
+      sizeBytes: 1,
+    })),
+  })
+
+  it('is one hash for one list in any order, and another once a file comes or goes', () => {
+    const hashOf = listHashOf([found('a.test.ts', 'b.test.ts'), found('c.test.ts')])
+    expect(listHashOf([found('b.test.ts', 'a.test.ts'), found('c.test.ts')])).toBe(hashOf)
+    expect(listHashOf([found('a.test.ts', 'b.test.ts'), found('c.test.ts', 'd.test.ts')])).not.toBe(
+      hashOf,
+    )
+    expect(listHashOf([found('a.test.ts'), found('c.test.ts')])).not.toBe(hashOf)
+    // A file is its project's: the same path in another project is another list.
+    expect(listHashOf([found('a.test.ts', 'b.test.ts', 'c.test.ts'), found()])).not.toBe(hashOf)
   })
 })

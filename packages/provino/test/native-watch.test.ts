@@ -297,6 +297,35 @@ describe('provino run --watch', () => {
     assert.equal(await watch.result, 0)
   })
 
+  it("a config function is called with command 'watch'", async () => {
+    const watch = await start(['--watch'], {
+      config:
+        "export default ({ command }) => ({ include: [command === 'watch' ? 'tests/a.test.ts' : 'tests/**/*.test.ts'] })\n",
+    })
+    await watch.stderr.waitFor(TOTALS, 1)
+    assert.match(watch.stderr.text, /tests\/a\.test\.ts/)
+    assert.doesNotMatch(watch.stderr.text, /tests\/b\.test\.ts/)
+    watch.controller.abort()
+    assert.equal(await watch.result, 0)
+  })
+
+  it("a sub-project's own config is called with command 'watch' too", async () => {
+    const watch = await start(['--watch'], {
+      config: "export default { projects: ['packages/*'] }\n",
+      files: {
+        'packages/app/provino.config.mjs':
+          "export default ({ command }) => ({ include: [command === 'watch' ? 'tests/a.test.ts' : 'tests/**/*.test.ts'] })\n",
+        'packages/app/tests/a.test.ts': "import { test } from 'provino'\ntest('a', () => {})\n",
+        'packages/app/tests/b.test.ts': "import { test } from 'provino'\ntest('b', () => {})\n",
+      },
+    })
+    await watch.stderr.waitFor(TOTALS, 1)
+    assert.match(watch.stderr.text, /tests\/a\.test\.ts/)
+    assert.doesNotMatch(watch.stderr.text, /tests\/b\.test\.ts/)
+    watch.controller.abort()
+    assert.equal(await watch.result, 0)
+  })
+
   it('a config that no longer loads is said, and the previous one keeps running', async () => {
     const watch = await start(['--watch'])
     await watch.stderr.waitFor(TOTALS, 1)

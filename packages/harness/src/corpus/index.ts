@@ -65,16 +65,25 @@ export type { PinChange, PinFailure, ResolvedCommit } from './pin.ts'
 export { pinManifest, resolveCommit } from './pin.ts'
 export type { CloneMethod, RunMeta, RunReferenceOptions, SidecarCheck } from './run.ts'
 export { checkSidecar, cloneTree, cloneUnsupportedReason, listRuns, runReference } from './run.ts'
-export type { ProbeAttempt, ProbeName, ProbeVerdict, SandboxPolicy } from './sandbox.ts'
+export type {
+  ProbeAttempt,
+  ProbeMode,
+  ProbeName,
+  ProbeVerdict,
+  SandboxPolicy,
+} from './sandbox.ts'
 export {
-  assertSandboxPlatform,
   BLOCKED_ATTEMPTS,
+  CONTAINER_CANARY,
+  CONTAINER_ENV,
   DENIED_HOME_PATHS,
   evaluateProbe,
+  isolationWrap,
   parseProbeOutput,
   runProbe,
   sandboxEnv,
   sandboxed,
+  sandboxKind,
   seatbeltProfile,
 } from './sandbox.ts'
 export type { SelfDiff, SelfDiffPair } from './self-diff.ts'

@@ -37,14 +37,7 @@ export const JEST_REPORT: ReportPolicy = {
   resultStatusSkipped: 'pending',
 }
 
-/** The neutral `report` slice (`neutralPolicy.report`). */
-export const NEUTRAL_REPORT: ReportPolicy = {
-  displaySeparator: ' > ',
-  defaultReporters: ['default'],
-  failureTitleBullet: null,
-  listTestsForSingleFile: false,
-  resultStatusSkipped: 'skipped',
-}
+export { NEUTRAL_REPORT } from '../neutral-report.ts'
 
 /** The ids are plain text in tests; the brand is what the real coordinator's hash carries. */
 export function taskId(text: string): TaskId {

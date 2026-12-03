@@ -1,8 +1,9 @@
 /**
- * The `lazy` slice, read by `@provino/lazy` (Track 6).
+ * The `lazy` slice, read by `@provino/lazy`.
  * @public
  */
 export interface LazyPolicy {
-  /** Reading a test-scoped lazy variable in `beforeAll`. Jest: `error`. Vitest: `error`. research: track-01 L197 */
+  // research: track-01 L197
+  /** Reading a test-scoped lazy variable in `beforeAll`. Jest: `error`. Vitest: `error`. */
   readonly readInBeforeAll: 'error' | 'allow'
 }

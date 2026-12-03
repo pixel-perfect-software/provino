@@ -32,7 +32,7 @@ Without the dialect, or with one of another version, `provino jest` prints the c
 
 ### A native project
 
-Add a `provino.config.ts` and a test that imports from `provino`. A `.ts` config needs Node 22.18 or later; on 22.15 to 22.17 use `provino.config.mjs` ([why](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md#the-config)).
+`pnpm exec provino init` writes the config and an example test that uses `lazy`, an override and `parent()`, and never overwrites a file. Or add a `provino.config.ts` and a test that imports from `provino`. A `.ts` config loads on every supported Node ([how](https://github.com/pixel-perfect-software/provino/blob/main/wiki/native.md#the-config)).
 
 ```ts
 // provino.config.ts

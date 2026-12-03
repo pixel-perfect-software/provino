@@ -20,7 +20,7 @@ const VITE_CONFIG = /^vite\.config\.(ts|mts|cts|js|mjs|cjs)$/
 
 /**
  * The Jest config files a directory may hold besides `package.json`: jest-config 30.5.2's
- * `JEST_CONFIG_EXT_ORDER` after `jest.config`. A copy of `@provino/dialect-jest/node`'s
+ * `JEST_CONFIG_EXT_ORDER` after `jest.config`. A copy of `@provino/dialect-jest/internal/node`'s
  * `JEST_CONFIG_CANDIDATES` (`detect.test.ts` holds them equal), so the walk loads no Jest dialect
  * code on a native project (D115, `speed`; B27f installs the dialect apart).
  * @internal
@@ -82,6 +82,73 @@ async function holdsJest(directory: string, names: ReadonlySet<string>): Promise
   return names.has('package.json') && (await hasJestKey(join(directory, 'package.json')))
 }
 
+/** What the walk up from a directory found. */
+type Scan =
+  | { readonly kind: 'found'; readonly project: DetectedProject; readonly file: string }
+  | { readonly kind: 'conflict'; readonly directory: string }
+  | { readonly kind: 'none'; readonly unread: boolean }
+
+/** The first of `names` that `directory` holds, as a path. */
+function firstHeld(
+  directory: string,
+  names: ReadonlySet<string>,
+  wanted: Iterable<string>,
+): string {
+  for (const name of wanted) if (names.has(name)) return join(directory, name)
+  return join(directory, 'package.json')
+}
+
+/** The walk of `detectProject`, which reports what it found instead of throwing. */
+async function scan(cwd: string): Promise<Scan> {
+  let directory = cwd
+  // A `vite.config.*` the walk could not read for want of the Vitest add-on: the hint below.
+  let unread = false
+  for (;;) {
+    const config = await findConfigInDirectory(directory)
+    if (config !== undefined) {
+      return { kind: 'found', project: { kind: 'provino', config, directory }, file: config }
+    }
+    const names = new Set(await readdir(directory).catch(() => [] as string[]))
+    const jest = await holdsJest(directory, names)
+    // A Jest config settles it: `vite.config.*` is read only when nothing else says what this is.
+    let vitest = [...names].some((name) => VITEST_CONFIG.test(name))
+    if (!vitest && !jest && [...names].some((name) => VITE_CONFIG.test(name))) {
+      const kind = await viteConfigKind(directory)
+      vitest = kind === 'tests'
+      unread ||= kind === 'no-add-on'
+    }
+    if (jest && vitest) return { kind: 'conflict', directory }
+    if (jest) {
+      const file = firstHeld(directory, names, JEST_CONFIG_FILES)
+      return { kind: 'found', project: { kind: 'jest', directory }, file }
+    }
+    if (vitest) {
+      const wanted = [...names].filter((name) => VITEST_CONFIG.test(name) || VITE_CONFIG.test(name))
+      return {
+        kind: 'found',
+        project: { kind: 'vitest', directory },
+        file: firstHeld(directory, names, wanted),
+      }
+    }
+    const parent = dirname(directory)
+    if (ROOT_MARKERS.some((marker) => names.has(marker)) || parent === directory) break
+    directory = parent
+  }
+  return { kind: 'none', unread }
+}
+
+/**
+ * The config file `cwd` would run under bare `provino` (the same walk as `detectProject`), or
+ * `undefined` when there is none. A Jest and a Vitest config in one directory is answered by that
+ * directory. Used by `provino init`, which writes nothing where a config exists.
+ * @internal
+ */
+export async function findProjectConfig(cwd: string): Promise<string | undefined> {
+  const found = await scan(cwd)
+  if (found.kind === 'found') return found.file
+  return found.kind === 'conflict' ? found.directory : undefined
+}
+
 /**
  * Decides what to run from `cwd` (D200). A forced dialect (`--dialect`) skips the search.
  * Otherwise it walks up from `cwd`, and the first directory that holds any config decides: its
@@ -98,35 +165,16 @@ export async function detectProject(
   forced?: 'jest' | 'vitest',
 ): Promise<DetectedProject> {
   if (forced !== undefined) return { kind: forced, directory: cwd }
-  let directory = cwd
-  // A `vite.config.*` the walk could not read for want of the Vitest add-on: the hint below.
-  let unread = false
-  for (;;) {
-    const config = await findConfigInDirectory(directory)
-    if (config !== undefined) return { kind: 'provino', config, directory }
-    const names = new Set(await readdir(directory).catch(() => [] as string[]))
-    const jest = await holdsJest(directory, names)
-    // A Jest config settles it: `vite.config.*` is read only when nothing else says what this is.
-    let vitest = [...names].some((name) => VITEST_CONFIG.test(name))
-    if (!vitest && !jest && [...names].some((name) => VITE_CONFIG.test(name))) {
-      const kind = await viteConfigKind(directory)
-      vitest = kind === 'tests'
-      unread ||= kind === 'no-add-on'
-    }
-    if (jest && vitest) {
-      throw new UsageError(
-        `found both a Jest config and a Vitest config in ${directory}: say which one to run with --dialect jest or --dialect vitest`,
-      )
-    }
-    if (jest) return { kind: 'jest', directory }
-    if (vitest) return { kind: 'vitest', directory }
-    const parent = dirname(directory)
-    if (ROOT_MARKERS.some((marker) => names.has(marker)) || parent === directory) break
-    directory = parent
+  const found = await scan(cwd)
+  if (found.kind === 'found') return found.project
+  if (found.kind === 'conflict') {
+    throw new UsageError(
+      `found both a Jest config and a Vitest config in ${found.directory}: say which one to run with --dialect jest or --dialect vitest`,
+    )
   }
   throw new UsageError(
     `found no provino.config.*, Jest config or Vitest config in ${cwd} or a parent directory (provino jest runs a Jest project with Jest's defaults)${
-      unread
+      found.unread
         ? `\na vite.config.* was found, and whether it declares tests takes the Vitest dialect to read: ${installCommand('vitest')}`
         : ''
     }`,

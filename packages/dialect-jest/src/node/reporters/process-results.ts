@@ -9,7 +9,7 @@ import {
   formatJson,
   serializeToJson,
   type TestResultsProcessor,
-} from '@provino/dialect-jest/results'
+} from '@provino/dialect-jest/internal/results'
 import { requireOrImportModule } from '../load.ts'
 
 /**

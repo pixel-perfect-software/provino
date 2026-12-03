@@ -1,14 +1,8 @@
 // ANSI styling for the text reporters: a handful of SGR codes, switched on or off as a whole. A
-// reporter builds its `Style` once from the run's `colour` and calls it for every piece it wants
+// reporter builds its `TextStyle` once from the run's `color` and calls it for every piece it wants
 // styled; with colour off every function returns its text as it was given.
 
 import type { TextStyle } from '@provino/types'
-
-/**
- * The styles the reporters use (`TextStyle` in `@provino/types`, which a dialect's text builders take).
- * @public
- */
-export type Style = TextStyle
 
 /** The escape character that starts every SGR sequence and the cursor moves of the live block. */
 export const ESC: string = String.fromCharCode(27)
@@ -37,7 +31,7 @@ const COLOURS = { green: 32, red: 31, yellow: 33 } as const
  * Builds the styles: ANSI when `enabled`, plain text when not.
  * @public
  */
-export function createStyle(enabled: boolean): Style {
+export function createStyle(enabled: boolean): TextStyle {
   if (!enabled) {
     const same = (text: string): string => text
     return {
@@ -55,8 +49,8 @@ export function createStyle(enabled: boolean): Style {
   }
   const bold = wrap(1, 22)
   const inverse = wrap(7, 27)
-  const badge = (word: string, colour: keyof typeof COLOURS): string =>
-    `${ESC}[0m${inverse(bold(wrap(COLOURS[colour], 39)(` ${word} `)))}${ESC}[0m`
+  const badge = (word: string, color: keyof typeof COLOURS): string =>
+    `${ESC}[0m${inverse(bold(wrap(COLOURS[color], 39)(` ${word} `)))}${ESC}[0m`
   // The three the reporters write for every file are built once.
   const pass = badge('PASS', 'green')
   const fail = badge('FAIL', 'red')
@@ -69,11 +63,11 @@ export function createStyle(enabled: boolean): Style {
     yellow: wrap(33, 39),
     magenta: wrap(35, 39),
     inverse,
-    badge: (word, colour) => {
-      if (word === 'PASS' && colour === 'green') return pass
-      if (word === 'FAIL' && colour === 'red') return fail
-      if (word === 'RUNS' && colour === 'yellow') return runs
-      return badge(word, colour)
+    badge: (word, color) => {
+      if (word === 'PASS' && color === 'green') return pass
+      if (word === 'FAIL' && color === 'red') return fail
+      if (word === 'RUNS' && color === 'yellow') return runs
+      return badge(word, color)
     },
   }
 }

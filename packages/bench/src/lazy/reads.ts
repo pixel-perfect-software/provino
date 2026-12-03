@@ -5,7 +5,7 @@
 // numbers are the median ns per read over the rounds. `local`.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { parseArgs } from 'node:util'
-import { jestPolicy } from '@provino/dialect-jest'
+import { jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import { installLazyRuntime, type LazyRuntime, lazy as publicLazy } from '@provino/lazy'
 import { resolvePolicy } from '@provino/policy'
 import { BenchError } from '../errors.ts'

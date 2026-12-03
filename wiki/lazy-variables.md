@@ -40,6 +40,10 @@ describe('for Grace', () => {
 
 `$.override(key, fn)` replaces a value for the tests in that `describe`. `parent()` reads the definition it replaces. Values that depend on `user` see the override, however far the definition is from the test. `$.let(key, fn)` inside a `describe` re-declares a key.
 
+## When to prefer a plain variable
+
+Lazy variables suit a value that several tests share, that a nested `describe` may change, or that other values are built from. Data that one test uses stays a plain `const` in that test: a reader sees where it comes from, and nothing needs overriding. If you find yourself defining a lazy value that only one `it` reads, inline it.
+
 ## Eager values
 
 `lazy.eager(key, fn)` runs `fn` in a `beforeEach` at the place it is written, so it sits in order with your other hooks. A read before it has run is an error (`LAZY_EAGER_PENDING`).

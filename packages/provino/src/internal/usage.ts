@@ -10,6 +10,7 @@ Commands:
   jest     Run a Jest project with Jest's command line: provino jest [--config <file>] [patterns]
   vitest   Run a Vitest project (not supported yet)
   run      Run a project from a provino config file: provino run [options] [pattern…]
+  init     Write a provino.config.ts (if none is found) and an example test: provino init
 
 A pattern is a regular expression, tried case-insensitively on each test file's path (from the
 project root, and the absolute path): the files that match any pattern run, as Jest's path
@@ -34,7 +35,7 @@ Options of provino run:
                                     provino on an interactive terminal, else default: agent under
                                     an AI agent (CLAUDECODE, AI_AGENT, ...), and github-actions is
                                     added on GitHub Actions
-      --outputFile <path>           Write the json or junit reporter's document here (one of them);
+      --outputFile <path>           Write the normalized-json or junit document here (one of them);
                                     with html alone, the page's path (else html writes
                                     provino-report.html in the project root, never to stdout)
   -t, --testNamePattern <pattern>   Run only the tests whose full name matches
@@ -62,6 +63,16 @@ Options of provino run:
       --update-timings              After the run, write each file that ran, with its time, into the
                                     timings file (provino jest takes this and --timings too). Not
                                     with --shard: refresh it on an unsharded run
+      --reporter blob               Write the run's whole result, and its raw coverage, to a file in
+                                    blob-report/ (blob.jsonl, or blob-<i>-of-<n>.jsonl for a shard),
+                                    for --merge-reports. A run that writes one reports no coverage
+                                    and checks no threshold: the merge does
+      --blob-dir <dir>              Where the blob reporter writes (default: blob-report)
+      --merge-reports [dir]         Run no test: play the blob reports in dir (default: blob-report),
+                                    the shards of one run, through the reporters, coverage reports
+                                    and thresholds included, and exit as one unsharded run would
+                                    (provino jest takes this and --blob-dir too). A bare flag takes
+                                    the default; before a test path pattern write --merge-reports=dir
       --no-emoji                    The provino reporter draws plain symbols, not emoji (also
                                     PROVINO_EMOJI=0; provino jest takes it too)
       --tree                        After the run, print the files folder by folder: a passing file
@@ -81,8 +92,12 @@ Options of provino run:
   -h, --help                        Print this text
       --version                     Print the version of provino
 
-Reporters: ${BUILT_IN_REPORTERS.join(', ')} (normalized-json is the same as json; html is a
-static, self-contained page with the files, the status map, time by folder and a timeline).
+--reporters is --reporter, and Provino's kebab-case flags take camelCase too: --updateTimings,
+--mergeReports and --blobDir.
+
+Reporters: ${BUILT_IN_REPORTERS.join(', ')}.
+normalized-json is Provino's JSON document (provino jest's --json is Jest's); html is a static,
+self-contained page with the files, the status map, time by folder and a timeline.
 
 Colour follows the terminal, FORCE_COLOR and NO_COLOR. On a terminal that is not CI, not an agent's
 and not dumb, a run that names no reporter gets provino, Provino's own live output; anywhere else it

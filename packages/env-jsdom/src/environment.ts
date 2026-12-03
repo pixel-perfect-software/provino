@@ -32,6 +32,15 @@ import { createDom, type JsdomModule } from './window.ts'
  */
 export type JsdomEnvironmentOptions = EnvironmentOptionsMap['jsdom']
 
+/**
+ * What `setup` reads: `JsdomEnvironmentOptions`, except that `jsdom` may hold values no config can
+ * (a dialect's adapter hands a live `CookieJar` to it in the worker). A config's options are JSON.
+ * @public
+ */
+export type JsdomSetupOptions = Omit<JsdomEnvironmentOptions, 'jsdom'> & {
+  readonly jsdom?: Readonly<Record<string, unknown>>
+}
+
 function isPrepared(value: unknown): value is JsdomModule {
   return (
     typeof value === 'object' &&
@@ -129,7 +138,7 @@ function bridgeErrors(win: DOMWindow): () => void {
  * `fetch` and jsdom's `Blob`; a jsdom `Blob` is not accepted as a `fetch` body here.
  * @public
  */
-export const jsdomEnvironment: Environment<'jsdom', JsdomEnvironmentOptions> = {
+export const jsdomEnvironment: Environment<'jsdom', JsdomSetupOptions> = {
   name: 'jsdom',
   realms: ['worker'],
   async prepare(): Promise<JsdomModule> {

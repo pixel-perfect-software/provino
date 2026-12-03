@@ -4,6 +4,6 @@ Provino's Vitest 5.0 dialect: Vitest's policy values, its hoisting rules, and th
 
 This package is [Provino](https://github.com/pixel-perfect-software/provino)'s Vitest add-on: install it beside [`provino`](https://www.npmjs.com/package/provino), which it names as a peer and whose engine it runs on, for `provino vitest`. It carries Chai, which Vitest's matchers use, so a project without it installs none.
 
-**Versioning:** this package's public API is held to semver before 1.0: its API report is committed in the repository, under `etc/`, and a change to a `@public` signature needs a changeset.
+**Experimental.** This package has no API promise: anything in it may change in any release until the Vitest dialect lands, after 1.0. It ships at `provino`'s version, so an install of it must match the `provino` beside it.
 
 [MIT](https://github.com/pixel-perfect-software/provino/blob/main/LICENSE)

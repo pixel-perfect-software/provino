@@ -4,41 +4,17 @@
 
 ```ts
 
-import { Context } from 'node:vm';
-
 // @public
-export const defineEnvironment: DefineEnvironment;
-
-// @public
-export interface Environment<Name extends string = string, Options = Record<string, never>, G extends object = typeof globalThis> {
-    readonly conditions?: readonly string[];
-    // (undocumented)
-    readonly name: Name;
-    prepare?(options: Options): unknown;
-    readonly realms: readonly EnvironmentRealm[];
-    // (undocumented)
-    setup(context: EnvironmentSetupContext<Options>, prepared: unknown): EnvironmentInstance<G> | Promise<EnvironmentInstance<G>>;
-}
-
-// @public
-export interface EnvironmentInstance<G extends object = typeof globalThis> {
-    readonly context?: Context;
-    readonly global: G;
-    readonly globalReads?: GlobalReadWatch;
-    onTestEvent?(event: LifecycleEvent): void | PromiseLike<void>;
-    teardown(): void | EnvironmentTeardownReport | Promise<void | EnvironmentTeardownReport>;
-}
+export type BuiltinEnvironmentName = keyof EnvironmentOptionsMap;
 
 // @public
 export interface EnvironmentOptionsMap {
-    // (undocumented)
     readonly "happy-dom": {
         readonly url?: string;
         readonly width?: number;
         readonly height?: number;
-        readonly settings?: Readonly<Record<string, unknown>>;
+        readonly settings?: Readonly<Record<string, JsonValue>>;
     };
-    // (undocumented)
     readonly jsdom: {
         readonly html?: string;
         readonly url?: string;
@@ -46,79 +22,21 @@ export interface EnvironmentOptionsMap {
         readonly pretendToBeVisual?: boolean;
         readonly customExportConditions?: readonly string[];
         readonly standIns?: boolean;
-        readonly jsdom?: Readonly<Record<string, unknown>>;
+        readonly jsdom?: Readonly<Record<string, JsonValue>>;
     };
-    // (undocumented)
     readonly node: Record<string, never>;
 }
 
 // @public
-export type EnvironmentRealm = "worker" | "context";
-
-// @public
-export type EnvironmentScope = "file" | "worker";
-
-// @public
-export interface EnvironmentSetupContext<Options> {
-    // (undocumented)
-    readonly console: Console;
-    // (undocumented)
-    readonly options: Options;
-    readonly pragmas: Pragmas;
-    readonly processObject?: ProcessObject;
-    // (undocumented)
-    readonly realm: EnvironmentRealm;
-    // (undocumented)
-    readonly scope: EnvironmentScope;
-    readonly signal: AbortSignal;
-    // (undocumented)
-    readonly testPath: string;
-    readonly windowIntrinsics?: WindowIntrinsics;
-}
-
-// @public
-export interface EnvironmentTeardownReport {
-    readonly leakedGlobals: readonly string[];
-    readonly perFileModules?: readonly string[];
-}
-
-// @public
-export const jsdomEnvironment: Environment<"jsdom", JsdomEnvironmentOptions>;
-
-// @public
-export class JsdomEnvironmentError extends Error {
-    constructor(code: JsdomEnvironmentErrorCode, message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code: JsdomEnvironmentErrorCode;
-}
-
-// @public
-export type JsdomEnvironmentErrorCode = "ENV_JSDOM_NOT_INSTALLED" | "ENV_JSDOM_NOT_PREPARED" | "ENV_JSDOM_REALM_UNSUPPORTED";
+export type HappyDomEnvironmentOptions = EnvironmentOptionsMap["happy-dom"];
 
 // @public
 export type JsdomEnvironmentOptions = EnvironmentOptionsMap["jsdom"];
 
 // @public
-export const nodeEnvironment: Environment<"node">;
-
-// @public
-export class NodeEnvironmentError extends Error {
-    constructor(code: NodeEnvironmentErrorCode, message: string);
-    // (undocumented)
-    readonly code: NodeEnvironmentErrorCode;
-}
-
-// @public
-export type NodeEnvironmentErrorCode = "ENV_NODE_REALM_UNSUPPORTED";
-
-// @public
-export type Pragmas = Readonly<Record<string, string | readonly string[]>>;
-
-// @public
-export type ProcessObject = "per-file" | "shared";
-
-// @public
-export type WindowIntrinsics = "worker" | "window";
+type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
+    readonly [key: string]: JsonValue;
+};
 
 // (No @packageDocumentation comment for this package)
 

@@ -20,7 +20,9 @@ export type ResolveSnapshotPath = (testPath: string, extension: string) => strin
  * @public
  */
 export interface LegacySnapshotSerializer {
+  /** Whether this serializer handles `value`. */
   test(value: unknown): boolean
+  /** Returns the text for a value `test` accepted. */
   print(...rest: never[]): string
 }
 
@@ -49,7 +51,9 @@ export interface SnapshotSerializeOptions {
  * @public
  */
 export interface SnapshotMessageInfo {
+  /** The snapshot matcher that was called. */
   readonly matcherName: string
+  /** Whether the snapshot is written in the test's source. */
   readonly isInline: boolean
   /** The hint, or `''`. */
   readonly hint: string
@@ -65,6 +69,7 @@ export interface SnapshotMessageInfo {
   readonly expected: string | undefined
   /** The received value, serialized, without the extra line breaks. */
   readonly actual: string
+  /** The received value itself. */
   readonly received: unknown
   /** The property matchers, when the call had them. */
   readonly properties?: object
@@ -97,6 +102,7 @@ export interface SnapshotMessages {
 export interface SnapshotPrinter {
   /** Serializes with the engine's pretty-format. The caller adds the extra line breaks. */
   serialize(value: unknown, options: SnapshotSerializeOptions): string
+  /** The dialect's wording of snapshot failures. */
   readonly messages: SnapshotMessages
 }
 
@@ -109,7 +115,7 @@ export type SnapshotPrinterFactory = () => SnapshotPrinter
 /**
  * An inline snapshot to write into a source file: the call's place (the matcher's name, where a
  * stack frame puts it) and the serialized text. It rides on `SnapshotFileReport.inline` from the
- * worker to the coordinator, which writes each source file once (D113).
+ * worker to the coordinator, which writes each source file once.
  * @public
  */
 export interface InlineSnapshotEdit {
@@ -134,6 +140,7 @@ export interface InlineSnapshotEdit {
  * @public
  */
 export interface InlineSnapshotWriteOptions {
+  /** The project root. */
   readonly rootDir: string
   /** The formatter's module, an absolute path, or `null` for none (`SnapshotPolicy.inline.prettierPath`). */
   readonly prettierPath: string | null
@@ -161,8 +168,11 @@ export type InlineSnapshotWriterFactory = () => InlineSnapshotWriter
  * @public
  */
 export interface SnapshotResolver {
+  /** The snapshot file for a test file. */
   resolveSnapshotPath(testPath: string): string
+  /** The test file for a snapshot file. */
   resolveTestPath(snapshotPath: string): string
+  /** A test path used to check that the two functions are inverses of each other. */
   readonly testPathForConsistencyCheck: string
 }
 
@@ -186,10 +196,13 @@ export interface SnapshotViewMatchOptions {
    * takes back what the attempt did; absent outside a test.
    */
   readonly testId?: string | undefined
+  /** The value to compare. */
   readonly received: unknown
   /** The snapshot's key; absent or `''`, the policy's key of the name and its count. */
   readonly key?: string | undefined
+  /** The snapshot written in the source, for an inline assertion. */
   readonly inlineSnapshot?: string | undefined
+  /** Whether the snapshot is written in the test's source. */
   readonly isInline: boolean
   /** The test is expected to fail: a mismatch keeps what is stored. */
   readonly testFailing?: boolean | undefined
@@ -205,9 +218,11 @@ export interface SnapshotViewMatchOptions {
  * @public
  */
 export interface SnapshotViewMatchResult {
+  /** Whether the received value matched. */
   readonly pass: boolean
   /** The 1-based count of this snapshot in its test name. */
   readonly count: number
+  /** The snapshot's key in the `.snap` file. */
   readonly key: string
   /** The received value, serialized, without the extra line breaks; `''` on a pass. */
   readonly actual: string
@@ -270,30 +285,36 @@ export interface SnapshotViewSource {
 export type SnapshotViewFactory = (state: SnapshotViewSource) => object
 
 /**
- * The `snapshot` slice, read by `@provino/snapshot` (Track 7).
+ * The `snapshot` slice, read by `@provino/snapshot`.
  * @public
  */
 export interface SnapshotPolicy {
+  // research: track-01 L215, track-07 L468, track-11 L520
   /**
    * First line of a `.snap` file. Jest: `// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing`.
    * Vitest: `// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html`.
-   * research: track-01 L215, track-07 L468, track-11 L520
    */
   readonly header: string
-  /** Builds snapshot keys. Jest: `` `${name} ${n}` ``. Vitest: the same. research: track-01 L216 */
+  // research: track-01 L216
+  /** Builds snapshot keys. Jest: `` `${name} ${n}` ``. Vitest: the same. */
   readonly key: Behaviour<SnapshotKey>
-  /** Joins name parts inside a snapshot key. Jest: `' '`. Vitest: `' > '`. research: track-07 L469 */
+  // research: track-07 L469
+  /** Joins name parts inside a snapshot key. Jest: `' '`. Vitest: `' > '`. */
   readonly keyJoin: string
-  /** Joins a snapshot hint to its name. Jest: `': '`. Vitest: `' > '`. research: track-07 L469 */
+  // research: track-07 L469
+  /** Joins a snapshot hint to its name. Jest: `': '`. Vitest: `' > '`. */
   readonly hintJoin: string
-  /** Snapshot directory name. Jest: `__snapshots__`. Vitest: the same. research: track-01 L217 */
+  // research: track-01 L217
+  /** Snapshot directory name. Jest: `__snapshots__`. Vitest: the same. */
   readonly dirName: string
-  /** Snapshot file extension. Jest: `.snap`. Vitest: the same. research: track-01 L217 */
+  // research: track-01 L217
+  /** Snapshot file extension. Jest: `.snap`. Vitest: the same. */
   readonly extension: string
+  // research: track-01 L218, track-07 L474
   /**
-   * pretty-format options for snapshots. Track 7 adds `maxOutputLength` (`null` = unlimited).
+   * pretty-format options for snapshots. `maxOutputLength` is Provino's addition (`null` = unlimited).
    * Jest: `escapeString` `false`, `printBasicPrototype` `false`, no limit.
-   * Vitest: the same, `maxOutputLength` 2**27. research: track-01 L218, track-07 L474
+   * Vitest: the same, `maxOutputLength` 2**27.
    */
   readonly format: {
     readonly escapeString: boolean
@@ -305,46 +326,52 @@ export interface SnapshotPolicy {
      */
     readonly extra: Readonly<Record<string, JsonValue>>
   }
-  /** Snapshot serializer modules, each with a default-exported pretty-format plugin. Jest: user list. Vitest: user list. research: track-01 L219 */
+  // research: track-01 L219
+  /** Snapshot serializer modules, each with a default-exported pretty-format plugin. Jest: user list. Vitest: user list. */
   readonly serializers: readonly string[]
+  // research: track-01 L220, track-07 L472
   /**
    * Whether obsolete snapshots fail the run, locally (update mode `new`) and when nothing may be
-   * written (`none`, CI); a run that rewrites (`all`, `-u`) never fails on them. Track 1 lists
-   * `report` for both; Track 7's detail is used. Jest: `true` / `true`. Vitest: `false` / `true`.
-   * research: track-01 L220, track-07 L472
+   * written (`none`, CI); a run that rewrites (`all`, `-u`) never fails on them. Jest: `true` / `true`. Vitest: `false` / `true`.
    */
   readonly obsolete: { readonly failLocal: boolean; readonly failCI: boolean }
+  // T11.16 records it.
   /**
    * Whether a run looks for snapshot files no test file has, after its files ran (Jest's
    * `cleanup`): `report` counts them as removed files (and deletes them under `all`), `ignore`
-   * leaves them. Jest: `report`. Vitest: `ignore` until T11.16 records what it does. Provino's
+   * leaves them. Jest: `report`. Vitest: `ignore` until what it does is recorded. Provino's
    * own key.
    */
   readonly obsoleteFiles: 'report' | 'ignore'
+  // D61.
   /**
    * When a snapshot that differs from the stored one fails its test. `end-of-test`: the matcher
    * records the failure and the test goes on, failing when it ends (Jest's snapshot matchers call
-   * `dontThrow()` first, DV32). `throw`: the call throws, as any failed matcher does (Vitest,
-   * D61). Jest and neutral: `end-of-test`. Vitest: `throw` (D61).
+   * `dontThrow()` first). `throw`: the call throws, as any failed matcher does (Vitest). Jest and neutral: `end-of-test`. Vitest: `throw`.
    */
   readonly mismatch: 'end-of-test' | 'throw'
-  /** Snapshot update mode in CI. Jest: `none`. Vitest: `none`. research: track-01 L220, track-07 L473 */
+  // research: track-01 L220, track-07 L473
+  /** Snapshot update mode in CI. Jest: `none`. Vitest: `none`. */
   readonly ciUpdate: 'new' | 'none'
-  /** An environment variable that turns on snapshot updates, or `null`. Jest: `null`. Vitest: `'UPDATE_SNAPSHOT'`. research: track-07 L473 */
+  // research: track-07 L473
+  /** An environment variable that turns on snapshot updates, or `null`. Jest: `null`. Vitest: `'UPDATE_SNAPSHOT'`. */
   readonly updateEnvVar: string | null
-  /** How a thrown error is stored by `toThrowErrorMatchingSnapshot`. Jest: `message`. Vitest: `error`. research: track-07 L470 */
+  // research: track-07 L470
+  /** How a thrown error is stored by `toThrowErrorMatchingSnapshot`. Jest: `message`. Vitest: `error`. */
   readonly throwErrorBody: 'message' | 'error'
+  // research: track-07 L471
   /**
    * Inline snapshot layout: indentation, and whether Prettier formats the edit.
-   * Jest: `column0`, Prettier from `prettierPath`. Vitest: `call`, none. research: track-07 L471
+   * Jest: `column0`, Prettier from `prettierPath`. Vitest: `call`, none.
    */
   readonly inline: {
     readonly indent: 'column0' | 'call'
     readonly formatter: 'prettier' | 'none'
+    // T7.11 builds the Vitest half.
     /**
      * Writes inline snapshots into the source, in the coordinator, or `null`: an inline snapshot
-     * that would be written fails instead. Jest: `@provino/dialect-jest/inline-snapshots`
-     * `jestInlineSnapshotWriter`. Vitest: `null` until T7.11's Vitest half. Provino's own key.
+     * that would be written fails instead. Jest: `@provino/dialect-jest/internal/inline-snapshots`
+     * `jestInlineSnapshotWriter`. Vitest: `null` until the Vitest writer exists. Provino's own key.
      */
     readonly writer: Behaviour<InlineSnapshotWriterFactory> | null
     /**
@@ -360,22 +387,25 @@ export interface SnapshotPolicy {
    * `@vitest/pretty-format` 5.0. Provino's own key.
    */
   readonly printer: Behaviour<SnapshotPrinterFactory> | null
-  /** Custom snapshot path resolver, or `null` for `<dir>/<dirName>/<file><extension>`. Jest: `snapshotResolver`. Vitest: `resolveSnapshotPath`. research: track-07 L475 */
+  // research: track-07 L475
+  /** Custom snapshot path resolver, or `null` for `<dir>/<dirName>/<file><extension>`. Jest: `snapshotResolver`. Vitest: `resolveSnapshotPath`. */
   readonly resolvePath: Behaviour<ResolveSnapshotPath> | null
+  // T11.16 owns `resolveSnapshotPath`.
   /**
    * Builds the resolver of a project that names its own resolver module
    * (`SerializedProjectConfig.snapshotResolver`), or `null`: such a project is refused. Jest:
-   * `@provino/dialect-jest/runtime` `jestSnapshotResolver` (`SnapshotResolver.ts`). Vitest: `null`
-   * (its `resolveSnapshotPath` is T11.16's). Provino's own key.
+   * `@provino/dialect-jest/internal/runtime` `jestSnapshotResolver` (`SnapshotResolver.ts`). Vitest: `null`
+   * (its `resolveSnapshotPath` is not read yet). Provino's own key.
    */
   readonly resolverFactory: Behaviour<SnapshotResolverFactory> | null
+  // T7.6 records it.
   /**
    * The shape a matcher's `this.snapshotState` has, or `null` for the file's snapshot state
-   * itself. Jest: `@provino/dialect-jest/runtime` `jestSnapshotStateView`, the members of
+   * itself. Jest: `@provino/dialect-jest/internal/runtime` `jestSnapshotStateView`, the members of
    * jest-snapshot 30.5's `SnapshotState` that a matcher outside Jest reads, writes and calls
    * (`_counters`, `_updateSnapshot`, the four counts, `match`, `fail`, ...: jest-image-snapshot,
-   * and jest-snapshot's own matchers called from a custom one). Vitest: `null` until T7.6 records
-   * what its matchers read. Provino's own key.
+   * and jest-snapshot's own matchers called from a custom one). Vitest: `null` until what its matchers read
+   * is recorded. Provino's own key.
    */
   readonly contextView: Behaviour<SnapshotViewFactory> | null
 }

@@ -6,7 +6,7 @@ import type { ModuleRef } from './policy/behaviour.ts'
 
 /**
  * What kind of reference is being resolved. `import-meta-resolve` is `import.meta.resolve`
- * (Track 2). A mock call's specifier resolves as the kind `ModulePolicy.mockResolveKind` names.
+ *. A mock call's specifier resolves as the kind `ModulePolicy.mockResolveKind` names.
  * @public
  */
 export type ResolveKind = 'import' | 'require' | 'dynamic-import' | 'import-meta-resolve'
@@ -18,8 +18,9 @@ export type ResolveKind = 'import' | 'require' | 'dynamic-import' | 'import-meta
 export interface ResolveContext {
   /** The importing file, absolute. */
   readonly importer: string
+  /** Whether the import is `import`, `require` or another kind of edge. */
   readonly kind: ResolveKind
-  /** Environment conditions (Track 8); the kind's own condition is appended by the resolver. */
+  /** Environment conditions; the kind's own condition is appended by the resolver. */
   readonly conditions: readonly string[]
 }
 
@@ -52,6 +53,7 @@ export type ResolveResult =
  * @public
  */
 export interface MapperHit {
+  /** Targets to try, in order. */
   readonly candidates: readonly string[]
   /** What happens when no candidate resolves. Jest's `moduleNameMapper` is `error`. */
   readonly onMiss: 'error' | 'continue'
@@ -62,12 +64,14 @@ export interface MapperHit {
 }
 
 /**
- * One mapping rule set from a dialect adapter (Track 11). Mappers run in order; the first hit
+ * One mapping rule set from a dialect adapter. Mappers run in order; the first hit
  * wins.
  * @public
  */
 export interface ModuleMapper {
+  /** Identifies the mapper in errors. */
   readonly id: string
+  /** Returns the candidates for `specifier`, or `null` when the rule does not apply. */
   map(specifier: string, context: ResolveContext): MapperHit | null
 }
 
@@ -83,7 +87,9 @@ export type ModuleMapperFactory = (options: JsonValue) => ModuleMapper
  * @public
  */
 export interface SerializedModuleMapper {
+  /** The ref of the function that builds the mapper. */
   readonly factory: ModuleRef<ModuleMapperFactory>
+  /** The data the factory is called with. */
   readonly options: JsonValue
 }
 

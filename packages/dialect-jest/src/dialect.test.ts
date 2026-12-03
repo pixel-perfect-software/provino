@@ -37,6 +37,13 @@ test('the teardown timeout is Provino`s own: 5000 ms, the hook timeout', () => {
   assert.equal(resolved.core.timeouts.teardown, resolved.core.timeouts.hook)
 })
 
+// Lazy variables are Provino's own API, so `lazy.readInBeforeAll` is Provino's: a test-scoped value
+// read in a suite hook is `LAZY_SCOPE`, as under the neutral policy. T1.7 claims it as own.
+test('readInBeforeAll is Provino`s own: a test-scoped read in a suite hook is an error', () => {
+  assert.equal(resolved.lazy.readInBeforeAll, 'error')
+  assert.equal(resolved.lazy.readInBeforeAll, neutralPolicy.lazy.readInBeforeAll)
+})
+
 test('the mock slice is whole, so no `mock.*` key is left at the neutral value', () => {
   assert.deepEqual(Object.keys(jestMockPolicy).sort(), Object.keys(neutralPolicy.mock).sort())
   assert.deepEqual(
@@ -181,7 +188,7 @@ test('the module slice: a missing export reads undefined, and the registry texts
 test('the name-mapper miss text is a ref to the runtime export (mapperMiss)', async () => {
   const ref = resolved.module.mapperMiss
   assert.deepEqual(ref, {
-    module: import.meta.resolve('@provino/dialect-jest/runtime'),
+    module: import.meta.resolve('@provino/dialect-jest/internal/runtime'),
     export: 'formatMapperMiss',
   })
   assert.equal(typeof (await createBehaviourLoader().load(ref as never)), 'function')
@@ -190,12 +197,12 @@ test('the name-mapper miss text is a ref to the runtime export (mapperMiss)', as
 test('a failing global hook is reported by the leaf entry, not the worker’s whole runtime (globalSetup.failure)', async () => {
   const ref = resolved.orchestrator.globalSetup.failure
   assert.deepEqual(ref, {
-    module: import.meta.resolve('@provino/dialect-jest/global-setup'),
+    module: import.meta.resolve('@provino/dialect-jest/internal/global-setup'),
     export: 'globalSetupFailure',
   })
   assert.notEqual(
     (ref as { module: string }).module,
-    import.meta.resolve('@provino/dialect-jest/runtime'),
+    import.meta.resolve('@provino/dialect-jest/internal/runtime'),
     'the coordinator loads this one: ./runtime costs about 57 ms before the first worker',
   )
   const failure = await createBehaviourLoader().load(ref as never)
@@ -323,7 +330,7 @@ test('the inline snapshot writer ref loads (B23d B1)', async () => {
 })
 
 test('Jest’s changed-file and affected-test keys are refs into the coordinator leaf, with Jest’s selection rules (B23c)', async () => {
-  const leaf = import.meta.resolve('@provino/dialect-jest/affected')
+  const leaf = import.meta.resolve('@provino/dialect-jest/internal/affected')
   const { orchestrator } = resolved
   assert.deepEqual(orchestrator.changedFiles, { module: leaf, export: 'jestChangedFiles' })
   assert.deepEqual(orchestrator.affected.extractor, {

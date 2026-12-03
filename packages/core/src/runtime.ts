@@ -46,6 +46,13 @@ import { createRunRegistry } from './internal/run-registry.ts'
 import { createLazyHost } from './lazy-host.ts'
 
 /**
+ * The `AbortSignal` that was global when core loaded, as `capturedTimers` are: a DOM environment
+ * (happy-dom) puts its window's own class on the global, while the file's signal the worker passes
+ * is still Node's, so a check against the global read late would refuse it.
+ */
+const CapturedAbortSignal: typeof AbortSignal = globalThis.AbortSignal
+
+/**
  * What a runtime is built from.
  * @public
  */
@@ -127,6 +134,18 @@ export interface RunFileOptions {
    * function: anything else fails the file (`CORE_INVALID_ARGUMENT`) before it is imported.
    */
   readonly lifecycle?: LifecycleListener
+  /**
+   * Cancels the file when it aborts (T5.12, a test-level `bail` or the coordinator going away),
+   * from the moment `runFile` is called, collection included: the running tests' pending bodies
+   * are given up and their signals aborted (`CORE_CANCELLED`, whose message is the abort reason's
+   * message), and every test that has not started, or whose body was given up, ends `skip` with
+   * `skipReason: 'cancelled'`. A test that already failed keeps its failure, and no retry or
+   * repeat starts. Hooks, teardowns and callbacks of what started still run. It is also the file's
+   * `FileHandle.signal` (a file-scoped lazy value's `signal`). `runFile` stops listening when the
+   * file ends. Anything but an `AbortSignal` fails the file (`CORE_INVALID_ARGUMENT`) before it
+   * is imported.
+   */
+  readonly signal?: AbortSignal
 }
 
 /**
@@ -339,6 +358,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     if (fileOptions.lifecycle !== undefined && typeof fileOptions.lifecycle !== 'function') {
       throw invalid('lifecycle', `expected a function, got ${describeType(fileOptions.lifecycle)}`)
     }
+    if (fileOptions.signal !== undefined && !(fileOptions.signal instanceof CapturedAbortSignal)) {
+      throw invalid('signal', `expected an AbortSignal, got ${describeType(fileOptions.signal)}`)
+    }
     if (collectOnly !== undefined && collectOnly !== true) {
       throw invalid('collectOnly', `expected true, got ${describeType(collectOnly)}`)
     }
@@ -428,7 +450,11 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       throw new CoreError('CORE_BUSY', `"${busy.path}" is still collecting or running`)
     }
     const relativePath = relative(options.rootDir, path).split(sep).join('/')
-    const file = newFileState(path, relativePath, new AbortController().signal)
+    // Read as given only once it is known to be one (`finalizeOptionsFor` refuses anything else).
+    const signal =
+      fileOptions.signal instanceof CapturedAbortSignal ? fileOptions.signal : undefined
+    const file = newFileState(path, relativePath, signal ?? new AbortController().signal)
+    const cancel = (): void => executor.cancel(signal?.reason)
     const fileId = isFileId(fileOptions.fileId)
       ? fileOptions.fileId
       : fileIdOf(projectName, relativePath)
@@ -446,6 +472,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
         // throws here (that, or `finalize`), the file reports no tasks and the error, is not run,
         // and still gets its `file-collect-end` and `file-end`.
         const filters = finalizeOptionsFor(relativePath, fileOptions)
+        // From here a cancel takes effect, whenever it comes: before the file loads, while it
+        // collects, or while it runs.
+        if (signal?.aborted === true) cancel()
+        else signal?.addEventListener('abort', cancel, { once: true })
         shuffle = shuffleFor(relativePath, fileOptions)
         file.lifecycle = fileOptions.lifecycle
         if (file.lifecycle !== undefined) {
@@ -489,6 +519,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       // listener, a root `aroundAll` that never ran the suite.
       file.errors.push(...(await deadlines.drain(file.handle.teardowns)))
       collector.release(file)
+      signal?.removeEventListener('abort', cancel)
+      executor.endCancel()
       defaults.ms = undefined
       retryDefaults.value = undefined
       requestedTimeout = undefined

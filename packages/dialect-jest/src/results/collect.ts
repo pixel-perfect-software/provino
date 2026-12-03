@@ -428,14 +428,16 @@ export function createJestResults<Config extends ProjectConfigLike>(
       // An attempt that is retried: jest-circus reports its `test_done` with what the attempt left,
       // `invocations` the attempts so far (the hook-order recording). A test's own retry follows a
       // failure; a dropped describe attempt (`entireDescribe`) is reported for every test in it,
-      // passed or failed, with its passing assertions (`cli/retry-entire-describe-reporter`).
+      // passed or failed, with its passing assertions (`cli/retry-entire-describe-reporter`). A
+      // todo test's dropped attempt reaches here as a skipped one: circus reports its `test_done`
+      // as a todo (`cli/retry-entire-describe-todo`).
       const shown: TestRecord =
         retried === undefined
           ? known
           : {
               ...known,
               result: {
-                state: retried.state,
+                state: known.task.mode === 'todo' ? 'todo' : retried.state,
                 durationMs: 0,
                 startTime: 0,
                 errors: retried.errors,

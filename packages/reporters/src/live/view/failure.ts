@@ -7,11 +7,10 @@
 import { open } from 'node:fs/promises'
 import { isAbsolute, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { SerializedError, SourceLocation } from '@provino/types'
+import type { SerializedError, SourceLocation, TextStyle } from '@provino/types'
 import { CUT_NOTE, MAX_ERROR_TEXT } from '../../internal/clean-text.ts'
 import { posixRelative } from '../../internal/posix-relative.ts'
 import { frameLocation } from '../../internal/views/location.ts'
-import type { Style } from '../../style.ts'
 import { formatError, userFrames } from '../../text/format.ts'
 import type { FailedTest } from '../model/state.ts'
 import { hyperlink } from '../terminal/ansi.ts'
@@ -39,13 +38,13 @@ export const TITLE_SEPARATOR: string = ' › '
  */
 export interface FailureContext {
   readonly glyphs: Glyphs
-  readonly style: Style
+  readonly style: TextStyle
   readonly columns: number
   readonly hyperlinks: boolean
   /** The run's root: paths show relative to it, and links point inside it. */
   readonly cwd: string
   /** Colour is drawn: SGR sequences in a test's text stay (they are dropped otherwise). */
-  readonly colour: boolean
+  readonly color: boolean
 }
 
 /**
@@ -135,10 +134,10 @@ function indented(text: string, spaces: number): string[] {
 }
 
 /** Error text without its stack (the location says where), cleaned, capped. */
-function errorsText(errors: readonly SerializedError[], colour: boolean): string {
+function errorsText(errors: readonly SerializedError[], color: boolean): string {
   let text = errors.map((error) => formatError(error, false)).join('\n\n')
   if (text.length > MAX_ERROR_TEXT) text = `${text.slice(0, MAX_ERROR_TEXT)}${CUT_NOTE}`
-  return cleanText(text, colour)
+  return cleanText(text, color)
 }
 
 /**
@@ -155,7 +154,7 @@ export function failureLines(
   const { style } = context
   const room = Math.max(10, context.columns - 1 - 5)
   const lines = [`   ${style.red('●')} ${style.bold(titleOf(failure))}`]
-  lines.push(...indented(errorsText(failure.errors, context.colour), 5))
+  lines.push(...indented(errorsText(failure.errors, context.color), 5))
   const { where } = place
   if (where !== undefined) {
     lines.push(`     ${style.dim('›')} ${locationText(where, context)}`)
@@ -180,7 +179,7 @@ export function errorBlockLines(
   const { style } = context
   return [
     `   ${style.red('●')} ${style.bold(cleanText(title, false))}`,
-    ...indented(errorsText(errors, context.colour), 5),
+    ...indented(errorsText(errors, context.color), 5),
     '',
   ]
 }

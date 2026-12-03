@@ -39,7 +39,7 @@ test('addOnFailure finds an AddOnError down a cause chain, and a missing add-on 
   )
   const other = new AddOnError('PROVINO_DIALECT_OTHER_PROVINO', 'jest', 'two engines')
   assert.equal(addOnFailure(new Error('wrapped', { cause: other })), other)
-  // A config file's own `import 'provino/jest'` without the add-on: Node's error, under the config's.
+  // A config file's own import of the add-on, not installed: Node's error, under the config's.
   const found = addOnFailure(new Error('config', { cause: notFound('@provino/dialect-jest') }))
   assert.equal(found?.code, 'PROVINO_DIALECT_NOT_INSTALLED')
   assert.equal(found?.dialect, 'jest')

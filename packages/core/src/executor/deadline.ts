@@ -90,6 +90,12 @@ export interface DeadlineOptions {
    * event's time): saves reading it again. Default: `now()` as the call starts.
    */
   readonly start?: number | undefined
+  /**
+   * The attempt whose `abandon` gives this call up while the thenable it returned is pending (a
+   * test body, for a cancel): the deadline's promise rejects with what `abandon` is given, as at a
+   * timeout. Only such a call builds the closure.
+   */
+  readonly abandons?: Abortable | undefined
 }
 
 /**
@@ -125,6 +131,15 @@ export function withDeadline(invoke: () => unknown, options: DeadlineOptions): P
     const disarm = bounded
       ? armDeadline(Math.max(1, Math.ceil(timeoutMs - (now() - start))), options.timers, timeout)
       : disarmed
+    const abandons = options.abandons
+    if (abandons !== undefined) {
+      abandons.abandon = (error) => {
+        if (settled) return
+        settled = true
+        disarm()
+        reject(error)
+      }
+    }
     const finish = (settle: () => void): void => {
       disarm()
       if (settled) return
@@ -166,6 +181,8 @@ const TIMEOUT_MESSAGES: Readonly<Record<TimeoutSubject, (ms: number) => string>>
 /** A test attempt, whose signal a timeout aborts. */
 interface Abortable {
   readonly controller: AbortController
+  /** Gives up its pending body (`DeadlineOptions.abandons`); set while that call's promise is pending. */
+  abandon?: ((error: unknown) => void) | undefined
 }
 
 /** How one user call is bounded. */
@@ -215,6 +232,8 @@ class CallBound implements DeadlineOptions {
   readonly timers: RealTimers
   readonly now: () => number
   readonly start: number | undefined
+  /** A test body's attempt: a cancel gives the body up through it. */
+  readonly abandons: Abortable | undefined
   readonly #spec: DeadlineCall
   readonly #format: FormatTimeout | undefined
 
@@ -231,6 +250,7 @@ class CallBound implements DeadlineOptions {
     this.timers = timers
     this.now = now
     this.start = spec.start
+    this.abandons = spec.what === 'test' ? spec.attempt : undefined
     this.#format = format
   }
 

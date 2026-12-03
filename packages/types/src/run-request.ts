@@ -7,16 +7,18 @@ import type { Diagnostic } from './dialect.ts'
  * @public
  */
 export interface FileFilter {
+  /** How `value` is matched: as a regular expression, a substring, an exact path, or a path with a line. */
   readonly kind: 'regex' | 'substring' | 'path' | 'pathLine'
+  /** The filter text. */
   readonly value: string
+  /** The line, for a `pathLine` filter. */
   readonly line?: number
   /** A `substring` or `pathLine` filter's path part selects files without regard to case (the dialect says); the lines of a `pathLine` filter resolve its path case-sensitively. */
   readonly ignoreCase?: boolean
 }
 
 /**
- * What a command line asks a run to be. Each dialect's CLI parses its own flags into one of these
- * (Track 11 F5), and `provino` layers it over a project: a field that is absent leaves the
+ * What a command line asks a run to be. Each dialect's CLI parses its own flags into one of these, and `provino` layers it over a project: a field that is absent leaves the
  * project's own setting. A flag that is also a config key (`bail`, `forceExit`,
  * `detectOpenHandles`) is not here: the dialect's config reader merges it into the project's
  * settings, and that is the one place a run reads it.
@@ -31,6 +33,7 @@ export interface RunRequest {
   readonly mode: 'run' | 'list-files' | 'show-config' | 'clear-cache'
   /** `--listTests --json`: print a JSON array instead of one path per line. */
   readonly json: boolean
+  /** The file filters from the command line. A file is kept when it matches any of them, but `path` filters override the rest: with one, only the files at those paths run. */
   readonly fileFilters: readonly FileFilter[]
   /** `-t`: a regular expression's source, matched against a test's full name. */
   readonly namePattern?: string
@@ -54,7 +57,7 @@ export interface RunRequest {
    * `--color` / `--colors` and `--no-color`: colour the output on or off whatever the terminal and
    * the environment say; absent when not given (`FORCE_COLOR`, `NO_COLOR` and the terminal decide).
    */
-  readonly colour?: boolean
+  readonly color?: boolean
 }
 
 /**
@@ -72,5 +75,6 @@ export interface CliDialect<Argv = unknown> {
     readonly argv: Argv
     readonly diagnostics: readonly Diagnostic[]
   }
+  /** Turns what `parse` returned into a `RunRequest`. */
   toRunRequest(argv: Argv): RunRequest
 }

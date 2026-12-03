@@ -1,4 +1,4 @@
-// The public API of @provino/dialect-jest/node (B14b): the Jest config reader and `jestNodeDialect`.
+// The entry @provino/dialect-jest/internal/node (B14b): the Jest config reader and `jestNodeDialect`.
 import {
   createJestConfigReader,
   findJestConfig,
@@ -29,7 +29,7 @@ import {
   readJestConfig,
   readJestConfigs,
   resolveJestConfigPath,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import type {
   CliDialect,
   ConfigReader,
@@ -131,12 +131,12 @@ import type {
   JestReporterPlanOptions,
   JestReporterStep,
   NormalizeOptions,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import {
   createJestReporterHost,
   jestReporterPlan,
   loadJestReporters,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import type { Reporter } from '@provino/types'
 
 expectTypeOf(jestReporterPlan).returns.toEqualTypeOf<JestReporterPlan>()

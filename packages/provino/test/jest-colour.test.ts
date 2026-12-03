@@ -26,13 +26,13 @@ const { outputFor } = (await import(
     env: Record<string, string | undefined>
     stderr: object
     ci: boolean
-    colour?: boolean | undefined
-  }) => { colour: boolean }
+    color?: boolean | undefined
+  }) => { color: boolean }
 }
 
 // jest-message-util is the Jest add-on's dependency since B27f (D187), so it is reached through it.
 const here = createRequire(import.meta.url)
-const dialect = createRequire(here.resolve('@provino/dialect-jest/node'))
+const dialect = createRequire(here.resolve('@provino/dialect-jest/internal/node'))
 const fromMessageUtil = createRequire(dialect.resolve('jest-message-util/package.json'))
 const fromChalk = createRequire(fromMessageUtil.resolve('chalk/package.json'))
 const SUPPORTS_COLOR = fromChalk.resolve('supports-color')
@@ -58,8 +58,8 @@ function ours(flag: boolean | undefined, env: Record<string, string>): boolean {
     env: environment,
     stderr: { isTTY: true },
     ci: false,
-    colour: jestColourRequest(environment, flag),
-  }).colour
+    color: jestColourRequest(environment, flag),
+  }).color
 }
 
 describe.concurrent('provino jest colour follows supports-color, as Jest does', () => {

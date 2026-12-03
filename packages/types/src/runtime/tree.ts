@@ -15,8 +15,11 @@ export type TaskId = string & { readonly __brand: 'TaskId' }
  * @public
  */
 export interface SourceLocation {
+  /** Path of the source file. */
   readonly file: string
+  /** 1-based line number; 0 means unknown. */
   readonly line: number
+  /** 1-based column number; 0 means unknown. */
   readonly column: number
 }
 
@@ -33,7 +36,8 @@ export type RunMode = 'run' | 'skip' | 'only' | 'todo'
 export type TaskState = 'queued' | 'running' | 'pass' | 'fail' | 'skip' | 'todo'
 
 /**
- * Why a test was skipped, when the runner can say (Track 12 needs it for parity).
+ * Why a test was skipped, when the runner can say (parity checks need it). `cancelled`: the
+ * file was cancelled (a test-level `bail`) before the test ran or while its body ran.
  * @public
  */
 export type SkipReason =
@@ -42,6 +46,7 @@ export type SkipReason =
   | 'name-filter'
   | 'condition'
   | 'dynamic'
+  | 'cancelled'
   | 'unknown'
 
 /**
@@ -49,14 +54,21 @@ export type SkipReason =
  * @public
  */
 export interface TaskBase {
+  /** The task's id, unique within the run. */
   readonly id: TaskId
   /** `null` for a file. */
   readonly parentId: TaskId | null
+  /** The id of the file task this task belongs to. */
   readonly fileId: TaskId
+  /** The title given to `describe` or `test`; for a file, its path relative to the project root. */
   readonly name: string
+  /** One of `run`, `skip`, `only` or `todo`. */
   readonly mode: RunMode
+  /** Where the task is declared, or `null` when no location is known. */
   readonly location: SourceLocation | null
+  /** The tags given to the task. */
   readonly tags: readonly string[]
+  /** Free-form JSON metadata attached to the task. */
   readonly meta: Readonly<Record<string, JsonValue>>
 }
 
@@ -65,10 +77,13 @@ export interface TaskBase {
  * @public
  */
 export interface FileTask extends TaskBase {
+  /** Always `file`. */
   readonly type: 'file'
   /** POSIX, relative to the project root. */
   readonly path: string
+  /** Name of the project the file belongs to. */
   readonly projectName: string
+  /** Ids of the file's top-level suites and tests, in declaration order. */
   readonly children: readonly TaskId[]
 }
 
@@ -77,10 +92,15 @@ export interface FileTask extends TaskBase {
  * @public
  */
 export interface SuiteTask extends TaskBase {
+  /** Always `suite`. */
   readonly type: 'suite'
+  /** Ids of the suite's suites and tests, in declaration order. */
   readonly children: readonly TaskId[]
+  /** Whether the suite was made by `describe.each`. */
   readonly each: boolean
+  /** Whether the suite's tests run concurrently. */
   readonly concurrent: boolean
+  /** Whether the suite's children run in random order. */
   readonly shuffle: boolean
 }
 
@@ -89,6 +109,7 @@ export interface SuiteTask extends TaskBase {
  * @public
  */
 export interface TestTask extends TaskBase {
+  /** Always `test`. */
   readonly type: 'test'
   /** Describe titles, then the test title. No file name, never joined. */
   readonly fullName: readonly string[]
@@ -97,13 +118,17 @@ export interface TestTask extends TaskBase {
    * 12's test identity; `testKey` in `@provino/harness` uses the same rule).
    */
   readonly dupIndex: number
+  /** Whether the test was made by `test.each`. */
   readonly each: boolean
+  /** Whether the test runs concurrently with its siblings. */
   readonly concurrent: boolean
   /** `test.failing` (Jest) or `test.fails` (Vitest). */
   readonly expectFail: boolean
+  /** The test's timeout in milliseconds. */
   readonly timeoutMs: number
   /** Retries configured for the test, not the attempt number. */
   readonly retry: number
+  /** How many extra times the test is repeated. */
   readonly repeats: number
 }
 
@@ -124,15 +149,22 @@ export interface SerializedError {
    * its extra fields (`code`, `diff`, …) instead of rejecting them.
    */
   readonly __record?: never
+  /** The error's `name`. */
   readonly name: string
+  /** The error's `message`. */
   readonly message: string
+  /** The error's `stack`, when it had one. */
   readonly stack?: string
+  /** The error's `code`, when it had one. */
   readonly code?: string
+  /** The error's `cause`, serialized. */
   readonly cause?: SerializedError
+  /** The errors of an `AggregateError`, serialized. */
   readonly errors?: readonly SerializedError[]
+  // T7.6.
   /**
    * The diff a dialect's runner shows under the message, as text: the thrown value's own string
-   * `diff` (the Vitest dialect's failures carry Vitest's `processError` diff, T7.6).
+   * `diff` (the Vitest dialect's failures carry Vitest's `processError` diff).
    */
   readonly diff?: string
   /**
@@ -156,6 +188,7 @@ export interface SerializedError {
    * Set beside `details` only, and absent when none was.
    */
   readonly enumerableFields?: readonly ('name' | 'message' | 'stack')[]
+  /** Where the error was thrown from in the user's code, when known. */
   readonly location?: SourceLocation
 }
 
@@ -189,14 +222,19 @@ export interface LazyEvaluation {
  * @public
  */
 export interface TaskResult {
+  /** One of `queued`, `running`, `pass`, `fail`, `skip` or `todo`. */
   readonly state: TaskState
+  /** How long the task took, in milliseconds. */
   readonly durationMs: number
   /** Monotonic ms, the same clock as each event's `t`. */
   readonly startTime: number
+  /** The errors the task ended with. */
   readonly errors: readonly SerializedError[]
   /** Errors from earlier attempts, kept when the policy says so (`core.retry.keepEarlierErrors`). */
   readonly retryErrors: readonly SerializedError[]
+  /** How many attempts ran, retries included. */
   readonly attempts: number
+  /** Which repeat this result is for, counting from 0. */
   readonly repeatIndex: number
   /** `expect` calls made. */
   readonly assertions: number

@@ -1,6 +1,8 @@
 // The public API of provino/node.
-import type { PoolKind, Reporter, RunSummary } from '@provino/types'
+
+import type { Dialect } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
+import type { PoolKind } from 'provino/config'
 import {
   type HtmlChoiceOptions,
   type JUnitChoiceOptions,
@@ -11,6 +13,7 @@ import {
   type RunResult,
   run,
 } from 'provino/node'
+import type { Reporter, RunSummary } from 'provino/reporters'
 
 // The entry exports `run` and nothing else as a value.
 expectTypeOf<keyof typeof import('provino/node')>().toEqualTypeOf<'run'>()
@@ -25,27 +28,26 @@ expectTypeOf<RunOptions['config']>().toEqualTypeOf<string>()
 expectTypeOf<RunOptions['pool']>().toEqualTypeOf<PoolKind | undefined>()
 expectTypeOf<RunOptions['maxWorkers']>().toEqualTypeOf<number | undefined>()
 expectTypeOf<RunOptions['reporters']>().toEqualTypeOf<readonly ReporterChoice[] | undefined>()
+expectTypeOf<RunOptions['dialects']>().toEqualTypeOf<readonly Dialect[] | undefined>()
 expectTypeOf<RunOptions['signal']>().toEqualTypeOf<AbortSignal | undefined>()
 expectTypeOf<RunOptions['stderr']>().toEqualTypeOf<NodeJS.WritableStream | undefined>()
-expectTypeOf<RunOptions['stdout']>().toEqualTypeOf<{ write(chunk: string): unknown } | undefined>()
+// stdout and stderr are the same type (D235's freeze, B31 item 12).
+expectTypeOf<RunOptions['stdout']>().toEqualTypeOf<NodeJS.WritableStream | undefined>()
+expectTypeOf<RunOptions['stdout']>().toEqualTypeOf<RunOptions['stderr']>()
+// The views are the provino reporter's options, given once: `['provino', { tree: true }]`.
+expectTypeOf<RunOptions>().not.toHaveProperty('views')
 
 // What a reporter choice can be.
 expectTypeOf<'default'>().toExtend<ReporterChoice>()
 expectTypeOf<'normalized-json'>().toExtend<ReporterChoice>()
 expectTypeOf<readonly ['normalized-json', NormalizedJsonChoiceOptions]>().toExtend<ReporterChoice>()
 expectTypeOf<Reporter>().toExtend<ReporterChoice>()
-for (const name of [
-  'verbose',
-  'dot',
-  'agent',
-  'github-actions',
-  'summary',
-  'json',
-  'junit',
-] as const) {
+for (const name of ['verbose', 'dot', 'agent', 'github-actions', 'summary', 'junit'] as const) {
   expectTypeOf(name).toExtend<ReporterChoice>()
 }
-expectTypeOf<readonly ['json', NormalizedJsonChoiceOptions]>().toExtend<ReporterChoice>()
+// D235: one name for the normalized JSON reporter; `json` is no reporter of `run()`.
+expectTypeOf<'json'>().not.toExtend<ReporterChoice>()
+expectTypeOf<readonly ['json', NormalizedJsonChoiceOptions]>().not.toExtend<ReporterChoice>()
 expectTypeOf<readonly ['junit', JUnitChoiceOptions]>().toExtend<ReporterChoice>()
 // B26: the provino reporter (D135) and the reserved html one (D141).
 expectTypeOf<'provino'>().toExtend<ReporterChoice>()
@@ -134,6 +136,14 @@ void run({ config: 'c.mjs', cache: 'no' })
 void run({ config: 'c.mjs', ci: 'yes' })
 // @ts-expect-error stderr is a writable stream
 void run({ config: 'c.mjs', stderr: 'out.log' })
+// @ts-expect-error "json" is "normalized-json" (D235)
+void run({ config: 'c.mjs', reporters: ['json'] })
+// @ts-expect-error nor as a tuple
+void run({ config: 'c.mjs', reporters: [['json', { outputFile: 'out.json' }]] })
+// @ts-expect-error the views are the provino reporter's options, not a run option
+void run({ config: 'c.mjs', views: { tree: true } })
+// @ts-expect-error stdout is a writable stream, as stderr is
+void run({ config: 'c.mjs', stdout: { write: (_chunk: string) => true } })
 // @ts-expect-error a signal is an AbortSignal
 void run({ config: 'c.mjs', signal: 1 })
 // @ts-expect-error an unknown option

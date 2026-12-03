@@ -33,7 +33,7 @@ function setup(options: { live?: boolean; columns?: number; glyphs?: 'emoji' | '
   const reporter = provinoReporter({
     stream: sink,
     live: options.live ?? true,
-    colour: false,
+    color: false,
     columns: options.columns ?? 80,
     glyphs: GLYPHS[options.glyphs ?? 'emoji'],
     hyperlinks: false,
@@ -94,7 +94,7 @@ test('rule 1: a handler does the same work for every event however long the run'
       {
         stream: recordingSink(),
         live: true,
-        colour: false,
+        color: false,
         columns: 80,
         glyphs: GLYPHS.emoji,
         hyperlinks: false,
@@ -374,7 +374,7 @@ test('a frame with nothing changed rebuilds no footer, and no frame drains the f
     {
       stream: recordingSink(),
       live: true,
-      colour: false,
+      color: false,
       columns: 80,
       glyphs: GLYPHS.emoji,
       hyperlinks: false,
@@ -411,7 +411,7 @@ function viewed(options: { views?: ProvinoViews; live?: boolean; columns?: numbe
     {
       stream: sink,
       live: options.live ?? false,
-      colour: false,
+      color: false,
       columns: options.columns ?? 100,
       glyphs: GLYPHS.emoji,
       hyperlinks: false,
@@ -494,7 +494,7 @@ test('rule 1 with --tree: one store call per event, however long the run', async
       {
         stream: recordingSink(),
         live: true,
-        colour: false,
+        color: false,
         columns: 80,
         glyphs: GLYPHS.emoji,
         hyperlinks: false,

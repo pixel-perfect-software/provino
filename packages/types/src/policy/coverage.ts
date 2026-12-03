@@ -1,31 +1,36 @@
 /**
- * The `coverage` slice, read by `@provino/coverage` (Track 8). The provider and reporters are
+ * The `coverage` slice, read by `@provino/coverage`. The provider and reporters are
  * chosen by the coordinator: see `OrchestratorPolicy.coverageProvider` and `coverageReporters`.
  * @public
  */
 export interface CoveragePolicy {
-  /** Which glob threshold a file counts toward. Jest: `every-match`. Vitest: `all-files`. research: track-08 L517 */
+  // research: track-08 L517
+  /** Which glob threshold a file counts toward. Jest: `every-match`. Vitest: `all-files`. */
   readonly thresholdGrouping: 'every-match' | 'all-files'
-  /** Whether a glob threshold applies per file or to the glob's total. Jest: `per-file`. Vitest: `aggregate` (unless `perFile`). research: track-08 L518 */
+  // research: track-08 L518
+  /** Whether a glob threshold applies per file or to the glob's total. Jest: `per-file`. Vitest: `aggregate` (unless `perFile`). */
   readonly globThresholdScope: 'per-file' | 'aggregate'
+  // research: track-08 L521
   /**
    * Whether files no test loaded are reported once an include list is configured
    * (`collectCoverageFrom` in Jest, `coverage.include` in Vitest). Jest: `true`. Vitest: `true`.
-   * research: track-08 L521
    */
   readonly includeUntestedByDefault: boolean
-  /** Report output directory. Jest: `coverage`. Vitest: `./coverage`. research: track-08 L520 */
+  // research: track-08 L520
+  /** Report output directory. Jest: `coverage`. Vitest: `./coverage`. */
   readonly reportsDirectory: string
+  // research: track-08 F10 B25 builds `ast`.
   /**
    * How a V8 `ScriptCoverage` becomes Istanbul data. `v8-to-istanbul` is the package Jest uses, with
-   * its numbers; `ast` is the faster converter that walks the syntax tree (B25). Jest:
-   * `v8-to-istanbul`. Neutral: `v8-to-istanbul` too, the only converter until B25 builds `ast`
-   * (speed: `ast` is the faster one). Vitest: `ast`. research: track-08 F10
+   * its numbers; `ast` is the faster converter that walks the syntax tree. Jest:
+   * `v8-to-istanbul`. Neutral: `v8-to-istanbul` too, the only converter until `ast` is built
+   * (speed: `ast` is the faster one). Vitest: `ast`.
    */
   readonly v8Conversion: 'v8-to-istanbul' | 'ast'
+  // research: track-08 F10
   /**
    * Whether V8 coverage counts calls (`callCount: true`) rather than only whether a range ran.
-   * Jest: `true`. Neutral: `false` (it costs memory). research: track-08 F10
+   * Jest: `true`. Neutral: `false` (it costs memory).
    */
   readonly v8HitCounts: boolean
   /**
@@ -37,13 +42,15 @@ export interface CoveragePolicy {
    * without the line when it has one. Jest: `removed`. Neutral: `kept`.
    */
   readonly v8Hashbang: 'kept' | 'removed'
-  /** The global the Istanbul instrumenter counts into. Jest: `__coverage__`. research: track-08 F9 */
+  // research: track-08 F9
+  /** The global the Istanbul instrumenter counts into. Jest: `__coverage__`. */
   readonly istanbulVariable: string
+  // research: track-08 F11
   /**
    * The words of a failed threshold. `{metric}` is a metric name, `{actual}` its percentage or
    * uncovered count, `{threshold}` the limit, `{name}` the group (`global`, a path or a glob) and
    * `{path}` the path or glob of a group with no data.
-   * Jest: its three `Jest: …` lines. research: track-08 F11
+   * Jest: its three `Jest: …` lines.
    */
   readonly thresholdMessages: {
     /** A percentage below its minimum. */

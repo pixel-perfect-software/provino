@@ -334,7 +334,6 @@
         "@provino/policy",
         "@provino/core",
         "@provino/lazy",
-        "@provino/expect",
         "@provino/mock",
         "@provino/timers"
       ],
@@ -372,6 +371,15 @@
     },
     "@provino/reporters/html": {
       "dir": "packages/reporters/src/html",
+      "layer": 4,
+      "runsIn": "coordinator",
+      "deps": ["@provino/types", "@provino/reporters"],
+      "slices": ["report"],
+      "neutral": true,
+      "bannedPackages": "native"
+    },
+    "@provino/reporters/blob": {
+      "dir": "packages/reporters/src/blob",
       "layer": 4,
       "runsIn": "coordinator",
       "deps": ["@provino/types", "@provino/reporters"],
@@ -428,7 +436,15 @@
       "deps": ["@provino/types", "@provino/policy"],
       "slices": "all"
     },
-    "@provino/dialect-jest/node": {
+    "@provino/dialect-jest/internal/dialect": {
+      "dir": "packages/dialect-jest/src/internal-dialect",
+      "layer": 5,
+      "runsIn": "both",
+      "deps": ["@provino/types", "@provino/policy", "@provino/dialect-jest"],
+      "slices": "all",
+      "note": "D234: the dialect's values (jestDialect, jestPolicy and its slices), which provino, the bench and the harness read. A protocol between same-version builds: no semver, so the root entry holds only what a user writes."
+    },
+    "@provino/dialect-jest/internal/node": {
       "dir": "packages/dialect-jest/src/node",
       "layer": 5,
       "runsIn": "coordinator",
@@ -439,11 +455,12 @@
         "@provino/resolver",
         "@provino/transform",
         "@provino/dialect-jest",
-        "@provino/dialect-jest/results"
+        "@provino/dialect-jest/internal/dialect",
+        "@provino/dialect-jest/internal/results"
       ],
       "slices": "all"
     },
-    "@provino/dialect-jest/results": {
+    "@provino/dialect-jest/internal/results": {
       "dir": "packages/dialect-jest/src/results",
       "layer": 5,
       "runsIn": "coordinator",
@@ -451,7 +468,7 @@
       "slices": "all",
       "note": "D103: Jest's result shapes and the collector that builds them from the run's events. Loaded by `/node`'s result processing and by `provino jest`; never by a worker."
     },
-    "@provino/dialect-jest/affected": {
+    "@provino/dialect-jest/internal/affected": {
       "dir": "packages/dialect-jest/src/affected",
       "layer": 5,
       "runsIn": "coordinator",
@@ -459,7 +476,7 @@
       "slices": "all",
       "note": "T9.16, T9.12 (B23c, D118): Jest's changed-files provider (jest-changed-files rebuilt over git, hg and sl) and haste's dependency extractor, loaded by the coordinator through behaviour refs. A leaf of its own so the coordinator never imports ./node or ./runtime."
     },
-    "@provino/dialect-jest/global-setup": {
+    "@provino/dialect-jest/internal/global-setup": {
       "dir": "packages/dialect-jest/src/global-setup",
       "layer": 5,
       "runsIn": "coordinator",
@@ -467,7 +484,7 @@
       "slices": "all",
       "note": "T9.15: how a Jest global hook's failure is reported, loaded by the coordinator through a behaviour ref. A leaf of its own so the coordinator never imports ./runtime (about 57 ms before the first worker)."
     },
-    "@provino/dialect-jest/inline-snapshots": {
+    "@provino/dialect-jest/internal/inline-snapshots": {
       "dir": "packages/dialect-jest/src/inline-snapshots",
       "layer": 5,
       "runsIn": "coordinator",
@@ -475,7 +492,7 @@
       "slices": "all",
       "note": "B23d B1, D113, D122: Jest's inline snapshot writer, loaded by the coordinator through `snapshot.inline.writer` only when a run writes an inline snapshot. Babel (the project's, else this package's) and the project's Prettier load inside it, on that first write."
     },
-    "@provino/dialect-jest/runtime": {
+    "@provino/dialect-jest/internal/runtime": {
       "dir": "packages/dialect-jest/src/runtime",
       "layer": 5,
       "runsIn": "worker",
@@ -488,7 +505,8 @@
         "@provino/mock",
         "@provino/timers",
         "@provino/env-shared",
-        "@provino/dialect-jest"
+        "@provino/dialect-jest",
+        "@provino/dialect-jest/internal/dialect"
       ],
       "slices": "all"
     },
@@ -603,7 +621,7 @@
       "dir": "packages/jest-globals",
       "layer": 6,
       "runsIn": "worker",
-      "deps": ["@provino/types", "@provino/dialect-jest/runtime"],
+      "deps": ["@provino/types", "@provino/dialect-jest/internal/runtime"],
       "slices": [],
       "phase": 2,
       "note": "npm alias package for `@jest/globals` (T11)."

@@ -14,8 +14,8 @@ import {
   selectFiles,
 } from '@provino/orchestrator'
 import { isCi } from '@provino/reporters'
-import type { FileFilter } from '@provino/types'
-import type { RunOptions } from '../types.ts'
+import type { ConfigEnv, FileFilter } from '@provino/types'
+import type { CommandRunOptions, RunOptions } from '../types.ts'
 import { addOnSpecifier, reportAddOnFailure } from './add-on.ts'
 import { builtInDialects, ENVIRONMENTS, NATIVE_RUNTIME } from './built-ins.ts'
 import { usageMessage } from './describe.ts'
@@ -82,11 +82,15 @@ export interface ResolvedRun {
 }
 
 /**
- * Loads `options.config` and resolves its projects. Bad input is a `UsageError` or a
+ * Loads `options.config` and resolves its projects. A config function is called with `command`
+ * (`watch` from the watch loop, each time it loads the config). Bad input is a `UsageError` or a
  * `ConfigError`, which `reportRunError` says.
  * @internal
  */
-export async function resolveRun(options: RunOptions): Promise<ResolvedRun> {
+export async function resolveRun(
+  options: RunOptions,
+  command: ConfigEnv['command'] = 'run',
+): Promise<ResolvedRun> {
   if (typeof options.config !== 'string' || options.config === '') {
     throw new UsageError('run() needs the path of a config file')
   }
@@ -96,12 +100,15 @@ export async function resolveRun(options: RunOptions): Promise<ResolvedRun> {
   // The composition root resolves the environment once; everything below reads this.
   const env = options.env ?? process.env
   const configPath = resolve(cwd, options.config)
-  const input = await loadConfigFile(configPath, { command: 'run', mode: 'test' })
+  // One environment for the config and every project's own config file (`watch` under --watch).
+  const configEnv: ConfigEnv = { command, mode: 'test' }
+  const input = await loadConfigFile(configPath, configEnv)
   // The Jest add-on (D187) resolves from the config's directory, for this call only.
   const root = dirname(configPath)
   const resolved = await resolveProjects(input, {
     configPath,
-    dialects: [],
+    env: configEnv,
+    dialects: options.dialects ?? [],
     loadDialects: () => builtInDialects(root),
     environments: ENVIRONMENTS,
     ci: options.ci ?? isCi(env),
@@ -222,7 +229,7 @@ export async function reportNoMatch(
  * @internal
  */
 export function executeOptionsOf(
-  options: RunOptions,
+  options: CommandRunOptions,
   resolved: ResolvedRun,
   stdout: NonNullable<RunOptions['stdout']>,
   stderr: NonNullable<RunOptions['stderr']>,
@@ -245,7 +252,7 @@ export function executeOptionsOf(
     // Jest's single-file rule decides between `provino` and a listing of the one file's tests
     // (`selectsProvino`), so the reporters may need the count before the run: asked only then. A
     // sharded run's count is the shard's, which only the run knows; it is left to the run.
-    ...(options.shard === undefined && others.length === 0
+    ...(options.shard === undefined && options.mergeReports === undefined && others.length === 0
       ? {
           fileCount: async () =>
             selectByPatterns(await discoverProject(project), fileFilters, project, cwd).length,
@@ -262,6 +269,7 @@ export function executeOptionsOf(
     ...(options.bail === undefined || options.bail === 0 ? {} : { bail: { count: options.bail } }),
     ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
     ...(options.shard === undefined ? {} : { shard: options.shard }),
+    ...(options.mergeReports === undefined ? {} : { mergeReports: options.mergeReports }),
     ...timingsOf(options),
   }
 }

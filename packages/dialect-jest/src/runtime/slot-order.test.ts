@@ -27,7 +27,7 @@ test('loading the table and its vendored matchers never reads the slot', async (
     },
   })
   try {
-    const { jestExpectTable } = await import('@provino/dialect-jest/runtime')
+    const { jestExpectTable } = await import('@provino/dialect-jest/internal/runtime')
     jestExpectTable()
   } finally {
     Reflect.deleteProperty(globalThis, MATCHERS_SLOT)
@@ -43,7 +43,7 @@ test('a module that reads the slot as it loads, after the install, sees ours', a
   const registry = createMatcherRegistry()
   const slot = installMatchersSlot(source, registry)
   try {
-    const { jestExpectTable } = await import('@provino/dialect-jest/runtime')
+    const { jestExpectTable } = await import('@provino/dialect-jest/internal/runtime')
     const expect = createExpect({
       policy: jestExpectPolicy,
       table: jestExpectTable(),

@@ -7,6 +7,7 @@ import path from 'node:path'
 import type { ProcessOptions, ProcessResult } from '../run-process.ts'
 import type { CorpusDeps } from './deps.ts'
 import type { CorpusRepo, CorpusSubject } from './manifest.ts'
+import { CONTAINER_ENV, type IsolationHost } from './sandbox.ts'
 
 /** A subject that runs Jest in the repository root. */
 export function makeSubject(overrides: Partial<CorpusSubject> = {}): CorpusSubject {
@@ -126,3 +127,9 @@ export function numbersFor(runs: readonly unknown[]): number[] {
 
 /** What a gate report is told about the corpus (33 repositories, 8 of them the pilot). */
 export const CORPUS = { repositories: 33, pilot: 8 } as const
+
+/** The host a macOS run judges: the corpus is sandboxed by Seatbelt whatever machine runs the test. */
+export const SEATBELT_HOST: IsolationHost = { platform: 'darwin' }
+
+/** The host inside the Linux bench container, which is the sandbox itself. */
+export const CONTAINER_HOST: IsolationHost = { platform: 'linux', env: { [CONTAINER_ENV]: '1' } }

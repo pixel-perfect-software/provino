@@ -6,7 +6,7 @@ import {
   addResult,
   makeCollectedTestResult,
   makeEmptyAggregatedTestResult,
-} from '@provino/dialect-jest/results'
+} from '@provino/dialect-jest/internal/results'
 import { describe, it } from 'provino'
 import { type CollectedTextStyle, jestCollectedText } from './collected-text.ts'
 

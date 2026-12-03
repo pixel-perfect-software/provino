@@ -23,6 +23,12 @@ declare function useJsdom(environment: Environment<'jsdom'>): void
 
 // @ts-expect-error the node environment is not the jsdom one
 useJsdom(nodeEnvironment)
+// Every error takes `(code, message, options?)`, as `Error` does.
+expectTypeOf(
+  new NodeEnvironmentError('ENV_NODE_REALM_UNSUPPORTED', 'message', { cause: new Error('x') }),
+).toEqualTypeOf<NodeEnvironmentError>()
+// @ts-expect-error the options are `ErrorOptions`
+new NodeEnvironmentError('ENV_NODE_REALM_UNSUPPORTED', 'message', { cause: 1, site: 'x' })
 // @ts-expect-error not a code
 new NodeEnvironmentError('ENV_NODE_NOPE', 'message')
 // @ts-expect-error a restore failure is reported by teardown, not thrown (D22)

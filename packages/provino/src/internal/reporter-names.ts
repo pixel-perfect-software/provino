@@ -11,13 +11,13 @@ export const BUILT_IN_REPORTERS = [
   'verbose',
   'dot',
   'agent',
-  'json',
   'normalized-json',
   'junit',
   'github-actions',
   'summary',
   'provino',
   'html',
+  'blob',
 ] as const
 
 /**
@@ -26,7 +26,7 @@ export const BUILT_IN_REPORTERS = [
  * terminal output (B26); `html` is the static report (B26 Phase 5).
  * @internal
  */
-export const HOST_REPORTERS = ['provino', 'html'] as const
+export const HOST_REPORTERS = ['provino', 'html', 'blob'] as const
 
 /**
  * A host reporter's name.
@@ -47,7 +47,6 @@ export type BuiltInReporterName = (typeof BUILT_IN_REPORTERS)[number]
  * @internal
  */
 export const DOCUMENT_REPORTERS = {
-  json: null,
   'normalized-json': null,
   junit: null,
   html: 'provino-report.html',
@@ -58,6 +57,18 @@ export const DOCUMENT_REPORTERS = {
  * @internal
  */
 export type DocumentReporterName = keyof typeof DOCUMENT_REPORTERS
+
+/**
+ * The refusal for the reporter name `json`, which `run()` and `provino run` once took (D235: it is
+ * `normalized-json`; under `provino jest`, `--json` is Jest's own document); `undefined` for any
+ * other name.
+ * @internal
+ */
+export function renamedReporterMessage(name: unknown): string | undefined {
+  return name === 'json'
+    ? 'there is no "json" reporter: Provino\'s JSON document is the "normalized-json" reporter (under provino jest, --json is Jest\'s)'
+    : undefined
+}
 
 /**
  * Whether `name` is a built-in reporter.

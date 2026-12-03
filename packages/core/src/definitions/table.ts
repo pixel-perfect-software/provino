@@ -79,8 +79,11 @@ export function isFixtureOptions(value: unknown): value is FixtureOptions {
  * @public
  */
 export interface FixtureOptions {
+  /** How long a value lives: `test` (made per test), `file` or `worker`. Default `test`. */
   readonly scope?: Scope
+  /** Make the value for every test, whether or not it reads the key. Default `false`. */
   readonly auto?: boolean
+  /** The value comes from the project's `provide` values, with the fixture's own value as the default. Default `false`. */
   readonly injected?: boolean
 }
 

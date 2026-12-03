@@ -161,16 +161,25 @@ export interface RunEnvironment {
  * @public
  */
 export interface SnapshotCounters {
+  /** Snapshots written for the first time. */
   readonly added: number
+  /** Snapshots that matched. */
   readonly matched: number
+  /** Snapshots that did not match. */
   readonly unmatched: number
+  /** Snapshots rewritten because the update mode was on. */
   readonly updated: number
   /** Obsolete snapshots the run didn't check. */
   readonly unchecked: number
+  /** Every snapshot assertion the run made. */
   readonly total: number
+  /** `.snap` files created. */
   readonly filesAdded: number
+  /** `.snap` files deleted. */
   readonly filesRemoved: number
+  /** `.snap` files with at least one snapshot that did not match. */
   readonly filesUnmatched: number
+  /** `.snap` files rewritten. */
   readonly filesUpdated: number
 }
 

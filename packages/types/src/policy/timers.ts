@@ -1,52 +1,59 @@
 /**
- * The `timers` slice, read by `@provino/timers` (Track 4).
+ * The `timers` slice, read by `@provino/timers`.
  * @public
  */
 export interface TimersPolicy {
+  // research: track-01 L202, track-04 L348
   /**
-   * What `useFakeTimers()` fakes when the call names nothing. Also Track 4's
-   * `excludeFromDefaultToFake` (`[]` / `['nextTick', 'queueMicrotask']`).
-   * Jest: `all`. Vitest: `all-but-microtasks`. research: track-01 L202, track-04 L348
+   * What `useFakeTimers()` fakes when the call names nothing.
+   * Jest: `all`. Vitest: `all-but-microtasks`.
    */
   readonly toFakeDefault: 'all' | 'all-but-microtasks'
-  /** `runAllTimers` loop limit. Jest: 100000. Vitest: 10000. research: track-01 L203, track-04 L349 */
+  // research: track-01 L203, track-04 L349
+  /** `runAllTimers` loop limit. Jest: 100000. Vitest: 10000. */
   readonly loopLimit: number
+  // research: track-01 L204
   /**
    * Whether `Temporal` is faked: in the default set, and with `setSystemTime` while timers are real.
    * Jest: `true` (its @sinonjs/fake-timers 15.4 fakes it). Vitest: `true`. Recorded:
-   * `policy/timers-temporal` (B17a), on a Node run with `--harmony-temporal`. research: track-01 L204
+   * `policy/timers-temporal`, on a Node run with `--harmony-temporal`.
    */
   readonly fakeTemporal: boolean
-  /** Whether legacy fake timers exist. Jest: `true`. Vitest: `false`. research: track-01 L205 */
+  // research: track-01 L205
+  /** Whether legacy fake timers exist. Jest: `true`. Vitest: `false`. */
   readonly legacyAvailable: boolean
-  /** Whether fake timers are on for every test by default. Jest: `false`. Vitest: `false`. research: track-01 L206 */
+  // research: track-01 L206
+  /** Whether fake timers are on for every test by default. Jest: `false`. Vitest: `false`. */
   readonly enableGlobally: boolean
+  // research: track-04 L350
   /**
    * Which option names `useFakeTimers` takes: `do-not-fake` (`doNotFake`, `advanceTimers`,
-   * `timerLimit`) or `to-fake` (`toFake`, `toNotFake`, `shouldAdvanceTime`). Track 4 names the values
-   * `'jest' | 'vitest'`; renamed so neutral code never compares a runner name.
-   * Jest: `do-not-fake`. Vitest: `to-fake`. research: track-04 L350
+   * `timerLimit`) or `to-fake` (`toFake`, `toNotFake`, `shouldAdvanceTime`). The values name the behaviour, never a runner.
+   * Jest: `do-not-fake`. Vitest: `to-fake`.
    */
   readonly optionNames: 'do-not-fake' | 'to-fake'
-  /** Calling a timer API while timers are real. Values: Track 4 gives the union only; B14 records them. research: track-04 L351 */
+  // research: track-04 L351 B14 records the values.
+  /** Calling a timer API while timers are real. Values are not recorded yet. */
   readonly notFaked: 'warn' | 'throw'
-  /** `setSystemTime` while timers are real. Values: B14 records them. research: track-04 L352 */
+  // research: track-04 L352 B14 records the values.
+  /** `setSystemTime` while timers are real. Values are not recorded yet. */
   readonly setSystemTimeWithoutFakes: 'warn-noop' | 'fake-date-only'
-  /** Whether `advanceTimersToNextTimer(steps)` honours `steps`. Jest: `true`. Vitest: `false`. research: track-04 L353 */
+  // research: track-04 L353
+  /** Whether `advanceTimersToNextTimer(steps)` honours `steps`. Jest: `true`. Vitest: `false`. */
   readonly advanceToNextTimerHonorsSteps: boolean
+  // research: track-04 L354
   /**
    * What the timer members of the `jest`/`vi` object return: only the ones that switch timers on or
    * off (`useFakeTimers`, `useRealTimers`, `setTimerTickMode`) hand back the object (`lifecycle`),
-   * or every member does, an async one resolving to it (`all`). Track 4 gave `'void' | 'facade'`;
-   * B17a recorded that Jest chains three members and Vitest all of them (`mocking/timers-facade`).
-   * Jest: `lifecycle`. Vitest: `all`. research: track-04 L354
+   * or every member does, an async one resolving to it (`all`). Recorded: Jest chains three members and Vitest all of them (`mocking/timers-facade`).
+   * Jest: `lifecycle`. Vitest: `all`.
    */
   readonly facadeReturns: 'lifecycle' | 'all'
   /**
    * The dialect's words. `notFaked` is the text of the warning (`notFaked: 'warn'`) or the error
    * (`'throw'`) for an advance call made while timers are real. A `{stack}` in it is replaced with
    * the caller's stack frames (Jest's warning ends with `Stack Trace:` and the formatted stack).
-   * Jest: its warning. Vitest: its error. Recorded: `mocking/timers-not-faked` (B17a).
+   * Jest: its warning. Vitest: its error. Recorded: `mocking/timers-not-faked`.
    */
   readonly messages: {
     readonly notFaked: string

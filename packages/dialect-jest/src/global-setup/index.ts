@@ -1,4 +1,4 @@
-// @provino/dialect-jest/global-setup: what the coordinator loads when a Jest global hook fails
+// @provino/dialect-jest/internal/global-setup: what the coordinator loads when a Jest global hook fails
 // (T9.15). A leaf of its own, so the coordinator never imports the whole `./runtime` entry (about
 // 57 ms in source mode, before the first worker) to report a failing hook: this one imports
 // `pretty-format` and types only.

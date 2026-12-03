@@ -54,6 +54,26 @@ function bin(pkg: string, cwd: string, args: readonly string[]) {
 const JEST_LINE = `Provino: the jest dialect needs @provino/dialect-jest, which is not installed: pnpm add -D @provino/dialect-jest@${VERSION}\n`
 const VITEST_LINE = `Provino: the vitest dialect needs @provino/dialect-vitest, which is not installed: pnpm add -D @provino/dialect-vitest@${VERSION}\n`
 const jestTest = "test('adds', () => { expect(1 + 1).toBe(2) })\n"
+/** What `provino` says of an add-on of another version (`staleAddOn`'s 0.0.1). */
+const VERSION_LINE = `Provino: @provino/dialect-jest 0.0.1 is installed, but provino is ${VERSION}: pnpm add -D @provino/dialect-jest@${VERSION}\n`
+
+/**
+ * A stand-in `@provino/dialect-jest` 0.0.1 in a project's `node_modules`, with `exports` as given,
+ * that throws if it is ever loaded: the version must refuse it first.
+ */
+function staleAddOn(
+  exports: Readonly<Record<string, { readonly import: string }>>,
+): Record<string, string> {
+  return {
+    'node_modules/@provino/dialect-jest/package.json': JSON.stringify({
+      name: '@provino/dialect-jest',
+      version: '0.0.1',
+      type: 'module',
+      exports,
+    }),
+    'node_modules/@provino/dialect-jest/index.js': "throw new Error('the old add-on loaded')\n",
+  }
+}
 
 describe('provino installed without an add-on (B27f, D187)', () => {
   // The copy is made by the first test that needs it, not as the file loads (a listing imports it).
@@ -108,11 +128,10 @@ describe('provino installed without an add-on (B27f, D187)', () => {
     assert.equal(run.stderr, JEST_LINE)
   })
 
-  test("a config that imports provino/jest is the Jest line, exit 1 (Node's ERR_MODULE_NOT_FOUND mapped)", () => {
+  test('a config with jest options and no dialect key is the Jest line, exit 1 (its options key loads the add-on)', () => {
     const pkg = alone()
     const dir = project(pkg, {
-      'provino.config.ts':
-        "import { jestDialect } from 'provino/jest'\nvoid jestDialect\nexport default { include: ['*.test.js'] }\n",
+      'provino.config.ts': "export default { jest: {}, include: ['*.test.js'] }\n",
       'a.test.js': jestTest,
     })
     const run = bin(pkg, dir, ['run'])
@@ -147,23 +166,30 @@ describe('provino installed without an add-on (B27f, D187)', () => {
   test('an add-on of another version is refused before it links: one line, the pinned install, exit 1', () => {
     const pkg = alone()
     // A stand-in add-on in the project (its version not provino's) that would fail if it loaded.
-    // provino is outside the project, so finding it at all is the project-root resolution.
+    // provino is outside the project, so finding it at all is the project-root resolution. Its
+    // subpaths are an older add-on's (`./node`, not `./internal/node`, D234): the version is the
+    // answer, not Node's missing-subpath error.
     const dir = project(pkg, {
       'a.test.js': jestTest,
-      'node_modules/@provino/dialect-jest/package.json': JSON.stringify({
-        name: '@provino/dialect-jest',
-        version: '0.0.1',
-        type: 'module',
-        exports: { '.': { import: './index.js' }, './node': { import: './index.js' } },
-      }),
-      'node_modules/@provino/dialect-jest/index.js': "throw new Error('the old add-on loaded')\n",
+      ...staleAddOn({ '.': { import: './index.js' }, './node': { import: './index.js' } }),
     })
     const run = bin(pkg, dir, ['jest', '--ci'])
     assert.equal(run.status, 1, run.stderr)
-    assert.equal(
-      run.stderr,
-      `Provino: @provino/dialect-jest 0.0.1 is installed, but provino is ${VERSION}: pnpm add -D @provino/dialect-jest@${VERSION}\n`,
-    )
+    assert.equal(run.stderr, VERSION_LINE)
+  })
+
+  test("an older add-on without ./internal/dialect, named by a provino.config's dialect: 'jest', is the version line", () => {
+    const pkg = alone()
+    // `provino run` reads the dialect's values from `./internal/dialect`; an add-on from before it
+    // existed (its root held them) must get the version answer, not Node's missing-subpath error.
+    const dir = project(pkg, {
+      'provino.config.ts': "export default { dialect: 'jest', include: ['*.test.js'] }\n",
+      'a.test.js': jestTest,
+      ...staleAddOn({ '.': { import: './index.js' } }),
+    })
+    const run = bin(pkg, dir, ['run'])
+    assert.equal(run.status, 1, run.stderr)
+    assert.equal(run.stderr, VERSION_LINE)
   })
 
   test('the control: a native project runs with no add-on installed', () => {
@@ -245,13 +271,7 @@ describe('run() calls that overlap on different projects (B27f, D187)', () => {
     const old = project(pkg, {
       'provino.config.ts': config,
       'a.test.js': jestTest,
-      'node_modules/@provino/dialect-jest/package.json': JSON.stringify({
-        name: '@provino/dialect-jest',
-        version: '0.0.1',
-        type: 'module',
-        exports: { '.': { import: './index.js' } },
-      }),
-      'node_modules/@provino/dialect-jest/index.js': "throw new Error('the old add-on loaded')\n",
+      ...staleAddOn({ '.': { import: './index.js' } }),
     })
     const none = project(pkg, { 'provino.config.ts': config, 'a.test.js': jestTest })
     const node = pathToFileURL(join(pkg, 'dist', 'node.js')).href
@@ -279,10 +299,7 @@ describe('run() calls that overlap on different projects (B27f, D187)', () => {
       string,
     ]
     assert.equal(codeA, 1)
-    assert.equal(
-      withoutNodeNoise(textA),
-      `Provino: @provino/dialect-jest 0.0.1 is installed, but provino is ${VERSION}: pnpm add -D @provino/dialect-jest@${VERSION}\n`,
-    )
+    assert.equal(withoutNodeNoise(textA), VERSION_LINE)
     assert.equal(codeB, 1)
     assert.equal(withoutNodeNoise(textB), JEST_LINE)
   })

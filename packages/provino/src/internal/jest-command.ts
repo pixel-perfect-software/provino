@@ -1,7 +1,7 @@
 // `provino jest <jest arguments>` (T11.13, U3): the Jest command line, parsed by the Jest dialect's
 // own parser, layered over the project Jest's config reader finds, run by the same coordinator
 // as `provino run`, and ended with Jest's exit codes.
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { type ResolvedProject, resolveNeutralProject } from '@provino/config'
@@ -32,7 +32,7 @@ import {
   packageJsonKey,
   processJestResults,
   readJestConfigs,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import {
   type AffectedLookupOptions,
   type ChangeSource,
@@ -47,7 +47,7 @@ import {
   shardFiles,
   TIMINGS_FILE_NAME,
 } from '@provino/orchestrator'
-import type { TextSink } from '@provino/reporters'
+import type { EnvVars, TextSink } from '@provino/reporters'
 import type { ConfigSource, Diagnostic, NeutralProject, RunRequest } from '@provino/types'
 import type { ReporterChoice } from '../types.ts'
 import { JEST_BUILT_INS, NODE_ENVIRONMENT } from './built-ins.ts'
@@ -65,7 +65,9 @@ import {
   withChangedCoverage,
 } from './jest-selection.ts'
 import type { JestWatchInput } from './jest-watch.ts'
+import { checkMergeReports } from './merge-flags.ts'
 import { takeProvinoFlags } from './provino-flags.ts'
+import { realPathOr } from './real-path.ts'
 import { HOST_REPORTERS } from './reporter-names.ts'
 import { type DisplayOptions, outputFor, styleFor } from './reporters.ts'
 import {
@@ -90,7 +92,7 @@ export interface JestCommandIo {
    */
   readonly reporters?: readonly ReporterChoice[]
   /** What the reporters read for the terminal, CI, an agent and colour. Default: `process.env`. */
-  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly env?: EnvVars
   /** Aborted by the first SIGINT or SIGTERM: the run ends 130 or 143. Default: never. */
   readonly signal?: AbortSignal
   /** Aborted by the second signal: every worker is killed at once. */
@@ -204,7 +206,7 @@ function presentation(
     ...(globalConfig.silent === true ? { silent: true } : {}),
     ...(globalConfig.expand ? { expand: true } : {}),
     ...(globalConfig.noStackTrace ? { noStackTrace: true } : {}),
-    ...(request.colour === undefined ? {} : { colour: request.colour }),
+    ...(request.color === undefined ? {} : { color: request.color }),
   }
 }
 
@@ -306,15 +308,6 @@ async function readProjects(
 interface ShardRequest {
   readonly shard: ShardSpec | undefined
   readonly timingsFile: string | undefined
-}
-
-/** The real path of the working directory, as jest-config's `normalize` keeps it (`tryRealpath`). */
-function realCwd(cwd: string): string {
-  try {
-    return realpathSync(cwd)
-  } catch {
-    return cwd
-  }
 }
 
 /**
@@ -440,11 +433,11 @@ async function coverageFor(
   reportEmptyRun: boolean,
   io: {
     readonly cwd: string
-    readonly env: Readonly<Record<string, string | undefined>>
+    readonly env: EnvVars
     readonly stdout: TextSink
     readonly stderr: NodeJS.WritableStream
     /** `--colors` or `--no-color`: supports-color reads them from the command line, as Jest's does. */
-    readonly colour: boolean | undefined
+    readonly color: boolean | undefined
   },
 ): Promise<{ readonly reporter: CoverageReporter; readonly hooks: RunCoverageHooks } | undefined> {
   if (!globalConfig.collectCoverage) return undefined
@@ -458,7 +451,7 @@ async function coverageFor(
     texts: jestCoverageTexts,
     env,
     ci: globalConfig.ci,
-    colour: io.colour,
+    color: io.color,
     stdout,
     stderr,
     thresholdsCwd: io.cwd,
@@ -476,10 +469,7 @@ async function coverageFor(
  * request is the environment's when it forces a level, else the flag's.
  * @internal
  */
-export function jestColourRequest(
-  env: Readonly<Record<string, string | undefined>>,
-  flag: boolean | undefined,
-): boolean | undefined {
+export function jestColourRequest(env: EnvVars, flag: boolean | undefined): boolean | undefined {
   const forced = env.FORCE_COLOR
   if (forced === undefined) return flag
   const level =
@@ -521,14 +511,15 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
   /** What `--filter` threw (loading it, its `setup`, or a bad result): Jest ends with that error's stack. */
   let filterError: unknown
   try {
-    const { rest, timingsFile, updateTimings, noEmoji, views } = takeProvinoFlags(args)
+    const { rest, timingsFile, updateTimings, noEmoji, views, mergeReports, blobDir } =
+      takeProvinoFlags(args)
     const parsed = jestCli.parse(rest)
     if (report(parsed.diagnostics, stderr)) return usage
     const parsedRequest = jestCli.toRunRequest(parsed.argv)
-    const colour = jestColourRequest(io.env ?? process.env, parsedRequest.colour)
+    const color = jestColourRequest(io.env ?? process.env, parsedRequest.color)
     const request: RunRequest = {
       ...parsedRequest,
-      ...(colour === undefined ? {} : { colour }),
+      ...(color === undefined ? {} : { color }),
     }
     const read = await readProjects(parsed.argv, request, cwd)
     if (report(read.diagnostics, stderr)) return usage
@@ -599,6 +590,13 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     // `--watch` / `--watchAll` (B23c Phase 8): Jest's watch loop on a watch session, which selects
     // every run's files itself. Imported here, so the `watch` chunk of the bundle (B23f) loads
     // only under these flags.
+    checkMergeReports({
+      mergeReports,
+      watch: request.mode === 'run' && (read.globalConfig.watch || read.globalConfig.watchAll),
+      shard: read.globalConfig.shard !== undefined,
+      timingsFile: timingsFile !== undefined,
+      updateTimings,
+    })
     if (request.mode === 'run' && (read.globalConfig.watch || read.globalConfig.watchAll)) {
       let watchFilter: JestFilter | undefined
       try {
@@ -628,7 +626,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         views,
         // Jest's watch has `passWithNoTests` on, so a run that finds no file still reports coverage.
         coverage: (config) =>
-          coverageFor(config, true, { cwd, env, stdout, stderr, colour: request.colour }),
+          coverageFor(config, true, { cwd, env, stdout, stderr, color: request.color }),
         ...(watchFilter === undefined ? {} : { filter: watchFilter }),
         ...(hooks === undefined ? {} : { globalSetup: hooks }),
         ...(io.stdin === undefined ? {} : { stdin: io.stdin }),
@@ -643,7 +641,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         read.globalConfig,
         projects,
         selectedConfigs,
-        realCwd(cwd),
+        realPathOr(cwd),
         io.affectedLookup,
       )
     } catch (error) {
@@ -655,7 +653,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         `${jestChangedFilesErrorText(
           error,
           firstConfig ?? { rootDir: read.globalConfig.rootDir, testMatch: [] },
-          styleFor({ env, stream: stdout, ci: read.globalConfig.ci, colour: request.colour }),
+          styleFor({ env, stream: stdout, ci: read.globalConfig.ci, color: request.color }),
         )}\n`,
       )
       return ExitCode.TestFailure
@@ -762,7 +760,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     // onlyChanged` (runJest.ts L369-L381), else with the no-tests code.
     const changedMessage = jestChangedNoTestsMessage(read.globalConfig, {
       interactive: outputFor({ env, stderr: stdout, ci: read.globalConfig.ci }).live,
-      style: styleFor({ env, stream: stdout, ci: read.globalConfig.ci, colour: request.colour }),
+      style: styleFor({ env, stream: stdout, ci: read.globalConfig.ci, color: request.color }),
     })
     if (changedMessage !== undefined && !read.globalConfig.collectTests) {
       const perProject = await runFiles()
@@ -843,7 +841,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
           env,
           stdout,
           stderr,
-          colour: request.colour,
+          color: request.color,
         })
     const setup =
       collecting || io.reporters !== undefined || reporterResults === undefined
@@ -852,9 +850,13 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
             globalConfig: read.globalConfig,
             configs: selectedConfigs,
             // Jest decides from the tests it will run (`tests.some(...)`, `shouldRunInBand`).
-            filesPerProject: async () => (await runFiles()).map((list) => list.length),
+            // A merge runs no file, so it looks for none.
+            filesPerProject: async () =>
+              mergeReports === undefined
+                ? (await runFiles()).map((list) => list.length)
+                : projects.map(() => 0),
             results: reporterResults,
-            output: outputFor({ env, stderr, ci: read.globalConfig.ci, colour: request.colour }),
+            output: outputFor({ env, stderr, ci: read.globalConfig.ci, color: request.color }),
             env,
             coverage: coverage?.reporter,
             listTestsForSingleFile: project.policy.report.listTestsForSingleFile,
@@ -875,7 +877,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         ? [
             noRootConfigHintReporter({
               rootDir: read.globalConfig.rootDir,
-              cwd: realCwd(cwd),
+              cwd: realPathOr(cwd),
               write: (text) => void stderr.write(text),
             }),
           ]
@@ -889,7 +891,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
       others,
       // Jest prints a file's path from the working directory (`config.cwd`, the real path of
       // `process.cwd()`, jest-reporters `relativePath`), whatever the config's `rootDir` is.
-      root: realCwd(cwd),
+      root: realPathOr(cwd),
       cwd,
       stdout,
       stderr,
@@ -941,6 +943,8 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
       // Jest's `--shard=i/n` (validated by the config reader, as Jest's `normalize` does).
       ...(shard === undefined ? {} : { shard }),
       ...timingsOf({ timingsFile, updateTimings }),
+      ...(mergeReports === undefined ? {} : { mergeReports }),
+      ...(blobDir === undefined ? {} : { blobDir }),
       // The root config's hooks, which Jest runs beside the projects' own (`runGlobalHook`).
       ...(runHooks === undefined ? {} : { globalSetup: runHooks }),
       ...(io.signal === undefined ? {} : { signal: io.signal }),
@@ -974,7 +978,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
           // chalk 4 follows stdout's terminal, also for what `--useStderr` sends to stderr.
           stream: stdout,
           ci: read.globalConfig.ci,
-          colour: request.colour,
+          color: request.color,
         })
         const text = jestCollectedText(results.aggregated(), style)
         if (read.globalConfig.useStderr) stderr.write(text)

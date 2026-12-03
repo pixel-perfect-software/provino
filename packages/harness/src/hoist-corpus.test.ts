@@ -34,7 +34,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { jestHoistPolicy } from '@provino/dialect-jest'
+import { jestHoistPolicy } from '@provino/dialect-jest/internal/dialect'
 import { hoistMocks } from '@provino/transform'
 import type { HoistPolicy } from '@provino/types'
 import { test } from 'provino'

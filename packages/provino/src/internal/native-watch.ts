@@ -21,7 +21,7 @@ import {
 } from '@provino/orchestrator'
 import { detectOutput, isCi } from '@provino/reporters'
 import type { AffectedSelection } from '@provino/types'
-import type { RunOptions } from '../types.ts'
+import type { CommandRunOptions, RunOptions } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
 import { type ExecuteOptions, executeProject } from './execute.ts'
 import type { NativeCoverage } from './native-coverage.ts'
@@ -75,7 +75,7 @@ export type WatchMode = 'changed' | 'all'
 export const WATCH_HINT = 'Watching: a runs all, f runs the failed, Enter reruns, q quits'
 
 /**
- * The paths a run's own reporters write (a json, junit or html document): a change to one must not
+ * The paths a run's own reporters write (a normalized-json, junit or html document): a change to one must not
  * start another run. `outputFile` is against `cwd`, a default file against each root.
  * @internal
  */
@@ -118,7 +118,7 @@ interface Round {
 }
 
 async function watchLoop(
-  options: RunOptions,
+  options: CommandRunOptions,
   mode: WatchMode,
   io: NativeWatchIo,
   first: ResolvedRun,
@@ -333,7 +333,7 @@ async function watchLoop(
     stderr.write(`Provino: ${basename(old.resolved.configPath)} changed, loading it again\n`)
     let next: Round
     try {
-      next = await open(await resolveRun(options))
+      next = await open(await resolveRun(options, 'watch'))
     } catch (error) {
       if (reportRunError(error, stderr) === undefined) throw error
       stderr.write('Provino: keeping the previous config until it changes again\n')
@@ -399,13 +399,13 @@ async function watchLoop(
  * @internal
  */
 export async function runNativeWatch(
-  options: RunOptions,
+  options: CommandRunOptions,
   mode: WatchMode,
   io: NativeWatchIo = {},
 ): Promise<number> {
   const stderr = options.stderr ?? process.stderr
   try {
-    const first = await resolveRun(options)
+    const first = await resolveRun(options, 'watch')
     // A signal that came during the load: nothing to watch.
     if (options.signal?.aborted === true) return 0
     return await watchLoop(options, mode, io, first)

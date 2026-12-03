@@ -16,11 +16,12 @@ import type {
   RuntimeEventOf,
   SerializedError,
   TaskId,
+  TextStyle,
 } from '@provino/types'
 import { serializeError } from '../internal/serialize-error.ts'
 import { groupByFolder } from '../internal/views/folders.ts'
 import type { TextSink } from '../sink.ts'
-import { createStyle, type Style } from '../style.ts'
+import { createStyle } from '../style.ts'
 import { boundError, boundErrors } from './model/bound.ts'
 import { createEstimator } from './model/estimate.ts'
 import { fileOutcome } from './model/file-outcome.ts'
@@ -97,7 +98,7 @@ export interface ProvinoReporterOptions {
   readonly stream: TerminalStream
   /** `detectOutput`'s `live`: draw the footer. Without it nothing is redrawn and no timer runs. */
   readonly live: boolean
-  readonly colour: boolean
+  readonly color: boolean
   readonly columns: number
   readonly glyphs: Glyphs
   /** Draw file paths and locations as OSC 8 hyperlinks (`detectHyperlinks`' answer). */
@@ -166,7 +167,7 @@ export function createLiveReporter(
    * takes it out of a view.
    */
   let viewFiles: TreeFile[] = []
-  const style: Style = createStyle(options.colour)
+  const style: TextStyle = createStyle(options.color)
   const scheduler =
     options.scheduler ?? createFrameScheduler(options.now ? { now: options.now } : {})
   const estimator = createEstimator((file) => file.expectedMs)
@@ -279,7 +280,7 @@ export function createLiveReporter(
       columns,
       hyperlinks: options.hyperlinks,
       cwd: options.cwd,
-      colour: options.colour,
+      color: options.color,
     }
   }
 
@@ -337,7 +338,7 @@ export function createLiveReporter(
       result.snapshot === undefined ? undefined : fileSnapshotLine(result.snapshot, columns, style)
     if (snapshotNote !== undefined) lines.push(snapshotNote)
     if (options.silent !== true) {
-      lines.push(...consoleLines(console, consoleOmitted, columns, style, options.colour))
+      lines.push(...consoleLines(console, consoleOmitted, columns, style, options.color))
     }
     failures.forEach((failure, index) => {
       const place = item.places[index] ?? NO_PLACE

@@ -23,11 +23,14 @@ type CoverageEvent = Extract<WorkerEvent, { readonly type: 'coverage' }>
  */
 export interface RawCoverageStore {
   /**
-   * Decodes one `coverage` event of worker `workerId`, keeps it, and returns it as the worker sent
-   * it (decoded). Throws `ORCH_BAD_EVENT` for one it can't read.
+   * Decodes one `coverage` event of worker `workerId`, keeps it (unless the store retains none),
+   * and returns it as the store holds it: an Istanbul take with its maps put back, a V8 take with
+   * the code and map of a module an earlier take had left out (what `entries` holds, so a list of
+   * the returned takes, in order, can be finished as `entries` is). Throws `ORCH_BAD_EVENT` for
+   * one it can't read.
    */
   add(workerId: number, event: CoverageEvent): RawCoverage
-  /** Everything collected so far, in arrival order. */
+  /** Everything collected so far, in arrival order (none when the store retains none). */
   readonly entries: readonly RawCoverage[]
   /** The `transformKey`s of the V8 modules whose code and map the store holds. */
   readonly v8Modules: ReadonlySet<string>
@@ -42,11 +45,19 @@ function badEvent(why: string, cause?: unknown): OrchestratorError {
 }
 
 /**
- * Creates the store of one run.
+ * Creates the store of one run. With `retain: false` it keeps no take in `entries` (a run that
+ * only hands its takes on, a blob's shard), and still reads each one as a retaining store would.
  * @public
  */
-export function createRawCoverageStore(): RawCoverageStore {
+export function createRawCoverageStore(
+  options: { readonly retain?: boolean } = {},
+): RawCoverageStore {
+  const retain = options.retain !== false
   const entries: RawCoverage[] = []
+  const keep = (take: RawCoverage): RawCoverage => {
+    if (retain) entries.push(take)
+    return take
+  }
   /** Per worker: the maps its Istanbul files came with. A worker's takes arrive in order. */
   const known = new Map<number, KnownMaps>()
   /** The paths whose V8 module the store holds with its code, and their keys. */
@@ -79,14 +90,10 @@ export function createRawCoverageStore(): RawCoverageStore {
         } catch (cause) {
           throw badEvent('that cannot be expanded', cause)
         }
-        entries.push(expanded)
-        return expanded
+        return keep(expanded)
       }
       if (raw.kind !== 'v8') throw badEvent('of an unknown kind')
-      if (raw.modules === undefined) {
-        entries.push(raw)
-        return raw
-      }
+      if (raw.modules === undefined) return keep(raw)
       const modules = raw.modules.map((info): ExecutedModuleInfo | ExecutedModuleRef => {
         if (!('code' in info)) return info
         if (v8Paths.has(info.url)) {
@@ -97,8 +104,7 @@ export function createRawCoverageStore(): RawCoverageStore {
         v8Modules.add(info.transformKey)
         return info
       })
-      entries.push({ ...raw, modules })
-      return raw
+      return keep({ ...raw, modules })
     },
   }
 }

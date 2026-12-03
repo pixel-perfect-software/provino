@@ -59,8 +59,11 @@ export interface CoverageOptions {
  * @public
  */
 export interface IstanbulFileCoverageData {
+  /** The file's absolute path. */
   readonly path: string
+  /** The source range of each statement, by id. */
   readonly statementMap: Readonly<Record<string, IstanbulRange>>
+  /** The name and source ranges of each function, by id. */
   readonly fnMap: Readonly<
     Record<
       string,
@@ -72,6 +75,7 @@ export interface IstanbulFileCoverageData {
       }
     >
   >
+  /** The type and source ranges of each branch, by id. */
   readonly branchMap: Readonly<
     Record<
       string,
@@ -83,11 +87,17 @@ export interface IstanbulFileCoverageData {
       }
     >
   >
+  /** How many times each statement ran, by id. */
   readonly s: Readonly<Record<string, number>>
+  /** How many times each function ran, by id. */
   readonly f: Readonly<Record<string, number>>
+  /** How many times each path of each branch ran, by id. */
   readonly b: Readonly<Record<string, readonly number[]>>
+  /** A hash of the instrumented source. */
   readonly hash?: string
+  /** The Istanbul schema hash of the data's format. */
   readonly _coverageSchema?: string
+  /** The source map the file was instrumented through. */
   readonly inputSourceMap?: SourceMapV3
 }
 
@@ -96,7 +106,9 @@ export interface IstanbulFileCoverageData {
  * @public
  */
 export interface IstanbulRange {
+  /** Where the range starts. */
   readonly start: { readonly line: number; readonly column: number | null }
+  /** Where the range ends. */
   readonly end: { readonly line: number; readonly column: number | null }
 }
 
@@ -215,6 +227,7 @@ export interface CoverageInstrumenter {
  * @public
  */
 export interface SerializedCoverageConfig {
+  /** Which collector counts: V8's own, or Istanbul instrumentation. */
   readonly provider: 'v8' | 'istanbul'
   /**
    * Absolute: Jest's `globalRootDir`, the run's root. The include globs match against the path
@@ -289,10 +302,12 @@ export interface RunCoverageOptions {
 
 /**
  * Totals for one metric.
- * @beta
+ * @public
  */
 export interface CoverageTotals {
+  /** How many items there are to cover. */
   readonly total: number
+  /** How many of them ran. */
   readonly covered: number
   /** 0–100. */
   readonly pct: number
@@ -300,10 +315,12 @@ export interface CoverageTotals {
 
 /**
  * A finished coverage run: totals per metric, and the thresholds it missed.
- * @beta
+ * @public
  */
 export interface CoverageSummary {
+  /** The totals for each metric. */
   readonly totals: { readonly [M in CoverageMetric]: CoverageTotals }
+  /** A message for each threshold the run missed; empty when it met them all. */
   readonly thresholdFailures: readonly string[]
   /**
    * The merged Istanbul data per file, by absolute path, moved back to the sources (what Jest's

@@ -14,43 +14,62 @@ That is all. There is no Jest dialect to add, and no Jest, Babel or Chai package
 
 ## A first test
 
+`provino init` writes one for you: a `provino.config.ts` and `test/example.test.ts`. It writes nothing when a Provino, Jest or Vitest config is found in the directory or a parent, never overwrites a file, installs nothing and edits no `package.json`.
+
+```bash
+pnpm exec provino init
+```
+
 ```ts
 // provino.config.ts
 import { defineConfig } from 'provino/config'
 
 export default defineConfig({
-  include: ['src/**/*.test.ts'],
+  include: ['test/**/*.test.ts'],
 })
 ```
 
 ```ts
-// src/native.test.ts
-import { describe, expect, fn, it, test } from 'provino'
+// test/example.test.ts
+import { describe, expect, it, lazy } from 'provino'
 
-describe('native', () => {
-  it('adds', () => {
-    expect(1 + 1).toBe(2)
-  })
-  it('records a call', () => {
-    const f = fn()
-    f('a')
-    expect(f.mock.calls).toEqual([['a']])
-  })
-})
+// Values are built when a test first reads them, and each test gets its own.
+const $ = lazy
+  .let('user', () => ({ name: 'Ada' }))
+  .let('greeting', ({ user }) => `Hello, ${user.name}`)
 
-test('an async test', async () => {
-  expect(await Promise.resolve(3)).toBeGreaterThan(2)
+describe('greeting', () => {
+  it('greets the default user', () => {
+    expect($.greeting).toBe('Hello, Ada')
+  })
+
+  describe('for another user', () => {
+    // An override replaces a value in this describe, and parent() reads the one it replaces.
+    $.override('user', (_deps, { parent }) => ({ ...parent(), name: 'Grace' }))
+
+    it('builds the greeting from the overridden user', () => {
+      expect($.greeting).toBe('Hello, Grace')
+    })
+  })
+
+  it('adds punctuation to the greeting', () => {
+    // Data only this test uses stays a plain const.
+    const punctuation = '!'
+    expect(`${$.greeting}${punctuation}`).toBe('Hello, Ada!')
+  })
 })
 ```
+
+`lazy.let(key, fn)` returns `$`, an object whose properties are the values: `fn` receives the values it depends on, and reading `$.greeting` builds it. Data one test uses stays a plain `const` ([when to prefer a plain variable](lazy-variables.md#when-to-prefer-a-plain-variable)).
 
 Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 <!-- capture: a real run of this project (--reporter provino, since a pipe gets the default reporter); the lines are the ones a terminal ends with -->
 ```console
-✅ src/native.test.ts · 3 tests · 28ms
+✅ test/example.test.ts · 3 tests · 25ms
 
-🎉 3 tests passed in 1 file · 166ms
-🐢 slowest: src/native.test.ts 28ms
+🎉 3 tests passed in 1 file · 394ms
+🐢 slowest: test/example.test.ts 25ms
 ```
 
 `provino` with no command finds the config and runs it. Both take the flags of `provino run` (`provino --help`). [Output](output.md) says what a run prints, on a terminal and elsewhere.
@@ -66,7 +85,7 @@ Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 ## File arguments
 
-`provino run [pattern…]` (and bare `provino [pattern…]`) runs only the files whose path matches a pattern. A pattern is a case-insensitive regular expression tested against the path, as Jest's test path patterns are, so `src/a.test.ts` and `__tests__/a/b.test.ts` both work, and two patterns select the union of what each matches. A first word that is not a command (`run`, `jest`, `vitest`) is a pattern for the bare form: `provino math` runs the files with `math` in their path, and a mistyped command reads as a pattern that matches nothing, which the message names.
+`provino run [pattern…]` (and bare `provino [pattern…]`) runs only the files whose path matches a pattern. A pattern is a case-insensitive regular expression tested against the path, as Jest's test path patterns are, so `src/a.test.ts` and `__tests__/a/b.test.ts` both work, and two patterns select the union of what each matches. A first word that is not a command (`run`, `jest`, `vitest`, `init`) is a pattern for the bare form: `provino math` runs the files with `math` in their path (a pattern that is a command word goes through `run`: `provino run init`), and a mistyped command reads as a pattern that matches nothing, which the message names.
 
 - A run whose patterns match no file is the no-tests outcome: exit 1, with the patterns named; `--passWithNoTests` passes it. A pattern that isn't a valid regular expression is a usage error (exit 2).
 - With `--watch`, every rerun, a related one included, stays inside the patterns.
@@ -74,9 +93,9 @@ Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 ## The config
 
-A config is an object, or a function of `{ command, mode }` that returns one (it may be async). Today it is called with `{ command: 'run', mode: 'test' }`. `defineConfig` types it and returns it as it is.
+A config is an object, or a function of `{ command, mode }` that returns one (it may be async). It is called with `{ command: 'run', mode: 'test' }`, and with `command: 'watch'` under `provino run --watch` (each time the config loads). `defineConfig` types it and returns it as it is.
 
-Node itself reads the config file, so a `.ts` config needs Node 22.18 or later, where Node strips types by default. On 22.15 to 22.17 use a `provino.config.mjs` (or `.js`), which works on every supported version; `NODE_OPTIONS=--experimental-strip-types` also works there. Your test files don't depend on this: Provino compiles them itself.
+A `.ts` config loads on every supported Node. Node reads it when it can strip the types (22.18 or later); when it can't (22.15 to 22.17, or a config with an `enum`, a namespace with values or a parameter property), Provino compiles the config and the local `.ts` files it imports itself. Your test files don't depend on this: Provino compiles them itself.
 
 | Key | What it does |
 | --- | --- |
@@ -84,9 +103,9 @@ Node itself reads the config file, so a `.ts` config needs Node 22.18 or later, 
 | `exclude` | Globs to leave out. Default `**/node_modules/**` and `**/dist/**`. A list you give **replaces** the default, so keep `**/node_modules/**` in it |
 | `root` | The project's directory, relative to the config file's directory (default: that directory). It must exist |
 | `name` | The project's name, printed before its files when a run has several projects |
-| `environment` | `node` (default) or `jsdom`. `jsdom` needs the `jsdom` package (`>=26 <32`; jsdom 31 itself needs Node 22.22.2, 24.15 or later) |
+| `environment` | `node` (default), `jsdom` or `happy-dom`. `jsdom` needs the `jsdom` package (`>=26 <32`; jsdom 31 itself needs Node 22.22.2, 24.15 or later). `happy-dom` is opt-in and needs the `happy-dom` package (`>=21 <22`): a fresh `GlobalWindow` per file, `url`, `width`, `height` and `settings` as `environmentOptions` (`settings.disableErrorCapturing` is always forced to `true`, so setting it has no effect). happy-dom has `matchMedia`, `ResizeObserver`, `scrollIntoView`, `animate` and client rects itself, so none of jsdom's stand-ins are installed for it |
 | `environmentOptions` | Options for the environment, as JSON (`{ url: 'http://example.test/' }` for `jsdom`). A native `jsdom` project also gets stand-ins for what jsdom lacks: `window.matchMedia` (never matches), no-op `scrollIntoView`, `animate` and `ResizeObserver`, and a `getClientRects` that gives a connected element that is displayed (it and every ancestor) one empty box, so a focus trap finds its tab stops. Each is added only where the window has none, and your own assignment replaces it. Turn them off with `environmentOptions: { standIns: false }` |
-| `isolation` | How files are kept apart in a worker: `registry` (default, for `jsdom` too: a fresh module registry per file; a package from `node_modules` is shared unless its load reads a file's window or globals, or writes a global, in which case it is loaded again per file), `none` (modules load once per worker and are shared: faster, but a file can see what an earlier one left; see [Isolation `none`](#isolation-none); a test file that calls `mock` or `unmock` runs at `registry` on its own, see Module mocks), `process` (a worker per file). `realm` is not available yet |
+| `isolation` | How files are kept apart in a worker: `registry` (default, for `jsdom` too: a fresh module registry per file; a package from `node_modules` is shared unless its load reads a file's window or globals, or writes a global, in which case it is loaded again per file), `none` (modules load once per worker and are shared: faster, but a file can see what an earlier one left; see [Isolation `none`](#isolation-none); a test file that calls `mock` or `unmock` runs at `registry` on its own, see Module mocks), `process` (a worker per file). `realm` is not available yet: asking for it is a config error (exit 2) |
 | `globals` | `true` installs the API as globals (see [globals](#globals)) |
 | `setupFiles` | Modules imported before each test file: a path (`./test/setup.ts`) or a package name |
 | `timeouts` | `{ test, hook, teardown }` in ms. Defaults 5000, 10000 and 10000; `0` is no limit. A timeout given to a test or hook wins |
@@ -100,7 +119,7 @@ Node itself reads the config file, so a `.ts` config needs Node 22.18 or later, 
 
 Reporters are not config keys: name them on the command line (`--reporter`). A key the config does not know is a usage error that names the nearest one: `unknown config key "incude"; did you mean "include"?` (exit 2). A non-empty `plugins` or `alsoServe` is refused by name too.
 
-Naming a dialect (`dialect: 'jest'`) makes the project a Jest project, which needs [`@provino/dialect-jest`](compatibility.md) installed.
+Naming a dialect (`dialect: 'jest'`) makes the project a Jest project, which needs [`@provino/dialect-jest`](compatibility.md) installed. The name type-checks once the add-on's types are in your program: add `import type {} from '@provino/dialect-jest'` to the config. The config types (`ProvinoConfigInput`, `ConfigCoverage`, `PoolKind` and the rest) come from `provino/config`, the environment names and options types (`BuiltinEnvironmentName`, `JsdomEnvironmentOptions`, `HappyDomEnvironmentOptions`; types only, since a config names an environment by its string) from `provino/environment` and the reporter types from `provino/reporters`; nothing you write needs `@provino/types`.
 
 ### define
 
@@ -162,6 +181,25 @@ export default defineConfig({
 - A run with no coverage loads none of the coverage code.
 - `--coverage` (or a config with `coverage.enabled`) under `--watch` collects and reports coverage on every run, with the same reports and thresholds as a run without watch; the coverage directory is not watched. `--detectOpenHandles` under watch runs the files in the command's own process and prints what each run left open.
 - The totals and the files in `lcov.info` equal what `provino jest --coverage` reports for an equivalent project and provider.
+
+## Merging shards
+
+Shards that run on separate machines write a blob report each, and one more command merges them:
+
+```sh
+# on each of N machines (i is 1 to N)
+provino run --shard i/N --reporter blob --coverage
+# on one machine, with every machine's blob-report/ copied into one directory
+provino run --merge-reports --reporter normalized-json --outputFile results.json --coverage
+```
+
+- **`--reporter blob`** writes the run's whole result, and the raw coverage of a run that collects it, to `blob-report/blob-<i>-of-<N>.jsonl` (`blob.jsonl` for an unsharded run). `--blob-dir <dir>` (or `--blobDir`, with `--reporter blob`) or `['blob', { outputDir }]` names another directory. A run that writes a blob reports no coverage and checks no threshold: those are the merge's, since a shard holds a part of the run. Name `default` beside `blob` to see the shard's own output too.
+- **`--merge-reports [dir]`** (or `--mergeReports`; default `blob-report`) runs no test. It plays the blobs through the reporters you name, as one run, then writes the merged coverage reports, checks the thresholds and ends with the exit code one unsharded run gives. `--merge-reports` takes the directory only when the next word is not a flag: before a test path pattern write `--merge-reports=dir`. Run it from a checkout at the same path as the shards when coverage is on (the data holds absolute paths).
+- Each blob records what ties a run's shards together: the commit the checkout was at, a hash of the whole list of test files the shards were cut from, and `PROVINO_BLOB_RUN_ID` when the environment sets it (set it to your CI run's id to tell apart two runs of one commit).
+- It refuses (exit 2, with the reason) a directory with no blob, a file that is cut off or is not a blob, a blob of another format or Provino version, and a set that is not every shard of one run: a missing or repeated shard, shards of different counts or projects, of another commit, run id or file list, a file in two blobs, or coverage collected in only some. Blobs that hold coverage must be merged with coverage on, so the thresholds are checked. `--shard`, `--timings`, `--update-timings` and `--watch` are refused beside it, and so is `--reporter blob`.
+- The merged events give each shard's workers numbers of their own, and put each event's time on one clock, as if the shards had started together. The HTML report's timeline is stamped as the merge plays the blobs, so it shows the merge's own few milliseconds, not the shards' run.
+- Under `provino jest` both are Provino's own flags, taken out before Jest's parser sees them: `--reporters=blob` (a host reporter name, as `html` is) and `--merge-reports`; `--json`, `--coverage` and the other reporters work on the merge as on a run.
+- The merged result is the shards' files, snapshots, unhandled errors and coverage; the run's time is the slowest shard's.
 
 ## Projects
 
@@ -543,16 +581,19 @@ On a terminal, keys control the session:
 
 Off a terminal (CI, a pipe, an agent) it reruns on change and reads no keys. The command ends with the exit code of the last run that finished. `--shard`, `--timings`, `--update-timings` and `--forceExit` with watch are a usage error that names them. `--coverage` and `--detectOpenHandles` run on every run: coverage is reported each time (a V8 provider starts fresh workers for each run), and open handles are read in this process, so the files run in band. File arguments keep every rerun inside the patterns.
 
+## Stopping early with --bail
+
+`provino run --bail` (or `--bail=n`) ends the run once that many tests have failed. No file starts after that, and the files that are running stop too: the test each one is running is given up (its `signal` is aborted), and that test and the ones left in the file are reported as skipped, with the reason `cancelled` in the json report. A test that had already failed stays failed. Hooks such as `afterEach` and `afterAll` still run, so what the file set up is cleaned up. The totals count the cancelled tests as skipped, and the run exits 1. A test stuck in a synchronous loop can't be stopped this way and runs to its end.
+
 ## Not there yet
 
 | What | Today | Status |
 | --- | --- | --- |
 | Snapshot files with no test file | Not reported as obsolete, and `-u` leaves them: only the entries inside a file that ran are checked | Not planned |
 | `snapshotResolver`, `toMatchFileSnapshot` | Not there: snapshots sit in `__snapshots__` beside the test | Not planned |
-| Coverage `--merge-reports`, and the AST converter for V8 coverage | A run converts V8's data with `v8-to-istanbul`; reports from earlier runs are not merged | Planned |
-| `plugins`, `alsoServe` | A non-empty list is refused by name | Planned |
-| `environment: 'happy-dom'` | Not available: a native project's environments are `node` and `jsdom`, and any other name is refused (`unknown environment "happy-dom"; the known environments are "node", "jsdom"`) | Planned |
-| `isolation: 'realm'` | Not available yet: asking for it fails the file with "the realm tier is not implemented yet". A `jsdom` project runs on the `registry` tier like any other | Planned |
+| The AST converter for V8 coverage | A run converts V8's data with `v8-to-istanbul` | Planned |
+| `plugins`, `alsoServe` | Not in the config types; a non-empty list is refused by name | Planned |
+| `isolation: 'realm'` | Not available yet: asking for it is a config error, `CONFIG_UNSUPPORTED` (exit 2). A `jsdom` project runs on the `registry` tier like any other | Planned |
 
 ## Coming from Jest
 
@@ -592,6 +633,19 @@ import { describe, it } from 'provino'
 - `t.mock` is `fn` and `spyOn`, which Provino restores between tests.
 - `{ concurrency }` is `describe.concurrent` or `it.concurrent`. Provino runs at most five concurrent tests at a time, and there is no config key for the number. node:test runs the children of a concurrent suite without a cap.
 
+## Environment variables
+
+Provino reads these to decide how a run works. The ones that change what a run prints are in [Output](output.md#environment-variables).
+
+| Variable | Effect |
+| --- | --- |
+| `NODE_ENV` | `provino run` does not set it. (`provino jest` and `provino vitest` set `test` when it is unset: see [Jest compatibility](compatibility.md#environment-variables).) |
+| `NODE_COMPILE_CACHE` | If you set it, Node's compile cache uses it as it is, for the bin, the workers and the tests. If you do not, the `provino` bin turns the cache on in `node_modules/.cache/provino/compile`, and hands a worker the directory at its start only: the worker removes the variable before any file loads, so a test never sees one. |
+| `NODE_DISABLE_COMPILE_CACHE` | Node's switch for turning the compile cache off, which Provino honours. |
+| `NODE_V8_COVERAGE` | When set, Provino reads the run as collecting coverage and consumes no compile-cache entry (V8 reports block ranges only for functions it compiled in this process). |
+| `PROVINO_BLOB_RUN_ID` | An id that ties the shards of one run together in their blob reports: see [Merging shards](#merging-shards). |
+| `PROVINO_WORKER_STARTUP_ENV` | Reserved. Provino sets it in a worker and removes it before your files load. Don't set it. |
+
 ## When something goes wrong
 
-The errors a native project meets (`PROVINO_NO_WORKER_API`, a config error, the exit codes) and how a syntax error reads are in [Troubleshooting](troubleshooting.md#native-projects).
+Every error code a native project can meet, with what to do and the exit codes, is in [Error codes](error-codes.md). How a syntax error reads is in [Troubleshooting](troubleshooting.md#native-projects).

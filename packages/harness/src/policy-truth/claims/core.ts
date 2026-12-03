@@ -5,7 +5,7 @@ import { equal as assertEqual } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util'
-import { formatTimeout, jestShuffle, shapeTestError } from '@provino/dialect-jest/runtime'
+import { formatTimeout, jestShuffle, shapeTestError } from '@provino/dialect-jest/internal/runtime'
 import { vitestPolicy } from '@provino/dialect-vitest'
 import { vitestShapeTestError, vitestShuffle } from '@provino/dialect-vitest/runtime'
 import { neutralPolicy } from '@provino/policy'
@@ -16,6 +16,7 @@ import { type Claims, corpus, each, golden, own, pending } from '../evidence.ts'
 import {
   errorsOf,
   hasTest,
+  isJestRuntimeRef,
   observedOf,
   oneOf,
   refTo,
@@ -32,10 +33,6 @@ const heardOf = (g: Golden): string | null => observedOf(g).files?.['heard.txt']
 
 /** The seed `cli/randomize-seed-flat` ran with (`--seed=1234`). */
 const FLAT_SEED = 1234
-
-/** Whether a behaviour ref is `name`, exported from `@provino/dialect-jest/runtime`. */
-const isJestRuntimeRef = (value: unknown, name: string): boolean =>
-  refTo('@provino/dialect-jest/runtime', name)(value)
 
 /**
  * Whether the ref (the dialect's `core.shuffle`) is jest-circus's shuffle: `cli/randomize-seed-flat`
@@ -485,8 +482,8 @@ export const coreClaims: Claims = {
     // Core reads it for every hook and test body (`executor.ts` builds its limiters from it), so
     // it isn't inert, and no runtime-corpus run tells the values apart.
     pending(
-      'Tyler',
-      'core reads it for every hook, but Jest runs no each-hooks around a concurrent test, and no fixture found tells the values apart',
+      'D47',
+      "no fixture tells it apart: jest-circus 30.5.2 runs no each-hook for a concurrent test (utils.ts L142-L147, getEachHooksForTest), runs beforeAll and afterAll outside the describe's p-limit (run.ts L258 and L379, against L353), and awaits each describe's concurrent group before its next child (run.ts L340-L366), so no hook ever runs beside a limited body",
     ),
     pending(
       'D47',
@@ -722,8 +719,18 @@ export const coreClaims: Claims = {
 }
 
 export const lazyClaims: Claims = {
-  'lazy.readInBeforeAll': pending(
-    'T6.5',
-    "Provino's lazy variables are its own API, so the value is ours and needs a test, which comes with @provino/lazy's reads (T6.5, no bundle yet)",
+  'lazy.readInBeforeAll': each(
+    own(
+      'packages/dialect-jest/src/dialect.test.ts',
+      'readInBeforeAll',
+      'error',
+      "Provino's lazy variables are its own API, so the value is ours: a test-scoped value read in a suite hook is `LAZY_SCOPE`, as under the neutral policy",
+    ),
+    own(
+      'packages/dialect-vitest/src/dialect.test.ts',
+      'readInBeforeAll',
+      'error',
+      "Provino's lazy variables are its own API, so the value is ours: a test-scoped value read in a suite hook is `LAZY_SCOPE`, as under the neutral policy",
+    ),
   ),
 }

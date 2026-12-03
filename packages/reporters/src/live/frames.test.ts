@@ -26,7 +26,7 @@ function setup(options: { live?: boolean; silent?: true; columns?: number } = {}
   const reporter = provinoReporter({
     stream: sink,
     live: options.live ?? true,
-    colour: false,
+    color: false,
     columns: options.columns ?? 100,
     glyphs: GLYPHS.emoji,
     hyperlinks: false,

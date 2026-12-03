@@ -9,12 +9,14 @@ import type { Behaviour } from './behaviour.ts'
 export type MatcherTableFactory = () => ExpectTable
 
 /**
- * The `expect` slice, read by `@provino/expect` (Track 7).
+ * The `expect` slice, read by `@provino/expect`.
  * @public
  */
 export interface ExpectPolicy {
-  /** The namespace in matcher messages and the global matcher slot. Jest: `'jest'`. Vitest: `'vitest'`. research: track-01 L221 */
+  // research: track-01 L221
+  /** The namespace in matcher messages and the global matcher slot. Jest: `'jest'`. Vitest: `'vitest'`. */
   readonly matcherNamespace: string
+  // T11.16 records Vitest's value.
   /**
    * Where the assertion counters made outside any test go (module scope, `beforeAll`, an
    * `afterAll` after a test's end). `drop`: they count for no test. `next-test`: they go to the
@@ -22,7 +24,7 @@ export interface ExpectPolicy {
    * having asserted: Jest shares one state, and this is the declared improvement), and what is left
    * after the file's last test is dropped.
    * Jest: `next-test` (`fixtures/expect/policies/assertions-outside-test`; jest-circus resets the
-   * counters only at `test_done`, `jestAdapterInit.ts` L362-367). Vitest: `drop`, pending T11.16.
+   * counters only at `test_done`, `jestAdapterInit.ts` lines 362-367). Vitest: `drop`, not recorded yet.
    * Neutral: `drop`, Provino's own.
    */
   readonly outsideTestCounts: 'drop' | 'next-test'
@@ -31,32 +33,36 @@ export interface ExpectPolicy {
    * `per-matcher-call`: each matcher call that returns a result (Jest's `makeThrowingMatcher`).
    * `per-expect-call`: each `expect()`, `expect.soft()` and `expect.poll()` call, whatever runs on
    * it: a bare `expect(x)` counts, one `expect(x)` reused for two matchers counts once (Vitest's
-   * `createExpect`, `integrations/chai/index.ts` L18-L20). Jest and neutral: `per-matcher-call`.
+   * `createExpect`, `integrations/chai/index.ts` lines 18-20). Jest and neutral: `per-matcher-call`.
    * Vitest: `per-expect-call` (`fixtures/expect/policies/assertions-per-expect`).
    */
   readonly assertionCalls: 'per-matcher-call' | 'per-expect-call'
-  /** Whether `expect.poll` fails on timeout. Jest: no `expect.poll` (any value; `poll.enabled` is off). Vitest: `true`. research: track-01 L222 */
+  // research: track-01 L222
+  /** Whether `expect.poll` fails on timeout. Jest: no `expect.poll` (any value; `poll.enabled` is off). Vitest: `true`. */
   readonly pollFailsOnTimeout: boolean
-  /** Lines of context in diffs. Jest: 5. Vitest: 5. research: track-01 L223 */
+  // research: track-01 L223
+  /** Lines of context in diffs. Jest: 5. Vitest: 5. */
   readonly diffContextLines: number
-  /** How values are printed in messages. Jest: `pretty-format`. Vitest: `pretty-format`. research: track-01 L223 */
+  // research: track-01 L223
+  /** How values are printed in messages. Jest: `pretty-format`. Vitest: `pretty-format`. */
   readonly valueFormatter: 'pretty-format'
+  // research: track-07 L460
   /**
    * The matcher table, or `null` for `@provino/expect`'s neutral table.
-   * Jest: 36 matchers, no aliases. Vitest: 56 Jest-style plus 30 Chai/sinon names. research: track-07 L460
+   * Jest: 36 matchers, no aliases. Vitest: 56 Jest-style plus 30 Chai/sinon names.
    */
   readonly matcherTable: Behaviour<MatcherTableFactory> | null
+  // research: track-07 L461
   /**
    * The error a failed assertion throws: an `Error` with `matcherResult` and the text in `message`
    * (`matcher-result`), or an `AssertionError` with `diff`/`expected`/`actual` (`assertion-error`).
-   * Track 7 names the values `'jest' | 'vitest'`; renamed so neutral code never compares a runner
-   * name. Jest: `matcher-result`. Vitest: `assertion-error`. research: track-07 L461
+   * The values name the behaviour, never a runner. Jest: `matcher-result`. Vitest: `assertion-error`.
    */
   readonly errorShape: 'matcher-result' | 'assertion-error'
   /**
    * When `.resolves`/`.rejects` checks its value. `at-call`: when the matcher is called (Jest's
    * `makeRejectMatcher`: `expect(5).resolves.toBe(5)` fails at `.toBe`, a matcher error).
-   * `at-read`: when `.resolves`/`.rejects` is read (Vitest's `jest-expect.ts` L979-L983: a
+   * `at-read`: when `.resolves`/`.rejects` is read (Vitest's `jest-expect.ts` lines 979-983: a
    * `TypeError` there, `.rejects` of a function calls it then, and a settled failure reports the
    * read's stack). Jest: `at-call`. Vitest: `at-read` (`fixtures/expect/messages/promises`, the
    * non-promise cases' column). Neutral: `at-read`.
@@ -68,27 +74,33 @@ export interface ExpectPolicy {
    * Vitest: `true` (`fixtures/expect/messages/extend-and-misuse`). Neutral: `true`.
    */
   readonly messageArgument: boolean
-  /** Equality edge cases (Track 7 `expect.equality.*`). */
+  /** Equality edge cases. */
   readonly equality: {
-    /** How `toEqual` compares `Error`s. Jest: `message`. Vitest: `assert`. research: track-07 L463 */
+    // research: track-07 L463
+    /** How `toEqual` compares `Error`s. Jest: `message`. Vitest: `assert`. */
     readonly errors: 'message' | 'assert'
-    /** Whether two invalid `Date`s are equal. Jest: `unequal`. Vitest: `equal`. research: track-07 L464 */
+    // research: track-07 L464
+    /** Whether two invalid `Date`s are equal. Jest: `unequal`. Vitest: `equal`. */
     readonly invalidDate: 'unequal' | 'equal'
   }
-  /** Whether `expect.soft` exists. Jest: `false`. Vitest: `true`. research: track-07 L465 */
+  // research: track-07 L465
+  /** Whether `expect.soft` exists. Jest: `false`. Vitest: `true`. */
   readonly soft: boolean
+  // research: track-07 L465
   /**
-   * `expect.poll`: whether it exists, and its defaults. Track 7's `{ interval, timeout } | false`,
+   * `expect.poll`: whether it exists, and its defaults. It stands in for `{ interval, timeout } | false`,
    * as one object so a layer can override a single field.
-   * Jest: off. Vitest: on, 50 ms / 1000 ms. research: track-07 L465
+   * Jest: off. Vitest: on, 50 ms / 1000 ms.
    */
   readonly poll: {
     readonly enabled: boolean
     readonly intervalMs: number
     readonly timeoutMs: number
   }
-  /** Whether every test must make an assertion. Jest: `false`. Vitest: config `expect.requireAssertions`. research: track-07 L466 */
+  // research: track-07 L466
+  /** Whether every test must make an assertion. Jest: `false`. Vitest: config `expect.requireAssertions`. */
   readonly requireAssertions: boolean
-  /** Whether diffs are expanded. Jest: `--expand` (default `false`). Vitest: `expandSnapshotDiff`. research: track-07 L467 */
+  // research: track-07 L467
+  /** Whether diffs are expanded. Jest: `--expand` (default `false`). Vitest: `expandSnapshotDiff`. */
   readonly expand: boolean
 }

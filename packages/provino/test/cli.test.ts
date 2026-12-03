@@ -205,7 +205,12 @@ describe('usage errors: the message and the usage text on stderr, exit 2', () =>
     [
       '--outputFile without a document reporter',
       ['run', '--config', 'x.mjs', '--outputFile', 'out.json'],
-      /--outputFile needs --reporter json, normalized-json, junit or html/,
+      /--outputFile needs --reporter normalized-json, junit or html/,
+    ],
+    [
+      'the renamed json reporter',
+      ['run', '--config', 'x.mjs', '--reporter', 'json'],
+      /no "json" reporter: .*"normalized-json" reporter/,
     ],
   ]
   for (const [name, args, message] of cases) {
@@ -246,4 +251,35 @@ describe('provino --help', () => {
       assert.match(ended.stdout, /--maxWorkers/)
     }
   })
+})
+
+describe('provino run: summary beside a text reporter', () => {
+  const mixed = { 'tests/ok.test.js': passing('works'), 'tests/bad.test.js': failing('breaks') }
+
+  for (const name of ['default', 'verbose', 'dot', 'agent']) {
+    it(`${name} with summary prints the totals once, last, in either order, and each alone still prints them`, async () => {
+      const project = await makeProject(mixed)
+      const run = (...reporters: string[]) =>
+        spawnCli(
+          ['run', '--config', project.config, ...reporters.flatMap((r) => ['--reporter', r])],
+          { cwd: project.dir },
+        )
+      const count = (stderr: string) => stderr.match(/^Tests: /gm)?.length ?? 0
+      for (const order of [
+        [name, 'summary'],
+        ['summary', name],
+      ] as const) {
+        const beside = await run(...order)
+        assert.equal(beside.code, 1, beside.stderr)
+        assert.equal(count(beside.stderr), 1, beside.stderr)
+        // The totals come after the failure output, whichever reporter is named first.
+        assert.ok(
+          beside.stderr.indexOf('Tests: ') > beside.stderr.lastIndexOf('bad.test'),
+          beside.stderr,
+        )
+      }
+      assert.equal(count((await run('summary')).stderr), 1)
+      assert.equal(count((await run(name)).stderr), 1)
+    })
+  }
 })

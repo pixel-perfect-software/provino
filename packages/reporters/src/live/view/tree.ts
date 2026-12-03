@@ -12,13 +12,13 @@
 //   and detail are measured once and again only when cut, and a time is ASCII.
 
 import { posix } from 'node:path'
+import type { TextStyle } from '@provino/types'
 import {
   type FileKind,
   type Folder,
   folderDetail,
   folderLabel,
 } from '../../internal/views/folders.ts'
-import type { Style } from '../../style.ts'
 import type { TreeFile, TreeNode, TreeRest } from '../model/tree-store.ts'
 import type { Glyphs } from '../terminal/glyphs.ts'
 import { oneLine } from '../terminal/sanitize.ts'
@@ -52,7 +52,7 @@ interface Context {
   /** The columns a row may fill: one less than the terminal's, so no row wraps. */
   readonly room: number
   readonly glyphs: Glyphs
-  readonly style: Style
+  readonly style: TextStyle
   /** The columns of each kind's mark: one width in the emoji and unicode sets, not in ascii (`ok`, `x`). */
   readonly markWidths: Readonly<Record<FileKind, number>>
   readonly out: string[]
@@ -267,7 +267,7 @@ export function treeLines(
   folders: readonly Folder<TreeFile>[],
   columns: number,
   glyphs: Glyphs,
-  style: Style,
+  style: TextStyle,
 ): string[] {
   const ctx: Context = {
     room: Math.max(1, columns - 1),

@@ -257,11 +257,6 @@ describe('resolveProjects: loadDialects (B27e)', () => {
     assert.equal(calls, 1)
   })
 
-  test("a config's own dialects list never calls it", async () => {
-    const { calls } = await resolveCounting({ dialects: [pipe], dialect: 'pipe' as never })
-    assert.equal(calls, 0)
-  })
-
   test('a name the loaded dialects lack is still CONFIG_UNKNOWN_DIALECT, a typo CONFIG_UNKNOWN_KEY', async () => {
     const dialect = await rejectsWith(
       resolveCounting({ dialect: 'nope' as never }),

@@ -197,7 +197,7 @@ describe('bail, checked after each file (Jest)', () => {
 })
 
 describe('bail, checked after each test (Vitest)', () => {
-  it('starts no file after the count is reached, and lets the running one end, reported whole', async () => {
+  it('starts no file after the count is reached', async () => {
     const { summary, seen } = await run(
       {
         'a.test.js': `${pad(300)}${failing(3)}\n`,
@@ -215,6 +215,75 @@ describe('bail, checked after each test (Vitest)', () => {
     assert.deepEqual(eventsOf(seen, 'c.test.js'), [])
     assert.equal(summary.reason, 'failed')
   })
+
+  for (const kind of ['forks', 'threads'] as const) {
+    it(`cancels the files still running (${kind}): their running test and the rest are skipped as cancelled`, async () => {
+      // As above, the failing file waits until the long one is running. The long one's tests wait
+      // 60 s each (awaiting, so the worker hears the cancel): only a cancel ends them in time.
+      const marker = join(tmpdir(), `provino-bail-test-${process.pid}-${randomUUID()}`)
+      const waitsForB = [
+        "test('fails once b is running', async () => {",
+        "  const { existsSync } = require('node:fs')",
+        '  const until = Date.now() + 30000',
+        `  while (!existsSync(${JSON.stringify(marker)})) {`,
+        "    if (Date.now() > until) throw new Error('b never started')",
+        '    await new Promise((resolve) => setTimeout(resolve, 10))',
+        '  }',
+        '  expect(1).toBe(2)',
+        '})',
+        "test('waits after the failure', () => new Promise((resolve) => setTimeout(resolve, 60000)))",
+        '',
+      ].join('\n')
+      const longRunning = [
+        "test('passes first', () => {})",
+        "test('runs long', () => {",
+        `  require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'started')`,
+        '  return new Promise((resolve) => setTimeout(resolve, 60000))',
+        '})',
+        "test('never starts', () => {})",
+        '',
+      ].join('\n')
+      const { summary, seen, project, elapsedMs } = await run(
+        { 'a-fails.test.js': waitsForB, 'b-long.test.js': longRunning },
+        { checkAfter: 'test', bail: { count: 1 }, maxWorkers: 2, pool: { kind } },
+      ).finally(() => rm(marker, { force: true }))
+      /** Each test of a file as `<name> <state>[ <skipReason>]`, in the order they ended. */
+      const testsOf = (path: string): string[] => {
+        const fileId = seen.find((entry) => entry.path === path)?.fileId
+        return seen
+          .filter(
+            (entry) =>
+              entry.fileId === fileId && entry.name === 'task:end' && entry.detail.type === 'test',
+          )
+          .map((entry) =>
+            [entry.detail.name, entry.detail.state, entry.detail.skipReason]
+              .filter((part) => part !== undefined)
+              .join(' '),
+          )
+      }
+      assert.deepEqual(testsOf('a-fails.test.js'), [
+        'fails once b is running fail',
+        'waits after the failure skip cancelled',
+      ])
+      assert.deepEqual(testsOf('b-long.test.js'), [
+        'passes first pass',
+        'runs long skip cancelled',
+        'never starts skip cancelled',
+      ])
+      // Every running file still ends, and is in the summary with what it ran.
+      assert.deepEqual(eventsOf(seen, 'b-long.test.js'), ['file:start', 'file:end'])
+      assert.deepEqual(
+        summary.files.map((file) => [file.file.path, file.state]),
+        [
+          ['a-fails.test.js', 'fail'],
+          ['b-long.test.js', 'pass'],
+        ],
+      )
+      assert.equal(summary.reason, 'failed')
+      assert.equal(exitCodeFor(summary, { policy: project.policy }), 1)
+      assert.ok(elapsedMs < 20_000, `the cancel ended the long tests (${elapsedMs} ms)`)
+    })
+  }
 })
 
 describe('bail options', () => {

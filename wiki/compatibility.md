@@ -17,7 +17,7 @@ Provino's tests compare almost everything here with Jest 30.5, either against re
 - Running in band as Jest does: `-i`, one file, one worker, or up to 20 files that ran under a second last time (and no `workerIdleMemoryLimit`) run in Provino's own process, so a test sees a global that `globalSetup` set.
 - Test path patterns, `--runTestsByPath`, `-t`, `-u`/`--updateSnapshot`, `-w`/`-i`, `--ci`, `--passWithNoTests`, `--no-cache`, `--listTests [--json]`, `--showConfig` and `--clearCache`.
 - `--json`, `--outputFile`, `--useStderr`, `--testLocationInResults` and `testResultsProcessor`: the results file has Jest's keys and values, and the processor gets and returns Jest's object. `--collectTests` imports each file, runs no test and prints Jest's tree or JSON.
-- `--bail`, `--forceExit`, `--detectOpenHandles`, `workerIdleMemoryLimit`, and `--shard=i/n`. A shard is Jest's split, or a cut by time from a timings file, with Provino's own `--timings` and `--update-timings`.
+- `--bail`, `--forceExit`, `--detectOpenHandles`, `workerIdleMemoryLimit`, and `--shard=i/n`. A shard is Jest's split, or a cut by time from a timings file, with Provino's own `--timings` and `--update-timings`. Shards run on separate machines are merged afterwards with Provino's own `--reporters=blob` and `--merge-reports` (see [Merging shards](native.md#merging-shards)); `--merge-reports` plays them through the reporters you name, `--json`, coverage reports and thresholds included, and exits as one unsharded run would.
 - Ctrl+C stops the run and exits 130; a second Ctrl+C kills every worker at once. SIGTERM exits 143.
 - `globalSetup` and `globalTeardown`, run once per project and path, as Jest runs them.
 - Running only what changed: `-o`/`--onlyChanged`, `--changedSince`, `--lastCommit`, `--changedFilesWithAncestor` (git, hg and Sapling, with Jest's own commands), `--findRelatedTests` (the tests whose imports reach the given files, read with Jest's own rules: mocks, `moduleNameMapper`, a project's `dependencyExtractor`), and `--onlyFailures`/`-f` (the files that failed last time), for a run and for `--listTests`, with Jest's no-tests texts and exit codes.
@@ -36,7 +36,7 @@ Provino's tests compare almost everything here with Jest 30.5, either against re
 
 **Your tests**
 - Jest's globals: `describe`, `test`/`it`, the four hooks, `.only`/`.skip`, `.each` (with Jest's titles), `done` callbacks, and `import … from '@jest/globals'`.
-- `import { describe, it, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'provino'` also works under the Jest dialect while `injectGlobals` is on (its default): each name forwards to the global of that name. With `injectGlobals: false` every import throws `PROVINO_NO_WORKER_API`. The names only a [native project](native.md) has throw `PROVINO_NATIVE_ONLY` there ([the list](troubleshooting.md#native-projects)).
+- `import { describe, it, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'provino'` also works under the Jest dialect while `injectGlobals` is on (its default): each name forwards to the global of that name. With `injectGlobals: false` every import throws `PROVINO_NO_WORKER_API`. The names only a [native project](native.md) has throw `PROVINO_NATIVE_ONLY` there ([the list](error-codes.md#provinoapierror)).
 - `expect` with Jest's matchers (copied from Jest), asymmetric matchers and `expect.extend`.
 - Mock functions, spies, and `jest.mock` (hoisted, with a factory, automock or a `__mocks__` file), plus `clearMocks`, `resetMocks` and `restoreMocks`.
 - Modern fake timers: `jest.useFakeTimers()` and the `fakeTimers` config key.
@@ -58,7 +58,7 @@ Provino's tests compare almost everything here with Jest 30.5, either against re
 - `--logHeapUsage` ends each file's header with ` (<n> MB heap size)`, the heap in whole megabytes after the file ran (after a collection when `node --expose-gc` is on, as in Jest).
 - `--notify` and `--notifyMode` (and the config keys) call `node-notifier` as Jest does, with Jest's titles and messages. Provino does not install it: it must be in the project, or in the install of `@jest/reporters`; without it the run ends before any file runs, with Jest's message and exit 1. Watch mode's "Run again" buttons are not built with it.
 - `--detectLeaks` (and the `detectLeaks` key, per project) checks after each file that nothing still reaches its module registry or environment, and fails a file that does with Jest's `EXPERIMENTAL FEATURE!` text (a file-level failure that counts no test and starts no `--bail`, as in Jest). It is checked with `WeakRef`s and a forced garbage collection; it is refused under isolation `none`.
-- The `dot`, `json`, `junit` and `html` reporters are Provino's own; choose them with `provino run --config <file> --reporter <name>`, Provino's config form.
+- The `dot`, `normalized-json`, `junit` and `html` reporters are Provino's own; choose them with `provino run --config <file> --reporter <name>`, Provino's config form.
 
 **Editors**
 - vscode-jest, with `jest.jestCommandLine` set to your project's `provino jest` command (for example `pnpm exec provino jest`). Provino's tests replay vscode-jest 6.4.4's command lines (all tests, one file, one test, a test name pattern, a file pattern, update snapshots, related files, coverage, `jest.useDashedArgs`, test discovery with `--listTests --json`, the debug launch, and `--watch` and `--watchAll`) and hold each to Jest 30.5.2's: the results file with its colour codes (for the requests that write one), vscode-jest's reporter lines on stderr, and the exit code.
@@ -83,7 +83,6 @@ These are the gaps the code itself names. Any other difference from Jest is a bu
 
 | Gap | What happens today | Status |
 | --- | --- | --- |
-| Coverage from saved reports: `--merge-reports` | Not built. Workers and shards merge into one report in one run, but not from reports written earlier | Planned |
 | Coverage HTML report | Written, but not compared byte for byte with Jest's (the other reporters are) | Not planned |
 | Coverage under `provino run --config` | `provino jest` reads Jest's coverage keys. A [native project](native.md#coverage) has its own `coverage` key with short names (`include`, `exclude`, `reporters`, `directory`, `thresholds`) and `v8` as the default provider | Not planned |
 | Coverage of a TypeScript file Provino's in-place strip can't take (a non-`declare` enum, a namespace with values, a parameter property, a decorator under `experimentalDecorators`, …) | The file is compiled and remapped instead, so a statement, function or branch end can be `null` and a `line` missing in `coverage-final.json` | Not planned |
@@ -107,6 +106,19 @@ These are the gaps the code itself names. Any other difference from Jest is a bu
 | `provino vitest` | Runs much of a Vitest project's command line, but isn't a supported path yet. A Vitest suite can move to a [native project](native.md) | Not yet planned as a supported path |
 | RSpec-style lazy variables | A Provino extra, not a Jest feature: `import { lazy } from 'provino'` in a test file. It is never a global, and works with `injectGlobals: false` ([lazy variables](lazy-variables.md)) | Built |
 | Yarn Plug'n'Play (`nodeLinker: pnp`) | Supported as far as the install matrix checks it: with Yarn 4 on `nodeLinker: pnp`, Provino installs and `provino jest` runs a small three-test project to a pass on Linux (x64 and arm64), macOS and Windows with Node 22.15, 24 and 26. Larger projects, other Yarn versions and PnP features such as `pnpMode: loose` are not checked | Built |
+
+## Environment variables
+
+Provino reads these only under `provino jest` or `provino vitest`. The ones every command reads are in [Output](output.md#environment-variables) and [native projects](native.md#environment-variables).
+
+| Variable | Read by | Effect |
+| --- | --- | --- |
+| `NODE_ENV` | `provino jest`, `provino vitest` | Set to `test` when it is unset, as Jest's bin does (an empty value stays). `provino vitest` also sets `TEST` and `VITEST` to `true`. |
+| `NODE_PATH` | `provino jest` | Extra directories modules resolve from, as Jest reads it. Relative entries are taken from the working directory. |
+| `CI`, and the variables of the `ci-info` package (`BUILD_ID`, `BUILD_NUMBER`, `CI_APP_ID`, `CI_BUILD_ID`, `CI_BUILD_NUMBER`, `CI_NAME`, `CONTINUOUS_INTEGRATION`, `RUN_ID`, `GITHUB_ACTIONS`, `GITLAB_CI`, `CIRCLECI`, `TRAVIS`, `BUILDKITE`, `TF_BUILD`, `JENKINS_URL`) | `provino jest` | The default of the `ci` option, as Jest's: any of them set to something non-empty marks CI, unless `CI` is `false`. Unlike a native project, `CI=0` still counts as CI here. |
+| `COLUMNS` | `provino jest --coverage` | The width of the text coverage table when stdout is no terminal, as Jest's reporter reads it. With none, in CI (`CI` or `GITHUB_ACTIONS` exactly `true`) it is 80, and elsewhere unlimited. |
+| `TERM_PROGRAM` | `provino jest --watch` | `Apple_Terminal` makes watch mode treat the terminal as Apple's, as Jest's does. |
+| `UPDATE_SNAPSHOT` | `provino vitest` | Updates snapshots, as Vitest's `UPDATE_SNAPSHOT` does. |
 
 ## Checking discovery against Jest's
 

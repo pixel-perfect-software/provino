@@ -82,7 +82,7 @@ pnpm add -D provino@rc @provino/dialect-jest@rc
 
 ### A native project
 
-Add a `provino.config.ts` and a test that imports from `provino`:
+`pnpm exec provino init` writes the config and an example test that uses `lazy`, an override and `parent()`, and never overwrites a file. Or add a `provino.config.ts` and a test that imports from `provino`:
 
 ```ts
 import { defineConfig } from 'provino/config'
@@ -105,7 +105,7 @@ pnpm exec provino            # run every test file
 pnpm exec provino --watch    # rerun the files a change reaches
 ```
 
-A `.ts` config needs Node 22.18 or later; on 22.15 to 22.17 use `provino.config.mjs` ([why](wiki/native.md#the-config)). [Provino-native projects](wiki/native.md) has the config keys, the test API, mocks and watch mode.
+A `.ts` config loads on every supported Node ([how](wiki/native.md#the-config)). [Provino-native projects](wiki/native.md) has the config keys, the test API, mocks and watch mode.
 
 ### Coming from Jest
 
@@ -121,22 +121,23 @@ It reads your `jest.config.*` and transformers, writes snapshot files as Jest do
 
 ## ⌨️ Commands
 
-| Command                             | Description                                                                              |
-| ----------------------------------- | ---------------------------------------------------------------------------------------- |
-| `provino [pattern…]`                | Run the project at the nearest config; a `provino.config.*` wins within a directory       |
-| `provino run [pattern…]`            | Run a native project from its `provino.config.*`; a pattern is a regular expression tried on each test file's path |
-| `provino run --watch`               | Rerun the tests a change reaches; `--watchAll` reruns them all                           |
-| `provino run --coverage`            | Collect coverage, as the config's `coverage` key says                                    |
-| `provino run --reporter <name>`     | Choose the output ([the list](wiki/output.md))                                           |
-| `provino run --shard <i>/<n>`       | Run one shard; add `--timings <file>` to cut by recorded time                            |
-| `provino --help`                    | Every command and option                                                                 |
-| `provino jest [flags] [patterns]`   | Run a Jest project, with Jest's command line and exit codes                              |
-| `provino jest --listTests`          | List the test files without running them                                                 |
-| `provino jest --watch`              | Rerun the tests a change reaches; `--watchAll` reruns them all                           |
+| Command                           | Description                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `provino init`                    | Write a `provino.config.ts` and an example test where no config is found; never overwrites a file                  |
+| `provino [pattern…]`              | Run the project at the nearest config; a `provino.config.*` wins within a directory                                |
+| `provino run [pattern…]`          | Run a native project from its `provino.config.*`; a pattern is a regular expression tried on each test file's path |
+| `provino run --watch`             | Rerun the tests a change reaches; `--watchAll` reruns them all                                                     |
+| `provino run --coverage`          | Collect coverage, as the config's `coverage` key says                                                              |
+| `provino run --reporter <name>`   | Choose the output ([the list](wiki/output.md))                                                                     |
+| `provino run --shard <i>/<n>`     | Run one shard; add `--timings <file>` to cut by recorded time                                                      |
+| `provino --help`                  | Every command and option                                                                                           |
+| `provino jest [flags] [patterns]` | Run a Jest project, with Jest's command line and exit codes                                                        |
+| `provino jest --listTests`        | List the test files without running them                                                                           |
+| `provino jest --watch`            | Rerun the tests a change reaches; `--watchAll` reruns them all                                                     |
 
 ## 🚧 Not in place yet
 
-A native project has no `happy-dom` environment, no `isolation: 'realm'` and no coverage from saved reports (`--merge-reports`) yet (all Planned), and `snapshotResolver` and `toMatchFileSnapshot` are Not planned. [Provino-native projects](wiki/native.md#not-there-yet) has the table.
+A native project has no `isolation: 'realm'` and no coverage from saved reports (`--merge-reports`) yet (all Planned), and `snapshotResolver` and `toMatchFileSnapshot` are Not planned. [Provino-native projects](wiki/native.md#not-there-yet) has the table.
 
 Under `provino jest`, a flag Provino can't run yet is refused by name, and [Jest compatibility](wiki/compatibility.md) lists every gap. `provino vitest` runs much of a Vitest project's command line, but it isn't a supported path yet; a Vitest suite can move to [native](wiki/native.md).
 
@@ -146,6 +147,7 @@ If a native test gives a wrong result, or a test passes under Jest and fails und
 
 - [Provino-native projects](wiki/native.md): the config, the test API, mocks, watch mode, and what isn't there yet.
 - [Why Provino](wiki/why-provino.md): the problem, the goal, and the go/no-go bar.
+- [Migrating to Provino](wiki/migrating.md): step-by-step checklists from Jest, Vitest and `node:test`.
 - [Jest compatibility](wiki/compatibility.md): what `provino jest` runs as it is, and every gap.
 - [Output](wiki/output.md): the terminal view, its flags, and the HTML report.
 - [Lazy variables](wiki/lazy-variables.md): `lazy`, scopes, shared examples.

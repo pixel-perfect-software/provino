@@ -4,7 +4,7 @@
 // more, a blank line. Jest adds the call's `at` line, after a blank one, when it has the origin;
 // the worker captures one when the policy's `orchestrator.consoleOrigin` is `stack` (Jest), else
 // the events carry `origin: null` and a block has none.
-import type { Style } from '../style.ts'
+import type { TextStyle } from '@provino/types'
 import { indent } from './format.ts'
 
 /** One console call or direct stream write, as the bus reports it. */
@@ -70,7 +70,7 @@ export interface ConsoleFormat {
 export function consoleEntries(
   entries: readonly ConsoleEntry[],
   format: ConsoleFormat,
-  style: Style,
+  style: TextStyle,
 ): string {
   const pad = ' '.repeat(format.titleIndent)
   const blocks = entries.map((entry) => {
@@ -98,7 +98,7 @@ export function consoleEntries(
 /** The block the default reporter prints under a file's header: its bullet, then the entries. */
 export function consoleBlock(
   entries: readonly ConsoleEntry[],
-  style: Style,
+  style: TextStyle,
   stackTrace: boolean,
   root?: string,
   trace?: (entry: ConsoleEntry) => string,

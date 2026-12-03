@@ -5,13 +5,13 @@ import type {
   JestNotifier,
   JestNotifierLoad,
   JestNotifyConfig,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import {
   createNotifyReporter,
   type JestNotifierMissingError,
   LEAK_MESSAGE,
   loadJestNotifier,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import type { Reporter } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 

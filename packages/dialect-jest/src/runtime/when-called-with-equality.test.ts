@@ -4,7 +4,7 @@
 // `runtime/` because the package's root node may not import `@provino/mock`.
 import assert from 'node:assert/strict'
 import { equals, iterableEquality } from '@jest/expect-utils'
-import { jestMockPolicy } from '@provino/dialect-jest'
+import { jestMockPolicy } from '@provino/dialect-jest/internal/dialect'
 import { createMockFn, createMockRegistry } from '@provino/mock'
 import { test } from 'provino'
 

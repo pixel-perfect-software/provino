@@ -2,7 +2,7 @@
 // returns an encoded result or the error text, so the two sides compare the same way whether
 // they ran in this process (`presets`) or in a child (`sample`).
 import { stripVTControlCharacters } from 'node:util'
-import { readJestConfig } from '@provino/dialect-jest/node'
+import { readJestConfig } from '@provino/dialect-jest/internal/node'
 import { type EncodedRead, encode } from './compare.ts'
 
 /** One side's outcome: an encoded read, or the error it threw. */

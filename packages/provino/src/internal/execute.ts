@@ -11,11 +11,12 @@ import {
   type WatchRunOptions,
   type WatchSession,
 } from '@provino/orchestrator'
-import { createReporterBus, type Environment } from '@provino/reporters'
+import { createReporterBus, type EnvVars, type TextSink } from '@provino/reporters'
 import type { FileFilter, Reporter, ReporterBus, RunSummary, SerializedError } from '@provino/types'
 import type { ProvinoChoiceOptions, ReporterChoice, RunOptions, RunResult } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
 import { hookTerminal, streamOver } from './live-terminal.ts'
+import { checkMergeReports } from './merge-flags.ts'
 import { type DisplayOptions, reportersFor, type TextExtras } from './reporters.ts'
 
 /**
@@ -31,15 +32,22 @@ export interface ExecuteOptions {
   /** The run's own root, when it isn't `project`'s (a multi-project config's `rootDir`). */
   readonly root?: string
   readonly cwd: string
-  readonly stdout: NonNullable<RunOptions['stdout']>
+  readonly stdout: TextSink
   readonly stderr: NonNullable<RunOptions['stderr']>
   readonly reporters?: readonly ReporterChoice[] | undefined
   /** Reporters that hear every event before the others (a result collector), whatever `reporters` says. */
   readonly leadingReporters?: readonly Reporter[]
   /** Told what the reporters failed with once the run is over (nothing is passed on a failed start). */
   readonly onReporterFailures?: (failures: readonly SerializedError[]) => void
+  /**
+   * Run no test: play the blob reports in this directory (from `cwd`) through the reporters, as
+   * one run (`--merge-reports`). The project's `coverage` hooks then finish the shards' coverage.
+   */
+  readonly mergeReports?: string
+  /** Where a `blob` reporter that names no directory writes (`--blob-dir`). */
+  readonly blobDir?: string
   /** What the reporters read for the terminal, CI, an agent and colour: resolved by the caller. */
-  readonly env: Environment
+  readonly env: EnvVars
   /** How text looks (Jest's `--verbose`, `--silent`, `--expand`, `--noStackTrace`, `--colors`). */
   readonly display?: DisplayOptions
   /** What a dialect adds to the text reporters (its failure text, a summary of its own). */
@@ -129,6 +137,13 @@ export function timingsOf(options: {
  */
 export async function executeProject(options: ExecuteOptions): Promise<RunResult> {
   const { project, cwd, stdout, stderr } = options
+  checkMergeReports({
+    mergeReports: options.mergeReports,
+    watch: options.session !== undefined,
+    shard: options.shard !== undefined,
+    timingsFile: options.timings?.file !== undefined,
+    updateTimings: options.timings?.update === true,
+  })
   // What reporters threw (the bus tells every other reporter as an `error` of source `reporter`).
   const thrown: SerializedError[] = []
   const chosen = await reportersFor(options.reporters, {
@@ -142,7 +157,31 @@ export async function executeProject(options: ExecuteOptions): Promise<RunResult
     ...(options.views === undefined ? {} : { views: options.views }),
     ...(options.session === undefined ? {} : { watch: true as const }),
     ...(options.fileCount === undefined ? {} : { fileCount: options.fileCount }),
+    ...(options.mergeReports === undefined ? {} : { merging: true }),
+    blob: {
+      ...(options.blobDir === undefined ? {} : { dir: options.blobDir }),
+      coverage: options.coverage !== undefined,
+    },
   })
+  // A shard that writes a blob reports no coverage and checks no threshold (so the coverage
+  // reporter has nothing to write): the merge does, over every shard's raw takes, which go to the
+  // blob as well as to the caller's own `onTake`.
+  const { blob } = chosen
+  const { coverage } = options
+  const runOptions: ExecuteOptions =
+    blob === undefined || coverage === undefined
+      ? options
+      : {
+          ...options,
+          coverage: {
+            ...coverage,
+            rawOnly: true,
+            onTake: (raw) => {
+              coverage.onTake?.(raw)
+              blob.takeCoverage(raw)
+            },
+          },
+        }
   // Hooked as soon as the terminal exists, so nothing after this leaves it hidden.
   const { terminal } = chosen
   let unhook = terminal === undefined ? undefined : hookTerminal(terminal, stderr)
@@ -169,7 +208,7 @@ export async function executeProject(options: ExecuteOptions): Promise<RunResult
   const workerStderr = terminal === undefined ? stderr : streamOver(terminal.passthrough, stderr)
   let summary: RunSummary
   try {
-    summary = await run(options, bus, [project, ...(options.others ?? [])], workerStderr)
+    summary = await run(runOptions, bus, [project, ...(options.others ?? [])], workerStderr)
   } catch (error) {
     // The terminal is put back (the footer erased, the cursor shown, what was queued printed)
     // before anything below, or the bin, prints the error.
@@ -184,6 +223,8 @@ export async function executeProject(options: ExecuteOptions): Promise<RunResult
     return { exitCode: project.policy.orchestrator.exitCodes.failure, summary: null }
   } finally {
     restoreTerminal()
+    // A blob left open by a run that ended without `run:end` is closed and removed.
+    await blob?.abandon()
   }
 
   // A reporter that failed (a JSON file that couldn't be written) fails the run. The default
@@ -210,7 +251,7 @@ export async function executeProject(options: ExecuteOptions): Promise<RunResult
   }
 }
 
-function run(
+async function run(
   options: ExecuteOptions,
   bus: ReporterBus,
   projects: readonly ResolvedProject[],
@@ -239,6 +280,18 @@ function run(
     ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
   }
   if (options.session !== undefined) return options.session.run(perRun)
+  if (options.mergeReports !== undefined) {
+    // Loaded only for a merge, as the blob module behind it is.
+    const { loadMerge, playMerge } = await import('./merge-reports.ts')
+    const merge = await loadMerge(options.mergeReports, cwd)
+    return playMerge({
+      merge,
+      bus,
+      projects,
+      root: options.root ?? projects[0]?.rootDir ?? cwd,
+      hooks: options.coverage,
+    })
+  }
   // The bin's compile cache for the forked workers' own startup, and for them only (see
   // `workerStartupEnv`); `{}` for a library caller, which turned nothing on.
   const startupEnv = workerStartupEnv(process.env)

@@ -42,6 +42,8 @@ export const WORKER_ENTRIES: Readonly<Record<string, string>> = {
   '@provino/policy/behaviours': 'worker/policy-behaviours',
   '@provino/env-node': 'worker/env-node',
   '@provino/env-jsdom': 'worker/env-jsdom',
+  // happy-dom's environment, loaded only by a project whose `environment` is `happy-dom` (D232).
+  '@provino/env-happy-dom': 'worker/env-happy-dom',
   // The native runtime (B27b, D186): the served `provino` module and its globals, for a project
   // with no dialect.
   '@provino/api': 'worker/api',
@@ -136,9 +138,9 @@ const MARK = '__provino_ref__:'
 const COORDINATOR = new RegExp(
   [
     'orchestrator[\\/]src[\\/](?!worker[\\/])',
-    // The live terminal output and the HTML report are chunks of their own (`LIVE`, `HTML`),
-    // loaded only when they are chosen.
-    'reporters[\\/]src[\\/](?!live[\\/]|html[\\/])',
+    // The live terminal output, the HTML report and the blob reports are chunks of their own
+    // (`LIVE`, `HTML`, `BLOB`), loaded only when they are chosen.
+    'reporters[\\/]src[\\/](?!live[\\/]|html[\\/]|blob[\\/])',
     'config[\\/]src[\\/]',
     'snapshot[\\/]src[\\/]node[\\/]',
     // provino's own files, but not the bin's light ones, nor the engine entries an add-on imports
@@ -160,6 +162,17 @@ const BIN_LIGHT = new RegExp(
     `[\\\\/]packages[\\\\/]transform[\\\\/]src[\\\\/](?:v8cache[\\\\/](?:index|mode|native)\\.ts$|cache[\\\\/]store\\.ts$)`,
   ].join('|'),
 )
+
+/**
+ * The two leaves of the compile cache that the loading stack shares with the bin: the cache mode
+ * and the transform cache's store (with the `CACHEDIR.TAG` writer). Left to Rolldown, they share
+ * a chunk only while every entry that reaches one reaches the other: a dynamic import of
+ * `@provino/transform` from another graph (`@provino/config`'s Oxc fallback) split `store.ts`
+ * into a chunk of its own, one more file in every worker's cold start. Named for the chunk they
+ * always made.
+ */
+const COMPILE_CACHE_LEAVES =
+  /[\\/]packages[\\/]transform[\\/]src[\\/](?:v8cache[\\/]mode\.ts|cache[\\/]store\.ts)$/
 
 /**
  * The loading stack: the transform, the resolver and the loader. Their third-party packages are
@@ -253,11 +266,20 @@ const LIVE = /[\\/]packages[\\/]reporters[\\/]src[\\/]live[\\/](?!.*\.test\.ts$)
 const HTML = /[\\/]packages[\\/]reporters[\\/]src[\\/]html[\\/](?!.*\.test\.ts$)/
 
 /**
- * `@provino/lazy`'s forwarders (`api.ts`) and the three leaves they import: `import 'provino'` and
- * the native runtime (`worker/api`, which serves them) both use them, and `index.js` must not reach
- * `shared.js` for them.
+ * The blob reports (T9.8): `@provino/reporters/blob`, the `blob` reporter and the merge of its
+ * files. `provino` imports it with `await import()` only when `blob` is chosen or
+ * `--merge-reports` is given, so another run loads none of it.
  */
-const LAZY_API = /[\\/]packages[\\/]lazy[\\/]src[\\/](?:api|errors|slot|runtime[\\/]site)\.ts$/
+const BLOB = /[\\/]packages[\\/]reporters[\\/]src[\\/]blob[\\/](?!.*\.test\.ts$)/
+
+/**
+ * `@provino/lazy`'s forwarders (`api.ts`) and the three leaves they import, and `@provino/api`'s
+ * `ProvinoApiError` (`errors.ts`, which imports nothing): `import 'provino'` and the native runtime
+ * (`worker/api`, which serves them) both use them, so both get one class, and `index.js` must not
+ * reach `shared.js` for them.
+ */
+const LAZY_API =
+  /[\\/]packages[\\/](?:lazy[\\/]src[\\/](?:api|errors|slot|runtime[\\/]site)|api[\\/]src[\\/]errors)\.ts$/
 
 /** A source file of a workspace package. */
 const SHARED = /[\\/]packages[\\/][^\\/]+[\\/]src[\\/]/
@@ -371,6 +393,13 @@ export function umbrellaPasses(dir: string): UserConfig[] {
         // shared by the coordinator, the worker's entries and the dialect's runtime).
         codeSplitting: {
           groups: [
+            // The compile cache's two shared leaves, one chunk whatever graph reaches them.
+            {
+              name: 'mode',
+              test: COMPILE_CACHE_LEAVES,
+              priority: 6,
+              includeDependenciesRecursively: false,
+            },
             // The coordinator's own code (the run, discovery, the pool, reporters, config) in one
             // chunk, so a worker, which loads none of it, doesn't read it or the packages it
             // pulls (tinyglobby, picomatch): about 10 ms of a cold start.
@@ -410,6 +439,13 @@ export function umbrellaPasses(dir: string): UserConfig[] {
             {
               name: 'html',
               test: HTML,
+              priority: 5,
+              includeDependenciesRecursively: false,
+            },
+            // The blob reports: loaded by a dynamic import for `blob` or `--merge-reports` only.
+            {
+              name: 'blob',
+              test: BLOB,
               priority: 5,
               includeDependenciesRecursively: false,
             },

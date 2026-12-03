@@ -1,10 +1,9 @@
 // `provino jest --watch` and `--watchAll` (B23c Phase 8, T9.11): Jest's watch driver
-// (`@provino/dialect-jest/node`'s `startJestWatch`) over the orchestrator's watch session. This is
+// (`@provino/dialect-jest/internal/node`'s `startJestWatch`) over the orchestrator's watch session. This is
 // the host the driver is given: each run selects its files as Jest's `runJest` does (the changed
 // files under `--watch`, everything under `--watchAll`, the patterns a key set, the failed tests of
 // the last run under `f`), builds the reporters again (Jest calls `createTestScheduler` for every
 // run), runs on the session's warm pool and hands the driver Jest's `AggregatedResult`.
-import { realpathSync } from 'node:fs'
 import type { ResolvedProject } from '@provino/config'
 import {
   createJestResults,
@@ -26,7 +25,7 @@ import {
   jestWatchRunErrorText,
   processJestResults,
   startJestWatch,
-} from '@provino/dialect-jest/node'
+} from '@provino/dialect-jest/internal/node'
 import {
   type ChangeSource,
   createWatchSession,
@@ -36,7 +35,7 @@ import {
   type RunGlobalHooks,
   type WatchSession,
 } from '@provino/orchestrator'
-import { type Environment, isCi, type TextSink } from '@provino/reporters'
+import { type EnvVars, isCi, type TextSink } from '@provino/reporters'
 import type { FileFilter, RunRequest } from '@provino/types'
 import type { ProvinoChoiceOptions } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
@@ -50,6 +49,7 @@ import {
   previousDurations,
   selectProjectFiles,
 } from './jest-selection.ts'
+import { realPathOr } from './real-path.ts'
 import { type DisplayOptions, outputFor, styleFor } from './reporters.ts'
 import { UsageError } from './usage-error.ts'
 import { latchInterrupts } from './watch-interrupt.ts'
@@ -82,7 +82,7 @@ export interface JestWatchCommand {
   readonly cwd: string
   readonly stdout: TextSink
   readonly stderr: NodeJS.WritableStream
-  readonly env: Environment
+  readonly env: EnvVars
   readonly stdin?: JestWatchInput
   /** Aborted by SIGINT or SIGTERM: the session closes (the bin ends with the signal's code). */
   readonly signal?: AbortSignal
@@ -107,16 +107,8 @@ export interface JestWatchCommand {
 }
 
 /** jest-util's `isInteractive` (`isInteractive.ts` L10-L25): a terminal, not `dumb`, not CI. */
-function isInteractive(stream: object, env: Environment): boolean {
+function isInteractive(stream: object, env: EnvVars): boolean {
   return Reflect.get(stream, 'isTTY') === true && env.TERM !== 'dumb' && !isCi(env)
-}
-
-function realCwd(cwd: string): string {
-  try {
-    return realpathSync(cwd)
-  } catch {
-    return cwd
-  }
 }
 
 /** A run's file filters: the patterns a key set (`p`), or the paths `--runTestsByPath` named. */
@@ -137,11 +129,11 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
   const { globalConfig, projects, configs, request, cwd, stdout, stderr, env } = command
   const [first] = projects
   if (first === undefined) throw new UsageError('the config has no project to run')
-  const root = realCwd(cwd)
+  const root = realPathOr(cwd)
   // Jest's `outputStream`: stdout, or stderr under `--json` or `--useStderr`.
   const outputStream = globalConfig.json || globalConfig.useStderr ? stderr : stdout
   const interactive = isInteractive(stdout, env)
-  const style = styleFor({ env, stream: stdout, ci: globalConfig.ci, colour: request.colour })
+  const style = styleFor({ env, stream: stdout, ci: globalConfig.ci, color: request.color })
   const useCache = request.cache !== false && configs.every((config) => config.cache)
   const startupEnv = workerStartupEnv(process.env)
   const ignorePatterns = [...new Set(configs.flatMap((config) => config.watchPathIgnorePatterns))]
@@ -276,7 +268,7 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
           configs,
           filesPerProject: async () => perProject.map((files) => files.length),
           results,
-          output: outputFor({ env, stderr, ci: config.ci, colour: request.colour }),
+          output: outputFor({ env, stderr, ci: config.ci, color: request.color }),
           env,
           context: reporterContext,
           coverage: coverage?.reporter,

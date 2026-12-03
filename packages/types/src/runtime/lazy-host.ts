@@ -15,11 +15,15 @@ import type { Definition } from './definitions.ts'
  * @public
  */
 export interface TaskInfo {
+  /** The test's own title. */
   readonly name: string
   /** The full name, joined by the dialect's separator. */
   readonly fullName: string
+  /** Path of the test file. */
   readonly file: string
+  /** Which retry this attempt is; 0 for the first run. */
   readonly retry: number
+  /** Which repeat this run is; 0 for the first. */
   readonly repeat: number
 }
 

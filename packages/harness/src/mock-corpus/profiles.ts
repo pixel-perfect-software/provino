@@ -3,7 +3,7 @@
 // `module` slice and hoisting rules, to `@provino/dialect-vitest`), so this corpus checks the
 // dialects' values. They are re-exported here for the corpus checks and the bench, which imported
 // them from the harness before.
-import { jestMockPolicy } from '@provino/dialect-jest'
+import { jestMockPolicy } from '@provino/dialect-jest/internal/dialect'
 import { vitestHoistPolicy, vitestMockPolicy, vitestModulePolicy } from '@provino/dialect-vitest'
 import type { MockPolicy } from '@provino/types'
 import type { FixtureProfile } from '../fixture.ts'

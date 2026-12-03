@@ -4,66 +4,59 @@
 
 ```ts
 
-import { Context } from 'node:vm';
-import { StandardSchemaV1 } from '@standard-schema/spec';
-
 // @public
 export interface BaseConfig {
     readonly define?: Readonly<Record<string, JsonValue>>;
-    readonly dialects?: readonly Dialect[];
-    // (undocumented)
-    readonly environment?: string;
+    readonly environment?: BuiltinEnvironmentName;
     readonly environmentOptions?: Readonly<Record<string, JsonValue>>;
-    // (undocumented)
     readonly exclude?: readonly string[];
     readonly globals?: boolean;
-    // (undocumented)
     readonly include?: readonly string[];
-    // (undocumented)
     readonly isolation?: IsolationTier;
-    // (undocumented)
-    readonly plugins?: readonly ProvinoPlugin[];
-    // (undocumented)
     readonly resolve?: ConfigResolve;
     readonly setupFiles?: readonly string[];
-    // (undocumented)
     readonly timeouts?: ConfigTimeouts;
 }
 
 // @public
+export type BuiltinEnvironmentName = keyof EnvironmentOptionsMap;
+
+// @public
+export interface ConfigCoverage {
+    readonly directory?: string;
+    readonly enabled?: boolean;
+    readonly exclude?: readonly string[];
+    readonly include?: readonly string[];
+    readonly provider?: "v8" | "istanbul";
+    readonly reporters?: readonly (CoverageReporterName | readonly [CoverageReporterName, Readonly<Record<string, JsonValue>>])[];
+    readonly thresholds?: Readonly<Record<string, MetricThresholds>>;
+}
+
+// @public
 export interface ConfigEnv {
-    // (undocumented)
     readonly command: "run" | "watch";
-    // (undocumented)
     readonly mode: string;
 }
 
 // @public
-export class ConfigError extends Error {
-    constructor(code: ConfigErrorCode, message: string, options?: {
-        readonly cause?: unknown;
-        readonly issues?: readonly ConfigIssue[];
-        readonly subject?: string;
-    });
-    // (undocumented)
-    readonly code: ConfigErrorCode;
-    // (undocumented)
-    readonly issues: readonly ConfigIssue[];
-    // (undocumented)
-    override readonly name = "ConfigError";
-    readonly subject: string | undefined;
+export interface ConfigResolve {
+    readonly aliases?: Readonly<Record<string, string>>;
+    readonly conditions?: readonly string[];
+    readonly tsconfig?: "auto" | false | (string & {});
 }
 
 // @public
-export type ConfigErrorCode = "CONFIG_LOAD_FAILED" | "CONFIG_INVALID" | "CONFIG_UNKNOWN_DIALECT" | "CONFIG_DIALECT_TIE" | "CONFIG_UNKNOWN_ENVIRONMENT" | "CONFIG_UNSUPPORTED" | "CONFIG_UNKNOWN_KEY" | "CONFIG_BAD_DIALECT_OPTIONS";
+export interface ConfigTimeouts {
+    readonly hook?: number;
+    readonly teardown?: number;
+    readonly test?: number;
+}
 
 // @public
-export interface ConfigIssue {
-    // (undocumented)
-    readonly message: string;
-    // (undocumented)
-    readonly path: string;
-}
+type CoverageMetric = "statements" | "branches" | "functions" | "lines";
+
+// @public
+export type CoverageReporterName = "clover" | "cobertura" | "html" | "html-spa" | "json" | "json-summary" | "lcov" | "lcovonly" | "none" | "teamcity" | "text" | "text-lcov" | "text-summary";
 
 // @public
 export function defineConfig<const Config extends ProvinoConfig>(config: Config): Config;
@@ -72,28 +65,66 @@ export function defineConfig<const Config extends ProvinoConfig>(config: Config)
 export type DialectKeys = { readonly [N in DialectName as N extends ReservedConfigKey ? never : N]?: DialectRegistry[N]; };
 
 // @public
+type DialectName = keyof DialectRegistry & string;
+
+// @public
 export interface DialectRegistry {}
 
 // @public
-export function formatConfigIssue(issue: ConfigIssue): string;
+interface EnvironmentOptionsMap {
+    readonly "happy-dom": {
+        readonly url?: string;
+        readonly width?: number;
+        readonly height?: number;
+        readonly settings?: Readonly<Record<string, JsonValue>>;
+    };
+    readonly jsdom: {
+        readonly html?: string;
+        readonly url?: string;
+        readonly userAgent?: string;
+        readonly pretendToBeVisual?: boolean;
+        readonly customExportConditions?: readonly string[];
+        readonly standIns?: boolean;
+        readonly jsdom?: Readonly<Record<string, JsonValue>>;
+    };
+    readonly node: Record<string, never>;
+}
 
 // @public
-export type PluginKeys = { readonly [N in keyof PluginRegistry & string as N extends ReservedConfigKey | DialectName ? never : N]?: PluginRegistry[N]; };
+export type IsolationTier = "none" | "registry" | "process";
 
 // @public
-export interface PluginRegistry {}
+type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
+    readonly [key: string]: JsonValue;
+};
 
 // @public
-export interface ProjectConfig extends BaseConfig, ProjectKeys, DialectKeys, PluginKeys {}
+export type MetricThresholds = { readonly [M in CoverageMetric]?: number; };
+
+// @public
+export type PoolKind = "forks" | "threads" | "inline";
+
+// @public
+export interface ProjectConfig extends BaseConfig, DialectKeys {
+    readonly dialect?: DialectName;
+    readonly name?: string;
+    readonly root?: string;
+}
 
 // @public
 export type ProvinoConfig = ProvinoConfigInput | ((env: ConfigEnv) => ProvinoConfigInput | Promise<ProvinoConfigInput>);
 
 // @public
-export interface ProvinoConfigInput extends ProjectConfig, TopLevelKeys {}
+export interface ProvinoConfigInput extends ProjectConfig {
+    readonly coverage?: ConfigCoverage;
+    readonly execArgv?: readonly string[];
+    readonly maxWorkers?: number;
+    readonly pool?: PoolKind;
+    readonly projects?: readonly (ProjectConfig | string)[];
+}
 
 // @public
-export type ReservedConfigKey = keyof BaseConfig | keyof ProjectKeys | keyof TopLevelKeys;
+export type ReservedConfigKey = keyof BaseConfig | "name" | "root" | "dialect" | "projects" | "pool" | "maxWorkers" | "execArgv" | "coverage" | "plugins" | "alsoServe";
 
 // (No @packageDocumentation comment for this package)
 

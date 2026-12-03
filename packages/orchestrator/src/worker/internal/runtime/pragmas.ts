@@ -3,7 +3,7 @@
 // (`extract` then `parse`, with the regular expressions copied from its `index.ts`; `[^]` in
 // `multilineRe` is written `[\s\S]`, the same set): the leading block comment only, `@name value`
 // lines, a value wrapped over several lines, `//` comments dropped from values, and a repeated
-// pragma as a list. The Jest dialect has its own copy (`@provino/dialect-jest/node`'s
+// pragma as a list. The Jest dialect has its own copy (`@provino/dialect-jest/internal/node`'s
 // `parsePragmas`), because the worker is neutral and can't import a dialect; the two must agree.
 import { readFileSync } from 'node:fs'
 import { EOL } from 'node:os'

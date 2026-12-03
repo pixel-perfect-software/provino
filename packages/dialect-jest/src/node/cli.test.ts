@@ -1259,13 +1259,13 @@ describe('the run request', () => {
   })
 
   it('reads --color, --colors and --no-color as the colour request (T9.7)', () => {
-    assert.equal(request(['--color']).colour, true)
-    assert.equal(request(['--colors']).colour, true)
-    assert.equal(request(['--no-color']).colour, false)
-    assert.equal(request(['--color=false']).colour, false)
-    assert.equal(request(['--no-colors']).colour, false)
-    assert.equal('colour' in request([]), false)
-    assert.equal('colour' in request(['--ci']), false)
+    assert.equal(request(['--color']).color, true)
+    assert.equal(request(['--colors']).color, true)
+    assert.equal(request(['--no-color']).color, false)
+    assert.equal(request(['--color=false']).color, false)
+    assert.equal(request(['--no-colors']).color, false)
+    assert.equal('color' in request([]), false)
+    assert.equal('color' in request(['--ci']), false)
   })
 
   it('throws for a --maxWorkers that is neither a count nor a percentage', () => {

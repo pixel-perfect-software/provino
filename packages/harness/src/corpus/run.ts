@@ -20,7 +20,7 @@ import {
   type PrepareStep,
 } from './manifest.ts'
 import { homeDir, type RepoPaths, repoPaths, runDir, tmpDir } from './paths.ts'
-import { sandboxEnv, sandboxWrap, writeProfile } from './sandbox.ts'
+import { type IsolationHost, isolationWrap, sandboxEnv } from './sandbox.ts'
 
 /** The most one `prepare` step may take. */
 const PREPARE_TIMEOUT_MS = 20 * 60_000
@@ -74,6 +74,8 @@ export interface RunReferenceOptions {
   readonly runSubject?: (options: SubjectOptions) => Promise<SubjectResult>
   /** Run without Seatbelt (tests only; the commands never set it). */
   readonly unsandboxed?: boolean
+  /** What isolates the run: the platform and environment to judge (tests only). Default: this host's. */
+  readonly isolation?: IsolationHost
   /** Keep the clone after the run (for looking at what a test left behind). */
   readonly keepTree?: boolean
   readonly now?: () => Date
@@ -278,7 +280,7 @@ export async function runReference(
     const wrap: CommandWrap | undefined =
       options.unsandboxed === true
         ? undefined
-        : sandboxWrap(await writeProfile({ runDir: dir, workRoot: options.workRoot }))
+        : await isolationWrap({ runDir: dir, workRoot: options.workRoot, ...options.isolation })
 
     const prepareStart = performance.now()
     for (const step of subject.prepare ?? []) {

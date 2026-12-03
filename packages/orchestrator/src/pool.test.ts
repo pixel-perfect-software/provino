@@ -1136,6 +1136,42 @@ describe('cancelling and forcing', () => {
     await closed
   })
 
+  it('cancelQueued gives up a file whose worker is still starting, and keeps that worker', async () => {
+    // The bail comes while the pool starts a worker for the file (`maxWorkers` above the workers
+    // alive): the file is not sent once the worker is up.
+    const f = fake(() => 'ok', undefined, { createMs: 20 })
+    const pool = createPool(options(2), deps(f))
+    const first = pool.run(request('a'))
+    await until(() => f.inits.length === 1, 'a worker starting for a')
+    pool.cancelQueued()
+    assert.deepEqual(await first, { type: 'aborted' })
+    await until(() => f.started.length === 1, 'the worker finishing its start')
+    await pool.close()
+    assert.deepEqual(f.jobs, [], 'a was never sent')
+  })
+
+  it('cancelQueued keeps a file whose onStart is pending from being sent', async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(1), deps(f))
+    const announced = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const first = pool.run(
+      request('a', {
+        onStart: async () => {
+          announced.resolve()
+          await release.promise
+        },
+      }),
+    )
+    await announced.promise
+    pool.cancelQueued()
+    release.resolve()
+    assert.deepEqual(await first, { type: 'aborted' })
+    assert.deepEqual(f.jobs, [], 'a was never sent')
+    assert.equal(f.exited.size, 0, 'its worker is kept')
+    await pool.close()
+  })
+
   it('a force signal kills every worker at once, even one that is stopping slowly', async () => {
     // Workers whose graceful stop never ends: only a kill does.
     const f = fake(() => 'ok', undefined, { slowStop: true })

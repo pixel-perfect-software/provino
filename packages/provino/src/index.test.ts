@@ -38,12 +38,11 @@ const NAMES = [
 
 const API_SLOT = PROVINO_API_SLOT
 
-/** Provino's stateless extras: the lazy-variable forwarders, and the error the entry throws. */
+/** Provino's stateless extras: the lazy-variable forwarders, and the error the API throws. */
 const EXTRAS = [
   'LazyError',
   'mocked',
-  'ProvinoWorkerApiError',
-  'evaluatedLazies',
+  'ProvinoApiError',
   'includeContext',
   'includeExamples',
   'itBehavesLike',
@@ -89,13 +88,13 @@ describe('the provino entry binds late to the worker globals (T1.10)', () => {
       assert.throws(
         () => (value as (...args: unknown[]) => unknown)(),
         (error: unknown) =>
-          error instanceof api.ProvinoWorkerApiError &&
+          error instanceof api.ProvinoApiError &&
           error.code === 'PROVINO_NO_WORKER_API' &&
           error.message.includes(`"${name}"`) &&
           error.message.includes('injectGlobals'),
         name,
       )
-      assert.throws(() => Reflect.get(value as object, 'each'), api.ProvinoWorkerApiError, name)
+      assert.throws(() => Reflect.get(value as object, 'each'), api.ProvinoApiError, name)
     }
   })
 
@@ -227,7 +226,7 @@ describe('the provino entry binds late to the worker globals (T1.10)', () => {
 
   test('a global that is not a function or an object is not installed', () => {
     install('expect', 'not an api')
-    assert.throws(() => (api.expect as unknown as () => void)(), api.ProvinoWorkerApiError)
+    assert.throws(() => (api.expect as unknown as () => void)(), api.ProvinoApiError)
   })
 })
 
@@ -259,7 +258,7 @@ describe('the provino entry reads the native slot first (B27b, D185)', () => {
       assert.throws(
         () => Reflect.get(Reflect.get(api, name) as object, 'x'),
         (error: unknown) =>
-          error instanceof api.ProvinoWorkerApiError && error.code === 'PROVINO_NO_WORKER_API',
+          error instanceof api.ProvinoApiError && error.code === 'PROVINO_NO_WORKER_API',
         name,
       )
     }
@@ -283,7 +282,7 @@ describe("a native-only name in a dialect's worker (B27b review)", () => {
       assert.throws(
         () => Reflect.get(Reflect.get(api, name) as object, 'x'),
         (error: unknown) =>
-          error instanceof api.ProvinoWorkerApiError &&
+          error instanceof api.ProvinoApiError &&
           error.code === 'PROVINO_NATIVE_ONLY' &&
           error.message.includes(`"${name}" is the native API`) &&
           error.message.includes(jest),
@@ -294,7 +293,7 @@ describe("a native-only name in a dialect's worker (B27b review)", () => {
     assert.throws(
       () => (api.test as unknown as () => void)(),
       (error: unknown) =>
-        error instanceof api.ProvinoWorkerApiError && error.code === 'PROVINO_NO_WORKER_API',
+        error instanceof api.ProvinoApiError && error.code === 'PROVINO_NO_WORKER_API',
     )
   })
 
@@ -302,13 +301,13 @@ describe("a native-only name in a dialect's worker (B27b review)", () => {
     assert.throws(
       () => (api.fn as unknown as () => void)(),
       (error: unknown) =>
-        error instanceof api.ProvinoWorkerApiError && error.code === 'PROVINO_NO_WORKER_API',
+        error instanceof api.ProvinoApiError && error.code === 'PROVINO_NO_WORKER_API',
     )
   })
 })
 
 describe('the served namespace and the entry agree (B27b review)', () => {
-  test("the served provino module's keys are the entry's runtime exports, but the entry's error", () => {
+  test("the served provino module's keys are the entry's runtime exports, its error class too", () => {
     const names = [
       'describe',
       'suite',
@@ -332,12 +331,7 @@ describe('the served namespace and the entry agree (B27b review)', () => {
     const scope = provinoModuleScope(host)
     try {
       const served = scope('/project/a.test.ts').provino as object
-      assert.deepEqual(
-        Object.keys(served).sort(),
-        Object.keys(api)
-          .filter((name) => name !== 'ProvinoWorkerApiError')
-          .sort(),
-      )
+      assert.deepEqual(Object.keys(served).sort(), Object.keys(api).sort())
     } finally {
       scope[Symbol.dispose]()
     }

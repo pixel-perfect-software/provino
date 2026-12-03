@@ -10,7 +10,7 @@ The examples on this page are the renderer's output on the fixture run its tests
 
 While the run goes, the finished files scroll up the screen and a footer stays at the bottom.
 
-**The footer.** A dim rule separates it from the finished files. Under it is one line for each busy worker, up to eight: a spinner, the worker's number, the file's path (cut from the left when it is long) and how long the file has been running. `+ N more workers` counts the rest, and `starting N workers` shows before the first file starts. A file is marked slow once it has run longer than it did last time (read from the results cache, or from the timings file), never under half a second. A file with no recorded time is marked slow after two seconds. The last line is the progress bar, the files done out of the total, the percent, the passed and failed counts (skipped and todo ones appear once there are any), the time so far and the time left. The time left shows once at least half of the files have a recorded time. At a narrow width the line drops the bar first, then the time left, then the file count.
+**The footer.** A dim rule separates it from the finished files. Under it is one line for each busy worker, up to eight: a spinner, the worker's number, the file's path (cut from the left when it is long) and how long the file has been running. `+ N more workers` counts the rest, and `starting N workers` shows before the first file starts. A file is marked slow once it has run longer than it did last time (read from the results cache, or from the timings file), never under half a second. A file with no recorded time is marked slow after two seconds. The last line is the progress bar, the files done out of the total (followed by `· shard 2/4` when the run is one shard of several, `--shard`), the percent, the passed and failed counts (skipped and todo ones appear once there are any), the time so far and the time left. The time left shows once at least half of the files have a recorded time. At a narrow width the line drops the bar first, then the time left, then the file count.
 
 <!-- capture: a frame of the footer on a real terminal, mid-run -->
 The footer at 120 columns, 16 busy workers, with the escape codes removed:
@@ -132,15 +132,40 @@ Naming a reporter keeps the text of that reporter. `--reporters default`, `--rep
 
 A path such as `./provino` or `./html` is still a reporter module.
 
+## Reporters
+
+`provino run --reporter <name>` (repeat it for several) and the `reporters` option of `run()` take these names. Under `provino jest`, `--reporters` takes `default`, `verbose`, `summary`, `agent` and `github-actions` as Jest's, and `provino`, `html` and `blob` as Provino's. With none named, the rules above choose.
+
+| Name | What it writes | Where |
+| --- | --- | --- |
+| `default` | Each file's result as it ends, the failures, and the totals | stderr |
+| `verbose` | As `default`, with every test listed under its file | stderr |
+| `dot` | One mark for each test (`.` passed, `F` failed, `-` skipped or todo), then the failed files and the totals | stderr |
+| `agent` | Only the failed files and the totals, for an AI agent to read | stderr |
+| `summary` | The summary alone: `Test Suites:`, `Tests:`, `Snapshots:` and `Time:`, with the obsolete-snapshots block when there is one. It prints nothing for a file as it ends, and nothing at all for a run with no test file. When more than 20 files ran it also prints the failures again, under a heading, as Jest's summary reporter does (`summaryThreshold` under `provino jest`). Under `provino run`, `--reporter summary` alone prints the totals and no failure text (20 files or fewer). Named beside `default`, `verbose`, `dot` or `agent`, those reporters leave their own totals off and `summary` prints them once, last (after the failures, in whichever order they are named), under both `provino run` and `provino jest`. The one exception is `provino`: the live reporter keeps its own end card and totals, so `provino` with `summary` shows the totals twice | stderr |
+| `github-actions` | An `::error` annotation for each failed test and each file that failed to run, with the file and line. Paths are relative to `GITHUB_WORKSPACE` | stderr |
+| `provino` | Provino's own output: the live footer on a terminal, plain lines elsewhere | stderr |
+| `normalized-json` | One JSON document of the whole run: see [the schema](normalized-json.md) | stdout, or `--outputFile` |
+| `junit` | JUnit XML, validated against the JUnit XSD | stdout, or `--outputFile` |
+| `html` | The [HTML report](#the-html-report). No format promise: the markup, the embedded data and the script may change in any release. Its location and the `outputFile` option are stable | `provino-report.html`, or `--outputFile` |
+| `blob` | The run's whole result for `--merge-reports` ([native projects](native.md)). No format promise: it is for the merge to read back, it is locked to one Provino version (a merge refuses blobs from another), and nothing else should parse it | `blob-report/`, or `--blob-dir` |
+
+Only `normalized-json` and `junit` (and `html`, by `--outputFile`) write a document. Two reporters that write to stdout are a usage error. The text reporters (`default`, `verbose`, `dot`, `agent`, `summary`) write to stderr so stdout can carry a document.
+
+Under `provino run`, a reporter is a built-in name on the command line. A custom reporter object works only through `run()`'s `reporters` option (see `defineReporter` in `provino/reporters`). `provino jest` also takes Jest's reporter modules, as [compatibility](compatibility.md) lists.
+
 ## Flags
 
 | Flag | What it does |
 | --- | --- |
-| `--reporters provino` (`provino run`: `--reporter provino`) | Provino's output where it isn't chosen, such as a pipe or CI |
+| `--reporters provino` | Provino's output where it isn't chosen, such as a pipe or CI |
 | `--tree` | After the run's lines and before the end card, the files folder by folder: a passing file is one row, and a file with a failure opens to its suites and failed tests |
 | `--map` | After the end card, one cell for each file, a row for each folder |
 | `--no-emoji` (or `PROVINO_EMOJI=0`) | Plain symbols in place of emoji |
-| `--reporters html` (`provino run`: `--reporter html`) | The [HTML report](#the-html-report) |
+| `--reporters html` | The [HTML report](#the-html-report) |
+| `provino run --reporter normalized-json` | Provino's JSON document of the run, on stdout or in `--outputFile`. There is no `json` reporter under `provino run`: the name is refused with a message that names `normalized-json`. Under `provino jest`, `--json` is Jest's own results file |
+
+`provino run` takes `--reporters` as well as `--reporter`, and a camelCase name for each of its kebab-case flags (`--updateTimings`, `--mergeReports`, `--blobDir`), as Jest's flags are camelCase.
 
 `--tree` and `--map` choose Provino's output when no reporter is named, wherever the run is: on a pipe they print as plain lines. Named beside other reporters and without `provino`, they are a usage error. Provino takes `--no-emoji`, `--tree`, `--map`, `--timings` and `--update-timings` out of a `provino jest` command line before Jest's parser sees it.
 
@@ -216,7 +241,7 @@ The footer is erased and the cursor shown again when the run ends, when a signal
 
 ## The HTML report
 
-`--reporters html` (or `reporters: ['html']`) under `provino jest`, and `--reporter html` under `provino run`, write one file when the run ends. It holds the whole run. It is not a server, and it fetches nothing: its content policy is `default-src 'none'`, and the page's own script runs only because its hash is in that policy. Open it from disk, attach it to a CI job or send it to a teammate.
+`--reporters html` (or `reporters: ['html']`) under `provino jest`, and `--reporter html` under `provino run`, write one file when the run ends. It holds the whole run. The page's location and `outputFile` option are stable; its markup, embedded data and script are not promised and any release may change them, so do not parse it. It is not a server, and it fetches nothing: its content policy is `default-src 'none'`, and the page's own script runs only because its hash is in that policy. Open it from disk, attach it to a CI job or send it to a teammate.
 
 <!-- capture: screenshot of the HTML report -->
 
@@ -233,17 +258,22 @@ Every status is a symbol and a word as well as a pattern and a colour, the page 
 
 **Where it is written.** The default is `provino-report.html` in the project's root. It is never written to stdout.
 
-- Under `provino run`, `--outputFile <path>` names it. Beside `json` or `junit`, `--outputFile` is theirs and the page goes to `provino-report.html`.
+- Under `provino run`, `--outputFile <path>` names it. Beside `normalized-json` or `junit`, `--outputFile` is theirs and the page goes to `provino-report.html`.
 - Under `provino jest`, `--outputFile` is Jest's (for `--json`), so name the page in the config: `reporters: [['html', { outputFile: 'reports/run.html' }]]`. A relative path is taken from the working directory. `outputFile` is the only option.
 - The page is not a terminal reporter: named alone it prints nothing. Name a terminal reporter beside it to see the run too, for example `reporters: ['default', ['html', { outputFile: 'run.html' }]]` or `provino run --reporter provino --reporter html`.
 
 ## Environment variables
 
-| Variable | Effect |
-| --- | --- |
-| `PROVINO_EMOJI=0` | Plain symbols in place of emoji, as `--no-emoji` |
-| `FORCE_HYPERLINK=1` or `0` | Failure locations as hyperlinks on any output, or never |
-| `FORCE_COLOR`, `NO_COLOR` | Colour on or off; `FORCE_COLOR` wins |
-| `CI` | Provino's own output is not chosen, as with `--ci` |
-| `TERM=dumb`, `TERM=linux` | Plain symbols, and ASCII |
-| `CLAUDECODE`, `AI_AGENT`, … | Under an agent, the compact `agent` reporter |
+These are the variables that change what a run prints; `provino` reads them whichever command ran. A variable the code under test reads (`NODE_ENV`, `TZ`) is yours. [Native projects](native.md#environment-variables) lists the ones that change how a run works, and [Jest compatibility](compatibility.md#environment-variables) the ones only `provino jest` and `provino vitest` read. The terminals that get emoji, hyperlinks and colour are described under [Symbols, colour and links](#symbols-colour-and-links).
+
+| Variable | Effect | Default |
+| --- | --- | --- |
+| `CI` | Marks a CI run, as `--ci` does: Provino's own live output is not chosen, snapshots are not written, and `env.ci` in the [normalized-json](normalized-json.md) report is `true`. It counts when set to anything but empty, `0` or `false` (case and spaces ignored). `--ci` wins | unset: not CI |
+| `GITHUB_ACTIONS` | Adds the `github-actions` reporter beside the one that would run, when no reporter is named. Same rule as `CI`. (`provino vitest` needs the exact value `true`) | unset |
+| `GITHUB_WORKSPACE` | The directory the `github-actions` reporter makes annotation paths relative to | unset: paths as they are |
+| `FORCE_COLOR` | Colour on, whatever the terminal says, unless it is `0` or `false`, which turns it off. It wins over `NO_COLOR`. Under `provino jest` it wins over `--color` and `--no-color` too | unset |
+| `NO_COLOR` | Colour off, when it is not empty. (One declared difference from Jest: Jest's chalk never reads it) | unset |
+| `TERM` | `dumb`: no live output, no colour, plain symbols. `linux`: ASCII symbols | the terminal's |
+| `PROVINO_EMOJI` | `0` or `false`: plain symbols in place of emoji, as `--no-emoji` | unset: emoji where the terminal draws them |
+| `FORCE_HYPERLINK` | `0` or `false` never writes hyperlinks; any other non-empty value writes them on any output | unset: on a terminal that is not CI and is known to draw them |
+| `AI_AGENT`, `CLAUDECODE` and the rest of `AGENT_VARIABLES` (from `provino/reporters`) | Says an AI coding agent runs the process. With no reporter named, the compact `agent` reporter is chosen, with no colour or live output. `AI_AGENT` names the agent in its value; each of the others counts when set to anything but empty, `0` or `false` | unset |

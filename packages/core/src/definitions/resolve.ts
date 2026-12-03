@@ -177,7 +177,7 @@ function scopeValue(item: FixtureItem, target: Target): unknown {
 
 /**
  * Calls a `(context, use)` entry and resolves with what it passes to `use`, as Vitest 5.0.5's
- * `resolveFixtureFunction` does (`runner/fixture.ts` L541-L582): `.then` is called on what the
+ * `resolveFixtureFunction` does (`runner/fixture.ts` lines 541-582): `.then` is called on what the
  * entry returns, so one that returns no promise fails with the `TypeError` Vitest's does, and a
  * synchronous throw (before or after `use`) fails what asked for the value. Its cleanup awaits that
  * same chain, so after such a failure the cleanup fails too, as Vitest's does.

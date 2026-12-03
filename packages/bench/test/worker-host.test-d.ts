@@ -3,7 +3,11 @@
 // the wrong `api` or `expect`; this is where the two meet. The bench is the one package that may
 // import both the orchestrator's worker and a dialect's runtime.
 import type { RuntimeApi } from '@provino/core'
-import type { JestGlobalsHost, jestGlobals, jestModuleScope } from '@provino/dialect-jest/runtime'
+import type {
+  JestGlobalsHost,
+  jestGlobals,
+  jestModuleScope,
+} from '@provino/dialect-jest/internal/runtime'
 import type { createExpect } from '@provino/expect'
 import type { MockRegistry } from '@provino/mock'
 import type { RuntimeGlobalsHost } from '@provino/orchestrator/worker'

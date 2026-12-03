@@ -9,6 +9,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { neutralPolicy } from '@provino/policy'
 import type { ShardFallback } from '@provino/types'
+import { JEST_RUNTIME_MODULE } from './observe.ts'
 
 /** Every value of each enumerated policy key, by its path relative to its slice's root. */
 export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
@@ -153,7 +154,10 @@ const REF_FLIPS: Readonly<Record<string, readonly unknown[]>> = {
   // view's export name in another module (`ecosystem/image-snapshot-*`, `custom-snapshot-*`).
   'snapshot.contextView': [
     neutralPolicy.snapshot.contextView,
-    { module: import.meta.resolve('@provino/dialect-jest/runtime'), export: 'jestSnapshotPrinter' },
+    {
+      module: JEST_RUNTIME_MODULE,
+      export: 'jestSnapshotPrinter',
+    },
     { module: import.meta.resolve('@provino/policy/behaviours'), export: 'jestSnapshotStateView' },
   ],
 }

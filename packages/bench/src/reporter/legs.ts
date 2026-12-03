@@ -95,7 +95,7 @@ function newReporter(stream: TerminalStream, scheduler: FrameScheduler): Reporte
   return provinoReporter({
     stream,
     live: true,
-    colour: false,
+    color: false,
     columns: COLUMNS,
     glyphs: GLYPHS.emoji,
     hyperlinks: false,
@@ -285,7 +285,7 @@ async function pacedReplay(
   const reporter = provinoReporter({
     stream: sink,
     live: true,
-    colour: false,
+    color: false,
     columns: COLUMNS,
     glyphs: GLYPHS.emoji,
     hyperlinks: false,
