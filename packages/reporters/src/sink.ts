@@ -4,5 +4,6 @@
  * @public
  */
 export interface TextSink {
+  /** Writes a chunk of text. A returned promise is awaited. */
   write(chunk: string): unknown
 }

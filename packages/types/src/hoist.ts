@@ -25,6 +25,7 @@ export type MockObjectMatcher =
  * @public
  */
 export interface FactoryReferenceRule {
+  /** Global names a factory may always reference. */
   readonly allowGlobals: ReadonlySet<string>
   /** Jest: `/^mock/i`, plus `/^(?:__)?cov/` for coverage variables. */
   readonly allowPattern: RegExp
@@ -51,7 +52,9 @@ export type HoistErrorCode =
 export interface HoistPolicy<Calls extends string = string, Values extends string = string> {
   /** Part of the transform cache fingerprint. */
   readonly id: string
+  /** The objects whose calls hoist (`jest`, `vi`). */
   readonly objects: readonly MockObjectMatcher[]
+  /** The method names that hoist, each with the rule for its argument. */
   readonly hoistCalls: { readonly [M in Calls]: HoistArgRule }
   /**
    * Named imports that are hoisted calls themselves, with no mock object: `mock('./a')` after
@@ -85,9 +88,11 @@ export interface HoistPolicy<Calls extends string = string, Values extends strin
   readonly rewriteImportArg: readonly string[]
   /** Whether calls chain (`jest.mock(a).mock(b)`). */
   readonly chainable: boolean
+  /** Where a hoisted call goes: to the top of its enclosing block, or only from the top level of the file. */
   readonly placement: 'enclosing-block' | 'top-level-only'
   /** Guards hoisting may sit under, e.g. `['import.meta.vitest']`. */
   readonly topLevelGuards: readonly string[]
+  /** Which outside names a mock factory may reference: `allow` for all, or a rule. */
   readonly factoryReferences: 'allow' | FactoryReferenceRule
   /** Imports kept first: `['@jest/globals']` / `['vitest']`. */
   readonly runnerModules: readonly string[]

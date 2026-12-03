@@ -556,9 +556,11 @@ export interface TimingsFile {
  * @public
  */
 export interface FileInfo {
+  /** The file's id. */
   readonly fileId: TaskId
   /** POSIX, relative to the project root. */
   readonly path: string
+  /** The name of the project the file belongs to. */
   readonly project: string
   /**
    * The project's place among the run's projects (0-based, the config's order). Set by the
@@ -586,10 +588,13 @@ export interface FileInfo {
  * @public
  */
 export interface RunInfo {
+  /** The run's root directory. */
   readonly root: string
+  /** The names of the projects in the run. */
   readonly projects: readonly string[]
   /** Monotonic ms, the same clock as each event's `t`. */
   readonly startTime: number
+  /** Whether this is a watch run. */
   readonly watch: boolean
   /**
    * The shard this run is (`--shard index/count`). `listHash` is a hash of the whole list of files
@@ -622,8 +627,11 @@ export interface RunInfo {
  * @public
  */
 export interface FileResult {
+  /** The file this result is for. */
   readonly file: FileInfo
+  /** `pass`, `fail` or `skip`. */
   readonly state: 'pass' | 'fail' | 'skip'
+  /** How long the file took, in milliseconds. */
   readonly durationMs: number
   /** Set when the worker died owning this file. */
   readonly workerExit?: WorkerExit
@@ -640,6 +648,7 @@ export interface FileResult {
   readonly leaks?: true
   /** The heap in bytes the worker reported after the file (`--logHeapUsage`). */
   readonly heapUsedBytes?: number
+  /** Errors of the file itself, outside any test. */
   readonly errors: readonly SerializedError[]
   /**
    * What the file's snapshot state ended with (the worker's `fileDone.snapshot`); absent when the
@@ -665,12 +674,17 @@ export type RunEndReason = 'passed' | 'failed' | 'interrupted' | 'terminated' | 
 export interface SnapshotFileReport {
   /** The file's `.snap`, absolute, or `null` when it has none on disk after the run. */
   readonly file: string | null
+  /** Snapshots the file wrote for the first time. */
   readonly added: number
+  /** Snapshots in the file that matched. */
   readonly matched: number
+  /** Snapshots in the file that did not match. */
   readonly unmatched: number
+  /** Snapshots in the file that were rewritten. */
   readonly updated: number
   /** Obsolete snapshots the file didn't check; `0` when its `.snap` was deleted. */
   readonly unchecked: number
+  /** The keys of the obsolete snapshots the file did not check. */
   readonly uncheckedKeys: readonly string[]
   /** The `.snap` file was deleted: it held no snapshot after the run. */
   readonly fileDeleted: boolean
@@ -687,7 +701,9 @@ export interface SnapshotFileReport {
  * @public
  */
 export interface SnapshotRunSummary {
+  /** The run's snapshot totals. */
   readonly counters: SnapshotCounters
+  /** The obsolete snapshot keys, grouped by `.snap` file. */
   readonly uncheckedKeysByFile: readonly {
     readonly file: string
     readonly keys: readonly string[]
@@ -725,9 +741,13 @@ export interface OpenHandle {
  * @public
  */
 export interface RunSummary {
+  /** Why the run ended: `passed`, `failed`, `interrupted`, `terminated` or `hangup`. */
   readonly reason: RunEndReason
+  /** The result of each file. */
   readonly files: readonly FileResult[]
+  /** The unhandled errors no file owns. */
   readonly unhandled: readonly SerializedError[]
+  /** The run's length in milliseconds. */
   readonly durationMs: number
   /** The run's snapshots, when any file reported some. */
   readonly snapshots?: SnapshotRunSummary
@@ -751,7 +771,9 @@ export interface RunSummary {
  * @public
  */
 export interface ReporterEvents {
+  /** The run begins, with the files it will run. */
   'run:start': [info: RunInfo, files: readonly FileInfo[]]
+  /** A file is waiting for a worker. */
   'file:queued': [file: FileInfo]
   /**
    * A worker took the file. Every `file:start` is followed by exactly one `file:end`, and a
@@ -763,14 +785,23 @@ export interface ReporterEvents {
    * started (the run was aborted before) gets neither event.
    */
   'file:start': [file: FileInfo, workerId: number]
+  /** A file's tests were collected, or collecting failed. */
   'file:collected': [file: FileInfo, event: RuntimeEventOf<'file-collect-end'>]
+  /** A suite or test starts. */
   'task:start': [task: SuiteTask | TestTask, event: RuntimeEventOf<'suite-start' | 'test-start'>]
+  /** An attempt of a test starts; a retried or repeated test has several. */
   'test:attempt-start': [test: TestTask, event: RuntimeEventOf<'test-attempt-start'>]
+  /** An attempt of a test ends. */
   'test:attempt-end': [test: TestTask, event: RuntimeEventOf<'test-attempt-end'>]
+  /** A suite or test ends. */
   'task:end': [task: SuiteTask | TestTask, event: RuntimeEventOf<'suite-end' | 'test-end'>]
+  /** A hook of a file or suite starts. */
   'hook:start': [owner: FileTask | SuiteTask, event: RuntimeEventOf<'hook-start'>]
+  /** A hook of a file or suite ends. */
   'hook:end': [owner: FileTask | SuiteTask, event: RuntimeEventOf<'hook-end'>]
+  /** A test attached an annotation. */
   annotation: [test: TestTask, event: RuntimeEventOf<'annotation'>]
+  /** A file wrote to the console. */
   console: [file: FileInfo, event: RuntimeEventOf<'console'>]
   /** An unhandled error in a worker; `file` is `null` when it can't be tied to one. */
   unhandled: [file: FileInfo | null, event: RuntimeEventOf<'unhandled-error'>]
@@ -779,9 +810,13 @@ export interface ReporterEvents {
    * off by an abort that had started ends here as a `fail` with an error naming the interruption.
    */
   'file:end': [result: FileResult]
+  /** The run's coverage is finished. */
   coverage: [summary: CoverageSummary]
+  /** The run is over. */
   'run:end': [summary: RunSummary]
+  /** Watch mode is waiting for a change. */
   'watch:waiting': []
+  /** Watch mode is about to rerun after the listed files changed. */
   'watch:rerun': [changed: readonly string[], trigger: 'change' | 'key' | 'restart']
   /** An error outside any test file. */
   error: [error: SerializedError, origin: 'coordinator' | 'reporter' | 'globalSetup']
@@ -800,6 +835,7 @@ export type ReporterHandlers = {
  * @public
  */
 export interface Reporter extends ReporterHandlers {
+  /** The reporter's name, used in messages. */
   readonly name: string
   /** A reporter failure that must fail the run (Jest's `getLastError`). */
   readonly lastError?: () => SerializedError | undefined

@@ -26,6 +26,7 @@ export type ProvinoApiErrorCode =
  * @public
  */
 export class ProvinoApiError extends Error {
+  /** Which misuse this is; stable, so a test can assert on it. */
   readonly code: ProvinoApiErrorCode
 
   constructor(code: ProvinoApiErrorCode, message: string, options?: ErrorOptions) {

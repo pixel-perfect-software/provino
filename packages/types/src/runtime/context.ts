@@ -9,13 +9,19 @@ import type { TaskId, TestTask } from './tree.ts'
  * @public
  */
 export interface TestContext {
+  /** The running test's task, read only. */
   readonly task: Readonly<TestTask>
   /** Aborted on timeout, bail or interrupt. */
   readonly signal: AbortSignal
+  /** Skips the test at once, with an optional note. */
   skip(note?: string): never
+  /** Skips the test when `condition` is true, with an optional note. */
   skip(condition: boolean, note?: string): void
+  /** Attaches a message, with an optional kind, to the test's result. */
   annotate(message: string, kind?: string): Promise<void>
+  /** Runs `fn` when the test ends, pass or fail; `timeoutMs` bounds it. */
   onTestFinished(fn: (ctx: TestContext) => void | Promise<void>, timeoutMs?: number): void
+  /** Runs `fn` only if the test fails; `timeoutMs` bounds it. */
   onTestFailed(fn: (ctx: TestContext) => void | Promise<void>, timeoutMs?: number): void
 }
 
@@ -132,16 +138,19 @@ type Shape<N extends number, S extends unknown[] = []> = S['length'] extends N
   ? S
   : Shape<N, [...S, unknown]>
 
+/** Maps a tuple of unknowns to the column types of `Row`, one per position. */
 type Zip<S extends unknown[], Row extends readonly unknown[]> = {
   [I in keyof S]: ColumnOf<Row, I>
 }
 
+/** The element at position `I` of `Row`, for each row type in a union. */
 type ColumnOf<Row extends readonly unknown[], I> = Row extends unknown
   ? I extends keyof Row
     ? Row[I]
     : never
   : never
 
+/** Whether `T` is a union of more than one type. */
 type IsUnion<T, U = T> = T extends unknown ? ([U] extends [T] ? false : true) : never
 
 /**

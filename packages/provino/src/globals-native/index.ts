@@ -1,3 +1,14 @@
+/**
+ * Types for the globals a project with no dialect gets under `globals: true`: every name of the
+ * test API. Import it for its types only (`import 'provino/globals/native'`, or list it in
+ * `compilerOptions.types`); it has no effect at run time.
+ *
+ * @remarks
+ * It cannot be used in the same program as `provino/globals`, which types `it` and `test`
+ * for the Jest dialect.
+ *
+ * @packageDocumentation
+ */
 // `provino/globals/native`: ambient declarations for the globals a project with no dialect installs
 // under `globals: true` (D185): every name of the native API (`ProvinoApi`). Types only, like
 // `provino/globals`, whose Jest-typed globals it can't be used beside (the two type `test` and

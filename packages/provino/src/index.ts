@@ -1,3 +1,20 @@
+/**
+ * The test API: what a test file imports from `provino`.
+ *
+ * @remarks
+ * Declare tests with `describe`, `suite`, `it` and `test`, run setup and cleanup with the
+ * hooks (`beforeAll`, `afterAll`, `beforeEach`, `afterEach`, `aroundAll`, `aroundEach`,
+ * `onTestFinished`, `onTestFailed`), and assert with `expect`. Mock with `fn`, `spyOn`,
+ * `replaceProperty` and `mocks`, replace modules with `mock`, `unmock`, `importActual`
+ * and `requireActual`, stub globals and environment variables with `stubGlobal` and `stubEnv`,
+ * and control the clock with `timers`. Lazy variables (`lazy`, `sharedExamples`,
+ * `sharedContext`) are defined and read the same way.
+ *
+ * These names work only inside a Provino worker. Used anywhere else they throw a
+ * `ProvinoApiError`.
+ *
+ * @packageDocumentation
+ */
 // `provino`: what a test file imports. In a project with no dialect, the worker's loader serves this
 // module itself (D185): an import of `provino` never reaches this file, and gets the worker's own
 // `describe`, `expect`, `fn` and the rest (`@provino/api`). This file is what everything else

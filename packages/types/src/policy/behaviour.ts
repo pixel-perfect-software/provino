@@ -13,8 +13,11 @@ export type AnyFunction = (...args: never[]) => unknown
  * @public
  */
 export interface ModuleRef<Fn extends AnyFunction = AnyFunction> {
+  /** Absolute path, `file:` URL or package specifier of the module to load. */
   readonly module: string
+  /** Name of the export that holds the function. */
   readonly export: string
+  /** Type only, never set: carries the function's type. */
   readonly __fn?: Fn
 }
 

@@ -170,6 +170,7 @@ export interface EnvironmentRef {
    * worker rejects it (`ORCH_BAD_CONFIG`).
    */
   readonly module: string
+  /** The name of the export that holds the environment. */
   readonly export: string
   /** What `setup` and `prepare` get as `options`. */
   readonly options: { readonly [key: string]: JsonValue }
@@ -191,7 +192,9 @@ export interface EnvironmentPragmaRequest {
   readonly name: string
   /** The options pragma, parsed (`null` when the file gives none). */
   readonly options: JsonValue
+  /** The project root. */
   readonly rootDir: string
+  /** The test file whose docblock names the environment. */
   readonly testPath: string
   /** The project's own environment, whose options (`testEnvironmentOptions`, `globals`) the file's build on. */
   readonly base: EnvironmentRef
@@ -212,7 +215,9 @@ export type EnvironmentResolver = (
  * @public
  */
 export interface EnvironmentOptionsMap {
+  /** The Node environment takes no options. */
   readonly node: Record<string, never>
+  /** Options for the `jsdom` environment. */
   readonly jsdom: {
     readonly html?: string
     readonly url?: string
@@ -229,6 +234,7 @@ export interface EnvironmentOptionsMap {
     /** jsdom's own constructor options, as JSON (a config's `environmentOptions` is JSON). */
     readonly jsdom?: Readonly<Record<string, JsonValue>>
   }
+  /** Options for the `happy-dom` environment. */
   readonly 'happy-dom': {
     /** The window's `location`. Default `http://localhost:3000`. */
     readonly url?: string

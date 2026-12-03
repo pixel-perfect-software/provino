@@ -12,13 +12,21 @@ import type { HoistPolicy } from './hoist.ts'
  * @public
  */
 export interface SourceMapV3 {
+  /** Always 3. */
   readonly version: 3
+  /** The generated file's name. */
   readonly file?: string | null
+  /** A prefix for each entry of `sources`. */
   readonly sourceRoot?: string
+  /** The original files. */
   readonly sources: readonly (string | null)[]
+  /** The text of each original file. */
   readonly sourcesContent?: readonly (string | null)[]
+  /** The names that `mappings` refers to. */
   readonly names: readonly string[]
+  /** The VLQ-encoded mappings. */
   readonly mappings: string
+  /** Indexes of `sources` that debuggers should skip. */
   readonly ignoreList?: readonly number[]
 }
 
@@ -195,7 +203,9 @@ export type ModuleHostResolution =
  * @public
  */
 export interface ModuleHostSource {
+  /** The module's source text. */
   readonly code: string
+  /** The source map of `code`, or `null`. */
   readonly map: SourceMapV3 | null
 }
 
@@ -220,6 +230,7 @@ export interface ModuleHost {
  * @public
  */
 export interface ModuleHostContext {
+  /** The project root. */
   readonly root: string
   /** `SerializedModuleHost.options`, as data. */
   readonly options: JsonValue

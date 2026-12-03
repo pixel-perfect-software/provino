@@ -7,11 +7,17 @@
  * @public
  */
 export interface TextStyle {
+  /** Bold text. */
   bold(text: string): string
+  /** Dim text. */
   dim(text: string): string
+  /** Red text. */
   red(text: string): string
+  /** Green text. */
   green(text: string): string
+  /** Yellow text. */
   yellow(text: string): string
+  /** Magenta text. */
   magenta(text: string): string
   /** Swaps the foreground and the background (SGR 7), as chalk's `inverse`. */
   inverse(text: string): string

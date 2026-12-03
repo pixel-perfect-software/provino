@@ -74,6 +74,7 @@ export interface LazyErrorOptions {
   readonly site?: SourceLocation
   /** Every site involved, when more than one is (a cycle, a scope clash). */
   readonly sites?: readonly SourceLocation[]
+  /** The error that led to this one. */
   readonly cause?: unknown
 }
 
@@ -85,8 +86,11 @@ const BRAND: symbol = Symbol.for('provino.lazy.error')
  * @public
  */
 export class LazyError extends Error {
+  /** A stable `LAZY_*` code naming what went wrong, for tests to assert on. */
   readonly code: LazyErrorCode
+  /** Where the definition or call the error is about is written, when known. */
   readonly site: SourceLocation | undefined
+  /** Every location involved, when more than one is (a cycle, a scope clash); empty when none is known. */
   readonly sites: readonly SourceLocation[]
 
   constructor(code: LazyErrorCode, message: string, options: LazyErrorOptions = {}) {
@@ -98,6 +102,7 @@ export class LazyError extends Error {
     Object.defineProperty(this, BRAND, { value: true })
   }
 
+  /** `instanceof LazyError` holds for an error from another copy of this module. */
   static override [Symbol.hasInstance](value: unknown): boolean {
     return typeof value === 'object' && value !== null && BRAND in value
   }

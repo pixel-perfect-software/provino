@@ -16,9 +16,11 @@ export type PoolKind = 'forks' | 'threads' | 'inline'
  * @public
  */
 export interface EnvironmentRequest {
+  /** The environment's name. */
   readonly name: string
   /** The project's options for the environment (Jest's `testEnvironmentOptions`, wrapped by the adapter). */
   readonly options?: { readonly [key: string]: JsonValue }
+  /** Export conditions the resolver uses for the environment. */
   readonly conditions?: readonly string[]
 }
 
@@ -37,7 +39,9 @@ export type EnvironmentConditions = (env: EnvironmentRequest) => readonly string
  * @public
  */
 export interface GlobalSetupArgs {
+  /** The run's global config as the dialect's reader built it. */
   readonly globalConfig: object
+  /** The project's config as the dialect's reader built it. */
   readonly projectConfig: object
 }
 

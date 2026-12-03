@@ -23,7 +23,9 @@ export type RunsIn = 'worker' | 'coordinator' | 'both'
  * @public
  */
 export interface SnapshotSerializer {
+  /** Whether this serializer handles `value`. */
   test(value: unknown): boolean
+  /** Returns the text for a value `test` accepted. */
   serialize(value: unknown, ...rest: never[]): string
 }
 

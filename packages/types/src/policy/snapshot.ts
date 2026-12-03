@@ -20,7 +20,9 @@ export type ResolveSnapshotPath = (testPath: string, extension: string) => strin
  * @public
  */
 export interface LegacySnapshotSerializer {
+  /** Whether this serializer handles `value`. */
   test(value: unknown): boolean
+  /** Returns the text for a value `test` accepted. */
   print(...rest: never[]): string
 }
 
@@ -49,7 +51,9 @@ export interface SnapshotSerializeOptions {
  * @public
  */
 export interface SnapshotMessageInfo {
+  /** The snapshot matcher that was called. */
   readonly matcherName: string
+  /** Whether the snapshot is written in the test's source. */
   readonly isInline: boolean
   /** The hint, or `''`. */
   readonly hint: string
@@ -65,6 +69,7 @@ export interface SnapshotMessageInfo {
   readonly expected: string | undefined
   /** The received value, serialized, without the extra line breaks. */
   readonly actual: string
+  /** The received value itself. */
   readonly received: unknown
   /** The property matchers, when the call had them. */
   readonly properties?: object
@@ -97,6 +102,7 @@ export interface SnapshotMessages {
 export interface SnapshotPrinter {
   /** Serializes with the engine's pretty-format. The caller adds the extra line breaks. */
   serialize(value: unknown, options: SnapshotSerializeOptions): string
+  /** The dialect's wording of snapshot failures. */
   readonly messages: SnapshotMessages
 }
 
@@ -134,6 +140,7 @@ export interface InlineSnapshotEdit {
  * @public
  */
 export interface InlineSnapshotWriteOptions {
+  /** The project root. */
   readonly rootDir: string
   /** The formatter's module, an absolute path, or `null` for none (`SnapshotPolicy.inline.prettierPath`). */
   readonly prettierPath: string | null
@@ -161,8 +168,11 @@ export type InlineSnapshotWriterFactory = () => InlineSnapshotWriter
  * @public
  */
 export interface SnapshotResolver {
+  /** The snapshot file for a test file. */
   resolveSnapshotPath(testPath: string): string
+  /** The test file for a snapshot file. */
   resolveTestPath(snapshotPath: string): string
+  /** A test path used to check that the two functions are inverses of each other. */
   readonly testPathForConsistencyCheck: string
 }
 
@@ -186,10 +196,13 @@ export interface SnapshotViewMatchOptions {
    * takes back what the attempt did; absent outside a test.
    */
   readonly testId?: string | undefined
+  /** The value to compare. */
   readonly received: unknown
   /** The snapshot's key; absent or `''`, the policy's key of the name and its count. */
   readonly key?: string | undefined
+  /** The snapshot written in the source, for an inline assertion. */
   readonly inlineSnapshot?: string | undefined
+  /** Whether the snapshot is written in the test's source. */
   readonly isInline: boolean
   /** The test is expected to fail: a mismatch keeps what is stored. */
   readonly testFailing?: boolean | undefined
@@ -205,9 +218,11 @@ export interface SnapshotViewMatchOptions {
  * @public
  */
 export interface SnapshotViewMatchResult {
+  /** Whether the received value matched. */
   readonly pass: boolean
   /** The 1-based count of this snapshot in its test name. */
   readonly count: number
+  /** The snapshot's key in the `.snap` file. */
   readonly key: string
   /** The received value, serialized, without the extra line breaks; `''` on a pass. */
   readonly actual: string

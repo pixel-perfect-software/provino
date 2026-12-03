@@ -28,6 +28,7 @@ export type FakeMethod =
  * @public
  */
 export interface TemporalTimelike {
+  /** Milliseconds since the epoch. */
   readonly epochMilliseconds: number
 }
 
@@ -48,6 +49,7 @@ export interface TemporalDurationLike {
  * @public
  */
 export interface FakeTimersConfig {
+  /** The time the fake clock starts at: milliseconds since the epoch, a `Date` or a `Temporal` value. */
   readonly now?: number | Date | TemporalTimelike | undefined
   /** Jest: globals to leave real. */
   readonly doNotFake?: readonly FakeMethod[] | undefined

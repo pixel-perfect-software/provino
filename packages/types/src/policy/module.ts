@@ -8,6 +8,7 @@ import type { Behaviour } from './behaviour.ts'
  * @public
  */
 export interface ModuleMessages {
+  /** The text for the message with this code. */
   readonly [code: string]: string
 }
 
@@ -19,10 +20,15 @@ export interface ModuleMessages {
  * @public
  */
 export interface MapperMiss {
+  /** The specifier as written. */
   readonly specifier: string
+  /** The matching rule, as text. */
   readonly rule: string
+  /** The rule's targets as configured. */
   readonly declared: readonly string[]
+  /** What each target resolved to. */
   readonly tried: readonly string[]
+  /** The project's custom resolver as configured, or `undefined`. */
   readonly resolver: string | undefined
 }
 

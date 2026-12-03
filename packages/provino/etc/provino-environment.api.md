@@ -9,14 +9,12 @@ export type BuiltinEnvironmentName = keyof EnvironmentOptionsMap;
 
 // @public
 export interface EnvironmentOptionsMap {
-    // (undocumented)
     readonly "happy-dom": {
         readonly url?: string;
         readonly width?: number;
         readonly height?: number;
         readonly settings?: Readonly<Record<string, JsonValue>>;
     };
-    // (undocumented)
     readonly jsdom: {
         readonly html?: string;
         readonly url?: string;
@@ -26,7 +24,6 @@ export interface EnvironmentOptionsMap {
         readonly standIns?: boolean;
         readonly jsdom?: Readonly<Record<string, JsonValue>>;
     };
-    // (undocumented)
     readonly node: Record<string, never>;
 }
 

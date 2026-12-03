@@ -329,6 +329,7 @@ export interface ModuleMockRegistry {
   setAutomock(enabled: boolean): void
   /** Opens `isolateModules`'s overlay; throws the dialect's `nested-isolation` text if one is open. */
   enterIsolation(caller?: string, other?: string): void
+  /** Closes the overlay `enterIsolation` opened. */
   exitIsolation(): void
   /**
    * Whether anything can be mocked now: a registration, automock-all, or root mocks to apply
@@ -475,10 +476,15 @@ export interface CompiledModuleInfo {
  * @public
  */
 export interface LeakReport {
+  /** What the teardown put back. */
   readonly restored: readonly string[]
+  /** Prototype patches the file made. */
   readonly prototypePatches: readonly string[]
+  /** Listeners the file added and did not remove. */
   readonly listenersAdded: readonly string[]
+  /** Resources still open when the file ended. */
   readonly activeResources: readonly string[]
+  /** Modules loaded inline so a mock could reach them. */
   readonly inlinedForMocks: readonly ModuleId[]
 }
 
@@ -487,7 +493,9 @@ export interface LeakReport {
  * @public
  */
 export interface FileRegistry extends Disposable {
+  /** Path of the test file this registry belongs to. */
   readonly file: string
+  /** The isolation tier the file runs at. */
   readonly tier: Exclude<IsolationTier, 'process'>
   /**
    * With no `parent`, the runner loading a setup or test file: that module itself is never mocked
@@ -505,6 +513,7 @@ export interface FileRegistry extends Disposable {
    * `decide`, as in Jest. An ES module comes as its exports' view (`ModulePolicy.interopDefault`).
    */
   requireActual<T = unknown>(specifier: string, parent?: ModuleId | null): T
+  /** Imports the real module, bypassing the mock of that module only. */
   importActual<T = unknown>(specifier: string, parent?: ModuleId | null): Promise<T>
   /**
    * Track 4's dialect facades call these, from the module that made the call (`parent`, else the
@@ -517,6 +526,7 @@ export interface FileRegistry extends Disposable {
     spec: MockSpec<T>,
     options?: RegisterMockOptions,
   ): void
+  /** Removes the mock registered for `specifier`. */
   unregisterMock(specifier: string, parent: ModuleId | null): void
   /** Forgets every module instance, and the module-mock values the module registry owns. */
   resetModules(): void
@@ -529,6 +539,7 @@ export interface FileRegistry extends Disposable {
   invalidate(specifier: string, parent?: ModuleId | null): void
   /** A fresh instance map and module-mock overlay for `fn`'s loads. */
   isolateModules<R>(fn: () => R): R
+  /** Like `isolateModules`, for an async callback. */
   isolateModulesAsync<R>(fn: () => Promise<R>): Promise<R>
   /** For affected-test selection (Track 9). */
   loadedModules(): readonly ModuleId[]
@@ -539,7 +550,9 @@ export interface FileRegistry extends Disposable {
    * this out, and the registry itself is the target.
    */
   leakTargets?(): readonly object[]
+  /** Same as `dispose`. */
   [Symbol.dispose](): void
+  /** Ends the file's registry, undoing what it patched, and reports what it found. */
   dispose(): LeakReport
 }
 

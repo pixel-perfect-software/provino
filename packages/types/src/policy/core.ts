@@ -69,7 +69,9 @@ export type ShuffleFactory = (seed: number) => <T extends ShuffleItem>(items: T[
  * @public
  */
 export interface ShuffleItem {
+  /** Whether the item is a file, a suite or a test. */
   readonly type: 'file' | 'suite' | 'test'
+  /** Whether the item runs concurrently; `undefined` when the code did not say. */
   readonly concurrent?: boolean | undefined
 }
 
@@ -102,6 +104,7 @@ export type DefinitionErrorKind = 'parse' | 'dependency' | 'access'
  * @public
  */
 export interface DefinitionErrorInfo {
+  /** The kind of error: `parse`, `dependency` or `access`. */
   readonly kind: DefinitionErrorKind
   /** Which check failed: a stable code core names it by. */
   readonly code: string
