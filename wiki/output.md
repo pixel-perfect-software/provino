@@ -141,6 +141,9 @@ A path such as `./provino` or `./html` is still a reporter module.
 | `--map` | After the end card, one cell for each file, a row for each folder |
 | `--no-emoji` (or `PROVINO_EMOJI=0`) | Plain symbols in place of emoji |
 | `--reporters html` (`provino run`: `--reporter html`) | The [HTML report](#the-html-report) |
+| `provino run --reporter normalized-json` | Provino's JSON document of the run, on stdout or in `--outputFile`. There is no `json` reporter under `provino run`: the name is refused with a message that names `normalized-json`. Under `provino jest`, `--json` is Jest's own results file |
+
+`provino run` takes `--reporters` as well as `--reporter`, and a camelCase name for each of its kebab-case flags (`--updateTimings`, `--mergeReports`, `--blobDir`), as Jest's flags are camelCase.
 
 `--tree` and `--map` choose Provino's output when no reporter is named, wherever the run is: on a pipe they print as plain lines. Named beside other reporters and without `provino`, they are a usage error. Provino takes `--no-emoji`, `--tree`, `--map`, `--timings` and `--update-timings` out of a `provino jest` command line before Jest's parser sees it.
 
@@ -233,7 +236,7 @@ Every status is a symbol and a word as well as a pattern and a colour, the page 
 
 **Where it is written.** The default is `provino-report.html` in the project's root. It is never written to stdout.
 
-- Under `provino run`, `--outputFile <path>` names it. Beside `json` or `junit`, `--outputFile` is theirs and the page goes to `provino-report.html`.
+- Under `provino run`, `--outputFile <path>` names it. Beside `normalized-json` or `junit`, `--outputFile` is theirs and the page goes to `provino-report.html`.
 - Under `provino jest`, `--outputFile` is Jest's (for `--json`), so name the page in the config: `reporters: [['html', { outputFile: 'reports/run.html' }]]`. A relative path is taken from the working directory. `outputFile` is the only option.
 - The page is not a terminal reporter: named alone it prints nothing. Name a terminal reporter beside it to see the run too, for example `reporters: ['default', ['html', { outputFile: 'run.html' }]]` or `provino run --reporter provino --reporter html`.
 

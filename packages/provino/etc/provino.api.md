@@ -152,9 +152,6 @@ type Empty = {};
 type EqualityTester = (this: TesterContext, a: unknown, b: unknown, customTesters: EqualityTester[]) => boolean | undefined;
 
 // @public
-export function evaluatedLazies(run: TestRunHandle): readonly LazyEvaluation[];
-
-// @public
 export const expect: ProvinoApi["expect"];
 
 // @public
@@ -271,20 +268,6 @@ interface FakeTimersConfig {
     readonly timerLimit?: number | undefined;
     readonly toFake?: readonly FakeMethod[] | undefined;
     readonly toNotFake?: readonly FakeMethod[] | undefined;
-}
-
-// @public
-interface FileHandle {
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly root: SuiteHandle;
-    // (undocumented)
-    readonly signal: AbortSignal;
-    // (undocumented)
-    readonly slots: Map<symbol, unknown>;
-    // (undocumented)
-    readonly teardowns: Array<() => unknown>;
 }
 
 // @public
@@ -548,16 +531,6 @@ interface LazyErrorOptions {
     readonly cause?: unknown;
     readonly site?: SourceLocation;
     readonly sites?: readonly SourceLocation[];
-}
-
-// @public
-interface LazyEvaluation {
-    readonly chain?: readonly string[];
-    readonly failed: boolean;
-    readonly key: string;
-    readonly ms: number;
-    readonly override: boolean;
-    readonly site: SourceLocation;
 }
 
 // @public
@@ -1246,18 +1219,6 @@ interface SuiteApi {
 type SuiteBody = () => unknown;
 
 // @public
-interface SuiteHandle {
-    // (undocumented)
-    readonly file: FileHandle;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly parent: SuiteHandle | undefined;
-    // (undocumented)
-    readonly slots: Map<symbol, unknown>;
-}
-
-// @public
 interface SuiteOptions extends CommonOptions {
     // (undocumented)
     readonly shuffle?: boolean;
@@ -1396,24 +1357,6 @@ interface TestRun {
     readonly attempt: number;
     // (undocumented)
     readonly repeat: number;
-}
-
-// @public
-interface TestRunHandle {
-    addTeardown(fn: () => unknown): void;
-    // (undocumented)
-    readonly ctx: {
-        readonly task: TaskInfo;
-    };
-    // (undocumented)
-    readonly signal: AbortSignal;
-    readonly slots: Map<symbol, unknown>;
-    // (undocumented)
-    readonly state: "running" | "cleanup" | "done";
-    // (undocumented)
-    readonly test: {
-        readonly suite: SuiteHandle;
-    };
 }
 
 // @public
