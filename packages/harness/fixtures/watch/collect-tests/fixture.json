@@ -29,6 +29,6 @@
         "waitRun": 2
       }
     ],
-    "capture": ["runs", "transcript"]
+    "capture": ["transcript"]
   }
 }
