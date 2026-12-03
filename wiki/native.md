@@ -10,11 +10,11 @@ Use native for a new project, and for any suite you can move. Already on Jest? [
 pnpm add -D provino@rc
 ```
 
-That is all. `pnpm exec provino init` then writes a config and an example test ([A first test](#a-first-test)). There is no Jest dialect to add, and no Jest, Babel or Chai package comes with it. It needs Node.js 22.15 or later, or 24 or later. A jsdom environment needs the `jsdom` package as well (see [the config](#the-config)).
+That is all. There is no Jest dialect to add, and no Jest, Babel or Chai package comes with it. It needs Node.js 22.15 or later, or 24 or later. A jsdom environment needs the `jsdom` package as well (see [the config](#the-config)).
 
 ## A first test
 
-`provino init` writes one for you: a `provino.config.ts` (only when the directory has no Provino config) and `test/example.test.ts`. It never overwrites a file, installs nothing and edits no `package.json`.
+`provino init` writes one for you: a `provino.config.ts` and `test/example.test.ts`. It writes nothing when a Provino, Jest or Vitest config is found in the directory or a parent, never overwrites a file, installs nothing and edits no `package.json`.
 
 ```bash
 pnpm exec provino init
@@ -33,39 +33,34 @@ export default defineConfig({
 // test/example.test.ts
 import { describe, expect, it, lazy } from 'provino'
 
-// Lazy variables are built the first time a test reads them, and each test gets its own.
-// Use them for the values several tests share, so a test names only what it changes.
+// Values are built when a test first reads them, and each test gets its own.
 const $ = lazy
-  .let('user', () => ({ name: 'Ada', admin: false }))
+  .let('user', () => ({ name: 'Ada' }))
   .let('greeting', ({ user }) => `Hello, ${user.name}`)
 
 describe('greeting', () => {
-  it('is built from the user', () => {
+  it('greets the default user', () => {
     expect($.greeting).toBe('Hello, Ada')
   })
 
-  describe('for an admin', () => {
-    // An override replaces a value for the tests in this describe, and parent() reads the
-    // definition it replaces. Everything that depends on `user` sees the override.
-    $.override('user', (_deps, { parent }) => ({ ...parent(), admin: true }))
+  describe('for another user', () => {
+    // An override replaces a value in this describe, and parent() reads the one it replaces.
+    $.override('user', (_deps, { parent }) => ({ ...parent(), name: 'Grace' }))
 
-    it('changes the user and what is built from it', () => {
-      expect($.user.admin).toBe(true)
-      expect($.greeting).toBe('Hello, Ada')
+    it('builds the greeting from the overridden user', () => {
+      expect($.greeting).toBe('Hello, Grace')
     })
   })
 
-  it('keeps data only this test uses as a plain const', () => {
-    // A value one test uses stays a plain const: a reader sees where it comes from.
-    const shout = 'HELLO, ADA'
-    expect($.greeting.toUpperCase()).toBe(shout)
+  it('adds punctuation to the greeting', () => {
+    // Data only this test uses stays a plain const.
+    const punctuation = '!'
+    expect(`${$.greeting}${punctuation}`).toBe('Hello, Ada!')
   })
 })
 ```
 
-The example leads with `lazy`: a value shared by several tests is defined once, built when a test first reads it, and new for each test. A nested `describe` overrides it, and `parent()` reads the definition it replaces ([Lazy variables](lazy-variables.md)).
-
-Use a plain `const` for data only one test uses. A reader then sees where the value comes from without looking up a definition, and a value no other test shares gains nothing from being lazy.
+`lazy.let(key, fn)` returns `$`, an object whose properties are the values: `fn` receives the values it depends on, and reading `$.greeting` builds it. Data one test uses stays a plain `const` ([when to prefer a plain variable](lazy-variables.md#when-to-prefer-a-plain-variable)).
 
 Run it with `pnpm exec provino`. On a terminal, it ends with:
 
@@ -90,7 +85,7 @@ Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 ## File arguments
 
-`provino run [pattern…]` (and bare `provino [pattern…]`) runs only the files whose path matches a pattern. A pattern is a case-insensitive regular expression tested against the path, as Jest's test path patterns are, so `src/a.test.ts` and `__tests__/a/b.test.ts` both work, and two patterns select the union of what each matches. A first word that is not a command (`run`, `jest`, `vitest`) is a pattern for the bare form: `provino math` runs the files with `math` in their path, and a mistyped command reads as a pattern that matches nothing, which the message names.
+`provino run [pattern…]` (and bare `provino [pattern…]`) runs only the files whose path matches a pattern. A pattern is a case-insensitive regular expression tested against the path, as Jest's test path patterns are, so `src/a.test.ts` and `__tests__/a/b.test.ts` both work, and two patterns select the union of what each matches. A first word that is not a command (`run`, `jest`, `vitest`, `init`) is a pattern for the bare form: `provino math` runs the files with `math` in their path (a pattern that is a command word goes through `run`: `provino run init`), and a mistyped command reads as a pattern that matches nothing, which the message names.
 
 - A run whose patterns match no file is the no-tests outcome: exit 1, with the patterns named; `--passWithNoTests` passes it. A pattern that isn't a valid regular expression is a usage error (exit 2).
 - With `--watch`, every rerun, a related one included, stays inside the patterns.

@@ -837,11 +837,15 @@ export async function nativeProject(
 }
 
 /** `provino run` on a native project's config, `maxWorkers` workers of `pool`, normalized JSON to `results.json`. */
-export function nativeRunArgs(pool: string, maxWorkers = 1): string[] {
+export function nativeRunArgs(
+  pool: string,
+  maxWorkers = 1,
+  config = 'provino.config.mjs',
+): string[] {
   return [
     'run',
     '--config',
-    'provino.config.mjs',
+    config,
     '--pool',
     pool,
     '--maxWorkers',

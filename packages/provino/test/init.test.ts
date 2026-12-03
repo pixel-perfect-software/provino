@@ -1,7 +1,27 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Writable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'provino'
-import { linkProvino, outcomesByFile, scratch, spawnCli } from './support.ts'
+import {
+  Collect,
+  linkProvino,
+  nativeRunArgs,
+  outcomesByFile,
+  scratch,
+  spawnCli,
+} from './support.ts'
+
+/** The bin's `main` and the example text, loaded by URL: the type-test project includes this directory but not the package's source. */
+const { main } = (await import(new URL('../src/internal/cli.ts', import.meta.url).href)) as {
+  main(
+    argv: readonly string[],
+    io: { cwd: string; stdout: Writable; stderr: Writable },
+  ): Promise<number>
+}
+const { EXAMPLE_TEXT } = (await import(
+  new URL('../src/internal/init-command.ts', import.meta.url).href
+)) as { EXAMPLE_TEXT: string }
 
 /** A fresh project directory: an ES module package with Provino linked in, as an install leaves it. */
 function freshProject(): string {
@@ -11,87 +31,102 @@ function freshProject(): string {
   return dir
 }
 
-const RUN = [
-  'run',
-  '--pool',
-  'forks',
-  '--maxWorkers',
-  '1',
-  '--reporter',
-  'normalized-json',
-  '--outputFile',
-  'results.json',
-]
+/** `provino <argv>` in `cwd`, in this process. */
+async function init(
+  cwd: string,
+  argv: readonly string[] = ['init'],
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const stdout = new Collect()
+  const stderr = new Collect()
+  const code = await main(argv, { cwd, stdout, stderr })
+  return { code, stdout: stdout.text, stderr: stderr.text }
+}
 
 describe('provino init', () => {
-  it('writes a config and an example that uses lazy, an override and parent(), and it passes', async () => {
+  it('writes a config and an example that passes on a real run', async () => {
     const dir = freshProject()
-    const init = await spawnCli(['init'], { cwd: dir })
-    expect(init.code).toBe(0)
-    expect(init.stdout).toContain('wrote provino.config.ts')
-    expect(init.stdout).toContain('wrote test/example.test.ts')
-    expect(init.stdout).toContain('pnpm exec provino')
-    const example = readFileSync(join(dir, 'test/example.test.ts'), 'utf8')
-    expect(example).toContain('lazy')
-    expect(example).toContain('.override(')
-    expect(example).toContain('parent()')
+    const done = await init(dir)
+    expect(done.code).toBe(0)
+    expect(done.stdout).toContain('wrote provino.config.ts')
+    expect(done.stdout).toContain('wrote test/example.test.ts')
+    expect(done.stdout).toContain('pnpm exec provino')
 
-    const ran = await spawnCli(RUN, { cwd: dir })
+    const ran = await spawnCli(nativeRunArgs('forks', 1, 'provino.config.ts'), { cwd: dir })
     expect(ran.code).toBe(0)
-    const outcomes = [...(await outcomesByFile(dir)).values()]
+    const outcomes = [...(await outcomesByFile(dir)).entries()]
     expect(outcomes).toHaveLength(1)
-    const tests = (outcomes[0] ?? '').split(',')
+    const [name, statuses] = outcomes[0] ?? []
+    expect(name).toBe('example.test.ts')
+    const tests = (statuses ?? '').split(',')
     expect(tests).toHaveLength(3)
     for (const status of tests) expect(status).toMatch(/pass/i)
   })
 
-  it('a second init writes nothing and keeps the files byte for byte', async () => {
+  it('keeps every file byte for byte on a second run', async () => {
     const dir = freshProject()
-    await spawnCli(['init'], { cwd: dir })
+    await init(dir)
     const config = join(dir, 'provino.config.ts')
     const example = join(dir, 'test/example.test.ts')
-    writeFileSync(config, '// mine\nexport default {}\n')
-    writeFileSync(example, '// mine too\n')
-    const again = await spawnCli(['init'], { cwd: dir })
+    const before = [readFileSync(config, 'utf8'), readFileSync(example, 'utf8')]
+    const again = await init(dir)
     expect(again.code).toBe(0)
-    expect(again.stdout).toContain('kept the existing config')
-    expect(again.stdout).toContain('kept test/example.test.ts')
-    expect(again.stdout).not.toContain('wrote')
-    expect(readFileSync(config, 'utf8')).toBe('// mine\nexport default {}\n')
-    expect(readFileSync(example, 'utf8')).toBe('// mine too\n')
+    expect(again.stdout).toContain('found provino.config.ts')
+    expect(again.stdout).not.toMatch(/^wrote /m)
+    expect([readFileSync(config, 'utf8'), readFileSync(example, 'utf8')]).toEqual(before)
   })
 
-  it('keeps an existing config of any extension and still writes the example', async () => {
+  it('keeps an existing example and still writes the config', async () => {
     const dir = freshProject()
-    writeFileSync(
-      join(dir, 'provino.config.mjs'),
-      "export default { include: ['test/**/*.test.ts'] }\n",
-    )
-    const init = await spawnCli(['init'], { cwd: dir })
-    expect(init.code).toBe(0)
-    expect(existsSync(join(dir, 'provino.config.ts'))).toBe(false)
-    expect(readFileSync(join(dir, 'provino.config.mjs'), 'utf8')).toBe(
-      "export default { include: ['test/**/*.test.ts'] }\n",
-    )
-    expect(init.stdout).toContain('wrote test/example.test.ts')
+    mkdirSync(join(dir, 'test'))
+    writeFileSync(join(dir, 'test/example.test.ts'), '// mine\n')
+    const done = await init(dir)
+    expect(done.code).toBe(0)
+    expect(done.stdout).toContain('wrote provino.config.ts')
+    expect(done.stdout).toContain('kept test/example.test.ts')
+    expect(readFileSync(join(dir, 'test/example.test.ts'), 'utf8')).toBe('// mine\n')
   })
 
-  it('an unknown flag or argument is a usage error (exit 2) and writes nothing', async () => {
+  it('writes nothing when a parent directory holds a config', async () => {
+    const parent = freshProject()
+    writeFileSync(join(parent, 'provino.config.mjs'), 'export default {}\n')
+    const child = join(parent, 'packages/app')
+    mkdirSync(child, { recursive: true })
+    const done = await init(child)
+    expect(done.code).toBe(0)
+    expect(done.stdout).toContain('found ../../provino.config.mjs')
+    expect(done.stdout).toContain('init sets up a project without a config')
+    expect(existsSync(join(child, 'provino.config.ts'))).toBe(false)
+    expect(existsSync(join(child, 'test'))).toBe(false)
+  })
+
+  it('writes nothing beside a Jest config', async () => {
     const dir = freshProject()
-    for (const args of [
-      ['init', '--force'],
-      ['init', 'here'],
-    ]) {
-      const ended = await spawnCli(args, { cwd: dir })
-      expect(ended.code).toBe(2)
-      expect(ended.stderr).toContain('Usage: provino')
-    }
+    writeFileSync(join(dir, 'jest.config.js'), 'module.exports = {}\n')
+    const done = await init(dir)
+    expect(done.code).toBe(0)
+    expect(done.stdout).toContain('found jest.config.js')
     expect(existsSync(join(dir, 'provino.config.ts'))).toBe(false)
     expect(existsSync(join(dir, 'test'))).toBe(false)
   })
 
-  it('is listed in the usage text', async () => {
-    const help = await spawnCli(['--help'], { cwd: freshProject() })
-    expect(help.stdout).toMatch(/^ {2}init /m)
+  it('says in one line what is in the way when test is a file, and writes nothing', async () => {
+    const dir = freshProject()
+    writeFileSync(join(dir, 'test'), 'not a directory\n')
+    const done = await init(dir)
+    expect(done.code).toBe(2)
+    expect(done.stdout).toBe('')
+    expect(done.stderr).toBe(
+      "Provino: can't write test/example.test.ts: test exists and is not a directory\n",
+    )
+    expect(existsSync(join(dir, 'provino.config.ts'))).toBe(false)
+  })
+
+  it('shows the same example in wiki/native.md', () => {
+    const wiki = readFileSync(
+      fileURLToPath(new URL('../../../wiki/native.md', import.meta.url)),
+      'utf8',
+    )
+    const block = /```ts\n\/\/ test\/example\.test\.ts\n([\s\S]*?)```/.exec(wiki)
+    expect(block?.[1]).toBe(EXAMPLE_TEXT)
   })
 })

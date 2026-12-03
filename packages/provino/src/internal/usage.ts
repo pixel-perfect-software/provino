@@ -10,8 +10,7 @@ Commands:
   jest     Run a Jest project with Jest's command line: provino jest [--config <file>] [patterns]
   vitest   Run a Vitest project (not supported yet)
   run      Run a project from a provino config file: provino run [options] [pattern…]
-  init     Write a provino.config.ts (if there is none) and an example test that uses lazy
-           variables, here; it never overwrites a file
+  init     Write a provino.config.ts (if none is found) and an example test: provino init
 
 A pattern is a regular expression, tried case-insensitively on each test file's path (from the
 project root, and the absolute path): the files that match any pattern run, as Jest's path
