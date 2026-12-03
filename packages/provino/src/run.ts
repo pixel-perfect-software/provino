@@ -9,11 +9,11 @@ import {
   reportRunError,
   resolveRun,
 } from './internal/run-setup.ts'
-import type { RunOptions, RunResult } from './types.ts'
+import type { CommandRunOptions, RunOptions, RunResult } from './types.ts'
 
 /** `executeProject`, then the no-match line when the patterns themselves selected no file. */
 async function executeProjectNamingPatterns(
-  options: RunOptions,
+  options: CommandRunOptions,
   resolved: ResolvedRun,
   execute: ExecuteOptions,
   stderr: NonNullable<RunOptions['stderr']>,
@@ -25,7 +25,7 @@ async function executeProjectNamingPatterns(
 }
 
 async function execute(
-  options: RunOptions,
+  options: CommandRunOptions,
   stdout: NonNullable<RunOptions['stdout']>,
   stderr: NonNullable<RunOptions['stderr']>,
 ): Promise<RunResult> {
@@ -75,7 +75,17 @@ async function execute(
  * other error is a bug and rejects.
  * @public
  */
-export async function run(options: RunOptions): Promise<RunResult> {
+export function run(options: RunOptions): Promise<RunResult> {
+  // `views` is the command line's; a JS caller names the provino reporter's options instead.
+  const { views: _views, ...rest }: CommandRunOptions = options
+  return runCommandOptions(rest)
+}
+
+/**
+ * `run()` with what only the command line hands it (`CommandRunOptions`: the views).
+ * @internal
+ */
+export async function runCommandOptions(options: CommandRunOptions): Promise<RunResult> {
   const stdout = options.stdout ?? process.stdout
   const stderr = options.stderr ?? process.stderr
   try {

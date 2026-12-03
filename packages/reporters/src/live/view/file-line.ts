@@ -1,8 +1,8 @@
 // A finished file's line (its mark, path, what happened in it and how long it took) and the dim
 // console lines under it. Pure: built once, in the first frame after the file ended.
 
+import type { TextStyle } from '@provino/types'
 import type { FileKind } from '../../internal/views/folders.ts'
-import type { Style } from '../../style.ts'
 import type { ConsoleEntry } from '../model/state.ts'
 import type { Glyphs } from '../terminal/glyphs.ts'
 import { cleanText } from '../terminal/sanitize.ts'
@@ -64,7 +64,7 @@ export function fileLine(
   input: FileLineInput,
   columns: number,
   glyphs: Glyphs,
-  style: Style,
+  style: TextStyle,
 ): string {
   const mark = markOf(input.state, glyphs)
   const label = cleanText(
@@ -104,7 +104,7 @@ export function fileSnapshotLine(
     readonly fileDeleted: boolean
   },
   columns: number,
-  style: Style,
+  style: TextStyle,
 ): string | undefined {
   const parts: string[] = []
   if (snapshot.unmatched > 0) parts.push(`${groupDigits(snapshot.unmatched)} failed`)
@@ -125,14 +125,14 @@ export function consoleLines(
   entries: readonly ConsoleEntry[],
   omitted: number,
   columns: number,
-  style: Style,
-  colour: boolean,
+  style: TextStyle,
+  color: boolean,
 ): string[] {
   const lines: string[] = []
   let more = omitted
   const room = Math.max(1, columns - 1 - 3)
   for (const entry of entries) {
-    const cleaned = cleanText(entry.text, colour)
+    const cleaned = cleanText(entry.text, color)
     const text = cleaned.endsWith('\n') ? cleaned.slice(0, -1) : cleaned
     for (const line of text.split('\n')) {
       if (lines.length >= MAX_CONSOLE_LINES) {

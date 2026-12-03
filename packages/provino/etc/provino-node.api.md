@@ -1325,10 +1325,7 @@ type ProcessObject = "per-file" | "shared";
 type PromiseVoice = "" | "resolves" | "rejects";
 
 // @public
-export type ProvinoChoiceOptions = ProvinoViews;
-
-// @beta
-interface ProvinoViews {
+export interface ProvinoChoiceOptions {
     readonly map?: true;
     readonly tree?: true;
 }
@@ -1355,7 +1352,7 @@ interface ReporterAdapter {
 }
 
 // @public
-export type ReporterChoice = "default" | "verbose" | "dot" | "agent" | "github-actions" | "summary" | "json" | "normalized-json" | "junit" | "provino" | "html" | "blob" | readonly ["blob", BlobChoiceOptions] | readonly ["json" | "normalized-json", NormalizedJsonChoiceOptions] | readonly ["junit", JUnitChoiceOptions] | readonly ["provino", ProvinoChoiceOptions] | readonly ["html", HtmlChoiceOptions] | Reporter;
+export type ReporterChoice = "default" | "verbose" | "dot" | "agent" | "github-actions" | "summary" | "normalized-json" | "junit" | "provino" | "html" | "blob" | readonly ["blob", BlobChoiceOptions] | readonly ["normalized-json", NormalizedJsonChoiceOptions] | readonly ["junit", JUnitChoiceOptions] | readonly ["provino", ProvinoChoiceOptions] | readonly ["html", HtmlChoiceOptions] | Reporter;
 
 // @public
 interface ReporterEvents {
@@ -1476,13 +1473,12 @@ export interface RunOptions {
     };
     readonly signal?: AbortSignal;
     readonly stderr?: NodeJS.WritableStream;
-    readonly stdout?: TextSink;
+    readonly stdout?: NodeJS.WritableStream;
     readonly testNamePattern?: string;
     readonly testPathPatterns?: readonly string[];
     readonly timingsFile?: string;
     readonly updateSnapshot?: boolean;
     readonly updateTimings?: boolean;
-    readonly views?: ProvinoChoiceOptions;
     readonly workerMemoryLimit?: number;
 }
 
@@ -1490,7 +1486,7 @@ export interface RunOptions {
 interface RunRequest {
     readonly cache?: boolean;
     readonly ci?: boolean;
-    readonly colour?: boolean;
+    readonly color?: boolean;
     readonly configPath?: string;
     // (undocumented)
     readonly fileFilters: readonly FileFilter[];
@@ -2047,12 +2043,6 @@ interface TestTask extends TaskBase {
     readonly timeoutMs: number;
     // (undocumented)
     readonly type: "test";
-}
-
-// @public
-interface TextSink {
-    // (undocumented)
-    write(chunk: string): unknown;
 }
 
 // @public

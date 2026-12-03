@@ -41,7 +41,7 @@ const RUN = { root: '/project', projects: [''], startTime: 0, watch: false } as 
 function setup(
   options: {
     live?: boolean
-    colour?: boolean
+    color?: boolean
     columns?: number
     noStackTrace?: true
     readSource?: (path: string) => Promise<string | undefined>
@@ -55,7 +55,7 @@ function setup(
   const reporter = provinoReporter({
     stream: sink,
     live: options.live ?? false,
-    colour: options.colour ?? false,
+    color: options.color ?? false,
     columns: options.columns ?? 100,
     glyphs: GLYPHS.emoji,
     hyperlinks: false,
@@ -173,7 +173,7 @@ test('4: a failure block and its summary line use the place worked out once, and
     columns: 100,
     hyperlinks: false,
     cwd: '/project',
-    colour: false,
+    color: false,
   }
   assert.ok(failureLines(failure, place, context).join('\n').includes('a.ts:1:1'))
   assert.ok(failureSummaryLine(failure, place, context).includes('a.ts:1:1'))
@@ -186,7 +186,7 @@ test('5: what a running file keeps of an error is bounded by size: a multi-MB me
     {
       stream: recordingSink(),
       live: false,
-      colour: false,
+      color: false,
       columns: 80,
       glyphs: GLYPHS.emoji,
       hyperlinks: false,
@@ -402,7 +402,7 @@ test('11: the located frame and up to five more user frames, paths relative, a c
     columns: 100,
     hyperlinks: false,
     cwd: '/project',
-    colour: false,
+    color: false,
   }
   const lines = failureLines(failure, place, context, { first: 9, lines: ['a', 'b', 'c'] })
   const at = lines.findIndex((line) => line.includes('at middle'))

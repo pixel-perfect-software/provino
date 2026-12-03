@@ -1,5 +1,5 @@
 import type { Reporter } from '@provino/types'
-import { createTextReporter, type TextReporterOptions } from '../text/reporter.ts'
+import { createTextReporter, type HostTextReporterOptions } from '../text/reporter.ts'
 
 /**
  * The verbose reporter: the default reporter's text with each file's tests listed under its
@@ -9,6 +9,6 @@ import { createTextReporter, type TextReporterOptions } from '../text/reporter.t
  * todo tests in declaration order instead of after the others.
  * @public
  */
-export function verboseReporter(options: TextReporterOptions): Reporter {
+export function verboseReporter(options: HostTextReporterOptions): Reporter {
   return createTextReporter('verbose', options)
 }

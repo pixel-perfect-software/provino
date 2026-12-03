@@ -21,6 +21,14 @@ export interface NormalizedJsonReporterOptions {
   readonly runner: string
   /** `NormalizedRun.runnerVersion`. */
   readonly runnerVersion: string
+}
+
+/**
+ * What the host that builds the reporter adds: the machine, the run's own answers and the clock.
+ * A reporter built through `provino/reporters` reads them itself.
+ * @public
+ */
+export interface HostNormalizedJsonReporterOptions extends NormalizedJsonReporterOptions {
   /** The machine. Default: read from `node:os` and `process`, with `runners: { provino: runnerVersion }`. */
   readonly env?: RunEnvironment
   /**
@@ -41,7 +49,7 @@ export interface NormalizedJsonReporterOptions {
 }
 
 /** The machine the run is on: `options.env` or the one read from this process, with `options.ci` over its `ci`. */
-function runEnvironment(options: NormalizedJsonReporterOptions): RunEnvironment {
+function runEnvironment(options: HostNormalizedJsonReporterOptions): RunEnvironment {
   const machine = options.env ?? readRunEnvironment({ provino: options.runnerVersion })
   return options.ci === undefined ? machine : { ...machine, ci: options.ci }
 }
@@ -59,7 +67,7 @@ function runEnvironment(options: NormalizedJsonReporterOptions): RunEnvironment 
  * - A write that fails throws from the `run:end` handler, so the bus records it and the run fails.
  * @public
  */
-export function normalizedJsonReporter(options: NormalizedJsonReporterOptions): Reporter {
+export function normalizedJsonReporter(options: HostNormalizedJsonReporterOptions): Reporter {
   const { record, handlers } = createCollector(
     options.now === undefined ? {} : { now: options.now },
   )
@@ -87,15 +95,4 @@ export function normalizedJsonReporter(options: NormalizedJsonReporterOptions): 
       await writeDocument(options, `${JSON.stringify(run, null, 2)}\n`)
     },
   }
-}
-
-/**
- * The `json` reporter: the `NormalizedRun` document, which is Provino's one documented JSON shape
- * (Track 12's result model; the one `provino-harness` diffs against Jest's and Vitest's). It is
- * `normalizedJsonReporter` under the name `json`; both names stay. Jest's own `--json` shape is
- * not it (that is T11.8).
- * @public
- */
-export function jsonReporter(options: NormalizedJsonReporterOptions): Reporter {
-  return { ...normalizedJsonReporter(options), name: 'json' }
 }

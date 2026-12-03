@@ -58,8 +58,8 @@ const FILES: readonly FileSpec[] = [
 ]
 
 const MODES = {
-  plain: { colour: false, live: false, columns: 80 },
-  tty: { colour: true, live: true, columns: 80 },
+  plain: { color: false, live: false, columns: 80 },
+  tty: { color: true, live: true, columns: 80 },
 } as const
 
 describe('lazy values in the failure report', () => {
@@ -76,8 +76,7 @@ describe('lazy values in the failure report', () => {
   test('every text reporter prints the block under the failed test, and only there', async () => {
     for (const make of [defaultReporter, verboseReporter, agentReporter, dotReporter]) {
       const text = await playThrough(
-        (out) =>
-          make({ stream: out, report: JEST_REPORT, colour: false, live: false, columns: 80 }),
+        (out) => make({ stream: out, report: JEST_REPORT, color: false, live: false, columns: 80 }),
         FILES,
       )
       assert.equal(text.split('Lazy values evaluated before the failure:').length, 2)
@@ -123,7 +122,7 @@ describe('lazy values in the failure report', () => {
         defaultReporter({
           stream: out,
           report: JEST_REPORT,
-          colour: false,
+          color: false,
           live: false,
           columns: 80,
           failureText: (file) => (file.state === 'fail' ? blocks : undefined),
@@ -143,7 +142,7 @@ describe('lazy values in the failure report', () => {
         defaultReporter({
           stream: out,
           report: JEST_REPORT,
-          colour: false,
+          color: false,
           live: false,
           columns: 80,
           failureText: (file) => (file.state === 'fail' ? blocks.slice(1) : undefined),

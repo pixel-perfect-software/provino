@@ -11,7 +11,7 @@ import {
   type WatchRunOptions,
   type WatchSession,
 } from '@provino/orchestrator'
-import { createReporterBus, type Environment } from '@provino/reporters'
+import { createReporterBus, type EnvVars, type TextSink } from '@provino/reporters'
 import type { FileFilter, Reporter, ReporterBus, RunSummary, SerializedError } from '@provino/types'
 import type { ProvinoChoiceOptions, ReporterChoice, RunOptions, RunResult } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
@@ -32,7 +32,7 @@ export interface ExecuteOptions {
   /** The run's own root, when it isn't `project`'s (a multi-project config's `rootDir`). */
   readonly root?: string
   readonly cwd: string
-  readonly stdout: NonNullable<RunOptions['stdout']>
+  readonly stdout: TextSink
   readonly stderr: NonNullable<RunOptions['stderr']>
   readonly reporters?: readonly ReporterChoice[] | undefined
   /** Reporters that hear every event before the others (a result collector), whatever `reporters` says. */
@@ -47,7 +47,7 @@ export interface ExecuteOptions {
   /** Where a `blob` reporter that names no directory writes (`--blob-dir`). */
   readonly blobDir?: string
   /** What the reporters read for the terminal, CI, an agent and colour: resolved by the caller. */
-  readonly env: Environment
+  readonly env: EnvVars
   /** How text looks (Jest's `--verbose`, `--silent`, `--expand`, `--noStackTrace`, `--colors`). */
   readonly display?: DisplayOptions
   /** What a dialect adds to the text reporters (its failure text, a summary of its own). */

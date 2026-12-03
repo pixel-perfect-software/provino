@@ -395,7 +395,7 @@ export function jestArgvToRunRequest(argv: JestArgv): RunRequest {
   const configPath = last(argv.config)
   const flag = (value: unknown): value is boolean => typeof value === 'boolean'
   // `--colors` is the alias of `--color`: whichever was given (`--colors` when both were).
-  const colour = [last(argv.color), last(argv.colors)].filter(flag).at(-1)
+  const color = [last(argv.color), last(argv.colors)].filter(flag).at(-1)
   return {
     mode,
     json: mode === 'list-files' && isGiven(argv.json),
@@ -409,7 +409,7 @@ export function jestArgvToRunRequest(argv: JestArgv): RunRequest {
     ...(flag(argv.passWithNoTests) ? { passWithNoTests: argv.passWithNoTests } : {}),
     ...(flag(argv.cache) ? { cache: argv.cache } : {}),
     ...(configPath === undefined ? {} : { configPath: String(configPath) }),
-    ...(colour === undefined ? {} : { colour }),
+    ...(color === undefined ? {} : { color }),
   }
 }
 

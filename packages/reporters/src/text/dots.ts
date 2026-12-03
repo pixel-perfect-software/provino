@@ -2,9 +2,8 @@
 // skipped or todo), wrapped at the terminal's width, with the text that belongs under the dots
 // (the failed files, an `error` event, the totals) held back or moved down to start a line of its
 // own. A sibling of `live.ts`: that one redraws a block in place, this one only appends.
-import type { TaskState } from '@provino/types'
+import type { TaskState, TextStyle } from '@provino/types'
 import type { TextSink } from '../sink.ts'
-import type { Style } from '../style.ts'
 
 /** The row of dots a text reporter writes in `dot` mode. */
 export interface Dots {
@@ -30,7 +29,7 @@ export interface Dots {
 }
 
 /** The dots for a stream `columns` wide. */
-export function createDots(stream: TextSink, columns: number, style: Style): Dots {
+export function createDots(stream: TextSink, columns: number, style: TextStyle): Dots {
   const marks = { pass: style.green('.'), fail: style.red('F'), other: style.yellow('-') }
   // The marks not written yet, how many characters are on the current row (written or not),
   // whether the dots are the last thing written, and the failed files, printed after them.

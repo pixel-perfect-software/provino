@@ -2,8 +2,10 @@
 // (`RUNS  path`, as Jest's status area), redrawn as files start and finish, and erased before any
 // text is written above it. Without a terminal, in CI or under an agent nothing is redrawn: `print`
 // writes its text and `start` and `finish` do nothing but write the text they are given.
+
+import type { TextStyle } from '@provino/types'
 import type { TextSink } from '../sink.ts'
-import { ESC, type Style } from '../style.ts'
+import { ESC } from '../style.ts'
 
 /** How many running files the block names; the rest are counted. */
 const SHOWN = 4
@@ -41,7 +43,7 @@ export interface LiveOutput {
  */
 export function createLiveOutput(
   stream: TextSink,
-  options: { readonly live: boolean; readonly columns: number; readonly style: Style },
+  options: { readonly live: boolean; readonly columns: number; readonly style: TextStyle },
 ): LiveOutput {
   const { live, columns, style } = options
   // Jest pads RUNS whatever the colour support (`Status.ts` L23-L24): the coloured badge carries

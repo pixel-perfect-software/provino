@@ -40,19 +40,14 @@ import { createLiveOutput } from './live.ts'
 import { verboseList } from './verbose.ts'
 
 /**
- * Options for the text reporters (`default`, `verbose`, `agent`).
+ * Options for the text reporters (`default`, `verbose`, `agent`, `dot`): where the text goes and
+ * how it looks.
  * @public
  */
 export interface TextReporterOptions {
   readonly stream: TextSink
-  /**
-   * The `report` slice: the title separator, the failure bullet, and whether `default` lists every
-   * test in a run of exactly one test file (`listTestsForSingleFile`, which `silent` and
-   * `verbose: false` turn off, as Jest's `runJest` has it).
-   */
-  readonly report: ReportPolicy
   /** ANSI colours. Default `false`. */
-  readonly colour?: boolean
+  readonly color?: boolean
   /**
    * Keep a block of the running files at the bottom of the output, redrawn as files start and
    * finish (a terminal, not CI, not an agent). Default `false`.
@@ -64,13 +59,29 @@ export interface TextReporterOptions {
   readonly silent?: boolean
   /** Leave the stack frames out of the failure messages (Jest's `--noStackTrace`). */
   readonly noStackTrace?: boolean
+  /** `verbose`: list skipped and todo tests in declaration order, not after the others (Jest's `--expand`). */
+  readonly expand?: boolean
+}
+
+/**
+ * What the host that builds a text reporter adds to `TextReporterOptions` (`provino`'s
+ * `reportersFor`, and a dialect's text through it): the `report` policy slice, and the dialect's
+ * own text in place of Provino's where it has one. Not part of `provino/reporters`: a reporter
+ * built there gets the neutral `report` slice and none of the rest.
+ * @public
+ */
+export interface HostTextReporterOptions extends TextReporterOptions {
+  /**
+   * The `report` slice: the title separator, the failure bullet, and whether `default` lists every
+   * test in a run of exactly one test file (`listTestsForSingleFile`, which `silent` and
+   * `verbose: false` turn off, as Jest's `runJest` has it).
+   */
+  readonly report: ReportPolicy
   /**
    * A dialect's rendering of a console call's site, printed under the entry in place of the `at`
    * line (Jest's `formatStackTrace`, with the code frame of a `warn` or `error`).
    */
   readonly consoleTrace?: (file: FileInfo, entry: ConsoleEntry) => string
-  /** `verbose`: list skipped and todo tests in declaration order, not after the others (Jest's `--expand`). */
-  readonly expand?: boolean
   /**
    * Jest's `verbose: false`, set on purpose (a `verbose` that is unset is not `false`): it turns
    * off the policy's `listTestsForSingleFile`. `verbose` itself is the `verbose` reporter's.
@@ -113,12 +124,6 @@ export interface TextReporterOptions {
   /** `summaryReporter`: the run lists every test (`--verbose`), so no blank line comes before the totals. */
   readonly verboseRun?: true
 }
-
-/**
- * Options for `defaultReporter`.
- * @public
- */
-export type DefaultReporterOptions = TextReporterOptions
 
 /** What a text reporter prints about each file. */
 export type TextMode = 'default' | 'verbose' | 'agent' | 'dot' | 'summary'
@@ -193,10 +198,10 @@ interface Failure {
  * - `dot`: one character per test as it ends (`.` passed, `F` failed, `-` skipped or todo), wrapped
  *   at the terminal's width; at the end the failed files, as `agent` prints them, and the totals.
  */
-export function createTextReporter(mode: TextMode, options: TextReporterOptions): Reporter {
+export function createTextReporter(mode: TextMode, options: HostTextReporterOptions): Reporter {
   const { stream, report } = options
   const traits = TRAITS[mode]
-  const style = createStyle(options.colour === true)
+  const style = createStyle(options.color === true)
   const stackTrace = options.noStackTrace !== true
   const columns = options.columns ?? DEFAULT_COLUMNS
   const live = options.live === true && traits.live

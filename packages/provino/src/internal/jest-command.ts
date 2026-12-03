@@ -47,7 +47,7 @@ import {
   shardFiles,
   TIMINGS_FILE_NAME,
 } from '@provino/orchestrator'
-import type { TextSink } from '@provino/reporters'
+import type { EnvVars, TextSink } from '@provino/reporters'
 import type { ConfigSource, Diagnostic, NeutralProject, RunRequest } from '@provino/types'
 import type { ReporterChoice } from '../types.ts'
 import { JEST_BUILT_INS, NODE_ENVIRONMENT } from './built-ins.ts'
@@ -92,7 +92,7 @@ export interface JestCommandIo {
    */
   readonly reporters?: readonly ReporterChoice[]
   /** What the reporters read for the terminal, CI, an agent and colour. Default: `process.env`. */
-  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly env?: EnvVars
   /** Aborted by the first SIGINT or SIGTERM: the run ends 130 or 143. Default: never. */
   readonly signal?: AbortSignal
   /** Aborted by the second signal: every worker is killed at once. */
@@ -206,7 +206,7 @@ function presentation(
     ...(globalConfig.silent === true ? { silent: true } : {}),
     ...(globalConfig.expand ? { expand: true } : {}),
     ...(globalConfig.noStackTrace ? { noStackTrace: true } : {}),
-    ...(request.colour === undefined ? {} : { colour: request.colour }),
+    ...(request.color === undefined ? {} : { color: request.color }),
   }
 }
 
@@ -433,11 +433,11 @@ async function coverageFor(
   reportEmptyRun: boolean,
   io: {
     readonly cwd: string
-    readonly env: Readonly<Record<string, string | undefined>>
+    readonly env: EnvVars
     readonly stdout: TextSink
     readonly stderr: NodeJS.WritableStream
     /** `--colors` or `--no-color`: supports-color reads them from the command line, as Jest's does. */
-    readonly colour: boolean | undefined
+    readonly color: boolean | undefined
   },
 ): Promise<{ readonly reporter: CoverageReporter; readonly hooks: RunCoverageHooks } | undefined> {
   if (!globalConfig.collectCoverage) return undefined
@@ -451,7 +451,7 @@ async function coverageFor(
     texts: jestCoverageTexts,
     env,
     ci: globalConfig.ci,
-    colour: io.colour,
+    color: io.color,
     stdout,
     stderr,
     thresholdsCwd: io.cwd,
@@ -469,10 +469,7 @@ async function coverageFor(
  * request is the environment's when it forces a level, else the flag's.
  * @internal
  */
-export function jestColourRequest(
-  env: Readonly<Record<string, string | undefined>>,
-  flag: boolean | undefined,
-): boolean | undefined {
+export function jestColourRequest(env: EnvVars, flag: boolean | undefined): boolean | undefined {
   const forced = env.FORCE_COLOR
   if (forced === undefined) return flag
   const level =
@@ -519,10 +516,10 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     const parsed = jestCli.parse(rest)
     if (report(parsed.diagnostics, stderr)) return usage
     const parsedRequest = jestCli.toRunRequest(parsed.argv)
-    const colour = jestColourRequest(io.env ?? process.env, parsedRequest.colour)
+    const color = jestColourRequest(io.env ?? process.env, parsedRequest.color)
     const request: RunRequest = {
       ...parsedRequest,
-      ...(colour === undefined ? {} : { colour }),
+      ...(color === undefined ? {} : { color }),
     }
     const read = await readProjects(parsed.argv, request, cwd)
     if (report(read.diagnostics, stderr)) return usage
@@ -653,7 +650,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         `${jestChangedFilesErrorText(
           error,
           firstConfig ?? { rootDir: read.globalConfig.rootDir, testMatch: [] },
-          styleFor({ env, stream: stdout, ci: read.globalConfig.ci, colour: request.colour }),
+          styleFor({ env, stream: stdout, ci: read.globalConfig.ci, color: request.color }),
         )}\n`,
       )
       return ExitCode.TestFailure
@@ -760,7 +757,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     // onlyChanged` (runJest.ts L369-L381), else with the no-tests code.
     const changedMessage = jestChangedNoTestsMessage(read.globalConfig, {
       interactive: outputFor({ env, stderr: stdout, ci: read.globalConfig.ci }).live,
-      style: styleFor({ env, stream: stdout, ci: read.globalConfig.ci, colour: request.colour }),
+      style: styleFor({ env, stream: stdout, ci: read.globalConfig.ci, color: request.color }),
     })
     if (changedMessage !== undefined && !read.globalConfig.collectTests) {
       const perProject = await runFiles()
@@ -841,7 +838,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
           env,
           stdout,
           stderr,
-          colour: request.colour,
+          color: request.color,
         })
     const setup =
       collecting || io.reporters !== undefined || reporterResults === undefined
@@ -856,7 +853,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
                 ? (await runFiles()).map((list) => list.length)
                 : projects.map(() => 0),
             results: reporterResults,
-            output: outputFor({ env, stderr, ci: read.globalConfig.ci, colour: request.colour }),
+            output: outputFor({ env, stderr, ci: read.globalConfig.ci, color: request.color }),
             env,
             coverage: coverage?.reporter,
             listTestsForSingleFile: project.policy.report.listTestsForSingleFile,
@@ -978,7 +975,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
           // chalk 4 follows stdout's terminal, also for what `--useStderr` sends to stderr.
           stream: stdout,
           ci: read.globalConfig.ci,
-          colour: request.colour,
+          color: request.color,
         })
         const text = jestCollectedText(results.aggregated(), style)
         if (read.globalConfig.useStderr) stderr.write(text)

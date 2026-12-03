@@ -53,7 +53,7 @@ const SETS = { emoji: GLYPHS.emoji, fallback: GLYPHS.ascii } as const
 
 function setup(options: {
   live: boolean
-  colour: boolean
+  color: boolean
   columns: number
   glyphs: 'emoji' | 'fallback'
 }) {
@@ -63,7 +63,7 @@ function setup(options: {
   const reporter = provinoReporter({
     stream: sink,
     live: options.live,
-    colour: options.colour,
+    color: options.color,
     columns: options.columns,
     glyphs: SETS[options.glyphs],
     hyperlinks: false,
@@ -81,7 +81,7 @@ describe('the provino reporter on the fixture run', () => {
         test(`${mode}, ${glyphs}, ${columns} columns`, async () => {
           const { clock, scheduler, sink, reporter } = setup({
             live: terminal,
-            colour: terminal,
+            color: terminal,
             columns,
             glyphs,
           })
@@ -103,7 +103,7 @@ describe('the footer with 16 busy workers, 3 over their expected time', () => {
       test(`${glyphs}, ${columns} columns`, async () => {
         const { clock, scheduler, sink, reporter } = setup({
           live: true,
-          colour: false,
+          color: false,
           columns,
           glyphs,
         })
@@ -263,7 +263,7 @@ describe('a failure thrown deep in source: the call chain under the code frame',
     test(mode, async () => {
       const { clock, scheduler, sink, reporter } = setup({
         live: terminal,
-        colour: terminal,
+        color: terminal,
         columns: 100,
         glyphs: 'emoji',
       })
@@ -359,7 +359,7 @@ const VIEW_FILES: readonly FileSpec[] = [
 
 async function playViews(options: {
   views: { tree?: true; map?: true }
-  colour: boolean
+  color: boolean
   columns: number
   glyphs: 'emoji' | 'fallback'
 }): Promise<string> {
@@ -369,7 +369,7 @@ async function playViews(options: {
   const reporter = provinoReporter({
     stream: sink,
     live: false,
-    colour: options.colour,
+    color: options.color,
     columns: options.columns,
     glyphs: SETS[options.glyphs],
     hyperlinks: false,
@@ -394,7 +394,7 @@ describe('the --tree and --map views over the fixture run in folders', () => {
         test(`${view}, ${glyphs}, ${columns} columns`, async () => {
           const text = await playViews({
             views: { [view]: true },
-            colour: false,
+            color: false,
             columns,
             glyphs,
           })
@@ -409,7 +409,7 @@ describe('the --tree and --map views over the fixture run in folders', () => {
     test(`${view} in colour, emoji, 120 columns`, async () => {
       const text = await playViews({
         views: { [view]: true },
-        colour: true,
+        color: true,
         columns: 120,
         glyphs: 'emoji',
       })

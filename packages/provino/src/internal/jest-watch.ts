@@ -33,7 +33,7 @@ import {
   type RunGlobalHooks,
   type WatchSession,
 } from '@provino/orchestrator'
-import { type Environment, isCi, type TextSink } from '@provino/reporters'
+import { type EnvVars, isCi, type TextSink } from '@provino/reporters'
 import type { FileFilter, RunRequest } from '@provino/types'
 import type { ProvinoChoiceOptions } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
@@ -69,7 +69,7 @@ export interface JestWatchCommand {
   readonly cwd: string
   readonly stdout: TextSink
   readonly stderr: NodeJS.WritableStream
-  readonly env: Environment
+  readonly env: EnvVars
   readonly stdin?: JestWatchInput
   /** Aborted by SIGINT or SIGTERM: the session closes (the bin ends with the signal's code). */
   readonly signal?: AbortSignal
@@ -99,7 +99,7 @@ function refusal(globalConfig: JestGlobalConfig): string | undefined {
 }
 
 /** jest-util's `isInteractive` (`isInteractive.ts` L10-L25): a terminal, not `dumb`, not CI. */
-function isInteractive(stream: object, env: Environment): boolean {
+function isInteractive(stream: object, env: EnvVars): boolean {
   return Reflect.get(stream, 'isTTY') === true && env.TERM !== 'dumb' && !isCi(env)
 }
 
@@ -127,7 +127,7 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
   // Jest's `outputStream`: stdout, or stderr under `--json` or `--useStderr`.
   const outputStream = globalConfig.json || globalConfig.useStderr ? stderr : stdout
   const interactive = isInteractive(stdout, env)
-  const style = styleFor({ env, stream: stdout, ci: globalConfig.ci, colour: request.colour })
+  const style = styleFor({ env, stream: stdout, ci: globalConfig.ci, color: request.color })
   const useCache = request.cache !== false && configs.every((config) => config.cache)
   const startupEnv = workerStartupEnv(process.env)
   const ignorePatterns = [...new Set(configs.flatMap((config) => config.watchPathIgnorePatterns))]
@@ -230,7 +230,7 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
       configs,
       filesPerProject: async () => perProject.map((files) => files.length),
       results,
-      output: outputFor({ env, stderr, ci: config.ci, colour: request.colour }),
+      output: outputFor({ env, stderr, ci: config.ci, color: request.color }),
       env,
       context: reporterContext,
       views: command.views,

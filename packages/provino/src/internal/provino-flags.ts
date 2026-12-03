@@ -3,7 +3,7 @@
 
 import { DEFAULT_BLOB_DIR } from '@provino/reporters'
 import type { ProvinoChoiceOptions } from '../types.ts'
-import { isBare } from './merge-flags.ts'
+import { canonicalFlag, isBare, PROVINO_FLAG_ALIASES } from './merge-flags.ts'
 import { UsageError } from './usage-error.ts'
 import { viewsOf } from './views.ts'
 
@@ -57,11 +57,12 @@ export function takeProvinoFlags(args: readonly string[]): ProvinoFlags {
     return value as string
   }
   for (let index = 0; index < args.length; index++) {
-    const arg = args[index] as string
-    if (arg === '--') {
+    const raw = args[index] as string
+    if (raw === '--') {
       rest.push(...args.slice(index))
       break
     }
+    const arg = canonicalFlag(raw, PROVINO_FLAG_ALIASES)
     if (arg === '--update-timings') {
       updateTimings = true
     } else if (arg === '--no-emoji') {
@@ -95,7 +96,7 @@ export function takeProvinoFlags(args: readonly string[]): ProvinoFlags {
         false,
       )
     } else {
-      rest.push(arg)
+      rest.push(raw)
     }
   }
   return {
