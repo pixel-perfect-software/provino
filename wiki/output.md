@@ -142,19 +142,17 @@ A path such as `./provino` or `./html` is still a reporter module.
 | `verbose` | As `default`, with every test listed under its file | stderr |
 | `dot` | One mark for each test (`.` passed, `F` failed, `-` skipped or todo), then the failed files and the totals | stderr |
 | `agent` | Only the failed files and the totals, for an AI agent to read | stderr |
-| `summary` | The summary alone: `Test Suites:`, `Tests:`, `Snapshots:` and `Time:`, with the obsolete-snapshots block when there is one. It prints nothing for a file as it ends, and nothing at all for a run with no test file. When more than 20 files ran it also prints the failures again, under a heading, as Jest's summary reporter does (`summaryThreshold` under `provino jest`). Name it beside `default`, `verbose` or `agent` for the summary at the end, or alone for the totals only | stderr |
+| `summary` | The summary alone: `Test Suites:`, `Tests:`, `Snapshots:` and `Time:`, with the obsolete-snapshots block when there is one. It prints nothing for a file as it ends, and nothing at all for a run with no test file. When more than 20 files ran it also prints the failures again, under a heading, as Jest's summary reporter does (`summaryThreshold` under `provino jest`). Under `provino run`, `--reporter summary` alone prints the totals and no failure text (20 files or fewer). Named beside `default`, `verbose` or `agent`, the totals print twice, because those reporters print them too: only `provino jest` turns theirs off when `summary` is named, so there it is the summary at the end | stderr |
 | `github-actions` | An `::error` annotation for each failed test and each file that failed to run, with the file and line. Paths are relative to `GITHUB_WORKSPACE` | stderr |
 | `provino` | Provino's own output: the live footer on a terminal, plain lines elsewhere | stderr |
 | `normalized-json` | One JSON document of the whole run: see [the schema](normalized-json.md) | stdout, or `--outputFile` |
-| `junit` | JUnit XML | stdout, or `--outputFile` |
-| `html` | The [HTML report](#the-html-report) | `provino-report.html`, or `--outputFile` |
-| `blob` | The run's whole result for `--merge-reports` ([native projects](native.md)) | `blob-report/`, or `--blob-dir` |
+| `junit` | JUnit XML, validated against the JUnit XSD | stdout, or `--outputFile` |
+| `html` | The [HTML report](#the-html-report). No format promise: the markup, the embedded data and the script may change in any release. Its location and the `outputFile` option are stable | `provino-report.html`, or `--outputFile` |
+| `blob` | The run's whole result for `--merge-reports` ([native projects](native.md)). No format promise: it is for the merge to read back, it is locked to one Provino version (a merge refuses blobs from another), and nothing else should parse it | `blob-report/`, or `--blob-dir` |
 
 Only `normalized-json` and `junit` (and `html`, by `--outputFile`) write a document. Two reporters that write to stdout are a usage error. The text reporters (`default`, `verbose`, `dot`, `agent`, `summary`) write to stderr so stdout can carry a document.
 
-On the command line a reporter is a built-in name. A custom reporter object works only through `run()`'s `reporters` option (see `defineReporter` in `provino/reporters`). `provino jest` also takes Jest's reporter modules, as [compatibility](compatibility.md) lists.
-
-The output of `html` and `blob` has no format promise: see [the normalized-json page](normalized-json.md#the-unstable-outputs).
+Under `provino run`, a reporter is a built-in name on the command line. A custom reporter object works only through `run()`'s `reporters` option (see `defineReporter` in `provino/reporters`). `provino jest` also takes Jest's reporter modules, as [compatibility](compatibility.md) lists.
 
 ## Flags
 
@@ -243,7 +241,7 @@ The footer is erased and the cursor shown again when the run ends, when a signal
 
 ## The HTML report
 
-`--reporters html` (or `reporters: ['html']`) under `provino jest`, and `--reporter html` under `provino run`, write one file when the run ends. It holds the whole run. It is not a server, and it fetches nothing: its content policy is `default-src 'none'`, and the page's own script runs only because its hash is in that policy. Open it from disk, attach it to a CI job or send it to a teammate.
+`--reporters html` (or `reporters: ['html']`) under `provino jest`, and `--reporter html` under `provino run`, write one file when the run ends. It holds the whole run. The page's location and `outputFile` option are stable; its markup, embedded data and script are not promised and any release may change them, so do not parse it. It is not a server, and it fetches nothing: its content policy is `default-src 'none'`, and the page's own script runs only because its hash is in that policy. Open it from disk, attach it to a CI job or send it to a teammate.
 
 <!-- capture: screenshot of the HTML report -->
 
@@ -266,7 +264,7 @@ Every status is a symbol and a word as well as a pattern and a colour, the page 
 
 ## Environment variables
 
-These are every variable Provino itself reads. A variable the code under test reads (`NODE_ENV`, `TZ`) is yours. The first block sets how the output looks; `provino` reads the same variables whichever command ran.
+These are the variables that change what a run prints; `provino` reads them whichever command ran. A variable the code under test reads (`NODE_ENV`, `TZ`) is yours. [Native projects](native.md#environment-variables) lists the ones that change how a run works, and [Jest compatibility](compatibility.md#environment-variables) the ones only `provino jest` and `provino vitest` read. The terminals that get emoji, hyperlinks and colour are described under [Symbols, colour and links](#symbols-colour-and-links).
 
 | Variable | Effect | Default |
 | --- | --- | --- |
@@ -278,22 +276,4 @@ These are every variable Provino itself reads. A variable the code under test re
 | `TERM` | `dumb`: no live output, no colour, plain symbols. `linux`: ASCII symbols | the terminal's |
 | `PROVINO_EMOJI` | `0` or `false`: plain symbols in place of emoji, as `--no-emoji` | unset: emoji where the terminal draws them |
 | `FORCE_HYPERLINK` | `0` or `false` never writes hyperlinks; any other non-empty value writes them on any output | unset: on a terminal that is not CI and is known to draw them |
-| `TERM_PROGRAM`, `WT_SESSION`, `VTE_VERSION`, `KITTY_WINDOW_ID` | Which terminals get hyperlinks: `TERM_PROGRAM` of `iTerm.app`, `WezTerm`, `vscode` or `ghostty`; `WT_SESSION` or `KITTY_WINDOW_ID` set; `VTE_VERSION` of 5000 or more | unset |
-| `TERMINUS_SUBLIME`, `ConEmuTask`, `TERMINAL_EMULATOR` | On Windows only (with `TERM`, `TERM_PROGRAM` and `WT_SESSION`): which terminals are taken to draw Unicode. Any other Windows terminal gets ASCII symbols | unset |
-| `AI_AGENT` | Says an AI coding agent runs the process; its value names the agent. The compact `agent` reporter is chosen when no reporter is named, and there is no colour or live output | unset |
-| `CLAUDECODE`, `CLAUDE_CODE`, `CURSOR_AGENT`, `CODEX_SANDBOX`, `CODEX_THREAD_ID`, `GEMINI_CLI`, `COPILOT_AGENT`, `COPILOT_CLI`, `AUGMENT_AGENT`, `GOOSE_PROVIDER`, `JUNIE_DATA`, `JUNIE_SHIM_PATH`, `OPENCODE`, `REPL_ID` | Each, set to anything but empty, `0` or `false`, is read as that agent. The full list is `AGENT_VARIABLES` in `provino/reporters`. `PATH` holding `.pi/agent`, `EDITOR` holding `devin`, and `TERM_PROGRAM` holding `kiro` (with no terminal) count too | unset |
-
-Variables for the run itself:
-
-| Variable | Effect | Default |
-| --- | --- | --- |
-| `PROVINO_BLOB_RUN_ID` | An id that ties the shards of one run together in their [blob reports](native.md). Set it to your CI run's id to tell apart two runs of one commit | unset: the commit alone |
-| `NODE_ENV` | Under `provino jest` (and a bare `provino` that runs a Jest project), Provino sets it to `test` when it is unset, as Jest's bin does. An empty value stays. `provino run` sets nothing. `provino vitest` sets it to `test` when unset, and sets `TEST` and `VITEST` to `true` | the one you set |
-| `NODE_COMPILE_CACHE` | If you set it, Node's compile cache uses it as it is, for the bin, the workers and the tests. If you do not, the `provino` bin turns the cache on in `node_modules/.cache/provino/compile`, and hands a worker the directory at its start only: the worker removes the variable before any file loads, so a test never sees one | unset |
-| `NODE_DISABLE_COMPILE_CACHE` | Node's switch for turning the compile cache off, which Provino honours | unset |
-| `NODE_V8_COVERAGE` | When set, Provino reads the run as collecting coverage and consumes no compile-cache entry (V8 reports block ranges only for functions it compiled in this process) | unset |
-| `COLUMNS` | Under `provino jest --coverage`, the width of the text coverage table when stdout is no terminal, as Jest's reporter reads it. With none, in CI (`CI` or `GITHUB_ACTIONS` exactly `true`) it is 80, and elsewhere unlimited | unset |
-
-`PROVINO_WORKER_STARTUP_ENV` is reserved. Provino sets it in a worker's environment to name the variables it put there for Node's own start, and removes them and itself before your files load. Do not set it.
-
-A variable that only Provino's own development reads (such as `PROVINO_UPDATE_GOLDENS`) is not listed.
+| `AI_AGENT`, `CLAUDECODE` and the rest of `AGENT_VARIABLES` (from `provino/reporters`) | Says an AI coding agent runs the process. With no reporter named, the compact `agent` reporter is chosen, with no colour or live output. `AI_AGENT` names the agent in its value; each of the others counts when set to anything but empty, `0` or `false` | unset |
