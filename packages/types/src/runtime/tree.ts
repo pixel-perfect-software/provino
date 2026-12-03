@@ -17,9 +17,9 @@ export type TaskId = string & { readonly __brand: 'TaskId' }
 export interface SourceLocation {
   /** Path of the source file. */
   readonly file: string
-  /** 1-based line number. */
+  /** 1-based line number; 0 means unknown. */
   readonly line: number
-  /** 1-based column number. */
+  /** 1-based column number; 0 means unknown. */
   readonly column: number
 }
 
@@ -60,7 +60,7 @@ export interface TaskBase {
   readonly parentId: TaskId | null
   /** The id of the file task this task belongs to. */
   readonly fileId: TaskId
-  /** The title given to `describe` or `test`; for a file, its path. */
+  /** The title given to `describe` or `test`; for a file, its path relative to the project root. */
   readonly name: string
   /** One of `run`, `skip`, `only` or `todo`. */
   readonly mode: RunMode

@@ -550,7 +550,6 @@ export interface FileRegistry extends Disposable {
    * this out, and the registry itself is the target.
    */
   leakTargets?(): readonly object[]
-  /** Same as `dispose`. */
   [Symbol.dispose](): void
   /** Ends the file's registry, undoing what it patched, and reports what it found. */
   dispose(): LeakReport

@@ -18,7 +18,7 @@ import { formatErrors, testTitle } from '../text/format.ts'
  * @public
  */
 export interface GitHubActionsReporterOptions {
-  /** Where the annotations go, usually `process.stdout`. */
+  /** Where the annotations go. `provino` passes stderr. */
   readonly stream: TextSink
   /**
    * The repository's root (`GITHUB_WORKSPACE`): annotation paths are relative to it, as GitHub

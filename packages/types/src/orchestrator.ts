@@ -556,7 +556,6 @@ export interface TimingsFile {
  * @public
  */
 export interface FileInfo {
-  /** The file's id. */
   readonly fileId: TaskId
   /** POSIX, relative to the project root. */
   readonly path: string
@@ -588,7 +587,6 @@ export interface FileInfo {
  * @public
  */
 export interface RunInfo {
-  /** The run's root directory. */
   readonly root: string
   /** The names of the projects in the run. */
   readonly projects: readonly string[]
@@ -835,7 +833,6 @@ export type ReporterHandlers = {
  * @public
  */
 export interface Reporter extends ReporterHandlers {
-  /** The reporter's name, used in messages. */
   readonly name: string
   /** A reporter failure that must fail the run (Jest's `getLastError`). */
   readonly lastError?: () => SerializedError | undefined

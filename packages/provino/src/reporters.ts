@@ -4,11 +4,9 @@
  * @remarks
  * A reporter is an object of handlers for run events; `defineReporter` checks one. The text
  * reporters (`defaultReporter`, `verboseReporter`, `agentReporter`, `dotReporter`),
- * `junitReporter`, `githubActionsReporter` and `normalizedJsonReporter` are the ones `provino
- * run --reporter` names. `detectOutput` reports whether the output is a terminal, a CI log or an
+ * `junitReporter`, `githubActionsReporter` and `normalizedJsonReporter` are the ones
+ * `provino run --reporter` names. `detectOutput` reports whether the output is a terminal, a CI log or an
  * agent's, and whether colour is on.
- *
- * @packageDocumentation
  */
 // `provino/reporters`: the built-in reporters and what a custom one is written against. The
 // text, `junit` and `github-actions` reporters built here get the neutral `report` policy slice;

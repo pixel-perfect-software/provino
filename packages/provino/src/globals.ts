@@ -6,8 +6,6 @@
  * @remarks
  * A project with no dialect and `globals: true` uses `provino/globals/native` instead. The two
  * cannot be used in one program.
- *
- * @packageDocumentation
  */
 // `provino/globals`: ambient declarations for the globals the Jest dialect injects into a test
 // file (`describe`, `it`, `test`, the hooks and `expect`), typed with `provino`'s own types: `it`

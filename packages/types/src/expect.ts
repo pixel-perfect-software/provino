@@ -58,7 +58,6 @@ export type Matcher = (
  * @public
  */
 export interface MatcherSet {
-  /** The matcher registered under `name`. */
   readonly [name: string]: Matcher
 }
 
@@ -135,7 +134,6 @@ export type AsymmetricFactory = (...sample: never[]) => AsymmetricMatcherLike
  * @public
  */
 export interface AsymmetricFactories {
-  /** The factory registered under `name`. */
   readonly [name: string]: AsymmetricFactory
 }
 

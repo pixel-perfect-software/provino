@@ -6,8 +6,6 @@
  * @remarks
  * It cannot be used in the same program as `provino/globals`, which types `it` and `test`
  * for the Jest dialect.
- *
- * @packageDocumentation
  */
 // `provino/globals/native`: ambient declarations for the globals a project with no dialect installs
 // under `globals: true` (D185): every name of the native API (`ProvinoApi`). Types only, like

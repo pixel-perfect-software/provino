@@ -16,25 +16,15 @@ import type { TimersPolicy } from './timers.ts'
  * @public
  */
 export interface PolicySlices {
-  /** The `core` slice, read by the package of that name. */
   readonly core: CorePolicy
-  /** The `lazy` slice, read by the package of that name. */
   readonly lazy: LazyPolicy
-  /** The `mock` slice, read by the package of that name. */
   readonly mock: MockPolicy
-  /** The `timers` slice, read by the package of that name. */
   readonly timers: TimersPolicy
-  /** The `module` slice, read by the package of that name. */
   readonly module: ModulePolicy
-  /** The `snapshot` slice, read by the package of that name. */
   readonly snapshot: SnapshotPolicy
-  /** The `expect` slice, read by the package of that name. */
   readonly expect: ExpectPolicy
-  /** The `orchestrator` slice, read by the package of that name. */
   readonly orchestrator: OrchestratorPolicy
-  /** The `report` slice, read by the package of that name. */
   readonly report: ReportPolicy
-  /** The `coverage` slice, read by the package of that name. */
   readonly coverage: CoveragePolicy
 }
 

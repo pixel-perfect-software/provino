@@ -104,13 +104,13 @@ export interface MockState<T extends MockTarget = UnknownFunction> {
   contexts: unknown[]
   /** The instance each call made, oldest first. */
   instances: Array<MockReturn<T>>
-  /** A number for each call that rises across every mock in the file, so calls of different mocks can be put in order. The first is 1. */
+  /** A number for each call that rises across every mock in the file, so calls of different mocks can be put in order. */
   invocationCallOrder: number[]
   /** The outcome of each call: what it returned, what it threw, or `incomplete` while it still runs. */
   results: Array<MockResult<MockReturn<T>>>
-  /** The settled outcome of each call whose result was a promise. Present only under dialects that record it. */
+  /** The settled outcome of each call whose result was a promise. Present only when the dialect records it (`settledResults`). */
   settledResults?: Array<MockSettledResult<MockReturn<T>>>
-  /** The arguments of the most recent call. Present only under dialects that expose it. */
+  /** The arguments of the most recent call. The dialect decides (`lastCallKey`) whether the key exists after the first call or always. */
   lastCall?: MockParameters<T> | undefined
 }
 
@@ -145,7 +145,6 @@ export interface MockInstance<T extends MockTarget = UnknownFunction> {
     implementation: MockImplementation<T>,
     callback: () => Promise<unknown>,
   ): Promise<this | undefined>
-  /** Runs `callback` with `implementation` in place, then puts the earlier one back; a promise from `callback` is awaited first. */
   withImplementation(
     implementation: MockImplementation<T>,
     callback: () => unknown,

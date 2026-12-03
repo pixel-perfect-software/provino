@@ -8,7 +8,6 @@ import type { Behaviour } from './behaviour.ts'
  * @public
  */
 export interface ModuleMessages {
-  /** The text for the message with this code. */
   readonly [code: string]: string
 }
 

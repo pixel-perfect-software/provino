@@ -34,7 +34,7 @@ export interface RunRequest {
   readonly mode: 'run' | 'list-files' | 'show-config' | 'clear-cache'
   /** `--listTests --json`: print a JSON array instead of one path per line. */
   readonly json: boolean
-  /** The file filters from the command line; a file must pass every one. */
+  /** The file filters from the command line. A file is kept when it matches any of them, but `path` filters override the rest: with one, only the files at those paths run. */
   readonly fileFilters: readonly FileFilter[]
   /** `-t`: a regular expression's source, matched against a test's full name. */
   readonly namePattern?: string

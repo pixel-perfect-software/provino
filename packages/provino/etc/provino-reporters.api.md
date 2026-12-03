@@ -66,6 +66,7 @@ export type EnvVars = Readonly<Record<string, string | undefined>>;
 export interface FileInfo {
     // @beta
     readonly expectedMs?: number;
+    // (undocumented)
     readonly fileId: TaskId;
     readonly path: string;
     readonly project: string;
@@ -216,6 +217,7 @@ export interface OutputStream {
 // @public
 export interface Reporter extends ReporterHandlers {
     readonly lastError?: () => SerializedError | undefined;
+    // (undocumented)
     readonly name: string;
 }
 
@@ -252,6 +254,7 @@ export type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | 
 export interface RunInfo {
     readonly inBand?: boolean;
     readonly projects: readonly string[];
+    // (undocumented)
     readonly root: string;
     readonly shard?: {
         readonly index: number;
@@ -550,12 +553,18 @@ export interface TextSink {
 // @public
 export interface TextStyle {
     badge(word: string, color: "green" | "red" | "yellow"): string;
+    // (undocumented)
     bold(text: string): string;
+    // (undocumented)
     dim(text: string): string;
+    // (undocumented)
     green(text: string): string;
     inverse(text: string): string;
+    // (undocumented)
     magenta(text: string): string;
+    // (undocumented)
     red(text: string): string;
+    // (undocumented)
     yellow(text: string): string;
 }
 

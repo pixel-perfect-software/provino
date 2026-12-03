@@ -5,8 +5,6 @@
  * @remarks
  * A config names an environment by its string (`environment: 'jsdom'`) and passes its options
  * as `environmentOptions`, so importing this loads no environment.
- *
- * @packageDocumentation
  */
 // `provino/environment`: the names of the test environments Provino ships and their options (D236).
 // Types only: a config names an environment by its string (`environment: 'jsdom'`), so the

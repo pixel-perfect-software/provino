@@ -10,10 +10,11 @@
  * and control the clock with `timers`. Lazy variables (`lazy`, `sharedExamples`,
  * `sharedContext`) are defined and read the same way.
  *
- * These names work only inside a Provino worker. Used anywhere else they throw a
- * `ProvinoApiError`.
- *
- * @packageDocumentation
+ * The test API (everything but the lazy variables, `mocked` and the types) works only inside a
+ * Provino worker; used anywhere else it throws a `ProvinoApiError`. The lazy variables throw a
+ * `LazyError` (`LAZY_NO_RUNTIME`) outside a test file, and `mocked` works anywhere. Under
+ * `provino jest` the forwarded names work and the native-only ones throw
+ * `PROVINO_NATIVE_ONLY`.
  */
 // `provino`: what a test file imports. In a project with no dialect, the worker's loader serves this
 // module itself (D185): an import of `provino` never reaches this file, and gets the worker's own

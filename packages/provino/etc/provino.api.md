@@ -179,9 +179,12 @@ export interface FixtureTestApi<C extends object = object> extends TestApi<C> {
     beforeEach(fn: (context: TestContext & C, suite: HookSuite) => unknown, timeoutMs?: number): void;
     readonly describe: SuiteApi;
     extend<T extends object>(fixtures: Fixtures<T, C>): FixtureTestApi<C & T>;
+    // (undocumented)
     extend<K extends string, V>(key: K, build: FixtureBuilder<V, C>): FixtureTestApi<C & { readonly [P in K]: Awaited<V>; }>;
+    // (undocumented)
     extend<K extends string, V>(key: K, options: FixtureOptions, build: FixtureBuilder<V, C>): FixtureTestApi<C & { readonly [P in K]: Awaited<V>; }>;
     override(fixtures: { readonly [K in keyof C]?: FixtureEntry<C[K], C>; }): void;
+    // (undocumented)
     override<K extends keyof C & string>(key: K, build: FixtureBuilder<C[K] | Promise<C[K]>, C>): void;
     readonly suite: SuiteApi;
 }
@@ -368,6 +371,7 @@ interface Matchers<R extends void | Promise<void> = void> {
 
 // @public
 interface MatcherSet {
+    // (undocumented)
     readonly [name: string]: Matcher;
 }
 
@@ -442,6 +446,7 @@ export interface MockInstance<T extends MockTarget = UnknownFunction> {
     mockThrowOnce(value: unknown): this;
     whenCalledWith(...args: unknown[]): Mock<T>;
     withImplementation(implementation: MockImplementation<T>, callback: () => Promise<unknown>): Promise<this | undefined>;
+    // (undocumented)
     withImplementation(implementation: MockImplementation<T>, callback: () => unknown): this | undefined;
 }
 

@@ -17,6 +17,7 @@ interface ApiModule {
 
 // @public
 interface AsymmetricFactories {
+    // (undocumented)
     readonly [name: string]: AsymmetricFactory;
 }
 
@@ -283,6 +284,7 @@ type DescribeRetryResult = "set" | "started";
 interface DetectContext {
     readonly configFiles: readonly string[];
     readonly packageJson: Readonly<Record<string, unknown>> | undefined;
+    // (undocumented)
     readonly root: string;
 }
 
@@ -291,6 +293,7 @@ interface Diagnostic {
     readonly code: string;
     readonly key?: string;
     readonly level: "error" | "warning";
+    // (undocumented)
     readonly message: string;
 }
 
@@ -446,6 +449,7 @@ interface FileFilter {
 interface FileInfo {
     // @beta
     readonly expectedMs?: number;
+    // (undocumented)
     readonly fileId: TaskId;
     readonly path: string;
     readonly project: string;
@@ -455,6 +459,7 @@ interface FileInfo {
 
 // @public
 interface FileRegistry extends Disposable {
+    // (undocumented)
     [Symbol.dispose](): void;
     dispose(): LeakReport;
     readonly file: string;
@@ -751,6 +756,7 @@ interface MatcherResult {
 
 // @public
 interface MatcherSet {
+    // (undocumented)
     readonly [name: string]: Matcher;
 }
 
@@ -778,6 +784,7 @@ type MockFactory<T = unknown> = (importOriginal: () => Promise<unknown>) => T | 
 
 // @public
 interface MockMessages {
+    // (undocumented)
     readonly [code: string]: string;
 }
 
@@ -893,6 +900,7 @@ type ModuleMapperFactory = (options: JsonValue) => ModuleMapper;
 
 // @public
 interface ModuleMessages {
+    // (undocumented)
     readonly [code: string]: string;
 }
 
@@ -1157,15 +1165,25 @@ type PolicyOverrides = { readonly [K in SliceName]?: DeepPartial<PolicySlices[K]
 
 // @public
 interface PolicySlices {
+    // (undocumented)
     readonly core: CorePolicy;
+    // (undocumented)
     readonly coverage: CoveragePolicy;
+    // (undocumented)
     readonly expect: ExpectPolicy;
+    // (undocumented)
     readonly lazy: LazyPolicy;
+    // (undocumented)
     readonly mock: MockPolicy;
+    // (undocumented)
     readonly module: ModulePolicy;
+    // (undocumented)
     readonly orchestrator: OrchestratorPolicy;
+    // (undocumented)
     readonly report: ReportPolicy;
+    // (undocumented)
     readonly snapshot: SnapshotPolicy;
+    // (undocumented)
     readonly timers: TimersPolicy;
 }
 
@@ -1193,6 +1211,7 @@ interface RegisterMockOptions {
 // @public
 interface Reporter extends ReporterHandlers {
     readonly lastError?: () => SerializedError | undefined;
+    // (undocumented)
     readonly name: string;
 }
 
@@ -1263,6 +1282,7 @@ type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup
 interface RunInfo {
     readonly inBand?: boolean;
     readonly projects: readonly string[];
+    // (undocumented)
     readonly root: string;
     readonly shard?: {
         readonly index: number;

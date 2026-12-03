@@ -75,7 +75,7 @@ export type ForFunction<Register> = <const Row>(
  * @public
  */
 export interface TestApi<C extends object = object> {
-  /** Declares a test: a name, the body and an optional timeout in milliseconds. A test with no body is a todo. */
+  /** Declares a test: a name, the body and an optional timeout in milliseconds. Whether a test with no body is a todo or an error depends on the dialect (`missingTestFn`). */
   (name: string | StackMarker, fn?: TestFunction<C>, timeoutMs?: number): void
   /** Declares a test with options as the second argument. */
   (name: string | StackMarker, options: TestOptions, fn?: TestFunction<C>): void
@@ -162,12 +162,10 @@ export type FixtureBuilder<V, C extends object> = (
 export interface FixtureTestApi<C extends object = object> extends TestApi<C> {
   /** Returns a test that also offers the fixtures given, as an object or as one key with a builder. */
   extend<T extends object>(fixtures: Fixtures<T, C>): FixtureTestApi<C & T>
-  /** Returns a test that also offers the fixtures given, as an object or as one key with a builder. */
   extend<K extends string, V>(
     key: K,
     build: FixtureBuilder<V, C>,
   ): FixtureTestApi<C & { readonly [P in K]: Awaited<V> }>
-  /** Returns a test that also offers the fixtures given, as an object or as one key with a builder. */
   extend<K extends string, V>(
     key: K,
     options: FixtureOptions,
@@ -175,7 +173,6 @@ export interface FixtureTestApi<C extends object = object> extends TestApi<C> {
   ): FixtureTestApi<C & { readonly [P in K]: Awaited<V> }>
   /** Replaces fixtures for the describe block this is called in (the whole file at the top level). */
   override(fixtures: { readonly [K in keyof C]?: FixtureEntry<C[K], C> }): void
-  /** Replaces fixtures for the describe block this is called in (the whole file at the top level). */
   override<K extends keyof C & string>(key: K, build: FixtureBuilder<C[K] | Promise<C[K]>, C>): void
   /** A `beforeAll` that gets this test's file and worker fixtures first, the suite second. */
   beforeAll(fn: (context: C, suite: HookSuite) => unknown, timeoutMs?: number): void
@@ -259,7 +256,7 @@ export interface RuntimeApi {
   beforeAll(fn: (suite: HookSuite) => unknown, timeoutMs?: number): void
   /** Runs once after the suite's tests. */
   afterAll(fn: (suite: HookSuite) => unknown, timeoutMs?: number): void
-  /** Runs before each test; may return a function that runs as a teardown. */
+  /** Runs before each test. Whether it may return a function that runs as a teardown depends on the dialect (`hookReturnsCleanup`). */
   beforeEach(fn: (context: TestContext, suite: HookSuite) => unknown, timeoutMs?: number): void
   /** Runs after each test. */
   afterEach(fn: (context: TestContext, suite: HookSuite) => unknown, timeoutMs?: number): void

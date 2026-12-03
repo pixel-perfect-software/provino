@@ -9,7 +9,6 @@ export type MockCleanupStep = 'clear' | 'reset' | 'restore' | 'unstubEnvs' | 'un
  * @public
  */
 export interface MockMessages {
-  /** The text for the message with this code. */
   readonly [code: string]: string
 }
 

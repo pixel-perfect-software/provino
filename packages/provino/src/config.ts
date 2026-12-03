@@ -4,8 +4,6 @@
  * @remarks
  * A config file default-exports a config object, or a function that returns one, usually through
  * `defineConfig`. A config error makes `provino run` print the problem and exit with code 2.
- *
- * @packageDocumentation
  */
 // `provino/config`: what a `provino.config.*` file and its tools type against.
 // No `ConfigError` (D236): nothing public throws it; `run()` prints a config error and exits 2.

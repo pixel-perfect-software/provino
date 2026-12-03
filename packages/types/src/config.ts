@@ -88,7 +88,7 @@ export interface ConfigTimeouts {
   readonly test?: number
   /** Default timeout of a hook (`beforeEach`, `afterAll` and the rest), in milliseconds. */
   readonly hook?: number
-  /** Timeout of the environment and global teardown, in milliseconds. */
+  /** Timeout of each teardown function, in milliseconds: one a hook returns, a cleanup registered with `onTestFinished`, a file or worker teardown. Environment and global teardown use the orchestrator's own timeout. */
   readonly teardown?: number
 }
 
@@ -163,7 +163,7 @@ export interface BaseConfig {
   readonly setupFiles?: readonly string[]
   /** The environment's options (`EnvironmentRef.options`). */
   readonly environmentOptions?: Readonly<Record<string, JsonValue>>
-  /** Default timeouts in milliseconds for tests, hooks and teardown. */
+  /** Default timeouts; see `ConfigTimeouts`. */
   readonly timeouts?: ConfigTimeouts
   /** How module specifiers resolve: aliases, export conditions and the tsconfig. */
   readonly resolve?: ConfigResolve
@@ -284,7 +284,7 @@ export interface NativeRuntimeRefs {
 export interface ConfigEnv {
   /** `watch` under `provino run --watch` (each load of the config), else `run`. */
   readonly command: 'run' | 'watch'
-  /** The mode the config is loaded in, a free-form string your config can branch on. */
+  /** The mode the config is loaded in: `'test'` under `provino run`. Only `provino vitest --mode` sets another value. */
   readonly mode: string
 }
 

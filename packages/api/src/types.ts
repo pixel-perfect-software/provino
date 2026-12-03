@@ -84,13 +84,13 @@ export interface ProvinoTimers {
   advanceTimersByTime(ms: number): ProvinoTimers
   /** Like `advanceTimersByTime`, and lets promise callbacks run between timers. */
   advanceTimersByTimeAsync(ms: number): Promise<ProvinoTimers>
-  /** Moves the clock to the next timer and runs it; `steps` repeats that. */
+  /** Moves the clock to the next timer and runs it. `steps` repeats that where the dialect honours it (`advanceToNextTimerHonorsSteps`). */
   advanceTimersToNextTimer(steps?: number): ProvinoTimers
   /** Like `advanceTimersToNextTimer`, and lets promise callbacks run between timers. */
   advanceTimersToNextTimerAsync(steps?: number): Promise<ProvinoTimers>
   /** Moves the clock to the next animation frame and runs its callbacks. */
   advanceTimersToNextFrame(): ProvinoTimers
-  /** Runs what was queued with `process.nextTick` and `queueMicrotask`. */
+  /** Runs what was queued with `process.nextTick` or `queueMicrotask`, while one of them is faked. */
   runAllTicks(): ProvinoTimers
   /** Cancels every pending timer. */
   clearAllTimers(): ProvinoTimers
@@ -100,7 +100,7 @@ export interface ProvinoTimers {
   setSystemTime(time?: SystemTime | string): ProvinoTimers
   /** The real current time in milliseconds, whatever the fake clock says. */
   getRealSystemTime(): number
-  /** The fake clock's date, or `null` when timers are real. */
+  /** The fake clock's date, or `null` when timers are real. Where the dialect allows `setSystemTime` without fake timers (`setSystemTimeWithoutFakes`), it returns that date instead. */
   getMockedSystemTime(): Date | null
   /** Sets how the clock moves: see `TimerTickMode`. */
   setTimerTickMode(mode: TimerTickMode): ProvinoTimers

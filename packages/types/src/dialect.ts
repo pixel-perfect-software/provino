@@ -36,7 +36,6 @@ export type DialectName = keyof DialectRegistry & string
  * @public
  */
 export interface DetectContext {
-  /** The project root. */
   readonly root: string
   /** The root `package.json`, or `undefined` when there is none. */
   readonly packageJson: Readonly<Record<string, unknown>> | undefined
@@ -53,7 +52,6 @@ export interface Diagnostic {
   readonly level: 'error' | 'warning'
   /** A stable code for the problem. */
   readonly code: string
-  /** The text shown to the user. */
   readonly message: string
   /** The config key the problem is about, when there is one. */
   readonly key?: string
@@ -313,9 +311,9 @@ export interface ConfigReader<Raw = unknown, Resolved = unknown> {
  * @public
  */
 export interface FlagSpec {
-  /** The long name, without dashes. */
+  /** The flag as typed, with its dashes (`--runInBand`). */
   readonly name: string
-  /** The one-letter form, when there is one. */
+  /** The short form or alias as typed, with its dashes, when there is one: `-t`, or `--alias` when it is longer than a letter. */
   readonly short?: string
   /** Whether the flag takes a value. */
   readonly takesValue: boolean
@@ -458,7 +456,7 @@ export type ModuleScopeFactory = {
  * @public
  */
 export interface ModuleScope {
-  /** The names every module's wrapper declares. */
+  /** The names each module gets its own value of. */
   readonly names: readonly string[]
   /**
    * Module specifiers the runner itself serves (Jest's `@jest/globals`; U9's `expect`,
@@ -472,7 +470,7 @@ export interface ModuleScope {
    * is answered before the mapper (Jest's `@jest/globals`).
    */
   readonly mappable?: readonly string[]
-  /** Builds the values of `names` for each module, as a `ModuleRef` the worker loads. */
+  /** Builds the values of `names` for each module. */
   readonly factory: ModuleRef<ModuleScopeFactory>
 }
 
