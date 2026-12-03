@@ -9,46 +9,46 @@ import type { SourceLocation } from '@provino/types'
 export const LAZY_CHAIN: unique symbol = Symbol.for('provino.lazy.chain')
 
 /**
- * Every code a `LazyError` carries.
+ * The code of a `LazyError`, written out so the API report lists every one.
  * @public
  */
-export const LAZY_ERROR_CODES: readonly [
-  'LAZY_RESERVED',
-  'LAZY_DUPLICATE',
-  'LAZY_INVALID',
-  'LAZY_NOT_COLLECTING',
-  'LAZY_NO_TEST',
-  'LAZY_UNDEFINED',
-  'LAZY_SCOPE',
-  'LAZY_CYCLE',
-  'LAZY_EAGER_PENDING',
-  'LAZY_IN_CLEANUP',
-  'LAZY_BAD_CONTEXT',
-  'LAZY_READONLY',
-  'LAZY_NO_RUNTIME',
-  'LAZY_TIMEOUT',
-] = [
-  'LAZY_RESERVED',
-  'LAZY_DUPLICATE',
-  'LAZY_INVALID',
-  'LAZY_NOT_COLLECTING',
-  'LAZY_NO_TEST',
-  'LAZY_UNDEFINED',
-  'LAZY_SCOPE',
-  'LAZY_CYCLE',
-  'LAZY_EAGER_PENDING',
-  'LAZY_IN_CLEANUP',
-  'LAZY_BAD_CONTEXT',
-  'LAZY_READONLY',
-  'LAZY_NO_RUNTIME',
-  'LAZY_TIMEOUT',
-]
+export type LazyErrorCode =
+  | 'LAZY_RESERVED'
+  | 'LAZY_DUPLICATE'
+  | 'LAZY_INVALID'
+  | 'LAZY_NOT_COLLECTING'
+  | 'LAZY_NO_TEST'
+  | 'LAZY_UNDEFINED'
+  | 'LAZY_SCOPE'
+  | 'LAZY_CYCLE'
+  | 'LAZY_EAGER_PENDING'
+  | 'LAZY_IN_CLEANUP'
+  | 'LAZY_BAD_CONTEXT'
+  | 'LAZY_READONLY'
+  | 'LAZY_NO_RUNTIME'
+  | 'LAZY_TIMEOUT'
 
 /**
- * The code of a `LazyError`.
+ * Every code a `LazyError` carries, in this order. The record makes a code added to
+ * `LazyErrorCode` and missing here a type error.
  * @public
  */
-export type LazyErrorCode = (typeof LAZY_ERROR_CODES)[number]
+export const LAZY_ERROR_CODES: readonly LazyErrorCode[] = Object.keys({
+  LAZY_RESERVED: true,
+  LAZY_DUPLICATE: true,
+  LAZY_INVALID: true,
+  LAZY_NOT_COLLECTING: true,
+  LAZY_NO_TEST: true,
+  LAZY_UNDEFINED: true,
+  LAZY_SCOPE: true,
+  LAZY_CYCLE: true,
+  LAZY_EAGER_PENDING: true,
+  LAZY_IN_CLEANUP: true,
+  LAZY_BAD_CONTEXT: true,
+  LAZY_READONLY: true,
+  LAZY_NO_RUNTIME: true,
+  LAZY_TIMEOUT: true,
+} satisfies Record<LazyErrorCode, true>) as LazyErrorCode[]
 
 /**
  * What a `LazyError` can carry besides its message.
