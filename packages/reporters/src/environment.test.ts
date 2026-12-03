@@ -66,50 +66,50 @@ describe('detectOutput: CI', () => {
 
 describe('detectOutput: colour', () => {
   test('a terminal has colour, a pipe has none', () => {
-    assert.equal(detectOutput({ env: {}, stream: TTY }).colour, true)
-    assert.equal(detectOutput({ env: {}, stream: { isTTY: false } }).colour, false)
+    assert.equal(detectOutput({ env: {}, stream: TTY }).color, true)
+    assert.equal(detectOutput({ env: {}, stream: { isTTY: false } }).color, false)
   })
 
   test('CI alone does not colour a log (the stream is not a terminal)', () => {
-    assert.equal(detectOutput({ env: { CI: 'true' } }).colour, false)
+    assert.equal(detectOutput({ env: { CI: 'true' } }).color, false)
   })
 
   test('FORCE_COLOR turns it on, whatever the stream; 0 and false turn it off', () => {
     for (const value of ['1', '2', '3', 'true', '']) {
-      assert.equal(detectOutput({ env: { FORCE_COLOR: value } }).colour, true, value)
+      assert.equal(detectOutput({ env: { FORCE_COLOR: value } }).color, true, value)
     }
-    assert.equal(detectOutput({ env: { FORCE_COLOR: '0' }, stream: TTY }).colour, false)
-    assert.equal(detectOutput({ env: { FORCE_COLOR: 'false' }, stream: TTY }).colour, false)
+    assert.equal(detectOutput({ env: { FORCE_COLOR: '0' }, stream: TTY }).color, false)
+    assert.equal(detectOutput({ env: { FORCE_COLOR: 'false' }, stream: TTY }).color, false)
   })
 
   test('FORCE_COLOR reads 0 and false in any case and with spaces around them, as isSet does', () => {
     for (const value of ['FALSE', 'False', ' false ', ' 0 ']) {
-      assert.equal(detectOutput({ env: { FORCE_COLOR: value }, stream: TTY }).colour, false, value)
+      assert.equal(detectOutput({ env: { FORCE_COLOR: value }, stream: TTY }).color, false, value)
     }
   })
 
   test('NO_COLOR turns it off when it is not empty', () => {
-    assert.equal(detectOutput({ env: { NO_COLOR: '1' }, stream: TTY }).colour, false)
-    assert.equal(detectOutput({ env: { NO_COLOR: '' }, stream: TTY }).colour, true)
+    assert.equal(detectOutput({ env: { NO_COLOR: '1' }, stream: TTY }).color, false)
+    assert.equal(detectOutput({ env: { NO_COLOR: '' }, stream: TTY }).color, true)
   })
 
   test('FORCE_COLOR wins over NO_COLOR, as in Node and chalk', () => {
-    assert.equal(detectOutput({ env: { FORCE_COLOR: '1', NO_COLOR: '1' } }).colour, true)
+    assert.equal(detectOutput({ env: { FORCE_COLOR: '1', NO_COLOR: '1' } }).color, true)
   })
 
   test('a terminal an agent runs in has none, unless FORCE_COLOR asks', () => {
-    assert.equal(detectOutput({ env: { CLAUDECODE: '1' }, stream: TTY }).colour, false)
+    assert.equal(detectOutput({ env: { CLAUDECODE: '1' }, stream: TTY }).color, false)
     assert.equal(
-      detectOutput({ env: { CLAUDECODE: '1', FORCE_COLOR: '1' }, stream: TTY }).colour,
+      detectOutput({ env: { CLAUDECODE: '1', FORCE_COLOR: '1' }, stream: TTY }).color,
       true,
     )
   })
 
   test('TERM=dumb has none, and the caller’s choice (--colors) beats the environment', () => {
-    assert.equal(detectOutput({ env: { TERM: 'dumb' }, stream: TTY }).colour, false)
-    assert.equal(detectOutput({ env: { NO_COLOR: '1' }, stream: TTY, colour: true }).colour, true)
+    assert.equal(detectOutput({ env: { TERM: 'dumb' }, stream: TTY }).color, false)
+    assert.equal(detectOutput({ env: { NO_COLOR: '1' }, stream: TTY, color: true }).color, true)
     assert.equal(
-      detectOutput({ env: { FORCE_COLOR: '1' }, stream: TTY, colour: false }).colour,
+      detectOutput({ env: { FORCE_COLOR: '1' }, stream: TTY, color: false }).color,
       false,
     )
   })

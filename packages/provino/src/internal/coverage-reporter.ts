@@ -6,7 +6,7 @@
 // error).
 import { loadCoverageReporting } from '@provino/coverage/node'
 import type { RunCoverageHooks } from '@provino/orchestrator'
-import type { Environment, TextSink } from '@provino/reporters'
+import type { EnvVars, TextSink } from '@provino/reporters'
 import type { Reporter, RunCoverageOptions, RunSummary, TextStyle } from '@provino/types'
 import { outputFor, styleOf } from './reporters.ts'
 
@@ -111,10 +111,10 @@ export interface CoverageRunOptions {
   /** The run's `RunCoverageOptions`, given the width of stdout when it is a terminal. */
   readonly options: (stdoutColumns: number | undefined) => RunCoverageOptions
   readonly texts: CoverageTexts
-  readonly env: Environment
+  readonly env: EnvVars
   readonly ci: boolean
   /** `--colors` or `--no-color`, when the command line says. */
-  readonly colour?: boolean | undefined
+  readonly color?: boolean | undefined
   readonly stdout: TextSink
   readonly stderr: NodeJS.WritableStream
   /** What a relative threshold group resolves against. */
@@ -140,7 +140,7 @@ export function createCoverageRun(run: CoverageRunOptions): {
     env: run.env,
     stderr: stdout,
     ci: run.ci,
-    colour: run.colour,
+    color: run.color,
   })
   const style = styleOf(output)
   const options = run.options(typeof columns === 'number' && columns > 0 ? columns : undefined)
@@ -148,7 +148,7 @@ export function createCoverageRun(run: CoverageRunOptions): {
     options,
     stdout,
     stderr,
-    consoleColour: output.colour,
+    consoleColour: output.color,
     style,
     texts: run.texts,
   })

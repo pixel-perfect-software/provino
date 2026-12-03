@@ -767,7 +767,7 @@ describe('the html reporter (B26 Phase 5, D146)', () => {
     assert.equal(pageData(await readFile(only, 'utf8')).tests.length, 2)
   })
 
-  it('beside json, --outputFile is json’s and html writes provino-report.html', async () => {
+  it('beside normalized-json, --outputFile is its and html writes provino-report.html', async () => {
     const project = await makeProject(mixed)
     const json = join(project.dir, 'run.json')
     const ran = await spawnCli(
@@ -778,7 +778,7 @@ describe('the html reporter (B26 Phase 5, D146)', () => {
         '--reporter',
         'html',
         '--reporter',
-        'json',
+        'normalized-json',
         '--outputFile',
         json,
       ],
@@ -790,9 +790,9 @@ describe('the html reporter (B26 Phase 5, D146)', () => {
       pageData(await readFile(join(project.dir, 'provino-report.html'), 'utf8')).tests.length,
       2,
     )
-    // With json on stdout, html still goes to its file and stdout is json's alone.
+    // With normalized-json on stdout, html still goes to its file and stdout is the JSON's alone.
     const toStdout = await spawnCli(
-      ['run', '--config', project.config, '--reporter', 'json', '--reporter', 'html'],
+      ['run', '--config', project.config, '--reporter', 'normalized-json', '--reporter', 'html'],
       { cwd: project.dir },
     )
     assert.equal((JSON.parse(toStdout.stdout) as { success: boolean }).success, false)
@@ -832,7 +832,7 @@ describe('the html reporter (B26 Phase 5, D146)', () => {
       { cwd: project.dir },
     )
     assert.equal(ran.code, 2)
-    assert.match(ran.stderr, /--outputFile needs --reporter json, normalized-json, junit or html/)
+    assert.match(ran.stderr, /--outputFile needs --reporter normalized-json, junit or html/)
   })
 })
 
@@ -1051,24 +1051,30 @@ describe('the reporters provino run names', () => {
     assert.match(agent.stderr, /^FAIL tests\/bad\.test\.js/m)
   })
 
-  it('json is the NormalizedRun, as normalized-json is', async () => {
+  it('normalized-json is the NormalizedRun, and json is refused naming it (D235)', async () => {
     const project = await makeProject({ 'tests/ok.test.js': passing('ok') })
-    const out = join(project.dir, 'out')
-    for (const name of ['json', 'normalized-json']) {
-      const file = join(out, `${name}.json`)
-      const ran = await spawnCli(
-        ['run', '--config', project.config, '--reporter', name, '--outputFile', file],
-        { cwd: project.dir },
-      )
-      assert.equal(ran.code, 0, ran.stderr)
-      const run = JSON.parse(await readFile(file, 'utf8')) as { success: boolean; runner: string }
-      assert.equal(run.success, true)
-      assert.equal(run.runner, 'provino:jest')
-    }
-    const stdout = await spawnCli(['run', '--config', project.config, '--reporter', 'json'], {
+    const file = join(project.dir, 'out', 'normalized-json.json')
+    const ran = await spawnCli(
+      ['run', '--config', project.config, '--reporter', 'normalized-json', '--outputFile', file],
+      { cwd: project.dir },
+    )
+    assert.equal(ran.code, 0, ran.stderr)
+    const run = JSON.parse(await readFile(file, 'utf8')) as { success: boolean; runner: string }
+    assert.equal(run.success, true)
+    assert.equal(run.runner, 'provino:jest')
+    const stdout = await spawnCli(
+      ['run', '--config', project.config, '--reporter', 'normalized-json'],
+      {
+        cwd: project.dir,
+      },
+    )
+    assert.equal((JSON.parse(stdout.stdout) as { success: boolean }).success, true)
+    const refused = await spawnCli(['run', '--config', project.config, '--reporter', 'json'], {
       cwd: project.dir,
     })
-    assert.equal((JSON.parse(stdout.stdout) as { success: boolean }).success, true)
+    assert.equal(refused.code, 2)
+    assert.equal(refused.stdout, '')
+    assert.match(refused.stderr, /no "json" reporter: .*"normalized-json" reporter/)
   })
 
   it('junit writes the XML to the file, and a failure is a failure element', async () => {
@@ -1096,14 +1102,14 @@ describe('the reporters provino run names', () => {
     assert.equal(ran.stdout, '')
   })
 
-  it('junit and json each write to stdout when they have no file, and two of them may not', async () => {
+  it('junit and normalized-json each write to stdout when they have no file, and two of them may not', async () => {
     const project = await makeProject({ 'tests/ok.test.js': passing('ok') })
     const junit = await spawnCli(['run', '--config', project.config, '--reporter', 'junit'], {
       cwd: project.dir,
     })
     assert.match(junit.stdout, /^<\?xml /)
     const both = await spawnCli(
-      ['run', '--config', project.config, '--reporter', 'junit', '--reporter', 'json'],
+      ['run', '--config', project.config, '--reporter', 'junit', '--reporter', 'normalized-json'],
       { cwd: project.dir },
     )
     assert.equal(both.code, 2)
@@ -1118,7 +1124,7 @@ describe('the reporters provino run names', () => {
         '--config',
         project.config,
         '--reporter',
-        'json',
+        'normalized-json',
         '--reporter',
         'junit',
         '--outputFile',
@@ -1333,20 +1339,18 @@ describe('B26 Phase 4: --tree and --map', () => {
     ])
     assert.ok(verbose.includes(HIDE_CURSOR))
     assert.match(plain(verbose), /c\.test\.js · 1 of 1 failed/)
+    // `--tree` is the command line's (`RunOptions` has no `views`: a caller of `run()` names
+    // `['provino', { tree: true }]`).
     for (const env of [{ CI: '1' }, { CLAUDECODE: '1' }]) {
-      const stderr = new Terminal()
-      await run({
-        config: project.config,
-        stdout: new Collect(),
-        stderr,
+      const ran = await spawnCli(['run', '--config', project.config, '--tree'], {
+        cwd: project.dir,
         env,
-        views: { tree: true },
       })
-      assert.match(plain(stderr.text), /└─ ❌ c\.test\.js · 1 of 1 failed/, JSON.stringify(env))
+      assert.match(plain(ran.stderr), /└─ ❌ c\.test\.js · 1 of 1 failed/, JSON.stringify(env))
     }
   })
 
-  it('run() takes the views as options, beside or among its reporters, and a bad one is a usage error', async () => {
+  it("run() takes the views as the provino reporter's options, and a bad one is a usage error", async () => {
     const project = await makeProject(files)
     const outcome = async (options: Partial<Parameters<typeof run>[0]>) => {
       const stderr = new Collect()
@@ -1359,24 +1363,13 @@ describe('B26 Phase 4: --tree and --map', () => {
       })
       return { exitCode: ran.exitCode, text: stderr.text }
     }
-    // The choice's own options, `views`, or both merged into the one `provino` choice.
-    for (const options of [
-      { reporters: [['provino', { map: true }]] as const },
-      { views: { map: true as const } },
-      { reporters: ['provino'] as const, views: { map: true as const } },
-    ]) {
-      const ran = await outcome(options)
-      assert.equal(ran.exitCode, 1)
-      assert.match(ran.text, /^tests\/ui\/ +🟩🟥$/m)
-    }
-    const merged = await outcome({
-      reporters: [['provino', { tree: true }]],
-      views: { map: true },
-    })
-    assert.match(merged.text, /^└─ ❌ c\.test\.js · /m)
-    assert.match(merged.text, /^tests\/ui\/ +🟩🟥$/m)
-    // Views with reporters named and no `provino` among them, and options that are not views.
-    assert.equal((await outcome({ reporters: ['agent'], views: { tree: true } })).exitCode, 2)
+    const map = await outcome({ reporters: [['provino', { map: true }]] })
+    assert.equal(map.exitCode, 1)
+    assert.match(map.text, /^tests\/ui\/ +🟩🟥$/m)
+    const both = await outcome({ reporters: [['provino', { tree: true, map: true }]] })
+    assert.match(both.text, /^└─ ❌ c\.test\.js · /m)
+    assert.match(both.text, /^tests\/ui\/ +🟩🟥$/m)
+    // Options that are not views.
     for (const options of [{ tree: false }, { timeline: true }]) {
       const refused = await outcome({ reporters: [['provino', options as never]] })
       assert.equal(refused.exitCode, 2, refused.text)

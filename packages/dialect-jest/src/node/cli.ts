@@ -409,7 +409,7 @@ export function jestArgvToRunRequest(argv: JestArgv): RunRequest {
     ...(flag(argv.passWithNoTests) ? { passWithNoTests: argv.passWithNoTests } : {}),
     ...(flag(argv.cache) ? { cache: argv.cache } : {}),
     ...(configPath === undefined ? {} : { configPath: String(configPath) }),
-    ...(colour === undefined ? {} : { colour }),
+    ...(colour === undefined ? {} : { color: colour }),
   }
 }
 

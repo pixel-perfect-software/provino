@@ -21,7 +21,7 @@ import {
 import {
   type ConsoleEntry,
   createStyle,
-  type Environment,
+  type EnvVars,
   type OutputEnvironment,
 } from '@provino/reporters'
 import type { FileInfo, FileResult, Reporter, TextStyle } from '@provino/types'
@@ -81,7 +81,7 @@ export async function setUpJestReporters(options: {
   readonly filesPerProject: () => Promise<readonly number[]>
   readonly results: JestResults<JestProjectConfig>
   readonly output: OutputEnvironment
-  readonly env: Environment
+  readonly env: EnvVars
   /** The coverage reporter, when the run collects coverage: Jest adds it after the others, before the summary. */
   readonly coverage?: Reporter | undefined
   /**
@@ -171,7 +171,7 @@ export async function setUpJestReporters(options: {
   let entries: Awaited<ReturnType<typeof loadJestReporters>>
   try {
     // The run's own colour decision, as the `default` reporter gets it.
-    entries = await loadJestReporters(plan, { style: createStyle(options.output.colour) })
+    entries = await loadJestReporters(plan, { style: createStyle(options.output.color) })
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error))
   }

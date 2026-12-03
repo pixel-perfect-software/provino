@@ -54,7 +54,7 @@ export interface RunRequest {
    * `--color` / `--colors` and `--no-color`: colour the output on or off whatever the terminal and
    * the environment say; absent when not given (`FORCE_COLOR`, `NO_COLOR` and the terminal decide).
    */
-  readonly colour?: boolean
+  readonly color?: boolean
 }
 
 /**

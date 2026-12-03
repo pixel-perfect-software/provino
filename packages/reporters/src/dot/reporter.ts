@@ -1,5 +1,5 @@
 import type { Reporter } from '@provino/types'
-import { createTextReporter, type TextReporterOptions } from '../text/reporter.ts'
+import { createTextReporter, type HostTextReporterOptions } from '../text/reporter.ts'
 
 /**
  * The dot reporter: one character per test as it ends (`.` passed, `F` failed, `-` skipped or
@@ -8,6 +8,6 @@ import { createTextReporter, type TextReporterOptions } from '../text/reporter.t
  * totals. For a long run in a log nobody reads line by line.
  * @public
  */
-export function dotReporter(options: TextReporterOptions): Reporter {
+export function dotReporter(options: HostTextReporterOptions): Reporter {
   return createTextReporter('dot', options)
 }

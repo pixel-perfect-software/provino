@@ -2,7 +2,7 @@
 // the failing line and a caret under the column. Pure: the text is cut by `sliceLines`, which scans
 // only as far as it needs.
 
-import type { Style } from '../../style.ts'
+import type { TextStyle } from '@provino/types'
 import { cleanText } from '../terminal/sanitize.ts'
 import { fitWidth } from '../terminal/width.ts'
 
@@ -54,7 +54,7 @@ export function codeFrameLines(
   line: number,
   column: number,
   room: number,
-  style: Style,
+  style: TextStyle,
 ): string[] {
   const last = snippet.first + snippet.lines.length - 1
   const gutter = String(last).length

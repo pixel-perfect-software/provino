@@ -206,7 +206,7 @@ function presentation(
     ...(globalConfig.silent === true ? { silent: true } : {}),
     ...(globalConfig.expand ? { expand: true } : {}),
     ...(globalConfig.noStackTrace ? { noStackTrace: true } : {}),
-    ...(request.colour === undefined ? {} : { colour: request.colour }),
+    ...(request.color === undefined ? {} : { color: request.color }),
   }
 }
 
@@ -437,7 +437,7 @@ async function coverageFor(
     readonly stdout: TextSink
     readonly stderr: NodeJS.WritableStream
     /** `--colors` or `--no-color`: supports-color reads them from the command line, as Jest's does. */
-    readonly colour: boolean | undefined
+    readonly color: boolean | undefined
   },
 ): Promise<{ readonly reporter: CoverageReporter; readonly hooks: RunCoverageHooks } | undefined> {
   if (!globalConfig.collectCoverage) return undefined
@@ -451,7 +451,7 @@ async function coverageFor(
     texts: jestCoverageTexts,
     env,
     ci: globalConfig.ci,
-    colour: io.colour,
+    color: io.color,
     stdout,
     stderr,
     thresholdsCwd: io.cwd,
@@ -519,10 +519,10 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     const parsed = jestCli.parse(rest)
     if (report(parsed.diagnostics, stderr)) return usage
     const parsedRequest = jestCli.toRunRequest(parsed.argv)
-    const colour = jestColourRequest(io.env ?? process.env, parsedRequest.colour)
+    const colour = jestColourRequest(io.env ?? process.env, parsedRequest.color)
     const request: RunRequest = {
       ...parsedRequest,
-      ...(colour === undefined ? {} : { colour }),
+      ...(colour === undefined ? {} : { color: colour }),
     }
     const read = await readProjects(parsed.argv, request, cwd)
     if (report(read.diagnostics, stderr)) return usage
@@ -653,7 +653,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         `${jestChangedFilesErrorText(
           error,
           firstConfig ?? { rootDir: read.globalConfig.rootDir, testMatch: [] },
-          styleFor({ env, stream: stdout, ci: read.globalConfig.ci, colour: request.colour }),
+          styleFor({ env, stream: stdout, ci: read.globalConfig.ci, color: request.color }),
         )}\n`,
       )
       return ExitCode.TestFailure
@@ -760,7 +760,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     // onlyChanged` (runJest.ts L369-L381), else with the no-tests code.
     const changedMessage = jestChangedNoTestsMessage(read.globalConfig, {
       interactive: outputFor({ env, stderr: stdout, ci: read.globalConfig.ci }).live,
-      style: styleFor({ env, stream: stdout, ci: read.globalConfig.ci, colour: request.colour }),
+      style: styleFor({ env, stream: stdout, ci: read.globalConfig.ci, color: request.color }),
     })
     if (changedMessage !== undefined && !read.globalConfig.collectTests) {
       const perProject = await runFiles()
@@ -841,7 +841,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
           env,
           stdout,
           stderr,
-          colour: request.colour,
+          color: request.color,
         })
     const setup =
       collecting || io.reporters !== undefined || reporterResults === undefined
@@ -856,7 +856,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
                 ? (await runFiles()).map((list) => list.length)
                 : projects.map(() => 0),
             results: reporterResults,
-            output: outputFor({ env, stderr, ci: read.globalConfig.ci, colour: request.colour }),
+            output: outputFor({ env, stderr, ci: read.globalConfig.ci, color: request.color }),
             env,
             coverage: coverage?.reporter,
             listTestsForSingleFile: project.policy.report.listTestsForSingleFile,
@@ -978,7 +978,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
           // chalk 4 follows stdout's terminal, also for what `--useStderr` sends to stderr.
           stream: stdout,
           ci: read.globalConfig.ci,
-          colour: request.colour,
+          color: request.color,
         })
         const text = jestCollectedText(results.aggregated(), style)
         if (read.globalConfig.useStderr) stderr.write(text)

@@ -471,7 +471,7 @@ export function vitestArgvToRunRequest(argv: VitestArgv): RunRequest {
       : {}),
     ...(configPath === undefined ? {} : { configPath: String(configPath) }),
     ...(givenKeys.has('color') && typeof options.color === 'boolean'
-      ? { colour: options.color }
+      ? { color: options.color }
       : {}),
   }
 }

@@ -88,14 +88,3 @@ export function normalizedJsonReporter(options: NormalizedJsonReporterOptions): 
     },
   }
 }
-
-/**
- * The `json` reporter: the `NormalizedRun` document, which is Provino's one documented JSON shape
- * (Track 12's result model; the one `provino-harness` diffs against Jest's and Vitest's). It is
- * `normalizedJsonReporter` under the name `json`; both names stay. Jest's own `--json` shape is
- * not it (that is T11.8).
- * @public
- */
-export function jsonReporter(options: NormalizedJsonReporterOptions): Reporter {
-  return { ...normalizedJsonReporter(options), name: 'json' }
-}

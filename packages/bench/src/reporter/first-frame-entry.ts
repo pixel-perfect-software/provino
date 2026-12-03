@@ -17,7 +17,7 @@ const stream = {
 const reporter = provinoReporter({
   stream,
   live: true,
-  colour: true,
+  color: true,
   columns: process.stdout.columns ?? 120,
   glyphs: GLYPHS.emoji,
   hyperlinks: false,

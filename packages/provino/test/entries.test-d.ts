@@ -57,7 +57,8 @@ import {
   type WorkerExit,
 } from 'provino/reporters'
 
-// The entry is the native API (B27b) and the lazy variables, and no more.
+// The entry is the native API (B27b) and the lazy variables, and no more (`evaluatedLazies` is
+// `provino/reporters`', B31).
 expectTypeOf<keyof typeof import('provino')>().toEqualTypeOf<
   | 'afterAll'
   | 'afterEach'
@@ -66,7 +67,6 @@ expectTypeOf<keyof typeof import('provino')>().toEqualTypeOf<
   | 'beforeAll'
   | 'beforeEach'
   | 'describe'
-  | 'evaluatedLazies'
   | 'expect'
   | 'fn'
   | 'importActual'

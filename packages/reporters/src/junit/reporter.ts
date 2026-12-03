@@ -25,8 +25,6 @@ import { type Element, write, writeParent } from './xml.ts'
  * @public
  */
 export interface JUnitReporterOptions {
-  /** The `report` slice: the separator that joins a test's `describe` titles and its own. */
-  readonly report: ReportPolicy
   /** Where the XML goes. It wins over `stream`; its directory is created. */
   readonly outputFile?: string
   /** Where it goes without an `outputFile`. Default: `process.stdout`. */
@@ -35,6 +33,16 @@ export interface JUnitReporterOptions {
   readonly name?: string
   /** The wall clock, in epoch milliseconds, for each suite's `timestamp`. Default `Date.now`. */
   readonly now?: () => number
+}
+
+/**
+ * What the host that builds the reporter adds: the `report` slice (the separator that joins a
+ * test's `describe` titles and its own). A reporter built through `provino/reporters` gets the
+ * neutral one.
+ * @public
+ */
+export interface HostJUnitReporterOptions extends JUnitReporterOptions {
+  readonly report: ReportPolicy
 }
 
 /** The first line of a message, for the `message` attribute. */
@@ -210,7 +218,7 @@ function runErrorSuite(record: RunRecord): SuiteElement | undefined {
  * suite of its own. A test's console output is its `<system-out>` and `<system-err>`.
  * @public
  */
-export function junitReporter(options: JUnitReporterOptions): Reporter {
+export function junitReporter(options: HostJUnitReporterOptions): Reporter {
   const { record, handlers, release, isReleased } = createCollector(
     options.now === undefined ? {} : { now: options.now },
   )
