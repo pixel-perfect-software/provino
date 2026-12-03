@@ -633,6 +633,19 @@ import { describe, it } from 'provino'
 - `t.mock` is `fn` and `spyOn`, which Provino restores between tests.
 - `{ concurrency }` is `describe.concurrent` or `it.concurrent`. Provino runs at most five concurrent tests at a time, and there is no config key for the number. node:test runs the children of a concurrent suite without a cap.
 
+## Environment variables
+
+Provino reads these to decide how a run works. The ones that change what a run prints are in [Output](output.md#environment-variables).
+
+| Variable | Effect |
+| --- | --- |
+| `NODE_ENV` | `provino run` does not set it. (`provino jest` and `provino vitest` set `test` when it is unset: see [Jest compatibility](compatibility.md#environment-variables).) |
+| `NODE_COMPILE_CACHE` | If you set it, Node's compile cache uses it as it is, for the bin, the workers and the tests. If you do not, the `provino` bin turns the cache on in `node_modules/.cache/provino/compile`, and hands a worker the directory at its start only: the worker removes the variable before any file loads, so a test never sees one. |
+| `NODE_DISABLE_COMPILE_CACHE` | Node's switch for turning the compile cache off, which Provino honours. |
+| `NODE_V8_COVERAGE` | When set, Provino reads the run as collecting coverage and consumes no compile-cache entry (V8 reports block ranges only for functions it compiled in this process). |
+| `PROVINO_BLOB_RUN_ID` | An id that ties the shards of one run together in their blob reports: see [Merging shards](#merging-shards). |
+| `PROVINO_WORKER_STARTUP_ENV` | Reserved. Provino sets it in a worker and removes it before your files load. Don't set it. |
+
 ## When something goes wrong
 
-The errors a native project meets (`PROVINO_NO_WORKER_API`, a config error, the exit codes) and how a syntax error reads are in [Troubleshooting](troubleshooting.md#native-projects).
+Every error code a native project can meet, with what to do and the exit codes, is in [Error codes](error-codes.md). How a syntax error reads is in [Troubleshooting](troubleshooting.md#native-projects).

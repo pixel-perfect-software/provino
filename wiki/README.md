@@ -10,5 +10,7 @@ Longer explanations that don't belong in the [README](../README.md).
 - [Jest compatibility](compatibility.md): what `provino jest` runs as it is, and the gaps.
 - [How it works](how-it-works.md): dialects and policy values, the coordinator and workers, isolation, and caches.
 - [The pinned bench machine](pinned-bench.md): the Linux setup, container and 3-day check behind the `pinned` benchmark label.
+- [The normalized-json report](normalized-json.md): the schema of the JSON document a run writes, and what is not promised.
+- [Error codes](error-codes.md): every code a run can show, its meaning, and the exit codes.
 - [Troubleshooting](troubleshooting.md)
 - [Contributing](../CONTRIBUTING.md)

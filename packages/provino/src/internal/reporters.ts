@@ -761,8 +761,13 @@ export async function reportersFor(
       : undefined
     // So is the blob reporter's, with what ties the run's shards together read once.
     const makeBlob: MakeBlob | undefined = blobs === 0 ? undefined : await blobMaker(context)
+    // `summary` beside a text reporter prints the totals, once, at the end: theirs are left off.
+    const summaryNamed = parsed.some(
+      (choice) => choice.kind === 'text' && choice.name === 'summary',
+    )
     const building: BuildContext = {
       ...context,
+      ...(summaryNamed ? { text: { ...context.text, separateSummary: true as const } } : {}),
       ...(makeHtml === undefined ? {} : { makeHtml }),
       ...(makeBlob === undefined ? {} : { makeBlob }),
     }
@@ -780,9 +785,15 @@ export async function reportersFor(
     }
     // Last, so it sees every other reporter's failure (the bus tells the reporters after a failing
     // one about it before they get the same event) before it writes its document.
-    const reporters = built
-      .toSorted((a, b) => Number(a.writes !== undefined) - Number(b.writes !== undefined))
-      .map((entry) => entry.reporter)
+    // `summary`, when named, is the very last of all: the totals follow every failure listing.
+    const summaryEntries = new Set(
+      parsed.flatMap((choice, index) =>
+        choice.kind === 'text' && choice.name === 'summary' ? [built[index]] : [],
+      ),
+    )
+    const rank = (entry: Built) =>
+      summaryEntries.has(entry) ? 2 : Number(entry.writes !== undefined)
+    const reporters = built.toSorted((a, b) => rank(a) - rank(b)).map((entry) => entry.reporter)
     const blob = built.find((entry) => entry.blob !== undefined)?.blob
     return {
       reporters,
