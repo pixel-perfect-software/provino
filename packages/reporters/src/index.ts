@@ -30,6 +30,7 @@ export {
 } from './junit/reporter.ts'
 export { NEUTRAL_REPORT } from './neutral-report.ts'
 export {
+  type HostNormalizedJsonReporterOptions,
   type NormalizedJsonReporterOptions,
   normalizedJsonReporter,
 } from './normalized-json/reporter.ts'

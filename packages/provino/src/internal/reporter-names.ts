@@ -59,22 +59,15 @@ export const DOCUMENT_REPORTERS = {
 export type DocumentReporterName = keyof typeof DOCUMENT_REPORTERS
 
 /**
- * The names `run()` and `provino run` once took for a reporter and refuse now, each with the name
- * to use (D235: `json` is `normalized-json`; under `provino jest`, `--json` is Jest's own document).
+ * The refusal for the reporter name `json`, which `run()` and `provino run` once took (D235: it is
+ * `normalized-json`; under `provino jest`, `--json` is Jest's own document); `undefined` for any
+ * other name.
  * @internal
  */
-export const RENAMED_REPORTERS: Readonly<Record<string, string>> = { json: 'normalized-json' }
-
-/**
- * The refusal for a reporter name in `RENAMED_REPORTERS`, naming the one to use; `undefined` for
- * any other name.
- * @internal
- */
-export function renamedReporterMessage(name: string): string | undefined {
-  const now = Object.hasOwn(RENAMED_REPORTERS, name) ? RENAMED_REPORTERS[name] : undefined
-  return now === undefined
-    ? undefined
-    : `there is no "${name}" reporter: Provino's JSON document is the "${now}" reporter (under provino jest, --json is Jest's)`
+export function renamedReporterMessage(name: unknown): string | undefined {
+  return name === 'json'
+    ? 'there is no "json" reporter: Provino\'s JSON document is the "normalized-json" reporter (under provino jest, --json is Jest\'s)'
+    : undefined
 }
 
 /**

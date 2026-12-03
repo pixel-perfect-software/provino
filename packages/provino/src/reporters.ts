@@ -9,16 +9,16 @@ import {
   dotReporter as hostDotReporter,
   githubActionsReporter as hostGitHubActionsReporter,
   junitReporter as hostJUnitReporter,
+  normalizedJsonReporter as hostNormalizedJsonReporter,
   verboseReporter as hostVerboseReporter,
   type JUnitReporterOptions,
   NEUTRAL_REPORT,
+  type NormalizedJsonReporterOptions,
   type TextReporterOptions,
 } from '@provino/reporters'
 import type { Reporter } from '@provino/types'
 
-export { evaluatedLazies } from '@provino/lazy'
 export {
-  AGENT_VARIABLES,
   createStyle,
   type DetectOptions,
   defineReporter,
@@ -27,7 +27,6 @@ export {
   type GitHubActionsReporterOptions,
   type JUnitReporterOptions,
   type NormalizedJsonReporterOptions,
-  normalizedJsonReporter,
   type OutputEnvironment,
   type OutputStream,
   type TextReporterOptions,
@@ -87,6 +86,16 @@ export function githubActionsReporter(options: GitHubActionsReporterOptions): Re
  */
 export function junitReporter(options: JUnitReporterOptions): Reporter {
   return hostJUnitReporter({ ...options, report: NEUTRAL_REPORT })
+}
+
+/**
+ * The normalized-json reporter: collects the run and, at the end, writes one `NormalizedRun` (the
+ * model the harness's converters write for Jest and Vitest) to `outputFile` or `stream`. It reads
+ * the machine, `CI` and the clock itself.
+ * @public
+ */
+export function normalizedJsonReporter(options: NormalizedJsonReporterOptions): Reporter {
+  return hostNormalizedJsonReporter(options)
 }
 
 // The types a reporter is written against, so a user needs no `@provino/types` (D234).

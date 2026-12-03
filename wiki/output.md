@@ -136,11 +136,11 @@ A path such as `./provino` or `./html` is still a reporter module.
 
 | Flag | What it does |
 | --- | --- |
-| `--reporters provino` (`provino run`: `--reporter provino`) | Provino's output where it isn't chosen, such as a pipe or CI |
+| `--reporters provino` | Provino's output where it isn't chosen, such as a pipe or CI |
 | `--tree` | After the run's lines and before the end card, the files folder by folder: a passing file is one row, and a file with a failure opens to its suites and failed tests |
 | `--map` | After the end card, one cell for each file, a row for each folder |
 | `--no-emoji` (or `PROVINO_EMOJI=0`) | Plain symbols in place of emoji |
-| `--reporters html` (`provino run`: `--reporter html`) | The [HTML report](#the-html-report) |
+| `--reporters html` | The [HTML report](#the-html-report) |
 | `provino run --reporter normalized-json` | Provino's JSON document of the run, on stdout or in `--outputFile`. There is no `json` reporter under `provino run`: the name is refused with a message that names `normalized-json`. Under `provino jest`, `--json` is Jest's own results file |
 
 `provino run` takes `--reporters` as well as `--reporter`, and a camelCase name for each of its kebab-case flags (`--updateTimings`, `--mergeReports`, `--blobDir`), as Jest's flags are camelCase.

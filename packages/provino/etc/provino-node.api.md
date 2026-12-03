@@ -1325,10 +1325,7 @@ type ProcessObject = "per-file" | "shared";
 type PromiseVoice = "" | "resolves" | "rejects";
 
 // @public
-export type ProvinoChoiceOptions = ProvinoViews;
-
-// @beta
-interface ProvinoViews {
+export interface ProvinoChoiceOptions {
     readonly map?: true;
     readonly tree?: true;
 }

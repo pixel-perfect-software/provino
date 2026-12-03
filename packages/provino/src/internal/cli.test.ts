@@ -10,11 +10,16 @@ import { USAGE } from './usage.ts'
 import { UsageError } from './usage-error.ts'
 import { packageVersion } from './version.ts'
 
+function isUsageError(error: unknown, message: RegExp): boolean {
+  return (
+    error instanceof UsageError && error.code === 'PROVINO_USAGE' && message.test(error.message)
+  )
+}
+
 function usageError(args: readonly string[], message: RegExp): void {
   assert.throws(
     () => parseRunArgs(args),
-    (error) =>
-      error instanceof UsageError && error.code === 'PROVINO_USAGE' && message.test(error.message),
+    (error) => isUsageError(error, message),
   )
 }
 
@@ -51,7 +56,7 @@ describe('parseRunArgs', () => {
     usageError(['-c', 'c.mjs', '--reporter', 'provino', '--reporter', 'provino'], /more than once/)
   })
 
-  it('--outputFile goes to html alone, and beside json or junit it is theirs (D146)', () => {
+  it('--outputFile goes to html alone, and beside normalized-json or junit it is theirs (D146)', () => {
     const reportersOf = (args: readonly string[]) => {
       const parsed = parseRunArgs(['-c', 'c.mjs', ...args])
       return parsed.type === 'run' ? parsed.options.reporters : undefined
@@ -107,10 +112,7 @@ describe('parseRunArgs', () => {
     for (const choice of ['json', ['json', { outputFile: 'r.json' }]]) {
       assert.throws(
         () => parseReporterChoice(choice),
-        (error) =>
-          error instanceof UsageError &&
-          error.code === 'PROVINO_USAGE' &&
-          /"json".*"normalized-json"/.test(error.message),
+        (error) => isUsageError(error, /"json".*"normalized-json"/),
       )
     }
     assert.deepEqual(parseReporterChoice('normalized-json'), {

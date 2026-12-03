@@ -4,6 +4,28 @@ import { DEFAULT_BLOB_DIR } from '@provino/reporters'
 import { UsageError } from './usage-error.ts'
 
 /**
+ * The camelCase spellings of Provino's own kebab-case flags, each with the flag it stands for, as
+ * the flags taken from Jest are camelCase (`--maxWorkers`). `provino run` and `provino jest` both take them.
+ * @internal
+ */
+export const PROVINO_FLAG_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['--updateTimings', '--update-timings'],
+  ['--mergeReports', '--merge-reports'],
+  ['--blobDir', '--blob-dir'],
+])
+
+/**
+ * A flag written as one of `aliases` (`--blobDir out` or `--blobDir=out`) as the flag it stands for.
+ * @internal
+ */
+export function canonicalFlag(arg: string, aliases: ReadonlyMap<string, string>): string {
+  const equals = arg.indexOf('=')
+  const name = equals < 0 ? arg : arg.slice(0, equals)
+  const canonical = aliases.get(name)
+  return canonical === undefined ? arg : canonical + arg.slice(name.length)
+}
+
+/**
  * Whether the argument after a flag is no value of it: there is none, it is empty, or it is a flag.
  * @internal
  */

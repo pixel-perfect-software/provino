@@ -28,6 +28,7 @@ export type {
   ProvinoTimers,
 } from '@provino/api'
 export {
+  evaluatedLazies,
   includeContext,
   includeExamples,
   itBehavesLike,

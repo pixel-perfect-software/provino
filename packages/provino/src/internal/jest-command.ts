@@ -47,7 +47,7 @@ import {
   shardFiles,
   TIMINGS_FILE_NAME,
 } from '@provino/orchestrator'
-import type { TextSink } from '@provino/reporters'
+import type { EnvVars, TextSink } from '@provino/reporters'
 import type { ConfigSource, Diagnostic, NeutralProject, RunRequest } from '@provino/types'
 import type { ReporterChoice } from '../types.ts'
 import { JEST_BUILT_INS, NODE_ENVIRONMENT } from './built-ins.ts'
@@ -92,7 +92,7 @@ export interface JestCommandIo {
    */
   readonly reporters?: readonly ReporterChoice[]
   /** What the reporters read for the terminal, CI, an agent and colour. Default: `process.env`. */
-  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly env?: EnvVars
   /** Aborted by the first SIGINT or SIGTERM: the run ends 130 or 143. Default: never. */
   readonly signal?: AbortSignal
   /** Aborted by the second signal: every worker is killed at once. */
@@ -433,7 +433,7 @@ async function coverageFor(
   reportEmptyRun: boolean,
   io: {
     readonly cwd: string
-    readonly env: Readonly<Record<string, string | undefined>>
+    readonly env: EnvVars
     readonly stdout: TextSink
     readonly stderr: NodeJS.WritableStream
     /** `--colors` or `--no-color`: supports-color reads them from the command line, as Jest's does. */
@@ -469,10 +469,7 @@ async function coverageFor(
  * request is the environment's when it forces a level, else the flag's.
  * @internal
  */
-export function jestColourRequest(
-  env: Readonly<Record<string, string | undefined>>,
-  flag: boolean | undefined,
-): boolean | undefined {
+export function jestColourRequest(env: EnvVars, flag: boolean | undefined): boolean | undefined {
   const forced = env.FORCE_COLOR
   if (forced === undefined) return flag
   const level =
@@ -519,10 +516,10 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     const parsed = jestCli.parse(rest)
     if (report(parsed.diagnostics, stderr)) return usage
     const parsedRequest = jestCli.toRunRequest(parsed.argv)
-    const colour = jestColourRequest(io.env ?? process.env, parsedRequest.color)
+    const color = jestColourRequest(io.env ?? process.env, parsedRequest.color)
     const request: RunRequest = {
       ...parsedRequest,
-      ...(colour === undefined ? {} : { color: colour }),
+      ...(color === undefined ? {} : { color }),
     }
     const read = await readProjects(parsed.argv, request, cwd)
     if (report(read.diagnostics, stderr)) return usage

@@ -5,9 +5,6 @@
 ```ts
 
 // @public
-export const AGENT_VARIABLES: readonly (readonly [agent: string, variable: string])[];
-
-// @public
 export function agentReporter(options: TextReporterOptions): Reporter;
 
 // @public
@@ -68,23 +65,6 @@ export function dotReporter(options: TextReporterOptions): Reporter;
 
 // @public
 export type EnvVars = Readonly<Record<string, string | undefined>>;
-
-// @public
-export function evaluatedLazies(run: TestRunHandle): readonly LazyEvaluation[];
-
-// @public
-interface FileHandle {
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly root: SuiteHandle;
-    // (undocumented)
-    readonly signal: AbortSignal;
-    // (undocumented)
-    readonly slots: Map<symbol, unknown>;
-    // (undocumented)
-    readonly teardowns: Array<() => unknown>;
-}
 
 // @public
 export interface FileInfo {
@@ -209,7 +189,6 @@ export function junitReporter(options: JUnitReporterOptions): Reporter;
 // @public
 export interface JUnitReporterOptions {
     readonly name?: string;
-    readonly now?: () => number;
     readonly outputFile?: string;
     readonly stream?: TextSink;
 }
@@ -229,15 +208,11 @@ export function normalizedJsonReporter(options: NormalizedJsonReporterOptions): 
 
 // @public
 export interface NormalizedJsonReporterOptions {
-    readonly ci?: boolean;
-    readonly env?: RunEnvironment;
-    readonly now?: () => number;
     readonly outputFile?: string;
     readonly runner: string;
     readonly runnerVersion: string;
     readonly stream?: TextSink;
     readonly suite: string;
-    readonly unhandledErrors?: UnhandledErrors;
 }
 
 // @public
@@ -316,22 +291,6 @@ export type ReporterHandlers = { readonly [K in keyof ReporterEvents]?: (...args
 
 // @public
 export type RunEndReason = "passed" | "failed" | "interrupted" | "terminated" | "hangup";
-
-// @public
-interface RunEnvironment {
-    // (undocumented)
-    readonly arch: string;
-    // (undocumented)
-    readonly ci: boolean;
-    readonly cpuCount: number;
-    // (undocumented)
-    readonly cpuModel: string;
-    readonly memoryMb: number;
-    readonly node: string;
-    readonly os: string;
-    readonly osRelease: string;
-    readonly runners: Readonly<Record<string, string>>;
-}
 
 // @public
 export interface RunInfo {
@@ -596,18 +555,6 @@ interface StopProgress {
 }
 
 // @public
-interface SuiteHandle {
-    // (undocumented)
-    readonly file: FileHandle;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly parent: SuiteHandle | undefined;
-    // (undocumented)
-    readonly slots: Map<symbol, unknown>;
-}
-
-// @public
 export interface SuiteTask extends TaskBase {
     // (undocumented)
     readonly children: readonly TaskId[];
@@ -646,19 +593,6 @@ export type TaskId = string & {
 };
 
 // @public
-interface TaskInfo {
-    // (undocumented)
-    readonly file: string;
-    readonly fullName: string;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly repeat: number;
-    // (undocumented)
-    readonly retry: number;
-}
-
-// @public
 export type TaskNode = FileTask | SuiteTask | TestTask;
 
 // @public
@@ -685,24 +619,6 @@ export interface TaskResult {
 
 // @public
 export type TaskState = "queued" | "running" | "pass" | "fail" | "skip" | "todo";
-
-// @public
-interface TestRunHandle {
-    addTeardown(fn: () => unknown): void;
-    // (undocumented)
-    readonly ctx: {
-        readonly task: TaskInfo;
-    };
-    // (undocumented)
-    readonly signal: AbortSignal;
-    readonly slots: Map<symbol, unknown>;
-    // (undocumented)
-    readonly state: "running" | "cleanup" | "done";
-    // (undocumented)
-    readonly test: {
-        readonly suite: SuiteHandle;
-    };
-}
 
 // @public
 export interface TestTask extends TaskBase {
@@ -760,9 +676,6 @@ export interface TextStyle {
 
 // @public
 export type UnhandledErrorOrigin = "uncaughtException" | "unhandledRejection" | "late-done" | "late-registration" | "runner";
-
-// @public
-type UnhandledErrors = "fail-run" | "ignore";
 
 // @public
 export function verboseReporter(options: TextReporterOptions): Reporter;

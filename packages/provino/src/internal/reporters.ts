@@ -349,9 +349,6 @@ function blobOptions(options: unknown): BlobChoiceOptions {
  * @internal
  */
 export function parseReporterChoice(choice: unknown): ParsedChoice {
-  const named: unknown = Array.isArray(choice) ? choice[0] : choice
-  const renamed = typeof named === 'string' ? renamedReporterMessage(named) : undefined
-  if (renamed !== undefined) throw new UsageError(renamed)
   if (typeof choice === 'string' && isBuiltInReporter(choice)) {
     if (choice === 'provino') return { kind: 'provino', options: {} }
     if (choice === 'blob') return { kind: 'blob', options: {} }
@@ -373,7 +370,8 @@ export function parseReporterChoice(choice: unknown): ParsedChoice {
     return { kind: 'object', reporter: choice }
   }
   throw new UsageError(
-    `unknown reporter ${describeChoice(choice)}; use ${BUILT_IN_REPORTERS.map((name) => JSON.stringify(name)).join(', ')}, ["normalized-json", { outputFile }], ["junit", { outputFile }], ["html", { outputFile }], ["blob", { outputDir }], ["provino", {}] or a reporter object`,
+    renamedReporterMessage(Array.isArray(choice) ? choice[0] : choice) ??
+      `unknown reporter ${describeChoice(choice)}; use ${BUILT_IN_REPORTERS.map((name) => JSON.stringify(name)).join(', ')}, ["normalized-json", { outputFile }], ["junit", { outputFile }], ["html", { outputFile }], ["blob", { outputDir }], ["provino", {}] or a reporter object`,
   )
 }
 
@@ -733,11 +731,11 @@ export async function reportersFor(
   if (choices !== undefined && !Array.isArray(choices)) {
     throw new UsageError('the reporters option must be an array')
   }
-  const output = detectOutput({
+  const output = outputFor({
     env: context.env,
-    stream: outputStreamOf(context.stderr),
+    stderr: context.stderr,
     ci: context.project.config.ci,
-    ...(context.display?.color === undefined ? {} : { color: context.display.color }),
+    color: context.display?.color,
   })
   const parsed = (choices ?? (await implicitChoices(context, output))).map(parseReporterChoice)
   const blobs = parsed.filter((choice) => choice.kind === 'blob').length

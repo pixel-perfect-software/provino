@@ -19,6 +19,23 @@ describe('takeProvinoFlags (provino jest)', () => {
     assert.equal(takeProvinoFlags(['a.test']).noEmoji, false)
   })
 
+  it('takes the camelCase spellings of its own flags, as provino run does', () => {
+    const taken = takeProvinoFlags([
+      '--mergeReports=out',
+      '--blobDir',
+      'b',
+      '--updateTimings',
+      'a.test',
+    ])
+    assert.equal(taken.mergeReports, 'out')
+    assert.equal(taken.blobDir, 'b')
+    assert.equal(taken.updateTimings, true)
+    assert.deepEqual(taken.rest, ['a.test'])
+    assert.equal(takeProvinoFlags(['--mergeReports']).mergeReports, 'blob-report')
+    // Jest's own `--reporters` is left alone.
+    assert.deepEqual(takeProvinoFlags(['--reporters', 'x']).rest, ['--reporters', 'x'])
+  })
+
   it('takes --merge-reports and --blob-dir, a bare --merge-reports meaning blob-report', () => {
     const taken = takeProvinoFlags(['--merge-reports', 'out', 'a.test', '--blob-dir=b'])
     assert.equal(taken.mergeReports, 'out')

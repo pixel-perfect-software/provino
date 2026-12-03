@@ -32,7 +32,7 @@ export interface CoverageReporterOptions {
   /** Where the failures go (Jest's `console.error`). */
   readonly stderr: TextSink
   /** Whether a console report colours its numbers (Jest: stdout's colour support). */
-  readonly consoleColour: boolean
+  readonly consoleColor: boolean
   /** The failures' colour (Jest's chalk on stdout). */
   readonly style: TextStyle
   readonly texts: CoverageTexts
@@ -79,7 +79,7 @@ export function createCoverageReporter(options: CoverageReporterOptions): Covera
           directory: options.options.directory,
           watermarks: options.options.watermarks,
           stdout: options.stdout,
-          colour: options.consoleColour,
+          colour: options.consoleColor,
           ...(coverage.sources === undefined ? {} : { sources: coverage.sources }),
         })
         written = map
@@ -148,7 +148,7 @@ export function createCoverageRun(run: CoverageRunOptions): {
     options,
     stdout,
     stderr,
-    consoleColour: output.color,
+    consoleColor: output.color,
     style,
     texts: run.texts,
   })

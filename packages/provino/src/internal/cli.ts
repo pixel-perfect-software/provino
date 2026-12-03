@@ -1,12 +1,13 @@
 import { dirname, resolve } from 'node:path'
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util'
 import { ExitCode } from '@provino/orchestrator'
+import type { EnvVars } from '@provino/reporters'
 import type { PoolKind } from '@provino/types'
 import { runCommandOptions } from '../run.ts'
 import type { CommandRunOptions, ReporterChoice, RunOptions } from '../types.ts'
 import { reportAddOnFailure, setAddOnRoot } from './add-on.ts'
 import { detectProject } from './detect.ts'
-import { withMergeDefault } from './merge-flags.ts'
+import { canonicalFlag, PROVINO_FLAG_ALIASES, withMergeDefault } from './merge-flags.ts'
 import type { NativeWatchIo, WatchMode } from './native-watch.ts'
 import { quickAnswer } from './quick.ts'
 import {
@@ -91,18 +92,8 @@ function bailWithCount(args: readonly string[]): string[] {
  */
 const FLAG_ALIASES: ReadonlyMap<string, string> = new Map([
   ['--reporters', '--reporter'],
-  ['--updateTimings', '--update-timings'],
-  ['--mergeReports', '--merge-reports'],
-  ['--blobDir', '--blob-dir'],
+  ...PROVINO_FLAG_ALIASES,
 ])
-
-/** A flag written as one of `FLAG_ALIASES` (`--blobDir out` or `--blobDir=out`) as the flag it stands for. */
-function canonicalFlag(arg: string): string {
-  const equals = arg.indexOf('=')
-  const name = equals < 0 ? arg : arg.slice(0, equals)
-  const canonical = FLAG_ALIASES.get(name)
-  return canonical === undefined ? arg : `${canonical}${equals < 0 ? '' : arg.slice(equals)}`
-}
 
 /** The bytes in each unit a `--workerMemoryLimit` may name: Jest's, decimal for `kb`/`mb`/`gb`, binary for `kib`/`mib`/`gib`. */
 const BYTE_UNITS: Readonly<Record<string, number>> = {
@@ -181,11 +172,10 @@ function parseReporters(
 ): readonly ReporterChoice[] {
   const known: BuiltInReporterName[] = []
   for (const [index, name] of names.entries()) {
-    const renamed = renamedReporterMessage(name)
-    if (renamed !== undefined) throw new UsageError(renamed)
     if (!isBuiltInReporter(name)) {
       throw new UsageError(
-        `unknown reporter "${name}" (use ${BUILT_IN_REPORTERS.join(', ')}) for --reporter`,
+        renamedReporterMessage(name) ??
+          `unknown reporter "${name}" (use ${BUILT_IN_REPORTERS.join(', ')}) for --reporter`,
       )
     }
     if (names.indexOf(name) !== index) {
@@ -240,7 +230,9 @@ export function parseRunArgs(
   try {
     const [flags, tail] = splitAtDashDash(args)
     parsed = parse([
-      ...withMergeDefault(bailWithCount(flags.map(canonicalFlag))).map(longFormOfShortWithEquals),
+      ...withMergeDefault(
+        bailWithCount(flags.map((flag) => canonicalFlag(flag, FLAG_ALIASES))),
+      ).map(longFormOfShortWithEquals),
       ...tail,
     ])
   } catch (error) {
@@ -383,7 +375,7 @@ export interface CliIo {
   readonly stderr?: NodeJS.WritableStream
   readonly cwd?: string
   /** The environment the reporters and `ci` read (the terminal, CI, an agent, colour). Default: the process's. */
-  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly env?: EnvVars
   /** Aborted by the first SIGINT or SIGTERM (the bin's `handleSignals`); the run ends 130 or 143. */
   readonly signal?: AbortSignal
   /** Aborted by the second signal: every worker is killed at once. */

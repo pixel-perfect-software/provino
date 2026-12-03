@@ -31,8 +31,6 @@ export interface JUnitReporterOptions {
   readonly stream?: TextSink
   /** The `name` of `<testsuites>`. Default `provino`. */
   readonly name?: string
-  /** The wall clock, in epoch milliseconds, for each suite's `timestamp`. Default `Date.now`. */
-  readonly now?: () => number
 }
 
 /**
@@ -43,6 +41,8 @@ export interface JUnitReporterOptions {
  */
 export interface HostJUnitReporterOptions extends JUnitReporterOptions {
   readonly report: ReportPolicy
+  /** The wall clock, in epoch milliseconds, for each suite's `timestamp`. Default `Date.now`. */
+  readonly now?: () => number
 }
 
 /** The first line of a message, for the `message` attribute. */

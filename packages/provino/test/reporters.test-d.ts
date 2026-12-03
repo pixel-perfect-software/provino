@@ -8,12 +8,12 @@ import {
   detectOutput,
   dotReporter,
   type EnvVars,
-  evaluatedLazies,
   type GitHubActionsReporterOptions,
   githubActionsReporter,
   type JUnitReporterOptions,
   junitReporter,
-  type LazyEvaluation,
+  type NormalizedJsonReporterOptions,
+  normalizedJsonReporter,
   type OutputEnvironment,
   type Reporter,
   type TextReporterOptions,
@@ -33,8 +33,18 @@ for (const make of [defaultReporter, verboseReporter, dotReporter, agentReporter
 }
 expectTypeOf<keyof GitHubActionsReporterOptions>().toEqualTypeOf<'stream' | 'workspace'>()
 expectTypeOf(githubActionsReporter({ stream: sink })).toEqualTypeOf<Reporter>()
-expectTypeOf<keyof JUnitReporterOptions>().toEqualTypeOf<'outputFile' | 'stream' | 'name' | 'now'>()
+expectTypeOf<keyof JUnitReporterOptions>().toEqualTypeOf<'outputFile' | 'stream' | 'name'>()
 expectTypeOf(junitReporter({ outputFile: 'junit.xml' })).toEqualTypeOf<Reporter>()
+expectTypeOf<keyof NormalizedJsonReporterOptions>().toEqualTypeOf<
+  'outputFile' | 'stream' | 'suite' | 'runner' | 'runnerVersion'
+>()
+expectTypeOf(
+  normalizedJsonReporter({ suite: 's', runner: 'r', runnerVersion: '1' }),
+).toEqualTypeOf<Reporter>()
+// @ts-expect-error the machine and the clock are the host's, not options
+normalizedJsonReporter({ suite: 's', runner: 'r', runnerVersion: '1', now: () => 0 })
+// @ts-expect-error junit's clock is the host's too
+junitReporter({ outputFile: 'junit.xml', now: () => 0 })
 
 // `color`, as the `--color` flag spells it (D235).
 expectTypeOf<OutputEnvironment['color']>().toEqualTypeOf<boolean>()
@@ -42,9 +52,6 @@ expectTypeOf<DetectOptions['color']>().toEqualTypeOf<boolean | undefined>()
 expectTypeOf<DetectOptions['env']>().toEqualTypeOf<EnvVars | undefined>()
 expectTypeOf(detectOutput({ env: { CI: '1' } })).toEqualTypeOf<OutputEnvironment>()
 expectTypeOf<TextStyle['bold']>().toEqualTypeOf<(text: string) => string>()
-
-// The lazy values a failed test evaluated, for a reporter (moved from the `provino` root).
-expectTypeOf(evaluatedLazies).returns.toEqualTypeOf<readonly LazyEvaluation[]>()
 
 // @ts-expect-error the report policy slice is the host's, not an option
 defaultReporter({ stream: sink, report: { displaySeparator: ' > ' } })
@@ -57,10 +64,7 @@ junitReporter({ outputFile: 'junit.xml', report: {} })
 // @ts-expect-error github-actions needs somewhere to write
 githubActionsReporter({})
 
-// The names the freeze removed are gone (D235, B31 item 11), and `evaluatedLazies` left the
-// `provino` root for this entry.
-expectTypeOf<typeof import('provino')>().not.toHaveProperty('evaluatedLazies')
-expectTypeOf<typeof import('provino/reporters')>().not.toHaveProperty('jsonReporter')
+// The names the freeze removed are gone (D235).
 // @ts-expect-error no DefaultReporterOptions alias: it is TextReporterOptions
 type _Default = import('provino/reporters').DefaultReporterOptions
 // @ts-expect-error no Style alias: it is TextStyle

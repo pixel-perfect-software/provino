@@ -207,6 +207,11 @@ describe('usage errors: the message and the usage text on stderr, exit 2', () =>
       ['run', '--config', 'x.mjs', '--outputFile', 'out.json'],
       /--outputFile needs --reporter normalized-json, junit or html/,
     ],
+    [
+      'the renamed json reporter',
+      ['run', '--config', 'x.mjs', '--reporter', 'json'],
+      /no "json" reporter: .*"normalized-json" reporter/,
+    ],
   ]
   for (const [name, args, message] of cases) {
     it(name, async () => {

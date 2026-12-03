@@ -1,4 +1,3 @@
-import type { ProvinoViews } from '@provino/reporters/live'
 import type { Dialect, PoolKind, Reporter, RunSummary } from '@provino/types'
 
 /**
@@ -30,7 +29,12 @@ export interface JUnitChoiceOptions {
  * per folder, after it). The one shape of the reporter's `views`.
  * @public
  */
-export type ProvinoChoiceOptions = ProvinoViews
+export interface ProvinoChoiceOptions {
+  /** Print the files folder by folder, before the end card. */
+  readonly tree?: true
+  /** Print one cell per file, a row per folder, after the end card. */
+  readonly map?: true
+}
 
 /**
  * The options the `html` reporter takes through `run()`.

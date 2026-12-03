@@ -1051,7 +1051,7 @@ describe('the reporters provino run names', () => {
     assert.match(agent.stderr, /^FAIL tests\/bad\.test\.js/m)
   })
 
-  it('normalized-json is the NormalizedRun, and json is refused naming it (D235)', async () => {
+  it('normalized-json is the NormalizedRun, to a file and to stdout (D235)', async () => {
     const project = await makeProject({ 'tests/ok.test.js': passing('ok') })
     const file = join(project.dir, 'out', 'normalized-json.json')
     const ran = await spawnCli(
@@ -1069,12 +1069,6 @@ describe('the reporters provino run names', () => {
       },
     )
     assert.equal((JSON.parse(stdout.stdout) as { success: boolean }).success, true)
-    const refused = await spawnCli(['run', '--config', project.config, '--reporter', 'json'], {
-      cwd: project.dir,
-    })
-    assert.equal(refused.code, 2)
-    assert.equal(refused.stdout, '')
-    assert.match(refused.stderr, /no "json" reporter: .*"normalized-json" reporter/)
   })
 
   it('junit writes the XML to the file, and a failure is a failure element', async () => {
@@ -1374,5 +1368,8 @@ describe('B26 Phase 4: --tree and --map', () => {
       const refused = await outcome({ reporters: [['provino', options as never]] })
       assert.equal(refused.exitCode, 2, refused.text)
     }
+    // `views` is the command line's: a JS caller's one is ignored, so the run prints no tree.
+    const ignored = await outcome({ views: { tree: true } } as never)
+    assert.doesNotMatch(ignored.text, /^└─ ❌ c\.test\.js · /m)
   })
 })

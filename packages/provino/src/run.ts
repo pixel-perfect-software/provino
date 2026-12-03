@@ -76,7 +76,9 @@ async function execute(
  * @public
  */
 export function run(options: RunOptions): Promise<RunResult> {
-  return runCommandOptions(options)
+  // `views` is the command line's; a JS caller names the provino reporter's options instead.
+  const { views: _views, ...rest }: CommandRunOptions = options
+  return runCommandOptions(rest)
 }
 
 /**

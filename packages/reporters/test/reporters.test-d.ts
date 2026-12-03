@@ -14,6 +14,7 @@ import {
   githubActionsReporter,
   type HostGitHubActionsReporterOptions,
   type HostJUnitReporterOptions,
+  type HostNormalizedJsonReporterOptions,
   type HostTextReporterOptions,
   type JUnitReporterOptions,
   junitReporter,
@@ -80,9 +81,9 @@ expectTypeOf(defaultReporter({ stream: sink, report })).toEqualTypeOf<Reporter>(
 expectTypeOf(
   normalizedJsonReporter({ suite: 's', runner: 'r', runnerVersion: '1' }),
 ).toEqualTypeOf<Reporter>()
-expectTypeOf<NormalizedJsonReporterOptions['env']>().toEqualTypeOf<RunEnvironment | undefined>()
-expectTypeOf<NormalizedJsonReporterOptions['ci']>().toEqualTypeOf<boolean | undefined>()
-expectTypeOf<NormalizedJsonReporterOptions['unhandledErrors']>().toEqualTypeOf<
+expectTypeOf<HostNormalizedJsonReporterOptions['env']>().toEqualTypeOf<RunEnvironment | undefined>()
+expectTypeOf<HostNormalizedJsonReporterOptions['ci']>().toEqualTypeOf<boolean | undefined>()
+expectTypeOf<HostNormalizedJsonReporterOptions['unhandledErrors']>().toEqualTypeOf<
   'fail-run' | 'ignore' | undefined
 >()
 // @ts-expect-error -- only the orchestrator's two policy values
@@ -175,9 +176,11 @@ expectTypeOf<DetectOptions['env']>().toEqualTypeOf<EnvVars | undefined>()
 // junit takes the report policy for its separator, and a file or a sink.
 expectTypeOf(junitReporter({ report, outputFile: 'junit.xml' })).toEqualTypeOf<Reporter>()
 expectTypeOf<JUnitReporterOptions['name']>().toEqualTypeOf<string | undefined>()
-expectTypeOf<JUnitReporterOptions['now']>().toEqualTypeOf<(() => number) | undefined>()
+expectTypeOf<HostJUnitReporterOptions['now']>().toEqualTypeOf<(() => number) | undefined>()
 expectTypeOf<HostJUnitReporterOptions['report']>().toEqualTypeOf<ReportPolicy>()
 expectTypeOf<JUnitReporterOptions>().not.toHaveProperty('report')
+expectTypeOf<JUnitReporterOptions>().not.toHaveProperty('now')
+expectTypeOf<NormalizedJsonReporterOptions>().not.toHaveProperty('env')
 // @ts-expect-error junit needs the report policy
 junitReporter({ outputFile: 'junit.xml' })
 // @ts-expect-error the output file is a path
