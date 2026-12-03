@@ -5,6 +5,7 @@
 "@provino/types": minor
 "@provino/lazy": minor
 "@provino/env-node": minor
+"@provino/env-jsdom": minor
 ---
 
 Freeze `provino`'s root, config and environment entries and the Jest dialect's root entry ahead of 1.0. Breaking for 0.x users:
