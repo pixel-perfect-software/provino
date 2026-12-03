@@ -256,8 +256,8 @@ describe('provino --help', () => {
 describe('provino run: summary beside a text reporter', () => {
   const mixed = { 'tests/ok.test.js': passing('works'), 'tests/bad.test.js': failing('breaks') }
 
-  for (const name of ['default', 'verbose', 'agent']) {
-    it(`${name} with summary prints the totals once, and each alone still prints them`, async () => {
+  for (const name of ['default', 'verbose', 'dot', 'agent']) {
+    it(`${name} with summary prints the totals once, last, in either order, and each alone still prints them`, async () => {
       const project = await makeProject(mixed)
       const run = (...reporters: string[]) =>
         spawnCli(
@@ -265,9 +265,19 @@ describe('provino run: summary beside a text reporter', () => {
           { cwd: project.dir },
         )
       const count = (stderr: string) => stderr.match(/^Tests: /gm)?.length ?? 0
-      const beside = await run(name, 'summary')
-      assert.equal(beside.code, 1, beside.stderr)
-      assert.equal(count(beside.stderr), 1, beside.stderr)
+      for (const order of [
+        [name, 'summary'],
+        ['summary', name],
+      ] as const) {
+        const beside = await run(...order)
+        assert.equal(beside.code, 1, beside.stderr)
+        assert.equal(count(beside.stderr), 1, beside.stderr)
+        // The totals come after the failure output, whichever reporter is named first.
+        assert.ok(
+          beside.stderr.indexOf('Tests: ') > beside.stderr.lastIndexOf('bad.test'),
+          beside.stderr,
+        )
+      }
       assert.equal(count((await run('summary')).stderr), 1)
       assert.equal(count((await run(name)).stderr), 1)
     })
