@@ -460,7 +460,13 @@ describe('main', () => {
     // (B27h3), so from the working directory `provino run` would find it and run this suite.
     const cwd = mkdtempSync(join(tmpdir(), 'provino-cli-usage-'))
     onTestFinished(() => rmSync(cwd, { recursive: true, force: true }))
-    for (const argv of [['walk'], ['run'], ['run', '--config', 'c.mjs', '--bad']]) {
+    for (const argv of [
+      ['walk'],
+      ['run'],
+      ['run', '--config', 'c.mjs', '--bad'],
+      ['init', '--force'],
+      ['init', 'here'],
+    ]) {
       const stdout = new Sink()
       const stderr = new Sink()
       assert.equal(await main(argv, { stdout, stderr, cwd }), 2, argv.join(' '))
@@ -468,6 +474,20 @@ describe('main', () => {
       assert.ok(stderr.text.startsWith('Provino: '), stderr.text)
       assert.ok(stderr.text.endsWith(USAGE), 'the usage text follows the message')
     }
+  })
+
+  it('lists init in the usage text and answers init --help with it', async () => {
+    assert.match(USAGE, /^ {2}init /m)
+    const stdout = new Sink()
+    assert.equal(await main(['init', '-h'], { stdout, stderr: new Sink() }), 0)
+    assert.equal(stdout.text, USAGE)
+  })
+
+  it('still takes init as a test path pattern after run', () => {
+    assert.deepEqual(parseRunArgs(['--config', 'c.mjs', 'init']), {
+      type: 'run',
+      options: { config: 'c.mjs', testPathPatterns: ['init'] },
+    })
   })
 
   it('says in the usage text that --pool inline keeps a leaked handle alive', () => {

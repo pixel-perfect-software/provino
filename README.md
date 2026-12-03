@@ -82,7 +82,7 @@ pnpm add -D provino@rc @provino/dialect-jest@rc
 
 ### A native project
 
-Add a `provino.config.ts` and a test that imports from `provino`:
+`pnpm exec provino init` writes the config and an example test that uses `lazy`, an override and `parent()`, and never overwrites a file. Or add a `provino.config.ts` and a test that imports from `provino`:
 
 ```ts
 import { defineConfig } from 'provino/config'
@@ -121,18 +121,19 @@ It reads your `jest.config.*` and transformers, writes snapshot files as Jest do
 
 ## ⌨️ Commands
 
-| Command                             | Description                                                                              |
-| ----------------------------------- | ---------------------------------------------------------------------------------------- |
-| `provino [pattern…]`                | Run the project at the nearest config; a `provino.config.*` wins within a directory       |
-| `provino run [pattern…]`            | Run a native project from its `provino.config.*`; a pattern is a regular expression tried on each test file's path |
-| `provino run --watch`               | Rerun the tests a change reaches; `--watchAll` reruns them all                           |
-| `provino run --coverage`            | Collect coverage, as the config's `coverage` key says                                    |
-| `provino run --reporter <name>`     | Choose the output ([the list](wiki/output.md))                                           |
-| `provino run --shard <i>/<n>`       | Run one shard; add `--timings <file>` to cut by recorded time                            |
-| `provino --help`                    | Every command and option                                                                 |
-| `provino jest [flags] [patterns]`   | Run a Jest project, with Jest's command line and exit codes                              |
-| `provino jest --listTests`          | List the test files without running them                                                 |
-| `provino jest --watch`              | Rerun the tests a change reaches; `--watchAll` reruns them all                           |
+| Command                           | Description                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `provino init`                    | Write a `provino.config.ts` and an example test where no config is found; never overwrites a file                  |
+| `provino [pattern…]`              | Run the project at the nearest config; a `provino.config.*` wins within a directory                                |
+| `provino run [pattern…]`          | Run a native project from its `provino.config.*`; a pattern is a regular expression tried on each test file's path |
+| `provino run --watch`             | Rerun the tests a change reaches; `--watchAll` reruns them all                                                     |
+| `provino run --coverage`          | Collect coverage, as the config's `coverage` key says                                                              |
+| `provino run --reporter <name>`   | Choose the output ([the list](wiki/output.md))                                                                     |
+| `provino run --shard <i>/<n>`     | Run one shard; add `--timings <file>` to cut by recorded time                                                      |
+| `provino --help`                  | Every command and option                                                                                           |
+| `provino jest [flags] [patterns]` | Run a Jest project, with Jest's command line and exit codes                                                        |
+| `provino jest --listTests`        | List the test files without running them                                                                           |
+| `provino jest --watch`            | Rerun the tests a change reaches; `--watchAll` reruns them all                                                     |
 
 ## 🚧 Not in place yet
 

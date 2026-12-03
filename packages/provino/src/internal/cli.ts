@@ -47,6 +47,7 @@ export type RunCommand =
   | { readonly type: 'run'; readonly options: ParsedRunOptions; readonly forceExit?: true }
   | { readonly type: 'jest'; readonly args: readonly string[] }
   | { readonly type: 'vitest'; readonly args: readonly string[] }
+  | { readonly type: 'init' }
   | { readonly type: 'bare'; readonly args: readonly string[] }
 
 function isPoolKind(value: string): value is PoolKind {
@@ -390,12 +391,33 @@ export interface CliIo {
   readonly watchIo?: NativeWatchIo
 }
 
+/** Parses the arguments after `init`: `-h`/`--help` and nothing else; anything more is a `UsageError`. */
+function parseInitArgs(
+  args: readonly string[],
+): Extract<RunCommand, { readonly type: 'help' | 'init' }> {
+  let help: boolean | undefined
+  try {
+    ;({
+      values: { help },
+    } = parseArgs({
+      args: [...args],
+      options: { help: { type: 'boolean', short: 'h' } },
+      strict: true,
+      allowPositionals: false,
+    }))
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error), { cause: error })
+  }
+  return help === true ? { type: 'help' } : { type: 'init' }
+}
+
 /** What `command` and its `args` ask for. */
 function parseCommand(command: string | undefined, args: readonly string[]): RunCommand {
   if (command === undefined) return { type: 'bare', args: [] }
   if (command === 'run') return parseRunArgs(args)
   if (command === 'jest') return { type: 'jest', args }
   if (command === 'vitest') return { type: 'vitest', args }
+  if (command === 'init') return parseInitArgs(args)
   // Anything else is the bare form, as `provino jest <pattern>` is: a flag (`provino --dialect jest
   // -t foo`) or a test path pattern (`provino math`, `provino src/a.test.ts`).
   return { type: 'bare', args: [command, ...args] }
@@ -532,6 +554,16 @@ async function runBareVitest(
   })
 }
 
+/** `provino init`, imported only here: a run loads nothing of it. */
+async function runInitCommand(io: CliIo): Promise<number> {
+  const { runInit } = await import('./init-command.ts')
+  return runInit({
+    stdout: io.stdout ?? process.stdout,
+    stderr: io.stderr ?? process.stderr,
+    cwd: io.cwd ?? process.cwd(),
+  })
+}
+
 async function helpExit(io: CliIo): Promise<number> {
   await (io.stdout ?? process.stdout).write(USAGE)
   return ExitCode.Pass
@@ -551,8 +583,9 @@ function ioOptions(
 }
 
 /**
- * The `provino` command: dispatches on the first argument (`jest`, `vitest`, `run`, or none, which
- * detects the project) and resolves with the exit code. It never rejects and never exits the process.
+ * The `provino` command: dispatches on the first argument (`jest`, `vitest`, `run`, `init`, or none,
+ * which detects the project; these four words are reserved, so a test path pattern that is one
+ * goes through `provino run <pattern>`) and resolves with the exit code. It never rejects and never exits the process.
  * Bad usage prints the message and the usage text to stderr and is exit code 2; `--help` prints
  * the usage text to stdout; a bug in Provino prints its stack and is exit code 1.
  * @internal
@@ -574,6 +607,7 @@ export async function main(argv: readonly string[], io: CliIo = {}): Promise<num
     if (parsed.type === 'bare') return await runBare(parsed.args, io)
     if (parsed.type === 'jest') return await runBareJest(parsed.args, io)
     if (parsed.type === 'vitest') return await runBareVitest(parsed.args, io)
+    if (parsed.type === 'init') return await runInitCommand(io)
     return await runCommand(parsed, io)
   } catch (error) {
     if (error instanceof UsageError) {

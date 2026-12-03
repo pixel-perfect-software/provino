@@ -14,43 +14,62 @@ That is all. There is no Jest dialect to add, and no Jest, Babel or Chai package
 
 ## A first test
 
+`provino init` writes one for you: a `provino.config.ts` and `test/example.test.ts`. It writes nothing when a Provino, Jest or Vitest config is found in the directory or a parent, never overwrites a file, installs nothing and edits no `package.json`.
+
+```bash
+pnpm exec provino init
+```
+
 ```ts
 // provino.config.ts
 import { defineConfig } from 'provino/config'
 
 export default defineConfig({
-  include: ['src/**/*.test.ts'],
+  include: ['test/**/*.test.ts'],
 })
 ```
 
 ```ts
-// src/native.test.ts
-import { describe, expect, fn, it, test } from 'provino'
+// test/example.test.ts
+import { describe, expect, it, lazy } from 'provino'
 
-describe('native', () => {
-  it('adds', () => {
-    expect(1 + 1).toBe(2)
-  })
-  it('records a call', () => {
-    const f = fn()
-    f('a')
-    expect(f.mock.calls).toEqual([['a']])
-  })
-})
+// Values are built when a test first reads them, and each test gets its own.
+const $ = lazy
+  .let('user', () => ({ name: 'Ada' }))
+  .let('greeting', ({ user }) => `Hello, ${user.name}`)
 
-test('an async test', async () => {
-  expect(await Promise.resolve(3)).toBeGreaterThan(2)
+describe('greeting', () => {
+  it('greets the default user', () => {
+    expect($.greeting).toBe('Hello, Ada')
+  })
+
+  describe('for another user', () => {
+    // An override replaces a value in this describe, and parent() reads the one it replaces.
+    $.override('user', (_deps, { parent }) => ({ ...parent(), name: 'Grace' }))
+
+    it('builds the greeting from the overridden user', () => {
+      expect($.greeting).toBe('Hello, Grace')
+    })
+  })
+
+  it('adds punctuation to the greeting', () => {
+    // Data only this test uses stays a plain const.
+    const punctuation = '!'
+    expect(`${$.greeting}${punctuation}`).toBe('Hello, Ada!')
+  })
 })
 ```
+
+`lazy.let(key, fn)` returns `$`, an object whose properties are the values: `fn` receives the values it depends on, and reading `$.greeting` builds it. Data one test uses stays a plain `const` ([when to prefer a plain variable](lazy-variables.md#when-to-prefer-a-plain-variable)).
 
 Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 <!-- capture: a real run of this project (--reporter provino, since a pipe gets the default reporter); the lines are the ones a terminal ends with -->
 ```console
-✅ src/native.test.ts · 3 tests · 28ms
+✅ test/example.test.ts · 3 tests · 25ms
 
-🎉 3 tests passed in 1 file · 166ms
-🐢 slowest: src/native.test.ts 28ms
+🎉 3 tests passed in 1 file · 394ms
+🐢 slowest: test/example.test.ts 25ms
 ```
 
 `provino` with no command finds the config and runs it. Both take the flags of `provino run` (`provino --help`). [Output](output.md) says what a run prints, on a terminal and elsewhere.
@@ -66,7 +85,7 @@ Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 ## File arguments
 
-`provino run [pattern…]` (and bare `provino [pattern…]`) runs only the files whose path matches a pattern. A pattern is a case-insensitive regular expression tested against the path, as Jest's test path patterns are, so `src/a.test.ts` and `__tests__/a/b.test.ts` both work, and two patterns select the union of what each matches. A first word that is not a command (`run`, `jest`, `vitest`) is a pattern for the bare form: `provino math` runs the files with `math` in their path, and a mistyped command reads as a pattern that matches nothing, which the message names.
+`provino run [pattern…]` (and bare `provino [pattern…]`) runs only the files whose path matches a pattern. A pattern is a case-insensitive regular expression tested against the path, as Jest's test path patterns are, so `src/a.test.ts` and `__tests__/a/b.test.ts` both work, and two patterns select the union of what each matches. A first word that is not a command (`run`, `jest`, `vitest`, `init`) is a pattern for the bare form: `provino math` runs the files with `math` in their path (a pattern that is a command word goes through `run`: `provino run init`), and a mistyped command reads as a pattern that matches nothing, which the message names.
 
 - A run whose patterns match no file is the no-tests outcome: exit 1, with the patterns named; `--passWithNoTests` passes it. A pattern that isn't a valid regular expression is a usage error (exit 2).
 - With `--watch`, every rerun, a related one included, stays inside the patterns.
