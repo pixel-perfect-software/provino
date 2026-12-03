@@ -110,7 +110,7 @@ interface Way {
 const WAYS: Readonly<Record<'run' | 'jest', Way>> = {
   run: {
     command: ['run', '--config', 'provino.config.mjs', '--maxWorkers', '2'],
-    json: (file) => ['--reporter', 'json', '--outputFile', file],
+    json: (file) => ['--reporter', 'normalized-json', '--outputFile', file],
     blob: ['--reporter', 'blob'],
     usage: 2,
     read: async (dir, file) => untimed(await readJson(dir, file)),

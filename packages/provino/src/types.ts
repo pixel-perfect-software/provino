@@ -1,4 +1,3 @@
-import type { TextSink } from '@provino/reporters'
 import type { ProvinoViews } from '@provino/reporters/live'
 import type { Dialect, PoolKind, Reporter, RunSummary } from '@provino/types'
 
@@ -58,11 +57,12 @@ export interface BlobChoiceOptions {
 }
 
 /**
- * One reporter for `run()`: a built-in by name, `json` (or its older name `normalized-json`) or
- * `junit` with options, or a reporter object (`defineReporter` from `@provino/reporters`).
+ * One reporter for `run()`: a built-in by name, `normalized-json` or `junit` with options, or a
+ * reporter object (`defineReporter` from `provino/reporters`).
  *
  * - `default`, `verbose`, `dot`, `agent`: text on `stderr`.
- * - `json`, `normalized-json`: the `NormalizedRun` document, on `stdout` or in `outputFile`.
+ * - `normalized-json`: the `NormalizedRun` document, on `stdout` or in `outputFile`. There is no
+ *   `json` reporter: the name is refused with a usage error that names this one.
  * - `junit`: JUnit XML, on `stdout` or in `outputFile`.
  * - `github-actions`: error annotations on `stderr`.
  * - `summary`: the totals alone, on `stderr`.
@@ -82,14 +82,13 @@ export type ReporterChoice =
   | 'agent'
   | 'github-actions'
   | 'summary'
-  | 'json'
   | 'normalized-json'
   | 'junit'
   | 'provino'
   | 'html'
   | 'blob'
   | readonly ['blob', BlobChoiceOptions]
-  | readonly ['json' | 'normalized-json', NormalizedJsonChoiceOptions]
+  | readonly ['normalized-json', NormalizedJsonChoiceOptions]
   | readonly ['junit', JUnitChoiceOptions]
   | readonly ['provino', ProvinoChoiceOptions]
   | readonly ['html', HtmlChoiceOptions]
@@ -124,13 +123,6 @@ export interface RunOptions {
   readonly reporters?: readonly ReporterChoice[]
   /** `false`: the `provino` reporter draws plain symbols, not emoji (`--no-emoji`). Default: emoji where the terminal draws them. */
   readonly emoji?: false
-  /**
-   * `--tree` and `--map`: views of the `provino` reporter. With `reporters` left out they choose
-   * `provino` in place of `default`, wherever the run is (the environment still adds
-   * `github-actions`); with `provino` among `reporters` they are its options; with other reporters
-   * named and not `provino` the run is a usage error.
-   */
-  readonly views?: ProvinoChoiceOptions
   /** Whether this is a CI run. Default: the `CI` environment variable is set, and not `false` or `0`. */
   readonly ci?: boolean
   /**
@@ -175,8 +167,11 @@ export interface RunOptions {
   readonly mergeReports?: string
   /** Order the run by, and record it in, the results cache. Default `true`. */
   readonly cache?: boolean
-  /** Where the `normalized-json` reporter writes without an `outputFile`. Default: `process.stdout`. */
-  readonly stdout?: TextSink
+  /**
+   * Where the `normalized-json` and `junit` reporters write without an `outputFile`. Default:
+   * `process.stdout`.
+   */
+  readonly stdout?: NodeJS.WritableStream
   /** Where the `default` reporter, usage errors and the workers' own stderr go. Default: `process.stderr`. */
   readonly stderr?: NodeJS.WritableStream
   /**
@@ -229,6 +224,18 @@ export interface RunOptions {
    * an unsharded run.
    */
   readonly updateTimings?: boolean
+}
+
+/**
+ * What the command line hands `run()` beside `RunOptions`: `--tree` and `--map`, the views of the
+ * `provino` reporter. With no reporter named they choose `provino` in place of `default`, wherever
+ * the run is (the environment still adds `github-actions`); with `provino` among `reporters` they
+ * are its options; with other reporters named and not `provino` the run is a usage error. A
+ * caller of `run()` names `['provino', { tree: true }]` in `reporters` instead.
+ * @internal
+ */
+export interface CommandRunOptions extends RunOptions {
+  readonly views?: ProvinoChoiceOptions
 }
 
 /**

@@ -15,7 +15,7 @@ import {
 } from '@provino/orchestrator'
 import { isCi } from '@provino/reporters'
 import type { FileFilter } from '@provino/types'
-import type { RunOptions } from '../types.ts'
+import type { CommandRunOptions, RunOptions } from '../types.ts'
 import { addOnSpecifier, reportAddOnFailure } from './add-on.ts'
 import { builtInDialects, ENVIRONMENTS, NATIVE_RUNTIME } from './built-ins.ts'
 import { usageMessage } from './describe.ts'
@@ -222,7 +222,7 @@ export async function reportNoMatch(
  * @internal
  */
 export function executeOptionsOf(
-  options: RunOptions,
+  options: CommandRunOptions,
   resolved: ResolvedRun,
   stdout: NonNullable<RunOptions['stdout']>,
   stderr: NonNullable<RunOptions['stderr']>,

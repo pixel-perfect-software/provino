@@ -11,7 +11,6 @@ export const BUILT_IN_REPORTERS = [
   'verbose',
   'dot',
   'agent',
-  'json',
   'normalized-json',
   'junit',
   'github-actions',
@@ -48,7 +47,6 @@ export type BuiltInReporterName = (typeof BUILT_IN_REPORTERS)[number]
  * @internal
  */
 export const DOCUMENT_REPORTERS = {
-  json: null,
   'normalized-json': null,
   junit: null,
   html: 'provino-report.html',
@@ -59,6 +57,25 @@ export const DOCUMENT_REPORTERS = {
  * @internal
  */
 export type DocumentReporterName = keyof typeof DOCUMENT_REPORTERS
+
+/**
+ * The names `run()` and `provino run` once took for a reporter and refuse now, each with the name
+ * to use (D235: `json` is `normalized-json`; under `provino jest`, `--json` is Jest's own document).
+ * @internal
+ */
+export const RENAMED_REPORTERS: Readonly<Record<string, string>> = { json: 'normalized-json' }
+
+/**
+ * The refusal for a reporter name in `RENAMED_REPORTERS`, naming the one to use; `undefined` for
+ * any other name.
+ * @internal
+ */
+export function renamedReporterMessage(name: string): string | undefined {
+  const now = Object.hasOwn(RENAMED_REPORTERS, name) ? RENAMED_REPORTERS[name] : undefined
+  return now === undefined
+    ? undefined
+    : `there is no "${name}" reporter: Provino's JSON document is the "${now}" reporter (under provino jest, --json is Jest's)`
+}
 
 /**
  * Whether `name` is a built-in reporter.

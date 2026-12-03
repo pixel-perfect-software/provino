@@ -65,7 +65,16 @@ function startListing(packageDir: string): Listing {
   const tmp = scratchDir('listing-tmp')
   const child = spawn(
     process.execPath,
-    [BIN, 'run', '--reporter', 'json', '--outputFile', report, '-t', 'NO TEST HAS THIS NAME'],
+    [
+      BIN,
+      'run',
+      '--reporter',
+      'normalized-json',
+      '--outputFile',
+      report,
+      '-t',
+      'NO TEST HAS THIS NAME',
+    ],
     {
       cwd: packageDir,
       timeout: 120_000,

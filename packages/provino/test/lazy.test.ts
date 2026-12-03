@@ -310,7 +310,7 @@ describe('lazy variables on the built package', () => {
         '--pool',
         'forks',
         '--reporter',
-        'json',
+        'normalized-json',
       ],
       { cwd: dir, env: ENV },
     )
@@ -328,7 +328,15 @@ describe('lazy variables on the built package', () => {
   test('provino run in the inline pool', async () => {
     const dir = await project({ 'tests/memo.test.ts': MEMO, 'tests/shared.test.ts': SHARED })
     const run = runBuilt(
-      ['run', '--config', 'provino.config.mjs', '--pool', 'inline', '--reporter', 'json'],
+      [
+        'run',
+        '--config',
+        'provino.config.mjs',
+        '--pool',
+        'inline',
+        '--reporter',
+        'normalized-json',
+      ],
       { cwd: dir, env: ENV },
     )
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)
@@ -359,7 +367,7 @@ describe('lazy variables on the built package', () => {
         '--pool',
         'threads',
         '--reporter',
-        'json',
+        'normalized-json',
       ],
       { cwd: dir, env: ENV },
     )
@@ -393,7 +401,7 @@ describe('lazy variables on the built package', () => {
         '--maxFilesPerWorker',
         '1',
         '--reporter',
-        'json',
+        'normalized-json',
       ],
       { cwd: dir, env: ENV },
     )
@@ -413,7 +421,7 @@ describe('lazy variables on the built package', () => {
   test('a jsdom file', async () => {
     const dir = await project(FILES)
     const run = runBuilt(
-      ['run', '--config', 'jsdom.config.mjs', '--reporter', 'json', '--pool', 'forks'],
+      ['run', '--config', 'jsdom.config.mjs', '--reporter', 'normalized-json', '--pool', 'forks'],
       { cwd: dir, env: ENV },
     )
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`)

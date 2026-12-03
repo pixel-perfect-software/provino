@@ -108,7 +108,7 @@ describe('node --test as the baseline', () => {
         ['live > y', 'fail', false],
       ],
     )
-    // What a real `provino run --reporter json` listed for the same file once migrated (recorded
+    // What a real `provino run --reporter normalized-json` listed for the same file once migrated (recorded
     // 2026-11-22): the skipped suite's tests are listed, as skipped.
     const provino: readonly (readonly [string, string])[] = [
       ['skipped suite > child a', 'skipped'],
