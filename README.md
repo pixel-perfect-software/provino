@@ -146,6 +146,7 @@ If a native test gives a wrong result, or a test passes under Jest and fails und
 
 - [Provino-native projects](wiki/native.md): the config, the test API, mocks, watch mode, and what isn't there yet.
 - [Why Provino](wiki/why-provino.md): the problem, the goal, and the go/no-go bar.
+- [Migrating to Provino](wiki/migrating.md): step-by-step checklists from Jest, Vitest and `node:test`.
 - [Jest compatibility](wiki/compatibility.md): what `provino jest` runs as it is, and every gap.
 - [Output](wiki/output.md): the terminal view, its flags, and the HTML report.
 - [Lazy variables](wiki/lazy-variables.md): `lazy`, scopes, shared examples.
