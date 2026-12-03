@@ -1,7 +1,5 @@
-// @provino/dialect-jest: the Jest 30.5 dialect. B08 has its `expect` slice; B10 has the `Dialect`
-// value (`jestDialect`) with Jest's policy values, each backed by recorded ground truth since
-// B14a's T1.7, and the globals it injects. The config reader, the CLI flags and the facades come with T11.x (B14, B17).
-export { type JestDialectOptions, jestDialect, jestPolicy } from './dialect.ts'
-export { jestExpectPolicy } from './expect-policy.ts'
-export { jestHoistPolicy } from './hoist-policy.ts'
-export { jestMockPolicy } from './mock-policy.ts'
+// @provino/dialect-jest: the Jest 30.5 dialect, an add-on of `provino` (D187). The root entry is
+// what a user writes: `JestDialectOptions` and the registration that makes `dialect: 'jest'` type-check
+// (`import type {} from '@provino/dialect-jest'` in a config). The dialect's values (`jestDialect`
+// and its policy) are `./internal/dialect`'s: `provino` reads them, and they carry no semver (D234).
+export type { JestDialectOptions } from './options.ts'

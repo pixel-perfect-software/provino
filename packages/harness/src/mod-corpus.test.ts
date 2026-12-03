@@ -11,7 +11,7 @@
 // block below).
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { jestHoistPolicy, jestPolicy } from '@provino/dialect-jest'
+import { jestHoistPolicy, jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import { resolvePolicy } from '@provino/policy'
 import { describe, test } from 'provino'
 import {

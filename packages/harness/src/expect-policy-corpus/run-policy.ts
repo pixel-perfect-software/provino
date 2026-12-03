@@ -10,7 +10,7 @@
 // process (`child.ts`).
 import { pathToFileURL } from 'node:url'
 import { createRuntime, currentTest } from '@provino/core'
-import { jestMockPolicy } from '@provino/dialect-jest'
+import { jestMockPolicy } from '@provino/dialect-jest/internal/dialect'
 import { jestGlobals } from '@provino/dialect-jest/internal/runtime'
 import {
   createEndOfTest,

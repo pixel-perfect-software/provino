@@ -94,8 +94,8 @@ function nativeRuntime(served: string): NativeRuntimeRefs {
  */
 export async function builtInDialects(root: string): Promise<readonly Dialect[]> {
   try {
-    const { jestDialect }: typeof import('@provino/dialect-jest') = await import(
-      addOnSpecifier('jest', '', root)
+    const { jestDialect }: typeof import('@provino/dialect-jest/internal/dialect') = await import(
+      addOnSpecifier('jest', '/internal/dialect', root)
     )
     return [jestDialect]
   } catch (error) {

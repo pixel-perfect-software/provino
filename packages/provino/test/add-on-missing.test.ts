@@ -167,6 +167,29 @@ describe('provino installed without an add-on (B27f, D187)', () => {
     )
   })
 
+  test("an older add-on without ./internal/dialect, named by a provino.config's dialect: 'jest', is the version line", () => {
+    const pkg = alone()
+    // `provino run` reads the dialect's values from `./internal/dialect`; an add-on from before it
+    // existed (its root held them) must get the version answer, not Node's missing-subpath error.
+    const dir = project(pkg, {
+      'provino.config.ts': "export default { dialect: 'jest', include: ['*.test.js'] }\n",
+      'a.test.js': jestTest,
+      'node_modules/@provino/dialect-jest/package.json': JSON.stringify({
+        name: '@provino/dialect-jest',
+        version: '0.0.1',
+        type: 'module',
+        exports: { '.': { import: './index.js' } },
+      }),
+      'node_modules/@provino/dialect-jest/index.js': "throw new Error('the old add-on loaded')\n",
+    })
+    const run = bin(pkg, dir, ['run'])
+    assert.equal(run.status, 1, run.stderr)
+    assert.equal(
+      run.stderr,
+      `Provino: @provino/dialect-jest 0.0.1 is installed, but provino is ${VERSION}: pnpm add -D @provino/dialect-jest@${VERSION}\n`,
+    )
+  })
+
   test('the control: a native project runs with no add-on installed', () => {
     const pkg = alone()
     const dir = project(pkg, {

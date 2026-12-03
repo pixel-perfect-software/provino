@@ -5,7 +5,7 @@
 // lives on this value. The same goes for the command line (T11.7, B14c): `jestCli` parses Jest's
 // flags, `jestFlags` lists them.
 
-import { jestDialect } from '@provino/dialect-jest'
+import { jestDialect } from '@provino/dialect-jest/internal/dialect'
 import type {
   ConfigReader,
   ConfigSource,
