@@ -141,16 +141,19 @@ describe('the registries are one module to a user (REGISTRY_MODULE)', () => {
       '',
     ].join('\n')
     const shared = shareRegistries(code)
-    assert.deepEqual(shared.cut, ['DialectRegistry', 'PluginRegistry'])
+    // `PluginRegistry` is no registry `provino/config` exports: it stays where it is.
+    assert.deepEqual(shared.cut, ['DialectRegistry'])
     assert.equal(
       shared.code,
       [
         '/// <reference types="node" />',
         '/// <reference lib="esnext" />',
-        `import type { DialectRegistry, PluginRegistry } from "${REGISTRY_MODULE}";`,
+        `import type { DialectRegistry } from "${REGISTRY_MODULE}";`,
         '/** Another type. */',
         'interface Kept {}',
         'interface Between {}',
+        '/** Plugins by name. */',
+        'export interface PluginRegistry {}',
         'interface DialectRegistryTwo {}',
         '',
       ].join('\n'),
@@ -168,13 +171,10 @@ describe('the registries are one module to a user (REGISTRY_MODULE)', () => {
     const [plugin] = sharedRegistries()
     const generate = (plugin as unknown as { generateBundle: Generate }).generateBundle
     const chunk = (code: string) => ({ type: 'chunk', fileName: 'index.d.ts', code })
-    const only = { 'index.d.ts': chunk('interface DialectRegistry {}\n') }
-    assert.throws(() => generate({}, only), /PluginRegistry.*update shareRegistries/)
-    const both = {
-      'a.d.ts': chunk('interface DialectRegistry {}\n'),
-      'b.d.ts': { ...chunk('interface PluginRegistry {}\n'), fileName: 'b.d.ts' },
-    }
-    generate({}, both)
-    assert.match(String(Object.values(both)[0]?.code), /^import type \{ DialectRegistry \} from/)
+    const none = { 'index.d.ts': chunk('interface PluginRegistry {}\n') }
+    assert.throws(() => generate({}, none), /DialectRegistry.*update shareRegistries/)
+    const found = { 'a.d.ts': chunk('interface DialectRegistry {}\n') }
+    generate({}, found)
+    assert.match(String(Object.values(found)[0]?.code), /^import type \{ DialectRegistry \} from/)
   })
 })

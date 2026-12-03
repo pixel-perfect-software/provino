@@ -7,6 +7,7 @@ import type {
   ConfigResolve,
   ConfigTimeouts,
   CoverageReporterName,
+  DialectKeys,
   GlobalsFactory,
   MatcherTableFactory,
   ModuleRef,
@@ -51,6 +52,9 @@ expectTypeOf<ConfigResolve['tsconfig']>().not.toEqualTypeOf<false | string | und
 expectTypeOf<
   'timeouts' | 'resolve' | 'environmentOptions' | 'pool' | 'maxWorkers' | 'execArgv'
 >().toExtend<ReservedConfigKey>()
+// Every key of the config is reserved but the dialects' own option keys: a new key must be listed
+// in `ReservedConfigKey`, or this fails.
+expectTypeOf<keyof ProvinoConfigInput>().toEqualTypeOf<ReservedConfigKey | keyof DialectKeys>()
 // A project's own keys cover the per-project ones; the run's keys are the top level's only.
 expectTypeOf<ProjectConfig>().toHaveProperty('timeouts')
 expectTypeOf<ProjectConfig>().toHaveProperty('resolve')

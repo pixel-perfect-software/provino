@@ -604,7 +604,7 @@ describe('resolveProject', () => {
     })
 
     test('is the config’s, as the table’s ref', async () => {
-      const project = await resolveWith({ environment: 'dom' })
+      const project = await resolveWith({ environment: 'dom' as never })
       assert.equal(project.environment, 'dom')
       assert.deepEqual(project.config.environment, { ...DOM_ENV, options: {} })
     })
@@ -628,8 +628,14 @@ describe('resolveProject', () => {
     })
 
     test('an inherited property name is not an environment', async () => {
-      await rejectsWith(resolveWith({ environment: 'toString' }), 'CONFIG_UNKNOWN_ENVIRONMENT')
-      await rejectsWith(resolveWith({ environment: 'constructor' }), 'CONFIG_UNKNOWN_ENVIRONMENT')
+      await rejectsWith(
+        resolveWith({ environment: 'toString' as never }),
+        'CONFIG_UNKNOWN_ENVIRONMENT',
+      )
+      await rejectsWith(
+        resolveWith({ environment: 'constructor' as never }),
+        'CONFIG_UNKNOWN_ENVIRONMENT',
+      )
     })
 
     test('an empty table has no environments', async () => {
@@ -643,9 +649,20 @@ describe('resolveProject', () => {
 
   describe('isolation', () => {
     test('is the config’s when it gives one', async () => {
-      for (const tier of ['none', 'registry', 'realm', 'process'] as const) {
+      for (const tier of ['none', 'registry', 'process'] as const) {
         assert.equal((await resolveWith({ isolation: tier })).isolation, tier)
       }
+    })
+
+    test('`realm` is CONFIG_UNSUPPORTED before any worker starts: the tier is not built', async () => {
+      const error = await rejectsWith(
+        resolveWith({ isolation: 'realm' as never }),
+        'CONFIG_UNSUPPORTED',
+      )
+      assert.equal(
+        error.message,
+        'config key "isolation" can\'t be "realm" yet; use one of "none", "registry", "process"',
+      )
     })
 
     test('is the policy’s per-environment default, else its default', async () => {
@@ -661,17 +678,24 @@ describe('resolveProject', () => {
       const options = { dialects: [perEnvironment] }
       const dialect = 'per-env' as never
       assert.equal((await resolveWith({ dialect }, options)).isolation, 'none')
-      assert.equal((await resolveWith({ dialect, environment: 'dom' }, options)).isolation, 'realm')
       assert.equal(
-        (await resolveWith({ dialect, environment: 'dom', isolation: 'registry' }, options))
-          .isolation,
+        (await resolveWith({ dialect, environment: 'dom' as never }, options)).isolation,
+        'realm',
+      )
+      assert.equal(
+        (
+          await resolveWith(
+            { dialect, environment: 'dom' as never, isolation: 'registry' },
+            options,
+          )
+        ).isolation,
         'registry',
       )
     })
 
     test('doesn’t take an inherited property of byEnvironment for an entry', async () => {
       const project = await resolveWith(
-        { environment: 'constructor' },
+        { environment: 'constructor' as never },
         { environments: { ...ENVIRONMENTS, constructor: NODE_ENV } },
       )
       assert.equal(project.isolation, 'registry')
@@ -1076,7 +1100,10 @@ describe('resolveProject', () => {
       const options = { dialects: [custom] }
       const node = await resolveWith({ dialect: 'conditions' as never }, options)
       assert.deepEqual(node.config.loader.conditions, ['for-node', 'custom'])
-      const dom = await resolveWith({ dialect: 'conditions' as never, environment: 'dom' }, options)
+      const dom = await resolveWith(
+        { dialect: 'conditions' as never, environment: 'dom' as never },
+        options,
+      )
       assert.deepEqual(dom.config.loader.conditions, ['for-dom', 'custom'])
     })
 
@@ -1127,8 +1154,10 @@ describe('resolveProject', () => {
 
   describe('keys that have no owner yet', () => {
     const CASES: readonly (readonly [string, ProvinoConfigInput])[] = [
-      ['plugins', { plugins: [{ name: 'p' }] as never }],
-      ['alsoServe', { alsoServe: ['x'] as never }],
+      // Gone from the types (plugins are not built), still refused at run time: a config written
+      // before the keys left keeps failing by name, never ignored.
+      ['plugins', { plugins: [{ name: 'p' }] } as never],
+      ['alsoServe', { alsoServe: ['x'] } as never],
     ]
     for (const [key, input] of CASES) {
       test(`a non-empty \`${key}\` is CONFIG_UNSUPPORTED, naming the key and no task`, async () => {

@@ -150,8 +150,11 @@ export type PluginList = Extract<NonNullable<UserConfig['plugins']>, readonly un
 /** The module a user's program resolves the registries from: `provino/config` exports them. */
 export const REGISTRY_MODULE: string = `${UMBRELLA}/config`
 
-/** The registries a program fills by declaration merging, and that `REGISTRY_MODULE` exports. */
-export const REGISTRIES: readonly string[] = ['DialectRegistry', 'PluginRegistry']
+/**
+ * The registries a program fills by declaration merging, and that `REGISTRY_MODULE` exports.
+ * `PluginRegistry` is not one: plugins are not built, and `provino/config` doesn't export it.
+ */
+export const REGISTRIES: readonly string[] = ['DialectRegistry']
 
 const AUGMENTATION_SPECIFIER = /declare module (['"])@provino\/types\1/g
 

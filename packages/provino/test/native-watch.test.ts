@@ -271,6 +271,18 @@ describe('provino run --watch', () => {
     assert.equal(await watch.result, 0)
   })
 
+  it("a config function is called with command 'watch'", async () => {
+    const watch = await start(['--watch'], {
+      config:
+        "export default ({ command }) => ({ include: [command === 'watch' ? 'tests/a.test.ts' : 'tests/**/*.test.ts'] })\n",
+    })
+    await watch.stderr.waitFor(TOTALS, 1)
+    assert.match(watch.stderr.text, /tests\/a\.test\.ts/)
+    assert.doesNotMatch(watch.stderr.text, /tests\/b\.test\.ts/)
+    watch.controller.abort()
+    assert.equal(await watch.result, 0)
+  })
+
   it('a config that no longer loads is said, and the previous one keeps running', async () => {
     const watch = await start(['--watch'])
     await watch.stderr.waitFor(TOTALS, 1)

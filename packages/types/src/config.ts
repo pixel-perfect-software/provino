@@ -10,8 +10,7 @@ import type {
   ModuleScopeFactory,
   NeutralAlias,
 } from './dialect.ts'
-import type { EnvironmentRef, EnvironmentResolver } from './environment.ts'
-import type { PluginRegistry, ProvinoPlugin } from './extensions.ts'
+import type { BuiltinEnvironmentName, EnvironmentRef, EnvironmentResolver } from './environment.ts'
 import type { HoistPolicy } from './hoist.ts'
 import type { IsolationTier } from './isolation.ts'
 import type { TransformClaims } from './loader.ts'
@@ -25,42 +24,6 @@ import type {
 } from './policy/index.ts'
 import type { SerializedModuleMapper } from './resolve.ts'
 import type { ModuleHostFactory } from './transform.ts'
-
-/** The keys `ProjectConfig` adds to `BaseConfig`, apart from dialect and plugin options. */
-interface ProjectKeys {
-  readonly name?: string
-  readonly root?: string
-  /** The project-wide dialect. Without one: the highest `detect` score, else neutral. */
-  readonly dialect?: DialectName
-  /** Further dialects whose imports this project also serves. */
-  readonly alsoServe?: readonly DialectName[]
-}
-
-/** The keys only the top-level config has. */
-interface TopLevelKeys {
-  /**
-   * The run's projects, in one invocation: a glob or a directory (each with an optional
-   * `provino.config.*` of its own), or an inline project. An inline project has no `projects`.
-   */
-  readonly projects?: readonly (ProjectConfig | string)[]
-  /** The pool `provino run` uses when the command line names none. */
-  readonly pool?: PoolKind
-  /** The most workers `provino run` starts when the command line names no number. */
-  readonly maxWorkers?: number
-  /**
-   * Node flags each forked or threaded worker starts with, after the coordinator's own
-   * `process.execArgv`: one argument per entry, the first a flag (`['--conditions=development']`).
-   * Node reads a relative path in a flag from the working directory. A thread refuses V8 flags such
-   * as `--max-old-space-size`, the coordinator's own included (pass them in `NODE_OPTIONS`). An
-   * `inline` pool or an in-band run shares the coordinator's process and ignores the key.
-   */
-  readonly execArgv?: readonly string[]
-  /**
-   * Code coverage for the run. It is the run's own, so a project doesn't take it: one report
-   * directory, one reporter set and one threshold set cover every project.
-   */
-  readonly coverage?: ConfigCoverage
-}
 
 /**
  * The reporters of Istanbul's `istanbul-reports` that `coverage.reporters` names.
@@ -148,12 +111,21 @@ export interface ConfigResolve {
 }
 
 /**
- * Config keys a dialect or plugin can't use as its name. Such a dialect or plugin gets no
- * options key in config, so pick another name. Derived from the config interfaces, so a new
- * config key is reserved automatically.
+ * Config keys a dialect can't use as its name: such a dialect gets no options key in config, so
+ * pick another name. Every key of `ProvinoConfigInput` but the dialects' own (a type test holds
+ * them equal, so a new config key must be listed here).
  * @public
  */
-export type ReservedConfigKey = keyof BaseConfig | keyof ProjectKeys | keyof TopLevelKeys
+export type ReservedConfigKey =
+  | keyof BaseConfig
+  | 'name'
+  | 'root'
+  | 'dialect'
+  | 'projects'
+  | 'pool'
+  | 'maxWorkers'
+  | 'execArgv'
+  | 'coverage'
 
 /**
  * Each registered dialect's options, under its name (`jest: { … }`).
@@ -164,25 +136,16 @@ export type DialectKeys = {
 }
 
 /**
- * Each registered plugin's options, under its name. A plugin named like a dialect yields to the
- * dialect.
- * @public
- */
-export type PluginKeys = {
-  readonly [N in keyof PluginRegistry & string as N extends ReservedConfigKey | DialectName
-    ? never
-    : N]?: PluginRegistry[N]
-}
-
-/**
  * Config keys every project accepts.
  * @public
  */
 export interface BaseConfig {
   readonly include?: readonly string[]
   readonly exclude?: readonly string[]
-  readonly environment?: string
-  readonly isolation?: IsolationTier
+  /** The test environment: `node` (the default), `jsdom` or `happy-dom`. */
+  readonly environment?: BuiltinEnvironmentName
+  /** How much each test file is isolated from the others in its worker. */
+  readonly isolation?: ConfigIsolationTier
   /** Inject the API as globals. */
   readonly globals?: boolean
   /**
@@ -204,20 +167,53 @@ export interface BaseConfig {
    * Provino transforms take it, not a `node_modules` package Node loads itself.
    */
   readonly define?: Readonly<Record<string, JsonValue>>
-  readonly plugins?: readonly ProvinoPlugin[]
 }
+
+/**
+ * The isolation tiers a config may name: `IsolationTier` without `realm`, which is not built yet.
+ * @public
+ */
+export type ConfigIsolationTier = Exclude<IsolationTier, 'realm'>
 
 /**
  * One project's config.
  * @public
  */
-export interface ProjectConfig extends BaseConfig, ProjectKeys, DialectKeys, PluginKeys {}
+export interface ProjectConfig extends BaseConfig, DialectKeys {
+  readonly name?: string
+  readonly root?: string
+  /** The project-wide dialect. Without one: the highest `detect` score, else neutral. */
+  readonly dialect?: DialectName
+}
 
 /**
  * The top-level config in `provino.config.ts`.
  * @public
  */
-export interface ProvinoConfigInput extends ProjectConfig, TopLevelKeys {}
+export interface ProvinoConfigInput extends ProjectConfig {
+  /**
+   * The run's projects, in one invocation: a glob or a directory (each with an optional
+   * `provino.config.*` of its own), or an inline project. An inline project has no `projects`.
+   */
+  readonly projects?: readonly (ProjectConfig | string)[]
+  /** The pool `provino run` uses when the command line names none. */
+  readonly pool?: PoolKind
+  /** The most workers `provino run` starts when the command line names no number. */
+  readonly maxWorkers?: number
+  /**
+   * Node flags each forked or threaded worker starts with, after the coordinator's own
+   * `process.execArgv`: one argument per entry, the first a flag (`['--conditions=development']`).
+   * Node reads a relative path in a flag from the working directory. A thread refuses V8 flags such
+   * as `--max-old-space-size`, the coordinator's own included (pass them in `NODE_OPTIONS`). An
+   * `inline` pool or an in-band run shares the coordinator's process and ignores the key.
+   */
+  readonly execArgv?: readonly string[]
+  /**
+   * Code coverage for the run. It is the run's own, so a project doesn't take it: one report
+   * directory, one reporter set and one threshold set cover every project.
+   */
+  readonly coverage?: ConfigCoverage
+}
 
 /**
  * What `defineConfig` takes and a `provino.config.*` exports by default: the config, or a (maybe
@@ -274,6 +270,7 @@ export interface NativeRuntimeRefs {
  * @public
  */
 export interface ConfigEnv {
+  /** `watch` under `provino run --watch` (each load of the config), else `run`. */
   readonly command: 'run' | 'watch'
   readonly mode: string
 }

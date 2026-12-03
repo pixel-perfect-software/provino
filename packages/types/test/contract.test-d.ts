@@ -13,6 +13,7 @@ import type {
   FormatEachTitle,
   Matcher,
   ModuleRef,
+  PluginRegistry,
   Policy,
   PolicyOverrides,
   ProjectConfig,
@@ -56,8 +57,9 @@ expectTypeOf<DialectName>().toEqualTypeOf<'acme' | 'include'>()
 expectTypeOf<ProjectConfig['acme']>().toEqualTypeOf<AcmeOptions | undefined>()
 // A dialect named like a config key doesn't take over that key.
 expectTypeOf<ProjectConfig['include']>().toEqualTypeOf<readonly string[] | undefined>()
-// Registered plugins' options become config keys too.
-expectTypeOf<ProjectConfig['msw']>().toEqualTypeOf<MswOptions | undefined>()
+// Registered plugins' options are no config keys: plugins are not built, so a config can't name one.
+expectTypeOf<ProjectConfig>().not.toHaveProperty('msw')
+expectTypeOf<PluginRegistry['msw']>().toEqualTypeOf<MswOptions>()
 expectTypeOf(runTest).parameter(0).toEqualTypeOf<CorePolicy>()
 
 // Behaviour keys serialize only as ModuleRefs: closures are stripped from the type.

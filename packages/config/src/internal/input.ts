@@ -1,6 +1,7 @@
 import type {
   BaseConfig,
   ConfigCoverage,
+  ConfigIsolationTier,
   ConfigResolve,
   ConfigTimeouts,
   CoverageReporterName,
@@ -14,10 +15,16 @@ import type {
 } from '@provino/types'
 import { ConfigError } from '../errors.ts'
 
-/** The tiers config may name. */
-const ISOLATION_TIERS: readonly IsolationTier[] = ['none', 'registry', 'realm', 'process']
+/** The tiers config may name (`realm` is `CONFIG_UNSUPPORTED`: not built yet). */
+const ISOLATION_TIERS: readonly ConfigIsolationTier[] = ['none', 'registry', 'process']
 
 const POOL_KINDS: readonly PoolKind[] = ['forks', 'threads', 'inline']
+
+/**
+ * Keys the types no longer have but a config may still hold: each is `CONFIG_UNSUPPORTED` when
+ * set to a non-empty value, so it is never ignored (`parseInput`).
+ */
+const UNSUPPORTED_KEYS: readonly string[] = ['plugins', 'alsoServe']
 
 /** The keys every project reads (`BaseConfig` and the project keys), in the order they are listed in messages. */
 const PROJECT_KEYS: readonly string[] = Object.keys({
@@ -31,12 +38,10 @@ const PROJECT_KEYS: readonly string[] = Object.keys({
   timeouts: true,
   resolve: true,
   define: true,
-  plugins: true,
   name: true,
   root: true,
   dialect: true,
-  alsoServe: true,
-} satisfies Record<keyof BaseConfig | 'name' | 'root' | 'dialect' | 'alsoServe', true>)
+} satisfies Record<keyof BaseConfig | 'name' | 'root' | 'dialect', true>).concat(UNSUPPORTED_KEYS)
 
 /** The keys only the top-level config has. */
 const TOP_LEVEL_KEYS: readonly string[] = Object.keys({
@@ -176,7 +181,7 @@ export interface ParsedInput {
  * Keys that parse but are not supported yet. A non-empty value for one is `CONFIG_UNSUPPORTED`:
  * ignoring it silently would run something other than what the file says.
  */
-const UNSUPPORTED: readonly string[] = ['plugins', 'alsoServe']
+const UNSUPPORTED: readonly string[] = UNSUPPORTED_KEYS
 
 /** Whether a value is a non-null object that is not an array. */
 export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -546,6 +551,12 @@ export function parseInput(
     if (value.length > 0) {
       throw new ConfigError('CONFIG_UNSUPPORTED', `config key "${key}" isn't supported yet`)
     }
+  }
+  if (Reflect.get(input, 'isolation') === 'realm') {
+    throw new ConfigError(
+      'CONFIG_UNSUPPORTED',
+      `config key "isolation" can't be "realm" yet; use one of ${ISOLATION_TIERS.map((t) => `"${t}"`).join(', ')}`,
+    )
   }
   return {
     name: optional(input, 'name', 'a string', isString),

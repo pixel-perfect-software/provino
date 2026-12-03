@@ -14,7 +14,7 @@ import {
   selectFiles,
 } from '@provino/orchestrator'
 import { isCi } from '@provino/reporters'
-import type { FileFilter } from '@provino/types'
+import type { ConfigEnv, FileFilter } from '@provino/types'
 import type { RunOptions } from '../types.ts'
 import { addOnSpecifier, reportAddOnFailure } from './add-on.ts'
 import { builtInDialects, ENVIRONMENTS, NATIVE_RUNTIME } from './built-ins.ts'
@@ -82,11 +82,15 @@ export interface ResolvedRun {
 }
 
 /**
- * Loads `options.config` and resolves its projects. Bad input is a `UsageError` or a
+ * Loads `options.config` and resolves its projects. A config function is called with `command`
+ * (`watch` from the watch loop, each time it loads the config). Bad input is a `UsageError` or a
  * `ConfigError`, which `reportRunError` says.
  * @internal
  */
-export async function resolveRun(options: RunOptions): Promise<ResolvedRun> {
+export async function resolveRun(
+  options: RunOptions,
+  command: ConfigEnv['command'] = 'run',
+): Promise<ResolvedRun> {
   if (typeof options.config !== 'string' || options.config === '') {
     throw new UsageError('run() needs the path of a config file')
   }
@@ -96,7 +100,7 @@ export async function resolveRun(options: RunOptions): Promise<ResolvedRun> {
   // The composition root resolves the environment once; everything below reads this.
   const env = options.env ?? process.env
   const configPath = resolve(cwd, options.config)
-  const input = await loadConfigFile(configPath, { command: 'run', mode: 'test' })
+  const input = await loadConfigFile(configPath, { command, mode: 'test' })
   // The Jest add-on (D187) resolves from the config's directory, for this call only.
   const root = dirname(configPath)
   const resolved = await resolveProjects(input, {
