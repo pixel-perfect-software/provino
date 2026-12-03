@@ -7,6 +7,7 @@ import { runCommandOptions } from '../run.ts'
 import type { CommandRunOptions, ReporterChoice, RunOptions } from '../types.ts'
 import { reportAddOnFailure, setAddOnRoot } from './add-on.ts'
 import { detectProject } from './detect.ts'
+import { runInit } from './init-command.ts'
 import { canonicalFlag, PROVINO_FLAG_ALIASES, withMergeDefault } from './merge-flags.ts'
 import type { NativeWatchIo, WatchMode } from './native-watch.ts'
 import { quickAnswer } from './quick.ts'
@@ -47,6 +48,7 @@ export type RunCommand =
   | { readonly type: 'run'; readonly options: ParsedRunOptions; readonly forceExit?: true }
   | { readonly type: 'jest'; readonly args: readonly string[] }
   | { readonly type: 'vitest'; readonly args: readonly string[] }
+  | { readonly type: 'init'; readonly args: readonly string[] }
   | { readonly type: 'bare'; readonly args: readonly string[] }
 
 function isPoolKind(value: string): value is PoolKind {
@@ -396,6 +398,7 @@ function parseCommand(command: string | undefined, args: readonly string[]): Run
   if (command === 'run') return parseRunArgs(args)
   if (command === 'jest') return { type: 'jest', args }
   if (command === 'vitest') return { type: 'vitest', args }
+  if (command === 'init') return { type: 'init', args }
   // Anything else is the bare form, as `provino jest <pattern>` is: a flag (`provino --dialect jest
   // -t foo`) or a test path pattern (`provino math`, `provino src/a.test.ts`).
   return { type: 'bare', args: [command, ...args] }
@@ -574,6 +577,7 @@ export async function main(argv: readonly string[], io: CliIo = {}): Promise<num
     if (parsed.type === 'bare') return await runBare(parsed.args, io)
     if (parsed.type === 'jest') return await runBareJest(parsed.args, io)
     if (parsed.type === 'vitest') return await runBareVitest(parsed.args, io)
+    if (parsed.type === 'init') return await runInit(parsed.args, io)
     return await runCommand(parsed, io)
   } catch (error) {
     if (error instanceof UsageError) {

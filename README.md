@@ -82,6 +82,8 @@ pnpm add -D provino@rc @provino/dialect-jest@rc
 
 ### A native project
 
+`pnpm exec provino init` writes the config and an example test that uses `lazy`, an override and `parent()`, and never overwrites a file. Or write them yourself:
+
 Add a `provino.config.ts` and a test that imports from `provino`:
 
 ```ts
@@ -123,6 +125,7 @@ It reads your `jest.config.*` and transformers, writes snapshot files as Jest do
 
 | Command                             | Description                                                                              |
 | ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| `provino init`                      | Write a `provino.config.ts` (if there is none) and an example test; never overwrites a file |
 | `provino [pattern…]`                | Run the project at the nearest config; a `provino.config.*` wins within a directory       |
 | `provino run [pattern…]`            | Run a native project from its `provino.config.*`; a pattern is a regular expression tried on each test file's path |
 | `provino run --watch`               | Rerun the tests a change reaches; `--watchAll` reruns them all                           |

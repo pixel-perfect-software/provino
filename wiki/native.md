@@ -10,47 +10,71 @@ Use native for a new project, and for any suite you can move. Already on Jest? [
 pnpm add -D provino@rc
 ```
 
-That is all. There is no Jest dialect to add, and no Jest, Babel or Chai package comes with it. It needs Node.js 22.15 or later, or 24 or later. A jsdom environment needs the `jsdom` package as well (see [the config](#the-config)).
+That is all. `pnpm exec provino init` then writes a config and an example test ([A first test](#a-first-test)). There is no Jest dialect to add, and no Jest, Babel or Chai package comes with it. It needs Node.js 22.15 or later, or 24 or later. A jsdom environment needs the `jsdom` package as well (see [the config](#the-config)).
 
 ## A first test
+
+`provino init` writes one for you: a `provino.config.ts` (only when the directory has no Provino config) and `test/example.test.ts`. It never overwrites a file, installs nothing and edits no `package.json`.
+
+```bash
+pnpm exec provino init
+```
 
 ```ts
 // provino.config.ts
 import { defineConfig } from 'provino/config'
 
 export default defineConfig({
-  include: ['src/**/*.test.ts'],
+  include: ['test/**/*.test.ts'],
 })
 ```
 
 ```ts
-// src/native.test.ts
-import { describe, expect, fn, it, test } from 'provino'
+// test/example.test.ts
+import { describe, expect, it, lazy } from 'provino'
 
-describe('native', () => {
-  it('adds', () => {
-    expect(1 + 1).toBe(2)
-  })
-  it('records a call', () => {
-    const f = fn()
-    f('a')
-    expect(f.mock.calls).toEqual([['a']])
-  })
-})
+// Lazy variables are built the first time a test reads them, and each test gets its own.
+// Use them for the values several tests share, so a test names only what it changes.
+const $ = lazy
+  .let('user', () => ({ name: 'Ada', admin: false }))
+  .let('greeting', ({ user }) => `Hello, ${user.name}`)
 
-test('an async test', async () => {
-  expect(await Promise.resolve(3)).toBeGreaterThan(2)
+describe('greeting', () => {
+  it('is built from the user', () => {
+    expect($.greeting).toBe('Hello, Ada')
+  })
+
+  describe('for an admin', () => {
+    // An override replaces a value for the tests in this describe, and parent() reads the
+    // definition it replaces. Everything that depends on `user` sees the override.
+    $.override('user', (_deps, { parent }) => ({ ...parent(), admin: true }))
+
+    it('changes the user and what is built from it', () => {
+      expect($.user.admin).toBe(true)
+      expect($.greeting).toBe('Hello, Ada')
+    })
+  })
+
+  it('keeps data only this test uses as a plain const', () => {
+    // A value one test uses stays a plain const: a reader sees where it comes from.
+    const shout = 'HELLO, ADA'
+    expect($.greeting.toUpperCase()).toBe(shout)
+  })
 })
 ```
+
+The example leads with `lazy`: a value shared by several tests is defined once, built when a test first reads it, and new for each test. A nested `describe` overrides it, and `parent()` reads the definition it replaces ([Lazy variables](lazy-variables.md)).
+
+Use a plain `const` for data only one test uses. A reader then sees where the value comes from without looking up a definition, and a value no other test shares gains nothing from being lazy.
 
 Run it with `pnpm exec provino`. On a terminal, it ends with:
 
 <!-- capture: a real run of this project (--reporter provino, since a pipe gets the default reporter); the lines are the ones a terminal ends with -->
 ```console
-✅ src/native.test.ts · 3 tests · 28ms
+✅ test/example.test.ts · 3 tests · 25ms
 
-🎉 3 tests passed in 1 file · 166ms
-🐢 slowest: src/native.test.ts 28ms
+🎉 3 tests passed in 1 file · 394ms
+🐢 slowest: test/example.test.ts 25ms
 ```
 
 `provino` with no command finds the config and runs it. Both take the flags of `provino run` (`provino --help`). [Output](output.md) says what a run prints, on a terminal and elsewhere.
