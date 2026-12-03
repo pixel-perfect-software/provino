@@ -628,7 +628,7 @@
     },
     {
       "name": "boundary-api",
-      "comment": "@provino/api (layer 5, runs in worker) may import only: @provino/core, @provino/expect, @provino/lazy, @provino/mock, @provino/policy, @provino/timers, @provino/types.",
+      "comment": "@provino/api (layer 5, runs in worker) may import only: @provino/core, @provino/lazy, @provino/mock, @provino/policy, @provino/timers, @provino/types.",
       "severity": "error",
       "from": {
         "path": "^packages/api/"
@@ -645,8 +645,6 @@
           "^@provino/core$",
           "^packages/lazy/",
           "^@provino/lazy$",
-          "^packages/expect/(?!(?:src/table|test)/)",
-          "^@provino/expect$",
           "^packages/mock/",
           "^@provino/mock$",
           "^packages/timers/",

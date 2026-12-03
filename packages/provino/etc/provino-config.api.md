@@ -44,33 +44,6 @@ export interface ConfigEnv {
 }
 
 // @public
-export class ConfigError extends Error {
-    constructor(code: ConfigErrorCode, message: string, options?: {
-        readonly cause?: unknown;
-        readonly issues?: readonly ConfigIssue[];
-        readonly subject?: string;
-    });
-    // (undocumented)
-    readonly code: ConfigErrorCode;
-    // (undocumented)
-    readonly issues: readonly ConfigIssue[];
-    // (undocumented)
-    override readonly name = "ConfigError";
-    readonly subject: string | undefined;
-}
-
-// @public
-export type ConfigErrorCode = "CONFIG_LOAD_FAILED" | "CONFIG_INVALID" | "CONFIG_UNKNOWN_DIALECT" | "CONFIG_DIALECT_TIE" | "CONFIG_UNKNOWN_ENVIRONMENT" | "CONFIG_UNSUPPORTED" | "CONFIG_UNKNOWN_KEY" | "CONFIG_BAD_DIALECT_OPTIONS";
-
-// @public
-export interface ConfigIssue {
-    // (undocumented)
-    readonly message: string;
-    // (undocumented)
-    readonly path: string;
-}
-
-// @public
 export interface ConfigResolve {
     readonly aliases?: Readonly<Record<string, string>>;
     readonly conditions?: readonly string[];
@@ -112,7 +85,7 @@ interface EnvironmentOptionsMap {
         readonly url?: string;
         readonly width?: number;
         readonly height?: number;
-        readonly settings?: Readonly<Record<string, unknown>>;
+        readonly settings?: Readonly<Record<string, JsonValue>>;
     };
     // (undocumented)
     readonly jsdom: {
@@ -122,14 +95,11 @@ interface EnvironmentOptionsMap {
         readonly pretendToBeVisual?: boolean;
         readonly customExportConditions?: readonly string[];
         readonly standIns?: boolean;
-        readonly jsdom?: Readonly<Record<string, unknown>>;
+        readonly jsdom?: Readonly<Record<string, JsonValue>>;
     };
     // (undocumented)
     readonly node: Record<string, never>;
 }
-
-// @public
-export function formatConfigIssue(issue: ConfigIssue): string;
 
 // @public
 export type IsolationTier = "none" | "registry" | "process";
@@ -167,7 +137,7 @@ export interface ProvinoConfigInput extends ProjectConfig {
 }
 
 // @public
-export type ReservedConfigKey = keyof BaseConfig | "name" | "root" | "dialect" | "projects" | "pool" | "maxWorkers" | "execArgv" | "coverage";
+export type ReservedConfigKey = keyof BaseConfig | "name" | "root" | "dialect" | "projects" | "pool" | "maxWorkers" | "execArgv" | "coverage" | "plugins" | "alsoServe";
 
 // (No @packageDocumentation comment for this package)
 

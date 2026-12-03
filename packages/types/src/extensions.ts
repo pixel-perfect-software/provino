@@ -137,11 +137,3 @@ export interface ProvinoPlugin<Name extends string = string> {
   readonly configResolved?: (config: ProjectConfig) => void | Promise<void>
   readonly teardown?: () => void | Promise<void>
 }
-
-/**
- * Plugin option types by plugin name, which a plugin package augments by declaration merging. Not
- * public, and no config key reads it: plugins are not built.
- * @public
- */
-// biome-ignore lint/suspicious/noEmptyInterface: augmented by plugin packages (declaration merging).
-export interface PluginRegistry {}

@@ -100,11 +100,14 @@ export async function resolveRun(
   // The composition root resolves the environment once; everything below reads this.
   const env = options.env ?? process.env
   const configPath = resolve(cwd, options.config)
-  const input = await loadConfigFile(configPath, { command, mode: 'test' })
+  // One environment for the config and every project's own config file (`watch` under --watch).
+  const configEnv: ConfigEnv = { command, mode: 'test' }
+  const input = await loadConfigFile(configPath, configEnv)
   // The Jest add-on (D187) resolves from the config's directory, for this call only.
   const root = dirname(configPath)
   const resolved = await resolveProjects(input, {
     configPath,
+    env: configEnv,
     dialects: options.dialects ?? [],
     loadDialects: () => builtInDialects(root),
     environments: ENVIRONMENTS,

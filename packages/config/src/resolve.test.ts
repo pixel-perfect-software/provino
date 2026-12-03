@@ -671,7 +671,7 @@ describe('resolveProject', () => {
         version: '1',
         policy: {
           orchestrator: {
-            isolationDefault: { default: 'none', byEnvironment: { dom: 'realm' } },
+            isolationDefault: { default: 'none', byEnvironment: { dom: 'process' } },
           },
         },
       })
@@ -680,7 +680,7 @@ describe('resolveProject', () => {
       assert.equal((await resolveWith({ dialect }, options)).isolation, 'none')
       assert.equal(
         (await resolveWith({ dialect, environment: 'dom' as never }, options)).isolation,
-        'realm',
+        'process',
       )
       assert.equal(
         (
@@ -691,6 +691,33 @@ describe('resolveProject', () => {
         ).isolation,
         'registry',
       )
+    })
+
+    test('a policy whose default is `realm` is CONFIG_UNSUPPORTED too, unless the config names a tier', async () => {
+      const realmDefault = defineDialect({
+        name: 'realm-default',
+        version: '1',
+        policy: {
+          orchestrator: {
+            isolationDefault: { default: 'registry', byEnvironment: { dom: 'realm' } },
+          },
+        },
+      })
+      const options = { dialects: [realmDefault] }
+      const dialect = 'realm-default' as never
+      const error = await rejectsWith(
+        resolveWith({ dialect, environment: 'dom' as never }, options),
+        'CONFIG_UNSUPPORTED',
+      )
+      assert.equal(
+        error.message,
+        'the policy\'s isolation for environment "dom" is "realm", which isn\'t built yet; set config key "isolation" to one of "none", "registry", "process"',
+      )
+      const named = await resolveWith(
+        { dialect, environment: 'dom' as never, isolation: 'registry' },
+        options,
+      )
+      assert.equal(named.isolation, 'registry')
     })
 
     test('doesn’t take an inherited property of byEnvironment for an entry', async () => {

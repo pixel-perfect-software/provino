@@ -34,7 +34,7 @@ This package is installed beside `provino`, not inlined into it: `provino` is it
 
 ## The config reader (`./internal/node`, B14b)
 
-`@provino/dialect-jest/internal/node` reads a Jest config as jest-config 30.5.2 does, step for step, quirks included (D7), and `jestNodeDialect` is `jestDialect` plus `configReader`. `.` can't import `/node` (the manifest has `/node` depending on `.`), so the reader lives on that value, not on `jestDialect`.
+`@provino/dialect-jest/internal/node` reads a Jest config as jest-config 30.5.2 does, step for step, quirks included (D7), and `jestNodeDialect` is `jestDialect` plus `configReader`. `/internal/dialect` can't import `/node` (the manifest has `/node` depending on it), so the reader lives on that value, not on `jestDialect`.
 
 | File | Rebuilt from (jest-config 30.5.2 unless named) | Role |
 |---|---|---|

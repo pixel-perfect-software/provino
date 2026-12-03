@@ -9,7 +9,7 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { type JsdomEnvironmentOptions, jsdomEnvironment } from '@provino/env-jsdom'
+import { type JsdomSetupOptions, jsdomEnvironment } from '@provino/env-jsdom'
 import { leakReport, populateGlobal, snapshotProperties, WINDOW_KEYS } from '@provino/env-shared'
 import { createResolver } from '@provino/resolver'
 import type {
@@ -261,7 +261,7 @@ type JsdomAdapterOptions = JsonObject & { readonly rootDir?: string }
  * jar). `console` is no constructor option: Vitest forwards the virtual console to the console
  * with it and jsdom's default does so without it, as env-jsdom always does.
  */
-function jsdomOptionsOf(options: JsdomAdapterOptions, prepared: unknown): JsdomEnvironmentOptions {
+function jsdomOptionsOf(options: JsdomAdapterOptions, prepared: unknown): JsdomSetupOptions {
   const {
     rootDir: _rootDir,
     html,

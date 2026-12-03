@@ -5,11 +5,6 @@
 ```ts
 
 // @public
-export interface BuiltinEnvironment<Name extends BuiltinEnvironmentName = BuiltinEnvironmentName> {
-    readonly name: Name;
-}
-
-// @public
 export type BuiltinEnvironmentName = keyof EnvironmentOptionsMap;
 
 // @public
@@ -19,7 +14,7 @@ export interface EnvironmentOptionsMap {
         readonly url?: string;
         readonly width?: number;
         readonly height?: number;
-        readonly settings?: Readonly<Record<string, unknown>>;
+        readonly settings?: Readonly<Record<string, JsonValue>>;
     };
     // (undocumented)
     readonly jsdom: {
@@ -29,56 +24,22 @@ export interface EnvironmentOptionsMap {
         readonly pretendToBeVisual?: boolean;
         readonly customExportConditions?: readonly string[];
         readonly standIns?: boolean;
-        readonly jsdom?: Readonly<Record<string, unknown>>;
+        readonly jsdom?: Readonly<Record<string, JsonValue>>;
     };
     // (undocumented)
     readonly node: Record<string, never>;
 }
 
 // @public
-export const happyDomEnvironment: BuiltinEnvironment<"happy-dom">;
-
-// @public
-export class HappyDomEnvironmentError extends Error {
-    constructor(code: HappyDomEnvironmentErrorCode, message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code: HappyDomEnvironmentErrorCode;
-}
-
-// @public
-export type HappyDomEnvironmentErrorCode = "ENV_HAPPY_DOM_NOT_INSTALLED" | "ENV_HAPPY_DOM_NOT_PREPARED" | "ENV_HAPPY_DOM_REALM_UNSUPPORTED";
-
-// @public
 export type HappyDomEnvironmentOptions = EnvironmentOptionsMap["happy-dom"];
-
-// @public
-export const jsdomEnvironment: BuiltinEnvironment<"jsdom">;
-
-// @public
-export class JsdomEnvironmentError extends Error {
-    constructor(code: JsdomEnvironmentErrorCode, message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code: JsdomEnvironmentErrorCode;
-}
-
-// @public
-export type JsdomEnvironmentErrorCode = "ENV_JSDOM_NOT_INSTALLED" | "ENV_JSDOM_NOT_PREPARED" | "ENV_JSDOM_REALM_UNSUPPORTED";
 
 // @public
 export type JsdomEnvironmentOptions = EnvironmentOptionsMap["jsdom"];
 
 // @public
-export const nodeEnvironment: BuiltinEnvironment<"node">;
-
-// @public
-export class NodeEnvironmentError extends Error {
-    constructor(code: NodeEnvironmentErrorCode, message: string, options?: ErrorOptions);
-    // (undocumented)
-    readonly code: NodeEnvironmentErrorCode;
-}
-
-// @public
-export type NodeEnvironmentErrorCode = "ENV_NODE_REALM_UNSUPPORTED";
+type JsonValue = string | number | boolean | null | readonly JsonValue[] | {
+    readonly [key: string]: JsonValue;
+};
 
 // (No @packageDocumentation comment for this package)
 

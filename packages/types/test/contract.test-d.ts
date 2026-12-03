@@ -13,7 +13,6 @@ import type {
   FormatEachTitle,
   Matcher,
   ModuleRef,
-  PluginRegistry,
   Policy,
   PolicyOverrides,
   ProjectConfig,
@@ -31,20 +30,11 @@ interface AcmeOptions {
   readonly strict?: boolean
 }
 
-interface MswOptions {
-  readonly onUnhandled?: 'warn' | 'error'
-}
-
 declare module '@provino/types' {
   interface DialectRegistry {
     acme: AcmeOptions
     // Named like a config key, so it gets no options key (ReservedConfigKey).
     include: { readonly shadowed: true }
-  }
-  interface PluginRegistry {
-    msw: MswOptions
-    // Named like a dialect, so the dialect's options win.
-    acme: { readonly fromPlugin: true }
   }
 }
 
@@ -57,9 +47,6 @@ expectTypeOf<DialectName>().toEqualTypeOf<'acme' | 'include'>()
 expectTypeOf<ProjectConfig['acme']>().toEqualTypeOf<AcmeOptions | undefined>()
 // A dialect named like a config key doesn't take over that key.
 expectTypeOf<ProjectConfig['include']>().toEqualTypeOf<readonly string[] | undefined>()
-// Registered plugins' options are no config keys: plugins are not built, so a config can't name one.
-expectTypeOf<ProjectConfig>().not.toHaveProperty('msw')
-expectTypeOf<PluginRegistry['msw']>().toEqualTypeOf<MswOptions>()
 expectTypeOf(runTest).parameter(0).toEqualTypeOf<CorePolicy>()
 
 // Behaviour keys serialize only as ModuleRefs: closures are stripped from the type.

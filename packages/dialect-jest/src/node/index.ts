@@ -1,7 +1,7 @@
 // @provino/dialect-jest/internal/node: the Jest dialect's coordinator half (B14b). The config reader:
 // find (T11.3), load (T11.4), presets (T11.5), normalize and the neutral projects (T11.6), each a
 // rebuild of `jest-config` 30.5.2 checked against it. `jestNodeDialect` is `jestDialect` with the
-// reader; `.` can't import this entry (the manifest has `/node` depending on `.`), so the reader
+// reader; `./internal/dialect` can't import this entry (the manifest has `/node` depending on it), so the reader
 // lives on this value. The same goes for the command line (T11.7, B14c): `jestCli` parses Jest's
 // flags, `jestFlags` lists them.
 

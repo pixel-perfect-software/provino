@@ -38,14 +38,13 @@ const API_NAMES = [
   'onTestFailed',
 ] as const
 
-const LAZY_NAMES = [
-  'evaluatedLazies',
+/** `provino`'s own exports the namespace serves beside the API. */
+const ENTRY_NAMES = [
   'includeContext',
   'includeExamples',
   'itBehavesLike',
   'LazyError',
   'lazy',
-  // Not a lazy name: the API's error class, served so `instanceof` meets the class the API throws.
   'ProvinoApiError',
   'sharedContext',
   'sharedExamples',
@@ -159,7 +158,7 @@ describe('provinoModuleScope', () => {
     const namespace = served(host)
     assert.deepEqual(
       Object.keys(namespace).sort(),
-      [...API_NAMES, ...OWN_NAMES, ...MODULE_NAMES, ...LAZY_NAMES].sort(),
+      [...API_NAMES, ...OWN_NAMES, ...MODULE_NAMES, ...ENTRY_NAMES].sort(),
     )
     for (const name of API_NAMES) assert.equal(namespace[name], host.api[name], name)
     assert.equal(namespace.expect, host.expect)
@@ -179,7 +178,7 @@ describe('provinoModuleScope', () => {
     assert.ok(Object.isFrozen(a))
     const first = a.provino as Record<string, unknown>
     const second = b.provino as Record<string, unknown>
-    for (const name of [...API_NAMES, ...OWN_NAMES, ...LAZY_NAMES]) {
+    for (const name of [...API_NAMES, ...OWN_NAMES, ...ENTRY_NAMES]) {
       assert.equal(first[name], second[name], name)
     }
     // Only the module-mock members are the module's own: they resolve from it.

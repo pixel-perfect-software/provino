@@ -15,23 +15,24 @@
 // `import 'provino'` loads no `shared.js`, `loading.js` or coordinator chunk. The worker's engine is
 // in those, and a test file reaching `provino` must not load a second copy: a copy of `expect`
 // would have its own matchers and its own state, not the test's.
-import { type ProvinoApi, ProvinoApiError } from '@provino/api'
+import type { ProvinoApi } from '@provino/api'
+// The error class from its own subpath: the barrel would put the native runtime (`worker/api`'s
+// modules) in a chunk this entry shares, which the coordinator loads (`native-load.test.ts`).
+import { ProvinoApiError } from '@provino/api/errors'
 import type { Mocked } from '@provino/mock'
 
-export {
-  type ProvinoApi,
-  ProvinoApiError,
-  type ProvinoApiErrorCode,
-  type ProvinoExpect,
-  type ProvinoMock,
-  type ProvinoMockFactory,
-  type ProvinoMocks,
-  type ProvinoSpyOn,
-  type ProvinoTimers,
+export type {
+  ProvinoApi,
+  ProvinoExpect,
+  ProvinoMock,
+  ProvinoMockFactory,
+  ProvinoMocks,
+  ProvinoSpyOn,
+  ProvinoTimers,
 } from '@provino/api'
+export { ProvinoApiError, type ProvinoApiErrorCode } from '@provino/api/errors'
 export type { FixtureTestApi, SuiteApi, TestApi } from '@provino/core'
 export {
-  evaluatedLazies,
   includeContext,
   includeExamples,
   itBehavesLike,

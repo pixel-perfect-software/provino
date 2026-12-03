@@ -7,7 +7,9 @@ import {
   includeContext,
   includeExamples,
   itBehavesLike,
+  type LAZY_ERROR_CODES,
   type Lazy,
+  type LazyErrorCode,
   lazy,
   type ReservedKey,
   type SharedLazy,
@@ -219,3 +221,8 @@ expectTypeOf($withRepo.db).toEqualTypeOf<Db>()
 // @ts-expect-error TS2345 Property 'db' is missing in type
 includeContext($, repoContext)
 expectTypeOf<Values<{ a: 1 }>>().toEqualTypeOf<{ readonly a: 1 }>()
+
+// `LAZY_ERROR_CODES` lists every `LazyErrorCode` and nothing else, as a literal tuple of 14.
+expectTypeOf<Exclude<LazyErrorCode, (typeof LAZY_ERROR_CODES)[number]>>().toBeNever()
+expectTypeOf<(typeof LAZY_ERROR_CODES)[number]>().toEqualTypeOf<LazyErrorCode>()
+expectTypeOf<(typeof LAZY_ERROR_CODES)['length']>().toEqualTypeOf<14>()

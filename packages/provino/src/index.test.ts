@@ -43,7 +43,6 @@ const EXTRAS = [
   'LazyError',
   'mocked',
   'ProvinoApiError',
-  'evaluatedLazies',
   'includeContext',
   'includeExamples',
   'itBehavesLike',

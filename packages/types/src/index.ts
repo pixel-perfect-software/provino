@@ -133,7 +133,6 @@ export type {
   ContributionContracts,
   ContributionKind,
   ContributionPlacement,
-  PluginRegistry,
   ProvinoPlugin,
   RunsIn,
   SnapshotSerializer,

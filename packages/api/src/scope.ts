@@ -9,7 +9,6 @@
 
 import type { FixtureTestApi } from '@provino/core'
 import {
-  evaluatedLazies,
   includeContext,
   includeExamples,
   itBehavesLike,
@@ -60,11 +59,9 @@ export const PROVINO_SERVED_MODULE: 'provino' = 'provino'
 
 /**
  * `provino`'s own exports beside the API: the lazy variables, which read the lazy runtime's slot
- * when called, and the API's error class, so a served import of `ProvinoApiError` is the class
- * the API throws.
+ * when called, `LazyError`, and `ProvinoApiError`, the class the API throws.
  */
-const LAZY_EXPORTS = {
-  evaluatedLazies,
+const ENTRY_EXPORTS = {
   includeContext,
   includeExamples,
   itBehavesLike,
@@ -205,7 +202,7 @@ export function provinoModuleScope(host: ApiHost): ProvinoModuleScope {
   const scopeOf = (from: string): Readonly<Record<string, unknown>> => {
     const known = scopes.get(from)
     if (known !== undefined) return known
-    const namespace = Object.freeze({ ...api, ...moduleMocksOver(host, from), ...LAZY_EXPORTS })
+    const namespace = Object.freeze({ ...api, ...moduleMocksOver(host, from), ...ENTRY_EXPORTS })
     // The keys of the result are the binding names (none); the served module is not one of them.
     const scope: Readonly<Record<string, unknown>> = Object.freeze(
       Object.defineProperty({}, PROVINO_SERVED_MODULE, { value: namespace, enumerable: false }),

@@ -89,7 +89,6 @@ const EXPORTED_NAMES: Readonly<Record<string, readonly string[]>> = {
     'beforeAll',
     'beforeEach',
     'describe',
-    'evaluatedLazies',
     'expect',
     'fn',
     'importActual',
@@ -123,7 +122,7 @@ const EXPORTED_NAMES: Readonly<Record<string, readonly string[]>> = {
   ],
   'provino/globals': [],
   'provino/globals/native': [],
-  'provino/config': ['ConfigError', 'defineConfig', 'formatConfigIssue'],
+  'provino/config': ['defineConfig'],
   'provino/node': ['run'],
   'provino/reporters': [
     'AGENT_VARIABLES',
@@ -139,14 +138,7 @@ const EXPORTED_NAMES: Readonly<Record<string, readonly string[]>> = {
     'normalizedJsonReporter',
     'verboseReporter',
   ],
-  'provino/environment': [
-    'HappyDomEnvironmentError',
-    'JsdomEnvironmentError',
-    'NodeEnvironmentError',
-    'happyDomEnvironment',
-    'jsdomEnvironment',
-    'nodeEnvironment',
-  ],
+  'provino/environment': [],
 }
 
 /**

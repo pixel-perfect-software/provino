@@ -7,16 +7,13 @@ import { dialectsFor, loadOnce } from './internal/dialect.ts'
 import { isRecord, parseInput } from './internal/input.ts'
 import { kindOf } from './internal/kind.ts'
 import { isDynamicPattern, matchDirectories } from './internal/project-globs.ts'
-import { loadConfigFile } from './load.ts'
+import { DEFAULT_ENV, loadConfigFile } from './load.ts'
 import {
   type ResolvedProject,
   type ResolveProjectOptions,
   resolveProject,
   resolveProjectInput,
 } from './resolve.ts'
-
-/** What `loadConfigFile` is given when the caller gives no `ConfigEnv`. */
-const DEFAULT_ENV: ConfigEnv = Object.freeze({ command: 'run', mode: 'test' })
 
 /**
  * What `resolveProjects` needs besides the config: `resolveProject`'s options, and the

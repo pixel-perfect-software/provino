@@ -12,7 +12,6 @@ import type {
 } from './dialect.ts'
 import type { BuiltinEnvironmentName, EnvironmentRef, EnvironmentResolver } from './environment.ts'
 import type { HoistPolicy } from './hoist.ts'
-import type { IsolationTier } from './isolation.ts'
 import type { TransformClaims } from './loader.ts'
 import type {
   InlineSnapshotWriterFactory,
@@ -113,7 +112,9 @@ export interface ConfigResolve {
 /**
  * Config keys a dialect can't use as its name: such a dialect gets no options key in config, so
  * pick another name. Every key of `ProvinoConfigInput` but the dialects' own (a type test holds
- * them equal, so a new config key must be listed here).
+ * them equal, so a new config key must be listed here), and `plugins` and `alsoServe`, which the
+ * types don't have but a config that sets them still fails on (the loader's list of them is
+ * derived from this type).
  * @public
  */
 export type ReservedConfigKey =
@@ -126,6 +127,8 @@ export type ReservedConfigKey =
   | 'maxWorkers'
   | 'execArgv'
   | 'coverage'
+  | 'plugins'
+  | 'alsoServe'
 
 /**
  * Each registered dialect's options, under its name (`jest: { … }`).

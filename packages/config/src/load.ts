@@ -13,8 +13,8 @@ import {
 } from './internal/oxc-import.ts'
 import { type ResolvedProject, type ResolveProjectOptions, resolveProject } from './resolve.ts'
 
-/** What `loadProject` does when the caller gives no `ConfigEnv`. */
-const DEFAULT_ENV: ConfigEnv = Object.freeze({ command: 'run', mode: 'test' })
+/** The `ConfigEnv` a config is loaded with when the caller gives none. */
+export const DEFAULT_ENV: ConfigEnv = Object.freeze({ command: 'run', mode: 'test' })
 
 /** `require.cache` is Node's CommonJS module cache, which the ESM loader's CommonJS path shares. */
 const nodeRequire = createRequire(import.meta.url)

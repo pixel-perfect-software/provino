@@ -135,13 +135,13 @@ describe('the registries are one module to a user (REGISTRY_MODULE)', () => {
       ' */',
       'interface DialectRegistry {}',
       'interface Between {}',
-      '/** Plugins by name. */',
-      'export interface PluginRegistry {}',
+      '/** Others by name. */',
+      'export interface OtherRegistry {}',
       'interface DialectRegistryTwo {}',
       '',
     ].join('\n')
     const shared = shareRegistries(code)
-    // `PluginRegistry` is no registry `provino/config` exports: it stays where it is.
+    // An empty interface `provino/config` doesn't export is no registry: it stays where it is.
     assert.deepEqual(shared.cut, ['DialectRegistry'])
     assert.equal(
       shared.code,
@@ -152,8 +152,8 @@ describe('the registries are one module to a user (REGISTRY_MODULE)', () => {
         '/** Another type. */',
         'interface Kept {}',
         'interface Between {}',
-        '/** Plugins by name. */',
-        'export interface PluginRegistry {}',
+        '/** Others by name. */',
+        'export interface OtherRegistry {}',
         'interface DialectRegistryTwo {}',
         '',
       ].join('\n'),
@@ -171,7 +171,7 @@ describe('the registries are one module to a user (REGISTRY_MODULE)', () => {
     const [plugin] = sharedRegistries()
     const generate = (plugin as unknown as { generateBundle: Generate }).generateBundle
     const chunk = (code: string) => ({ type: 'chunk', fileName: 'index.d.ts', code })
-    const none = { 'index.d.ts': chunk('interface PluginRegistry {}\n') }
+    const none = { 'index.d.ts': chunk('interface OtherRegistry {}\n') }
     assert.throws(() => generate({}, none), /DialectRegistry.*update shareRegistries/)
     const found = { 'a.d.ts': chunk('interface DialectRegistry {}\n') }
     generate({}, found)

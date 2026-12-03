@@ -20,7 +20,6 @@ import {
 } from 'provino'
 import type {
   ConfigCoverage,
-  ConfigError,
   ConfigResolve,
   ConfigTimeouts,
   CoverageReporterName,
@@ -30,16 +29,11 @@ import type {
   ProjectConfig,
   ProvinoConfigInput,
 } from 'provino/config'
-import {
-  type BuiltinEnvironment,
-  type BuiltinEnvironmentName,
-  type EnvironmentOptionsMap,
-  type HappyDomEnvironmentOptions,
-  happyDomEnvironment,
-  type JsdomEnvironmentOptions,
-  jsdomEnvironment,
-  type NodeEnvironmentError,
-  nodeEnvironment,
+import type {
+  BuiltinEnvironmentName,
+  EnvironmentOptionsMap,
+  HappyDomEnvironmentOptions,
+  JsdomEnvironmentOptions,
 } from 'provino/environment'
 import 'provino/globals'
 import {
@@ -73,7 +67,6 @@ expectTypeOf<keyof typeof import('provino')>().toEqualTypeOf<
   | 'beforeAll'
   | 'beforeEach'
   | 'describe'
-  | 'evaluatedLazies'
   | 'expect'
   | 'fn'
   | 'importActual'
@@ -172,6 +165,8 @@ expectTypeOf(
 new ProvinoApiError('describe', 'PROVINO_NO_WORKER_API')
 // @ts-expect-error not a code
 new ProvinoApiError('PROVINO_OTHER', 'message')
+// @ts-expect-error `evaluatedLazies` is not public: it takes a run handle nothing public gives out
+export type NoEvaluatedLazies = typeof import('provino')['evaluatedLazies']
 // @ts-expect-error `ProvinoWorkerApiError` is gone (D235)
 export type NoWorkerApiError = import('provino').ProvinoWorkerApiError
 
@@ -189,38 +184,37 @@ globalThis.timers
 // @ts-expect-error the Jest-typed global `test` has no `extend`
 globalThis.test.extend({ db: 1 })
 
-// `provino/environment`: the three shipped environments, their options and their errors. The
-// authoring API (`defineEnvironment`, `Environment`, `EnvironmentSetupContext` …) is not public
-// until a config can name a custom environment (D234).
-expectTypeOf(nodeEnvironment.name).toEqualTypeOf<'node'>()
-expectTypeOf(jsdomEnvironment.name).toEqualTypeOf<'jsdom'>()
-// Each is typed by its name only: how it is built is the engine's, not the frozen surface.
-expectTypeOf(nodeEnvironment).toEqualTypeOf<BuiltinEnvironment<'node'>>()
-expectTypeOf(jsdomEnvironment).toEqualTypeOf<BuiltinEnvironment<'jsdom'>>()
-expectTypeOf(happyDomEnvironment).toEqualTypeOf<BuiltinEnvironment<'happy-dom'>>()
+// `provino/environment` (D236): the built-in environments' names and their options, types only. A
+// config names an environment by its string; the environment objects, their errors and the authoring
+// API (`defineEnvironment`, `Environment` …, D234) are not exported.
+expectTypeOf<keyof typeof import('provino/environment')>().toEqualTypeOf<never>()
 expectTypeOf<BuiltinEnvironmentName>().toEqualTypeOf<'node' | 'jsdom' | 'happy-dom'>()
-// @ts-expect-error no `setup` in the public type
-nodeEnvironment.setup
-// @ts-expect-error nor `realms`
-jsdomEnvironment.realms
-// @ts-expect-error nor `prepare`
-happyDomEnvironment.prepare
-expectTypeOf<NodeEnvironmentError>().toExtend<Error>()
 expectTypeOf<EnvironmentOptionsMap['jsdom']>().toEqualTypeOf<JsdomEnvironmentOptions>()
 expectTypeOf<EnvironmentOptionsMap['happy-dom']>().toEqualTypeOf<HappyDomEnvironmentOptions>()
-
+// @ts-expect-error the environment objects are not exported
+export type NoNodeEnvironment = typeof import('provino/environment')['nodeEnvironment']
+// @ts-expect-error nor their errors
+export type NoEnvironmentError = import('provino/environment').JsdomEnvironmentError
+// @ts-expect-error nor `BuiltinEnvironment`
+export type NoBuiltinEnvironment = import('provino/environment').BuiltinEnvironment
 // @ts-expect-error the authoring API is not exported
 export type NoEnvironment = import('provino/environment').Environment
 // @ts-expect-error nor is defineEnvironment
 export type NoDefineEnvironment = typeof import('provino/environment')['defineEnvironment']
 
-expectTypeOf(happyDomEnvironment.name).toEqualTypeOf<'happy-dom'>()
-expectTypeOf<HappyDomEnvironmentOptions>().toEqualTypeOf<{
-  readonly url?: string
-  readonly width?: number
-  readonly height?: number
-  readonly settings?: Readonly<Record<string, unknown>>
-}>()
+// Each options type is what a config's `environmentOptions` takes: JSON values throughout.
+expectTypeOf<JsdomEnvironmentOptions>().toExtend<NonNullable<ProjectConfig['environmentOptions']>>()
+expectTypeOf<HappyDomEnvironmentOptions>().toExtend<
+  NonNullable<ProjectConfig['environmentOptions']>
+>()
+// @ts-expect-error jsdom's own options are JSON: a function is not
+export const badJsdom: JsdomEnvironmentOptions = { jsdom: { beforeParse: () => {} } }
+expectTypeOf<keyof HappyDomEnvironmentOptions>().toEqualTypeOf<
+  'url' | 'width' | 'height' | 'settings'
+>()
+expectTypeOf<HappyDomEnvironmentOptions['width']>().toEqualTypeOf<number | undefined>()
+// @ts-expect-error happy-dom's `settings` are JSON: a function is not
+export const badSettings: HappyDomEnvironmentOptions = { settings: { onLoad: () => {} } }
 // @ts-expect-error the happy-dom `width` is a number
 export const badWidth: HappyDomEnvironmentOptions = { width: '640' }
 
@@ -268,9 +262,14 @@ const wrongHandler: Reporter = { name: 'bad', 'run:end': (result: FileResult) =>
 // @ts-expect-error there is no such event
 const wrongEvent: Reporter = { name: 'bad', 'file:finished': () => {} }
 
-// `provino/config`: the config types and the error a bad config throws.
+// `provino/config`: the config types and `defineConfig`. No `ConfigError` (D236): nothing public
+// throws it, since `run()` prints a config error and exits 2.
 expectTypeOf<ProvinoConfigInput>().toExtend<ProjectConfig>()
-expectTypeOf<ConfigError>().toExtend<Error>()
+expectTypeOf<keyof typeof import('provino/config')>().toEqualTypeOf<'defineConfig'>()
+// @ts-expect-error `ConfigError` is not exported
+export type NoConfigError = import('provino/config').ConfigError
+// @ts-expect-error nor `formatConfigIssue`
+export type NoFormatConfigIssue = typeof import('provino/config')['formatConfigIssue']
 expectTypeOf<ProvinoConfigInput['pool']>().toEqualTypeOf<PoolKind | undefined>()
 expectTypeOf<ProvinoConfigInput['coverage']>().toEqualTypeOf<ConfigCoverage | undefined>()
 expectTypeOf<CoverageReporterName>().toBeString()

@@ -77,8 +77,6 @@ define({
 
 // The root entry holds no value: the dialect's values are `./internal/dialect`'s (D234).
 expectTypeOf<keyof typeof import('@provino/dialect-jest')>().toEqualTypeOf<never>()
-// @ts-expect-error `jestDialect` left the root entry
-export type NoRootDialect = typeof import('@provino/dialect-jest')['jestDialect']
 
 // Importing the package registers the dialect: its name is a `DialectName`, `{ dialect: 'jest' }`
 // is a `ProjectConfig`, and `jest` is a config key (a `DialectRegistry` augmentation).

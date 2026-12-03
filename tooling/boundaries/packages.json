@@ -334,7 +334,6 @@
         "@provino/policy",
         "@provino/core",
         "@provino/lazy",
-        "@provino/expect",
         "@provino/mock",
         "@provino/timers"
       ],
