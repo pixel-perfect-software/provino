@@ -1,0 +1,14 @@
+{
+  "description": "Whether a jsdom file's `window`, `self`, `top` and `parent` are accessors or data properties on the global, and whether a getter spy can replace them (a test that simulates a server render with `spyOn(window, 'window', 'get')`), and what assigning to each name in strict code does (jsdom's `self` and `parent` are replaceable, `window` and `top` have no setter). Under Jest 30.5.2 the global is jsdom's own window, whose four names are getters (jsdom's `Window.js`, `define(window, { get window() … })`); under Vitest 5.0.5 `populateGlobal` assigns each as a data property. Backs `populateGlobal`'s `selfReferenceAccessors`, which the Jest adapter sets.",
+  "runners": ["jest", "vitest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "jsdom"
+    },
+    "vitest": {
+      "test": {
+        "environment": "jsdom"
+      }
+    }
+  }
+}
