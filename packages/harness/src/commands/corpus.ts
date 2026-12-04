@@ -9,7 +9,13 @@ import { fetchRepo } from '../corpus/fetch.ts'
 import { defaultCorpusDir, readSubjectInputs, writeSubjectFlaky } from '../corpus/files.ts'
 import { flakyKeys } from '../corpus/flaky.ts'
 import { countList, seconds } from '../corpus/format.ts'
-import { buildGateReport, formatGateReport, type GateSubject, gateSubject } from '../corpus/gate.ts'
+import {
+  buildGateReport,
+  formatGateReport,
+  type GateSubject,
+  gateSubject,
+  referenceKeys,
+} from '../corpus/gate.ts'
 import { installRepo, readInstallRecord, reinstallOffline } from '../corpus/install.ts'
 import {
   type CorpusManifest,
@@ -393,6 +399,7 @@ interface SubjectEvidence {
   readonly selfDiff: SelfDiff
   readonly flaky: string[]
   readonly exclusions: Awaited<ReturnType<typeof readSubjectInputs>>['exclusions']
+  readonly referenceKeys: ReadonlySet<string>
 }
 
 /** Reads a subject's runs, flaky list and exclusions once, and its self-diff over them. */
@@ -411,7 +418,14 @@ async function subjectEvidence(
       `${subject.id}: ${runs.length} runs on disk, 2 or more needed`,
     )
   }
-  return { metas, selfDiff: diff, flaky, exclusions }
+  const [first] = runs
+  return {
+    metas,
+    selfDiff: diff,
+    flaky,
+    exclusions,
+    referenceKeys: first === undefined ? new Set() : referenceKeys(first),
+  }
 }
 
 async function selfDiffAll(

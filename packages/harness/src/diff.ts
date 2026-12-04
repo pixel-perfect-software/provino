@@ -8,6 +8,7 @@ import type {
   TraceEntry,
 } from '@provino/types'
 import { HarnessError } from './errors.ts'
+import { scopedTo } from './internal/diff-bars.ts'
 import { compareStrings, today as currentDate, escapeRegExp, ISO_DATE } from './internal/guards.ts'
 import { testKey } from './normalize.ts'
 
@@ -235,7 +236,11 @@ function checkDate(value: string, label: string): string {
   return value
 }
 
-function globToRegExp(glob: string): RegExp {
+/**
+ * A key glob as a regular expression.
+ * @internal
+ */
+export function globToRegExp(glob: string): RegExp {
   const source = [...glob]
     .map((char) => (char === '*' ? '.*' : char === '?' ? '.' : escapeRegExp(char)))
     .join('')
@@ -276,7 +281,7 @@ function matchRule(
 ): string | undefined {
   for (const { rule, glob } of rules) {
     if (!rule.kinds.includes(diff.kind)) continue
-    if (rule.pair !== undefined && (rule.pair[0] !== pair[0] || rule.pair[1] !== pair[1])) continue
+    if (rule.pair !== undefined && !scopedTo(rule.pair, pair[0], pair[1])) continue
     if (glob !== undefined && !glob.test(diff.key)) continue
     if (rule.absentIn === 'reference' && diff.ref !== undefined) continue
     if (rule.absentIn === 'candidate' && diff.cand !== undefined) continue

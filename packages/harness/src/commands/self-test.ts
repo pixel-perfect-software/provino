@@ -10,6 +10,7 @@ import { type Fixture, type FixtureRunner, readFixture } from '../fixture.ts'
 import { serializeGolden, toGolden } from '../golden.ts'
 import type { SelfTestCommand } from '../internal/cli-args.ts'
 import { convertRunnerJson } from '../internal/convert-runner.ts'
+import { usedRuleIds } from '../internal/diff-bars.ts'
 import { errorMessage } from '../internal/guards.ts'
 import { assertNoPathLeak } from '../internal/recording.ts'
 import {
@@ -351,7 +352,7 @@ function calibrationProblems(
   if (report.expiredExclusions.length > 0) {
     problems.push(`expired rules: ${report.expiredExclusions.map((e) => e.id).join(', ')}`)
   }
-  const used = new Set(report.excluded.map((d) => d.ruleId))
+  const used = usedRuleIds(report)
   for (const id of ruleIds) {
     if (!used.has(id)) problems.push(`the rule ${id} matched no diff, so it is dead`)
   }

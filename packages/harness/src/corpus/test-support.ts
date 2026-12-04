@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { ExclusionRule } from '../diff.ts'
 import type { ProcessOptions, ProcessResult } from '../run-process.ts'
 import type { CorpusDeps } from './deps.ts'
 import type { CorpusRepo, CorpusSubject } from './manifest.ts'
@@ -20,6 +21,17 @@ export function makeSubject(overrides: Partial<CorpusSubject> = {}): CorpusSubje
     argv: ['--ci'],
     env: {},
     r6: false,
+    ...overrides,
+  }
+}
+
+/** An exclusion rule for status diffs, with a date far enough out for a test to keep it live. */
+export function makeRule(overrides: Partial<ExclusionRule> = {}): ExclusionRule {
+  return {
+    id: 'div/rule',
+    reason: 'a known difference',
+    kinds: ['status'],
+    expires: '2026-12-01',
     ...overrides,
   }
 }

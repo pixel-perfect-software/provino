@@ -13,11 +13,12 @@ import {
   type GateSubject,
   gateSubject,
   MIN_REFERENCE_RUNS,
+  referenceKeys,
 } from './gate.ts'
 import type { InstallRecord } from './install.ts'
 import type { RunMeta } from './run.ts'
 import { selfDiff } from './self-diff.ts'
-import { CORPUS, makeRepo, makeSubject, numbersFor } from './test-support.ts'
+import { CORPUS, makeRepo, makeRule, makeSubject, numbersFor } from './test-support.ts'
 
 const TODAY = '2026-11-12'
 
@@ -89,6 +90,7 @@ function input(overrides: Partial<GateInput> = {}): GateInput {
     }),
     flaky: [],
     exclusions: [],
+    referenceKeys: referenceKeys(runs[0] ?? run(0)),
     ...overrides,
   }
 }
@@ -260,16 +262,9 @@ test('console output the sidecar saw and the run lacks is a problem, and a faili
 })
 
 test('a rule scoped to a pair of two runners is listed with its pair, and an unscoped one is not', () => {
-  const scoped: ExclusionRule = {
-    id: 'div/candidate-only',
-    reason: 'only the candidate shows it',
-    kinds: ['status'],
-    pair: ['jest', 'provino:jest'],
-    expires: '2026-12-01',
-  }
-  const plain: ExclusionRule = { ...scoped, id: 'div/plain' }
-  const { pair: _pair, ...unscoped } = plain
-  const row = gateSubject(input({ exclusions: [scoped, unscoped] }))
+  const scoped = makeRule({ id: 'div/candidate-only', pair: ['jest', 'provino:jest'] })
+  const plain = makeRule({ id: 'div/plain' })
+  const row = gateSubject(input({ exclusions: [scoped, plain] }))
   assert.deepEqual(
     row.excluded.rules.map((r) => [r.id, r.pair]),
     [
@@ -277,6 +272,25 @@ test('a rule scoped to a pair of two runners is listed with its pair, and an uns
       ['div/plain', undefined],
     ],
   )
+})
+
+test('a rule for two runners whose keyGlob matches no test or file of reference run 1 is a problem', () => {
+  const pair = ['jest', 'provino:jest'] as const
+  const typo = makeRule({ id: 'div/typo', pair, keyGlob: 'src/a.test.js::renamed#0' })
+  const row = gateSubject(input({ exclusions: [typo] }))
+  assert.equal(row.pass, false)
+  assert.deepEqual(row.problems, [
+    'rule div/typo (jest to provino:jest): keyGlob "src/a.test.js::renamed#0" matches no test or file in reference run 1',
+  ])
+  const live = [
+    makeRule({ id: 'div/test', pair, keyGlob: 'src/a.test.js::t5#0' }),
+    makeRule({ id: 'div/file', pair, keyGlob: 'src/*.test.js' }),
+    makeRule({ id: 'div/any', pair }),
+  ]
+  assert.deepEqual(gateSubject(input({ exclusions: live })).problems, [])
+  // A rule for one runner on both sides is G0's own used-by-a-self-diff check, not this one.
+  const same = makeRule({ id: 'div/same', pair: ['jest', 'jest'], keyGlob: 'nothing' })
+  assert.deepEqual(gateSubject(input({ exclusions: [same] })).problems, [])
 })
 
 test('the normalization rules that fired are counted by run', () => {
