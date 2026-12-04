@@ -4,6 +4,7 @@ import { realpath } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { pruneTransformCache, type ResolvedProject, withTransformCache } from '@provino/config'
+import type { KnownMaps } from '@provino/coverage/node'
 import { readIsolatePragma, reevaluatesExternals, scanNoneTierFile, tierFor } from '@provino/loader'
 import { serializeError } from '@provino/rpc'
 import { resolveUpdateMode } from '@provino/snapshot/node'
@@ -646,6 +647,12 @@ export interface RunHost {
    * worker exits.
    */
   readonly depsTables: Map<number, DepsTable>
+  /**
+   * Each worker's Istanbul maps, as `createRawCoverageStore` keeps them: a worker sends a file's
+   * maps once in its life, so a warm worker's must outlive the run. The session drops a worker's
+   * entry when it exits.
+   */
+  readonly coverageMaps: Map<number, KnownMaps>
   /** The files `selection` reaches in a project, from the session's own affected index. */
   readonly selectAffected: (
     project: { readonly projectIndex: number; readonly cacheProject: string },
@@ -843,6 +850,7 @@ export async function runProjectsOn(
     ? (await import('./coverage-store.ts')).createRawCoverageStore({
         // A run that only hands its takes on (a blob's shard) keeps none of them.
         retain: options.coverage?.rawOnly !== true,
+        ...(host === undefined ? {} : { known: host.coverageMaps }),
       })
     : undefined
   /** The store the run finishes its coverage from: none for a run that only hands its takes on. */

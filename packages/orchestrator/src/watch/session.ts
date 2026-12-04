@@ -6,6 +6,7 @@
 // caller's: Jest's driver lives in `@provino/dialect-jest/internal/node` and reaches this through `provino`.
 import { basename, resolve, sep } from 'node:path'
 import type { ResolvedProject } from '@provino/config'
+import type { KnownMaps } from '@provino/coverage/node'
 import type { PoolKind, RunSummary, Transport, TransportFactory, WorkerEvent } from '@provino/types'
 import { type AffectedIndex, createAffectedIndex } from '../affected/index.ts'
 import { openRecordedGraph, type RecordedGraph } from '../affected/recorded.ts'
@@ -155,6 +156,7 @@ export async function createWatchSession(
   /** Called as a worker leaves (exits, or fails to start): `stopWorkers` waits on them. */
   const exitWaiters: (() => void)[] = []
   const depsTables = new Map<number, DepsTable>()
+  const coverageMaps = new Map<number, KnownMaps>()
 
   // Every worker the pool starts hears of each change from the moment it starts, until it exits.
   const tracked: TransportFactory = {
@@ -166,6 +168,7 @@ export async function createWatchSession(
         transport.onExit(() => {
           stale.forget(init.workerId)
           depsTables.delete(init.workerId)
+          coverageMaps.delete(init.workerId)
           for (const waiting of exitWaiters.splice(0)) waiting()
         })
         return transport
@@ -327,6 +330,7 @@ export async function createWatchSession(
     caches,
     lockfileHashes,
     depsTables,
+    coverageMaps,
     staleModules: (workerId) => {
       // The pool asks as the worker takes one of this run's files: from now on it is this run's.
       inherited.delete(workerId)
