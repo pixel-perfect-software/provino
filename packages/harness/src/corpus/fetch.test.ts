@@ -52,7 +52,7 @@ afterAll(async () => {
 
 /** A `curl` that "downloads" the fixture, and every other command run for real. */
 function curlDeps(options: { fail?: boolean; serve?: string } = {}) {
-  const real = { run: runProcess }
+  const real = { run: runProcess, resolveCorepack: async () => '/fake/corepack' }
   return fakeDeps(async (call: Call) => {
     if (call.command !== 'curl') return undefined
     if (options.fail === true) return finished(22, '', 'curl: (22) 404')
@@ -301,6 +301,7 @@ test('diskUsageMb reads du -sk, and says undefined when it cannot', async () => 
   assert.equal(await diskUsageMb(dir, garbled), undefined)
   const broken: Parameters<typeof diskUsageMb>[1] = {
     run: () => Promise.reject(new Error('no du')),
+    resolveCorepack: async () => '/fake/corepack',
   }
   assert.equal(await diskUsageMb(dir, broken), undefined)
 })

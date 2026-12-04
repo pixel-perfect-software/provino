@@ -45,7 +45,7 @@ import {
 } from './test-support.ts'
 
 const NOW = () => new Date('2026-11-12T10:00:00Z')
-const REAL = { run: runProcess }
+const REAL = { run: runProcess, resolveCorepack: async () => '/fake/corepack' }
 
 function hasCode(code: string) {
   return (error: unknown) => error instanceof HarnessError && error.code === code

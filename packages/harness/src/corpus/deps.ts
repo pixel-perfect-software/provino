@@ -2,6 +2,7 @@
 // runner, no sandbox. The default is `runProcess`, which already runs a command in its own process
 // group with a deadline.
 import { type ProcessOptions, type ProcessResult, runProcess } from '../run-process.ts'
+import { resolveCorepack } from './corepack.ts'
 
 /**
  * Runs one command to its end.
@@ -19,13 +20,30 @@ export type RunCommand = (
  */
 export interface CorpusDeps {
   readonly run: RunCommand
+  /** The absolute path of the real `corepack`, which an install spawns (Node 26 ships none). */
+  readonly resolveCorepack: () => Promise<string>
 }
 
 /**
  * The real thing.
  * @public
  */
-export const defaultDeps: CorpusDeps = { run: runProcess }
+export const defaultDeps: CorpusDeps = {
+  run: runProcess,
+  resolveCorepack: once(() => resolveCorepack()),
+}
+
+/** Runs `make` the first time and hands every later call the same answer; a failure is not kept. */
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined
+  return () => {
+    pending ??= make().catch((error: unknown) => {
+      pending = undefined
+      throw error
+    })
+    return pending
+  }
+}
 
 /**
  * How a finished command ended, for an error message: `timed out`, `exited 1`, or `exited

@@ -1,5 +1,7 @@
 // `@provino/harness/corpus`: the pinned corpus of Track 12 F5 (T12.9) and its reference runs
 // (T12.10). Dev-only; the commands are `provino-harness corpus <action>`.
+export type { CorepackLookup } from './corepack.ts'
+export { resolveCorepack } from './corepack.ts'
 export type { CorpusDeps, RunCommand } from './deps.ts'
 export { defaultDeps } from './deps.ts'
 export type { FetchOptions, FetchResult } from './fetch.ts'

@@ -247,7 +247,7 @@ test('an id that names no repository, or only a subject, is HARNESS_USAGE and pi
   assert.deepEqual(fake.calls, [], 'nothing was asked of gh or curl')
 })
 
-const realTar = { run: runProcess }
+const realTar = { run: runProcess, resolveCorepack: async () => '/fake/corepack' }
 
 const fails = (error: unknown) =>
   error instanceof HarnessError && error.code === 'HARNESS_CORPUS_PIN_FAILED'

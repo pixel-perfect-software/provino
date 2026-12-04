@@ -65,7 +65,7 @@ async function setup(
   await writeFile(paths.srcMarker, `${repo.sha}\n`)
   const started: number[] = []
   const plan = options.plan ?? STEADY
-  const real = { run: runProcess }
+  const real = { run: runProcess, resolveCorepack: async () => '/fake/corepack' }
   const env: Harness['env'] = {
     workRoot: work,
     corpusDir,

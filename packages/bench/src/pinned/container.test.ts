@@ -18,13 +18,14 @@ function arg(containerfile: string, name: string): string | undefined {
   return new RegExp(`^ARG ${name}=(\\S+)`, 'm').exec(containerfile)?.[1]
 }
 
-test('the image pins the Node and pnpm that mise.toml pins', async () => {
+test('the image pins the Node, pnpm and Corepack that mise.toml pins', async () => {
   const [mise, containerfile] = await Promise.all([
     read('mise.toml'),
     read('packages/bench/container/Containerfile'),
   ])
   assert.equal(arg(containerfile, 'NODE_VERSION'), /node = '([^']+)'/.exec(mise)?.[1])
   assert.equal(arg(containerfile, 'PNPM_VERSION'), /pnpm = '([^']+)'/.exec(mise)?.[1])
+  assert.equal(arg(containerfile, 'COREPACK_VERSION'), /"npm:corepack" = '([^']+)'/.exec(mise)?.[1])
   assert.match(containerfile, /^FROM node:\$\{NODE_VERSION\}-/m)
 })
 
