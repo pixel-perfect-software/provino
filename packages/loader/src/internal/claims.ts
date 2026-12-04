@@ -139,9 +139,8 @@ function claimVerdict(claims: ClaimsState, path: string): ClaimVerdict {
     } else {
       const extension = extname(path)
       verdict =
-        !claims.nativeLoads ||
         !NODE_EXTENSIONS.has(extension) ||
-        (!NEVER_READ.has(extension) && isEsmFile(claims, path, extension))
+        (!NEVER_READ.has(extension) && (!claims.nativeLoads || isEsmFile(claims, path, extension)))
           ? 'user'
           : 'native'
     }

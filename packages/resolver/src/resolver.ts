@@ -64,7 +64,7 @@ function extensionsOf(options: ResolverOptions): string[] {
   ]
 }
 
-function baseOptions(options: ResolverOptions): NapiResolveOptions {
+function baseOptions(options: ResolverOptions, extensions: string[]): NapiResolveOptions {
   const tsconfig = options.tsconfig ?? 'auto'
   const extensionAlias: Record<string, string[]> = {}
   for (const [ext, targets] of Object.entries({
@@ -74,7 +74,7 @@ function baseOptions(options: ResolverOptions): NapiResolveOptions {
     extensionAlias[ext] = [...targets]
   }
   const base: NapiResolveOptions = {
-    extensions: extensionsOf(options),
+    extensions,
     extensionAlias,
     builtinModules: true,
     moduleType: true,
@@ -102,7 +102,8 @@ function baseOptions(options: ResolverOptions): NapiResolveOptions {
  * @public
  */
 export const createResolver: CreateResolver = (options) => {
-  const base = baseOptions(options)
+  const extensions = extensionsOf(options)
+  const base = baseOptions(options, extensions)
   const useResolveFile = base.tsconfig !== undefined
   const root = new ResolverFactory(base)
   // Jest's `modulePaths` are searched after the walk-up: a retry whose lookup directories add them.
@@ -211,7 +212,7 @@ export const createResolver: CreateResolver = (options) => {
         basedir: dirname(context.importer),
         conditions,
         defaultResolver,
-        extensions: base.extensions ?? options.extensions,
+        extensions: extensions,
         moduleDirectory: options.moduleDirectories ?? ['node_modules'],
         ...(options.modulePaths === undefined ? {} : { paths: options.modulePaths }),
         rootDir: options.root,

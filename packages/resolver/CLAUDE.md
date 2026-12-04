@@ -2,7 +2,7 @@
 
 The module resolver (Track 3, T3.2): `createResolver` over `oxc-resolver`, the Jest `moduleNameMapper` as `createNameMapper` and `jestModuleNameMapper`, and `ResolverError`. The contract (`Resolver`, `ResolveResult`, `ResolverOptions`) is in `@provino/types`. This file covers the corpus bench, the one part with non-obvious structure.
 
-**Platforms (B31 P3).** `ResolverOptions.platforms` (names, no dot) puts `.<platform><ext>` for every extension, platform by platform, ahead of the plain extensions in the one list oxc-resolver gets (`extensionsOf`), as jest-resolve 30.5.1's `Resolver` constructor builds its `_extensions`; a custom resolver is handed that list too. No platforms (or `[]`) is the plain list: no extra lookup, and the same fingerprint. The Jest reader computes the names from `haste` (`packages/dialect-jest`'s `to-neutral.ts`).
+**Platforms (B31 P3).** `ResolverOptions.platforms` extends the one extension list in `extensionsOf`; none or empty is the plain list and the same fingerprint.
 
 ## The corpus bench (`pnpm bench:resolve`)
 

@@ -67,6 +67,16 @@ test('an addon, a WebAssembly module and a JSON file are native and never read a
   }
 })
 
+test('with claimedNativeLoads off, an addon, a WebAssembly module and a JSON file stay native', () => {
+  const claims = recordsFor(['.*'], false)
+  assert.ok(claims !== null)
+  for (const file of ['addon.node', 'module.wasm', 'data.json']) {
+    const path = join(root, 'node_modules/pkg', file)
+    assert.equal(isClaimedUserModule(claims, path), false, file)
+    assert.equal(claims.verdicts.get(path), 'native', file)
+  }
+})
+
 test('with claimedNativeLoads off, a claimed CommonJS file is a user module, so its requires reach the resolver', () => {
   const claims = recordsFor(['.*'], false)
   assert.ok(claims !== null)

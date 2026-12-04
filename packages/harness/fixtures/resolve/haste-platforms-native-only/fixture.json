@@ -1,0 +1,13 @@
+{
+  "description": "A haste config that lists only 'native' and sets no defaultPlatform: .native is tried before the plain file, and a platform that is not listed is never tried.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "haste": {
+        "platforms": ["native"]
+      }
+    }
+  },
+  "jestEsm": true,
+  "jestTransformJs": true
+}

@@ -124,7 +124,6 @@ function isJsonArray(value: JsonValue): value is readonly JsonValue[] {
   return Array.isArray(value)
 }
 
-/** The `NODE_PATH` directories, absolute against `cwd`, as jest-resolve reads them. */
 /**
  * The platforms jest-resolve tries before the plain extensions, in its order: `haste.defaultPlatform`
  * when it is truthy, then `native` when `haste.platforms` lists it (jest-resolve 30.5.1
@@ -142,6 +141,7 @@ function hastePlatforms(haste: JestProjectConfig['haste']): string[] {
   return found
 }
 
+/** The `NODE_PATH` directories, absolute against `cwd`, as jest-resolve reads them. */
 function nodePathEntries(cwd: string, env: NodeJS.ProcessEnv): string[] {
   return (env.NODE_PATH ?? '')
     .split(delimiter)
