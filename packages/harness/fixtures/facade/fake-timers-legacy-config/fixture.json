@@ -1,0 +1,12 @@
+{
+  "description": "`fakeTimers: { legacyFakeTimers: true }` without `enableGlobally`: the timers are real until `jest.useFakeTimers()`, which then installs the legacy implementation (its option comes from the config), and the legacy-only `jest.runAllImmediates` works.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "fakeTimers": {
+        "legacyFakeTimers": true
+      }
+    }
+  },
+  "jestEsm": true
+}
