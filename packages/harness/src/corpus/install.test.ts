@@ -432,7 +432,12 @@ async function installed(repo = makeRepo()) {
     await reinstall()
     return finished(0)
   })
-  const record = await installRepo(repo, { workRoot: work, deps: first, now: NOW })
+  const record = await installRepo(repo, {
+    workRoot: work,
+    deps: first,
+    isolation: await seatbeltHost(),
+    now: NOW,
+  })
   return { repo, work, paths, record, reinstall }
 }
 
