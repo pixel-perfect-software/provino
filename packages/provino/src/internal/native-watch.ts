@@ -24,11 +24,11 @@ import type { AffectedSelection } from '@provino/types'
 import type { CommandRunOptions, RunOptions } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
 import { type ExecuteOptions, executeProject } from './execute.ts'
-import type { NativeCoverage } from './native-coverage.ts'
 import { DOCUMENT_REPORTERS, isDocumentReporter } from './reporter-names.ts'
 import {
-  coveredRun,
   executeOptionsOf,
+  type NativeCoverageRun,
+  nativeCoverage,
   patternFilters,
   type ResolvedRun,
   reportNoMatch,
@@ -112,6 +112,8 @@ function isUnder(directory: string, path: string): boolean {
 /** One session over one resolved config, until the config changes. */
 interface Round {
   readonly resolved: ResolvedRun
+  /** Each run's coverage, when the config or the command line collects it (`nativeCoverage`). */
+  readonly coverageFor: ReturnType<typeof nativeCoverage>['forRun']
   readonly session: WatchSession
   readonly interrupts: RunInterrupts
   close(): Promise<void>
@@ -164,8 +166,7 @@ async function watchLoop(
 
   const open = async (given: ResolvedRun): Promise<Round> => {
     // `--coverage` or the config's `coverage.enabled`: every run collects, with a reporter of its own.
-    const collects = options.coverage === true || given.coverage.enabled
-    const resolved = collects ? coveredRun(given) : given
+    const { resolved, forRun } = nativeCoverage(options, given)
     const { project, others, root, cwd, pool } = resolved
     const projects = [project, ...others]
     const outputs = outputFilesOf(options.reporters, cwd, [project.rootDir, root])
@@ -187,7 +188,7 @@ async function watchLoop(
       isRelevant: (path) =>
         !path.endsWith('.snap') &&
         !outputs.has(path) &&
-        !(collects && isUnder(resolved.coverage.directory, path)),
+        !(forRun !== undefined && isUnder(resolved.coverage.directory, path)),
       ...(io.changes === undefined ? {} : { changes: io.changes }),
       ...(io.clock === undefined ? {} : { clock: io.clock }),
     })
@@ -200,6 +201,7 @@ async function watchLoop(
     })
     return {
       resolved,
+      coverageFor: forRun,
       session,
       interrupts: latchInterrupts(session),
       close: async () => {
@@ -264,28 +266,26 @@ async function watchLoop(
                 selectByPatterns(files, filters, project, resolved.cwd),
             }
     }
-    const passWithNoTests = trigger.kind === 'all' ? options.passWithNoTests : true
-    let coverage: NativeCoverage | undefined
-    if (resolved.project.config.coverage !== undefined) {
-      const { nativeCoverageFor } = await import('./native-coverage.ts')
-      coverage = nativeCoverageFor(resolved, {
-        stdout,
-        stderr,
-        ci: resolved.project.config.ci,
-        passWithNoTests,
-      })
-      // Before the text reporters, so the table and the threshold lines come ahead of the summary.
-      extra = { ...extra, leadingReporters: [coverage.reporter], coverage: coverage.hooks }
-    }
+    // A change that reaches no test is not a failed run; a run of all follows the option and the
+    // policy, and is the one run whose coverage counts the files no test loaded (a rerun's report
+    // and thresholds cover what its tests loaded).
+    const all = trigger.kind === 'all'
+    const passWithNoTests = all ? options.passWithNoTests : true
+    const coverage: NativeCoverageRun | undefined = await round.coverageFor?.({
+      stdout,
+      stderr,
+      passWithNoTests,
+      skipUntested: !all,
+    })
     interrupts.begin()
     let result: Awaited<ReturnType<typeof executeProject>>
     try {
       result = await executeProject({
         ...executeOptionsOf(options, resolved, stdout, stderr),
-        // A change that reaches no test is not a failed run; a run of all follows the option and the policy.
-        ...(trigger.kind === 'all' ? {} : { passWithNoTests: true }),
+        passWithNoTests,
         session: interrupts.session,
         ...extra,
+        ...coverage?.execute,
       })
     } catch (error) {
       // A run cut short by the session closing under it has nothing to say.
@@ -301,11 +301,7 @@ async function watchLoop(
       interrupts.end()
     }
     if (quitting) return
-    // Reports that could not be written fail a run that would otherwise pass.
-    lastExit =
-      result.exitCode === 0 && coverage?.reporter.reportsFailed() === true
-        ? resolved.project.policy.orchestrator.exitCodes.failure
-        : result.exitCode
+    lastExit = coverage?.exitCode(result.exitCode) ?? result.exitCode
     if (sayNoMatch) {
       sayNoMatch = false
       if (result.summary?.files.length === 0) await reportNoMatch(options, resolved, stderr)

@@ -72,6 +72,11 @@ export interface RunCoverageHooks {
     readonly changedFiles: readonly string[]
     readonly sourcesRelatedToTestsInChangedFiles: readonly string[]
   }
+  /**
+   * Leave out the files no test loaded: the report and the thresholds cover only the files this
+   * run's tests loaded (a watch rerun of the files a change reached). Defaults to no.
+   */
+  readonly skipUntested?: boolean
 }
 
 /** A project of the run, with the parts of its worker config coverage reads (seeded or not). */
@@ -150,7 +155,9 @@ export async function finishCoverage(
   const candidates = await Promise.all(
     projects.map((project, index) => {
       const own = filters[index]
-      return own === undefined ? [] : untestedCandidates(project, own.scoped)
+      return own === undefined || options.skipUntested === true
+        ? []
+        : untestedCandidates(project, own.scoped)
     }),
   )
   const total = candidates.reduce((sum, list) => sum + list.length, 0)

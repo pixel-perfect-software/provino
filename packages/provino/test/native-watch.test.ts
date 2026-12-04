@@ -4,7 +4,7 @@
 // A test waits for the run's own totals line to be written, not for a delay.
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import type { Writable } from 'node:stream'
 import { describe, it } from 'provino'
 import { Collect, makeProject, startCli, trackedProjects } from './support.ts'
@@ -222,6 +222,33 @@ describe('provino run --watch', () => {
     // The second run's own reports, written again by the related run.
     assert.equal(existsSync(watch.project.path('cov/coverage-summary.json')), true)
     assert.doesNotMatch(watch.stderr.text, /not collected in watch mode/)
+    watch.controller.abort()
+    assert.equal(await watch.result, 0)
+  })
+
+  it('a rerun of the changed files covers what its tests loaded; a run of all covers every include file', async () => {
+    // Three lines in all: `a` and `b` tested, `untested` not. Every include file counted is 2/3,
+    // over the threshold; a rerun of a's test alone that counted b and untested at 0% would be 1/3.
+    const watch = await start(['--watch', '--coverage'], {
+      files: { 'src/untested.ts': 'export const untested = 1\n' },
+      config:
+        "export default { include: ['tests/**/*.test.ts'], coverage: { include: ['src/**/*.ts'], directory: 'cov', reporters: ['json-summary'], thresholds: { global: { lines: 60 } } } }\n",
+    })
+    const summary = async (): Promise<string[]> =>
+      Object.keys(
+        JSON.parse(
+          await readFile(watch.project.path('cov/coverage-summary.json'), 'utf8'),
+        ) as Record<string, unknown>,
+      )
+        .filter((key) => key !== 'total')
+        .map((path) => path.slice(path.lastIndexOf('/') + 1))
+        .sort()
+    await watch.stderr.waitFor(TOTALS, 1)
+    assert.deepEqual(await summary(), ['a.ts', 'b.ts', 'untested.ts'], 'the first run is of all')
+    watch.change('src/a.ts')
+    await watch.stderr.waitFor(TOTALS, 2)
+    assert.deepEqual(await summary(), ['a.ts'], 'the rerun covers what its tests loaded')
+    assert.doesNotMatch(watch.stderr.text, /threshold/i)
     watch.controller.abort()
     assert.equal(await watch.result, 0)
   })
