@@ -133,6 +133,20 @@ const noTimers = (): readonly string[] => []
  */
 const NODE_FETCH_GLOBALS: readonly string[] = ['fetch', 'Request', 'Response', 'Headers']
 
+/**
+ * The globals Node's own code reads by name that the window's must not replace for it. In Jest the
+ * test runs inside the window and Node's built-ins read the real global; here the window is
+ * populated onto that global. Node's bundled undici reads `File` by name as it runs (`FormData`'s
+ * `makeEntry` and the multipart parser of `Response.formData()` construct one), and an environment
+ * that hands the window Node's `Blob` and `FormData` but keeps jsdom's `File` (one that respects
+ * Node's globals) made those entries jsdom's `File`, no instance of Node's `Blob`, and the multipart
+ * parser's own check threw (`env/jsdom-node-blob-form-data`). undici reads other names the same way
+ * (`DOMException`, `Event`, `URL`, `Blob`, `AbortController`, `ReadableStream`); they are not
+ * listed until a recording shows one going wrong, since each listed key costs a stack frame per read
+ * by anyone while a window replaces it.
+ */
+const NODE_INTERNAL_GLOBALS: readonly string[] = ['File']
+
 /** Takes each of Node's fetch globals the window lacks off the worker's global, for the file. */
 function hideNodeFetch(window: object): void {
   for (const key of NODE_FETCH_GLOBALS) {
@@ -176,6 +190,10 @@ async function setUpJest(
       // The window's `window`, `self`, `top` and `parent` are getters (jsdom's Window.js), so a test
       // can spy on one (`env/window-self-references`).
       selfReferenceAccessors: true,
+      // In Jest a Node built-in reads the real global, not the window: Node's `FormData` and
+      // `Response.formData()` make their files with the global `File`, Node's there
+      // (`env/jsdom-node-blob-form-data`).
+      nodeInternalKeys: NODE_INTERNAL_GLOBALS,
     })
     if (isWindow) hideNodeFetch(environment.global)
     // In Jest the test runs inside the window, so a jsdom node is an instance of its `Object` and

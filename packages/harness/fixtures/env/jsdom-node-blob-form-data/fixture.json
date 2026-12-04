@@ -1,0 +1,23 @@
+{
+  "description": "A window environment that hands the window Node's `Blob`, `FormData` and fetch family in its constructor (as an environment that respects Node's globals does) and leaves the window's own `File`. The file sees Node's `Blob` and the window's `File`; a `File` the test makes is the window's; what a Node `FormData` hands back for an appended `Blob` (with and without a filename) or a window `File`, and what `Response.formData` makes of a multipart file part, is an instance of which class; and all of it holds with an `Error.prepareStackTrace` that returns the frames. Each title holds what it found.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "<rootDir>/node-globals-env.cjs",
+      "maxWorkers": 1
+    }
+  },
+  "files": {
+    "jest": {
+      "node-globals-env.cjs": "const JSDOMEnvironment = require('jest-environment-jsdom').default\n\n// Hands the window Node's Blob, FormData and fetch family in the constructor, as an environment that\n// \"respects Node's globals\" does. `File` is not assigned: the window keeps jsdom's own.\nclass NodeGlobalsEnvironment extends JSDOMEnvironment {\n  constructor(...args) {\n    super(...args)\n    this.global.Blob = Blob\n    this.global.FormData = FormData\n    this.global.Headers = Headers\n    this.global.Request = Request\n    this.global.Response = Response\n    this.global.fetch = fetch\n  }\n}\n\nmodule.exports = NodeGlobalsEnvironment\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

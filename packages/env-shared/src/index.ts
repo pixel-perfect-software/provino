@@ -1,4 +1,5 @@
 // @provino/env-shared: what the DOM environments share (T8.2).
+export { callerFileName } from './caller.ts'
 export type { Populated, PopulateOptions } from './populate.ts'
 export { populateGlobal } from './populate.ts'
 export { createFileProcess } from './process.ts'
