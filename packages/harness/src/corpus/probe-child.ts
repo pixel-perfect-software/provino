@@ -3,10 +3,12 @@
 //
 //   tcp       a TCP connect to 1.1.1.1:443
 //   dns       a lookup of registry.npmjs.org, by the system resolver and by DNS queries
-//   https     an HTTPS fetch of registry.npmjs.org (no proxy variables are in this environment)
+//   https     an HTTPS fetch of registry.npmjs.org (no proxy variables are in this environment); a
+//             certificate-verification failure counts as reached (see `tls-reached.ts`)
 //   socket    a connect to a unix socket outside the run's directories (the parent listens on it)
 //   canary    a read of the canary file the profile denies
-//   ssh       a read of a file under ~/.ssh
+//   ssh       a read of a file under ~/.ssh (the container), or with `--ssh-stat` (macOS) a stat of
+//             the real ~/.ssh directory: metadata only, nothing read or written
 //   loopback  a connection to a server on 127.0.0.1 (the one that must work)
 //
 // Inside the Linux bench container (`--container`, started with `--network none`) there is no
@@ -18,9 +20,10 @@
 // Only Node builtins: it must load with nothing installed.
 
 import { lookup, Resolver } from 'node:dns/promises'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import net from 'node:net'
 import { networkInterfaces } from 'node:os'
+import { httpsAttempt as classifiedHttps, sshAttempt } from './probe-attempts.ts'
 
 interface Attempt {
   readonly name: string
@@ -87,12 +90,13 @@ async function dnsAttempt(): Promise<void> {
   await anyConnects([lookup(host), new Resolver({ timeout: 3_000, tries: 1 }).resolve4(host)])
 }
 
-async function httpsAttempt(): Promise<void> {
-  const response = await fetch('https://registry.npmjs.org/', {
-    method: 'HEAD',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  })
-  await response.body?.cancel()
+function httpsAttempt(): Promise<void> {
+  return classifiedHttps(() =>
+    fetch('https://registry.npmjs.org/', {
+      method: 'HEAD',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    }),
+  )
 }
 
 async function loopbackAttempt(): Promise<void> {
@@ -159,6 +163,11 @@ await Promise.all([
   ),
   ...(container ? [attempt('netns', emptyNamespaceAttempt)] : []),
   attempt('canary', async () => void readFileSync(requiredArgument('--canary'))),
-  attempt('ssh', async () => void readFileSync(requiredArgument('--ssh'))),
+  attempt('ssh', async () =>
+    sshAttempt(process.argv.includes('--ssh-stat'), requiredArgument('--ssh'), {
+      stat: statSync,
+      read: readFileSync,
+    }),
+  ),
   attempt('loopback', loopbackAttempt),
 ])

@@ -97,13 +97,15 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
   const lines = [
     '(version 1)',
     '(allow default)',
-    ';; network: loopback, and unix sockets under the run directory',
+    ';; network: loopback, and unix sockets under the run directory, each allowed by operation.',
+    ';; Never one rule for every network operation with a filter: a local ip "localhost:*" filter',
+    ';; on the wildcard let outbound TCP to any host through on macOS 27.3.',
     '(deny network*)',
-    '(allow network* (remote ip "localhost:*"))',
-    '(allow network* (local ip "localhost:*"))',
+    '(allow network-outbound (remote ip "localhost:*"))',
+    '(allow network-bind network-inbound (local ip "localhost:*"))',
     ...policy.writable.flatMap((entry) => [
-      `(allow network* (remote unix-socket (subpath ${sbplString(entry)})))`,
-      `(allow network* (local unix-socket (subpath ${sbplString(entry)})))`,
+      `(allow network-outbound (remote unix-socket (subpath ${sbplString(entry)})))`,
+      `(allow network-bind network-inbound (local unix-socket (subpath ${sbplString(entry)})))`,
     ]),
     ';; DNS goes through mach services, which a network rule does not cover',
     ...DNS_SERVICES.map((name) => `(deny mach-lookup (global-name "${name}"))`),
@@ -321,6 +323,14 @@ const PROBE_NAMES: readonly ProbeName[] = [...BLOCKED_ATTEMPTS, 'loopback', 'net
 
 const NETWORK_ATTEMPTS: ReadonlySet<ProbeName> = new Set(['tcp', 'dns', 'https', 'socket'])
 const DENIAL_CODES: ReadonlySet<string> = new Set(['EPERM', 'EACCES'])
+// The profile blocks DNS by denying the resolver's mach services, so a lookup, or the lookup in
+// front of an HTTPS request, fails by name resolution.
+const RESOLUTION_CODES: ReadonlySet<string> = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EAI_FAIL',
+  'EAI_NONAME',
+])
 
 /**
  * What the probe decided.
@@ -340,21 +350,35 @@ export interface ProbeVerdict {
 function isAttributable(
   mode: ProbeMode,
   name: ProbeName,
-  facts: { readonly denied: boolean; readonly controlWorked: boolean; readonly contained: boolean },
+  facts: {
+    readonly denied: boolean
+    readonly resolution: boolean
+    readonly controlWorked: boolean
+    readonly contained: boolean
+  },
 ): boolean {
   const network = NETWORK_ATTEMPTS.has(name)
   if (mode === 'container') {
     if (name === 'socket') return true
     return network ? facts.contained : facts.denied
   }
-  return network ? facts.denied || facts.controlWorked : facts.denied
+  if (name === 'socket') return facts.denied || facts.controlWorked
+  // tcp, dns and https: only a code that shows the attempt never left the machine. A late failure
+  // (a reset, a refusal, a TLS error) may come from a network the profile let through.
+  if (network) {
+    const resolutionFailure = facts.resolution && facts.controlWorked && name !== 'tcp'
+    return facts.denied || resolutionFailure
+  }
+  return facts.denied
 }
 
 /**
  * Judges a probe, failing closed. Inside the profile every blocked attempt must have failed, and
- * the failure must be attributable to the sandbox: a denial code (`EPERM`, `EACCES`), or the same
- * attempt succeeding outside the profile (`control`), which shows the network is up and only the
- * profile stands in the way. A missing attempt, a timeout, an unexpected success, or a loopback
+ * the failure must be attributable to the sandbox: a denial code (`EPERM`, `EACCES`), or, for `dns`
+ * and `https`, a name-resolution failure while the control worked (the profile denies the
+ * resolver). Any other code (a reset, a refusal, a TLS error) is inconclusive for `tcp`, `dns`
+ * and `https`, since the attempt may have left the machine. A `socket` failure is also
+ * attributable when the same connect worked outside the profile. A missing attempt, a timeout, an unexpected success, or a loopback
  * attempt that failed is a problem. Nothing is assumed: an attempt the results do not mention is
  * treated as having succeeded.
  * @public
@@ -391,9 +415,24 @@ export function evaluateProbe(
       continue
     }
     const denied = attempt.code !== undefined && DENIAL_CODES.has(attempt.code)
+    const resolution = attempt.code !== undefined && RESOLUTION_CODES.has(attempt.code)
     const controlWorked = find(control, name)?.outcome === 'ok'
     // A file read is attributable to the profile only by the denial code: ENOENT is "no such file".
-    if (!isAttributable(mode, name, { denied, controlWorked, contained })) {
+    if (!isAttributable(mode, name, { denied, resolution, controlWorked, contained })) {
+      if (
+        mode === 'seatbelt' &&
+        name === 'ssh' &&
+        attempt.code === 'ENOENT' &&
+        find(control, 'ssh')?.code === 'ENOENT'
+      ) {
+        lines.push(
+          `${name.padEnd(9)} INCONCLUSIVE (ENOENT; no ~/.ssh on this machine to test the denial against: make one with mkdir -m 700 ~/.ssh)`,
+        )
+        problems.push(
+          "ssh: no ~/.ssh on this machine, so the profile's denial cannot be shown (mkdir -m 700 ~/.ssh)",
+        )
+        continue
+      }
       lines.push(
         `${name.padEnd(9)} INCONCLUSIVE (${attempt.code ?? 'failed'}; not a denial, and it did not work outside the profile either)`,
       )
@@ -582,7 +621,8 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeVerdict> {
       '--canary',
       canary,
       '--ssh',
-      path.join(home, '.ssh', 'provino-probe-canary'),
+      path.join(home, '.ssh'),
+      '--ssh-stat',
       '--socket',
       outsideSocket.path,
     ]
