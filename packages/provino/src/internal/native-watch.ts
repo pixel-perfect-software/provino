@@ -180,8 +180,8 @@ async function watchLoop(
       ...(root === undefined ? {} : { root }),
       ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
       configFile: resolved.configPath,
-      // `--detectOpenHandles` reads the handles in this process, so the files run in it.
-      ...(options.detectOpenHandles === true ? { runInBand: true as const } : {}),
+      // `--detectOpenHandles`: every run reports its open handles, and the files run in this process.
+      ...(options.detectOpenHandles === true ? { detectOpenHandles: true as const } : {}),
       // A run's own writes (snapshots, a reporter's document, the coverage reports) must not start
       // another run.
       isRelevant: (path) =>

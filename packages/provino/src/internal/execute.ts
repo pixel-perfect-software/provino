@@ -96,7 +96,7 @@ export interface ExecuteOptions {
   readonly bail?: { readonly count: number }
   /** No file may belong to two projects (a native config's projects): refused before the run. */
   readonly uniqueFiles?: boolean
-  /** Report the handles still open after the run; runs in band. */
+  /** Report the handles still open after the run; runs in band. A watch session's own, not read with `session`. */
   readonly detectOpenHandles?: boolean
   /** The run's own global hooks (Jest's root `globalSetup` and `globalTeardown`). */
   readonly globalSetup?: RunGlobalHooks
@@ -277,7 +277,6 @@ async function run(
     ...(options.shard === undefined ? {} : { shard: options.shard }),
     ...(options.timings === undefined ? {} : { timings: options.timings }),
     ...(options.coverage === undefined ? {} : { coverage: options.coverage }),
-    ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
   }
   if (options.session !== undefined) return options.session.run(perRun)
   if (options.mergeReports !== undefined) {
@@ -309,6 +308,7 @@ async function run(
     ...(options.runInBand === true ? { runInBand: true } : {}),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
+    ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
     ...(options.globalSetup === undefined ? {} : { globalSetup: options.globalSetup }),
   })
 }

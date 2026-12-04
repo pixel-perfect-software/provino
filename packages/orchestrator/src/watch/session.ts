@@ -56,6 +56,7 @@ export type WatchSessionRunSettings = Pick<
   | 'globalSetup'
   | 'forceSignal'
   | 'runInBand'
+  | 'detectOpenHandles'
 >
 
 /**
@@ -89,8 +90,7 @@ export interface WatchSessionOptions extends WatchSessionRunSettings {
 
 /**
  * One run of a session: `RunProjectOptions` without what the session fixes. `signal` is the
- * session's own (`interrupt`). `detectOpenHandles` needs the files to run in this process, so a run
- * may ask for it only on a session made with `runInBand` (`ORCH_BAD_OPTION` otherwise).
+ * session's own (`interrupt`), and `detectOpenHandles` is the session's for every run.
  * @beta
  */
 export type WatchRunOptions = Omit<RunProjectOptions, keyof WatchSessionRunSettings | 'signal'>
@@ -147,7 +147,8 @@ export async function createWatchSession(
     }
     stderr.write(`Provino: watch mode: ${messageOf(error)}\n`)
   }
-  const inBand = options.runInBand === true
+  // The open handles are read in this process, so the files run in it.
+  const inBand = options.runInBand === true || options.detectOpenHandles === true
   const kind: PoolKind = inBand
     ? 'inline'
     : (options.pool?.kind ?? first.policy.orchestrator.pool.default)
@@ -417,12 +418,6 @@ export async function createWatchSession(
       if (running !== undefined) {
         throw new OrchestratorError('ORCH_BAD_OPTION', 'A watch run is already going.')
       }
-      if (runOptions.detectOpenHandles === true && !inBand) {
-        throw new OrchestratorError(
-          'ORCH_BAD_OPTION',
-          'detectOpenHandles needs the files in this process: make the watch session with runInBand.',
-        )
-      }
       const runController = new AbortController()
       controller = runController
       const settings: WatchSessionRunSettings = {
@@ -437,6 +432,7 @@ export async function createWatchSession(
         ...(options.globalSetup === undefined ? {} : { globalSetup: options.globalSetup }),
         ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
         ...(inBand ? { runInBand: true } : {}),
+        ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
       }
       const work = (async () => {
         await applied

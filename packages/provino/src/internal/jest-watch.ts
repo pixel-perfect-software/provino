@@ -147,7 +147,9 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
     root,
     ...(command.globalSetup === undefined ? {} : { globalSetup: command.globalSetup }),
     ...(command.forceSignal === undefined ? {} : { forceSignal: command.forceSignal }),
-    // Jest runs in band for `--detectOpenHandles` whatever else it says (`shouldRunInBand`), watch included.
+    // Jest runs in band for `--detectOpenHandles` whatever else it says (`shouldRunInBand`), watch
+    // included, and prints no handles there: @jest/core collects them in `runJest` but only the
+    // run without watch prints them (cli/index.ts L124-L133; watch.ts never reads them).
     ...(globalConfig.runInBand || globalConfig.detectOpenHandles ? { runInBand: true } : {}),
     isRelevant: (path) => jestWatchPathIsValid(globalConfig, path),
     ...(ignorePatterns.length === 0 ? {} : { ignorePatterns }),
@@ -319,7 +321,6 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
       ...(coverage === undefined
         ? {}
         : { coverage: scope === undefined ? coverage.hooks : { ...coverage.hooks, scope } }),
-      ...(config.detectOpenHandles ? { detectOpenHandles: true } : {}),
     })
     if (coverage?.reporter.thresholdsFailed() === true) results.reportersFailed(true)
     else if (coverage !== undefined) results.reportersFailed(reporterFailed)

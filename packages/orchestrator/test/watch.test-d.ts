@@ -34,9 +34,9 @@ void session.run({ bus, selection: { kind: 'related', paths: ['/p/a.ts'] } })
 void session.run({ bus, signal: new AbortController().signal })
 // @ts-expect-error the pool is the session's: a run can't name its own
 void session.run({ bus, pool: { kind: 'inline' } })
-// accepted by the type: only a session made with `runInBand` takes it at run time
+// @ts-expect-error open handles are the session's, for every run: it is made with detectOpenHandles
 void session.run({ bus, detectOpenHandles: true })
-expectTypeOf<NonNullable<WatchRunOptions['detectOpenHandles']>>().toEqualTypeOf<boolean>()
+void createWatchSession([project], { detectOpenHandles: true })
 // @ts-expect-error a list of projects, not one
 void createWatchSession(project)
 
