@@ -366,9 +366,15 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
    * `sharesProcess` for a worker that runs in this process.
    */
   function initOf(key: WorkerKey, workerId: number, workerNumber: number): WorkerInit {
-    const init = { ...deps.init(key, workerId), workerNumber }
-    if (sharesProcess) return { ...init, sharesProcess: true }
-    return recycleLimit === undefined ? init : { ...init, memoryLimitBytes: recycleLimit }
+    return {
+      ...deps.init(key, workerId),
+      workerNumber,
+      ...(sharesProcess
+        ? { sharesProcess: true }
+        : recycleLimit === undefined
+          ? {}
+          : { memoryLimitBytes: recycleLimit }),
+    }
   }
 
   /** The numbers (from 1) the workers alive, starting or stopping hold (`WorkerInit.workerNumber`). */

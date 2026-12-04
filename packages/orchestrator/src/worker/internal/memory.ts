@@ -45,8 +45,7 @@ export function usedHeapBytes(): number {
  * MiB (`local`, Node 24.22.1, a machine under load). Jest compares the heap as it is (jest-worker
  * 30.5.1, `processChild.js`: `process.memoryUsage().heapUsed`, no collection), so a worker Jest
  * replaces because of garbage is kept here (DIVERGENCES: collect before recycling). A test can't
- * tell: `JEST_WORKER_ID` (a replacement takes the number of the worker it replaces) and the files a
- * worker runs are the same.
+ * tell: `JEST_WORKER_ID` and the files a worker runs are the same.
  *
  * No collection happens without a limit, or with a limit of `0` (replace after every file: the
  * answer doesn't depend on the heap), or with a heap at or under the limit. A collection that

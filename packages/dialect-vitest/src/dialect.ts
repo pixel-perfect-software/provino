@@ -255,8 +255,7 @@ export const vitestPolicy: PolicyOverrides = {
     windowIntrinsics: 'window',
     // Ours (#227): the worker leaves a Vitest jsdom file's queued work as it was before the key.
     windowFileWork: 'outlives-file',
-    // Vitest names its workers with variables of its own (`VITEST_POOL_ID`, `VITEST_WORKER_ID`):
-    // Provino sets none for them; not recorded yet (T11.16).
+    // Not recorded yet (T11.16): none is set.
     workerIdVariable: null,
     passWithNoTests: false,
     // `usage` is `cli/unknown-flag`: cac throws on an unknown option and the process exits 1.

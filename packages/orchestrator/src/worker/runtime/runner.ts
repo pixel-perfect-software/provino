@@ -129,6 +129,7 @@ import {
 } from '../internal/runtime/process-globals.ts'
 import { createSharedStateCheck, type SharedStateCheck } from '../internal/runtime/shared-state.ts'
 import { assertionCountSink } from '../internal/runtime/sink.ts'
+import { setWorkerNumber } from '../internal/worker-number.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
 
 /**
@@ -713,13 +714,7 @@ export function createRuntimeRunner(): WorkerRunner {
     const numberVariable = policy.orchestrator.workerIdVariable
     const workerNumber = context.init.workerNumber
     if (numberVariable !== null && workerNumber !== undefined) {
-      const had = Object.hasOwn(process.env, numberVariable)
-      const before = process.env[numberVariable]
-      process.env[numberVariable] = String(workerNumber)
-      parts.restoreWorkerNumber = () => {
-        if (had) process.env[numberVariable] = before
-        else delete process.env[numberVariable]
-      }
+      parts.restoreWorkerNumber = setWorkerNumber(numberVariable, workerNumber)
     }
     // Where the window-file timer wrappers go on: `installWindowWork`.
     parts.tracksWindowWork =

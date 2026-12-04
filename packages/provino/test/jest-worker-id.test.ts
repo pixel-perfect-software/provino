@@ -5,19 +5,7 @@
 // number from 1 to the worker count, not which file got which worker).
 import { describe, expect, it } from 'provino'
 import { provinoRun, sorted } from './live-jest.ts'
-import { loadFixture, materialize, type RecordedGolden } from './recorded.ts'
-
-/** The golden's tests as `<file>::<title>` to Jest's status word, as `provinoRun` keys them. */
-function recordedStatuses(golden: RecordedGolden): Map<string, string> {
-  const word: Readonly<Record<string, string>> = { skipped: 'pending' }
-  const statuses = new Map<string, string>()
-  for (const file of golden.files) {
-    for (const test of file.tests ?? []) {
-      statuses.set(`${file.file}::${test.id.path.join(' ')}`, word[test.status] ?? test.status)
-    }
-  }
-  return statuses
-}
+import { loadFixture, materialize, recordedStatuses } from './recorded.ts'
 
 describe('JEST_WORKER_ID under provino jest, against Jest 30.5.2', () => {
   for (const [id, title, args] of [

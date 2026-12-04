@@ -958,10 +958,6 @@ describe('recycling (T9.5)', () => {
     await runAll(pool, ['a', 'b', 'c', 'd', 'e', 'f'])
     const numbers = f.inits.map((init) => init.workerNumber)
     assert.equal(numbers.length, 6, 'a worker per file: the limit of 0 replaces after each')
-    assert.ok(
-      numbers.every((n) => n === 1 || n === 2),
-      `numbers stay within the worker count: ${numbers.join()}`,
-    )
     assert.deepEqual([...new Set(numbers)].sort(), [1, 2])
   })
 
