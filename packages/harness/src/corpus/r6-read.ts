@@ -4,9 +4,19 @@
 // never passes or fails it.
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { NormalizedFile, NormalizedRun } from '@provino/types'
-import { type DiffKind, diffRuns, type ParityReport } from '../diff.ts'
+import type { NormalizedRun } from '@provino/types'
+import {
+  type DiffKind,
+  diffRuns,
+  type ExclusionRule,
+  fileHasConsole,
+  type ParityDiff,
+  type ParityReport,
+  STATUS_FAMILY,
+} from '../diff.ts'
 import { HarnessError } from '../errors.ts'
+import { scopedTo, usedRuleIds } from '../internal/diff-bars.ts'
+import { testKey } from '../normalize.ts'
 import { parseNormalizedRun } from '../parse-normalized-run.ts'
 import { readSubjectInputs } from './files.ts'
 import type { CorpusSubject } from './manifest.ts'
@@ -17,17 +27,16 @@ import { hasRun, runFile } from './run.ts'
 export const REFERENCE_RUN = 1
 
 /**
- * The console comparison of a candidate run, kept apart from the status, message and snapshot
- * figures so those stay comparable with earlier reads.
- * @public
+ * The console comparison, apart from the status, message and snapshot figures. Jest attributes
+ * console per file, so the unit is a file.
  */
-export interface ConsoleParity {
-  /** Files that printed console output in either run and are in both runs. */
+interface ConsoleParity {
+  /** Files in both runs that have console in either and that the diff compares. */
   readonly compared: number
-  /** Of those, files whose console output is the same in both runs. */
+  /** Of those, files with no console diff. */
   readonly matched: number
-  /** One diff per file whose output differs, with the reference's text and the candidate's. */
-  readonly diffs: ParityReport['diffs']
+  /** The console diffs no rule excluded. */
+  readonly diffs: readonly ParityDiff[]
 }
 
 /**
@@ -36,12 +45,70 @@ export interface ConsoleParity {
  */
 export interface CandidateParity {
   readonly report: ParityReport
-  /** Console compared on its own: Jest attributes it per file, so the unit is a file. */
-  readonly console: ConsoleParity
-  /** The saved `ParityReport` JSON, with `console` added. */
+  /** The saved `parity.json` (a `SavedParity`). */
   readonly reportPath: string
   /** The one printed line. */
   readonly line: string
+  /** One `WARN` line for each rule scoped to this run pair that excluded no diff. */
+  readonly warnings: readonly string[]
+}
+
+/**
+ * What `parity.json` holds: the report (with no console diff in it), the ids of the rules scoped
+ * to this run pair that excluded no diff, and the console comparison.
+ * @internal
+ */
+export interface SavedParity extends ParityReport {
+  readonly unusedPairRules: readonly string[]
+  readonly console: ConsoleParity
+}
+
+/** The file part of a diff key: a test key is `<file>::<title path>#<n>`, a file key is the file. */
+function fileOf(key: string): string {
+  const at = key.indexOf('::')
+  return at === -1 ? key : key.slice(0, at)
+}
+
+/**
+ * The files both runs have that print console in either, and that the diff compares: a file whose
+ * tests are all flaky or all out of T (an excluded status diff) is left out, by the predicate
+ * `diffRuns` uses for its compared tests. `matched` is the compared files with no console diff.
+ */
+function consoleParity(
+  ref: NormalizedRun,
+  cand: NormalizedRun,
+  full: ParityReport,
+  flaky: ReadonlySet<string>,
+  diffs: readonly ParityDiff[],
+): ConsoleParity {
+  const outOfT = new Set(full.excluded.filter((d) => STATUS_FAMILY.has(d.kind)).map((d) => d.key))
+  const candFiles = new Map(cand.files.map((file) => [file.file, file]))
+  const compared = new Set<string>()
+  for (const file of ref.files) {
+    const other = candFiles.get(file.file)
+    if (other === undefined || !(fileHasConsole(file) || fileHasConsole(other))) continue
+    const left = file.tests.map((test) => testKey(test.id))
+    if (left.length > 0 && left.every((key) => flaky.has(key) || outOfT.has(key))) continue
+    compared.add(file.file)
+  }
+  const differing = new Set(diffs.map((diff) => fileOf(diff.key)))
+  const matched = [...compared].filter((file) => !differing.has(file)).length
+  return { compared: compared.size, matched, diffs }
+}
+
+/**
+ * The rules scoped to exactly this report's runner pair (a rule with no pair is not scoped, and
+ * one for another pair is not this read's) that excluded no diff: expired, matching nothing, or
+ * matching only flaky keys. Informational: a self-diff can never match such a rule, so the read
+ * is the only place that can tell it has stopped matching.
+ */
+function unusedPairRules(exclusions: readonly ExclusionRule[], report: ParityReport): string[] {
+  const scoped = exclusions.filter((rule) =>
+    scopedTo(rule.pair, report.reference.runner, report.candidate.runner),
+  )
+  if (scoped.length === 0) return []
+  const used = usedRuleIds(report)
+  return scoped.filter((rule) => !used.has(rule.id)).map((rule) => rule.id)
 }
 
 function tally(kinds: readonly DiffKind[]): string {
@@ -60,33 +127,11 @@ function figure(matched: number, whole: number): string {
   return whole === 0 ? `${matched}/0 (n/a)` : `${matched}/${whole} (${percent(matched, whole)})`
 }
 
-function hasConsole(file: NormalizedFile): boolean {
-  return (
-    (file.console?.length ?? 0) > 0 || file.tests.some((test) => (test.console?.length ?? 0) > 0)
-  )
-}
-
-/** The files both runs have that printed console output in either one, and how many agree. */
-function consoleParity(
-  ref: NormalizedRun,
-  cand: NormalizedRun,
-  diffs: ParityReport['diffs'],
-): ConsoleParity {
-  const candFiles = new Map(cand.files.map((file) => [file.file, file]))
-  let compared = 0
-  for (const file of ref.files) {
-    const other = candFiles.get(file.file)
-    if (other !== undefined && (hasConsole(file) || hasConsole(other))) compared++
-  }
-  const differing = new Set(diffs.map((diff) => diff.key))
-  return { compared, matched: Math.max(0, compared - differing.size), diffs }
-}
-
 /**
- * Reads reference run 1 and candidate run `n` of a subject and diffs them twice: status, message
- * and snapshot parity as always (exact messages, console off, no calibration), then console on its
- * own, which adds no diff to the first report. Saves the `ParityReport` with a `console` member
- * (the count and the files whose output differs) as `parity.json` in the candidate's directory. A missing reference run or
+ * Reads reference run 1 and candidate run `n` of a subject and diffs them once (exact messages,
+ * console on, no calibration). The console diffs are split off the report, so its status, message
+ * and snapshot figures are as with console off, and feed the per-file console figure. Saves a
+ * `SavedParity` as `parity.json` in the candidate's directory. A missing reference run or
  * `flaky.json` is `HARNESS_CORPUS_GATE_INPUT`.
  * @public
  */
@@ -108,16 +153,28 @@ export async function candidateParity(
   const ref = parseNormalizedRun(await readFile(refFile, 'utf8'), refFile)
   const cand = parseNormalizedRun(await readFile(candFile, 'utf8'), candFile)
   const { exclusions, flaky } = await readSubjectInputs(subject, today, corpusDir)
-  const options = { messageMode: 'exact', compareTrace: false, exclusions, flaky } as const
-  const report = diffRuns(ref, cand, { ...options, compareConsole: false }, today)
-  const withConsole = diffRuns(ref, cand, { ...options, compareConsole: true }, today)
+  const full = diffRuns(
+    ref,
+    cand,
+    { messageMode: 'exact', compareConsole: true, compareTrace: false, exclusions, flaky },
+    today,
+  )
+  const report: ParityReport = {
+    ...full,
+    diffs: full.diffs.filter((diff) => diff.kind !== 'console'),
+    excluded: full.excluded.filter((diff) => diff.kind !== 'console'),
+  }
   const consoleResult = consoleParity(
     ref,
     cand,
-    withConsole.diffs.filter((diff) => diff.kind === 'console'),
+    full,
+    new Set(flaky),
+    full.diffs.filter((diff) => diff.kind === 'console'),
   )
+  const unused = unusedPairRules(exclusions, report)
   const reportPath = path.join(candidateRunDir(paths, subject.id, n), 'parity.json')
-  await writeFile(reportPath, `${JSON.stringify({ ...report, console: consoleResult }, null, 2)}\n`)
+  const saved: SavedParity = { ...report, unusedPairRules: unused, console: consoleResult }
+  await writeFile(reportPath, `${JSON.stringify(saved, null, 2)}\n`)
   const { counts } = report
   const line = [
     `read ${subject.id} provino #${n} against jest #${REFERENCE_RUN}:`,
@@ -135,5 +192,13 @@ export async function candidateParity(
     counts.referenceTests > 0 && counts.comparedTests === 0
       ? `WARN nothing was compared (0 of ${counts.referenceTests} reference tests); ${line}`
       : line
-  return { report, console: consoleResult, reportPath, line: warned }
+  const expired = new Map(report.expiredExclusions.map((rule) => [rule.id, rule.expires]))
+  const warnings = unused.map((id) => {
+    const who = `WARN rule ${id} (${report.reference.runner} to ${report.candidate.runner})`
+    const expires = expired.get(id)
+    return expires === undefined
+      ? `${who} excluded no diff in ${subject.id} provino #${n}; check whether the difference is gone`
+      : `${who} expired on ${expires}, so it excluded nothing in ${subject.id} provino #${n}; review it or let it go`
+  })
+  return { report, reportPath, line: warned, warnings }
 }

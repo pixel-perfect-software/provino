@@ -2,26 +2,33 @@ import assert from 'node:assert/strict'
 import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { test } from 'provino'
+import { parseJestCli } from '@provino/dialect-jest/internal/node'
+import { expect, test } from 'provino'
+import { candidateArgv } from './corpus/run.ts'
 import { HarnessError } from './errors.ts'
 import { runSubject, subjectArgs } from './run-subject.ts'
 import { sidecarReporterPath } from './sidecar.ts'
 
 const FILES = { raw: '/out/jest.raw.json', sidecar: '/out/jest.console.jsonl' }
-const RECORDED_CONSOLE = path.join(
-  import.meta.dirname,
-  '..',
-  'sample',
-  '__recorded__',
-  'jest.console.jsonl',
-)
-const RECORDED_JEST = path.join(
-  import.meta.dirname,
-  '..',
-  'sample',
-  '__recorded__',
-  'jest.raw.json',
-)
+const RECORDED = path.join(import.meta.dirname, '..', 'sample', '__recorded__')
+const RECORDED_CONSOLE = path.join(RECORDED, 'jest.console.jsonl')
+const RECORDED_JEST = path.join(RECORDED, 'jest.raw.json')
+
+/**
+ * A directory holding a stand-in package `name` whose bin is `binSource`, written at test time so
+ * no `.js` is committed (D13). The caller removes the directory.
+ */
+async function standIn(name: string, binSource: string): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'provino-run-subject-'))
+  const pkg = path.join(dir, 'node_modules', name)
+  await mkdir(pkg, { recursive: true })
+  await writeFile(
+    path.join(pkg, 'package.json'),
+    JSON.stringify({ name, version: '0.0.0-stand-in', bin: { [name]: 'bin.cjs' } }),
+  )
+  await writeFile(path.join(pkg, 'bin.cjs'), binSource)
+  return dir
+}
 
 test("provino-jest runs the bin's jest command and asks for Jest's own JSON document", () => {
   assert.deepEqual(subjectArgs('provino-jest', ['--ci', 'src/a.test.ts'], FILES), [
@@ -50,6 +57,25 @@ test("Jest's flags go after the caller's, so --reporters can't take a test path"
     '--reporters=default',
     `--reporters=${sidecarReporterPath('jest')}`,
   ])
+})
+
+test('both sides end with the same reporters plus the sidecar, and a subject --reporters stays before it', () => {
+  const sidecar = sidecarReporterPath('jest')
+  const reporters = (argv: readonly string[]) => {
+    const [command, ...rest] = subjectArgs('provino-jest', candidateArgv({ argv }), FILES)
+    expect(command).toBe('jest')
+    return {
+      reference: parseJestCli(subjectArgs('jest', argv, FILES)).argv.reporters,
+      candidate: parseJestCli(rest).argv.reporters,
+    }
+  }
+  const own = reporters(['--ci', 'src/a.test.ts', '--reporters=summary'])
+  expect(own.reference).toEqual(['summary', 'default', sidecar])
+  expect(own.candidate).toEqual(own.reference)
+  // A reporter flag before a test path takes the path as a reporter (an array flag), on both sides.
+  const swallowing = reporters(['--reporters=summary', 'src/a.test.ts'])
+  expect(swallowing.candidate).toEqual(swallowing.reference)
+  expect(String(swallowing.candidate).endsWith(sidecar)).toBe(true)
 })
 
 test('a single-file Jest subject is never verbose, so its console stays buffered for the sidecar', () => {
@@ -85,28 +111,21 @@ test('Provino writes normalized-json itself and has no sidecar', () => {
 
 test('a provino-jest run keeps the console the sidecar reporter wrote, as a Jest run does', async () => {
   // A stand-in `provino` that writes Jest's JSON and, to the file named in PROVINO_SIDECAR_OUT,
-  // the sidecar a reporter loaded by path would write. Written at test time (D13).
-  const dir = await mkdtemp(path.join(tmpdir(), 'provino-run-subject-'))
+  // the sidecar a reporter loaded by path would write.
+  const dir = await standIn(
+    'provino',
+    [
+      "const fs = require('node:fs')",
+      "const out = process.argv.find((a) => a.startsWith('--outputFile=')).slice(13)",
+      'const root = process.env.STAND_IN_ROOT',
+      'const put = (from, to) =>',
+      "  fs.writeFileSync(to, fs.readFileSync(from, 'utf8').replaceAll('/__root__', root))",
+      'put(process.env.STAND_IN_JSON, out)',
+      'if (process.env.PROVINO_SIDECAR_OUT) put(process.env.STAND_IN_SIDECAR, process.env.PROVINO_SIDECAR_OUT)',
+      '',
+    ].join('\n'),
+  )
   try {
-    const pkg = path.join(dir, 'node_modules', 'provino')
-    await mkdir(pkg, { recursive: true })
-    await writeFile(
-      path.join(pkg, 'package.json'),
-      JSON.stringify({ name: 'provino', version: '0.0.0-stand-in', bin: { provino: 'bin.cjs' } }),
-    )
-    await writeFile(
-      path.join(pkg, 'bin.cjs'),
-      [
-        "const fs = require('node:fs')",
-        "const out = process.argv.find((a) => a.startsWith('--outputFile=')).slice(13)",
-        'const root = process.env.STAND_IN_ROOT',
-        'const put = (from, to) =>',
-        "  fs.writeFileSync(to, fs.readFileSync(from, 'utf8').replaceAll('/__root__', root))",
-        'put(process.env.STAND_IN_JSON, out)',
-        'if (process.env.PROVINO_SIDECAR_OUT) put(process.env.STAND_IN_SIDECAR, process.env.PROVINO_SIDECAR_OUT)',
-        '',
-      ].join('\n'),
-    )
     const real = await realpath(dir)
     const result = await runSubject({
       runner: 'provino-jest',
@@ -134,16 +153,9 @@ test('a provino-jest run keeps the console the sidecar reporter wrote, as a Jest
 
 test("an earlier run's JSON in a reused outDir is not read as this run's", async () => {
   // A stand-in `jest` that exits 1 without writing anything, as a run that crashes before its
-  // reporter does. Written at test time, so no `.js` is committed (D13).
-  const dir = await mkdtemp(path.join(tmpdir(), 'provino-run-subject-'))
+  // reporter does.
+  const dir = await standIn('jest', 'process.exitCode = 1\n')
   try {
-    const pkg = path.join(dir, 'node_modules', 'jest')
-    await mkdir(pkg, { recursive: true })
-    await writeFile(
-      path.join(pkg, 'package.json'),
-      JSON.stringify({ name: 'jest', version: '0.0.0-stand-in', bin: { jest: 'bin.cjs' } }),
-    )
-    await writeFile(path.join(pkg, 'bin.cjs'), 'process.exitCode = 1\n')
     const outDir = path.join(dir, 'out')
     await mkdir(outDir)
     // The leftovers of a run that did finish: a valid Jest JSON and an empty sidecar.

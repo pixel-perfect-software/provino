@@ -5,23 +5,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createContext, runInContext } from 'node:vm'
-import type { EnvironmentSetupContext } from '@provino/types'
 import { test } from 'provino'
+import { setupContext } from './internal/setup-context.ts'
 import { fromJestEnvironment, type JestEnvironmentClass } from './jest-environment.ts'
 
 const global = globalThis as Record<string, unknown>
-
-function context(): EnvironmentSetupContext<{ readonly [key: string]: never }> {
-  return {
-    options: {},
-    realm: 'worker',
-    scope: 'file',
-    testPath: `${process.cwd()}/restore.test.js`,
-    pragmas: {},
-    console,
-    signal: new AbortController().signal,
-  } as unknown as EnvironmentSetupContext<{ readonly [key: string]: never }>
-}
 
 function environmentClass(
   behaviour: { setup?: () => Promise<void>; teardown?: () => Promise<void> } = {},
@@ -52,7 +40,7 @@ test('a class that adds its document in `setup()` is a window: populated, and it
     async teardown(): Promise<void> {}
   }
   const instance = await fromJestEnvironment(LateWindow as unknown as JestEnvironmentClass).setup(
-    context(),
+    setupContext('restore.test.js'),
     undefined,
   )
   assert.ok('window' in global, 'its self-references are on the global')
@@ -71,7 +59,10 @@ test('a teardown that throws still puts the global back, and the error is rethro
       throw new Error('teardown boom')
     },
   })
-  const instance = await fromJestEnvironment(Class).setup(context(), undefined)
+  const instance = await fromJestEnvironment(Class).setup(
+    setupContext('restore.test.js'),
+    undefined,
+  )
   assert.ok('document' in global)
   global.__added = 1
   await assert.rejects(async () => instance.teardown(), /teardown boom/)
@@ -85,7 +76,7 @@ test('a setup that rejects tears the environment down and leaves nothing behind'
     },
   })
   await assert.rejects(
-    async () => fromJestEnvironment(Class).setup(context(), undefined),
+    async () => fromJestEnvironment(Class).setup(setupContext('restore.test.js'), undefined),
     /setup boom/,
   )
   assert.equal(torn(), 1, 'teardown ran, as Jest runs it')
@@ -96,7 +87,10 @@ test('a built-in a test replaced on the global is back after teardown', async ()
   const { Class } = environmentClass()
   const keys = ['fetch', 'setTimeout', 'structuredClone'] as const
   const originals = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key))
-  const instance = await fromJestEnvironment(Class).setup(context(), undefined)
+  const instance = await fromJestEnvironment(Class).setup(
+    setupContext('restore.test.js'),
+    undefined,
+  )
   for (const key of keys) global[key] = () => 'mocked'
   try {
     await instance.teardown()
@@ -121,7 +115,10 @@ test("a window file sees none of Node's fetch globals, as Jest's window has none
     'the worker has them',
   )
   const { Class } = environmentClass()
-  const instance = await fromJestEnvironment(Class).setup(context(), undefined)
+  const instance = await fromJestEnvironment(Class).setup(
+    setupContext('restore.test.js'),
+    undefined,
+  )
   try {
     for (const key of FETCH_KEYS) assert.equal(key in globalThis, false, `${key} is gone`)
   } finally {
@@ -144,7 +141,7 @@ test("a window with a fetch of its own keeps it (jest-fixed-jsdom's), and a Node
     async teardown(): Promise<void> {}
   }
   const window = await fromJestEnvironment(FetchWindow as unknown as JestEnvironmentClass).setup(
-    context(),
+    setupContext('restore.test.js'),
     undefined,
   )
   try {
@@ -159,7 +156,7 @@ test("a window with a fetch of its own keeps it (jest-fixed-jsdom's), and a Node
     async teardown(): Promise<void> {}
   }
   const node = await fromJestEnvironment(NodeLike as unknown as JestEnvironmentClass).setup(
-    context(),
+    setupContext('restore.test.js'),
     undefined,
   )
   try {
@@ -173,7 +170,10 @@ test('an assignment to a closure-backed accessor (`performance`) does not reach 
   const { Class } = environmentClass()
   const original = global.performance
   const fake = { now: () => 0 }
-  const instance = await fromJestEnvironment(Class).setup(context(), undefined)
+  const instance = await fromJestEnvironment(Class).setup(
+    setupContext('restore.test.js'),
+    undefined,
+  )
   global.performance = fake
   try {
     assert.equal(global.performance, fake, 'the file sees its own value')
@@ -193,7 +193,7 @@ test("with processObject per-file, the file sees the class's own `process`, and 
     async teardown(): Promise<void> {}
   }
   const Class = WithProcess as unknown as JestEnvironmentClass
-  const perFile = { ...context(), processObject: 'per-file' } as const
+  const perFile = { ...setupContext('restore.test.js'), processObject: 'per-file' } as const
   const instance = await fromJestEnvironment(Class).setup(perFile, undefined)
   try {
     assert.equal(
@@ -206,7 +206,7 @@ test("with processObject per-file, the file sees the class's own `process`, and 
   }
   assert.equal(globalThis.process, worker, 'the worker’s own is back')
   const shared = await fromJestEnvironment(Class).setup(
-    { ...context(), processObject: 'shared' },
+    { ...setupContext('restore.test.js'), processObject: 'shared' },
     undefined,
   )
   try {
@@ -243,7 +243,7 @@ test("with windowIntrinsics worker, a window's roots end in the worker's Object 
       async teardown(): Promise<void> {}
     }
     const instance = await fromJestEnvironment(Windowed as unknown as JestEnvironmentClass).setup(
-      { ...context(), windowIntrinsics },
+      { ...setupContext('restore.test.js'), windowIntrinsics },
       undefined,
     )
     try {

@@ -76,6 +76,7 @@ function subjectResult(overrides: Partial<SubjectResult> = {}): SubjectResult {
     rawPath: '/x/raw.json',
     raw: '{}',
     process: finished(1, '', '', { wallMs: 250 }),
+    sidecar: '',
     ...overrides,
   }
 }
@@ -347,6 +348,21 @@ test('a candidate run checks its sidecar as a reference run does, so a file with
     },
   })
   assert.deepEqual(meta.sidecar, { files: 1, withConsole: 1, missing: [] })
+})
+
+test('a candidate run whose runner returned no sidecar is HARNESS_SIDECAR_MISSING, not an empty one', async () => {
+  const { repo, work } = await workWithTree()
+  const { sidecar: _omitted, ...withoutSidecar } = subjectResult()
+  await assert.rejects(
+    runReference(repo, makeSubject(), 1, {
+      workRoot: work,
+      deps: fakeDeps(() => undefined, REAL),
+      unsandboxed: true,
+      candidate: {},
+      runSubject: async () => withoutSidecar,
+    }),
+    (error: unknown) => error instanceof HarnessError && error.code === 'HARNESS_SIDECAR_MISSING',
+  )
 })
 
 test('a run that fails after the clone removes the clone unless keepTree is set', async () => {

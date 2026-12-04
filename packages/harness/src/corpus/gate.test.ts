@@ -13,11 +13,12 @@ import {
   type GateSubject,
   gateSubject,
   MIN_REFERENCE_RUNS,
+  referenceKeys,
 } from './gate.ts'
 import type { InstallRecord } from './install.ts'
 import type { RunMeta } from './run.ts'
 import { selfDiff } from './self-diff.ts'
-import { CORPUS, makeRepo, makeSubject, numbersFor } from './test-support.ts'
+import { CORPUS, makeRepo, makeRule, makeSubject, numbersFor } from './test-support.ts'
 
 const TODAY = '2026-11-12'
 
@@ -89,6 +90,7 @@ function input(overrides: Partial<GateInput> = {}): GateInput {
     }),
     flaky: [],
     exclusions: [],
+    referenceKeys: referenceKeys(runs[0] ?? run(0)),
     ...overrides,
   }
 }
@@ -259,6 +261,38 @@ test('console output the sidecar saw and the run lacks is a problem, and a faili
   assert.equal(row.pass, false)
 })
 
+test('a rule scoped to a pair of two runners is listed with its pair, and an unscoped one is not', () => {
+  const scoped = makeRule({ id: 'div/candidate-only', pair: ['jest', 'provino:jest'] })
+  const plain = makeRule({ id: 'div/plain' })
+  const row = gateSubject(input({ exclusions: [scoped, plain] }))
+  assert.deepEqual(
+    row.excluded.rules.map((r) => [r.id, r.pair]),
+    [
+      ['div/candidate-only', ['jest', 'provino:jest']],
+      ['div/plain', undefined],
+    ],
+  )
+})
+
+test('a rule for two runners whose keyGlob matches no test or file of reference run 1 is a problem', () => {
+  const pair = ['jest', 'provino:jest'] as const
+  const typo = makeRule({ id: 'div/typo', pair, keyGlob: 'src/a.test.js::renamed#0' })
+  const row = gateSubject(input({ exclusions: [typo] }))
+  assert.equal(row.pass, false)
+  assert.deepEqual(row.problems, [
+    'rule div/typo (jest to provino:jest): keyGlob "src/a.test.js::renamed#0" matches no test or file in reference run 1',
+  ])
+  const live = [
+    makeRule({ id: 'div/test', pair, keyGlob: 'src/a.test.js::t5#0' }),
+    makeRule({ id: 'div/file', pair, keyGlob: 'src/*.test.js' }),
+    makeRule({ id: 'div/any', pair }),
+  ]
+  assert.deepEqual(gateSubject(input({ exclusions: live })).problems, [])
+  // A rule for one runner on both sides is G0's own used-by-a-self-diff check, not this one.
+  const same = makeRule({ id: 'div/same', pair: ['jest', 'jest'], keyGlob: 'nothing' })
+  assert.deepEqual(gateSubject(input({ exclusions: [same] })).problems, [])
+})
+
 test('the normalization rules that fired are counted by run', () => {
   const row = gateSubject(
     input({ metas: [meta(1, { fired: ['ansi', 'root'] }), meta(2, { fired: ['ansi'] }), meta(3)] }),
@@ -267,7 +301,10 @@ test('the normalization rules that fired are counted by run', () => {
 })
 
 /** A passing row with its own rules, for the report. */
-function rowWithRules(subject: string, rules: { id: string; used: number }[]): GateSubject {
+function rowWithRules(
+  subject: string,
+  rules: { id: string; used: number; pair?: readonly [string, string] }[],
+): GateSubject {
   const base = gateSubject(input())
   return {
     ...base,
@@ -286,6 +323,36 @@ test('the report passes when rules are within 30, all used, and every subject pa
   assert.equal(report.totals.exclusionRules, 1)
   assert.deepEqual(report.totals.normalizationRulesAdded, [])
   assert.ok(report.notCovered.length > 0)
+})
+
+test('an unused rule scoped to two different runners does not fail the report, and still counts toward the limit', () => {
+  const report = buildGateReport(
+    [rowWithRules('a', [{ id: 'r1', used: 0, pair: ['jest', 'provino:jest'] }])],
+    { today: TODAY, normalizationRules: [], corpus: CORPUS },
+  )
+  assert.deepEqual(report.totals.exclusionRulesUnused, [])
+  assert.equal(report.pass, true)
+  assert.equal(report.totals.exclusionRules, 1)
+  const many = Array.from({ length: G0_MAX_EXCLUSION_RULES + 1 }, (_, i) => ({
+    id: `r${i}`,
+    used: 0,
+    pair: ['jest', 'provino:jest'] as const,
+  }))
+  const tooMany = buildGateReport([rowWithRules('a', many)], {
+    today: TODAY,
+    normalizationRules: [],
+    corpus: CORPUS,
+  })
+  assert.match(tooMany.totals.problems.join('\n'), /31 exclusion rules, more than G0's 30/)
+})
+
+test('an unused rule scoped to the same runner on both sides still fails the report', () => {
+  const report = buildGateReport(
+    [rowWithRules('a', [{ id: 'r1', used: 0, pair: ['jest', 'jest'] }])],
+    { today: TODAY, normalizationRules: [], corpus: CORPUS },
+  )
+  assert.deepEqual(report.totals.exclusionRulesUnused, ['a: r1'])
+  assert.equal(report.pass, false)
 })
 
 test('more than 30 rules, an unused rule and a failing subject fail the report', () => {
