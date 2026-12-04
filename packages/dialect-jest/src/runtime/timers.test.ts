@@ -32,9 +32,11 @@ async function jestOver(t: Parameters<typeof setUpJestExpect>[0]): Promise<{
   const env = standInGlobal(warnings)
   const mocks = createMockRegistry()
   let host: JestGlobalsHost | undefined
-  // The worker's wiring: the policy's legacy timers over the host, made when a clock first needs them.
+  // The worker's wiring: the policy's legacy timers over the host, made when a clock first needs
+  // them. The host is read only then, so it may be built after the clock.
+  const lazyHost = new Proxy({}, { get: (_, key) => Reflect.get(host as object, key) })
   let clock = createFakeClock(env, policy.timers, {
-    legacy: (realTimers) => jestLegacyTimers(env, realTimers, host as object) as FakeClock,
+    legacy: jestLegacyTimers(env, lazyHost) as () => FakeClock,
   })
   let jest: JestObject | undefined
   await runRegistered((api) => {
@@ -166,4 +168,37 @@ test('useFakeTimers({ legacyFakeTimers: true }) installs Jest’s legacy timers:
   }
   assert.equal(env.setTimeout, real.setTimeout)
   assert.equal(env.setImmediate, real.setImmediate)
+})
+
+test('setTimerTickMode under legacy timers throws Jest’s TypeError before it reads the mode', async (t) => {
+  const { jest } = await jestOver(t)
+  jest.useFakeTimers({ legacyFakeTimers: true })
+  try {
+    const refused = new TypeError(
+      '`jest.setTimerTickMode()` is not available when using legacy fake timers.',
+    )
+    // jest-runtime 30.5.2 checks the implementation first (`JestGlobals.ts` `setTimerTickMode`).
+    assert.throws(() => jest.setTimerTickMode({ mode: 'manual' }), refused)
+    assert.throws(
+      () => (jest.setTimerTickMode as (mode: unknown) => unknown)({ mode: 'no such mode' }),
+      refused,
+    )
+    assert.throws(() => (jest.setTimerTickMode as (mode: unknown) => unknown)('bogus'), refused)
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test('legacy timers made over the modern fakes put the real timers back', async (t) => {
+  const { jest, env } = await jestOver(t)
+  const real = { setTimeout: env.setTimeout, setImmediate: env.setImmediate }
+  // The clock reads the real timers when the worker makes it, before anything is faked
+  // (`mocking/timers-legacy-switch`).
+  jest.useFakeTimers()
+  jest.useFakeTimers({ legacyFakeTimers: true })
+  jest.useRealTimers()
+  assert.equal(env.setTimeout, real.setTimeout)
+  assert.equal(env.setImmediate, real.setImmediate)
+  jest.useFakeTimers()
+  jest.useRealTimers()
 })

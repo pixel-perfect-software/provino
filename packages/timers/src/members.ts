@@ -99,9 +99,13 @@ export function createTimerMembers(
       clock().setSystemTime(typeof time === 'string' ? new Date(time) : time),
     ),
     getRealSystemTime: (): number => clock().getRealSystemTime(),
-    setTimerTickMode: syncMember('setTimerTickMode', (mode: unknown, interval?: number) =>
-      clock().setTickMode(tickMode(mode, interval)),
-    ),
+    setTimerTickMode: syncMember('setTimerTickMode', (mode: unknown, interval?: number) => {
+      const active = clock()
+      // Legacy timers refuse the member whatever it is given (jest-runtime 30.5.2 checks which
+      // timers are in use before it reads the mode), so the mode is read for the modern clock only.
+      if (active.legacy() !== null) active.setTickMode(mode as TimerTickMode)
+      else active.setTickMode(tickMode(mode, interval))
+    }),
     now: (): number => clock().now(),
     isFakeTimers: (): boolean => clock().isInstalled(),
     getMockedSystemTime: (): Date | null => clock().mockedSystemTime(),

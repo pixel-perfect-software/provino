@@ -55,10 +55,13 @@ expectTypeOf<TimersPolicy['legacy']>().toEqualTypeOf<Behaviour<LegacyTimersFacto
 expectTypeOf<
   DataOnly<TimersPolicy>['legacy']
 >().toEqualTypeOf<ModuleRef<LegacyTimersFactory> | null>()
-export const legacyTimers: LegacyTimersFactory = (_env, realTimers, _host) => ({
-  setTimeout: realTimers.setTimeout,
-})
-// @ts-expect-error the factory takes the environment, its real timers and the host
-export const legacyMissingTimers: LegacyTimersFactory = (env: object, realTimers: string) => env
+export const legacyTimers: LegacyTimersFactory = (env, _host) => {
+  const realSetTimeout = (env as { setTimeout?: unknown }).setTimeout
+  return () => ({ setTimeout: realSetTimeout })
+}
+// @ts-expect-error the factory returns the function that makes the implementation, not the implementation
+export const legacyEager: LegacyTimersFactory = (env: object, _host: object) => env
+// @ts-expect-error the factory takes the environment and the host, not a list of timers
+export const legacyTimerList: LegacyTimersFactory = (env: object, _timers: string) => () => env
 // @ts-expect-error a legacy implementation is a factory, not a value
 export const legacyValue: TimersPolicy['legacy'] = true

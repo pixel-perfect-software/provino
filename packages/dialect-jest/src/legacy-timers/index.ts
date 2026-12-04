@@ -45,9 +45,16 @@ const WINDOW_TIMERS = {
   refToId: (ref: unknown): number | undefined => (typeof ref === 'number' ? ref : undefined),
 }
 
-/** The text of a member Jest's runtime refuses under legacy timers (`JestGlobals.ts` L308-L447). */
-const notAvailable = (member: string): TypeError =>
-  new TypeError(`\`jest.${member}()\` is not available when using legacy fake timers.`)
+/** A member Jest's runtime refuses under legacy timers, with its text (`JestGlobals.ts` L308-L447). */
+const refuse = (member: string) => (): never => {
+  throw new TypeError(`\`jest.${member}()\` is not available when using legacy fake timers.`)
+}
+
+/** The same for an async member: Jest's are `async` functions, so the call rejects. */
+const refuseAsync = (member: string): (() => Promise<never>) => {
+  const refused = refuse(member)
+  return async () => refused()
+}
 
 /**
  * Jest's legacy fake timers on `env`, as a `FakeClock`. Each timer function is a mock function made
@@ -79,6 +86,7 @@ export function createJestLegacyClock(
     timerAPIs: realTimers as unknown as TimerAPI,
   })
   let installed = false
+  const clearAll = (): void => timers.clearAllTimers()
   return {
     install() {
       timers.useFakeTimers()
@@ -97,40 +105,24 @@ export function createJestLegacyClock(
     },
     isInstalled: () => installed,
     advanceBy: (ms) => timers.advanceTimersByTime(ms),
-    advanceByAsync: async () => {
-      throw notAvailable('advanceTimersByTimeAsync')
-    },
+    advanceByAsync: refuseAsync('advanceTimersByTimeAsync'),
     next: (steps) => timers.advanceTimersToNextTimer(steps),
-    nextAsync: async () => {
-      throw notAvailable('advanceTimersToNextTimerAsync')
-    },
-    nextFrame: () => {
-      throw notAvailable('advanceTimersToNextFrame')
-    },
+    nextAsync: refuseAsync('advanceTimersToNextTimerAsync'),
+    nextFrame: refuse('advanceTimersToNextFrame'),
     runAll: () => timers.runAllTimers(),
-    runAllAsync: async () => {
-      throw notAvailable('runAllTimersAsync')
-    },
+    runAllAsync: refuseAsync('runAllTimersAsync'),
     runPending: () => timers.runOnlyPendingTimers(),
-    runPendingAsync: async () => {
-      throw notAvailable('runOnlyPendingTimersAsync')
-    },
+    runPendingAsync: refuseAsync('runOnlyPendingTimersAsync'),
     runMicrotasks: () => timers.runAllTicks(),
     runAllImmediates: () => timers.runAllImmediates(),
-    clearAll: () => timers.clearAllTimers(),
+    clearAll,
     count: () => timers.getTimerCount(),
-    reset: () => timers.clearAllTimers(),
-    setSystemTime: () => {
-      throw notAvailable('setSystemTime')
-    },
+    reset: clearAll,
+    setSystemTime: refuse('setSystemTime'),
     mockedSystemTime: () => null,
-    getRealSystemTime: () => {
-      throw notAvailable('getRealSystemTime')
-    },
+    getRealSystemTime: refuse('getRealSystemTime'),
     now: () => timers.now(),
-    setTickMode: () => {
-      throw notAvailable('setTimerTickMode')
-    },
+    setTickMode: refuse('setTimerTickMode'),
     legacy() {
       return this
     },

@@ -29,7 +29,7 @@ expectTypeOf(
 expectTypeOf<FakeClockOptions>().toEqualTypeOf<{
   readonly bind?: (<F extends (...args: never[]) => unknown>(fn: F) => F) | undefined
   readonly defaults?: FakeTimersConfig | undefined
-  readonly legacy?: ((realTimers: Readonly<Record<string, unknown>>) => FakeClock) | undefined
+  readonly legacy?: (() => FakeClock) | undefined
 }>()
 
 // What each method takes and returns.
@@ -89,13 +89,8 @@ expectTypeOf<TimersErrorCode>().toEqualTypeOf<
   'TIMERS_NOT_FAKED' | 'TIMERS_LEGACY_UNSUPPORTED' | 'TIMERS_INVALID_TICK_MODE'
 >()
 
-// A dialect's legacy implementation: made from the real timers, itself a clock.
-const withLegacy = createFakeClock(globalThis, policy, {
-  legacy: (realTimers) => {
-    expectTypeOf(realTimers).toEqualTypeOf<Readonly<Record<string, unknown>>>()
-    return clock
-  },
-})
+// A dialect's legacy implementation: made on first use, itself a clock.
+const withLegacy = createFakeClock(globalThis, policy, { legacy: () => clock })
 expectTypeOf(withLegacy.legacy()).toEqualTypeOf<FakeClock | null>()
 
 // Misuse.

@@ -1,19 +1,16 @@
 import type { Behaviour } from './behaviour.ts'
 
 /**
- * Builds a dialect's legacy fake timers for one environment global: what `legacyFakeTimers: true`
- * installs in place of the modern clock. `env` is the environment's global, `realTimers` its
- * scheduling globals as they were when the clock was made (so a legacy clock made while the modern
- * one is installed still puts the real ones back), and `host` the worker's `GlobalsHost`, read when
- * a timer function is made (its mock registry). It returns a `FakeClock` (`@provino/timers`); the
- * clock routes its members there while the legacy timers are the ones in use.
+ * Binds a dialect's legacy fake timers to one environment global: what `legacyFakeTimers: true`
+ * installs in place of the modern clock. The worker calls it as it makes the file's clock, with the
+ * environment's global (whose scheduling globals it reads then, so legacy timers made later, over
+ * the modern fakes, still put the real ones back) and the worker's `GlobalsHost` (read when a timer
+ * function is made: its mock registry). The function it returns makes the implementation, a
+ * `FakeClock` (`@provino/timers`), and the clock reads it as its `legacy` option: called once, the
+ * first time legacy timers are asked for.
  * @public
  */
-export type LegacyTimersFactory = (
-  env: object,
-  realTimers: Readonly<Record<string, unknown>>,
-  host: object,
-) => object
+export type LegacyTimersFactory = (env: object, host: object) => () => object
 
 /**
  * The `timers` slice, read by `@provino/timers`.

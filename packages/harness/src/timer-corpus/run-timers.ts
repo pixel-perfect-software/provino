@@ -41,16 +41,6 @@ export async function runTimerFile(
   // clock routes to them under `legacyFakeTimers: true`, as the worker's does.
   const makeLegacy =
     timersPolicy.legacy === null ? undefined : await behaviours.load(timersPolicy.legacy)
-  let host: ReturnType<typeof unusedJestHost> | undefined
-  const clock = createFakeClock(globalThis, timersPolicy, {
-    bind: currentTest.bind,
-    ...(makeLegacy === undefined
-      ? {}
-      : {
-          legacy: (realTimers: Readonly<Record<string, unknown>>) =>
-            makeLegacy(globalThis, realTimers, host as object) as FakeClock,
-        }),
-  })
   const runtime = await createRuntime({
     policy: corePolicy,
     behaviours,
@@ -59,9 +49,13 @@ export async function runTimerFile(
     rootDir,
     ci: true,
   })
-  host = unusedJestHost(runtime.api, createMockRegistry(), mockPolicy, 'the timer corpus', {
+  const host = unusedJestHost(runtime.api, createMockRegistry(), mockPolicy, 'the timer corpus', {
     clock: () => clock,
     policy: timersPolicy,
+  })
+  const clock = createFakeClock(globalThis, timersPolicy, {
+    bind: currentTest.bind,
+    legacy: makeLegacy && (makeLegacy(globalThis, host) as () => FakeClock),
   })
   const object = facade === 'jest' ? jestGlobals(host).jest : vitestGlobals(host).vi
   const restore = installGlobals({

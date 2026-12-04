@@ -171,10 +171,10 @@ export interface FakeClockOptions {
   readonly defaults?: FakeTimersConfig | undefined
   /**
    * Makes the legacy implementation `legacyFakeTimers: true` asks for (under `legacyAvailable`),
-   * called once, the first time it is needed. `realTimers` are the environment's scheduling globals
-   * as they were when this clock was made. Without it the option throws `TIMERS_LEGACY_UNSUPPORTED`.
+   * called once, the first time it is needed. The worker binds it from the policy's `legacy`.
+   * Without it the option throws `TIMERS_LEGACY_UNSUPPORTED`.
    */
-  readonly legacy?: ((realTimers: Readonly<Record<string, unknown>>) => FakeClock) | undefined
+  readonly legacy?: (() => FakeClock) | undefined
 }
 
 /**

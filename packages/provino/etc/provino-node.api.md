@@ -712,7 +712,7 @@ interface LegacySnapshotSerializer {
 }
 
 // @public
-type LegacyTimersFactory = (env: object, realTimers: Readonly<Record<string, unknown>>, host: object) => object;
+type LegacyTimersFactory = (env: object, host: object) => () => object;
 
 // @public
 interface LoaderPolicies {

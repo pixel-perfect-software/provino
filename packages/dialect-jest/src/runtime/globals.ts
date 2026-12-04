@@ -384,8 +384,9 @@ function timerMembers<J>(host: JestGlobalsHost, self: () => J): JestTimerMembers
   // immediates, the modern ones answer with this.
   Object.assign(members, {
     runAllImmediates: (): void => {
-      const legacy = host.timers().legacy() as { runAllImmediates?: () => void } | null
-      if (legacy?.runAllImmediates === undefined) {
+      // The dialect's legacy clock is the only one a Jest clock routes to (`jestLegacyTimers`).
+      const legacy = host.timers().legacy() as { runAllImmediates(): void } | null
+      if (legacy === null) {
         throw new TypeError(
           '`jest.runAllImmediates()` is only available when using legacy fake timers.',
         )
