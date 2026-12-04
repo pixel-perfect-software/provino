@@ -2,8 +2,10 @@
 // calibration diff explained by at most 30 exclusion rules in total"). Built from what the
 // reference runs left on disk, as JSON and as text. It holds no Provino number: every timing is
 // the reference runner's and `local` (DECISIONS D37, non-negotiable 7).
-import type { ExclusionRule } from '../diff.ts'
-import { ruleExcluded } from '../internal/diff-bars.ts'
+import type { NormalizedRun } from '@provino/types'
+import { type ExclusionRule, globToRegExp } from '../diff.ts'
+import { crossRunner, ruleExcluded } from '../internal/diff-bars.ts'
+import { testKey } from '../normalize.ts'
 import { countList, seconds } from './format.ts'
 import type { InstallRecord } from './install.ts'
 import type { CorpusRepo, CorpusSubject } from './manifest.ts'
@@ -41,6 +43,18 @@ export interface GateInput {
   readonly selfDiff: SelfDiff
   readonly flaky: readonly string[]
   readonly exclusions: readonly ExclusionRule[]
+  /** The test keys and file paths of reference run 1 (`referenceKeys`). */
+  readonly referenceKeys: ReadonlySet<string>
+}
+
+/** The test keys and file paths of a run: the keys a rule's `keyGlob` is matched against. */
+export function referenceKeys(run: NormalizedRun): Set<string> {
+  const keys = new Set<string>()
+  for (const file of run.files) {
+    keys.add(file.file)
+    for (const test of file.tests) keys.add(testKey(test.id))
+  }
+  return keys
 }
 
 /**
@@ -90,6 +104,8 @@ export interface GateSubject {
       readonly id: string
       readonly reason: string
       readonly used: number
+      /** The runner pair the rule is scoped to, when it has one. */
+      readonly pair?: ExclusionRule['pair']
     }[]
   }
   readonly selfDiffs: readonly GatePair[]
@@ -162,6 +178,17 @@ export function gateSubject(input: GateInput): GateSubject {
   if (missing.length > 0)
     problems.push(`the sidecar saw console output the run lacks for ${missing.length} file(s)`)
   if (!selfDiff.pass) problems.push('a self-diff fails')
+  // A rule for two different runners is not held to a self-diff (it can never match one), so a
+  // typo or a renamed test in its keyGlob would go unseen: it must match something in run 1.
+  for (const rule of exclusions) {
+    if (!crossRunner(rule.pair) || rule.keyGlob === undefined) continue
+    const glob = globToRegExp(rule.keyGlob)
+    if (![...input.referenceKeys].some((key) => glob.test(key))) {
+      problems.push(
+        `rule ${rule.id} (${rule.pair?.[0]} to ${rule.pair?.[1]}): keyGlob "${rule.keyGlob}" matches no test or file in reference run 1`,
+      )
+    }
+  }
 
   return {
     repo: repo.id,
@@ -188,6 +215,7 @@ export function gateSubject(input: GateInput): GateSubject {
         id: rule.id,
         reason: rule.reason,
         used: used.get(rule.id) ?? 0,
+        ...(rule.pair === undefined ? {} : { pair: rule.pair }),
       })),
     },
     selfDiffs: selfDiff.pairs.map(({ pair, report, reasons, pass }) => ({
@@ -224,7 +252,9 @@ export function buildGateReport(
     row.excluded.rules.map((rule) => ({ ...rule, subject: row.subject })),
   )
   const unused = defined
-    .filter((rule) => rule.used === 0)
+    // A rule for two different runners (a candidate read) can never match a reference self-diff,
+    // so it is not held to being used there; it still counts toward the limit above.
+    .filter((rule) => rule.used === 0 && !crossRunner(rule.pair))
     .map((rule) => `${rule.subject}: ${rule.id}`)
   const flakiest = subjects.toSorted((a, b) => b.flaky.share - a.flaky.share)[0]
   const added = options.normalizationRules.filter(

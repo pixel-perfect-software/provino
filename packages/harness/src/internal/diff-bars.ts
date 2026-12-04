@@ -1,6 +1,6 @@
 // The bars a parity report is judged against: `diff`'s flags (T12.5) and the corpus self-diff's
 // fixed ones (T12.10) are the same check.
-import type { ParityReport } from '../diff.ts'
+import type { ExclusionRule, ParityReport } from '../diff.ts'
 
 /**
  * R2's cap: the largest share of a reference's tests that exclusion rules and the flaky list may
@@ -9,6 +9,35 @@ import type { ParityReport } from '../diff.ts'
  * @internal
  */
 export const R2_MAX_EXCLUDED_SHARE = 0.02
+
+/**
+ * The ids of the rules that excluded a diff in this report.
+ * @internal
+ */
+export function usedRuleIds(report: ParityReport): Set<string> {
+  return new Set(report.excluded.map((diff) => diff.ruleId))
+}
+
+/**
+ * Whether a rule's `pair` names two different runners, so a comparison of one runner with itself
+ * can never match it.
+ * @internal
+ */
+export function crossRunner(pair: ExclusionRule['pair']): boolean {
+  return pair !== undefined && pair[0] !== pair[1]
+}
+
+/**
+ * Whether a rule's `pair` is exactly this reference and candidate.
+ * @internal
+ */
+export function scopedTo(
+  pair: ExclusionRule['pair'],
+  reference: string,
+  candidate: string,
+): boolean {
+  return pair !== undefined && pair[0] === reference && pair[1] === candidate
+}
 
 /**
  * The bars. `maxDiffs` absent means no limit on the diffs no rule explains.

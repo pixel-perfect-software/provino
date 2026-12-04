@@ -4,8 +4,9 @@
 // never passes or fails it.
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { type DiffKind, diffRuns, type ParityReport } from '../diff.ts'
+import { type DiffKind, diffRuns, type ExclusionRule, type ParityReport } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
+import { scopedTo, usedRuleIds } from '../internal/diff-bars.ts'
 import { parseNormalizedRun } from '../parse-normalized-run.ts'
 import { readSubjectInputs } from './files.ts'
 import type { CorpusSubject } from './manifest.ts'
@@ -21,10 +22,36 @@ export const REFERENCE_RUN = 1
  */
 export interface CandidateParity {
   readonly report: ParityReport
-  /** The saved `ParityReport` JSON. */
+  /** The saved `parity.json` (a `SavedParity`). */
   readonly reportPath: string
   /** The one printed line. */
   readonly line: string
+  /** One `WARN` line for each rule scoped to this run pair that excluded no diff. */
+  readonly warnings: readonly string[]
+}
+
+/**
+ * What `parity.json` holds: the report, and the ids of the rules scoped to this run pair that
+ * excluded no diff.
+ * @internal
+ */
+export interface SavedParity extends ParityReport {
+  readonly unusedPairRules: readonly string[]
+}
+
+/**
+ * The rules scoped to exactly this report's runner pair (a rule with no pair is not scoped, and
+ * one for another pair is not this read's) that excluded no diff: expired, matching nothing, or
+ * matching only flaky keys. Informational: a self-diff can never match such a rule, so the read
+ * is the only place that can tell it has stopped matching.
+ */
+function unusedPairRules(exclusions: readonly ExclusionRule[], report: ParityReport): string[] {
+  const scoped = exclusions.filter((rule) =>
+    scopedTo(rule.pair, report.reference.runner, report.candidate.runner),
+  )
+  if (scoped.length === 0) return []
+  const used = usedRuleIds(report)
+  return scoped.filter((rule) => !used.has(rule.id)).map((rule) => rule.id)
 }
 
 function tally(kinds: readonly DiffKind[]): string {
@@ -74,8 +101,10 @@ export async function candidateParity(
     { messageMode: 'exact', compareConsole: false, compareTrace: false, exclusions, flaky },
     today,
   )
+  const unused = unusedPairRules(exclusions, report)
   const reportPath = path.join(candidateRunDir(paths, subject.id, n), 'parity.json')
-  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`)
+  const saved: SavedParity = { ...report, unusedPairRules: unused }
+  await writeFile(reportPath, `${JSON.stringify(saved, null, 2)}\n`)
   const { counts } = report
   const line = [
     `read ${subject.id} provino #${n} against jest #${REFERENCE_RUN}:`,
@@ -92,5 +121,13 @@ export async function candidateParity(
     counts.referenceTests > 0 && counts.comparedTests === 0
       ? `WARN nothing was compared (0 of ${counts.referenceTests} reference tests); ${line}`
       : line
-  return { report, reportPath, line: warned }
+  const expired = new Map(report.expiredExclusions.map((rule) => [rule.id, rule.expires]))
+  const warnings = unused.map((id) => {
+    const who = `WARN rule ${id} (${report.reference.runner} to ${report.candidate.runner})`
+    const expires = expired.get(id)
+    return expires === undefined
+      ? `${who} excluded no diff in ${subject.id} provino #${n}; check whether the difference is gone`
+      : `${who} expired on ${expires}, so it excluded nothing in ${subject.id} provino #${n}; review it or let it go`
+  })
+  return { report, reportPath, line: warned, warnings }
 }
