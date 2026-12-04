@@ -126,6 +126,8 @@ const config: KnipConfig = {
         '@swc/core',
         '@swc/jest',
       ],
+      // A system tool, not a package: the corpus installs ask `mise which corepack` for the corepack mise.toml pins.
+      ignoreBinaries: ['mise'],
     },
     'packages/transform': {
       // Babel plugins and presets the hoist corpus and T3.8's fixture name as strings.
