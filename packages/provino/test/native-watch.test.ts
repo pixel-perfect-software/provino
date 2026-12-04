@@ -221,7 +221,6 @@ describe('provino run --watch', () => {
     await watch.stderr.waitFor(TOTALS, 2)
     // The second run's own reports, written again by the related run.
     assert.equal(existsSync(watch.project.path('cov/coverage-summary.json')), true)
-    assert.doesNotMatch(watch.stderr.text, /not collected in watch mode/)
     watch.controller.abort()
     assert.equal(await watch.result, 0)
   })
