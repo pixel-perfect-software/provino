@@ -99,13 +99,33 @@ function rawFile(file: JestFile, conversion: Conversion): RawFile {
   return jsonFile(file, file.status === 'focused' ? 'passed' : file.status, convert)
 }
 
-/** What orders two results of one file: the same on every run, whichever Jest listed first. */
+function assertionsOf(file: JestFile): readonly AnyAssertion[] {
+  return 'testFilePath' in file ? file.testResults : file.assertionResults
+}
+
+/**
+ * What orders two results of one file: everything that reaches the converted file and its tests
+ * (durations excluded), so the order is the same on every run, whichever Jest finished first. Two
+ * entries equal on this key convert to the same output, so a tie never shows.
+ */
 function resultOrderKey(file: JestFile): string {
-  const assertions = 'testFilePath' in file ? file.testResults : file.assertionResults
-  const message = 'testFilePath' in file ? (file.failureMessage ?? '') : file.message
+  const reporter = 'testFilePath' in file
   return JSON.stringify([
-    message,
-    assertions.map((a) => [a.ancestorTitles, a.title, a.status, a.failureMessages]),
+    reporter ? (file.failureMessage ?? '') : file.message,
+    reporter ? (file.testExecError?.message ?? null) : null,
+    reporter ? file.skipped : file.status,
+    reporter ? file.numFailingTests : null,
+    assertionsOf(file).map((a) => [
+      a.ancestorTitles,
+      a.title,
+      a.status,
+      a.failureMessages,
+      (a.failureMessages ?? []).map((_, i) => matcherName(prop(a, 'failureDetails'), i) ?? null),
+      a.location ?? null,
+      finiteNumber(prop(a, 'numPassingAsserts')) ?? null,
+      finiteNumber(prop(a, 'invocations')) ?? null,
+      prop(a, 'failing') === true,
+    ]),
   ])
 }
 
@@ -120,7 +140,8 @@ function filePath(file: JestFile): string {
  * project) is listed once per project, with nothing in the JSON to say which project. Two entries
  * of one path would share every test key, so the entries become one file: its tests in a fixed
  * order (by content, never by the order Jest finished them in), counted on by `dupIndex`, and
- * its status the worst of the entries.
+ * its status the worst of the entries, its message the distinct file-level messages joined, its
+ * duration their sum, and a crash in any entry makes it crashed.
  */
 function mergeRepeatedFiles(files: readonly JestFile[], conversion: Conversion): RawFile[] {
   const byPath = new Map<string, JestFile[]>()
@@ -134,20 +155,40 @@ function mergeRepeatedFiles(files: readonly JestFile[], conversion: Conversion):
     const [only, ...rest] = group
     if (only === undefined) throw new HarnessError('HARNESS_RESULT_INVALID', 'an empty file group')
     if (rest.length === 0) return rawFile(only, conversion)
-    const raws = group
-      .map((file) => ({ key: resultOrderKey(file), raw: rawFile(file, conversion) }))
+    const entries = group
+      .map((file) => {
+        const raw = rawFile(file, conversion)
+        return {
+          key: resultOrderKey(file),
+          raw,
+          crashed: raw.status === 'failed' && assertionsOf(file).length === 0,
+        }
+      })
       .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-      .map((entry) => entry.raw)
+    const raws = entries.map((entry) => entry.raw)
     const first = raws.toSorted(
       (a, b) => FILE_STATUS_RANK[a.status] - FILE_STATUS_RANK[b.status],
     )[0]
     if (first === undefined) throw new HarnessError('HARNESS_RESULT_INVALID', 'an empty file group')
+    // A crash is decided per entry, before the merge hides it behind another entry's tests; its
+    // message is the file's, as it is for an unmerged crash.
+    const crashes = entries.filter((entry) => entry.crashed)
+    const crashed = crashes.length > 0
+    const messages = [
+      ...new Set(
+        (crashed ? crashes : entries)
+          .map((entry) => entry.raw.message)
+          .filter((m) => m.trim() !== ''),
+      ),
+    ]
     const durations = raws.flatMap((raw) => (raw.durationMs === undefined ? [] : [raw.durationMs]))
     return {
       path: first.path,
       status: first.status,
-      message: first.message,
-      ...(durations.length === 0 ? {} : { durationMs: Math.max(...durations) }),
+      message: messages.join('\n\n'),
+      ...(crashed ? { crashed } : {}),
+      // The projects ran as separate suites, one after another in time spent.
+      ...(durations.length === 0 ? {} : { durationMs: durations.reduce((a, b) => a + b, 0) }),
       tests: (allocate) => raws.flatMap((raw) => raw.tests(allocate)),
     }
   })

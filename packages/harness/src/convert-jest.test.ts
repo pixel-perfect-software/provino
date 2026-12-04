@@ -471,3 +471,135 @@ test('a file that two projects both ran is one file, whichever result Jest liste
     forward.files.map((f) => f.tests.map((t) => [testKey(t.id), t.status])),
   )
 })
+
+/** Jest's JSON carries fields its types omit (`numPassingAsserts`, `invocations`). */
+const extraFields = (fields: object): Partial<FormattedAssertion> => fields
+
+const keysOf = (run: ReturnType<typeof convertJest>): string[][] =>
+  run.files.map((f) => f.tests.map((t) => `${testKey(t.id)} ${t.passingAssertions ?? '-'}`))
+
+test('entries that tie on titles, status and failures but differ in another field order by content', () => {
+  const one = formattedFile([
+    formattedAssertion('renders', 'passed', extraFields({ numPassingAsserts: 1 })),
+  ])
+  const three = formattedFile([
+    formattedAssertion('renders', 'passed', extraFields({ numPassingAsserts: 3 })),
+  ])
+  const forward = convertJest(formattedRun([one, three]), convertOptions())
+  const backward = convertJest(formattedRun([three, one]), convertOptions())
+  assert.deepEqual(keysOf(forward), keysOf(backward))
+  assert.equal(forward.files.length, 1)
+})
+
+test('entries that differ only in retries or location order the same either way', () => {
+  const retried = formattedFile([
+    formattedAssertion('renders', 'passed', extraFields({ invocations: 2 })),
+  ])
+  const plain = formattedFile([
+    formattedAssertion('renders', 'passed', { location: { line: 9, column: 1 } }),
+  ])
+  const forward = convertJest(formattedRun([retried, plain]), convertOptions())
+  const backward = convertJest(formattedRun([plain, retried]), convertOptions())
+  assert.deepEqual(
+    forward.files[0]?.tests.map((t) => [t.retries, t.location]),
+    backward.files[0]?.tests.map((t) => [t.retries, t.location]),
+  )
+})
+
+test('the merged file joins the distinct file-level messages and sums the durations', () => {
+  const hook = (message: string, endTime: number): FormattedFile =>
+    formattedFile([formattedAssertion('renders', 'passed')], { status: 'failed', message, endTime })
+  const run = convertJest(
+    formattedRun([hook('afterAll failed: one', 1_010), hook('afterAll failed: two', 1_020)]),
+    convertOptions(),
+  )
+  const [file] = run.files
+  assert.ok(file)
+  assert.equal(file.durationMs, 30)
+  assert.ok(file.fileError?.message.includes('afterAll failed: one'))
+  assert.ok(file.fileError?.message.includes('afterAll failed: two'))
+  const same = convertJest(
+    formattedRun([hook('afterAll failed: one', 1_010), hook('afterAll failed: one', 1_010)]),
+    convertOptions(),
+  )
+  assert.equal(same.files[0]?.fileError?.message.split('afterAll failed: one').length, 2)
+})
+
+test('a crash beside a passing entry makes the merged file crashed, with the crash message', () => {
+  const crash = formattedFile([], { status: 'failed', message: 'SyntaxError: Unexpected token' })
+  const pass = formattedFile([formattedAssertion('renders', 'passed')])
+  const forward = convertJest(formattedRun([crash, pass]), convertOptions())
+  const backward = convertJest(formattedRun([pass, crash]), convertOptions())
+  for (const run of [forward, backward]) {
+    const [file] = run.files
+    assert.ok(file)
+    assert.equal(file.status, 'crashed')
+    assert.ok(file.fileError?.message.includes('SyntaxError: Unexpected token'))
+    assert.equal(file.tests.length, 1)
+  }
+})
+
+function reporterFile(
+  extra: Partial<AggregatedResult['testResults'][number]>,
+  titles: string[] = [],
+): AggregatedResult['testResults'][number] {
+  return {
+    ...createEmptyTestResult(),
+    testFilePath: FILE,
+    perfStats: { ...createEmptyTestResult().perfStats, start: 0, end: 10 },
+    testResults: titles.map((title) => ({
+      ancestorTitles: ['math'],
+      failureDetails: [],
+      failureMessages: [],
+      fullName: `math ${title}`,
+      numPassingAsserts: 1,
+      status: 'passed' as const,
+      title,
+      location: null,
+      duration: 1,
+      invocations: 1,
+    })),
+    ...extra,
+  }
+}
+
+test('reporter shape: three entries of one file merge, the worst status wins, skipped ranks last', () => {
+  const entries = [
+    reporterFile({ skipped: true }),
+    reporterFile({ failureMessage: 'hook failed', numFailingTests: 0 }, ['a']),
+    reporterFile({}, ['a']),
+  ]
+  const aggregated = (list: typeof entries): AggregatedResult => ({
+    ...makeEmptyAggregatedTestResult(),
+    startTime: Date.UTC(2026, 0, 3),
+    testResults: list,
+  })
+  const { startedAt: _explicit, ...withoutStart } = convertOptions()
+  const forward = convertJest(aggregated(entries), withoutStart)
+  const backward = convertJest(aggregated(entries.toReversed()), withoutStart)
+  assert.equal(forward.files.length, 1)
+  const [file] = forward.files
+  assert.ok(file)
+  assert.equal(file.status, 'passed')
+  assert.deepEqual(
+    file.tests.map((t) => testKey(t.id)),
+    ['a.test.ts::math › a#0', 'a.test.ts::math › a#1'],
+  )
+  assert.equal(file.durationMs, 30)
+  assert.deepEqual(backward.files, forward.files)
+})
+
+test('reporter shape: a crash entry beside a passing one is a crashed file', () => {
+  const broken = reporterFile({
+    testExecError: { message: 'SyntaxError: bad', stack: undefined },
+    failureMessage: 'SyntaxError: bad',
+  })
+  const ok = reporterFile({}, ['a'])
+  const { startedAt: _explicit, ...withoutStart } = convertOptions()
+  const run = convertJest(
+    { ...makeEmptyAggregatedTestResult(), startTime: 0, testResults: [ok, broken] },
+    withoutStart,
+  )
+  assert.equal(run.files[0]?.status, 'crashed')
+  assert.equal(run.files[0]?.fileError?.message, 'SyntaxError: bad')
+})
