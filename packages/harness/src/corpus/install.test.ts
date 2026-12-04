@@ -775,6 +775,24 @@ test('an offline re-install that gives another tree names the changed, added and
   )
 })
 
+test('a path with trailing whitespace, a tab or a newline that did not change is not reported', () => {
+  const lines = [
+    'd\0node_modules',
+    `f\0node_modules/trail \0${1}\0aa`,
+    `f\0node_modules/tab\tname\0${1}\0bb`,
+    `f\0node_modules/new\nline\0${1}\0cc`,
+    'l\0node_modules/link \0../x ',
+  ]
+  assert.equal(describeFingerprintDiff(fingerprintListing(lines), lines), '')
+  const changed = [...lines]
+  changed[1] = `f\0node_modules/trail \0${2}\0aa`
+  changed[3] = `f\0node_modules/new\nline\0${1}\0dd`
+  assert.equal(
+    describeFingerprintDiff(fingerprintListing(lines), changed),
+    'changed node_modules/trail \nchanged node_modules/new\nline',
+  )
+})
+
 test('the named differences stop at 20 and say how many more', () => {
   const recorded = fingerprintListing(
     Array.from(

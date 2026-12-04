@@ -262,10 +262,18 @@ export function fingerprintListing(lines: readonly string[]): string {
   return lines.map((line) => `${line.replaceAll('\0', '\t')}\n`).join('')
 }
 
-/** One listing line as `[path, the rest]` (the rest is the kind, size and digest, or the link text). */
-function splitListing(line: string): [string, string] {
-  const [kind = '', file = '', ...rest] = line.split('\t')
-  return [file, [kind, ...rest].join('\t')]
+/** A listing line starts with its kind and a tab; a path with a newline in it continues on the next line. */
+const LISTING_START = /^[dfl]\t/
+
+/** The recorded listing's entries: lines, with a path's own newline joined back to its entry. */
+function listingEntries(recorded: string): string[] {
+  const entries: string[] = []
+  // The listing ends each entry with a newline, so the text's last one ends the last entry.
+  for (const line of (recorded.endsWith('\n') ? recorded.slice(0, -1) : recorded).split('\n')) {
+    if (LISTING_START.test(line) || entries.length === 0) entries.push(line)
+    else entries[entries.length - 1] += `\n${line}`
+  }
+  return entries.filter((entry) => entry !== '')
 }
 
 /** How many differing paths an error message names. */
@@ -274,22 +282,32 @@ const MAX_NAMED_DIFFS = 20
 /**
  * Which paths differ between the recorded listing and the fresh one, as message text: up to
  * `MAX_NAMED_DIFFS` removed, added and changed paths (relative to `src`), then how many more.
+ * Entries are compared whole, as the listing writes them, so a path with trailing whitespace, a
+ * tab or a newline is not reported as changed when it did not change.
  */
 export function describeFingerprintDiff(recorded: string, current: readonly string[]): string {
-  const before = new Map(
-    recorded
-      .split('\n')
-      .filter((l) => l !== '')
-      .map(splitListing),
-  )
-  const after = new Map(current.map((line) => splitListing(fingerprintListing([line]).trimEnd())))
+  const now = new Map(current.map((line) => [fingerprintListing([line]).slice(0, -1), line]))
+  const before = listingEntries(recorded)
+  const recordedSet = new Set(before)
+  const added = [...now].filter(([entry]) => !recordedSet.has(entry))
+  const pathOf = (line: string): string => line.split('\0')[1] ?? ''
   const diffs: string[] = []
-  for (const [file, what] of before) {
-    const now = after.get(file)
-    if (now === undefined) diffs.push(`removed ${file}`)
-    else if (now !== what) diffs.push(`changed ${file}`)
+  const paired = new Set<string>()
+  for (const entry of before) {
+    if (now.has(entry)) continue
+    // The same path with another kind, size, digest or link text is a change, not a removal.
+    const match = added.find(([text]) => {
+      const file = pathOf(now.get(text) ?? '')
+      const rest = entry.slice(2)
+      return rest === file || rest.startsWith(`${file}\t`)
+    })
+    if (match === undefined) diffs.push(`removed ${entry.split('\t')[1] ?? ''}`)
+    else {
+      paired.add(match[0])
+      diffs.push(`changed ${pathOf(match[1])}`)
+    }
   }
-  for (const file of after.keys()) if (!before.has(file)) diffs.push(`added ${file}`)
+  for (const [text, line] of added) if (!paired.has(text)) diffs.push(`added ${pathOf(line)}`)
   const named = diffs.slice(0, MAX_NAMED_DIFFS).join('\n')
   const more = diffs.length - MAX_NAMED_DIFFS
   return more > 0 ? `${named}\n... and ${more} more` : named
@@ -599,12 +617,14 @@ export async function reinstallOffline(
   if (result.exitCode !== 0 || after.hash !== recorded.fingerprint) {
     const listing = result.exitCode === 0 ? await readIfExists(paths.installFiles) : undefined
     const named =
-      listing === undefined ? '' : `:\n${describeFingerprintDiff(listing, after.lines)}\n`
+      listing === undefined
+        ? ''
+        : `\nChanged paths:\n${describeFingerprintDiff(listing, after.lines)}`
     throw new HarnessError(
       'HARNESS_CORPUS_INSTALL_FAILED',
       result.exitCode === 0
-        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed${named}; the repository is not installed, run "corpus install ${repo.id}" again`
-        : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}\nthe repository is not installed, run "corpus install ${repo.id}" again`,
+        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed, so the repository is not installed; run "corpus install ${repo.id}" again.${named}`
+        : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}\nthe repository is not installed; run "corpus install ${repo.id}" again.`,
     )
   }
   const outcome = {

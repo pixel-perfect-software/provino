@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {
   cp,
+  lstat,
   mkdir,
   readdir,
   readFile,
@@ -400,7 +401,7 @@ async function workWithStoreLink() {
   return made
 }
 
-test('a relative link into the install cache resolves from the clone, and the link goes with the clone', async () => {
+test('without a Seatbelt wrap the run gets its own copy of the cache, and a write to it leaves the shared cache alone', async () => {
   const { repo, work, paths } = await workWithStoreLink()
   const dir = path.join(paths.runs, 'demo', '1')
   const tree = path.join(dir, 'tree')
@@ -413,20 +414,77 @@ test('a relative link into the install cache resolves from the clone, and the li
       seen.push(
         await readFile(path.join(tree, 'packages/pkg/node_modules/jest/package.json'), 'utf8'),
       )
-      assert.equal(await realpath(path.join(dir, 'cache')), await realpath(paths.cache))
+      const own = path.join(dir, 'cache')
+      assert.ok(!(await lstat(own)).isSymbolicLink(), 'a clone, not a link')
+      assert.equal(await realpath(own), path.join(await realpath(dir), 'cache'))
+      await writeFile(path.join(own, 'links/jest/package.json'), 'changed by the run')
       return subjectResult()
     },
   }
   await runReference(repo, makeSubject(), 1, options)
   assert.deepEqual(seen, ['{"name":"jest"}'])
-  await assert.rejects(
-    readlink(path.join(dir, 'cache')),
-    { code: 'ENOENT' },
-    'removed with the clone',
+  await assert.rejects(stat(path.join(dir, 'cache')), { code: 'ENOENT' }, 'removed with the clone')
+  assert.equal(
+    await readFile(path.join(paths.cache, 'links/jest/package.json'), 'utf8'),
+    '{"name":"jest"}',
+    'the shared cache is untouched',
   )
-  assert.ok((await stat(paths.cache)).isDirectory(), 'the cache itself is untouched')
   await runReference(repo, makeSubject(), 1, { ...options, keepTree: true })
-  assert.ok((await stat(path.join(dir, 'cache'))).isDirectory(), 'keepTree keeps the link as well')
+  assert.ok((await stat(path.join(dir, 'cache'))).isDirectory(), 'keepTree keeps the copy as well')
+})
+
+test('under the Seatbelt wrap the cache is a link to its real path', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  const dir = path.join(paths.runs, 'demo', '1')
+  let linked = ''
+  await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    isolation: SEATBELT_HOST,
+    runSubject: async () => {
+      assert.ok((await lstat(path.join(dir, 'cache'))).isSymbolicLink())
+      linked = await realpath(path.join(dir, 'cache'))
+      return subjectResult()
+    },
+  })
+  assert.equal(linked, await realpath(paths.cache))
+})
+
+test('a missing cache that the installed tree links into fails the run and says to install again', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  await writeFile(
+    paths.installFiles,
+    'l\tpackages/pkg/node_modules/jest\t../../../../cache/links/jest\n',
+  )
+  await rm(paths.cache, { recursive: true })
+  await assert.rejects(
+    runReference(repo, makeSubject(), 1, {
+      workRoot: work,
+      deps: fakeDeps(() => undefined, REAL),
+      unsandboxed: true,
+      runSubject: async () => subjectResult(),
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof HarnessError)
+      assert.equal(error.code, 'HARNESS_CORPUS_RUN_FAILED')
+      assert.match(error.message, /install cache is missing/)
+      assert.match(error.message, /corpus install <id>" again/)
+      return true
+    },
+  )
+})
+
+test('a missing cache with no link into it is not an error', async () => {
+  const { repo, work, paths } = await workWithTree()
+  await writeFile(paths.installFiles, 'f\tnode_modules/a\t1\taa\nl\tnode_modules/b\t./a\n')
+  await rm(paths.cache, { recursive: true, force: true })
+  const meta = await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    runSubject: async () => subjectResult(),
+  })
+  assert.equal(meta.subject, 'demo')
 })
 
 test('the run profile reads the cache through the link but never gains write access to it', async () => {
