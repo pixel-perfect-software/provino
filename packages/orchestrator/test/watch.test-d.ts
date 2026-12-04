@@ -70,7 +70,9 @@ void createWatcher({ roots: ['/p'], keeps: () => true })
 expectTypeOf<Pool['interrupt']>().toEqualTypeOf<
   (options?: { readonly keepRunning?: boolean }) => void
 >()
-expectTypeOf<Pool['retire']>().toEqualTypeOf<(which: (key: WorkerKey) => boolean) => void>()
+expectTypeOf<Pool['retire']>().toEqualTypeOf<
+  (which: (key: WorkerKey) => boolean) => Promise<void>
+>()
 expectTypeOf<NonNullable<FileRequest['staleModules']>>().toEqualTypeOf<
   (workerId: number) => readonly string[]
 >()

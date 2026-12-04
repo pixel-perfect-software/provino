@@ -2,10 +2,10 @@
 // worker sent once in its life (an Istanbul file's maps) must still be known to the next run.
 import assert from 'node:assert/strict'
 import type { ResolvedProject } from '@provino/config'
+import { createWatchSession } from '@provino/orchestrator'
 import { createReporterBus } from '@provino/reporters'
 import type { RunSummary, SerializedCoverageConfig } from '@provino/types'
 import { afterAll, describe, it } from 'provino'
-import { createWatchSession } from '../src/index.ts'
 import { Collect, runtimeProject, trackedProjects } from './support.ts'
 
 const project = trackedProjects(afterAll)

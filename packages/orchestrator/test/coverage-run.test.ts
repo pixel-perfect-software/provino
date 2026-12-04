@@ -3,10 +3,10 @@
 // initial coverage through the project's own transform), and moved back to the TypeScript sources.
 import assert from 'node:assert/strict'
 import type { ResolvedProject } from '@provino/config'
+import { runProjects } from '@provino/orchestrator'
 import { createReporterBus } from '@provino/reporters'
 import type { SerializedCoverageConfig } from '@provino/types'
 import { afterAll, describe, it } from 'provino'
-import { runProjects } from '../src/index.ts'
 import {
   Collect,
   type RuntimeProjectOptions,
