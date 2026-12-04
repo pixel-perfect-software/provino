@@ -120,12 +120,21 @@ async function statusesOfJestJson(cwd: string, out: string): Promise<Statuses> {
  */
 export async function provinoRun(
   cwd: string,
-  options: { readonly inChild?: boolean } = {},
+  options: { readonly inChild?: boolean; readonly args?: readonly string[] } = {},
 ): Promise<{ code: number; statuses: Statuses; stderr: string }> {
   if (options.inChild === true) {
     const out = join(cwd, '.out-provino-jest.json')
     const ended = await spawnCli(
-      ['jest', '--no-cache', '--ci', '-c', 'jest.config.json', '--json', `--outputFile=${out}`],
+      [
+        'jest',
+        '--no-cache',
+        '--ci',
+        '-c',
+        'jest.config.json',
+        ...(options.args ?? []),
+        '--json',
+        `--outputFile=${out}`,
+      ],
       { cwd },
     )
     return {
@@ -136,12 +145,15 @@ export async function provinoRun(
   }
   const out = join(cwd, '.out-provino.json')
   const stderr = new Sink()
-  const code = await runJestCommand(['--no-cache', '--ci', '-c', 'jest.config.json'], {
-    stdout: new Sink(),
-    stderr,
-    cwd,
-    reporters: [['normalized-json', { outputFile: out }]],
-  })
+  const code = await runJestCommand(
+    ['--no-cache', '--ci', '-c', 'jest.config.json', ...(options.args ?? [])],
+    {
+      stdout: new Sink(),
+      stderr,
+      cwd,
+      reporters: [['normalized-json', { outputFile: out }]],
+    },
+  )
   const word: Readonly<Record<string, string>> = { skipped: 'pending' }
   const map = new Map<string, string>()
   for (const [file, entry] of viewOfNormalized(await readFile(out, 'utf8')).files) {
