@@ -141,7 +141,7 @@ function checkedInstallArgs(repo: CorpusRepo): string[] {
 
 /**
  * The frozen-install command for a repository: its own package manager at the pinned version
- * through `corepack` (the version is manifest data, D40), `--frozen-lockfile`,
+ * through `corepack` (an absolute path, found once by `resolveCorepack`; the version is manifest data, D40), `--frozen-lockfile`,
  * `ci` or `--immutable`, scripts off, the store and caches in the work directory.
  * @public
  */
@@ -152,6 +152,8 @@ export function installPlan(
     readonly offline: boolean
     readonly inherited?: NodeJS.ProcessEnv | undefined
     readonly nodeDir?: string | undefined
+    /** The absolute path of `corepack` to spawn (default: the bare name, for a plan that only reads). */
+    readonly corepack?: string | undefined
   },
 ): InstallPlan {
   const paths = repoPaths(options.workRoot, repo)
@@ -165,10 +167,11 @@ export function installPlan(
   const offlineFlag = options.offline ? ['--offline'] : []
   const { name, version } = repo.install
   const base = { env, cwd: paths.src }
+  const corepack = options.corepack ?? 'corepack'
   if (name === 'pnpm') {
     return {
       ...base,
-      command: 'corepack',
+      command: corepack,
       args: [
         `pnpm@${version}`,
         'install',
@@ -185,7 +188,7 @@ export function installPlan(
   if (name === 'npm') {
     return {
       ...base,
-      command: 'corepack',
+      command: corepack,
       args: [
         `npm@${version}`,
         'ci',
@@ -201,7 +204,7 @@ export function installPlan(
   const classic = version.startsWith('1.')
   return {
     ...base,
-    command: 'corepack',
+    command: corepack,
     args: classic
       ? [
           `yarn@${version}`,
@@ -400,6 +403,7 @@ export async function installRepo(
     workRoot: options.workRoot,
     offline: false,
     inherited: options.inherited,
+    corepack: await deps.resolveCorepack(),
   })
   const started = (options.now ?? (() => new Date()))()
   const installed = await runInstall(plan, deps)
@@ -478,7 +482,7 @@ function rebuildPlan(plan: InstallPlan, pkg: string): InstallPlan {
 function rebuildArgs(plan: InstallPlan, pkg: string): string[] {
   const first = plan.args[0]
   // `corepack <pm>@<version>` then the subcommand; npm without a pin runs `npm` itself.
-  return plan.command === 'corepack' && first !== undefined
+  return path.basename(plan.command) === 'corepack' && first !== undefined
     ? [first, 'rebuild', pkg]
     : ['rebuild', pkg]
 }
@@ -512,7 +516,11 @@ export async function reinstallOffline(
     )
   }
   await prepareDirs(paths)
-  const plan = installPlan(repo, { workRoot: options.workRoot, offline: true })
+  const plan = installPlan(repo, {
+    workRoot: options.workRoot,
+    offline: true,
+    corepack: await deps.resolveCorepack(),
+  })
   const wrap = await isolationWrap({
     runDir: paths.dir,
     workRoot: options.workRoot,

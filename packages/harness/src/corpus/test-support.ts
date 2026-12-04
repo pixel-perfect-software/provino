@@ -61,6 +61,9 @@ export function finished(
   }
 }
 
+/** The path `fakeDeps` gives for corepack. */
+export const FAKE_COREPACK = '/fake/mise/bin/corepack'
+
 /** One command a fake saw. */
 export interface Call {
   readonly command: string
@@ -79,6 +82,7 @@ export function fakeDeps(
   const calls: Call[] = []
   return {
     calls,
+    resolveCorepack: async () => FAKE_COREPACK,
     run: async (command, args, options) => {
       const call = { command, args, options }
       calls.push(call)

@@ -22,6 +22,7 @@ import { repoPaths } from './paths.ts'
 import {
   type Call,
   CONTAINER_HOST,
+  FAKE_COREPACK,
   fakeDeps,
   finished,
   makeRepo,
@@ -236,10 +237,10 @@ test('installRepo runs the frozen install, checks the runner version and writes 
   assert.equal(record.installedAt, '2026-11-12T10:00:00.000Z')
   assert.deepEqual(record.runnerVersions, { demo: '30.5.2' })
   assert.equal(record.diskMb, 2)
-  assert.equal(record.command[0], 'corepack')
+  assert.equal(record.command[0], FAKE_COREPACK)
   assert.deepEqual(record.packageManager, { name: 'npm', version: '11.19.1' })
   assert.ok(record.fingerprintFiles >= 2)
-  const install = deps.calls.find((call) => call.command === 'corepack')
+  const install = deps.calls.find((call) => call.command === FAKE_COREPACK)
   assert.equal(install?.options.cwd, paths.src)
   assert.equal(install?.options.env.npm_config_ignore_scripts, 'true')
   assert.deepEqual(await readInstallRecord(repo, work), record)
@@ -324,11 +325,11 @@ test('rebuild packages run with scripts on after the frozen install', async () =
     now: NOW,
   })
   const [frozen, rebuild] = deps.calls.filter((call) => call.command !== 'du')
-  assert.equal(frozen?.command, 'corepack', 'the install itself needs the network')
+  assert.equal(frozen?.command, FAKE_COREPACK, 'the install itself needs the network')
   assert.equal(frozen?.options.env.npm_config_ignore_scripts, 'true')
   // The rebuild runs the package's own scripts, so it runs under the sandbox.
   assert.equal(rebuild?.command, '/usr/bin/sandbox-exec')
-  assert.deepEqual(rebuild?.args.slice(2), ['corepack', 'pnpm@12.4.2', 'rebuild', 'esbuild'])
+  assert.deepEqual(rebuild?.args.slice(2), [FAKE_COREPACK, 'pnpm@12.4.2', 'rebuild', 'esbuild'])
   assert.equal(rebuild?.options.env.npm_config_ignore_scripts, 'false')
   assert.equal(record.wallMs, 20, 'the rebuild counts toward the install time')
 })
@@ -346,7 +347,7 @@ test('in the bench container the rebuild runs as it is, with no profile', async 
   })
   await installRepo(repo, { workRoot: work, deps, isolation: CONTAINER_HOST, now: NOW })
   const [, rebuild] = deps.calls.filter((call) => call.command !== 'du')
-  assert.equal(rebuild?.command, 'corepack')
+  assert.equal(rebuild?.command, FAKE_COREPACK)
   assert.deepEqual(rebuild?.args.slice(0, 3), ['pnpm@12.4.2', 'rebuild', 'esbuild'])
 })
 
@@ -447,7 +448,7 @@ test('the offline re-install deletes node_modules, runs in the sandbox and check
   const call = seen[0]
   assert.equal(call?.command, '/usr/bin/sandbox-exec')
   assert.equal(call?.args[0], '-f')
-  assert.equal(call?.args[2], 'corepack')
+  assert.equal(call?.args[2], FAKE_COREPACK)
   assert.ok(call?.args.includes('--offline'))
   assert.equal(call?.options.env.npm_config_offline, 'true')
   const stored = await readInstallRecord(repo, work)
@@ -591,4 +592,38 @@ test('fingerprintTree gives the hash the stat-and-stream version gave, small fil
   })
   assert.equal(streamed.hash, hex)
   assert.equal(streamed.files, 6)
+})
+
+test('a plan spawns the corepack it is given, by absolute path, for every manager', () => {
+  for (const [name, version, lockfile] of [
+    ['pnpm', '12.4.2', 'pnpm-lock.yaml'],
+    ['npm', '11.19.1', 'package-lock.json'],
+    ['yarn', '1.22.22', 'yarn.lock'],
+    ['yarn', '4.9.1', 'yarn.lock'],
+  ] as const) {
+    const plan = installPlan(makeRepo({ install: { name, version, lockfile } }), {
+      workRoot: '/work',
+      offline: false,
+      corepack: FAKE_COREPACK,
+    })
+    assert.equal(plan.command, FAKE_COREPACK)
+    assert.equal(plan.args[0], `${name}@${version}`)
+  }
+})
+
+test('an install whose corepack cannot be found fails with the install code before spawning', async () => {
+  const repo = makeRepo()
+  const { work } = await workWithTree(repo)
+  const deps = fakeDeps(() => finished(0))
+  const failing = {
+    ...deps,
+    resolveCorepack: async () => {
+      throw new HarnessError('HARNESS_CORPUS_INSTALL_FAILED', 'corepack was not found')
+    },
+  }
+  await assert.rejects(
+    installRepo(repo, { workRoot: work, deps: failing, now: NOW }),
+    hasCode('HARNESS_CORPUS_INSTALL_FAILED'),
+  )
+  assert.equal(deps.calls.length, 0)
 })
