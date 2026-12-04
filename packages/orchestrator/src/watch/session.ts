@@ -6,6 +6,7 @@
 // caller's: Jest's driver lives in `@provino/dialect-jest/internal/node` and reaches this through `provino`.
 import { basename, resolve, sep } from 'node:path'
 import type { ResolvedProject } from '@provino/config'
+import type { KnownMaps } from '@provino/coverage/node'
 import type { PoolKind, RunSummary, Transport, TransportFactory, WorkerEvent } from '@provino/types'
 import { type AffectedIndex, createAffectedIndex } from '../affected/index.ts'
 import { openRecordedGraph, type RecordedGraph } from '../affected/recorded.ts'
@@ -55,6 +56,7 @@ export type WatchSessionRunSettings = Pick<
   | 'globalSetup'
   | 'forceSignal'
   | 'runInBand'
+  | 'detectOpenHandles'
 >
 
 /**
@@ -88,14 +90,10 @@ export interface WatchSessionOptions extends WatchSessionRunSettings {
 
 /**
  * One run of a session: `RunProjectOptions` without what the session fixes. `signal` is the
- * session's own (`interrupt`), and `detectOpenHandles` needs every worker stopped after the run,
- * which a session never does.
+ * session's own (`interrupt`), and `detectOpenHandles` is the session's for every run.
  * @beta
  */
-export type WatchRunOptions = Omit<
-  RunProjectOptions,
-  keyof WatchSessionRunSettings | 'signal' | 'detectOpenHandles'
->
+export type WatchRunOptions = Omit<RunProjectOptions, keyof WatchSessionRunSettings | 'signal'>
 
 /**
  * A watch session.
@@ -149,13 +147,15 @@ export async function createWatchSession(
     }
     stderr.write(`Provino: watch mode: ${messageOf(error)}\n`)
   }
-  const inBand = options.runInBand === true
+  // The open handles are read in this process, so the files run in it.
+  const inBand = options.runInBand === true || options.detectOpenHandles === true
   const kind: PoolKind = inBand
     ? 'inline'
     : (options.pool?.kind ?? first.policy.orchestrator.pool.default)
   const { factory, poolOptions, exitWritesData } = poolSettings(options, kind)
   const stale = createStaleModules()
   const depsTables = new Map<number, DepsTable>()
+  const coverageMaps = new Map<number, KnownMaps>()
 
   // Every worker the pool starts hears of each change from the moment it starts, until it exits.
   const tracked: TransportFactory = {
@@ -167,6 +167,7 @@ export async function createWatchSession(
         transport.onExit(() => {
           stale.forget(init.workerId)
           depsTables.delete(init.workerId)
+          coverageMaps.delete(init.workerId)
         })
         return transport
       } catch (error) {
@@ -326,16 +327,18 @@ export async function createWatchSession(
     caches,
     lockfileHashes,
     depsTables,
+    coverageMaps,
     staleModules: (workerId) => {
       // The pool asks as the worker takes one of this run's files: from now on it is this run's.
       inherited.delete(workerId)
       return stale.take(workerId)
     },
+    stopWorkers: () => pool.retire(() => true),
     onProvided: (values) => {
       // A warm worker keeps what its project was provided when it booted: new values need new
       // workers, for that project alone.
       const changed = changedProvided(provided, values)
-      if (changed.size > 0) pool.retire((key) => changed.has(key.project))
+      if (changed.size > 0) void pool.retire((key) => changed.has(key.project))
     },
     openRecordedGraph: (path) => {
       let graph = graphs.get(path)
@@ -369,7 +372,7 @@ export async function createWatchSession(
   function onBatch(batch: readonly WatchEvent[]): void {
     stale.changed(batch.map((event) => event.path))
     const which = retirementFor(batch)
-    if (which !== undefined) pool.retire(which)
+    if (which !== undefined) void pool.retire(which)
     const made = [...indexes.values()]
     void serialized(async () => {
       for (const entry of made) {
@@ -429,6 +432,7 @@ export async function createWatchSession(
         ...(options.globalSetup === undefined ? {} : { globalSetup: options.globalSetup }),
         ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
         ...(inBand ? { runInBand: true } : {}),
+        ...(options.detectOpenHandles === true ? { detectOpenHandles: true } : {}),
       }
       const work = (async () => {
         await applied

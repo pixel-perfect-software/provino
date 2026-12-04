@@ -35,6 +35,11 @@ import { binArgv, once, outputFree } from './support.ts'
 const HARNESS = new URL('../../harness/src/', import.meta.url)
 /** The run-log reporter the recorder's config names (`watchJestConfig`). */
 const WATCH_LOG_REPORTER = fileURLToPath(new URL('reporters/jest-watch-log.ts', HARNESS))
+/**
+ * The recorder's done plugin, which the replay adds only where Jest writes no run log
+ * (`--collectTests` runs no reporter): there its line is the one sign that a run ended.
+ */
+const WATCH_DONE_PLUGIN = fileURLToPath(new URL('reporters/jest-watch-done.ts', HARNESS))
 /** The recorder's own directories, out of the watcher's reach (`IGNORED_BY_WATCH`). */
 const IGNORED_BY_WATCH = ['<rootDir>/.harness-out/', '<rootDir>/.jest-cache/']
 
@@ -100,14 +105,17 @@ interface Harness {
     options: { cwd: string; env: NodeJS.ProcessEnv; deadline?: AbortSignal },
   ): Promise<PtyProcess>
   groupExists(pgid: number): boolean
+  /** Whether Jest's reporters see the session's runs (not under `--collectTests`). */
+  watchWritesRunLog(argv: readonly string[]): boolean
 }
 
 async function harness(): Promise<Harness> {
-  const [steps, transcript, record, pty] = await Promise.all([
+  const [steps, transcript, record, pty, fixture] = await Promise.all([
     import(new URL('internal/watch-steps.ts', HARNESS).href),
     import(new URL('internal/watch-transcript.ts', HARNESS).href),
     import(new URL('internal/watch-record.ts', HARNESS).href),
     import(new URL('pty.ts', HARNESS).href),
+    import(new URL('fixture.ts', HARNESS).href),
   ])
   return {
     runWatchSteps: steps.runWatchSteps,
@@ -118,6 +126,7 @@ async function harness(): Promise<Harness> {
     spawnPty: pty.spawnPty,
     spawnPiped: pty.spawnPiped,
     groupExists: pty.groupExists,
+    watchWritesRunLog: fixture.watchWritesRunLog,
   }
 }
 const H = await harness()
@@ -200,6 +209,8 @@ export interface Prepared {
   readonly root: string
   readonly configFile: string
   readonly runLog: string
+  /** The done plugin's file, for a session whose runs never reach the run log; else undefined. */
+  readonly doneLog: string | undefined
 }
 
 export async function prepare(
@@ -221,11 +232,13 @@ export async function prepare(
   await mkdir(outDir)
   const exact = manifest.watch.exact === true
   const runLog = join(outDir, 'runs.jsonl')
+  const doneLog = H.watchWritesRunLog(manifest.watch.argv) ? undefined : join(outDir, 'done.txt')
   const base = JSON.parse(await readFile(join(root, 'jest.config.json'), 'utf8')) as Record<
     string,
     unknown
   >
   const ignored = Array.isArray(base.watchPathIgnorePatterns) ? base.watchPathIgnorePatterns : []
+  const plugins = Array.isArray(base.watchPlugins) ? base.watchPlugins : []
   // An exact session has no `--config`: Jest finds the project's own `jest.config.json`, and its
   // command line's `--reporters` replace the config's (the run log's goes on the line instead).
   const configFile = exact ? join(root, 'jest.config.json') : join(outDir, 'jest.config.json')
@@ -237,17 +250,21 @@ export async function prepare(
         ...base,
         ...(exact ? {} : { reporters: ['default', [WATCH_LOG_REPORTER, { outputFile: runLog }]] }),
         watchPathIgnorePatterns: [...ignored, ...IGNORED_BY_WATCH],
+        ...(doneLog === undefined
+          ? {}
+          : { watchPlugins: [...plugins, [WATCH_DONE_PLUGIN, { outputFile: doneLog }]] }),
       },
       null,
       2,
     )}\n`,
   )
   await writeFile(runLog, '')
+  if (doneLog !== undefined) await writeFile(doneLog, '')
   if (manifest.scm !== undefined) {
     await initRepo(root)
     for (const step of manifest.scm.steps) await applyStep(root, step)
   }
-  return { manifest, project, root, configFile, runLog }
+  return { manifest, project, root, configFile, runLog, doneLog }
 }
 
 /** This package's `node_modules`. */
@@ -296,9 +313,11 @@ function completeLines(text: string): number {
  * `waitRuns` as the recorder's, with the done plugin's file replaced by the driver's own sign: once
  * the log holds `count` runs, the output written since the last key or change holds `Watch Usage`
  * (the usage, or the line that stands for it), which the driver writes after `isRunning` is off.
+ * A session that writes no run log (`doneLog` set) counts the done plugin's lines, as the recorder.
  */
 function runWaiter(options: {
   readonly runLog: string
+  readonly doneLog: string | undefined
   readonly session: Session
   readonly interactive: boolean
   readonly mark: () => number
@@ -309,7 +328,16 @@ function runWaiter(options: {
   return async (count: number): Promise<void> => {
     const deadline = options.until ?? Date.now() + SESSION_MS
     for (;;) {
-      const seen = completeLines(await readFile(options.runLog, 'utf8'))
+      const logged = completeLines(await readFile(options.runLog, 'utf8'))
+      if (options.doneLog !== undefined && logged > 0) {
+        throw new Error(
+          `the run log holds ${logged} runs, but under --collectTests none is written`,
+        )
+      }
+      const seen =
+        options.doneLog === undefined
+          ? logged
+          : completeLines(await readFile(options.doneLog, 'utf8'))
       if (seen > count) {
         throw new Error(`the run log holds ${seen} runs where a step waits for ${count}`)
       }
@@ -477,7 +505,7 @@ export async function playInProcess(
   fixture: RecordedFixture,
   options: PlayOptions = {},
 ): Promise<void> {
-  const { manifest, project, root, configFile, runLog } = await prepare(fixture, options)
+  const { manifest, project, root, configFile, runLog, doneLog } = await prepare(fixture, options)
   const interactive = manifest.watch.tty
   const terminal = new FakeTerminal(interactive)
   const stdin = new FakeStdin()
@@ -539,7 +567,14 @@ export async function playInProcess(
     const result = await H.runWatchSteps(manifest.watch.steps, {
       session,
       captureFile: NO_CAPTURE,
-      waitRuns: runWaiter({ runLog, session, interactive, mark: () => mark, ended: () => ended }),
+      waitRuns: runWaiter({
+        runLog,
+        doneLog,
+        session,
+        interactive,
+        mark: () => mark,
+        ended: () => ended,
+      }),
       change: async (step) => {
         mark = terminal.text.length
         for (const changed of await applyStep(root, step)) {
@@ -713,7 +748,7 @@ async function playSession(
   kind: SessionKind,
   compareCapture?: CaptureComparator,
 ): Promise<WatchObserved> {
-  const { manifest, project, root, runLog } = prepared
+  const { manifest, project, root, runLog, doneLog } = prepared
   const deadline = AbortSignal.timeout(SESSION_MS)
   const until = Date.now() + SESSION_MS
   let pty: PtyProcess | undefined
@@ -741,6 +776,7 @@ async function playSession(
         captureFile: captureReader(manifest, root),
         waitRuns: runWaiter({
           runLog,
+          doneLog,
           session,
           interactive: kind.interactive,
           mark: () => mark,

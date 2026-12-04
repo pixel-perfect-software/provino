@@ -208,15 +208,15 @@ describe('parseRunArgs', () => {
     )
   })
 
-  it('--coverage is an option of a plain run, and a watch run refuses it by name', () => {
+  it('--coverage is an option of a plain run and of a watch run', () => {
     assert.deepEqual(parseRunArgs(['-c', 'c.mjs', '--coverage']), {
       type: 'run',
       options: { config: 'c.mjs', coverage: true },
     })
-    usageError(
-      ['-c', 'c.mjs', '--watch', '--coverage'],
-      /--coverage in watch mode is not supported/,
-    )
+    assert.deepEqual(parseRunArgs(['-c', 'c.mjs', '--watch', '--coverage']), {
+      type: 'run',
+      options: { config: 'c.mjs', coverage: true, watch: 'changed' },
+    })
   })
 
   it('gives normalized-json by name without an outputFile', () => {

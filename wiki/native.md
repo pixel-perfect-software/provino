@@ -179,7 +179,7 @@ export default defineConfig({
 | `thresholds` | Jest's `coverageThreshold` shape: `global`, or a path or glob, each with a minimum percentage per metric (`statements`, `branches`, `functions`, `lines`). A negative number is the most uncovered items allowed. A missed threshold prints a line on stderr and the run exits 1 |
 
 - A run with no coverage loads none of the coverage code.
-- `--coverage` with `--watch` is a usage error. A config with `coverage.enabled` under watch runs without coverage and says so once on stderr.
+- `--coverage` (or a config with `coverage.enabled`) under `--watch` collects and reports coverage on every run, with the same reporters and thresholds as a run without watch; the coverage directory is not watched. A run of every file (the first run, `a`, and each run of `--watchAll`) reports every file the `include` globs match, as a run without watch does. A rerun of the files a change reached, or of the failed ones, reports only the files its tests loaded, and its thresholds are checked against those, so a file no rerun reaches doesn't count against it at 0%.
 - The totals and the files in `lcov.info` equal what `provino jest --coverage` reports for an equivalent project and provider.
 
 ## Merging shards
@@ -579,7 +579,7 @@ On a terminal, keys control the session:
 | `q`, Ctrl+C or Ctrl+D | Quit |
 | Ctrl+Z | Suspend, with the terminal put back |
 
-Off a terminal (CI, a pipe, an agent) it reruns on change and reads no keys. The command ends with the exit code of the last run that finished. `--coverage`, `--shard`, `--detectOpenHandles`, `--timings`, `--update-timings` and `--forceExit` with watch are a usage error that names them. A config with `coverage.enabled` runs without coverage under watch and says so once. File arguments keep every rerun inside the patterns.
+Off a terminal (CI, a pipe, an agent) it reruns on change and reads no keys. The command ends with the exit code of the last run that finished. `--shard`, `--merge-reports`, `--timings`, `--update-timings` and `--forceExit` with watch are a usage error that names them. `--coverage` and `--detectOpenHandles` run on every run: coverage is reported each time (a V8 provider starts fresh workers for each run; a rerun of changed files covers what its tests loaded, see [Coverage](#coverage)), and open handles are read in this process, so the files run in band. File arguments keep every rerun inside the patterns.
 
 ## Stopping early with --bail
 

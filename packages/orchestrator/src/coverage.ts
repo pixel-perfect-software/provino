@@ -61,6 +61,22 @@ export interface RunCoverageHooks {
    * without the flag it prints `No tests found` and exits first). Defaults to no.
    */
   readonly reportEmptyRun?: boolean
+  /**
+   * Only these files count, besides the ones the include globs force (Jest's `-o`: `changedFiles`
+   * and `sourcesRelatedToTestsInChangedFiles` of `shouldInstrument`). A watch session's workers
+   * are warm and booted with no such restriction, so each run's own is applied here, after the
+   * workers' takes are merged: a file the restriction leaves out is dropped from the map, and is not
+   * covered as one no test loaded. Absolute paths.
+   */
+  readonly scope?: {
+    readonly changedFiles: readonly string[]
+    readonly sourcesRelatedToTestsInChangedFiles: readonly string[]
+  }
+  /**
+   * Leave out the files no test loaded: the report and the thresholds cover only the files this
+   * run's tests loaded (a watch rerun of the files a change reached). Defaults to no.
+   */
+  readonly skipUntested?: boolean
 }
 
 /** A project of the run, with the parts of its worker config coverage reads (seeded or not). */
@@ -73,7 +89,10 @@ type CoveredProject = Omit<ResolvedProject, 'config'> & {
  * coverage of a file no test loaded. Jest's `hasteFS.matchFilesWithGlob(collectCoverageFrom,
  * rootDir)` over its project's crawl, then `shouldInstrument`.
  */
-async function untestedCandidates(project: CoveredProject): Promise<readonly string[]> {
+async function untestedCandidates(
+  project: CoveredProject,
+  counted: (path: string) => boolean,
+): Promise<readonly string[]> {
   const coverage = project.config.coverage
   if (coverage === undefined || coverage.include.length === 0) return []
   if (!project.policy.coverage.includeUntestedByDefault) return []
@@ -85,8 +104,27 @@ async function untestedCandidates(project: CoveredProject): Promise<readonly str
       crawlIgnorePatterns: [],
     },
   )
-  const counted = createCoverageFilter(coverage)
   return files.filter((path) => counted(path)).sort()
+}
+
+/** A project's coverage filter (`all`), and the same under the run's scope (`scoped`). */
+interface ProjectFilters {
+  readonly all: (path: string) => boolean
+  readonly scoped: (path: string) => boolean
+}
+
+/** Each project's filters, made once for the run; none for a project that collects nothing. */
+function filtersOf(
+  project: CoveredProject,
+  scope: RunCoverageHooks['scope'],
+): ProjectFilters | undefined {
+  const coverage = project.config.coverage
+  if (coverage === undefined) return undefined
+  const all = createCoverageFilter(coverage)
+  return {
+    all,
+    scoped: scope === undefined ? all : createCoverageFilter({ ...coverage, ...scope }),
+  }
 }
 
 /**
@@ -112,7 +150,16 @@ export async function finishCoverage(
   const v8 = first?.config.coverage?.provider === 'v8'
   const emptyV8: V8ScriptCoverage[] = []
   const untestedFailures: { path: string; error: ReturnType<typeof serializeError> }[] = []
-  const candidates = await Promise.all(projects.map((project) => untestedCandidates(project)))
+  const { scope } = options
+  const filters = projects.map((project) => filtersOf(project, scope))
+  const candidates = await Promise.all(
+    projects.map((project, index) => {
+      const own = filters[index]
+      return own === undefined || options.skipUntested === true
+        ? []
+        : untestedCandidates(project, own.scoped)
+    }),
+  )
   const total = candidates.reduce((sum, list) => sum + list.length, 0)
   if (total > 0) {
     options.onUntested?.start()
@@ -136,7 +183,10 @@ export async function finishCoverage(
           }
           continue
         }
-        await coverUntested(project, paths, aggregate.addUntested, untestedFailures)
+        const own = filters[index]
+        if (own !== undefined) {
+          await coverUntested(project, own.all, paths, aggregate.addUntested, untestedFailures)
+        }
       }
     } finally {
       options.onUntested?.end()
@@ -150,6 +200,15 @@ export async function finishCoverage(
           hashbang: first.policy.coverage.v8Hashbang,
         })
       : await reporting.remapCoverage(aggregate.map)
+  let sources = remapped.sources
+  if (scope !== undefined) {
+    // What the scope alone leaves out: a path some project counts without it, and none with it.
+    const kept = filters.filter((own) => own !== undefined)
+    const keeps = (path: string): boolean =>
+      !kept.some((own) => own.all(path)) || kept.some((own) => own.scoped(path))
+    remapped.map.filter(keeps)
+    sources = Object.fromEntries(Object.entries(sources).filter(([path]) => keeps(path)))
+  }
   // Each file's plain data (a `CoverageMap`'s own `toJSON` keeps its `FileCoverage` objects).
   const map = Object.fromEntries(
     remapped.map
@@ -170,7 +229,7 @@ export async function finishCoverage(
     totals: reporting.coverageTotals(remapped.map),
     thresholdFailures,
     map,
-    ...(Object.keys(remapped.sources).length === 0 ? {} : { sources: remapped.sources }),
+    ...(Object.keys(sources).length === 0 ? {} : { sources }),
     ...(untestedFailures.length === 0 ? {} : { untestedFailures }),
   }
 }
@@ -182,6 +241,7 @@ export async function finishCoverage(
  */
 async function coverUntested(
   project: CoveredProject,
+  counted: (path: string) => boolean,
   paths: readonly string[],
   add: (data: IstanbulFileCoverageData) => void,
   failures: { path: string; error: ReturnType<typeof serializeError> }[],
@@ -200,7 +260,7 @@ async function coverUntested(
         instrumenter: istanbulInstrumenter({
           coverageVariable: project.policy.coverage.istanbulVariable,
         }),
-        shouldInstrument: createCoverageFilter(coverage),
+        shouldInstrument: counted,
       },
     },
   )

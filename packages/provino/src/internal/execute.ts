@@ -96,7 +96,7 @@ export interface ExecuteOptions {
   readonly bail?: { readonly count: number }
   /** No file may belong to two projects (a native config's projects): refused before the run. */
   readonly uniqueFiles?: boolean
-  /** Report the handles still open after the run; runs in band. */
+  /** Report the handles still open after the run; runs in band. A watch session's own, not read with `session`. */
   readonly detectOpenHandles?: boolean
   /** The run's own global hooks (Jest's root `globalSetup` and `globalTeardown`). */
   readonly globalSetup?: RunGlobalHooks

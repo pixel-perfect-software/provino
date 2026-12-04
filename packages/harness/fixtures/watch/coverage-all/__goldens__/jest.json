@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "watch/coverage-all",
+  "files": [],
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "runs": [
+      {
+        "files": [
+          {
+            "path": "a.test.ts",
+            "status": "passed",
+            "tests": [
+              {
+                "fullName": "a",
+                "status": "passed"
+              }
+            ]
+          },
+          {
+            "path": "b.test.ts",
+            "status": "passed",
+            "tests": [
+              {
+                "fullName": "b",
+                "status": "passed"
+              }
+            ]
+          }
+        ],
+        "snapshot": {
+          "added": 0,
+          "updated": 0,
+          "unmatched": 0
+        },
+        "wasInterrupted": false
+      },
+      {
+        "files": [
+          {
+            "path": "a.test.ts",
+            "status": "passed",
+            "tests": [
+              {
+                "fullName": "a",
+                "status": "passed"
+              }
+            ]
+          },
+          {
+            "path": "b.test.ts",
+            "status": "passed",
+            "tests": [
+              {
+                "fullName": "b",
+                "status": "passed"
+              }
+            ]
+          }
+        ],
+        "snapshot": {
+          "added": 0,
+          "updated": 0,
+          "unmatched": 0
+        },
+        "wasInterrupted": false
+      }
+    ],
+    "transcript": "----------|---------|----------|---------|---------|-------------------\nFile      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s\n----------|---------|----------|---------|---------|-------------------\nAll files |     100 |      100 |     100 |     100 |\n a.ts     |     100 |      100 |     100 |     100 |\n b.ts     |     100 |      100 |     100 |     100 |\n----------|---------|----------|---------|---------|-------------------\nTest Suites: 2 passed, 2 total\nTests:       2 passed, 2 total\nRan all test suites.\n----------|---------|----------|---------|---------|-------------------\nFile      | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s\n----------|---------|----------|---------|---------|-------------------\nAll files |     100 |      100 |     100 |     100 |\n a.ts     |     100 |      100 |     100 |     100 |\n b.ts     |     100 |      100 |     100 |     100 |\n----------|---------|----------|---------|---------|-------------------\nTest Suites: 2 passed, 2 total\nTests:       2 passed, 2 total\nRan all test suites."
+  }
+}

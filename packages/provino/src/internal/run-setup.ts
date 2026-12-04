@@ -149,7 +149,7 @@ export async function resolveRun(
 
 /**
  * `resolved` for a run that collects coverage (`--coverage` or `coverage.enabled`): its projects
- * carry the worker config for it. A watch session collects none.
+ * carry the worker config for it.
  * @internal
  */
 export function coveredRun(resolved: ResolvedRun): ResolvedRun {
@@ -161,6 +161,68 @@ export function coveredRun(resolved: ResolvedRun): ResolvedRun {
     configPath,
   )
   return { ...resolved, project, others }
+}
+
+/**
+ * The coverage of one native run: what `executeProject` adds for it (the reporter, ahead of the
+ * text reporters so the table and the threshold lines come before the summary, and the
+ * orchestrator's hooks), and the exit code the run then calls for.
+ * @internal
+ */
+export interface NativeCoverageRun {
+  readonly execute: Pick<ExecuteOptions, 'leadingReporters' | 'coverage'>
+  /** `exitCode`, or the failure code when the run would pass but its reports could not be written. */
+  readonly exitCode: (exitCode: number) => number
+}
+
+/**
+ * Whether the runs of `given` collect coverage (`--coverage` or the config's `coverage.enabled`),
+ * decided once: `resolved` is `given` with the worker config for it, and `forRun` (none when the
+ * runs collect nothing) makes each run's own reporter and hooks. `passWithNoTests` decides whether a
+ * run that found no file still writes its (empty) reports; `skipUntested` leaves out the files no
+ * test loaded. `loading` is the coverage module's import when a caller started it early.
+ * @internal
+ */
+export function nativeCoverage(
+  options: CommandRunOptions,
+  given: ResolvedRun,
+  loading?: Promise<typeof import('./native-coverage.ts')>,
+): {
+  readonly resolved: ResolvedRun
+  readonly forRun:
+    | ((run: {
+        readonly stdout: NonNullable<RunOptions['stdout']>
+        readonly stderr: NonNullable<RunOptions['stderr']>
+        readonly passWithNoTests: boolean | undefined
+        readonly skipUntested?: boolean
+      }) => Promise<NativeCoverageRun>)
+    | undefined
+} {
+  if (options.coverage !== true && !given.coverage.enabled) {
+    return { resolved: given, forRun: undefined }
+  }
+  const resolved = coveredRun(given)
+  const failure = resolved.project.policy.orchestrator.exitCodes.failure
+  return {
+    resolved,
+    forRun: async (run) => {
+      // The coverage reporter brings `@provino/coverage/node`: loaded only for a run that collects.
+      const { nativeCoverageFor } = await (loading ?? import('./native-coverage.ts'))
+      const { reporter, hooks } = nativeCoverageFor(resolved, {
+        stdout: run.stdout,
+        stderr: run.stderr,
+        ci: resolved.project.config.ci,
+        passWithNoTests: run.passWithNoTests,
+      })
+      return {
+        execute: {
+          leadingReporters: [reporter],
+          coverage: run.skipUntested === true ? { ...hooks, skipUntested: true } : hooks,
+        },
+        exitCode: (exitCode) => (exitCode === 0 && reporter.reportsFailed() ? failure : exitCode),
+      }
+    },
+  }
 }
 
 /**

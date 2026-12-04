@@ -1,0 +1,38 @@
+{
+  "description": "`--watchAll --coverage` on a pipe: every run collects coverage and prints its table (CoverageReporter makes no watch-specific choice), a saved source reruns everything and the table follows each run. The session is ended by the recorder. Jest only.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "collectCoverageFrom": ["src/**/*.ts"],
+      "coverageProvider": "babel",
+      "coverageReporters": ["text"],
+      "maxWorkers": 1
+    }
+  },
+  "scm": {
+    "steps": [
+      {
+        "commit": "base"
+      }
+    ]
+  },
+  "watch": {
+    "argv": ["--watchAll", "--coverage"],
+    "tty": false,
+    "steps": [
+      {
+        "waitRun": 1
+      },
+      {
+        "write": {
+          "src/a.ts": "module.exports = { a: 2 }\n"
+        }
+      },
+      {
+        "waitRun": 2
+      }
+    ],
+    "capture": ["runs", "transcript"],
+    "keepLines": "^(?:Tests:|Test Suites:|Ran all test suites|File +\\||All files|-+\\||\\s*a\\.ts|\\s*b\\.ts)"
+  }
+}

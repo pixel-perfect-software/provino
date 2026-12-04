@@ -47,10 +47,13 @@ function badEvent(why: string, cause?: unknown): OrchestratorError {
 /**
  * Creates the store of one run. With `retain: false` it keeps no take in `entries` (a run that
  * only hands its takes on, a blob's shard), and still reads each one as a retaining store would.
+ * `known` holds, per worker id, the Istanbul maps that worker has sent: a worker sends a file's
+ * maps once in its life, so a caller whose workers outlive the run (a watch session's) passes its
+ * own table and drops a worker's entry when the worker exits. Default: one table for this store.
  * @public
  */
 export function createRawCoverageStore(
-  options: { readonly retain?: boolean } = {},
+  options: { readonly retain?: boolean; readonly known?: Map<number, KnownMaps> } = {},
 ): RawCoverageStore {
   const retain = options.retain !== false
   const entries: RawCoverage[] = []
@@ -59,7 +62,7 @@ export function createRawCoverageStore(
     return take
   }
   /** Per worker: the maps its Istanbul files came with. A worker's takes arrive in order. */
-  const known = new Map<number, KnownMaps>()
+  const known = options.known ?? new Map<number, KnownMaps>()
   /** The paths whose V8 module the store holds with its code, and their keys. */
   const v8Paths = new Set<string>()
   const v8Modules = new Set<string>()

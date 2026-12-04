@@ -34,8 +34,9 @@ void session.run({ bus, selection: { kind: 'related', paths: ['/p/a.ts'] } })
 void session.run({ bus, signal: new AbortController().signal })
 // @ts-expect-error the pool is the session's: a run can't name its own
 void session.run({ bus, pool: { kind: 'inline' } })
-// @ts-expect-error open handles are read after every worker stops, which a session never does
+// @ts-expect-error open handles are the session's, for every run: it is made with detectOpenHandles
 void session.run({ bus, detectOpenHandles: true })
+void createWatchSession([project], { detectOpenHandles: true })
 // @ts-expect-error a list of projects, not one
 void createWatchSession(project)
 
@@ -69,7 +70,9 @@ void createWatcher({ roots: ['/p'], keeps: () => true })
 expectTypeOf<Pool['interrupt']>().toEqualTypeOf<
   (options?: { readonly keepRunning?: boolean }) => void
 >()
-expectTypeOf<Pool['retire']>().toEqualTypeOf<(which: (key: WorkerKey) => boolean) => void>()
+expectTypeOf<Pool['retire']>().toEqualTypeOf<
+  (which: (key: WorkerKey) => boolean) => Promise<void>
+>()
 expectTypeOf<NonNullable<FileRequest['staleModules']>>().toEqualTypeOf<
   (workerId: number) => readonly string[]
 >()

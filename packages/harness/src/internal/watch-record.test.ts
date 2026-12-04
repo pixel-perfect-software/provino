@@ -379,6 +379,71 @@ test('a run-log line that is still being written is not a run yet, and is not an
   })
 })
 
+test('under --collectTests the done file alone counts a run: Jest runs no reporter, so the log stays empty', async () => {
+  await withWorkDir(async (dir) => {
+    // jest-core 30.5.2 runJest.ts L334-L367: a collect-only run is scheduled with `reporters: []`,
+    // so the run-log reporter never writes; `processResults` still calls `onComplete`, where the
+    // done plugin writes. Each run here is what Jest leaves: a done line and no log line.
+    const doneLog = path.join(dir, 'done.txt')
+    const { spawn } = fakeSpawn({ startRuns: 0 })
+    const collecting: NonNullable<WatchRecordOptions['spawn']> = async (
+      argv,
+      cwd,
+      env,
+      deadline,
+    ) => {
+      const session = await spawn(argv, cwd, env, deadline)
+      appendFileSync(doneLog, 'done\n')
+      return session
+    }
+    const watch: FixtureWatch = {
+      argv: ['--watchAll', '--collectTests'],
+      tty: false,
+      steps: [{ waitRun: 1 }, { write: { 'a.test.ts': 'x' } }, { waitRun: 2 }],
+      capture: ['transcript'],
+    }
+    let polls = 0
+    const observed = await recordWatchSession({
+      ...optionsFor(dir, watch, collecting),
+      poll: async () => {
+        polls += 1
+        if (polls > 10) throw new Error('the wait never saw run 2')
+        // The saved file's run: again only the done plugin writes.
+        if ((await readFile(path.join(dir, 'a.test.ts'), 'utf8').catch(() => '')) === 'x') {
+          if (readFileSync(doneLog, 'utf8') === 'done\n') appendFileSync(doneLog, 'done\n')
+        }
+      },
+    })
+    assert.equal('runs' in observed, false)
+    assert.equal(await readFile(path.join(dir, 'runs.jsonl'), 'utf8'), '')
+  })
+})
+
+test('under --collectTests a done line no step waited for is still refused', async () => {
+  await withWorkDir(async (dir) => {
+    const doneLog = path.join(dir, 'done.txt')
+    const { spawn } = fakeSpawn({ startRuns: 0 })
+    const twice: NonNullable<WatchRecordOptions['spawn']> = async (argv, cwd, env, deadline) => {
+      const session = await spawn(argv, cwd, env, deadline)
+      appendFileSync(doneLog, 'done\ndone\n')
+      return session
+    }
+    const watch: FixtureWatch = {
+      argv: ['--watchAll', '--collectTests'],
+      tty: false,
+      steps: [{ waitRun: 1 }],
+      capture: ['transcript'],
+    }
+    await assert.rejects(
+      recordWatchSession(optionsFor(dir, watch, twice)),
+      (error: unknown) =>
+        error instanceof HarnessError &&
+        error.code === 'HARNESS_WATCH_FAILED' &&
+        error.message.includes('the done file holds 2 runs'),
+    )
+  })
+})
+
 test('a deadline that kills the session mid-wait is reported as the deadline, not as an end', async () => {
   await withWorkDir(async (dir) => {
     // watch/plugin-typeahead-filename, 2026-11-14: run 2 never came, the deadline killed the

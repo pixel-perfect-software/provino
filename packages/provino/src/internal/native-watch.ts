@@ -10,7 +10,7 @@
 // no hint. Reporters are built for each run by `executeProject`, which tells them it is a watch run
 // (`ReporterContext.watch`, D142: a run that names none never gets `provino`), so the live footer
 // is erased at each run's end and the terminal is put back whatever ends the loop.
-import { basename, join, resolve } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import {
   type ChangeSource,
   type CoalesceClock,
@@ -27,6 +27,8 @@ import { type ExecuteOptions, executeProject } from './execute.ts'
 import { DOCUMENT_REPORTERS, isDocumentReporter } from './reporter-names.ts'
 import {
   executeOptionsOf,
+  type NativeCoverageRun,
+  nativeCoverage,
   patternFilters,
   type ResolvedRun,
   reportNoMatch,
@@ -69,9 +71,6 @@ export interface NativeWatchIo {
 /** `--watch`: the files a change reaches; `--watchAll`: every file on any change. */
 export type WatchMode = 'changed' | 'all'
 
-/** Said once when a config asks for coverage under watch, which collects none. */
-export const COVERAGE_NOTICE = 'Provino: coverage is not collected in watch mode\n'
-
 /** The line after each run on a terminal. */
 export const WATCH_HINT = 'Watching: a runs all, f runs the failed, Enter reruns, q quits'
 
@@ -103,9 +102,18 @@ export function outputFilesOf(
   return files
 }
 
+/** Whether `path` is `directory` or inside it. */
+function isUnder(directory: string, path: string): boolean {
+  return (
+    path === directory || path.startsWith(directory.endsWith(sep) ? directory : directory + sep)
+  )
+}
+
 /** One session over one resolved config, until the config changes. */
 interface Round {
   readonly resolved: ResolvedRun
+  /** Each run's coverage, when the config or the command line collects it (`nativeCoverage`). */
+  readonly coverageFor: ReturnType<typeof nativeCoverage>['forRun']
   readonly session: WatchSession
   readonly interrupts: RunInterrupts
   close(): Promise<void>
@@ -121,8 +129,6 @@ async function watchLoop(
   const stderr = options.stderr ?? process.stderr
   const stdin: WatchInput = io.stdin ?? process.stdin
   const { env } = first
-  // A watch run collects no coverage: a config that asks for it gets one line saying so.
-  if (first.coverage.enabled) stderr.write(COVERAGE_NOTICE)
   // Every run, a related one included, stays inside the command line's patterns.
   const filters = patternFilters(options.testPathPatterns)
   // Reruns force `passWithNoTests`, so a pattern that selects nothing is said once: after the first
@@ -158,7 +164,9 @@ async function watchLoop(
     poke()
   }
 
-  const open = async (resolved: ResolvedRun): Promise<Round> => {
+  const open = async (given: ResolvedRun): Promise<Round> => {
+    // `--coverage` or the config's `coverage.enabled`: every run collects, with a reporter of its own.
+    const { resolved, forRun } = nativeCoverage(options, given)
     const { project, others, root, cwd, pool } = resolved
     const projects = [project, ...others]
     const outputs = outputFilesOf(options.reporters, cwd, [project.rootDir, root])
@@ -173,8 +181,14 @@ async function watchLoop(
       ...(root === undefined ? {} : { root }),
       ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
       configFile: resolved.configPath,
-      // A run's own writes (snapshots, a reporter's document) must not start another run.
-      isRelevant: (path) => !path.endsWith('.snap') && !outputs.has(path),
+      // `--detectOpenHandles`: every run reports its open handles, and the files run in this process.
+      ...(options.detectOpenHandles === true ? { detectOpenHandles: true as const } : {}),
+      // A run's own writes (snapshots, a reporter's document, the coverage reports) must not start
+      // another run.
+      isRelevant: (path) =>
+        !path.endsWith('.snap') &&
+        !outputs.has(path) &&
+        !(forRun !== undefined && isUnder(resolved.coverage.directory, path)),
       ...(io.changes === undefined ? {} : { changes: io.changes }),
       ...(io.clock === undefined ? {} : { clock: io.clock }),
     })
@@ -187,6 +201,7 @@ async function watchLoop(
     })
     return {
       resolved,
+      coverageFor: forRun,
       session,
       interrupts: latchInterrupts(session),
       close: async () => {
@@ -251,15 +266,26 @@ async function watchLoop(
                 selectByPatterns(files, filters, project, resolved.cwd),
             }
     }
+    // A change that reaches no test is not a failed run; a run of all follows the option and the
+    // policy, and is the one run whose coverage counts the files no test loaded (a rerun's report
+    // and thresholds cover what its tests loaded).
+    const all = trigger.kind === 'all'
+    const passWithNoTests = all ? options.passWithNoTests : true
+    const coverage: NativeCoverageRun | undefined = await round.coverageFor?.({
+      stdout,
+      stderr,
+      passWithNoTests,
+      skipUntested: !all,
+    })
     interrupts.begin()
     let result: Awaited<ReturnType<typeof executeProject>>
     try {
       result = await executeProject({
         ...executeOptionsOf(options, resolved, stdout, stderr),
-        // A change that reaches no test is not a failed run; a run of all follows the option and the policy.
-        ...(trigger.kind === 'all' ? {} : { passWithNoTests: true }),
+        passWithNoTests,
         session: interrupts.session,
         ...extra,
+        ...coverage?.execute,
       })
     } catch (error) {
       // A run cut short by the session closing under it has nothing to say.
@@ -275,7 +301,7 @@ async function watchLoop(
       interrupts.end()
     }
     if (quitting) return
-    lastExit = result.exitCode
+    lastExit = coverage?.exitCode(result.exitCode) ?? result.exitCode
     if (sayNoMatch) {
       sayNoMatch = false
       if (result.summary?.files.length === 0) await reportNoMatch(options, resolved, stderr)

@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { JsonValue } from '@provino/types'
 import { HarnessError } from '../errors.ts'
-import type { FixtureWatch } from '../fixture.ts'
+import { type FixtureWatch, watchWritesRunLog } from '../fixture.ts'
 import type { GoldenObserved } from '../golden.ts'
 import { type PtyProcess, spawnPiped, spawnPty } from '../pty.ts'
 import { WATCH_DONE_ENV } from '../reporters/jest-watch-done.ts'
@@ -204,6 +204,8 @@ export async function recordWatchSessionExit(
   let cause: 'the deadline passed' | 'the session ended' | undefined
   let runs = 0
   let exitCode: number | null | undefined
+  // Under `--collectTests` no reporter runs, so the log stays empty and the done file alone counts.
+  const logged = watchWritesRunLog(watch.argv)
   // The steps' error is the one the caller sees; a kill that fails as well is added to it.
   let failure: { readonly error: unknown } | undefined
   try {
@@ -233,20 +235,29 @@ export async function recordWatchSessionExit(
           // Counted, not parsed: a line may be half written; it is parsed once the session ends.
           // The done file is read first: a done line is written after its run's log line, so a
           // line that lands between the two reads can only make the log the longer, and the pair
-          // is one a moment of the session could have held (`done` never above `seen`).
+          // is one a moment of the session could have held (`done` never above `seen`). Under
+          // `--collectTests` the log stays empty (`logged` is false) and `done` alone counts.
           const done = completeLines((await read(options.doneLog)) ?? '')
           const seen = completeLines((await read(options.runLog)) ?? '')
-          if (seen > count) {
+          if (seen > (logged ? count : 0)) {
             throw new HarnessError(
               'HARNESS_WATCH_FAILED',
-              `${source}: the run log holds ${seen} runs (${done} done) where a step waits for ${count}: a run no step waited for`,
+              logged
+                ? `${source}: the run log holds ${seen} runs (${done} done) where a step waits for ${count}: a run no step waited for`
+                : `${source}: the run log holds ${seen} runs, but under --collectTests Jest runs no reporter`,
             )
           }
-          if (seen === count && done === count) return
+          if (done > count) {
+            throw new HarnessError(
+              'HARNESS_WATCH_FAILED',
+              `${source}: the done file holds ${done} runs where a step waits for ${count}: a run no step waited for`,
+            )
+          }
+          if (seen === (logged ? count : 0) && done === count) return
           if (cause !== undefined) {
             throw new HarnessError(
               'HARNESS_WATCH_FAILED',
-              `${source}: ${cause} with ${seen} of ${count} runs. Output tail:\n${session?.output().slice(-2000) ?? ''}`,
+              `${source}: ${cause} with ${logged ? seen : done} of ${count} runs. Output tail:\n${session?.output().slice(-2000) ?? ''}`,
             )
           }
           await poll()
@@ -294,10 +305,10 @@ export async function recordWatchSessionExit(
   }
 
   const entries = parseRunLog((await readIfThere(options.runLog)) ?? '', source)
-  if (entries.length !== runs) {
+  if (entries.length !== (logged ? runs : 0)) {
     throw new HarnessError(
       'HARNESS_WATCH_FAILED',
-      `${source}: the run log holds ${entries.length} runs, but the steps waited for ${runs}: a run no step waited for`,
+      `${source}: the run log holds ${entries.length} runs, but the steps waited for ${logged ? runs : 0}: a run no step waited for`,
     )
   }
   const mask = (text: string): string =>

@@ -3,9 +3,17 @@
 // initial coverage through the project's own transform), and moved back to the TypeScript sources.
 import assert from 'node:assert/strict'
 import type { ResolvedProject } from '@provino/config'
+import { runProjects } from '@provino/orchestrator'
+import { createReporterBus } from '@provino/reporters'
 import type { SerializedCoverageConfig } from '@provino/types'
 import { afterAll, describe, it } from 'provino'
-import { type RuntimeProjectOptions, run, runtimeProject, trackedProjects } from './support.ts'
+import {
+  Collect,
+  type RuntimeProjectOptions,
+  run,
+  runtimeProject,
+  trackedProjects,
+} from './support.ts'
 
 const project = trackedProjects(afterAll)
 
@@ -40,8 +48,13 @@ function withCoverage(
   dir: string,
   include: readonly string[],
   policy?: RuntimeProjectOptions['policy'],
+  name?: string,
 ): ResolvedProject {
-  const base = runtimeProject(dir, { include: ['**/*.test.ts'], ...(policy ? { policy } : {}) })
+  const base = runtimeProject(dir, {
+    include: ['**/*.test.ts'],
+    ...(policy ? { policy } : {}),
+    ...(name === undefined ? {} : { name }),
+  })
   const coverage: SerializedCoverageConfig = {
     provider: 'istanbul',
     globalRoot: dir,
@@ -181,6 +194,33 @@ describe('a run with Istanbul coverage', () => {
     })
     assert.equal(without.summary.coverage, undefined)
     assert.equal(without.summary.reason, 'passed')
+  })
+
+  it('a scope leaves out what it does not count, whichever project counts the path without it', async () => {
+    // Two projects whose roots differ: the second's filter never counts the first's files, which
+    // must not keep a file of the first that the scope leaves out.
+    const first = await project(FILES)
+    const second = await project(FILES)
+    const summary = await runProjects(
+      [
+        withCoverage(first.dir, ['src/**/*.ts'], undefined, 'first'),
+        withCoverage(second.dir, ['src/**/*.ts'], undefined, 'second'),
+      ],
+      {
+        bus: createReporterBus([]),
+        stderr: new Collect(),
+        cache: false,
+        pool: { kind: 'inline' },
+        coverage: {
+          scope: {
+            changedFiles: [second.path('src/pricing.ts')],
+            sourcesRelatedToTestsInChangedFiles: [],
+          },
+        },
+      },
+    )
+    assert.equal(summary.reason, 'passed')
+    assert.deepEqual(Object.keys(summary.coverage?.map ?? {}), [second.path('src/pricing.ts')])
   })
 
   it('a project without coverage has none in its summary', async () => {

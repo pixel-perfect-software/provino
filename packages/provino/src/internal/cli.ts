@@ -248,10 +248,8 @@ export function parseRunArgs(
   if (watching) {
     // What a watch session can't honour, each named: one list, before anything starts.
     const refused = [
-      ...(values.coverage === true ? ['--coverage'] : []),
       ...(values.shard === undefined ? [] : ['--shard']),
       ...(values['merge-reports'] === undefined ? [] : ['--merge-reports']),
-      ...(values.detectOpenHandles === true ? ['--detectOpenHandles'] : []),
       ...(values.timings === undefined ? [] : ['--timings']),
       ...(values['update-timings'] === true ? ['--update-timings'] : []),
       ...(values.forceExit === true ? ['--forceExit'] : []),

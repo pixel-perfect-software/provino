@@ -1,0 +1,35 @@
+{
+  "description": "`--watchAll --collectTests` on a pipe: each run collects every file and prints its tests without running them (runJest.ts L334-L367), and the watch loop goes on; a saved test file collects again. Jest only.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "scm": {
+    "steps": [
+      {
+        "commit": "base"
+      }
+    ]
+  },
+  "watch": {
+    "argv": ["--watchAll", "--collectTests"],
+    "tty": false,
+    "steps": [
+      {
+        "waitRun": 1
+      },
+      {
+        "write": {
+          "a.test.ts": "describe('group', () => {\n  test('a saved', () => {\n    throw new Error('never runs')\n  })\n  test.skip('skipped', () => {})\n})\n"
+        }
+      },
+      {
+        "waitRun": 2
+      }
+    ],
+    "capture": ["transcript"],
+    "keepLines": "^(?:<root>/|\\s+\\S|Test suites:|Tests:)"
+  }
+}

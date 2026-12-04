@@ -41,7 +41,6 @@ import {
   discoverProject,
   ExitCode,
   isProvinoCacheDir,
-  type RunCoverageHooks,
   readTimings,
   type ShardSpec,
   shardFiles,
@@ -51,7 +50,7 @@ import type { EnvVars, TextSink } from '@provino/reporters'
 import type { ConfigSource, Diagnostic, NeutralProject, RunRequest } from '@provino/types'
 import type { ReporterChoice } from '../types.ts'
 import { JEST_BUILT_INS, NODE_ENVIRONMENT } from './built-ins.ts'
-import type { CoverageReporter } from './coverage-reporter.ts'
+import type { CoverageRun } from './coverage-reporter.ts'
 import { usageMessage } from './describe.ts'
 import { type ExecuteOptions, executeProject, timingsOf } from './execute.ts'
 import { setUpJestReporters } from './jest-reporters.ts'
@@ -439,7 +438,7 @@ async function coverageFor(
     /** `--colors` or `--no-color`: supports-color reads them from the command line, as Jest's does. */
     readonly color: boolean | undefined
   },
-): Promise<{ readonly reporter: CoverageReporter; readonly hooks: RunCoverageHooks } | undefined> {
+): Promise<CoverageRun | undefined> {
   if (!globalConfig.collectCoverage) return undefined
   // The reporter brings `@provino/coverage/node`: loaded only when the run collects (T1.10).
   const { createCoverageRun } = await import('./coverage-reporter.ts')
@@ -624,6 +623,9 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
             noEmoji,
           ),
         views,
+        // Jest's watch has `passWithNoTests` on, so a run that finds no file still reports coverage.
+        coverage: (config) =>
+          coverageFor(config, true, { cwd, env, stdout, stderr, color: request.color }),
         ...(watchFilter === undefined ? {} : { filter: watchFilter }),
         ...(hooks === undefined ? {} : { globalSetup: hooks }),
         ...(io.stdin === undefined ? {} : { stdin: io.stdin }),

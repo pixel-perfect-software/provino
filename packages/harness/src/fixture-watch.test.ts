@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'provino'
 import { HarnessError, type HarnessErrorCode } from './errors.ts'
-import { parseFixtureManifest } from './fixture.ts'
+import { parseFixtureManifest, watchWritesRunLog } from './fixture.ts'
 
 function rejects(code: HarnessErrorCode): (error: unknown) => boolean {
   return (error) => error instanceof HarnessError && error.code === code
@@ -184,6 +184,23 @@ test('capture names runs, transcript, exitCode and files inside the fixture, eac
   bad({ ...WATCH, mask: [] })
   bad({ ...WATCH, mask: ['('] })
   bad({ ...WATCH, mask: [''] })
+})
+
+test('a --collectTests session writes no run log, so it cannot capture runs', () => {
+  // jest-core 30.5.2 runJest.ts L334-L367 schedules a collect-only run with `reporters: []`.
+  assert.equal(watchWritesRunLog(['--watchAll']), true)
+  assert.equal(watchWritesRunLog(['--watchAll', '--collectTests']), false)
+  assert.equal(watchWritesRunLog(['--watchAll', '--collect-tests']), false)
+  assert.equal(watchWritesRunLog(['--watchAll', '--collectTests=true']), false)
+  assert.equal(watchWritesRunLog(['--watchAll', '--collectTests=false']), true)
+  assert.equal(watchWritesRunLog(['--watchAll', '--no-collectTests']), true)
+  assert.equal(watchWritesRunLog(['--collectTests', '--watchAll', '--no-collect-tests']), true)
+  // Read as Jest's yargs reads it: a boolean flag takes a following `true` or `false`.
+  assert.equal(watchWritesRunLog(['--watchAll', '--collectTests', 'false']), true)
+  assert.equal(watchWritesRunLog(['--watchAll', '--collectTests', 'true']), false)
+  const collect = { argv: ['--watchAll', '--collectTests'], tty: false, steps: [{ waitRun: 1 }] }
+  bad({ ...collect, capture: ['runs', 'transcript'] })
+  assert.deepEqual(parse({ ...collect, capture: ['transcript'] }).watch?.capture, ['transcript'])
 })
 
 test('watch.argv refuses the watch options the recorder sets in the config, in every spelling', () => {

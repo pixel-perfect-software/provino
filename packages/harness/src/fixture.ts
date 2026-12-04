@@ -1,5 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
+import { parseJestArgv } from '@provino/dialect-jest/internal/node'
 import type { MockCleanupStep } from '@provino/types'
 import { HarnessError, type HarnessErrorCode } from './errors.ts'
 import { compareStrings, isNotFound, isRecord } from './internal/guards.ts'
@@ -1277,6 +1278,18 @@ const WATCH_STEP_KEYS: readonly string[] = [
 /** What `watch.capture` may name besides `file:<path>`. */
 const WATCH_CAPTURES: readonly string[] = ['runs', 'transcript', 'exitCode']
 
+/**
+ * Whether a watch session's runs reach the run log. Under `--collectTests` Jest schedules every
+ * run with `reporters: []` (jest-core 30.5.2 `runJest.ts` L334-L367), so the run log's reporter
+ * never hears a run end and the log stays empty. The done plugin still writes: its hook runs from
+ * `onComplete`, which `processResults` calls on that path too. The flag is read by Provino's copy
+ * of Jest's argument parser, so every form Jest takes (`--no-collect-tests`, `--collectTests false`)
+ * reads as Jest reads it.
+ */
+export function watchWritesRunLog(argv: readonly string[]): boolean {
+  return parseJestArgv(argv).collectTests !== true
+}
+
 /** Whether a `key` step names a key: one of `WATCH_KEYS`, or one printable character. */
 function isWatchKey(value: string): boolean {
   return Object.hasOwn(WATCH_KEYS, value) || /^[\p{L}\p{N}\p{P}\p{S} ]$/u.test(value)
@@ -1416,6 +1429,11 @@ function parseWatch(
     }
   }
   if (new Set(capture).size !== capture.length) throw bad('"capture" lists an entry twice')
+  if (capture.includes('runs') && !watchWritesRunLog(argv)) {
+    throw bad(
+      'captures "runs", but "argv" gives "--collectTests", which runs no reporter: the run log stays empty',
+    )
+  }
   if (capture.includes('exitCode') && !exits) {
     throw bad('captures "exitCode", but the steps do not end with "exit" (the session is killed)')
   }

@@ -17,6 +17,7 @@ import {
   keepFailed,
   lookupAffected,
   projectCacheKey,
+  type RunCoverageHooks,
   selectAffected,
   selectFiles,
 } from '@provino/orchestrator'
@@ -211,12 +212,12 @@ export function isScmCommandFailure(error: unknown): boolean {
  * without it (speed, D115). Projects with no coverage config are returned as they are.
  * @internal
  */
-export async function withChangedCoverage(
+export async function changedCoverageScope(
   projects: readonly ResolvedProject[],
   selection: JestSelection,
   cache: boolean,
-): Promise<readonly ResolvedProject[]> {
-  if (selection.selection?.kind !== 'changed') return projects
+): Promise<RunCoverageHooks['scope']> {
+  if (selection.selection?.kind !== 'changed') return undefined
   const { changedFiles } = selection.selection.changed
   const related = new Set<string>()
   for (const project of projects) {
@@ -224,17 +225,29 @@ export async function withChangedCoverage(
     const lookup = await lookupFor(selection, project, selection.selection, cache)
     for (const source of lookup.sources) related.add(source)
   }
+  return { changedFiles, sourcesRelatedToTestsInChangedFiles: [...related] }
+}
+
+/**
+ * `changedCoverageScope` applied to each project's worker config, for a run that makes its workers
+ * from the projects it is given. A watch session's workers are warm and can't be given a new
+ * config, so it hands the scope to the coverage hooks instead.
+ * @internal
+ */
+export async function withChangedCoverage(
+  projects: readonly ResolvedProject[],
+  selection: JestSelection,
+  cache: boolean,
+): Promise<readonly ResolvedProject[]> {
+  const scope = await changedCoverageScope(projects, selection, cache)
+  if (scope === undefined) return projects
   return projects.map((project) => {
     if (project.config.coverage === undefined) return project
     const restricted: ResolvedProject = {
       ...project,
       config: {
         ...project.config,
-        coverage: {
-          ...project.config.coverage,
-          changedFiles,
-          sourcesRelatedToTestsInChangedFiles: [...related],
-        },
+        coverage: { ...project.config.coverage, ...scope },
       },
     }
     // The selection runs on the copy: it reads the lookup made here.

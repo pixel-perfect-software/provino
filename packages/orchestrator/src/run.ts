@@ -4,6 +4,7 @@ import { realpath } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { pruneTransformCache, type ResolvedProject, withTransformCache } from '@provino/config'
+import type { KnownMaps } from '@provino/coverage/node'
 import { readIsolatePragma, reevaluatesExternals, scanNoneTierFile, tierFor } from '@provino/loader'
 import { serializeError } from '@provino/rpc'
 import { resolveUpdateMode } from '@provino/snapshot/node'
@@ -646,6 +647,12 @@ export interface RunHost {
    * worker exits.
    */
   readonly depsTables: Map<number, DepsTable>
+  /**
+   * Each worker's Istanbul maps, as `createRawCoverageStore` keeps them: a worker sends a file's
+   * maps once in its life, so a warm worker's must outlive the run. The session drops a worker's
+   * entry when it exits.
+   */
+  readonly coverageMaps: Map<number, KnownMaps>
   /** The files `selection` reaches in a project, from the session's own affected index. */
   readonly selectAffected: (
     project: { readonly projectIndex: number; readonly cacheProject: string },
@@ -655,6 +662,12 @@ export interface RunHost {
   ) => Promise<readonly DiscoveredFile[]>
   /** The recorded graph at `path`, opened once for the session, so its affected index reads the one each run writes. */
   readonly openRecordedGraph: (path: string) => Promise<RecordedGraph>
+  /**
+   * Retires every worker and resolves once all have exited. A run whose coverage is V8's asks, before
+   * its files and after them: a worker sends its V8 take as it stops, so a warm worker would bring
+   * an earlier run's files into this one.
+   */
+  readonly stopWorkers: () => Promise<void>
   /** The changed paths a worker has not been told about, which go with its next file. */
   readonly staleModules: (workerId: number) => readonly string[]
   /**
@@ -837,6 +850,7 @@ export async function runProjectsOn(
     ? (await import('./coverage-store.ts')).createRawCoverageStore({
         // A run that only hands its takes on (a blob's shard) keeps none of them.
         retain: options.coverage?.rawOnly !== true,
+        ...(host === undefined ? {} : { known: host.coverageMaps }),
       })
     : undefined
   /** The store the run finishes its coverage from: none for a run that only hands its takes on. */
@@ -1571,11 +1585,21 @@ export async function runProjectsOn(
     if (options.detectOpenHandles === true) {
       handles = collectOpenHandles({ roots: members.map((m) => m.project.rootDir) })
     }
+    // A V8 take is the worker's whole life: a session starts this run's workers fresh and ends them
+    // with it (the take comes as each one stops, before the coverage is finished below).
+    const takesAtStop =
+      host !== undefined &&
+      coverageStore !== undefined &&
+      members.some((member) => member.project.config.coverage?.provider === 'v8')
+    if (takesAtStop) await host.stopWorkers()
     running = queue.map((entry) => runFile(entry))
     pool.drain()
     await Promise.all(running)
-    // The history is complete; writing it overlaps the workers' shutdown.
-    await Promise.all([pool.close(), writeCache()])
+    // The history is complete; writing it overlaps the workers' shutdown. The pool is closed only
+    // after a session's stop: closing detaches the run, and a V8 take that came after would be lost.
+    const writing = writeCache()
+    if (takesAtStop) await host.stopWorkers()
+    await Promise.all([pool.close(), writing])
     // Each project's snapshot files that no test file has, as Jest's scheduler finds them once
     // every file ran (DV96); a collect-only pass or an interrupted run looks for none. Only a
     // project with a selected file is cleaned: `scheduleTests` builds its contexts from the tests

@@ -1301,6 +1301,22 @@ describe('a pool kept across runs (B23c, watch)', () => {
     await pool.close()
   })
 
+  it('retire resolves once the workers it picks are gone, one that was still starting included', async () => {
+    const f = fake(() => 'ok', undefined, { createMs: 20 })
+    const pool = createPool(options(2), deps(f))
+    assert.equal((await pool.run(request('a'))).type, 'done')
+    // A second worker is starting when its run is interrupted: it comes up idle, for the next run.
+    const given = pool.run(request('o', { key: otherKey }))
+    pool.interrupt()
+    assert.deepEqual(await given, { type: 'aborted' })
+    const retired = pool.retire(() => true)
+    const state = watch(retired)
+    assert.equal(state.settled, false, 'not before the starting worker is gone too')
+    await retired
+    assert.deepEqual([...f.exited].sort(), [1, 2], 'the idle worker and the one that was starting')
+    await pool.close()
+  })
+
   it('resetFailures lets a key whose three starts failed try again in the next run', async () => {
     // The first three starts fail; every one after works.
     const f = fake(
