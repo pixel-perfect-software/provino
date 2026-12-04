@@ -40,6 +40,11 @@
       "types": "./dist/inline-snapshots/index.d.ts",
       "import": "./dist/inline-snapshots/index.js"
     },
+    "./internal/legacy-timers": {
+      "provino-source": "./src/legacy-timers/index.ts",
+      "types": "./dist/legacy-timers/index.d.ts",
+      "import": "./dist/legacy-timers/index.js"
+    },
     "./internal/node": {
       "provino-source": "./src/node/index.ts",
       "types": "./dist/node/index.d.ts",

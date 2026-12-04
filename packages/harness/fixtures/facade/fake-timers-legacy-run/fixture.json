@@ -1,0 +1,5 @@
+{
+  "description": "Jest's legacy fake timers through `provino jest`, each test under `jest.useFakeTimers({ legacyFakeTimers: true })`: runAllTimers runs nested timers in time order after the ticks and immediates, getTimerCount counts timers, immediates and ticks, runAllTimers gives up after 100000 timers with Jest's message, and an async member legacy timers lack rejects with Jest's TypeError rather than throwing.",
+  "runners": ["jest"],
+  "jestEsm": true
+}

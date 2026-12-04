@@ -1,0 +1,4 @@
+{
+  "description": "Jest's legacy fake timers (`useFakeTimers({ legacyFakeTimers: true })`): the timer globals become mock functions, the clock starts at 0 and leaves `Date` real, runAllTimers, runOnlyPendingTimers, advanceTimersByTime, advanceTimersToNextTimer, runAllTicks, runAllImmediates, clearAllTimers and getTimerCount, the loop limit's errors, the APIs legacy timers refuse, the not-faked warning and useRealTimers putting the real globals back. Each case is one observation; the cases share one legacy clock, as a file's do.",
+  "runners": ["jest"]
+}

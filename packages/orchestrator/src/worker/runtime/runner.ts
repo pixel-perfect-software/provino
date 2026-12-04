@@ -159,6 +159,12 @@ interface Booted {
   globalValues: Readonly<Record<string, JsonValue>> | undefined
   /** The project's fake-timer defaults (Jest's `fakeTimers`), what every clock install is layered over. */
   fakeTimers: Readonly<Record<string, JsonValue>> | undefined
+  /**
+   * The policy's `timers.legacy` over the worker's globals host, for each file's clock: bound to
+   * the file's environment global, it makes the legacy fake timers `legacyFakeTimers: true`
+   * installs. Undefined when the policy has none.
+   */
+  legacyTimers: ((env: object) => () => FakeClock) | undefined
   /** The run's seed when the run is randomized (Jest's `--randomize`): every file shuffles with it. */
   shuffleSeed: number | undefined
   /**
@@ -906,8 +912,17 @@ export function createRuntimeRunner(): WorkerRunner {
     // call (before its first `beforeEach`, in its own async context). `activeMocks` is read when it
     // runs, because every file has its own registry. The project's own flags layer over the
     // policy's `mock.between` through the policy, so there is nothing else to pass.
+    // Legacy timers enabled for every test are mock functions, so a `reset` leaves them with no
+    // implementation: they are installed again after it, as jestAdapter's root `beforeEach` does
+    // (jest-circus 30.5.2 `runner.js` L68-L74; a project's config, not the timers in use, decides).
+    const reinstallLegacy =
+      policy.mock.between.reset &&
+      policy.timers.enableGlobally &&
+      policy.timers.legacyAvailable &&
+      config.fakeTimers?.legacyFakeTimers === true
     coreRuntime.onBeforeTryTask(() => {
       activeMocks().beforeEach({}, policy.mock.between)
+      if (reinstallLegacy) activeScope().clock?.install()
     })
     // What `expect` owes a test when its attempt ends (T7.8): soft failures, `expect.assertions`,
     // `hasAssertions`, `requireAssertions` and async assertions nobody awaited. It runs after the
@@ -1017,6 +1032,13 @@ export function createRuntimeRunner(): WorkerRunner {
       setDefaultTimeout: (ms) => coreRuntime.setDefaultTimeout(ms),
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
+    }
+    // The dialect's legacy fake timers: the ref loads with the module that holds it (the Jest
+    // dialect's runtime, already loaded for its globals); its implementation loads only when a
+    // clock first installs it.
+    if (policy.timers.legacy !== null) {
+      const makeLegacy = await behaviours.load(policy.timers.legacy)
+      parts.legacyTimers = (env) => makeLegacy(env, host) as () => FakeClock
     }
     // The scope also serves the imports (`@jest/globals`); the bindings a module's wrapper declares
     // are `config.loader.moduleScope`, which is empty when `injectGlobals` is off.
@@ -1240,10 +1262,13 @@ export function createRuntimeRunner(): WorkerRunner {
         }
         // The fake clock of this file, on the environment's global (the registry tier keeps one
         // global per file): each callback it schedules runs as the test that scheduled it.
-        thisFile.clock = createFakeClock(instance.global, worker.modules.policy.timers, {
+        const { legacyTimers } = worker
+        const env = instance.global
+        thisFile.clock = createFakeClock(env, worker.modules.policy.timers, {
           bind: currentTest.bind,
           // jest-runtime layers every install over the project's `fakeTimers`, `enableGlobally`'s too.
           defaults: worker.fakeTimers as FakeTimersConfig | undefined,
+          legacy: legacyTimers && legacyTimers(env),
         })
         // The rest go on after `setupFiles` (`importFile`). Under `none` the environment, and so
         // the late globals of the file before, persist: a later file's `setupFiles` sees them.

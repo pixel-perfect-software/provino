@@ -12,8 +12,9 @@
 // built, from the same records, when something reads the source map.
 import type { RunnerEdit, RunnerForm } from '@provino/types'
 import MagicString from 'magic-string'
-import { type ParserOptions, parseSync, rawTransferSupported, type StringLiteral } from 'oxc-parser'
+import { type ParserOptions, rawTransferSupported, type StringLiteral } from 'oxc-parser'
 import { exportName, targetNames } from '../hoist/ast.ts'
+import { parseSync } from '../internal/parse-sync.ts'
 import { type Position, positionOf } from '../internal/position.ts'
 import { CONTINUES_LINE, skipTrivia } from '../internal/trivia.ts'
 import { type ImportBinding, isImportReference, walkProgram } from './analyse.ts'

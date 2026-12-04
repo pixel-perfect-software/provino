@@ -33,6 +33,7 @@ const TRACK_1_DIVERGENCES: readonly string[] = [
   'timers.toFakeDefault',
   'timers.loopLimit',
   'timers.legacyAvailable',
+  'timers.legacy',
   'module.factoryShape',
   // `rootMocksDir`, renamed by §6's fact-check.
   'module.rootMocksAutoApply',

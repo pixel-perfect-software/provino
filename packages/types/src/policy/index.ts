@@ -115,4 +115,4 @@ export type {
   SnapshotViewMatchResult,
   SnapshotViewSource,
 } from './snapshot.ts'
-export type { TimersPolicy } from './timers.ts'
+export type { LegacyTimersFactory, TimersPolicy } from './timers.ts'

@@ -88,6 +88,12 @@ test('interopDefault is node for Vitest, set by the dialect and not inherited fr
   assert.equal(resolved.module.interopDefault, 'node')
 })
 
+// Vitest has no legacy fake timers; T1.7 claims `timers.legacy` as Provino's own reading.
+test('timers.legacy is null: Vitest has no legacy fake timers', () => {
+  assert.equal(resolved.timers.legacy, null)
+  assert.equal(resolved.timers.legacyAvailable, false)
+})
+
 test('a few divergences from the neutral policy are Vitest`s', () => {
   const rows = diffPolicy(neutralPolicy, resolved)
   const row = (path: string) => rows.find((candidate) => candidate.path === path)

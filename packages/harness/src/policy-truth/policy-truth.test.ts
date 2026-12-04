@@ -47,7 +47,7 @@ import {
 } from './evidence.ts'
 import { DOMAINS, flipsOf } from './flip.ts'
 import { coveringKey, policyLeaves, withLeaf } from './leaves.ts'
-import { observation, observations } from './observe.ts'
+import { JEST_RUNTIME_MODULE, observation, observations } from './observe.ts'
 import { type DialectSubject, SUBJECTS, subjectLeaves } from './subjects.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..', '..')
@@ -589,6 +589,26 @@ describe('the checks catch a wrong value', () => {
     }
     for (const [what, build] of Object.entries(planted)) {
       assert.equal(jestSnapshotRunsOn(build), false, what)
+    }
+  })
+
+  test('the legacy-timers claim rejects a ref to another export of the runtime', async () => {
+    // A ref has no flip, so each golden's `matches` must pin the export: a check of the value's
+    // shape alone lets a ref to any behaviour through.
+    const leaf = 'timers.legacy'
+    const wrong = { module: JEST_RUNTIME_MODULE, export: 'jestGlobals' }
+    const goldens = evidenceOf(leaf, 'jest').filter((piece) => piece.kind === 'golden')
+    assert.equal(goldens.length, 2)
+    for (const piece of goldens) {
+      await assert.rejects(
+        check(piece, leaf, leaf, wrong, [], jest, jestLeaves),
+        /doesn't show the value/,
+        piece.kind === 'golden' ? piece.fixture : leaf,
+      )
+      assert.equal(
+        (await check(piece, leaf, leaf, jestLeaves.get(leaf), [], jest, jestLeaves)).size,
+        0,
+      )
     }
   })
 

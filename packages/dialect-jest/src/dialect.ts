@@ -32,6 +32,7 @@ import type {
   GlobalSetupFailure,
   GlobalsFactory,
   InlineSnapshotWriterFactory,
+  LegacyTimersFactory,
   ModuleScopeFactory,
   PolicyOverrides,
   ShapeTestError,
@@ -239,6 +240,9 @@ export const jestPolicy: PolicyOverrides = {
     loopLimit: 100000,
     // research: track-01 L205
     legacyAvailable: true,
+    // @jest/fake-timers 30.5.2 `legacyFakeTimers.ts`, vendored in `legacy-timers/` and loaded only
+    // when a test or the config asks for it (D240); recorded: `mocking/timers-legacy*`.
+    legacy: moduleRef<LegacyTimersFactory>(RUNTIME, 'jestLegacyTimers'),
     // research: track-01 L206
     enableGlobally: false,
     // research: track-04 L350

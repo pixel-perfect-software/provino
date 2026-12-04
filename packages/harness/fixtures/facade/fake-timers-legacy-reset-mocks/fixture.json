@@ -1,0 +1,14 @@
+{
+  "description": "`fakeTimers: { enableGlobally: true, legacyFakeTimers: true }` with `resetMocks: true`: the legacy timer functions are mocks, so resetting the mocks before each test would leave them with no implementation; Jest installs the legacy timers again after the reset, so they keep firing in every test, as fresh mocks with no calls.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "fakeTimers": {
+        "enableGlobally": true,
+        "legacyFakeTimers": true
+      },
+      "resetMocks": true
+    }
+  },
+  "jestEsm": true
+}

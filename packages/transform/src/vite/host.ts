@@ -7,9 +7,9 @@
 // defines them); the context members that need the module graph or a bundle throw
 // `VITE_HOOK_UNSUPPORTED` naming the plugin.
 import type { ModuleHostResolution, ModuleHostSource, SourceMapV3 } from '@provino/types'
-import { parseSync } from 'oxc-parser'
 import { transformSync } from 'oxc-transform'
 import { composeMaps, toSourceMapV3 } from '../internal/maps.ts'
+import { parseSync } from '../internal/parse-sync.ts'
 import { ViteHostError } from './errors.ts'
 import { createCodeFilter, createIdFilter, type FilterTest, type HookFilter } from './filter.ts'
 

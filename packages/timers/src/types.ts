@@ -57,7 +57,10 @@ export interface FakeTimersConfig {
   readonly advanceTimers?: boolean | number | undefined
   /** Jest: how many timers `runAllTimers` runs before it gives up. */
   readonly timerLimit?: number | undefined
-  /** Jest: ask for the legacy implementation, which Provino doesn't have. */
+  /**
+   * Jest: install the legacy implementation the policy's `legacy` supplies (the dialect's), in
+   * place of this clock.
+   */
   readonly legacyFakeTimers?: boolean | undefined
   /** Vitest: the globals to fake. */
   readonly toFake?: readonly FakeMethod[] | undefined
@@ -101,7 +104,9 @@ export type SystemTime = number | Date | TemporalTimelike
 export interface FakeClock {
   /**
    * Fakes the environment's timers. A second call drops the pending timers first. With
-   * `legacyAvailable`, `legacyFakeTimers: true` throws `TIMERS_LEGACY_UNSUPPORTED`.
+   * `legacyAvailable`, `legacyFakeTimers: true` installs the legacy implementation from the
+   * clock's `legacy` option, and every member acts on it until an install without the option; with
+   * no such option it throws `TIMERS_LEGACY_UNSUPPORTED`.
    */
   install(config?: FakeTimersConfig): void
   /** Puts the real timers back. Does nothing when they are. */
@@ -144,6 +149,11 @@ export interface FakeClock {
   /** The fake time while timers are faked, else the real one. */
   now(): number
   setTickMode(mode: TimerTickMode): void
+  /**
+   * The legacy implementation while it is the one the members act on (`legacyFakeTimers: true`
+   * asked for it, by the call or the clock's `defaults`), made on first use; `null` otherwise.
+   */
+  legacy(): FakeClock | null
 }
 
 /**
@@ -159,6 +169,12 @@ export interface FakeClockOptions {
   readonly bind?: (<F extends (...args: never[]) => unknown>(fn: F) => F) | undefined
   /** The project's `fakeTimers` configuration: what a call's own config is layered over. */
   readonly defaults?: FakeTimersConfig | undefined
+  /**
+   * Makes the legacy implementation `legacyFakeTimers: true` asks for (under `legacyAvailable`),
+   * called once, the first time it is needed. The worker binds it from the policy's `legacy`.
+   * Without it the option throws `TIMERS_LEGACY_UNSUPPORTED`.
+   */
+  readonly legacy?: (() => FakeClock) | undefined
 }
 
 /**

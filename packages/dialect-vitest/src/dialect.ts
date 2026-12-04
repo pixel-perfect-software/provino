@@ -151,6 +151,8 @@ export const vitestPolicy: PolicyOverrides = {
     loopLimit: 10000,
     fakeTemporal: true,
     legacyAvailable: false,
+    // Vitest has no legacy fake timers: `legacyFakeTimers` is not one of its option names.
+    legacy: null,
     enableGlobally: false,
     optionNames: 'to-fake',
     notFaked: 'throw',
