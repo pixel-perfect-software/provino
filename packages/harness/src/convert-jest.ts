@@ -99,6 +99,60 @@ function rawFile(file: JestFile, conversion: Conversion): RawFile {
   return jsonFile(file, file.status === 'focused' ? 'passed' : file.status, convert)
 }
 
+/** What orders two results of one file: the same on every run, whichever Jest listed first. */
+function resultOrderKey(file: JestFile): string {
+  const assertions = 'testFilePath' in file ? file.testResults : file.assertionResults
+  const message = 'testFilePath' in file ? (file.failureMessage ?? '') : file.message
+  return JSON.stringify([
+    message,
+    assertions.map((a) => [a.ancestorTitles, a.title, a.status, a.failureMessages]),
+  ])
+}
+
+const FILE_STATUS_RANK = { failed: 0, passed: 1, skipped: 2 } as const
+
+function filePath(file: JestFile): string {
+  return 'testFilePath' in file ? file.testFilePath : file.name
+}
+
+/**
+ * A file that several projects of one config all match (a `*.server.test.tsx` in a jsdom and a node
+ * project) is listed once per project, with nothing in the JSON to say which project. Two entries
+ * of one path would share every test key, so the entries become one file: its tests in a fixed
+ * order (by content, never by the order Jest finished them in), counted on by `dupIndex`, and
+ * its status the worst of the entries.
+ */
+function mergeRepeatedFiles(files: readonly JestFile[], conversion: Conversion): RawFile[] {
+  const byPath = new Map<string, JestFile[]>()
+  for (const file of files) {
+    const path = filePath(file)
+    const group = byPath.get(path)
+    if (group === undefined) byPath.set(path, [file])
+    else group.push(file)
+  }
+  return [...byPath.values()].map((group) => {
+    const [only, ...rest] = group
+    if (only === undefined) throw new HarnessError('HARNESS_RESULT_INVALID', 'an empty file group')
+    if (rest.length === 0) return rawFile(only, conversion)
+    const raws = group
+      .map((file) => ({ key: resultOrderKey(file), raw: rawFile(file, conversion) }))
+      .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((entry) => entry.raw)
+    const first = raws.toSorted(
+      (a, b) => FILE_STATUS_RANK[a.status] - FILE_STATUS_RANK[b.status],
+    )[0]
+    if (first === undefined) throw new HarnessError('HARNESS_RESULT_INVALID', 'an empty file group')
+    const durations = raws.flatMap((raw) => (raw.durationMs === undefined ? [] : [raw.durationMs]))
+    return {
+      path: first.path,
+      status: first.status,
+      message: first.message,
+      ...(durations.length === 0 ? {} : { durationMs: Math.max(...durations) }),
+      tests: (allocate) => raws.flatMap((raw) => raw.tests(allocate)),
+    }
+  })
+}
+
 /**
  * Converts Jest's JSON to a `NormalizedRun`. Both shapes work: `--json` (`name`,
  * `assertionResults`) and the reporter's `AggregatedResult` (`testFilePath`, `testResults`).
@@ -113,7 +167,7 @@ export function convertJest(
 ): NormalizedRun {
   const conversion = startConversion(opts)
   const files = attachConsole(
-    input.testResults.map((file) => assembleFile(rawFile(file, conversion), conversion)),
+    mergeRepeatedFiles(input.testResults, conversion).map((raw) => assembleFile(raw, conversion)),
     conversion,
   )
   const runExecError = 'runExecError' in input ? input.runExecError : undefined

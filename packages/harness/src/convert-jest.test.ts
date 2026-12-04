@@ -446,3 +446,28 @@ test('a Windows rootDir makes Windows paths relative on any host', () => {
   )
   assert.equal(run.files[0]?.file, 'sub/a.test.ts')
 })
+
+test('a file that two projects both ran is one file, whichever result Jest listed first', () => {
+  const server = formattedFile([formattedAssertion('renders', 'passed')])
+  const client = formattedFile(
+    [formattedAssertion('renders', 'failed', { failureMessages: [failure] })],
+    { startTime: 1_005, endTime: 1_020 },
+  )
+  const forward = convertJest(formattedRun([server, client]), convertOptions())
+  const backward = convertJest(formattedRun([client, server]), convertOptions())
+  assert.equal(forward.files.length, 1)
+  const [file] = forward.files
+  assert.ok(file)
+  assert.equal(file.status, 'failed')
+  assert.deepEqual(
+    file.tests.map((t) => [testKey(t.id), t.status]),
+    [
+      [`a.test.ts::math › renders#0`, 'failed'],
+      [`a.test.ts::math › renders#1`, 'passed'],
+    ],
+  )
+  assert.deepEqual(
+    backward.files.map((f) => f.tests.map((t) => [testKey(t.id), t.status])),
+    forward.files.map((f) => f.tests.map((t) => [testKey(t.id), t.status])),
+  )
+})
