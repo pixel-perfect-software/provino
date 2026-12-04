@@ -110,6 +110,10 @@ export function installEnv(options: {
     COREPACK_HOME: path.join(cache, 'corepack'),
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
     COREPACK_ENABLE_AUTO_PIN: '0',
+    // Corepack walks up from the repository to the nearest package.json with a packageManager
+    // field, which can be this checkout's own, and refuses a manager that differs. Strict off runs
+    // the manager the manifest pins (corepack 0.36.0 findProjectSpec: `=== '0'` sets transparent).
+    COREPACK_ENABLE_STRICT: '0',
     YARN_GLOBAL_FOLDER: path.join(cache, 'yarn-global'),
     YARN_ENABLE_GLOBAL_CACHE: 'false',
     YARN_ENABLE_SCRIPTS: 'false',
@@ -530,6 +534,10 @@ export async function reinstallOffline(
     workRoot: options.workRoot,
     ...options.isolation,
   })
+  // From here the trees are going: the repository counts as not installed until the re-install
+  // has given them back. Any failure from here on (the install, a rebuild, another tree) leaves no
+  // record, so `corpus run` refuses the repository instead of running on what is left.
+  await rm(paths.installRecord, { force: true })
   for (const dir of await findNodeModules(paths.src))
     await rm(dir, { recursive: true, force: true })
   const result = await runInstall(plan, deps, wrap)
@@ -543,16 +551,17 @@ export async function reinstallOffline(
     verifiedAt: (options.now ?? (() => new Date()))().toISOString(),
     fingerprint: after.hash,
   }
-  await writeFile(
-    paths.installRecord,
-    `${JSON.stringify({ ...recorded, offline: outcome }, null, 2)}\n`,
-  )
-  if (!ok) {
+  if (ok) {
+    await writeFile(
+      paths.installRecord,
+      `${JSON.stringify({ ...recorded, offline: outcome }, null, 2)}\n`,
+    )
+  } else {
     throw new HarnessError(
       'HARNESS_CORPUS_INSTALL_FAILED',
       result.exitCode === 0
-        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed`
-        : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}`,
+        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed; the repository is not installed, run "corpus install ${repo.id}" again`
+        : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}\nthe repository is not installed, run "corpus install ${repo.id}" again`,
     )
   }
   return outcome

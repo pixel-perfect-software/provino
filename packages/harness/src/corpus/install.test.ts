@@ -72,6 +72,11 @@ test('the online install environment is an allowlist inside the work directory, 
   assert.equal(env.NODE_USE_ENV_PROXY, '1')
   assert.equal(env.AWS_SECRET, undefined)
   assert.equal(env.npm_config_offline, undefined)
+  assert.equal(
+    env.COREPACK_ENABLE_STRICT,
+    '0',
+    'corepack runs the manager the manifest pins, not the packageManager of a package.json it finds above the repository',
+  )
 })
 
 test('the offline environment has no proxy and tells each tool the network is off', () => {
@@ -465,7 +470,7 @@ test('an offline re-install that gives another tree fails, and the record says s
     reinstallOffline(repo, { workRoot: work, deps, isolation: SEATBELT_HOST, now: NOW }),
     /gave another tree/,
   )
-  assert.equal((await readInstallRecord(repo, work))?.offline?.ok, false)
+  assert.equal(await readInstallRecord(repo, work), undefined, 'not installed any more')
 })
 
 test('an offline re-install whose package manager fails reports its output', async () => {
@@ -477,8 +482,38 @@ test('an offline re-install whose package manager fails reports its output', asy
       isolation: SEATBELT_HOST,
       now: NOW,
     }),
-    /exited 1:\nENOTCACHED/,
+    /exited 1:\nENOTCACHED[\s\S]*run "corpus install demo" again/,
   )
+})
+
+test('a failed offline re-install leaves the repository not installed, so a run refuses it', async () => {
+  const { repo, work, paths } = await installed()
+  assert.notEqual(await readInstallRecord(repo, work), undefined)
+  await assert.rejects(
+    reinstallOffline(repo, {
+      workRoot: work,
+      deps: fakeDeps(() => finished(1, '', 'Operation not permitted')),
+      isolation: SEATBELT_HOST,
+      now: NOW,
+    }),
+    hasCode('HARNESS_CORPUS_INSTALL_FAILED'),
+  )
+  await assert.rejects(readFile(path.join(paths.src, 'node_modules/dep/index.js')))
+  assert.equal(await readInstallRecord(repo, work), undefined)
+  await assert.rejects(readFile(paths.installRecord), 'install.json is gone')
+})
+
+test('an offline re-install that throws after deleting node_modules leaves no record either', async () => {
+  const { repo, work } = await installed(makeRepo({ rebuild: ['sharp'] }))
+  const deps = fakeDeps(async (call: Call) => {
+    if (call.args.includes('rebuild')) return finished(1, '', 'rebuild failed')
+    return finished(0)
+  })
+  await assert.rejects(
+    reinstallOffline(repo, { workRoot: work, deps, isolation: SEATBELT_HOST, now: NOW }),
+    /rebuilding sharp/,
+  )
+  assert.equal(await readInstallRecord(repo, work), undefined)
 })
 
 test('the offline re-install needs an install record first', async () => {
