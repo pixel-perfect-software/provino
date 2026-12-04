@@ -4,6 +4,7 @@
 import { getHeapSnapshot } from 'node:v8'
 import type { RuntimeEventOf } from '@provino/types'
 import { WorkerError } from '../../errors.ts'
+import { nativeSetImmediate } from '../../timers.ts'
 import { collectGarbage } from '../memory.ts'
 import { isRecord, isStringArray } from './guards.ts'
 
@@ -129,7 +130,7 @@ export function sharedStateStoppedEvent(error: unknown): RuntimeEventOf<'console
   )
 }
 
-const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+const tick = (): Promise<void> => new Promise((resolve) => nativeSetImmediate(resolve))
 
 /**
  * `--detectLeaks` (jest-leak-detector 30.5.2's `isLeaking`, with `LeakDetector`'s finalization

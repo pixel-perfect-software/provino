@@ -140,6 +140,66 @@ function hideNodeFetch(window: object): void {
   }
 }
 
+/**
+ * Node's scheduling globals, which Jest's jsdom window does not have (`setImmediate`,
+ * `clearImmediate`, `MessageChannel`: `env/jsdom-timer-globals`). A package that picks its
+ * scheduler as it loads (React's scheduler tests `typeof setImmediate` and then
+ * `typeof MessageChannel`) must find none, as it does in Jest, and fall back to `setTimeout`.
+ */
+const NODE_SCHEDULING_GLOBALS: readonly string[] = [
+  'setImmediate',
+  'clearImmediate',
+  'MessageChannel',
+]
+
+/** Frames to read when asking who reads one of the scheduling globals. */
+const CALLER_FRAMES = 8
+
+/** A frame inside an installed jsdom, wherever its package manager put it. */
+const JSDOM_FRAME = /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?jsdom[\\/]/
+
+/**
+ * Whether jsdom's own code is reading the global. In Jest jsdom is loaded in Node's own realm and
+ * sees Node's `setImmediate` (its FileReader, XMLHttpRequest and document loading call it); here
+ * it is loaded in the worker's realm, so the one reader that must still find them is its own.
+ */
+function readByJsdom(): boolean {
+  const holder: { stack?: string } = {}
+  const limit = Error.stackTraceLimit
+  Error.stackTraceLimit = CALLER_FRAMES
+  try {
+    Error.captureStackTrace(holder, readByJsdom)
+    return JSDOM_FRAME.test(holder.stack ?? '')
+  } finally {
+    Error.stackTraceLimit = limit
+  }
+}
+
+/**
+ * Hides Node's scheduling globals from the file's own code and from packages that pick a scheduler
+ * as they load, and keeps them for jsdom's. The snapshot's restore puts the descriptors back.
+ */
+function hideNodeScheduling(window: object): void {
+  for (const key of NODE_SCHEDULING_GLOBALS) {
+    if (key in window) continue
+    const real = Reflect.get(globalThis, key)
+    if (real === undefined) continue
+    Reflect.defineProperty(globalThis, key, {
+      configurable: true,
+      enumerable: false,
+      get: () => (readByJsdom() ? real : undefined),
+      set(value: unknown) {
+        Reflect.defineProperty(globalThis, key, {
+          configurable: true,
+          enumerable: false,
+          writable: true,
+          value,
+        })
+      },
+    })
+  }
+}
+
 async function setUpJest(
   context: EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>,
   EnvironmentClass: JestEnvironmentClass,
@@ -177,7 +237,10 @@ async function setUpJest(
       // can spy on one (`env/window-self-references`).
       selfReferenceAccessors: true,
     })
-    if (isWindow) hideNodeFetch(environment.global)
+    if (isWindow) {
+      hideNodeFetch(environment.global)
+      hideNodeScheduling(environment.global)
+    }
     // In Jest the test runs inside the window, so a jsdom node is an instance of its `Object` and
     // a `DOMException` of its `Error`: the window's roots are re-linked to the worker's
     // (`orchestrator.windowIntrinsics`, `env/realm-instanceof`, `env/realm-domexception`).

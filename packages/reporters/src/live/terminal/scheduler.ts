@@ -1,3 +1,5 @@
+import { setImmediate as nodeSetImmediate } from 'node:timers'
+
 // When frames are drawn (performance rules 2 and 3). A frame is drawn on our own unref'd timer, at
 // most once per interval and only when something asked for one; the bus handlers only mark state
 // and call `request`. The interval is `max(60 ms, 100 x EWMA(write ms))`, capped at 2 s, so a
@@ -142,7 +144,7 @@ export interface ImmediateFlusher {
  */
 export function createImmediateFlusher(
   flush: () => void,
-  immediate: (callback: () => void) => unknown = (callback) => setImmediate(callback),
+  immediate: (callback: () => void) => unknown = (callback) => nodeSetImmediate(callback),
 ): ImmediateFlusher {
   let scheduled = false
   let generation = 0

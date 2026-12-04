@@ -48,6 +48,11 @@ describe('timers on a Jest window environment, against Jest 30.5.2', () => {
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 
+  it("env/jsdom-scheduling-reach: a package picks setTimeout as its scheduler, and jsdom's own FileReader still completes", async () => {
+    const id = 'env/jsdom-scheduling-reach'
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
+  })
+
   it('env/jsdom-no-fetch: a window file has no fetch, so a package that looks for one as it loads finds none', async () => {
     const id = 'env/jsdom-no-fetch'
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
@@ -68,7 +73,7 @@ describe('timers on a Jest window environment, against Jest 30.5.2', () => {
     })
   }
 
-  it("env/jsdom-timer-globals: the timers a test sees, Node's where the window has none", async () => {
+  it('env/jsdom-timer-globals: the timers a test sees; setImmediate, clearImmediate and MessageChannel are absent as in Jest', async () => {
     const id = 'env/jsdom-timer-globals'
     const titles = (capture: unknown): unknown =>
       (capture as { testResults: { assertionResults: { title: string }[] }[] }).testResults.flatMap(
@@ -91,14 +96,14 @@ describe('timers on a Jest window environment, against Jest 30.5.2', () => {
             'setTimeout returns a number',
           ],
           provino: [
-            'typeof setImmediate is function',
-            'typeof clearImmediate is function',
-            'typeof MessageChannel is function',
+            'typeof setImmediate is undefined',
+            'typeof clearImmediate is undefined',
+            'typeof MessageChannel is undefined',
             ...same,
             'setTimeout returns a object',
           ],
           reason:
-            "the window is populated onto the worker's global, whose Node timers stay where the window has none (no setImmediate or MessageChannel) and whose setTimeout returns Node's Timeout; hiding them per file would make them per-file globals a shared package reads as it loads (D129)",
+            "the window is populated onto the worker's global, whose setTimeout returns Node's Timeout (it must stay the one the loader and the run use)",
           view: titles,
         },
       },

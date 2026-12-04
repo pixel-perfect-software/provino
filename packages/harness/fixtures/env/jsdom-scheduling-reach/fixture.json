@@ -1,0 +1,17 @@
+{
+  "description": "What a jsdom file's code reaches when it schedules work: no setImmediate or MessageChannel on its global (so a scheduler picked as a package loads falls back to setTimeout), while jsdom's own FileReader, which calls setImmediate itself, still completes.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "jsdom"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
