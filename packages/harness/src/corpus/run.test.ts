@@ -389,6 +389,71 @@ test('runReference clones the tree, runs the subject in it and writes run.json a
   assert.deepEqual(await readRunMeta(paths, 'demo', 1), meta)
 })
 
+/** An installed tree whose package manager used a global virtual store: a relative link into the cache beside `src`. */
+async function workWithStoreLink() {
+  const made = await workWithTree()
+  await writeTree(made.paths.cache, { 'links/jest/package.json': '{"name":"jest"}' })
+  const modules = path.join(made.paths.src, 'packages/pkg/node_modules')
+  await mkdir(modules, { recursive: true })
+  // From src/packages/pkg/node_modules, four levels up is the repository's directory.
+  await symlink('../../../../cache/links/jest', path.join(modules, 'jest'))
+  return made
+}
+
+test('a relative link into the install cache resolves from the clone, and the link goes with the clone', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  const dir = path.join(paths.runs, 'demo', '1')
+  const tree = path.join(dir, 'tree')
+  const seen: string[] = []
+  const options = {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    runSubject: async () => {
+      seen.push(
+        await readFile(path.join(tree, 'packages/pkg/node_modules/jest/package.json'), 'utf8'),
+      )
+      assert.equal(await realpath(path.join(dir, 'cache')), await realpath(paths.cache))
+      return subjectResult()
+    },
+  }
+  await runReference(repo, makeSubject(), 1, options)
+  assert.deepEqual(seen, ['{"name":"jest"}'])
+  await assert.rejects(
+    readlink(path.join(dir, 'cache')),
+    { code: 'ENOENT' },
+    'removed with the clone',
+  )
+  assert.ok((await stat(paths.cache)).isDirectory(), 'the cache itself is untouched')
+  await runReference(repo, makeSubject(), 1, { ...options, keepTree: true })
+  assert.ok((await stat(path.join(dir, 'cache'))).isDirectory(), 'keepTree keeps the link as well')
+})
+
+test('the run profile reads the cache through the link but never gains write access to it', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  const dir = path.join(paths.runs, 'demo', '1')
+  let profile = ''
+  await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    isolation: SEATBELT_HOST,
+    runSubject: async () => {
+      profile = await readFile(path.join(dir, 'sandbox.sb'), 'utf8')
+      return subjectResult()
+    },
+  })
+  const cache = await realpath(paths.cache)
+  assert.ok(!profile.includes(cache), 'the profile names the cache nowhere')
+  const realDir = await realpath(dir)
+  const writes = profile.split('\n').filter((line) => line.startsWith('(allow file-write*'))
+  assert.ok(
+    writes.some((line) => line.includes(realDir)),
+    'the run directory is writable',
+  )
+  assert.ok(!writes.some((line) => line.includes(cache)), 'the cache is not')
+  assert.ok(!profile.includes(`(deny file-read* (subpath "${cache}`))
+})
+
 test('keepTree leaves the clone, and a re-run replaces the run directory', async () => {
   const { repo, work, paths } = await workWithTree()
   const common = {

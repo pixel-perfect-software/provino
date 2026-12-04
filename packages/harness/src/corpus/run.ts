@@ -3,7 +3,7 @@
 // `meta.json` (times, counts, the sidecar check) and the runner's raw output under
 // `<work>/<repo>/runs/<subject>/<n>/`. The tree itself is deleted afterwards.
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { NormalizedRun, TestStatus } from '@provino/types'
 import { HarnessError } from '../errors.ts'
@@ -193,6 +193,22 @@ export function resolvePrepareCommand(
   return step.command
 }
 
+/** The name of the link in a run's directory that reaches the repository's cache. */
+const CACHE_LINK = 'cache'
+
+/**
+ * Makes the repository's cache reachable from a run's clone at the place the install saw it. A
+ * package manager with a global virtual store (pnpm's) writes `node_modules` entries as relative
+ * links into `<work>/<id>/cache`, which is the parent of `src`; a clone's parent is the run's
+ * directory, so without this every such link dangles. The link points at the cache's real path
+ * and only widens what the run can read: Seatbelt matches real paths, and the profile allows writes
+ * to the run directory's real path alone, so a write through the link is still refused.
+ */
+export async function linkCache(runDirectory: string, cache: string): Promise<void> {
+  if (!existsSync(cache)) return
+  await symlink(await realpath(cache), path.join(runDirectory, CACHE_LINK))
+}
+
 /**
  * Which files the sidecar saw output for, and whether the converted run has console entries for
  * each of them (A3). `rootDir` makes the sidecar's absolute paths relative, as the run's are; the
@@ -267,6 +283,7 @@ export async function runReference(
   try {
     const cloneStart = performance.now()
     await cloneTree(paths.src, tree, deps)
+    await linkCache(dir, paths.cache)
     const cloneMs = Math.round(performance.now() - cloneStart)
 
     const env = sandboxEnv({
@@ -344,8 +361,10 @@ export async function runReference(
   } finally {
     // A failed run leaves no clone (with its node_modules) behind either; a failed cleanup must
     // not replace the run's own error.
-    if (options.keepTree !== true)
+    if (options.keepTree !== true) {
       await rm(tree, { recursive: true, force: true }).catch(() => undefined)
+      await rm(path.join(dir, CACHE_LINK), { force: true }).catch(() => undefined)
+    }
   }
 }
 

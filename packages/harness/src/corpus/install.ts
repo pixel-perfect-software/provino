@@ -257,6 +257,44 @@ export async function findNodeModules(src: string): Promise<string[]> {
 /** How many files `fingerprintTree` reads at once: a `node_modules` has 100,000 of them. */
 const FINGERPRINT_CONCURRENCY = 32
 
+/** The fingerprint's lines as a file: one per line, the NUL separators written as tabs. */
+export function fingerprintListing(lines: readonly string[]): string {
+  return lines.map((line) => `${line.replaceAll('\0', '\t')}\n`).join('')
+}
+
+/** One listing line as `[path, the rest]` (the rest is the kind, size and digest, or the link text). */
+function splitListing(line: string): [string, string] {
+  const [kind = '', file = '', ...rest] = line.split('\t')
+  return [file, [kind, ...rest].join('\t')]
+}
+
+/** How many differing paths an error message names. */
+const MAX_NAMED_DIFFS = 20
+
+/**
+ * Which paths differ between the recorded listing and the fresh one, as message text: up to
+ * `MAX_NAMED_DIFFS` removed, added and changed paths (relative to `src`), then how many more.
+ */
+export function describeFingerprintDiff(recorded: string, current: readonly string[]): string {
+  const before = new Map(
+    recorded
+      .split('\n')
+      .filter((l) => l !== '')
+      .map(splitListing),
+  )
+  const after = new Map(current.map((line) => splitListing(fingerprintListing([line]).trimEnd())))
+  const diffs: string[] = []
+  for (const [file, what] of before) {
+    const now = after.get(file)
+    if (now === undefined) diffs.push(`removed ${file}`)
+    else if (now !== what) diffs.push(`changed ${file}`)
+  }
+  for (const file of after.keys()) if (!before.has(file)) diffs.push(`added ${file}`)
+  const named = diffs.slice(0, MAX_NAMED_DIFFS).join('\n')
+  const more = diffs.length - MAX_NAMED_DIFFS
+  return more > 0 ? `${named}\n... and ${more} more` : named
+}
+
 /**
  * A hash over every directory, file (size and content) and symbolic link (target) under every
  * `node_modules` in the tree, volatile files aside. Two installs that give the same tree give the
@@ -273,7 +311,12 @@ export async function fingerprintTree(
       file: string,
     ) => Promise<{ readonly size: number; readonly sha256: string }>
   } = {},
-): Promise<{ readonly hash: string; readonly files: number }> {
+): Promise<{
+  readonly hash: string
+  readonly files: number
+  /** Every entry's line, sorted: `kind\0path` plus size and sha256 (files) or target (links). */
+  readonly lines: readonly string[]
+}> {
   const digest = options.digestFile ?? digestFile
   const lines: string[] = []
   const reads: (() => Promise<void>)[] = []
@@ -305,9 +348,10 @@ export async function fingerprintTree(
   await Promise.all(
     Array.from({ length: Math.max(1, options.concurrency ?? FINGERPRINT_CONCURRENCY) }, worker),
   )
+  const sorted = lines.toSorted(compareStrings)
   const hash = createHash('sha256')
-  for (const line of lines.toSorted(compareStrings)) hash.update(`${line}\n`)
-  return { hash: hash.digest('hex'), files: lines.length }
+  for (const line of sorted) hash.update(`${line}\n`)
+  return { hash: hash.digest('hex'), files: sorted.length, lines: sorted }
 }
 
 async function prepareDirs(paths: RepoPaths): Promise<void> {
@@ -456,6 +500,7 @@ export async function installRepo(
     ...(diskMb === undefined ? {} : { diskMb }),
     runnerVersions: versions,
   }
+  await writeFile(paths.installFiles, fingerprintListing(fingerprint.lines))
   await writeFile(paths.installRecord, `${JSON.stringify(record, null, 2)}\n`)
   return record
 }
@@ -552,10 +597,13 @@ export async function reinstallOffline(
   const rebuildMs = result.exitCode === 0 ? await rebuildPackages(repo, plan, deps, wrap) : 0
   const after = await fingerprintTree(paths.src)
   if (result.exitCode !== 0 || after.hash !== recorded.fingerprint) {
+    const listing = result.exitCode === 0 ? await readIfExists(paths.installFiles) : undefined
+    const named =
+      listing === undefined ? '' : `:\n${describeFingerprintDiff(listing, after.lines)}\n`
     throw new HarnessError(
       'HARNESS_CORPUS_INSTALL_FAILED',
       result.exitCode === 0
-        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed; the repository is not installed, run "corpus install ${repo.id}" again`
+        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed${named}; the repository is not installed, run "corpus install ${repo.id}" again`
         : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}\nthe repository is not installed, run "corpus install ${repo.id}" again`,
     )
   }
