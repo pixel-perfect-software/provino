@@ -523,7 +523,7 @@ describe('provino run --watch', () => {
     // The flags watch refuses are the ones `parseRunArgs` refuses, all of them.
     assert.match(
       USAGE,
-      /Not with --coverage, --shard,\s+--detectOpenHandles, --timings, --update-timings or\s+--forceExit/,
+      /Not with --shard, --merge-reports, --timings,\s+--update-timings or --forceExit/,
     )
   })
 })

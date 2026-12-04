@@ -44,7 +44,8 @@ Options of provino run:
       --coverage                    Collect code coverage and write the reports the config's coverage
                                     key names (default: the text table and lcov.info in coverage/);
                                     the key also sets the provider, the files that count and the
-                                    thresholds. Not with --watch
+                                    thresholds. Under --watch a rerun of the changed files covers
+                                    the files its tests loaded; a run of all covers every file
       --passWithNoTests             Pass when no test files are found, and for a file with no test
       --no-cache                    Neither read nor write the results cache or the transform cache
       --bail[=n]                    End the run once n tests have failed (default 1; 0 is off)
@@ -85,9 +86,8 @@ Options of provino run:
                                     a change to a package.json, provino.config.* or tsconfig).
                                     On a terminal: a runs all, f runs the failed, Enter reruns the
                                     last, q quits (Ctrl+C too); off a terminal it reruns on change
-                                    with no keys. Not with --coverage, --shard,
-                                    --detectOpenHandles, --timings, --update-timings or
-                                    --forceExit
+                                    with no keys. Not with --shard, --merge-reports, --timings,
+                                    --update-timings or --forceExit
       --watchAll                    As --watch, and every file reruns on any change
   -h, --help                        Print this text
       --version                     Print the version of provino

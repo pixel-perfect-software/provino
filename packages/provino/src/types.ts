@@ -158,7 +158,7 @@ export interface RunOptions {
   /**
    * Collect code coverage and write its reports (`--coverage`), whatever the config's
    * `coverage.enabled` says. Which files count, the provider, the reporters, the directory and the
-   * thresholds are the config's `coverage` key. Not under watch: a watch run collects none.
+   * thresholds are the config's `coverage` key.
    */
   readonly coverage?: boolean
   /**
