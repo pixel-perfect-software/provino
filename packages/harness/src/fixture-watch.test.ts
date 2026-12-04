@@ -195,6 +195,9 @@ test('a --collectTests session writes no run log, so it cannot capture runs', ()
   assert.equal(watchWritesRunLog(['--watchAll', '--collectTests=false']), true)
   assert.equal(watchWritesRunLog(['--watchAll', '--no-collectTests']), true)
   assert.equal(watchWritesRunLog(['--collectTests', '--watchAll', '--no-collect-tests']), true)
+  // Read as Jest's yargs reads it: a boolean flag takes a following `true` or `false`.
+  assert.equal(watchWritesRunLog(['--watchAll', '--collectTests', 'false']), true)
+  assert.equal(watchWritesRunLog(['--watchAll', '--collectTests', 'true']), false)
   const collect = { argv: ['--watchAll', '--collectTests'], tty: false, steps: [{ waitRun: 1 }] }
   bad({ ...collect, capture: ['runs', 'transcript'] })
   assert.deepEqual(parse({ ...collect, capture: ['transcript'] }).watch?.capture, ['transcript'])
