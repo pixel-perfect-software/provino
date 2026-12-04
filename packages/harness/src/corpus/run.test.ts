@@ -23,6 +23,7 @@ import { makeFile, makeRun, makeTest } from '../test-support.ts'
 import { DEFAULT_SUBJECT_TIMEOUT_MS } from './manifest.ts'
 import { repoPaths } from './paths.ts'
 import {
+  candidateArgv,
   checkSidecar,
   cloneTree,
   cloneUnsupportedReason,
@@ -716,4 +717,72 @@ test('listRuns names the finished runs in order; hasRun and readRunMeta agree', 
   assert.equal(await readRunMeta(paths, 'demo', 2), undefined, 'a meta.json with fields missing')
   await rm(path.join(paths.runs, 'demo', '1'), { recursive: true })
   assert.deepEqual(await listRuns(paths, 'demo'), [2, 3])
+})
+
+test('candidateArgv drops the flags provino jest refuses, bare or with a value', () => {
+  assert.deepEqual(
+    candidateArgv({
+      argv: ['--ci', '--watchAll', '--maxWorkers=2', 'src/a.test.js'],
+      provinoRefuses: [
+        { flag: '--watchAll', reason: 'no watch' },
+        { flag: '--maxWorkers', reason: 'read' },
+      ],
+    }),
+    ['--ci', 'src/a.test.js'],
+  )
+  assert.deepEqual(candidateArgv({ argv: ['--ci'] }), ['--ci'])
+})
+
+test('a candidate run runs provino jest from the given checkout in provino-<n>, beside the reference runs', async () => {
+  const { repo, work, paths } = await workWithTree()
+  const subject = makeSubject({
+    argv: ['--ci', '--watchAll', 'src/a.test.js'],
+    provinoRefuses: [{ flag: '--watchAll', reason: 'no watch' }],
+  })
+  const seen: SubjectOptions[] = []
+  const meta = await runReference(repo, subject, 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    now: NOW,
+    candidate: { from: '/a/checkout' },
+    runSubject: async (options) => {
+      seen.push(options)
+      return subjectResult({ runnerVersion: '0.1.0' })
+    },
+  })
+  const options = seen[0]
+  assert.ok(options !== undefined)
+  const dir = path.join(paths.runs, 'demo', 'provino-1')
+  assert.equal(options.runner, 'provino-jest')
+  assert.deepEqual(options.argv, ['--ci', 'src/a.test.js'])
+  assert.equal(options.from, '/a/checkout')
+  assert.equal(options.cwd, path.join(dir, 'tree'))
+  // The bin's caches default to the clone's node_modules and its temp directory is the run's own.
+  assert.equal(options.env.TMPDIR, path.join(dir, 'tmp'))
+  assert.equal(meta.runner, 'provino')
+  assert.equal(meta.runnerVersion, '0.1.0')
+  assert.deepEqual(meta.sidecar, { files: 0, withConsole: 0, missing: [] })
+  assert.equal(await hasRun(paths, 'demo', 1, 'provino'), true)
+  assert.equal(await hasRun(paths, 'demo', 1), false, 'not the reference run of the same number')
+  assert.deepEqual(await listRuns(paths, 'demo'), [], 'a candidate run is never a reference run')
+  assert.equal(
+    JSON.parse(await readFile(runFile(paths, 'demo', 1, 'provino'), 'utf8')).suite,
+    'unit/suite',
+  )
+  assert.deepEqual(await readRunMeta(paths, 'demo', 1, 'provino'), meta)
+})
+
+test('a candidate run of a Vitest subject is refused before anything is cloned', async () => {
+  const { repo, work } = await workWithTree()
+  await assert.rejects(
+    runReference(repo, makeSubject({ runner: 'vitest' }), 1, {
+      workRoot: work,
+      deps: fakeDeps(() => undefined, REAL),
+      unsandboxed: true,
+      candidate: {},
+      runSubject: async () => subjectResult(),
+    }),
+    hasCode('HARNESS_CORPUS_RUN_FAILED'),
+  )
 })

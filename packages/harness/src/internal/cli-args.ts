@@ -56,7 +56,7 @@ export interface DiffCommand {
  */
 export interface ConvertCommand {
   readonly command: 'convert'
-  readonly runner: SubjectRunner
+  readonly runner: Exclude<SubjectRunner, 'provino-jest'>
   readonly input: string
   readonly sidecar?: string
   readonly root: string
@@ -118,8 +118,10 @@ export interface CorpusCommand {
   readonly verifyOnly: boolean
   /** `install`: the offline re-install inside the sandbox. */
   readonly offline: boolean
-  /** `run`: reference runs per subject. */
+  /** `run`: runs per subject: reference runs, or with `candidate` Provino's. */
   readonly runs: number
+  /** `run`: run Provino (`provino jest`) over each subject and read it against reference run 1. */
+  readonly candidate?: 'provino'
   /** `run`: redo runs that are already on disk. */
   readonly force: boolean
   /** `run`: keep each run's clone. */
@@ -195,9 +197,15 @@ export const USAGE: string = `Usage: provino-harness <command> [options]
                 again inside the sandbox with the network off, and require the same tree.
            probe                       (Tyler's terminal) Prove the sandbox: a TCP connect, a DNS
                 lookup, an HTTPS fetch and a read under ~/.ssh must all fail; loopback must work.
-           run [--runs 3] [--force] [--keep-tree]
+           run [--runs 3] [--force] [--keep-tree] [--candidate provino]
                                        (Tyler's terminal) Reference runs of each subject in fresh
                 clones inside the sandbox; the probe runs first, before every repository.
+                --candidate provino (the R6 read) runs this checkout's provino bin (provino jest,
+                from source) in the same kind of clone instead, with the subject's argv less the
+                flags provino refuses, stores it as runs/<subject>/provino-<n> (--runs defaults to
+                1) and prints one parity line against reference run 1 (saved as parity.json there).
+                Informational: exits 0 when the runs worked even below parity 1, 1 for a failed run
+                or a missing reference run or flaky.json, 2 for bad usage.
            flaky                       Write corpus/<subject>/flaky.json from the runs.
            self-diff [--today <date>]  Run 1 against runs 2 and 3, exact, console on, R2's limits.
            gate [--out <file>] [--today <date>]
@@ -328,7 +336,7 @@ function parseDiff(argv: readonly string[]): DiffCommand {
   }
 }
 
-const RUNNERS: readonly SubjectRunner[] = ['jest', 'vitest', 'provino']
+const RUNNERS: readonly Exclude<SubjectRunner, 'provino-jest'>[] = ['jest', 'vitest', 'provino']
 
 function parseConvert(argv: readonly string[]): ConvertCommand {
   const { values } = readArguments(
@@ -422,6 +430,7 @@ function parseCorpus(argv: readonly string[]): CorpusCommand {
       'verify-only': { type: 'boolean', default: false },
       offline: { type: 'boolean', default: false },
       runs: { type: 'string' },
+      candidate: { type: 'string' },
       force: { type: 'boolean', default: false },
       'keep-tree': { type: 'boolean', default: false },
       out: { type: 'string' },
@@ -454,13 +463,18 @@ function parseCorpus(argv: readonly string[]): CorpusCommand {
   flagFor('verify-only', values['verify-only'], ['fetch'])
   flagFor('offline', values.offline, ['install'])
   flagFor('runs', values.runs !== undefined, ['run'])
+  flagFor('candidate', values.candidate !== undefined, ['run'])
   flagFor('force', values.force, ['run'])
   flagFor('keep-tree', values['keep-tree'], ['run'])
   flagFor('out', values.out !== undefined, ['gate'])
   flagFor('today', values.today !== undefined, ['self-diff', 'gate'])
   flagFor('everything', values.everything, ['clean'])
-  const runs = count(values.runs, '--runs') ?? 3
-  if (runs < MIN_REFERENCE_RUNS) {
+  if (values.candidate !== undefined && values.candidate !== 'provino') {
+    throw usage(`--candidate must be provino, got "${values.candidate}"`)
+  }
+  const candidate = values.candidate === undefined ? undefined : ('provino' as const)
+  const runs = count(values.runs, '--runs') ?? (candidate === undefined ? 3 : 1)
+  if (candidate === undefined && runs < MIN_REFERENCE_RUNS) {
     throw usage(`--runs must be at least ${MIN_REFERENCE_RUNS}: G0 needs that many reference runs`)
   }
   return {
@@ -470,6 +484,7 @@ function parseCorpus(argv: readonly string[]): CorpusCommand {
     verifyOnly: values['verify-only'],
     offline: values.offline,
     runs,
+    ...(candidate === undefined ? {} : { candidate }),
     force: values.force,
     keepTree: values['keep-tree'],
     ...(values.out === undefined ? {} : { out: values.out }),

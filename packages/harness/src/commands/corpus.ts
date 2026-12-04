@@ -22,6 +22,7 @@ import {
 } from '../corpus/manifest.ts'
 import { corpusWorkRoot, repoPaths } from '../corpus/paths.ts'
 import { pinManifest } from '../corpus/pin.ts'
+import { candidateParity, REFERENCE_RUN } from '../corpus/r6-read.ts'
 import {
   cloneUnsupportedReason,
   hasRun,
@@ -263,26 +264,64 @@ async function run(
     if (record.offline === undefined)
       io.out(`note ${repo.id}: the offline re-install has not been verified\n`)
     for (const subject of subjects) {
-      for (let n = 1; n <= command.runs; n++) {
-        if (!command.force && (await hasRun(paths, subject.id, n))) {
-          io.out(`have ${subject.id} #${n}\n`)
+      const kind = command.candidate === undefined ? 'reference' : 'provino'
+      const label = kind === 'provino' ? `provino #` : '#'
+      if (kind === 'provino') {
+        if (subject.runner !== 'jest') {
+          io.out(
+            `skip ${subject.id}: a ${subject.runner} subject, and provino jest runs Jest projects\n`,
+          )
           continue
         }
-        try {
-          const meta = await env.runReference(repo, subject, n, {
-            workRoot: env.workRoot,
-            deps: env.deps,
-            keepTree: command.keepTree,
-          })
-          io.out(
-            `ran  ${subject.id} #${n}: ${meta.tests} tests (${countList(meta.statuses)}), run ${seconds(meta.runMs)}, prepare ${seconds(meta.prepareMs)}, sidecar ${meta.sidecar.missing.length === 0 ? 'ok' : `MISSING ${meta.sidecar.missing.length}`} (local)\n`,
-          )
-        } catch (error) {
-          if (!(error instanceof HarnessError)) throw error
+        if (!(await hasRun(paths, subject.id, REFERENCE_RUN))) {
           failures++
-          io.out(`FAIL ${subject.id} #${n}\n`)
-          io.err(`${failureText(error)}\n`)
-          break
+          io.out(`FAIL ${subject.id} provino\n`)
+          io.err(
+            `${subject.id}: no reference run ${REFERENCE_RUN} to read Provino against; run "corpus run ${subject.id}" first\n`,
+          )
+          continue
+        }
+      }
+      for (let n = 1; n <= command.runs; n++) {
+        if (!command.force && (await hasRun(paths, subject.id, n, kind))) {
+          io.out(`have ${subject.id} ${label}${n}\n`)
+        } else {
+          try {
+            const meta = await env.runReference(repo, subject, n, {
+              workRoot: env.workRoot,
+              deps: env.deps,
+              keepTree: command.keepTree,
+              ...(kind === 'provino' ? { candidate: {} } : {}),
+            })
+            io.out(
+              `ran  ${subject.id} ${label}${n}: ${meta.tests} tests (${countList(meta.statuses)}), run ${seconds(meta.runMs)}, prepare ${seconds(meta.prepareMs)}, sidecar ${kind === 'provino' ? 'n/a' : meta.sidecar.missing.length === 0 ? 'ok' : `MISSING ${meta.sidecar.missing.length}`} (local)\n`,
+            )
+          } catch (error) {
+            if (!(error instanceof HarnessError)) throw error
+            failures++
+            io.out(`FAIL ${subject.id} ${label}${n}\n`)
+            io.err(`${failureText(error)}\n`)
+            break
+          }
+        }
+        if (kind === 'provino') {
+          // Informational (D45): a parity below 1 is a line, not a failure.
+          try {
+            const parity = await candidateParity(
+              paths,
+              subject,
+              n,
+              today({}, env.now),
+              env.corpusDir,
+            )
+            io.out(`${parity.line}\n`)
+          } catch (error) {
+            if (!(error instanceof HarnessError)) throw error
+            failures++
+            io.out(`FAIL ${subject.id} ${label}${n} read\n`)
+            io.err(`${failureText(error)}\n`)
+            break
+          }
         }
       }
     }
