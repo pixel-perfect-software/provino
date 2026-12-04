@@ -2,7 +2,8 @@
 // through its own `jest` or `vi` object and names the value it saw; B17a's `mocking/timers-*`
 // fixtures record the rest (Temporal on a Node run with `--harmony-temporal`, what the members
 // return, the words of the not-faked error).
-import { type Claims, each, golden } from '../evidence.ts'
+import { isModuleRef } from '@provino/policy'
+import { type Claims, each, golden, own } from '../evidence.ts'
 import { observation } from '../observe.ts'
 
 const timers = golden('timers')
@@ -43,6 +44,37 @@ export const timersClaims: Claims = {
       ).faked,
   }),
   'timers.legacyAvailable': timers,
+  // Jest's legacy implementation is a ref (no flip): the recordings show what it must do, a mock
+  // on every timer global, and the timer corpus runs both fixtures through the dialect's ref.
+  // Vitest has none, so the neutral `null` stands.
+  'timers.legacy': each(
+    [
+      golden('mocking/timers-legacy', {
+        matches: (g, value) =>
+          isModuleRef(value) &&
+          (
+            observation(
+              g,
+              'useFakeTimers({ legacyFakeTimers: true }) installs this implementation',
+            ) as {
+              legacy: boolean
+            }
+          ).legacy,
+      }),
+      golden('mocking/timers-legacy-run', {
+        matches: (g, value) =>
+          isModuleRef(value) &&
+          (observation(g, 'the timer globals are mock functions') as { nextTick: boolean })
+            .nextTick,
+      }),
+    ],
+    own(
+      'packages/dialect-vitest/src/dialect.test.ts',
+      'timers.legacy',
+      null,
+      'Vitest has no legacy fake timers: `legacyFakeTimers` is not one of its option names, so the neutral `null` stands',
+    ),
+  ),
   'timers.enableGlobally': each([timers, golden('defaults')], timers),
   'timers.optionNames': timers,
   'timers.notFaked': timers,

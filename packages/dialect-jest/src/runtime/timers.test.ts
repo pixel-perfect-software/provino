@@ -15,6 +15,7 @@ import {
   standInGlobal,
   timerHost,
 } from './internal/test-support.ts'
+import { jestLegacyTimers } from './legacy-timers.ts'
 
 const policy = resolvePolicy(jestPolicy)
 
@@ -29,9 +30,12 @@ async function jestOver(t: Parameters<typeof setUpJestExpect>[0]): Promise<{
   const { expect } = setUpJestExpect(t)
   const warnings: string[] = []
   const env = standInGlobal(warnings)
-  let clock = createFakeClock(env, policy.timers)
   const mocks = createMockRegistry()
   let host: JestGlobalsHost | undefined
+  // The worker's wiring: the policy's legacy timers over the host, made when a clock first needs them.
+  let clock = createFakeClock(env, policy.timers, {
+    legacy: (realTimers) => jestLegacyTimers(env, realTimers, host as object) as FakeClock,
+  })
   let jest: JestObject | undefined
   await runRegistered((api) => {
     host = {
@@ -116,7 +120,7 @@ test('the timer members act on the clock of the file running when they are calle
   jest.useRealTimers()
 })
 
-test('runAllImmediates is for legacy timers, which Provino lacks', async (t) => {
+test('runAllImmediates is for legacy timers: under the modern ones it throws Jest’s TypeError', async (t) => {
   const { jest } = await jestOver(t)
   assert.throws(
     () => jest.runAllImmediates(),
@@ -134,10 +138,32 @@ test('advancing while timers are real warns with Jest`s text and carries on', as
   )
 })
 
-test('legacy fake timers are refused when a test installs them', async (t) => {
-  const { jest } = await jestOver(t)
-  assert.throws(
-    () => jest.useFakeTimers({ legacyFakeTimers: true }),
-    (error) => (error as { code?: string }).code === 'TIMERS_LEGACY_UNSUPPORTED',
-  )
+test('useFakeTimers({ legacyFakeTimers: true }) installs Jest’s legacy timers: mock functions', async (t) => {
+  const { jest, env } = await jestOver(t)
+  const real = { setTimeout: env.setTimeout, setImmediate: env.setImmediate }
+  assert.equal(jest.useFakeTimers({ legacyFakeTimers: true }), jest)
+  try {
+    assert.equal(jest.isMockFunction(env.setTimeout), true)
+    assert.equal(jest.isMockFunction(env.setImmediate), true)
+    const log: string[] = []
+    env.setTimeout(() => log.push('timeout'), 10)
+    env.setImmediate(() => log.push('immediate'))
+    assert.equal(jest.getTimerCount(), 2)
+    jest.runAllImmediates()
+    jest.advanceTimersByTime(10)
+    assert.deepEqual(log, ['immediate', 'timeout'])
+    assert.equal(jest.now(), 10, 'the legacy clock starts at 0')
+    assert.throws(
+      () => jest.setSystemTime(0),
+      new TypeError('`jest.setSystemTime()` is not available when using legacy fake timers.'),
+    )
+    await assert.rejects(
+      jest.runAllTimersAsync(),
+      new TypeError('`jest.runAllTimersAsync()` is not available when using legacy fake timers.'),
+    )
+  } finally {
+    jest.useRealTimers()
+  }
+  assert.equal(env.setTimeout, real.setTimeout)
+  assert.equal(env.setImmediate, real.setImmediate)
 })

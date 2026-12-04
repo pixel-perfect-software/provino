@@ -484,6 +484,14 @@
       "slices": "all",
       "note": "T9.15: how a Jest global hook's failure is reported, loaded by the coordinator through a behaviour ref. A leaf of its own so the coordinator never imports ./runtime (about 57 ms before the first worker)."
     },
+    "@provino/dialect-jest/internal/legacy-timers": {
+      "dir": "packages/dialect-jest/src/legacy-timers",
+      "layer": 5,
+      "runsIn": "worker",
+      "deps": ["@provino/types", "@provino/mock", "@provino/timers"],
+      "slices": "all",
+      "note": "B31 P3 (D240): Jest 30.5's legacy fake timers, vendored, as the FakeClock @provino/timers routes to under legacyFakeTimers: true. The runtime's jestLegacyTimers (timers.legacy) loads it by require(esm) only when a clock first installs it, so a project that never asks for legacy timers never loads it."
+    },
     "@provino/dialect-jest/internal/inline-snapshots": {
       "dir": "packages/dialect-jest/src/inline-snapshots",
       "layer": 5,

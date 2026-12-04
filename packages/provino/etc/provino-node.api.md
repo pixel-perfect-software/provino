@@ -712,6 +712,9 @@ interface LegacySnapshotSerializer {
 }
 
 // @public
+type LegacyTimersFactory = (env: object, realTimers: Readonly<Record<string, unknown>>, host: object) => object;
+
+// @public
 interface LoaderPolicies {
     readonly hoist?: HoistPolicy;
     readonly specifierAliases?: Readonly<Record<string, string>>;
@@ -1822,6 +1825,7 @@ interface TimersPolicy {
     readonly enableGlobally: boolean;
     readonly facadeReturns: "lifecycle" | "all";
     readonly fakeTemporal: boolean;
+    readonly legacy: Behaviour<LegacyTimersFactory> | null;
     readonly legacyAvailable: boolean;
     readonly loopLimit: number;
     readonly messages: {

@@ -25,6 +25,7 @@ export {
   jestEnvironmentConditions,
   jestEnvironmentFor,
 } from './jest-environment.ts'
+export { jestLegacyTimers } from './legacy-timers.ts'
 export { shapeTestError } from './node-assert-errors.ts'
 export { jestShuffle } from './shuffle.ts'
 export { jestSnapshotPrinter } from './snapshot-printer.ts'

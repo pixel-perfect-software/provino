@@ -1,7 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
   "include": ["src"],
-  "exclude": ["src/runtime/vendor", "src/each/vendor", "src/**/*.test.ts"],
+  "exclude": [
+    "src/runtime/vendor",
+    "src/each/vendor",
+    "src/legacy-timers/vendor",
+    "src/**/*.test.ts"
+  ],
   "references": [
     {
       "path": "../types"
@@ -32,6 +37,9 @@
     },
     {
       "path": "src/each/vendor"
+    },
+    {
+      "path": "src/legacy-timers/vendor"
     }
   ]
 }
