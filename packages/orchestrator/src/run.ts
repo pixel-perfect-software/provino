@@ -1595,9 +1595,11 @@ export async function runProjectsOn(
     running = queue.map((entry) => runFile(entry))
     pool.drain()
     await Promise.all(running)
+    // The history is complete; writing it overlaps the workers' shutdown. The pool is closed only
+    // after a session's stop: closing detaches the run, and a V8 take that came after would be lost.
+    const writing = writeCache()
     if (takesAtStop) await host.stopWorkers()
-    // The history is complete; writing it overlaps the workers' shutdown.
-    await Promise.all([pool.close(), writeCache()])
+    await Promise.all([pool.close(), writing])
     // Each project's snapshot files that no test file has, as Jest's scheduler finds them once
     // every file ran (DV96); a collect-only pass or an interrupted run looks for none. Only a
     // project with a selected file is cleaned: `scheduleTests` builds its contexts from the tests
