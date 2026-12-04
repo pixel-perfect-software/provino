@@ -302,6 +302,28 @@ function statusCounts(run: NormalizedRun): Partial<Record<TestStatus, number>> {
 }
 
 /**
+ * The subject's environment with the `NODE_PATH` pnpm's `.bin` shims would give a runner: the
+ * hoist directory `node_modules/.pnpm/node_modules` of the clone, when the tree has one, after any
+ * `NODE_PATH` the subject sets. A package a preset requires without declaring it (a React Native
+ * preset's `require.resolve('react-native')`) is found there when the install's real paths sit in a
+ * global virtual store, whose siblings do not hold it. The runner's own store directories, which
+ * the shim also lists, are redundant: Node resolves a package's dependencies from its real path.
+ * npm and yarn shims set nothing, so a tree without the directory gets nothing.
+ */
+function withPnpmNodePath(
+  tree: string,
+  extra: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  const hoisted = path.join(tree, 'node_modules', '.pnpm', 'node_modules')
+  if (!existsSync(hoisted)) return extra
+  const own = extra.NODE_PATH
+  return {
+    ...extra,
+    NODE_PATH: own === undefined || own === '' ? hoisted : [own, hoisted].join(path.delimiter),
+  }
+}
+
+/**
  * One reference run: a fresh clone of the installed tree, `prepare` steps, then the subject
  * through `runSubject`, both inside the sandbox. A `HARNESS_*` error from the conversion fails the
  * run. The run's directory is replaced, so a re-run starts clean.
@@ -345,7 +367,7 @@ export async function runReference(
         path.join(tree, subject.cwd, 'node_modules', '.bin'),
         path.join(tree, 'node_modules', '.bin'),
       ],
-      extra: subject.env,
+      extra: withPnpmNodePath(tree, subject.env),
     })
 
     const prepareStart = performance.now()

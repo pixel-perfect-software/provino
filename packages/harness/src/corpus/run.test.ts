@@ -625,6 +625,43 @@ test('a prepare step that fails, or times out, stops the run before the runner s
   assert.equal(started, false)
 })
 
+test("a pnpm tree gives the runner NODE_PATH with its hoist directory, after the subject's own", async () => {
+  const hoist = (n: string) => path.join(n, 'node_modules', '.pnpm', 'node_modules', 'react-native')
+  const { repo, work, paths } = await workWithTree({ [hoist('.')]: '' })
+  const seen: Array<string | undefined> = []
+  const run = async (subject: ReturnType<typeof makeSubject>) => {
+    await runReference(repo, subject, 1, {
+      workRoot: work,
+      deps: fakeDeps(() => undefined, REAL),
+      unsandboxed: true,
+      runSubject: async (options) => {
+        seen.push(options.env.NODE_PATH)
+        return subjectResult()
+      },
+    })
+  }
+  await run(makeSubject())
+  await run(makeSubject({ env: { NODE_PATH: '/own' } }))
+  const tree = path.join(paths.runs, 'demo', '1', 'tree')
+  const dir = path.join(tree, 'node_modules', '.pnpm', 'node_modules')
+  assert.deepEqual(seen, [dir, `/own${path.delimiter}${dir}`])
+})
+
+test('a tree without the hoist directory gives the runner no NODE_PATH', async () => {
+  const { repo, work } = await workWithTree({ 'node_modules/left-pad/index.js': '' })
+  const seen: Array<string | undefined> = []
+  await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    runSubject: async (options) => {
+      seen.push(options.env.NODE_PATH)
+      return subjectResult()
+    },
+  })
+  assert.deepEqual(seen, [undefined])
+})
+
 test('a subject deadline in the manifest is passed to the runner', async () => {
   const { repo, work } = await workWithTree()
   let timeout: number | undefined
