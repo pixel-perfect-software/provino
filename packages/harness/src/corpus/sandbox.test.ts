@@ -2,7 +2,7 @@
 // fail-closed judgement of the probe. Nothing here applies a profile or touches the network: Claude
 // Code's sandbox cannot nest `sandbox-exec`, and the real probe is Tyler's `corpus probe`.
 import assert from 'node:assert/strict'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import path from 'node:path'
 import { test } from 'provino'
@@ -59,11 +59,18 @@ test('no network allowance reaches a unix socket outside the run directories', (
   assert.ok(!allows.includes('(allow network*)'))
 })
 
-test('the profile also writes to pnpm 12 lock directories for this user, and to nothing else outside the run', async () => {
+test('an install profile also writes to pnpm 12 lock directories for this user, and to nothing else outside the run', async () => {
   const lockRoot = await tempDir('lock-root')
   const runDir = await tempDir('lock-run')
   const workRoot = await tempDir('lock-work')
-  const file = await writeProfile({ runDir, workRoot, home: HOME, lockRoot, uid: 501 })
+  const file = await writeProfile({
+    runDir,
+    workRoot,
+    home: HOME,
+    lockRoot,
+    uid: 501,
+    pnpmLocks: true,
+  })
   const profile = await readFile(file, 'utf8')
   const realLockRoot = await realpath(lockRoot)
   const realRun = await realpath(runDir)
@@ -82,6 +89,35 @@ test('the profile also writes to pnpm 12 lock directories for this user, and to 
     'a lock directory is writable, never a socket location',
   )
   for (const dir of [stores, dirs]) assert.equal((await stat(dir)).mode & 0o777, 0o700)
+})
+
+test('a run profile and the probe profile write only to the run directory, and make no lock directory', async () => {
+  const lockRoot = await tempDir('no-lock-root')
+  const runDir = await tempDir('run-only')
+  const workRoot = await tempDir('run-only-work')
+  const file = await writeProfile({ runDir, workRoot, home: HOME, lockRoot, uid: 501 })
+  const writes = (await readFile(file, 'utf8'))
+    .split('\n')
+    .filter((line) => line.startsWith('(allow file-write*'))
+  assert.equal(writes[0], `(allow file-write* (subpath "${await realpath(runDir)}"))`)
+  for (const line of writes.slice(1)) assert.match(line, /\/dev\//)
+  assert.deepEqual(await readdir(lockRoot), [], 'no lock directory was made')
+})
+
+test('a lock directory that cannot be made is a HarnessError with its own code', async () => {
+  const lockRoot = path.join(await tempDir('lock-blocked'), 'file')
+  await writeFile(lockRoot, 'not a directory')
+  await assert.rejects(
+    writeProfile({
+      runDir: await tempDir('lock-blocked-run'),
+      workRoot: await tempDir('lock-blocked-work'),
+      home: HOME,
+      lockRoot,
+      uid: 501,
+      pnpmLocks: true,
+    }),
+    (error: unknown) => error instanceof HarnessError && error.code === 'HARNESS_CORPUS_LOCK_DIRS',
+  )
 })
 
 test('pnpmLockDirs names the two directories by uid under the system temp directory', () => {

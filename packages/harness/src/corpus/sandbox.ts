@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONTAINER_CANARY, CONTAINER_ENV } from '../container.ts'
 import { HarnessError } from '../errors.ts'
-import { isRecord } from '../internal/guards.ts'
+import { errorMessage, isRecord } from '../internal/guards.ts'
 import type { CommandWrap, ProcessResult } from '../run-process.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
 import { homeDir, tmpDir } from './paths.ts'
@@ -56,11 +56,12 @@ const DNS_SERVICES: readonly string[] = [
 export interface SandboxPolicy {
   /** The real home directory: where the denied credential paths are. */
   readonly home: string
-  /** Directories the run may write to, as real paths: the run directory and nothing else. */
+  /** Directories the run may write to, as real paths: the run directory. */
   readonly writable: readonly string[]
   /**
    * Directories outside the run that the profile also lets a command write, each as a real path
-   * (see `pnpmLockDirs`). Writes only: no network rule names them.
+   * (pnpm's lock directories for an install profile only, see `pnpmLockDirs`). Writes only: no
+   * network rule names them.
    */
   readonly extraWritable?: readonly string[]
   /** More paths to deny reading (the probe's canary). */
@@ -87,8 +88,8 @@ function sbplString(value: string): string {
  *   the system resolver either.
  * - **Reads:** everything allowed except the credential paths under the real home and any extra
  *   `deniedReads`.
- * - **Writes:** everything denied except the run's directories, `/dev/null` and the terminal
- *   devices.
+ * - **Writes:** everything denied except the run's directories, any `extraWritable` ones (pnpm's
+ *   lock directories, for an install's profile only), `/dev/null` and the terminal devices.
  *
  * Rules later in a profile win, so each deny comes before the allows that carve out its holes.
  * @public
@@ -116,7 +117,7 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
     ...DNS_SERVICES.map((name) => `(deny mach-lookup (global-name "${name}"))`),
     ';; credentials',
     ...denied.map((entry) => `(deny file-read* (subpath ${sbplString(entry)}))`),
-    ';; writes: the run directory only',
+    ';; writes: the run directory, plus any extra directories the policy names (an install profile only)',
     '(deny file-write*)',
     ...policy.writable.map((entry) => `(allow file-write* (subpath ${sbplString(entry)}))`),
     ...(policy.extraWritable ?? []).map(
@@ -227,12 +228,15 @@ export function sandboxKind(
 export interface IsolationHost {
   readonly platform?: NodeJS.Platform
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** The system temp directory pnpm's lock directories are in, for an install profile (tests only). */
+  readonly lockRoot?: string
 }
 
 /**
  * The wrap that puts one run's commands in the platform's sandbox: the Seatbelt profile written
  * into `runDir` on macOS, and `undefined` in the container (the container is the boundary; the
- * caller's probe has shown it holds). Throws like `sandboxKind`.
+ * caller's probe has shown it holds). Throws like `sandboxKind`. `pnpmLocks` is for the install's
+ * own sandboxed steps only (see `writeProfile`).
  * @public
  */
 export async function isolationWrap(options: {
@@ -241,6 +245,8 @@ export async function isolationWrap(options: {
   readonly home?: string
   readonly platform?: NodeJS.Platform
   readonly env?: Readonly<Record<string, string | undefined>>
+  readonly pnpmLocks?: boolean
+  readonly lockRoot?: string
 }): Promise<CommandWrap | undefined> {
   if (sandboxKind(options.platform, options.env) === 'container') return undefined
   return sandboxWrap(
@@ -248,6 +254,8 @@ export async function isolationWrap(options: {
       runDir: options.runDir,
       workRoot: options.workRoot,
       ...(options.home === undefined ? {} : { home: options.home }),
+      ...(options.pnpmLocks === true ? { pnpmLocks: true } : {}),
+      ...(options.lockRoot === undefined ? {} : { lockRoot: options.lockRoot }),
     }),
   )
 }
@@ -269,14 +277,18 @@ export function pnpmLockDirs(
 }
 
 /**
- * Writes a run's profile into its directory and returns the file. The run directory is writable;
- * the real home's credential paths and the work directory's canary are not readable.
+ * Writes a run's profile into its directory and returns the file. The run directory is writable
+ * and nothing else is, except with `pnpmLocks` (an install's sandboxed steps), which adds pnpm's
+ * two lock directories; the real home's credential paths and the work directory's canary are not
+ * readable.
  * @public
  */
 export async function writeProfile(options: {
   readonly runDir: string
   readonly workRoot: string
   readonly home?: string
+  /** Also let the profile write pnpm's two lock directories, which are made here. Default: no. */
+  readonly pnpmLocks?: boolean
   /** The system temp directory pnpm's lock directories are in (tests only). Default `/private/tmp` on macOS. */
   readonly lockRoot?: string
   readonly uid?: number
@@ -284,11 +296,20 @@ export async function writeProfile(options: {
   // Seatbelt matches real paths, so the run directory is made and resolved first.
   const writable = await realpathOf(options.runDir)
   // The lock directories are made here, outside the profile, because a sandboxed pnpm cannot make
-  // them (0700, as pnpm does).
+  // them (0700, as pnpm does). Only an install profile has them.
   const extraWritable: string[] = []
-  for (const dir of pnpmLockDirs(options.uid ?? os.userInfo().uid, options.lockRoot)) {
-    await mkdir(dir, { recursive: true, mode: 0o700 })
-    extraWritable.push(await realpath(dir))
+  if (options.pnpmLocks === true) {
+    for (const dir of pnpmLockDirs(options.uid ?? os.userInfo().uid, options.lockRoot)) {
+      try {
+        await mkdir(dir, { recursive: true, mode: 0o700 })
+        extraWritable.push(await realpath(dir))
+      } catch (error) {
+        throw new HarnessError(
+          'HARNESS_CORPUS_LOCK_DIRS',
+          `cannot create pnpm's lock directory ${dir} for the install's sandbox: ${errorMessage(error)}`,
+        )
+      }
+    }
   }
   const profile = seatbeltProfile({
     home: options.home ?? os.userInfo().homedir,

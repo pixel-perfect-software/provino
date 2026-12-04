@@ -96,7 +96,7 @@ test('a repository run through nx, turbo or lerna has one subject per package it
   }
 })
 
-test('jest-extended runs as its script does, in colour, because its snapshots hold colour markers', async () => {
+test('a subject whose script passes --color=true runs in colour', async () => {
   const manifest = await readCorpusManifest()
   const subject = manifest.repos.find((repo) => repo.id === 'jest-extended')?.subjects[0]
   assert.ok(subject?.argv.includes('--color=true'))

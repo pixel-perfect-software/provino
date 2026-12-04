@@ -260,7 +260,7 @@ async function run(
       failures++
       continue
     }
-    if (record.offline?.ok !== true)
+    if (record.offline === undefined)
       io.out(`note ${repo.id}: the offline re-install has not been verified\n`)
     for (const subject of subjects) {
       for (let n = 1; n <= command.runs; n++) {

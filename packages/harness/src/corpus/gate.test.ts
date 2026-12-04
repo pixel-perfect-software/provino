@@ -55,7 +55,7 @@ function meta(n: number, overrides: Partial<RunMeta> = {}): RunMeta {
 }
 
 const OFFLINE = {
-  ok: true,
+  ok: true as const,
   wallMs: 900,
   verifiedAt: '2026-11-12T09:30:00.000Z',
   fingerprint: 'f'.repeat(64),
@@ -130,18 +130,11 @@ test('fewer than 3 runs, a changed runner version and a missing install record a
   assert.equal(row.offlineReinstall, 'not run')
 })
 
-test('an offline re-install that was never run, or failed, stops the subject passing', () => {
+test('an offline re-install that was never recorded stops the subject passing', () => {
   const { offline: _offline, ...withoutOffline } = INSTALL
   const none = gateSubject(input({ install: withoutOffline }))
   assert.equal(none.pass, false)
   assert.equal(none.offlineReinstall, 'not run')
-  const failed = gateSubject(
-    input({
-      install: { ...INSTALL, offline: { ...OFFLINE, ok: false } },
-    }),
-  )
-  assert.equal(failed.pass, false)
-  assert.equal(failed.offlineReinstall, 'failed')
 })
 
 test('flaky tests and rule-excluded tests together may be at most 2% of the reference (D65)', () => {
