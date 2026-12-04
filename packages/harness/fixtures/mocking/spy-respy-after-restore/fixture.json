@@ -1,0 +1,4 @@
+{
+  "description": "A new spyOn on a method after restoreAllMocks (called from afterEach, bound and detached, or by hand) starts with no calls, and what restoreAllMocks restores.",
+  "runners": ["jest"]
+}

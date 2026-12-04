@@ -45,7 +45,7 @@ const UNCOUNTED = new Set(['mocking/api-surface', 'mocking/vi-when-wait'])
  * and a fixture that went silent must fail, so the floor is the real total.
  */
 const EXPECTED_COUNTED: Readonly<Partial<Record<FixtureProfile, number>>> = {
-  jest: 122,
+  jest: 130,
   vitest: 119,
 }
 
