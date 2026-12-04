@@ -133,6 +133,9 @@ const noTimers = (): readonly string[] => []
  */
 const NODE_FETCH_GLOBALS: readonly string[] = ['fetch', 'Request', 'Response', 'Headers']
 
+/** The globals Node's own code reads by name, which the window's must not replace for it. */
+const NODE_INTERNAL_GLOBALS: readonly string[] = ['File']
+
 /** Takes each of Node's fetch globals the window lacks off the worker's global, for the file. */
 function hideNodeFetch(window: object): void {
   for (const key of NODE_FETCH_GLOBALS) {
@@ -176,6 +179,10 @@ async function setUpJest(
       // The window's `window`, `self`, `top` and `parent` are getters (jsdom's Window.js), so a test
       // can spy on one (`env/window-self-references`).
       selfReferenceAccessors: true,
+      // In Jest a Node built-in reads the real global, not the window: Node's `FormData` makes its
+      // entries with the global `File`, which is Node's there and jsdom's here without this
+      // (`env/jsdom-node-blob-form-data`).
+      nodeInternalKeys: NODE_INTERNAL_GLOBALS,
     })
     if (isWindow) hideNodeFetch(environment.global)
     // In Jest the test runs inside the window, so a jsdom node is an instance of its `Object` and

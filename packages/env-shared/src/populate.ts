@@ -51,6 +51,24 @@ export interface PopulateOptions {
    * assignment.
    */
   readonly selfReferenceAccessors?: boolean
+  /**
+   * Keys whose reads by Node's own code (a `node:internal/` frame is the reader) give the value the
+   * global held before it was populated, while every other reader gets the window's. Jest's test
+   * code runs inside the window while Node's built-ins read the real global, so a built-in that
+   * constructs by a global's name (`FormData` making its entries with `File`) builds Node's class,
+   * not the window's. Only a key the global held as a data property is affected. Default none.
+   */
+  readonly nodeInternalKeys?: readonly string[]
+}
+
+/** Whether the caller of `below` (the frame above it) is a Node built-in. */
+function calledFromNodeInternals(below: () => unknown): boolean {
+  const limit = Error.stackTraceLimit
+  Error.stackTraceLimit = 1
+  const holder: { stack?: string } = {}
+  Error.captureStackTrace(holder, below)
+  Error.stackTraceLimit = limit
+  return holder.stack?.split('\n')[1]?.includes('node:internal/') === true
 }
 
 /**
@@ -182,6 +200,7 @@ export function populateGlobal(
     keepStatics = false,
     selfReferences = true,
     selfReferenceAccessors = false,
+    nodeInternalKeys = [],
   } = options
   const keys = windowKeys(target, source, options.additionalKeys ?? [])
   const originals = new Map<string | symbol, PropertyDescriptor>()
@@ -229,9 +248,16 @@ export function populateGlobal(
         : undefined
     // Vitest captures only a listed key that exists; every own key about to be redefined is the
     // same for those and exact for the rest.
+    // Read before the accessor replaces it: the value Node's own code keeps seeing.
+    const before = nodeInternalKeys.includes(key)
+      ? Object.getOwnPropertyDescriptor(target, key)
+      : undefined
     capture(key)
     const get = (): unknown => {
       if (onRead !== null) onRead()
+      if (before !== undefined && 'value' in before && calledFromNodeInternals(get)) {
+        return before.value
+      }
       if (overrides.has(key)) return overrides.get(key)
       if (bound !== undefined) return bound
       return source[key]

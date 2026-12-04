@@ -372,4 +372,59 @@ describe('selfReferenceAccessors', () => {
     again.restore()
     assert.deepStrictEqual(snapshot(global).descriptors, before.descriptors)
   })
+
+  it("gives Node's own code the global's value for a key listed in nodeInternalKeys, and the window's to everyone else", () => {
+    class WindowFile extends Blob {
+      constructor(parts: BlobPart[], name: string) {
+        super(parts)
+        this.name = name
+      }
+      readonly name: string
+    }
+    const NodeFile = globalThis.File
+    const NodeFormData = globalThis.FormData
+    const NodeBlob = globalThis.Blob
+    const populated = populateGlobal(
+      globalThis,
+      { File: WindowFile },
+      {
+        selfReferences: false,
+        nodeInternalKeys: ['File'],
+      },
+    )
+    try {
+      assert.equal(globalThis.File, WindowFile)
+      // Node's `FormData` makes its entry with the global `File`, read from a built-in.
+      const formData = new NodeFormData()
+      formData.append('a', new NodeBlob(['x']))
+      const entry = formData.get('a')
+      assert.ok(entry instanceof NodeFile)
+      assert.ok(!(entry instanceof WindowFile))
+    } finally {
+      populated.restore()
+    }
+    assert.equal(globalThis.File, NodeFile)
+  })
+
+  it('leaves a listed key alone when the window is populated without nodeInternalKeys', () => {
+    class WindowFile extends Blob {
+      constructor(parts: BlobPart[], name: string) {
+        super(parts)
+        this.name = name
+      }
+      readonly name: string
+    }
+    const NodeFile = globalThis.File
+    const NodeFormData = globalThis.FormData
+    const NodeBlob = globalThis.Blob
+    const populated = populateGlobal(globalThis, { File: WindowFile }, { selfReferences: false })
+    try {
+      const formData = new NodeFormData()
+      formData.append('a', new NodeBlob(['x']))
+      assert.ok(formData.get('a') instanceof WindowFile)
+    } finally {
+      populated.restore()
+    }
+    assert.equal(globalThis.File, NodeFile)
+  })
 })
