@@ -1,7 +1,6 @@
 // What the corpus modules need from the machine, so a test can replace it: no network, no real
 // runner, no sandbox. The default is `runProcess`, which already runs a command in its own process
 // group with a deadline.
-
 import { type ProcessOptions, type ProcessResult, runProcess } from '../run-process.ts'
 import { resolveCorepack } from './corepack.ts'
 

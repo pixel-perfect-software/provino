@@ -237,7 +237,7 @@ test('installRepo runs the frozen install, checks the runner version and writes 
   assert.equal(record.installedAt, '2026-11-12T10:00:00.000Z')
   assert.deepEqual(record.runnerVersions, { demo: '30.5.2' })
   assert.equal(record.diskMb, 2)
-  assert.equal(record.command[0], FAKE_COREPACK)
+  assert.equal(record.command[0], 'corepack', "the record never holds this machine's path")
   assert.deepEqual(record.packageManager, { name: 'npm', version: '11.19.1' })
   assert.ok(record.fingerprintFiles >= 2)
   const install = deps.calls.find((call) => call.command === FAKE_COREPACK)
@@ -592,6 +592,32 @@ test('fingerprintTree gives the hash the stat-and-stream version gave, small fil
   })
   assert.equal(streamed.hash, hex)
   assert.equal(streamed.files, 6)
+})
+
+test('a corepack.js path runs under this Node, installs and rebuilds with the manager first', async () => {
+  const js = '/opt/corepack/dist/corepack.js'
+  const repo = makeRepo({
+    install: { name: 'pnpm', version: '12.4.2', lockfile: 'pnpm-lock.yaml' },
+    rebuild: ['esbuild'],
+  })
+  const { work, paths } = await workWithTree(repo)
+  const base = fakeDeps(async (call: Call) => {
+    if (call.command === 'du') return finished(0, '1\tx')
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  const record = await installRepo(repo, {
+    workRoot: work,
+    deps: { ...base, resolveCorepack: async () => js },
+    isolation: CONTAINER_HOST,
+    now: NOW,
+  })
+  const [frozen, rebuild] = base.calls.filter((call) => call.command !== 'du')
+  assert.equal(frozen?.command, process.execPath)
+  assert.deepEqual(frozen?.args.slice(0, 3), [js, 'pnpm@12.4.2', 'install'])
+  assert.equal(rebuild?.command, process.execPath)
+  assert.deepEqual(rebuild?.args, [js, 'pnpm@12.4.2', 'rebuild', 'esbuild'])
+  assert.equal(record.command[0], 'corepack')
 })
 
 test('a plan spawns the corepack it is given, by absolute path, for every manager', () => {

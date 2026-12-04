@@ -62,7 +62,7 @@ export function finished(
 }
 
 /** The path `fakeDeps` gives for corepack. */
-export const FAKE_COREPACK = '/fake/mise/bin/corepack'
+export const FAKE_COREPACK = '/home/me/.local/share/mise/installs/npm-corepack/0.36.0/bin/corepack'
 
 /** One command a fake saw. */
 export interface Call {

@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
-import { resolveCorepack } from './corepack.ts'
+import { corepackCommand, resolveCorepack } from './corepack.ts'
 
-const REAL = '/home/me/.local/share/mise/installs/npm-corepack/0.36.0/node_modules/.bin/corepack'
+const REAL = '/home/me/.local/share/mise/installs/npm-corepack/0.36.0/bin/corepack'
 const SHIM = '/home/me/.local/share/mise/shims/corepack'
 
 function lookup(options: {
@@ -12,11 +12,16 @@ function lookup(options: {
   path?: string
   runnable?: readonly string[]
   links?: Record<string, string>
+  env?: Record<string, string>
 }) {
   const seen: string[] = []
+  const logged: string[] = []
   return {
     seen,
-    env: { HOME: '/home/me', PATH: options.path ?? '' } as NodeJS.ProcessEnv,
+    logged,
+    log: (line: string) => logged.push(line),
+    version: async () => '0.36.0',
+    env: { HOME: '/home/me', PATH: options.path ?? '', ...options.env } as NodeJS.ProcessEnv,
     mise: async () => {
       seen.push('mise')
       return options.mise
@@ -33,16 +38,56 @@ test("mise's answer wins over the PATH", async () => {
   assert.equal(found, REAL)
 })
 
-test('with no mise the first corepack on the PATH is used, symlinks resolved', async () => {
-  const found = await resolveCorepack(
-    lookup({
-      mise: undefined,
-      path: '/nope:/opt/bin:/usr/bin',
-      runnable: ['/opt/bin/corepack', '/usr/bin/corepack'],
-      links: { '/opt/bin/corepack': '/opt/corepack/dist/corepack.js' },
-    }),
+test('with no mise the first corepack on the PATH is spawned as found, and a line says so', async () => {
+  const options = lookup({
+    mise: undefined,
+    path: '/nope:/usr/local/bin:/usr/bin',
+    runnable: ['/usr/local/bin/corepack', '/usr/bin/corepack'],
+    links: { '/usr/local/bin/corepack': '/opt/corepack/dist/corepack.js' },
+  })
+  assert.equal(await resolveCorepack(options), '/usr/local/bin/corepack')
+  assert.equal(options.logged.length, 1)
+  assert.match(options.logged[0] ?? '', /\/usr\/local\/bin\/corepack.*0\.36\.0/)
+})
+
+test("mise's answer logs nothing", async () => {
+  const options = lookup({ mise: REAL, runnable: [REAL] })
+  await resolveCorepack(options)
+  assert.deepEqual(options.logged, [])
+})
+
+test('a PATH entry that links to the mise executable is a shim, wherever it lives', async () => {
+  await assert.rejects(
+    resolveCorepack(
+      lookup({
+        path: '/opt/shims',
+        runnable: ['/opt/shims/corepack'],
+        links: { '/opt/shims/corepack': '/usr/local/bin/mise' },
+      }),
+    ),
+    (error: unknown) => error instanceof HarnessError,
   )
-  assert.equal(found, '/opt/corepack/dist/corepack.js')
+})
+
+test('MISE_SHIMS_DIR names the shims directory', async () => {
+  await assert.rejects(
+    resolveCorepack(
+      lookup({
+        path: '/opt/shims',
+        env: { MISE_SHIMS_DIR: '/opt/shims' },
+        runnable: ['/opt/shims/corepack'],
+      }),
+    ),
+    (error: unknown) => error instanceof HarnessError,
+  )
+})
+
+test('a .js path runs under this Node, any other path as it is', () => {
+  assert.deepEqual(corepackCommand('/opt/corepack/dist/corepack.js', ['pnpm@1']), {
+    command: process.execPath,
+    args: ['/opt/corepack/dist/corepack.js', 'pnpm@1'],
+  })
+  assert.deepEqual(corepackCommand(REAL, ['pnpm@1']), { command: REAL, args: ['pnpm@1'] })
 })
 
 test('a path inside the mise shims directory is refused, whoever offers it', async () => {

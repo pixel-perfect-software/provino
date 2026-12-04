@@ -17,8 +17,28 @@ export interface CorepackLookup {
   readonly mise?: ((env: NodeJS.ProcessEnv) => Promise<string | undefined>) | undefined
   /** Whether a file can be run. */
   readonly isExecutable?: ((file: string) => Promise<boolean>) | undefined
-  /** Resolves symlinks. */
+  /** Resolves symlinks, only to recognise a mise shim: the path found is the path spawned. */
   readonly realpath?: ((file: string) => Promise<string>) | undefined
+  /** What `<file> --version` printed, or `undefined` when it did not answer. */
+  readonly version?:
+    | ((file: string, env: NodeJS.ProcessEnv) => Promise<string | undefined>)
+    | undefined
+  /** Where the one line about a PATH fallback goes (default: stderr). */
+  readonly log?: ((line: string) => void) | undefined
+}
+
+/**
+ * The command and arguments that run a `corepack` found at `file`: a `.js` file runs under the
+ * current Node, whatever its mode bits say; anything else runs as it is.
+ * @public
+ */
+export function corepackCommand(
+  file: string,
+  args: readonly string[],
+): { readonly command: string; readonly args: readonly string[] } {
+  return file.endsWith('.js')
+    ? { command: process.execPath, args: [file, ...args] }
+    : { command: file, args }
 }
 
 const MISE_TIMEOUT_MS = 10_000
@@ -37,6 +57,20 @@ function askMise(env: NodeJS.ProcessEnv): Promise<string | undefined> {
   })
 }
 
+function askVersion(file: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  const { command, args } = corepackCommand(file, ['--version'])
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      [...args],
+      { env, timeout: MISE_TIMEOUT_MS, encoding: 'utf8' },
+      (error, out) => {
+        resolve(error === null ? out.trim() : undefined)
+      },
+    )
+  })
+}
+
 async function canRun(file: string): Promise<boolean> {
   try {
     await access(file, constants.X_OK)
@@ -48,6 +82,7 @@ async function canRun(file: string): Promise<boolean> {
 
 /** Where mise keeps its shims: a shim execs `mise`, which needs mise's data under the real HOME. */
 function shimsDir(env: NodeJS.ProcessEnv): string | undefined {
+  if (env.MISE_SHIMS_DIR !== undefined) return env.MISE_SHIMS_DIR
   const data =
     env.MISE_DATA_DIR ??
     (env.XDG_DATA_HOME === undefined
@@ -63,10 +98,16 @@ function isShim(file: string, dir: string | undefined): boolean {
   return file.includes(marker) || (dir !== undefined && file.startsWith(dir + path.sep))
 }
 
+/** A shim is a link to the `mise` executable itself, wherever the shims directory is. */
+function isShimTarget(resolved: string, dir: string | undefined): boolean {
+  return path.basename(resolved) === 'mise' || isShim(resolved, dir)
+}
+
 /**
  * The absolute path of the real `corepack`: `mise which corepack` when mise answers, else the
- * first `corepack` on the parent's PATH. A path inside mise's shims directory is refused, since a
- * shim cannot run under the install's HOME. Throws `HARNESS_CORPUS_INSTALL_FAILED` when none is
+ * first `corepack` on the parent's PATH, spawned as found (never its realpath). A mise shim, by
+ * directory or because the path links to the `mise` executable, is refused, since a shim cannot run
+ * under the install's HOME. A PATH fallback logs one line with the path and its `--version`. Throws `HARNESS_CORPUS_INSTALL_FAILED` when none is
  * found.
  * @public
  */
@@ -75,19 +116,26 @@ export async function resolveCorepack(lookup: CorepackLookup = {}): Promise<stri
   const mise = lookup.mise ?? askMise
   const isExecutable = lookup.isExecutable ?? canRun
   const real = lookup.realpath ?? realpath
+  const version = lookup.version ?? askVersion
+  const log = lookup.log ?? ((line: string) => process.stderr.write(`${line}\n`))
   const shims = shimsDir(env)
-  const candidates: string[] = []
+  const candidates: { file: string; fromMise: boolean }[] = []
   const answered = await mise(env)
-  if (answered !== undefined && answered !== '') candidates.push(answered)
+  if (answered !== undefined && answered !== '') candidates.push({ file: answered, fromMise: true })
   for (const dir of (env.PATH ?? '').split(path.delimiter)) {
-    if (path.isAbsolute(dir)) candidates.push(path.join(dir, 'corepack'))
+    if (path.isAbsolute(dir)) candidates.push({ file: path.join(dir, 'corepack'), fromMise: false })
   }
-  for (const candidate of candidates) {
-    if (!path.isAbsolute(candidate) || isShim(candidate, shims)) continue
-    if (!(await isExecutable(candidate))) continue
-    const resolved = await real(candidate)
-    if (isShim(resolved, shims)) continue
-    return resolved
+  for (const { file, fromMise } of candidates) {
+    if (!path.isAbsolute(file) || isShim(file, shims)) continue
+    if (!(await isExecutable(file))) continue
+    if (isShimTarget(await real(file), shims)) continue
+    if (!fromMise) {
+      const said = await version(file, env)
+      log(
+        `corepack: mise gave none, using ${file} (${said === undefined ? 'no --version answer' : said})`,
+      )
+    }
+    return file
   }
   throw new HarnessError(
     'HARNESS_CORPUS_INSTALL_FAILED',

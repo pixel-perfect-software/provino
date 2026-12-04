@@ -10,6 +10,7 @@ import { HarnessError } from '../errors.ts'
 import { compareStrings, errorMessage, isRecord, readIfExists } from '../internal/guards.ts'
 import type { CommandWrap, ProcessResult } from '../run-process.ts'
 import { resolveRunnerPackage } from '../runner-package.ts'
+import { corepackCommand } from './corepack.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
 import { digestFile, diskUsageMb, readSrcMarker } from './fetch.ts'
 import type { CorpusRepo } from './manifest.ts'
@@ -48,7 +49,10 @@ export interface InstallRecord {
 
 /** What the install runs: one command in one directory with one environment. */
 export interface InstallPlan {
+  /** What to spawn: the absolute path of `corepack` as found, or the bare name for a plan that only reads. */
   readonly command: string
+  /** Whether `args` start with `<pm>@<version>` for `corepack` to run (every plan built here does). */
+  readonly viaCorepack: boolean
   readonly args: readonly string[]
   readonly env: NodeJS.ProcessEnv
   readonly cwd: string
@@ -141,8 +145,8 @@ function checkedInstallArgs(repo: CorpusRepo): string[] {
 
 /**
  * The frozen-install command for a repository: its own package manager at the pinned version
- * through `corepack` (an absolute path, found once by `resolveCorepack`; the version is manifest data, D40), `--frozen-lockfile`,
- * `ci` or `--immutable`, scripts off, the store and caches in the work directory.
+ * through `corepack` (the version is manifest data, D40), `--frozen-lockfile`, `ci` or
+ * `--immutable`, scripts off, the store and caches in the work directory.
  * @public
  */
 export function installPlan(
@@ -152,7 +156,7 @@ export function installPlan(
     readonly offline: boolean
     readonly inherited?: NodeJS.ProcessEnv | undefined
     readonly nodeDir?: string | undefined
-    /** The absolute path of `corepack` to spawn (default: the bare name, for a plan that only reads). */
+    /** The `corepack` to spawn, found by `resolveCorepack` (default: the bare name). */
     readonly corepack?: string | undefined
   },
 ): InstallPlan {
@@ -166,7 +170,7 @@ export function installPlan(
   const extra = checkedInstallArgs(repo)
   const offlineFlag = options.offline ? ['--offline'] : []
   const { name, version } = repo.install
-  const base = { env, cwd: paths.src }
+  const base = { env, cwd: paths.src, viaCorepack: true }
   const corepack = options.corepack ?? 'corepack'
   if (name === 'pnpm') {
     return {
@@ -353,8 +357,10 @@ async function runInstall(
   deps: CorpusDeps,
   wrap?: CommandWrap,
 ): Promise<Pick<ProcessResult, 'wallMs' | 'output' | 'exitCode' | 'signal' | 'timedOut'>> {
-  const target =
-    wrap === undefined ? { command: plan.command, args: plan.args } : wrap(plan.command, plan.args)
+  const spawned = plan.viaCorepack
+    ? corepackCommand(plan.command, plan.args)
+    : { command: plan.command, args: plan.args }
+  const target = wrap === undefined ? spawned : wrap(spawned.command, spawned.args)
   const result = await deps.run(target.command, target.args, {
     cwd: plan.cwd,
     env: plan.env,
@@ -364,7 +370,7 @@ async function runInstall(
   if (result.timedOut) {
     throw new HarnessError(
       'HARNESS_CORPUS_INSTALL_FAILED',
-      `${plan.command} ${plan.args.slice(0, 3).join(' ')} timed out after ${INSTALL_TIMEOUT_MS} ms`,
+      `${plan.viaCorepack ? 'corepack' : plan.command} ${plan.args.slice(0, 3).join(' ')} timed out after ${INSTALL_TIMEOUT_MS} ms`,
     )
   }
   return result
@@ -433,7 +439,7 @@ export async function installRepo(
     id: repo.id,
     sha: repo.sha,
     packageManager: plan.manager,
-    command: [plan.command, ...plan.args],
+    command: [plan.viaCorepack ? 'corepack' : plan.command, ...plan.args],
     wallMs,
     installedAt: started.toISOString(),
     fingerprint: fingerprint.hash,
@@ -482,9 +488,7 @@ function rebuildPlan(plan: InstallPlan, pkg: string): InstallPlan {
 function rebuildArgs(plan: InstallPlan, pkg: string): string[] {
   const first = plan.args[0]
   // `corepack <pm>@<version>` then the subcommand; npm without a pin runs `npm` itself.
-  return path.basename(plan.command) === 'corepack' && first !== undefined
-    ? [first, 'rebuild', pkg]
-    : ['rebuild', pkg]
+  return plan.viaCorepack && first !== undefined ? [first, 'rebuild', pkg] : ['rebuild', pkg]
 }
 
 /**
