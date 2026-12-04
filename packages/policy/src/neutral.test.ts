@@ -68,6 +68,7 @@ const pinned: Readonly<Record<string, unknown>> = {
   'orchestrator.isolationDefault': { default: 'registry', byEnvironment: {} },
   'orchestrator.bail': { checkAfter: 'test' },
   'orchestrator.windowFileWork': 'drain-then-cancel',
+  'orchestrator.workerIdVariable': null,
   'orchestrator.windowIntrinsics': 'worker',
   // B23c: no neutral changed-files provider; the lexer reads the graph; a change to the project's
   // own inputs reruns it; a recorded graph beats a rescan (all ours).

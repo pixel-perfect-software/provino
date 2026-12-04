@@ -952,6 +952,29 @@ describe('recycling (T9.5)', () => {
     )
   })
 
+  it('gives each live worker a number from 1, and a replacement the number of the worker it replaces (Jest: JEST_WORKER_ID)', async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(2, undefined, { recycle: { memoryLimitBytes: 0 } }), deps(f))
+    await runAll(pool, ['a', 'b', 'c', 'd', 'e', 'f'])
+    const numbers = f.inits.map((init) => init.workerNumber)
+    assert.equal(numbers.length, 6, 'a worker per file: the limit of 0 replaces after each')
+    assert.ok(
+      numbers.every((n) => n === 1 || n === 2),
+      `numbers stay within the worker count: ${numbers.join()}`,
+    )
+    assert.deepEqual([...new Set(numbers)].sort(), [1, 2])
+  })
+
+  it('gives a pool of one the number 1 for every worker it starts', async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(1, undefined, { recycle: { memoryLimitBytes: 0 } }), deps(f))
+    await runAll(pool, ['a', 'b', 'c'])
+    assert.deepEqual(
+      f.inits.map((init) => init.workerNumber),
+      [1, 1, 1],
+    )
+  })
+
   it('never replaces a worker that shares the process for its memory: what it measures is the coordinator’s own', async () => {
     // The in-process worker's `memoryBytes` is the whole process's heap, which no replacement
     // frees. The other rules still apply to it.
@@ -1024,6 +1047,7 @@ describe('recycling (T9.5)', () => {
           {
             key,
             workerId: 1,
+            workerNumber: 1,
             isolation: 'registry',
             provided: {},
             config: undefined,

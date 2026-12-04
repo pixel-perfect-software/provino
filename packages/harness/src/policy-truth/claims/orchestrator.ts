@@ -593,6 +593,24 @@ export const orchestratorClaims: Claims = {
       'the key is ours: a Vitest jsdom file’s queued work is left as it was before the key',
     ),
   ),
+  // Which variable holds a worker's number: a test reads it back in a run in band and in a pool.
+  'orchestrator.workerIdVariable': each(
+    [
+      golden('env/worker-id-in-band', {
+        read: (g) =>
+          statusOf(g, 'JEST_WORKER_ID is listed in the keys of process.env: true') === 'passed'
+            ? 'JEST_WORKER_ID'
+            : null,
+      }),
+      golden('env/worker-id-pool', {
+        read: (g) =>
+          statusOf(g, 'JEST_WORKER_ID is listed in the keys of process.env: true') === 'passed'
+            ? 'JEST_WORKER_ID'
+            : null,
+      }),
+    ],
+    pending('T11.16', 'no Vitest fixture records the variables a worker is given'),
+  ),
   'orchestrator.exitCodes.failure': golden('orchestrator-exit-codes', { read: exitCode }),
   'orchestrator.exitCodes.noTests': golden('orchestrator-no-tests', { read: exitCode }),
   // A flag the runner doesn't know: Jest names it, Vitest's cac throws; both exit with 1. A bad

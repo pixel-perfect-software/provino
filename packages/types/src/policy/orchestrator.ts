@@ -270,6 +270,16 @@ export interface OrchestratorPolicy {
    * the dialect cancels itself); Vitest `outlives-file` (its value before the key).
    */
   readonly windowFileWork: 'drain-then-cancel' | 'outlives-file'
+  /**
+   * The environment variable that holds the worker's number, set in the worker's `process.env`
+   * before its first file loads, or `null` for none. The number is a string of a whole number from
+   * 1 to the pool's worker count: the worker's slot, stable while the worker lives, and a worker
+   * that replaces one that ended takes the number that one held. A run in band is worker `'1'`. A
+   * test file's `process.env` is a copy of the worker's, so it sees the variable. Jest:
+   * `'JEST_WORKER_ID'` (recorded: `env/worker-id-in-band`, `env/worker-id-pool`). Vitest: `null`
+   * (it names its workers with variables of its own, which Provino does not set). Neutral: `null`.
+   */
+  readonly workerIdVariable: string | null
   // research: track-08 L515
   /**
    * Docblock pragmas that pick a file's environment.

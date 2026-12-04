@@ -470,6 +470,9 @@ export const jestPolicy: PolicyOverrides = {
     // Ours (#227): a Jest project's window is its own environment class (D44), whose timers the
     // dialect cancels with the window itself (`runtime/window-timers.ts`).
     windowFileWork: 'outlives-file',
+    // jest-runner sets `JEST_WORKER_ID = '1'` in band and jest-worker gives each worker its 1-based
+    // slot (`env/worker-id-in-band`, `env/worker-id-pool`).
+    workerIdVariable: 'JEST_WORKER_ID',
     // research: track-01 L227
     passWithNoTests: false,
     // research: track-01 L228, track-09 L563; `usage` is `cli/unknown-flag` and `cli/bad-config`.

@@ -1147,6 +1147,7 @@ interface OrchestratorPolicy {
     readonly watchDefault: "never" | "tty-not-ci";
     readonly windowFileWork: "drain-then-cancel" | "outlives-file";
     readonly windowIntrinsics: WindowIntrinsics;
+    readonly workerIdVariable: string | null;
 }
 
 // @public

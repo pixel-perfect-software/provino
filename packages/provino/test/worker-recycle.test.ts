@@ -204,7 +204,8 @@ describe('against jest-worker 30.5.1', () => {
 // child's `heapUsed` as it is, garbage included, so a child that has only made garbage is replaced.
 // The pool asks the worker to collect once when its heap is over the limit and replaces it only if
 // it is still over: a replacement reloads every shared module for nothing. A test can't tell:
-// `JEST_WORKER_ID` and the files a worker runs are the same either way. Everything above is the
+// `JEST_WORKER_ID` (a replacement takes the number its predecessor held) and the files a worker
+// runs are the same either way. Everything above is the
 // same in both; this is the whole difference (a worker that holds what it made is replaced by
 // both: `pool-chaos.test.ts` in the orchestrator).
 describe('garbage alone: a deliberate difference from jest-worker 30.5.1', () => {
