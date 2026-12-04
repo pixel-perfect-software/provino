@@ -204,6 +204,43 @@ describe('onBeforeTryTask and onAfterTryTask', () => {
     assert.equal(run.states.t, 'pass')
   })
 
+  test('onAttemptEnd runs after onTestFinished and onTestFailed, and a throw fails the attempt', async () => {
+    const run = await runScript(({ test }, step, runtime) => {
+      runtime.onAfterTryTask((info) => {
+        step(`after ${info.test.name} failed=${info.failed}`)
+      })
+      runtime.onAttemptEnd((info) => {
+        step(`end ${info.test.name} failed=${info.failed}`)
+        if (info.test.name === 'b') info.fail(new Error('held back'))
+      })
+      test(
+        'a',
+        ctxFn((ctx) => {
+          ctx.onTestFinished(() => step('finished a'))
+          ctx.onTestFailed(() => step('failed a'))
+          throw new Error('a fails')
+        }),
+      )
+      test(
+        'b',
+        ctxFn((ctx) => {
+          ctx.onTestFinished(() => step('finished b'))
+        }),
+      )
+    }, vitest)
+    assert.deepEqual(run.trace, [
+      'after a failed=true',
+      'finished a',
+      'failed a',
+      'end a failed=true',
+      'after b failed=false',
+      'finished b',
+      'end b failed=false',
+    ])
+    assert.equal(run.states.b, 'fail')
+    assert.deepEqual(run.errors.b, ['held back'])
+  })
+
   test('a listener that throws fails the attempt and skips the body', async () => {
     const run = await runScript(({ test }, step, runtime) => {
       runtime.onBeforeTryTask(() => {

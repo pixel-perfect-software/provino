@@ -237,6 +237,10 @@ runtime.onBeforeTryTask((info) => {
 runtime.onAfterTryTask(async (info) => {
   if (info.failed) await Promise.resolve()
 })
+expectTypeOf(runtime.onAttemptEnd).parameters.toEqualTypeOf<[listener: TryTaskListener]>()
+expectTypeOf(runtime.onAttemptEnd).returns.toEqualTypeOf<() => void>()
+// @ts-expect-error a listener takes the attempt's info, not a string
+runtime.onAttemptEnd((_info: string) => undefined)
 // @ts-expect-error a listener is a function
 runtime.onBeforeTryTask('not a function')
 // @ts-expect-error a listener takes the attempt's info, not a number
