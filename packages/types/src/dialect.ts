@@ -108,6 +108,12 @@ export interface NeutralResolution {
   readonly resolver?: string
   /** The affected-test graph skips node lookups of bare names (Jest's `skipNodeResolution`). */
   readonly skipNodeResolution?: boolean
+  /**
+   * Platform names a module file may carry before its extension (`Button.ios.ts`), in the order
+   * they are tried: a specifier without an extension tries every extension with the first, then
+   * every extension with the next, then the plain extensions. Absent or empty: none.
+   */
+  readonly platforms?: readonly string[]
 }
 
 /**

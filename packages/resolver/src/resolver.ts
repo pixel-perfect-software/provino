@@ -51,6 +51,19 @@ function oxcResolverVersion(): string {
   })
 }
 
+/**
+ * The extensions a specifier without one is tried with: each platform's, in order, then the plain
+ * ones (jest-resolve 30.5's `Resolver` constructor builds the same list from `haste`).
+ */
+function extensionsOf(options: ResolverOptions): string[] {
+  const { extensions, platforms } = options
+  if (platforms === undefined || platforms.length === 0) return [...extensions]
+  return [
+    ...platforms.flatMap((platform) => extensions.map((extension) => `.${platform}${extension}`)),
+    ...extensions,
+  ]
+}
+
 function baseOptions(options: ResolverOptions): NapiResolveOptions {
   const tsconfig = options.tsconfig ?? 'auto'
   const extensionAlias: Record<string, string[]> = {}
@@ -61,7 +74,7 @@ function baseOptions(options: ResolverOptions): NapiResolveOptions {
     extensionAlias[ext] = [...targets]
   }
   const base: NapiResolveOptions = {
-    extensions: [...options.extensions],
+    extensions: extensionsOf(options),
     extensionAlias,
     builtinModules: true,
     moduleType: true,
@@ -198,7 +211,7 @@ export const createResolver: CreateResolver = (options) => {
         basedir: dirname(context.importer),
         conditions,
         defaultResolver,
-        extensions: options.extensions,
+        extensions: base.extensions ?? options.extensions,
         moduleDirectory: options.moduleDirectories ?? ['node_modules'],
         ...(options.modulePaths === undefined ? {} : { paths: options.modulePaths }),
         rootDir: options.root,

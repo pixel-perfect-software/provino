@@ -20,6 +20,7 @@ import type {
   Pragmas,
   RegisterMockOptions,
   Resolver,
+  ResolverOptions,
   SerializedLoaderConfig,
   SharedModule,
   SharedModules,
@@ -193,6 +194,21 @@ void noExtensions
 // @ts-expect-error extensions are strings
 const numericExtensions: NeutralResolution = { esmExtensions: [1] }
 void numericExtensions
+
+// A project's platform names reach the resolver; a loader may keep claimed files off Node's load.
+expectTypeOf<NeutralResolution['platforms']>().toEqualTypeOf<readonly string[] | undefined>()
+expectTypeOf<SerializedLoaderConfig['platforms']>().toEqualTypeOf<readonly string[] | undefined>()
+expectTypeOf<ResolverOptions['platforms']>().toEqualTypeOf<readonly string[] | undefined>()
+expectTypeOf(loaderOptions.claimedNativeLoads).toEqualTypeOf<boolean | undefined>()
+// @ts-expect-error platforms are a list of names, not one name
+const onePlatform: NeutralResolution = { platforms: 'ios' }
+void onePlatform
+// @ts-expect-error exactOptionalPropertyTypes: leave the key out rather than set it to undefined
+const noPlatforms: SerializedLoaderConfig = { ...serialized, platforms: undefined }
+void noPlatforms
+// @ts-expect-error the switch is a boolean
+const nativeNamed: LoaderOptions = { ...loaderOptions, claimedNativeLoads: 'off' }
+void nativeNamed
 
 // T2.11: `tierFor` takes the sources of a tier and says which one won.
 expectTypeOf(loader.tierFor).parameters.toEqualTypeOf<[string, TierSources]>()

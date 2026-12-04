@@ -279,6 +279,9 @@ function resolverKeys(loader: Record<string, unknown>): Partial<SerializedLoader
     keys.esmExtensions = texts(loader.esmExtensions, 'loader.esmExtensions')
   }
   if (loader.resolver !== undefined) keys.resolver = absoluteRef(loader.resolver, 'loader.resolver')
+  if (loader.platforms !== undefined) {
+    keys.platforms = texts(loader.platforms, 'loader.platforms')
+  }
   return keys
 }
 

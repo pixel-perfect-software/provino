@@ -138,6 +138,12 @@ export interface ResolverOptions {
   readonly root: string
   readonly mappers: readonly ModuleMapper[]
   readonly extensions: readonly string[]
+  /**
+   * Platform names a file may carry before its extension (`x.ios.js`), in the order they are
+   * tried: a specifier without an extension finds `x.<first><ext>` for every extension, then
+   * `x.<next><ext>`, then `x<ext>`. Absent or empty: `extensions` alone, at no extra cost.
+   */
+  readonly platforms?: readonly string[]
   readonly extensionAlias?: Readonly<Record<string, readonly string[]>>
   readonly mainFields?: readonly string[]
   /** Jest `moduleDirectories`. */
