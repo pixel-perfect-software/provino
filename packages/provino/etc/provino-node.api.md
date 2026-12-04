@@ -1048,6 +1048,7 @@ interface NeutralResolution {
     readonly esmExtensions?: readonly string[];
     readonly moduleDirectories?: readonly string[];
     readonly modulePaths?: readonly string[];
+    readonly platforms?: readonly string[];
     readonly resolver?: string;
     readonly skipNodeResolution?: boolean;
 }
