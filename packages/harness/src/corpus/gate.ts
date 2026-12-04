@@ -90,6 +90,8 @@ export interface GateSubject {
       readonly id: string
       readonly reason: string
       readonly used: number
+      /** The runner pair the rule is scoped to, when it has one. */
+      readonly pair?: readonly [string, string]
     }[]
   }
   readonly selfDiffs: readonly GatePair[]
@@ -188,6 +190,7 @@ export function gateSubject(input: GateInput): GateSubject {
         id: rule.id,
         reason: rule.reason,
         used: used.get(rule.id) ?? 0,
+        ...(rule.pair === undefined ? {} : { pair: rule.pair }),
       })),
     },
     selfDiffs: selfDiff.pairs.map(({ pair, report, reasons, pass }) => ({
@@ -224,7 +227,9 @@ export function buildGateReport(
     row.excluded.rules.map((rule) => ({ ...rule, subject: row.subject })),
   )
   const unused = defined
-    .filter((rule) => rule.used === 0)
+    // A rule for two different runners (a candidate read) can never match a reference self-diff,
+    // so it is not held to being used there; it still counts toward the limit above.
+    .filter((rule) => rule.used === 0 && (rule.pair === undefined || rule.pair[0] === rule.pair[1]))
     .map((rule) => `${rule.subject}: ${rule.id}`)
   const flakiest = subjects.toSorted((a, b) => b.flaky.share - a.flaky.share)[0]
   const added = options.normalizationRules.filter(

@@ -259,6 +259,26 @@ test('console output the sidecar saw and the run lacks is a problem, and a faili
   assert.equal(row.pass, false)
 })
 
+test('a rule scoped to a pair of two runners is listed with its pair, and an unscoped one is not', () => {
+  const scoped: ExclusionRule = {
+    id: 'div/candidate-only',
+    reason: 'only the candidate shows it',
+    kinds: ['status'],
+    pair: ['jest', 'provino:jest'],
+    expires: '2026-12-01',
+  }
+  const plain: ExclusionRule = { ...scoped, id: 'div/plain' }
+  const { pair: _pair, ...unscoped } = plain
+  const row = gateSubject(input({ exclusions: [scoped, unscoped] }))
+  assert.deepEqual(
+    row.excluded.rules.map((r) => [r.id, r.pair]),
+    [
+      ['div/candidate-only', ['jest', 'provino:jest']],
+      ['div/plain', undefined],
+    ],
+  )
+})
+
 test('the normalization rules that fired are counted by run', () => {
   const row = gateSubject(
     input({ metas: [meta(1, { fired: ['ansi', 'root'] }), meta(2, { fired: ['ansi'] }), meta(3)] }),
@@ -267,7 +287,10 @@ test('the normalization rules that fired are counted by run', () => {
 })
 
 /** A passing row with its own rules, for the report. */
-function rowWithRules(subject: string, rules: { id: string; used: number }[]): GateSubject {
+function rowWithRules(
+  subject: string,
+  rules: { id: string; used: number; pair?: readonly [string, string] }[],
+): GateSubject {
   const base = gateSubject(input())
   return {
     ...base,
@@ -286,6 +309,36 @@ test('the report passes when rules are within 30, all used, and every subject pa
   assert.equal(report.totals.exclusionRules, 1)
   assert.deepEqual(report.totals.normalizationRulesAdded, [])
   assert.ok(report.notCovered.length > 0)
+})
+
+test('an unused rule scoped to two different runners does not fail the report, and still counts toward the limit', () => {
+  const report = buildGateReport(
+    [rowWithRules('a', [{ id: 'r1', used: 0, pair: ['jest', 'provino:jest'] }])],
+    { today: TODAY, normalizationRules: [], corpus: CORPUS },
+  )
+  assert.deepEqual(report.totals.exclusionRulesUnused, [])
+  assert.equal(report.pass, true)
+  assert.equal(report.totals.exclusionRules, 1)
+  const many = Array.from({ length: G0_MAX_EXCLUSION_RULES + 1 }, (_, i) => ({
+    id: `r${i}`,
+    used: 0,
+    pair: ['jest', 'provino:jest'] as const,
+  }))
+  const tooMany = buildGateReport([rowWithRules('a', many)], {
+    today: TODAY,
+    normalizationRules: [],
+    corpus: CORPUS,
+  })
+  assert.match(tooMany.totals.problems.join('\n'), /31 exclusion rules, more than G0's 30/)
+})
+
+test('an unused rule scoped to the same runner on both sides still fails the report', () => {
+  const report = buildGateReport(
+    [rowWithRules('a', [{ id: 'r1', used: 0, pair: ['jest', 'jest'] }])],
+    { today: TODAY, normalizationRules: [], corpus: CORPUS },
+  )
+  assert.deepEqual(report.totals.exclusionRulesUnused, ['a: r1'])
+  assert.equal(report.pass, false)
 })
 
 test('more than 30 rules, an unused rule and a failing subject fail the report', () => {

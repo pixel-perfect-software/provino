@@ -325,6 +325,7 @@ async function run(
               env.corpusDir,
             )
             io.out(`${parity.line}\n`)
+            for (const warning of parity.warnings) io.out(`${warning}\n`)
           } catch (error) {
             if (!(error instanceof HarnessError)) throw error
             failures++

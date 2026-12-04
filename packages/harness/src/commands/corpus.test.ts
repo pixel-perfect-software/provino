@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'provino'
-import { writeSubjectFlaky } from '../corpus/files.ts'
+import { subjectFiles, writeSubjectFlaky } from '../corpus/files.ts'
 import { type CorpusRepo, defaultManifestPath, readCorpusManifest } from '../corpus/manifest.ts'
 import { candidateRunDir, repoPaths } from '../corpus/paths.ts'
 import { runReference } from '../corpus/run.ts'
@@ -545,7 +545,10 @@ async function setupRead(): Promise<Harness> {
               }),
             ]),
           ],
-          { suite: subjectOptions.suite },
+          {
+            suite: subjectOptions.suite,
+            ...(candidate ? { runner: 'provino:jest' } : {}),
+          },
         ),
         runnerVersion: '30.5.2',
         exitCode: 0,
@@ -572,13 +575,44 @@ test('--candidate provino runs once by default, stores provino-1, prints the par
   assert.ok(line.includes(path.join(dir, 'parity.json')))
   const report = JSON.parse(await readFile(path.join(dir, 'parity.json'), 'utf8'))
   assert.equal(report.counts.statusMatched, 1)
-  assert.equal(report.candidate.runner, 'jest')
+  assert.equal(report.candidate.runner, 'provino:jest')
   await stat(path.join(dir, 'run.json'))
   // Resumable: a second call has the run and reads it again; --force redoes it.
   h.out.length = 0
   assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
   assert.match(text(h.out), /have jest-extended provino #1/)
   assert.match(text(h.out), /read jest-extended provino #1/)
+})
+
+test('--candidate provino warns for each rule scoped to its pair that matched no diff, saves the list in parity.json and exits 0', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  const rule = (id: string, keyGlob: string, pair: [string, string]) => ({
+    id,
+    reason: 'a known difference',
+    kinds: ['status'],
+    keyGlob,
+    pair,
+    expires: '2026-12-01',
+  })
+  await writeFile(
+    subjectFiles(SUBJECT, h.corpusDir).exclusions,
+    JSON.stringify({
+      rules: [
+        rule('div/matched', 'src/a.test.js::b#0', ['jest', 'provino:jest']),
+        rule('div/never', 'nothing', ['jest', 'provino:jest']),
+        rule('div/other-pair', 'nothing', ['jest', 'provino:vitest']),
+      ],
+    }),
+  )
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  const warns = h.out.filter((part) => part.startsWith('WARN rule '))
+  assert.equal(warns.length, 1)
+  assert.match(warns[0] ?? '', /div\/never.*jest.*provino:jest.*matched no diff/)
+  const dir = candidateRunDir(h.paths, SUBJECT, 1)
+  const report = JSON.parse(await readFile(path.join(dir, 'parity.json'), 'utf8'))
+  assert.deepEqual(report.unusedPairRules, ['div/never'])
 })
 
 test('--candidate provino marks a read that compared nothing with WARN, and still exits 0', async () => {

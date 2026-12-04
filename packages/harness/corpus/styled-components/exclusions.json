@@ -1,0 +1,31 @@
+{
+  "rules": [
+    {
+      "id": "react19-element-print/file-status",
+      "reason": "React 19 elements print as Jest 30.5 prints them: this inline snapshot was written by an older pretty-format that only knew React 18's element symbol, so it holds raw objects where Provino prints the element (DECISIONS D241).",
+      "kinds": [
+        "file-status"
+      ],
+      "keyGlob": "packages/styled-components/src/test/ssr.test.tsx",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "react19-element-print/test",
+      "reason": "React 19 elements print as Jest 30.5 prints them: this inline snapshot was written by an older pretty-format that only knew React 18's element symbol, so it holds raw objects where Provino prints the element (DECISIONS D241).",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/styled-components/src/test/ssr.test.tsx::ssr › should emit global styles without any other components#0",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    }
+  ]
+}

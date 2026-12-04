@@ -4,7 +4,7 @@
 // never passes or fails it.
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { type DiffKind, diffRuns, type ParityReport } from '../diff.ts'
+import { type DiffKind, diffRuns, type ExclusionRule, type ParityReport } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
 import { parseNormalizedRun } from '../parse-normalized-run.ts'
 import { readSubjectInputs } from './files.ts'
@@ -25,6 +25,31 @@ export interface CandidateParity {
   readonly reportPath: string
   /** The one printed line. */
   readonly line: string
+  /** Ids of the rules scoped to this run pair that matched no diff, in the file's order. */
+  readonly unusedPairRules: readonly string[]
+  /** One `WARN` line for each of them. */
+  readonly warnings: readonly string[]
+}
+
+/**
+ * The rules scoped to exactly this report's runner pair (a rule with no pair is not scoped, and
+ * one for another pair is not this read's) that excluded no diff. Informational: a self-diff can
+ * never match such a rule, so the read is the only place that can tell it has stopped matching.
+ * @public
+ */
+export function unusedPairRules(
+  exclusions: readonly ExclusionRule[],
+  report: ParityReport,
+): string[] {
+  const matched = new Set(report.excluded.map((diff) => diff.ruleId))
+  return exclusions
+    .filter(
+      (rule) =>
+        rule.pair?.[0] === report.reference.runner &&
+        rule.pair[1] === report.candidate.runner &&
+        !matched.has(rule.id),
+    )
+    .map((rule) => rule.id)
 }
 
 function tally(kinds: readonly DiffKind[]): string {
@@ -74,8 +99,12 @@ export async function candidateParity(
     { messageMode: 'exact', compareConsole: false, compareTrace: false, exclusions, flaky },
     today,
   )
+  const unused = unusedPairRules(exclusions, report)
   const reportPath = path.join(candidateRunDir(paths, subject.id, n), 'parity.json')
-  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`)
+  await writeFile(
+    reportPath,
+    `${JSON.stringify({ ...report, unusedPairRules: unused }, null, 2)}\n`,
+  )
   const { counts } = report
   const line = [
     `read ${subject.id} provino #${n} against jest #${REFERENCE_RUN}:`,
@@ -92,5 +121,9 @@ export async function candidateParity(
     counts.referenceTests > 0 && counts.comparedTests === 0
       ? `WARN nothing was compared (0 of ${counts.referenceTests} reference tests); ${line}`
       : line
-  return { report, reportPath, line: warned }
+  const warnings = unused.map(
+    (id) =>
+      `WARN rule ${id} (${report.reference.runner} to ${report.candidate.runner}) matched no diff in ${subject.id} provino #${n}; remove it if the difference is gone`,
+  )
+  return { report, reportPath, line: warned, unusedPairRules: unused, warnings }
 }
