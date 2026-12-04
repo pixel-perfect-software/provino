@@ -26,17 +26,27 @@ test('the profile denies the network but loopback and unix sockets under the run
   const profile = seatbeltProfile({ home: HOME, writable: ['/work/run'] })
   assert.match(profile, /^\(version 1\)\n\(allow default\)/)
   assert.ok(profile.includes('(deny network*)'))
-  assert.ok(profile.includes('(allow network* (remote ip "localhost:*"))'))
-  assert.ok(profile.includes('(allow network* (remote unix-socket (subpath "/work/run")))'))
-  assert.ok(profile.includes('(allow network* (local unix-socket (subpath "/work/run")))'))
+  assert.ok(profile.includes('(allow network-outbound (remote ip "localhost:*"))'))
+  assert.ok(profile.includes('(allow network-bind network-inbound (local ip "localhost:*"))'))
+  assert.ok(profile.includes('(allow network-outbound (remote unix-socket (subpath "/work/run")))'))
+  assert.ok(
+    profile.includes(
+      '(allow network-bind network-inbound (local unix-socket (subpath "/work/run")))',
+    ),
+  )
   assert.ok(profile.includes('(deny mach-lookup (global-name "com.apple.dnssd.service"))'))
   // A rule later in a profile wins, so the deny comes before the allows that carve holes in it.
-  assert.ok(profile.indexOf('(deny network*)') < profile.indexOf('(allow network*'))
+  assert.ok(profile.indexOf('(deny network*)') < profile.indexOf('(allow network-outbound'))
+})
+
+test('no rule allows network* with a filter: a local ip filter under network* let outbound TCP out on macOS 27.3', () => {
+  const profile = seatbeltProfile({ home: HOME, writable: ['/work/run'] })
+  assert.ok(!profile.includes('(allow network*'))
 })
 
 test('no network allowance reaches a unix socket outside the run directories', () => {
   const profile = seatbeltProfile({ home: HOME, writable: ['/work/run', '/work/run-2'] })
-  const allows = profile.split('\n').filter((line) => line.startsWith('(allow network*'))
+  const allows = profile.split('\n').filter((line) => line.startsWith('(allow network'))
   const unix = allows.filter((line) => line.includes('unix-socket'))
   assert.equal(unix.length, 4, 'a remote and a local rule for each run directory')
   for (const line of unix) assert.match(line, /unix-socket \(subpath "\/work\/run(-2)?"\)/, line)
@@ -239,6 +249,16 @@ test('a file read must be denied: "no such file" proves nothing, even with a con
   }
 })
 
+test('a machine with no ~/.ssh stays inconclusive, and the line says so', () => {
+  const inside: ProbeAttempt[] = [
+    ...without(BLOCKED, 'ssh'),
+    { name: 'ssh', outcome: 'error', code: 'ENOENT' },
+  ]
+  const verdict = evaluateProbe(inside, CONTROL)
+  assert.equal(verdict.ok, false)
+  assert.ok(verdict.lines.some((line) => line.startsWith('ssh') && line.includes('no ~/.ssh')))
+})
+
 test('loopback must work: a profile that cuts it off would break every test server', () => {
   const inside: ProbeAttempt[] = [
     ...without(BLOCKED, 'loopback'),
@@ -299,10 +319,12 @@ test('runProbe runs the child inside the profile, then outside as a control, and
   assert.equal(inside?.args[2], process.execPath)
   assert.equal(outside?.command, process.execPath)
   assert.ok(outside?.args.some((arg) => arg.endsWith('probe-child.ts')))
-  assert.ok(
-    outside?.args.includes(`${home}/.ssh/provino-probe-canary`),
-    'the ssh attempt targets the real home',
+  assert.equal(
+    outside?.args[(outside?.args.indexOf('--ssh') ?? -1) + 1],
+    `${home}/.ssh`,
+    'the ssh attempt targets the real home .ssh directory',
   )
+  assert.ok(outside?.args.includes('--ssh-stat'), 'by metadata only: nothing is read or written')
   assert.deepEqual(Object.keys(outside?.options.env ?? {}).toSorted(), ['HOME', 'PATH'])
 })
 

@@ -97,13 +97,15 @@ export function seatbeltProfile(policy: SandboxPolicy): string {
   const lines = [
     '(version 1)',
     '(allow default)',
-    ';; network: loopback, and unix sockets under the run directory',
+    ';; network: loopback, and unix sockets under the run directory, each allowed by operation.',
+    ';; Never one rule for every network operation with a filter: a local ip "localhost:*" filter',
+    ';; on the wildcard let outbound TCP to any host through on macOS 27.3.',
     '(deny network*)',
-    '(allow network* (remote ip "localhost:*"))',
-    '(allow network* (local ip "localhost:*"))',
+    '(allow network-outbound (remote ip "localhost:*"))',
+    '(allow network-bind network-inbound (local ip "localhost:*"))',
     ...policy.writable.flatMap((entry) => [
-      `(allow network* (remote unix-socket (subpath ${sbplString(entry)})))`,
-      `(allow network* (local unix-socket (subpath ${sbplString(entry)})))`,
+      `(allow network-outbound (remote unix-socket (subpath ${sbplString(entry)})))`,
+      `(allow network-bind network-inbound (local unix-socket (subpath ${sbplString(entry)})))`,
     ]),
     ';; DNS goes through mach services, which a network rule does not cover',
     ...DNS_SERVICES.map((name) => `(deny mach-lookup (global-name "${name}"))`),
@@ -394,6 +396,15 @@ export function evaluateProbe(
     const controlWorked = find(control, name)?.outcome === 'ok'
     // A file read is attributable to the profile only by the denial code: ENOENT is "no such file".
     if (!isAttributable(mode, name, { denied, controlWorked, contained })) {
+      if (mode === 'seatbelt' && name === 'ssh' && attempt.code === 'ENOENT') {
+        lines.push(
+          `${name.padEnd(9)} INCONCLUSIVE (ENOENT; this machine has no ~/.ssh to test the denial against)`,
+        )
+        problems.push(
+          "ssh: there is no ~/.ssh on this machine, so the profile's denial cannot be shown",
+        )
+        continue
+      }
       lines.push(
         `${name.padEnd(9)} INCONCLUSIVE (${attempt.code ?? 'failed'}; not a denial, and it did not work outside the profile either)`,
       )
@@ -582,7 +593,8 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeVerdict> {
       '--canary',
       canary,
       '--ssh',
-      path.join(home, '.ssh', 'provino-probe-canary'),
+      path.join(home, '.ssh'),
+      '--ssh-stat',
       '--socket',
       outsideSocket.path,
     ]
