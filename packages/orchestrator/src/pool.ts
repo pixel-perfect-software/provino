@@ -198,9 +198,11 @@ export interface Pool {
   /**
    * Replaces the workers whose key `which` picks (a watch session's added or removed file, whose
    * resolution or shared instances a worker may hold): an idle one is stopped now, a busy one once
-   * its file ends, and one still starting after its first file.
+   * its file ends, and one still starting after its first file (or at once, when its file was given
+   * up). Resolves once every worker it picked is gone, a worker that finishes starting afterwards
+   * included; never rejects.
    */
-  retire(which: (key: WorkerKey) => boolean): void
+  retire(which: (key: WorkerKey) => boolean): Promise<void>
   /**
    * Forgets the failed starts of every key that has no worker starting now, so a pool kept across
    * runs (a watch session) tries a key whose three starts failed again in the next run, rather than
@@ -398,6 +400,8 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   const givenUp = new WeakSet<Waiter>()
   /** Workers `retire` picked while they started. */
   const retireOnStart = new Set<number>()
+  /** Per worker that is starting: settles with its slot once it has started, or with none. */
+  const startEnds = new Map<number, Promise<Slot | undefined>>()
   let closing: Promise<void> | undefined
 
   /**
@@ -612,9 +616,13 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     keyStates.set(keyId, state)
     state.spawning++
     starting.set(workerId, waiter)
-    const doneStarting = (): void => {
+    const startEnd = Promise.withResolvers<Slot | undefined>()
+    startEnds.set(workerId, startEnd.promise)
+    const doneStarting = (started?: Slot): void => {
       starting.delete(workerId)
       retireOnStart.delete(workerId)
+      startEnds.delete(workerId)
+      startEnd.resolve(started)
       spawning--
       state.spawning--
       if (state.spawning === 0 && state.failure === undefined) keyStates.delete(keyId)
@@ -676,7 +684,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       state.failure = undefined
       failedKeys--
     }
-    doneStarting()
+    doneStarting(slot)
     slots.add(slot)
     void slot.connection.exited.then(() => {
       reportExit(slot)
@@ -848,14 +856,23 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       }
     },
     retire(which) {
+      const leaving: Promise<unknown>[] = []
       for (const slot of slots) {
-        if (!usable(slot) || !which(slot.key)) continue
-        if (slot.state === 'idle') retire(slot)
-        else slot.retireAfter = true
+        if (slot.exit !== undefined || !which(slot.key)) continue
+        // One already stopping or being killed is only waited for.
+        if (usable(slot)) {
+          if (slot.state === 'idle') retire(slot)
+          else slot.retireAfter = true
+        }
+        leaving.push(slot.gone)
       }
       for (const [workerId, waiter] of starting) {
-        if (which(waiter.request.key)) retireOnStart.add(workerId)
+        if (!which(waiter.request.key)) continue
+        retireOnStart.add(workerId)
+        const end = startEnds.get(workerId)
+        if (end !== undefined) leaving.push(end.then((started) => started?.gone))
       }
+      return Promise.allSettled(leaving).then(() => {})
     },
     close() {
       closing ??= (async () => {

@@ -153,8 +153,6 @@ export async function createWatchSession(
     : (options.pool?.kind ?? first.policy.orchestrator.pool.default)
   const { factory, poolOptions, exitWritesData } = poolSettings(options, kind)
   const stale = createStaleModules()
-  /** Called as a worker leaves (exits, or fails to start): `stopWorkers` waits on them. */
-  const exitWaiters: (() => void)[] = []
   const depsTables = new Map<number, DepsTable>()
   const coverageMaps = new Map<number, KnownMaps>()
 
@@ -169,12 +167,10 @@ export async function createWatchSession(
           stale.forget(init.workerId)
           depsTables.delete(init.workerId)
           coverageMaps.delete(init.workerId)
-          for (const waiting of exitWaiters.splice(0)) waiting()
         })
         return transport
       } catch (error) {
         stale.forget(init.workerId)
-        for (const waiting of exitWaiters.splice(0)) waiting()
         throw error
       }
     },
@@ -336,18 +332,12 @@ export async function createWatchSession(
       inherited.delete(workerId)
       return stale.take(workerId)
     },
-    stopWorkers: async () => {
-      // Every worker, now (idle ones) or as its file ends, and the wait is for each to be gone.
-      pool.retire(() => true)
-      while (stale.workers().length > 0) {
-        await new Promise<void>((resolve) => exitWaiters.push(resolve))
-      }
-    },
+    stopWorkers: () => pool.retire(() => true),
     onProvided: (values) => {
       // A warm worker keeps what its project was provided when it booted: new values need new
       // workers, for that project alone.
       const changed = changedProvided(provided, values)
-      if (changed.size > 0) pool.retire((key) => changed.has(key.project))
+      if (changed.size > 0) void pool.retire((key) => changed.has(key.project))
     },
     openRecordedGraph: (path) => {
       let graph = graphs.get(path)
@@ -381,7 +371,7 @@ export async function createWatchSession(
   function onBatch(batch: readonly WatchEvent[]): void {
     stale.changed(batch.map((event) => event.path))
     const which = retirementFor(batch)
-    if (which !== undefined) pool.retire(which)
+    if (which !== undefined) void pool.retire(which)
     const made = [...indexes.values()]
     void serialized(async () => {
       for (const entry of made) {
