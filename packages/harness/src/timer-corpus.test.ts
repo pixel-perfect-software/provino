@@ -42,7 +42,7 @@ const NODE_FLAGS: Readonly<Record<string, readonly string[]>> = {
  * T4.9's bar is 22 cases for both policies; a fixture that went silent must fail.
  */
 const EXPECTED_COUNTED: Readonly<Partial<Record<FixtureProfile, number>>> = {
-  jest: 66,
+  jest: 68,
   vitest: 49,
 }
 
