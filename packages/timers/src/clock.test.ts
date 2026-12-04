@@ -6,6 +6,7 @@ import { describe, test } from 'provino'
 import { createFakeClock } from './clock.ts'
 import { TimersError } from './errors.ts'
 import { flipped, makeEnv, neutral } from './internal/test-support.ts'
+import type { FakeClock } from './types.ts'
 
 const jestLike: TimersPolicy = {
   ...neutral,
@@ -484,5 +485,137 @@ describe('the flipped policy', () => {
     clock.advanceBy(1)
     assert.equal(warnings.length, 1)
     assert.match(warnings[0] ?? '', /^flipped: timers are real\.\nStack Trace:\n/)
+  })
+})
+
+/**
+ * A stand-in for a dialect's legacy implementation: it notes each member called and, on `install`,
+ * puts a marker on the global's `setTimeout`, as the real one puts a mock there.
+ */
+function fakeLegacy(env: Record<string, unknown>, realTimers: Readonly<Record<string, unknown>>) {
+  const calls: string[] = []
+  let installed = false
+  const note = (name: string, answer?: unknown) => (): never => (calls.push(name), answer) as never
+  const clock: FakeClock = {
+    install: () => {
+      calls.push('install')
+      installed = true
+      env.setTimeout = Object.assign(() => 0, { legacy: true })
+    },
+    uninstall: () => {
+      calls.push('uninstall')
+      installed = false
+      env.setTimeout = realTimers.setTimeout
+    },
+    dispose: note('dispose'),
+    isInstalled: () => installed,
+    advanceBy: note('advanceBy'),
+    advanceByAsync: note('advanceByAsync', Promise.resolve()),
+    next: note('next'),
+    nextAsync: note('nextAsync', Promise.resolve()),
+    nextFrame: note('nextFrame'),
+    runAll: note('runAll'),
+    runAllAsync: note('runAllAsync', Promise.resolve()),
+    runPending: note('runPending'),
+    runPendingAsync: note('runPendingAsync', Promise.resolve()),
+    runMicrotasks: note('runMicrotasks'),
+    clearAll: note('clearAll'),
+    count: note('count', 7),
+    reset: note('reset'),
+    setSystemTime: note('setSystemTime'),
+    mockedSystemTime: note('mockedSystemTime', null),
+    getRealSystemTime: note('getRealSystemTime', 1),
+    now: note('now', 42),
+    setTickMode: note('setTickMode'),
+    legacy: () => clock,
+  }
+  return { clock, calls }
+}
+
+describe("a legacy implementation (the clock's legacy option)", () => {
+  test('legacyFakeTimers: true installs it and every member acts on it until a modern install', () => {
+    const { env } = makeEnv()
+    const realSetTimeout = env.setTimeout
+    const box: { made?: ReturnType<typeof fakeLegacy> } = {}
+    const clock = createFakeClock(env, jestLike, {
+      legacy: (realTimers) => {
+        box.made = fakeLegacy(env, realTimers)
+        return box.made.clock
+      },
+    })
+    assert.equal(clock.legacy(), null)
+    assert.equal(Boolean(box.made), false, 'nothing is made before it is asked for')
+    clock.install({ legacyFakeTimers: true })
+    const made = box.made
+    assert.ok(made)
+    const calls: readonly string[] = made.calls
+    assert.equal(clock.legacy(), made.clock)
+    assert.equal((env.setTimeout as unknown as { legacy?: boolean }).legacy, true)
+    clock.runAll()
+    clock.advanceBy(10)
+    assert.equal(clock.now(), 42)
+    assert.equal(clock.count(), 7)
+    assert.deepEqual([...calls], ['install', 'runAll', 'advanceBy', 'now', 'count'])
+    // A modern install is the modern clock's: the legacy one is left installed, as in Jest.
+    clock.install()
+    assert.equal(clock.legacy(), null)
+    assert.ok('clock' in env.setTimeout)
+    clock.uninstall()
+    assert.equal([...calls].includes('uninstall'), false)
+    clock.dispose()
+    assert.deepEqual([...calls].slice(-1), ['dispose'])
+    // The modern clock put back what it found, the legacy marker; the stand-in's `dispose` restores
+    // nothing (the real one does).
+    assert.equal((env.setTimeout as unknown as { legacy?: boolean }).legacy, true)
+    assert.notEqual(env.setTimeout, realSetTimeout)
+  })
+
+  test('the real timers it gets are the ones the clock saw when it was made', () => {
+    const { env } = makeEnv()
+    const realSetTimeout = env.setTimeout
+    const realNextTick = env.process.nextTick
+    let seen: Readonly<Record<string, unknown>> | undefined
+    const clock = createFakeClock(env, jestLike, {
+      legacy: (realTimers) => {
+        seen = realTimers
+        return fakeLegacy(env, realTimers).clock
+      },
+    })
+    clock.install()
+    assert.notEqual(env.setTimeout, realSetTimeout, 'the modern clock is installed')
+    clock.install({ legacyFakeTimers: true })
+    assert.equal(seen?.setTimeout, realSetTimeout)
+    assert.equal(seen?.nextTick, realNextTick)
+    clock.dispose()
+  })
+
+  test('the project defaults pick it before any install, as Jest’s runtime does', () => {
+    const { env } = makeEnv()
+    const box: { made?: ReturnType<typeof fakeLegacy> } = {}
+    const clock = createFakeClock(env, jestLike, {
+      defaults: { legacyFakeTimers: true },
+      legacy: (realTimers) => {
+        box.made = fakeLegacy(env, realTimers)
+        return box.made.clock
+      },
+    })
+    clock.runAll()
+    assert.deepEqual(box.made?.calls, ['runAll'])
+    clock.install()
+    assert.deepEqual(box.made?.calls, ['runAll', 'install'])
+    clock.install({ legacyFakeTimers: false })
+    assert.equal(clock.legacy(), null)
+    clock.dispose()
+  })
+
+  test('a policy with no legacy timers ignores the option and the implementation', () => {
+    const { env } = makeEnv()
+    const clock = createFakeClock(env, vitestLike, {
+      legacy: () => assert.fail('a policy without legacy timers never makes them'),
+    })
+    clock.install({ legacyFakeTimers: true })
+    assert.equal(clock.isInstalled(), true)
+    assert.equal(clock.legacy(), null)
+    clock.dispose()
   })
 })

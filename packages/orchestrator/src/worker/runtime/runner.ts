@@ -159,6 +159,13 @@ interface Booted {
   globalValues: Readonly<Record<string, JsonValue>> | undefined
   /** The project's fake-timer defaults (Jest's `fakeTimers`), what every clock install is layered over. */
   fakeTimers: Readonly<Record<string, JsonValue>> | undefined
+  /**
+   * The policy's `timers.legacy` over the worker's globals host, for each file's clock: the
+   * legacy fake timers `legacyFakeTimers: true` installs. Undefined when the policy has none.
+   */
+  legacyTimers:
+    | ((env: object, realTimers: Readonly<Record<string, unknown>>) => FakeClock)
+    | undefined
   /** The run's seed when the run is randomized (Jest's `--randomize`): every file shuffles with it. */
   shuffleSeed: number | undefined
   /**
@@ -1018,6 +1025,13 @@ export function createRuntimeRunner(): WorkerRunner {
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
     }
+    // The dialect's legacy fake timers: the ref loads with the module that holds it (the Jest
+    // dialect's runtime, already loaded for its globals); its implementation loads only when a
+    // clock first installs it.
+    if (policy.timers.legacy !== null) {
+      const makeLegacy = await behaviours.load(policy.timers.legacy)
+      parts.legacyTimers = (env, realTimers) => makeLegacy(env, realTimers, host) as FakeClock
+    }
     // The scope also serves the imports (`@jest/globals`); the bindings a module's wrapper declares
     // are `config.loader.moduleScope`, which is empty when `injectGlobals` is off.
     if (config.moduleScope !== null) {
@@ -1240,10 +1254,15 @@ export function createRuntimeRunner(): WorkerRunner {
         }
         // The fake clock of this file, on the environment's global (the registry tier keeps one
         // global per file): each callback it schedules runs as the test that scheduled it.
-        thisFile.clock = createFakeClock(instance.global, worker.modules.policy.timers, {
+        const { legacyTimers } = worker
+        const env = instance.global
+        thisFile.clock = createFakeClock(env, worker.modules.policy.timers, {
           bind: currentTest.bind,
           // jest-runtime layers every install over the project's `fakeTimers`, `enableGlobally`'s too.
           defaults: worker.fakeTimers as FakeTimersConfig | undefined,
+          ...(legacyTimers === undefined
+            ? {}
+            : { legacy: (realTimers) => legacyTimers(env, realTimers) }),
         })
         // The rest go on after `setupFiles` (`importFile`). Under `none` the environment, and so
         // the late globals of the file before, persist: a later file's `setupFiles` sees them.

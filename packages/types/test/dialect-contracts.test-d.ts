@@ -6,9 +6,11 @@ import type {
   DataOnly,
   DefinitionErrorInfo,
   FormatDefinitionError,
+  LegacyTimersFactory,
   ModuleRef,
   NeutralProject,
   SnapshotPolicy,
+  TimersPolicy,
 } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 
@@ -47,3 +49,16 @@ expectTypeOf<NeutralProject['importMetaEnv']>().toEqualTypeOf<
 export const env: NonNullable<NeutralProject['importMetaEnv']> = { MODE: 'test', DEV: true }
 // @ts-expect-error a number is not an env value (Vite's are strings and booleans)
 export const numeric: NonNullable<NeutralProject['importMetaEnv']> = { PORT: 3000 }
+
+// A dialect's legacy fake timers are a behaviour too: a factory a worker loads by ref.
+expectTypeOf<TimersPolicy['legacy']>().toEqualTypeOf<Behaviour<LegacyTimersFactory> | null>()
+expectTypeOf<
+  DataOnly<TimersPolicy>['legacy']
+>().toEqualTypeOf<ModuleRef<LegacyTimersFactory> | null>()
+export const legacyTimers: LegacyTimersFactory = (_env, realTimers, _host) => ({
+  setTimeout: realTimers.setTimeout,
+})
+// @ts-expect-error the factory takes the environment, its real timers and the host
+export const legacyMissingTimers: LegacyTimersFactory = (env: object, realTimers: string) => env
+// @ts-expect-error a legacy implementation is a factory, not a value
+export const legacyValue: TimersPolicy['legacy'] = true

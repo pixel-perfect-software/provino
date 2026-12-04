@@ -1,3 +1,20 @@
+import type { Behaviour } from './behaviour.ts'
+
+/**
+ * Builds a dialect's legacy fake timers for one environment global: what `legacyFakeTimers: true`
+ * installs in place of the modern clock. `env` is the environment's global, `realTimers` its
+ * scheduling globals as they were when the clock was made (so a legacy clock made while the modern
+ * one is installed still puts the real ones back), and `host` the worker's `GlobalsHost`, read when
+ * a timer function is made (its mock registry). It returns a `FakeClock` (`@provino/timers`); the
+ * clock routes its members there while the legacy timers are the ones in use.
+ * @public
+ */
+export type LegacyTimersFactory = (
+  env: object,
+  realTimers: Readonly<Record<string, unknown>>,
+  host: object,
+) => object
+
 /**
  * The `timers` slice, read by `@provino/timers`.
  * @public
@@ -22,6 +39,12 @@ export interface TimersPolicy {
   // research: track-01 L205
   /** Whether legacy fake timers exist. Jest: `true`. Vitest: `false`. */
   readonly legacyAvailable: boolean
+  /**
+   * The legacy fake timers `legacyFakeTimers: true` installs, loaded in the worker. `null` with
+   * `legacyAvailable` refuses the option (`TIMERS_LEGACY_UNSUPPORTED`). Jest: its legacy
+   * implementation. Vitest: `null` (it has none).
+   */
+  readonly legacy: Behaviour<LegacyTimersFactory> | null
   // research: track-01 L206
   /** Whether fake timers are on for every test by default. Jest: `false`. Vitest: `false`. */
   readonly enableGlobally: boolean

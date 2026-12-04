@@ -172,6 +172,7 @@ export const neutralPolicy: Policy = deepFreeze({
     loopLimit: 10000,
     fakeTemporal: true,
     legacyAvailable: false,
+    legacy: null,
     enableGlobally: false,
     optionNames: 'to-fake',
     notFaked: 'throw',
