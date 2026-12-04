@@ -265,3 +265,57 @@ describe('the key list', () => {
     assert.equal(populateGlobal(withKey, win).keys.has('mine'), false)
   })
 })
+
+describe('selfReferenceAccessors', () => {
+  const KEYS = ['window', 'self', 'top', 'parent'] as const
+
+  it('defines the four names as configurable getters that return the global, and restores them', () => {
+    const global = freshGlobal()
+    const before = snapshot(global)
+    const win = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost:3000' }).window
+    try {
+      const populated = populateGlobal(global, win, { selfReferenceAccessors: true })
+      for (const key of KEYS) {
+        const descriptor = Object.getOwnPropertyDescriptor(global, key)
+        assert.equal(typeof descriptor?.get, 'function', key)
+        assert.ok(!('value' in (descriptor ?? {})), key)
+        assert.equal(descriptor?.set, undefined, key)
+        assert.equal(descriptor?.configurable, true, key)
+        assert.equal(descriptor?.enumerable, true, key)
+        assert.equal(global[key], global, key)
+      }
+      populated.restore()
+      const after = snapshot(global)
+      assert.deepEqual(new Set(after.names), new Set(before.names))
+      assert.deepStrictEqual(after.descriptors, before.descriptors)
+    } finally {
+      win.close()
+    }
+  })
+
+  it('leaves a name the window has as data as data', () => {
+    const global = freshGlobal()
+    const win = new GlobalWindow()
+    try {
+      populateGlobal(global, win, { selfReferenceAccessors: true })
+      const descriptor = Object.getOwnPropertyDescriptor(global, 'window')
+      assert.ok(descriptor && 'value' in descriptor)
+    } finally {
+      void win.happyDOM.close()
+    }
+  })
+
+  it('is off by default: the names are data properties', () => {
+    const global = freshGlobal()
+    const win = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost:3000' }).window
+    try {
+      populateGlobal(global, win)
+      for (const key of KEYS) {
+        const descriptor = Object.getOwnPropertyDescriptor(global, key)
+        assert.ok(descriptor && 'value' in descriptor, key)
+      }
+    } finally {
+      win.close()
+    }
+  })
+})

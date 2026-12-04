@@ -1,0 +1,421 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "env/window-self-references",
+  "files": [
+    {
+      "file": "window-self-references.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "window is an own accessor property of the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected false to be true // Object.is equality",
+              "userFrame": "<root>/window-self-references.test.ts:10:79"
+            }
+          ],
+          "location": {
+            "line": 8,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "window is an own data property of the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 13,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "window is configurable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 18,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "window is enumerable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 22,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "window reads as the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "self is an own accessor property of the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected false to be true // Object.is equality",
+              "userFrame": "<root>/window-self-references.test.ts:10:79"
+            }
+          ],
+          "location": {
+            "line": 8,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "self is an own data property of the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 13,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "self is configurable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 18,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "self is enumerable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 22,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "self reads as the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "top is an own accessor property of the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected false to be true // Object.is equality",
+              "userFrame": "<root>/window-self-references.test.ts:10:79"
+            }
+          ],
+          "location": {
+            "line": 8,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "top is an own data property of the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 13,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "top is configurable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 18,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "top is enumerable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 22,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "top reads as the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "parent is an own accessor property of the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected false to be true // Object.is equality",
+              "userFrame": "<root>/window-self-references.test.ts:10:79"
+            }
+          ],
+          "location": {
+            "line": 8,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "parent is an own data property of the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 13,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "parent is configurable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 18,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "parent is enumerable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 22,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "parent reads as the global"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "file": "window-self-references.vitest.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "window-self-references.vitest.test.ts",
+            "path": [
+              "a getter spy on window replaces it and restores it"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 3,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.vitest.test.ts",
+            "path": [
+              "a getter spy on self replaces it and restores it"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 3,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.vitest.test.ts",
+            "path": [
+              "a getter spy on top replaces it and restores it"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 3,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.vitest.test.ts",
+            "path": [
+              "a getter spy on parent replaces it and restores it"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 3,
+            "column": 3
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false
+}

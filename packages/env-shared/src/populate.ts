@@ -37,6 +37,15 @@ export interface PopulateOptions {
    * see a `window`.
    */
   readonly selfReferences?: boolean
+  /**
+   * With `selfReferences`, define `window`, `self`, `top` and `parent` as accessors that return the
+   * global when the window has them as accessors (jsdom's are), instead of as data properties.
+   * Jest's test code runs inside the window, whose four names are getters, so a test can spy on
+   * one (`spyOn(globalThis, 'window', 'get')`). Each accessor is configurable and enumerable as the
+   * window's is, and has no setter, as the window's has none. A name the window has as data
+   * (happy-dom's) stays data. Default `false`, which is Vitest's rule: plain assignment.
+   */
+  readonly selfReferenceAccessors?: boolean
 }
 
 /**
@@ -163,7 +172,12 @@ export function populateGlobal(
 ): Populated {
   const target = global as Loose
   const source = win as Loose
-  const { bindFunctions = false, keepStatics = false, selfReferences = true } = options
+  const {
+    bindFunctions = false,
+    keepStatics = false,
+    selfReferences = true,
+    selfReferenceAccessors = false,
+  } = options
   const keys = windowKeys(target, source, options.additionalKeys ?? [])
   const originals = new Map<string | symbol, PropertyDescriptor>()
   const overrides = new Map<string | symbol, unknown>()
@@ -236,10 +250,21 @@ export function populateGlobal(
       if (key === 'global' && !('global' in target)) continue
       capture(key)
     }
-    target.window = target
-    target.self = target
-    target.top = target
-    target.parent = target
+    for (const key of SKIP_KEYS) {
+      const own = selfReferenceAccessors ? Object.getOwnPropertyDescriptor(win, key) : undefined
+      if (own?.get !== undefined) {
+        // The window's getter, but always configurable: the worker's global outlives the file, and
+        // a non-configurable key (jsdom 26's `window` and `top`) could neither be restored nor
+        // defined by the next file.
+        Object.defineProperty(target, key, {
+          get: () => target,
+          enumerable: own.enumerable ?? true,
+          configurable: true,
+        })
+      } else {
+        target[key] = target
+      }
+    }
     if (target.global !== undefined) target.global = target
 
     // `document.defaultView` must be the same global context. The document belongs to the window,

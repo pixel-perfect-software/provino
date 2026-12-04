@@ -23,6 +23,7 @@ expectTypeOf<PopulateOptions>().toEqualTypeOf<{
   readonly keepStatics?: boolean
   readonly additionalKeys?: readonly string[]
   readonly selfReferences?: boolean
+  readonly selfReferenceAccessors?: boolean
 }>()
 
 // @ts-expect-error: the window must be an object

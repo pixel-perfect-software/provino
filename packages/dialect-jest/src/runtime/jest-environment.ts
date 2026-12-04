@@ -173,6 +173,9 @@ async function setUpJest(
       selfReferences: isWindow,
       bindFunctions: isWindow,
       keepStatics: true,
+      // The window's `window`, `self`, `top` and `parent` are getters (jsdom's Window.js), so a test
+      // can spy on one (`env/window-self-references`).
+      selfReferenceAccessors: true,
     })
     if (isWindow) hideNodeFetch(environment.global)
     // In Jest the test runs inside the window, so a jsdom node is an instance of its `Object` and
