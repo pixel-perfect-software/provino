@@ -530,6 +530,36 @@ test('skipNodeResolution reaches the loader config the coordinator resolves edge
   assert.equal(resolved.config.loader.skipNodeResolution, true)
 })
 
+test("haste: the default platform, then native, become the loader config's platforms", async () => {
+  const environments = (root: string) => ({
+    node: { module: join(root, 'env.js'), export: 'env' },
+  })
+  const cases: readonly [string, readonly string[] | undefined][] = [
+    ["{ defaultPlatform: 'ios', platforms: ['android', 'ios', 'native'] }", ['ios', 'native']],
+    // jest-resolve tries `native` only when `platforms` lists it, and no other listed platform.
+    ["{ defaultPlatform: 'android', platforms: ['android', 'ios'] }", ['android']],
+    ["{ platforms: ['native'] }", ['native']],
+    ["{ defaultPlatform: 'native', platforms: ['native'] }", ['native']],
+    ["{ platforms: ['android', 'ios'] }", undefined],
+    ['{}', undefined],
+  ]
+  for (const [haste, expected] of cases) {
+    const root = tree({
+      'jest.config.js': `module.exports = { haste: ${haste} }\n`,
+      'env.js': 'export const env = {}\n',
+    })
+    const [project] = (await readNeutral(root)).neutral.value
+    assert.ok(project !== undefined)
+    assert.deepEqual(project.resolution?.platforms, expected, haste)
+    const resolved = await resolveNeutralProject(project, {
+      dialect: jestNodeDialect,
+      environments: environments(root),
+      ci: false,
+    })
+    assert.deepEqual(resolved.config.loader.platforms, expected, haste)
+  }
+})
+
 test('neutralEnvironmentName', () => {
   assert.equal(
     neutralEnvironmentName('/x/node_modules/jest-environment-node/build/index.js'),

@@ -125,6 +125,23 @@ function isJsonArray(value: JsonValue): value is readonly JsonValue[] {
 }
 
 /** The `NODE_PATH` directories, absolute against `cwd`, as jest-resolve reads them. */
+/**
+ * The platforms jest-resolve tries before the plain extensions, in its order: `haste.defaultPlatform`
+ * when it is truthy, then `native` when `haste.platforms` lists it (jest-resolve 30.5.1
+ * `build/index.js` L682-L697, the `Resolver` constructor, which jest-runtime 30.5.2's
+ * `createResolver` hands `config.haste.defaultPlatform` and `.platforms`). Any other platform in
+ * the list is never tried. A repeat is dropped: it would find nothing the first try missed.
+ */
+function hastePlatforms(haste: JestProjectConfig['haste']): string[] {
+  const found: string[] = []
+  const { defaultPlatform, platforms } = haste
+  if (typeof defaultPlatform === 'string' && defaultPlatform !== '') found.push(defaultPlatform)
+  if (Array.isArray(platforms) && platforms.includes('native') && !found.includes('native')) {
+    found.push('native')
+  }
+  return found
+}
+
 function nodePathEntries(cwd: string, env: NodeJS.ProcessEnv): string[] {
   return (env.NODE_PATH ?? '')
     .split(delimiter)
@@ -295,6 +312,7 @@ export function jestProjectToNeutral(
     globalSetup.length > 0 ||
     globalTeardown.length > 0 ||
     jestRunGlobalHooks(globalConfig) !== undefined
+  const platforms = hastePlatforms(project.haste)
   const neutral: NeutralProject = {
     name: project.displayName?.name ?? '',
     rootDir: project.rootDir,
@@ -372,6 +390,7 @@ export function jestProjectToNeutral(
         ? {}
         : { esmExtensions: [...project.extensionsToTreatAsEsm] }),
       ...(project.skipNodeResolution === true ? { skipNodeResolution: true } : {}),
+      ...(platforms.length === 0 ? {} : { platforms }),
     },
     transforms,
     // The default entry the Oxc path stands in for still takes what it matches (`\.[jt]sx?$`), as
