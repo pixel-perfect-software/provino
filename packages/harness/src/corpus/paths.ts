@@ -49,6 +49,8 @@ export interface RepoPaths {
   readonly cache: string
   /** What the install recorded (`InstallRecord`). */
   readonly installRecord: string
+  /** The fingerprint's per-entry lines, written beside `install.json`. */
+  readonly installFiles: string
   /** `runs/<subject>/<n>/`. */
   readonly runs: string
 }
@@ -69,6 +71,7 @@ export function repoPaths(
     srcMarker: path.join(dir, 'src.sha'),
     cache: path.join(dir, 'cache'),
     installRecord: path.join(dir, 'install.json'),
+    installFiles: path.join(dir, 'install.files.txt'),
     runs: path.join(dir, 'runs'),
   }
 }

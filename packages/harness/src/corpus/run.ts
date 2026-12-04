@@ -3,7 +3,7 @@
 // `meta.json` (times, counts, the sidecar check) and the runner's raw output under
 // `<work>/<repo>/runs/<subject>/<n>/`. The tree itself is deleted afterwards.
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { NormalizedRun, TestStatus } from '@provino/types'
 import { HarnessError } from '../errors.ts'
@@ -193,6 +193,65 @@ export function resolvePrepareCommand(
   return step.command
 }
 
+/** The name of the link in a run's directory that reaches the repository's cache. */
+const CACHE_LINK = 'cache'
+
+/**
+ * The files of an install listing (`install.files.txt`) that are links whose text resolves into
+ * `cache`: what a global virtual store writes. `src` is the tree the listing's paths are
+ * relative to.
+ */
+export function linksIntoCache(listing: string, src: string, cache: string): string[] {
+  const found: string[] = []
+  for (const line of listing.split('\n')) {
+    if (!line.startsWith('l\t')) continue
+    const [, file = '', ...rest] = line.split('\t')
+    const target = rest.join('\t')
+    if (path.isAbsolute(target)) continue
+    const resolved = path.resolve(src, path.dirname(file), target)
+    if (resolved === cache || resolved.startsWith(`${cache}${path.sep}`)) found.push(file)
+  }
+  return found
+}
+
+/**
+ * Makes the repository's cache reachable from a run's clone at the place the install saw it. A
+ * package manager with a global virtual store (pnpm's) writes `node_modules` entries as relative
+ * links into `<work>/<id>/cache`, which is the parent of `src`; a clone's parent is the run's
+ * directory, so without this every such link dangles.
+ *
+ * What keeps a run from changing the shared cache depends on the mode. Under Seatbelt (`link`)
+ * the run gets a link to the cache's real path: the profile allows writes to the run directory's
+ * real path alone, and Seatbelt matches real paths, so a write through the link is refused. With no
+ * Seatbelt wrap (the Linux container, `--unsandboxed`) nothing refuses a write, so the run gets
+ * its own copy-on-write clone of the cache (`cloneTree`, the way the tree is cloned) inside the
+ * run directory; a write lands in the clone and goes with it. A cache that cannot be cloned is
+ * copied byte for byte, once per run.
+ *
+ * A cache that is gone while the install's listing has links into it fails the run, since the run
+ * would otherwise fail later as a missing runner. `listing` is `install.files.txt`'s text, when it
+ * exists.
+ */
+export async function provideCache(
+  runDirectory: string,
+  paths: Pick<RepoPaths, 'cache' | 'src'>,
+  mode: 'link' | 'clone',
+  listing: string | undefined,
+  deps: CorpusDeps = defaultDeps,
+): Promise<void> {
+  if (!existsSync(paths.cache)) {
+    const linked = listing === undefined ? [] : linksIntoCache(listing, paths.src, paths.cache)
+    if (linked.length === 0) return
+    throw new HarnessError(
+      'HARNESS_CORPUS_RUN_FAILED',
+      `the install cache is missing (${paths.cache}) and ${linked.length} links in the installed tree point into it, such as ${linked[0]}; run "corpus install <id>" again`,
+    )
+  }
+  const link = path.join(runDirectory, CACHE_LINK)
+  if (mode === 'link') await symlink(await realpath(paths.cache), link)
+  else await cloneTree(await realpath(paths.cache), link, deps)
+}
+
 /**
  * Which files the sidecar saw output for, and whether the converted run has console entries for
  * each of them (A3). `rootDir` makes the sidecar's absolute paths relative, as the run's are; the
@@ -266,7 +325,18 @@ export async function runReference(
 
   try {
     const cloneStart = performance.now()
+    const wrap: CommandWrap | undefined =
+      options.unsandboxed === true
+        ? undefined
+        : await isolationWrap({ runDir: dir, workRoot: options.workRoot, ...options.isolation })
     await cloneTree(paths.src, tree, deps)
+    await provideCache(
+      dir,
+      paths,
+      wrap === undefined ? 'clone' : 'link',
+      await readIfExists(paths.installFiles),
+      deps,
+    )
     const cloneMs = Math.round(performance.now() - cloneStart)
 
     const env = sandboxEnv({
@@ -277,10 +347,6 @@ export async function runReference(
       ],
       extra: subject.env,
     })
-    const wrap: CommandWrap | undefined =
-      options.unsandboxed === true
-        ? undefined
-        : await isolationWrap({ runDir: dir, workRoot: options.workRoot, ...options.isolation })
 
     const prepareStart = performance.now()
     for (const step of subject.prepare ?? []) {
@@ -344,8 +410,10 @@ export async function runReference(
   } finally {
     // A failed run leaves no clone (with its node_modules) behind either; a failed cleanup must
     // not replace the run's own error.
-    if (options.keepTree !== true)
+    if (options.keepTree !== true) {
       await rm(tree, { recursive: true, force: true }).catch(() => undefined)
+      await rm(path.join(dir, CACHE_LINK), { recursive: true, force: true }).catch(() => undefined)
+    }
   }
 }
 

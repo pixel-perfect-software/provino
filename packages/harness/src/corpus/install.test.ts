@@ -10,7 +10,9 @@ import { HarnessError } from '../errors.ts'
 import { compareStrings } from '../internal/guards.ts'
 import { digestFile } from './fetch.ts'
 import {
+  describeFingerprintDiff,
   findNodeModules,
+  fingerprintListing,
   fingerprintTree,
   installEnv,
   installPlan,
@@ -699,4 +701,107 @@ test('an install whose corepack cannot be found fails with the install code befo
     hasCode('HARNESS_CORPUS_INSTALL_FAILED'),
   )
   assert.equal(deps.calls.length, 0)
+})
+
+test('the fingerprint lists links that leave the tree by their text, so an outside link re-installs to the same hash', async () => {
+  const dir = await tempDir('fingerprint-outside')
+  await writeTree(dir, { 'cache/links/jest/index.js': 'x' })
+  await mkdir(path.join(dir, 'packages/pkg/node_modules'), { recursive: true })
+  await symlink('../../../cache/links/jest', path.join(dir, 'packages/pkg/node_modules/jest'))
+  const first = await fingerprintTree(dir)
+  assert.ok(
+    first.lines.some((line) =>
+      line.includes('l\0packages/pkg/node_modules/jest\0../../../cache/links/jest'),
+    ),
+  )
+  await rm(path.join(dir, 'packages/pkg/node_modules/jest'))
+  await symlink('../../../cache/links/jest', path.join(dir, 'packages/pkg/node_modules/jest'))
+  assert.equal((await fingerprintTree(dir)).hash, first.hash)
+})
+
+test("the install writes the fingerprint's lines next to install.json, sorted", async () => {
+  const { paths, record } = await installed()
+  const listing = (await readFile(paths.installFiles, 'utf8')).split('\n').filter((l) => l !== '')
+  assert.equal(listing.length, record.fingerprintFiles)
+  assert.deepEqual(listing, listing.toSorted(compareStrings))
+  assert.ok(
+    listing.includes(
+      `f\tnode_modules/dep/index.js\t3\t${createHash('sha256').update('one').digest('hex')}`,
+    ),
+  )
+})
+
+test('an offline re-install that gives another tree names the changed, added and removed paths', async () => {
+  const repo = makeRepo()
+  const { work, paths } = await workWithTree(repo)
+  const initial = async (changed: boolean) => {
+    await installRunner(paths.src, '30.5.2')
+    await writeTree(paths.src, { 'node_modules/dep/index.js': changed ? 'two' : 'one' })
+    await mkdir(path.join(paths.src, 'node_modules/.bin'), { recursive: true })
+    if (!changed) await symlink('../dep/index.js', path.join(paths.src, 'node_modules/.bin/dep'))
+    else await writeTree(paths.src, { 'node_modules/extra/new.js': 'n' })
+  }
+  await installRepo(repo, {
+    workRoot: work,
+    deps: fakeDeps(async (call: Call) => {
+      if (call.command === 'du') return finished(0, '1\tx')
+      await initial(false)
+      return finished(0)
+    }),
+    isolation: await seatbeltHost(),
+    now: NOW,
+  })
+  await assert.rejects(
+    reinstallOffline(repo, {
+      workRoot: work,
+      deps: fakeDeps(async () => {
+        await initial(true)
+        return finished(0)
+      }),
+      isolation: await seatbeltHost(),
+      now: NOW,
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof HarnessError)
+      for (const line of [
+        'changed node_modules/dep/index.js',
+        'removed node_modules/.bin/dep',
+        'added node_modules/extra/new.js',
+        'added node_modules/extra',
+      ])
+        assert.ok(error.message.includes(line), `${line}\n${error.message}`)
+      return true
+    },
+  )
+})
+
+test('a path with trailing whitespace, a tab or a newline that did not change is not reported', () => {
+  const lines = [
+    'd\0node_modules',
+    `f\0node_modules/trail \0${1}\0aa`,
+    `f\0node_modules/tab\tname\0${1}\0bb`,
+    `f\0node_modules/new\nline\0${1}\0cc`,
+    'l\0node_modules/link \0../x ',
+  ]
+  assert.equal(describeFingerprintDiff(fingerprintListing(lines), lines), '')
+  const changed = [...lines]
+  changed[1] = `f\0node_modules/trail \0${2}\0aa`
+  changed[3] = `f\0node_modules/new\nline\0${1}\0dd`
+  assert.equal(
+    describeFingerprintDiff(fingerprintListing(lines), changed),
+    'changed node_modules/trail \nchanged node_modules/new\nline',
+  )
+})
+
+test('the named differences stop at 20 and say how many more', () => {
+  const recorded = fingerprintListing(
+    Array.from(
+      { length: 25 },
+      (_, i) => `f\0node_modules/p${String(i).padStart(2, '0')}\0${1}\0aa`,
+    ),
+  )
+  const text = describeFingerprintDiff(recorded, [])
+  assert.equal(text.split('\n').length, 21)
+  assert.ok(text.startsWith('removed node_modules/p00'))
+  assert.ok(text.endsWith('... and 5 more'))
 })

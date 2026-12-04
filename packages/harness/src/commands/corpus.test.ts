@@ -448,13 +448,20 @@ test('gate exits 1 without a flaky list, naming the command that makes it', asyn
   assert.match(text(h.err), /no flaky\.json; run "corpus flaky jest-extended" first/)
 })
 
-test('clean removes the tree, runs and install record; --everything removes the repository directory', async () => {
+test('clean removes the tree, runs, install record and listing; --everything removes the repository directory', async () => {
   const h = await setup()
   await recordInstall(h)
   await h.run('run', REPO, '--runs', '3')
   await writeFile(path.join(h.paths.dir, `${repo.sha}.tar.gz`), 'tarball')
+  await writeFile(h.paths.installFiles, 'd\tnode_modules\n')
   assert.equal(await h.run('clean', REPO), 0)
-  for (const gone of [h.paths.src, h.paths.srcMarker, h.paths.runs, h.paths.installRecord]) {
+  for (const gone of [
+    h.paths.src,
+    h.paths.srcMarker,
+    h.paths.runs,
+    h.paths.installRecord,
+    h.paths.installFiles,
+  ]) {
     await assert.rejects(stat(gone), gone)
   }
   assert.ok(

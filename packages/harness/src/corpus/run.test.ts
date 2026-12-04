@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {
   cp,
+  lstat,
   mkdir,
   readdir,
   readFile,
@@ -387,6 +388,128 @@ test('runReference clones the tree, runs the subject in it and writes run.json a
   assert.equal(JSON.parse(await readFile(runFile(paths, 'demo', 1), 'utf8')).suite, 'unit/suite')
   await assert.rejects(stat(path.join(dir, 'tree')), 'the clone is deleted afterwards')
   assert.deepEqual(await readRunMeta(paths, 'demo', 1), meta)
+})
+
+/** An installed tree whose package manager used a global virtual store: a relative link into the cache beside `src`. */
+async function workWithStoreLink() {
+  const made = await workWithTree()
+  await writeTree(made.paths.cache, { 'links/jest/package.json': '{"name":"jest"}' })
+  const modules = path.join(made.paths.src, 'packages/pkg/node_modules')
+  await mkdir(modules, { recursive: true })
+  // From src/packages/pkg/node_modules, four levels up is the repository's directory.
+  await symlink('../../../../cache/links/jest', path.join(modules, 'jest'))
+  return made
+}
+
+test('without a Seatbelt wrap the run gets its own copy of the cache, and a write to it leaves the shared cache alone', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  const dir = path.join(paths.runs, 'demo', '1')
+  const tree = path.join(dir, 'tree')
+  const seen: string[] = []
+  const options = {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    runSubject: async () => {
+      seen.push(
+        await readFile(path.join(tree, 'packages/pkg/node_modules/jest/package.json'), 'utf8'),
+      )
+      const own = path.join(dir, 'cache')
+      assert.ok(!(await lstat(own)).isSymbolicLink(), 'a clone, not a link')
+      assert.equal(await realpath(own), path.join(await realpath(dir), 'cache'))
+      await writeFile(path.join(own, 'links/jest/package.json'), 'changed by the run')
+      return subjectResult()
+    },
+  }
+  await runReference(repo, makeSubject(), 1, options)
+  assert.deepEqual(seen, ['{"name":"jest"}'])
+  await assert.rejects(stat(path.join(dir, 'cache')), { code: 'ENOENT' }, 'removed with the clone')
+  assert.equal(
+    await readFile(path.join(paths.cache, 'links/jest/package.json'), 'utf8'),
+    '{"name":"jest"}',
+    'the shared cache is untouched',
+  )
+  await runReference(repo, makeSubject(), 1, { ...options, keepTree: true })
+  assert.ok((await stat(path.join(dir, 'cache'))).isDirectory(), 'keepTree keeps the copy as well')
+})
+
+test('under the Seatbelt wrap the cache is a link to its real path', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  const dir = path.join(paths.runs, 'demo', '1')
+  let linked = ''
+  await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    isolation: SEATBELT_HOST,
+    runSubject: async () => {
+      assert.ok((await lstat(path.join(dir, 'cache'))).isSymbolicLink())
+      linked = await realpath(path.join(dir, 'cache'))
+      return subjectResult()
+    },
+  })
+  assert.equal(linked, await realpath(paths.cache))
+})
+
+test('a missing cache that the installed tree links into fails the run and says to install again', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  await writeFile(
+    paths.installFiles,
+    'l\tpackages/pkg/node_modules/jest\t../../../../cache/links/jest\n',
+  )
+  await rm(paths.cache, { recursive: true })
+  await assert.rejects(
+    runReference(repo, makeSubject(), 1, {
+      workRoot: work,
+      deps: fakeDeps(() => undefined, REAL),
+      unsandboxed: true,
+      runSubject: async () => subjectResult(),
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof HarnessError)
+      assert.equal(error.code, 'HARNESS_CORPUS_RUN_FAILED')
+      assert.match(error.message, /install cache is missing/)
+      assert.match(error.message, /corpus install <id>" again/)
+      return true
+    },
+  )
+})
+
+test('a missing cache with no link into it is not an error', async () => {
+  const { repo, work, paths } = await workWithTree()
+  await writeFile(paths.installFiles, 'f\tnode_modules/a\t1\taa\nl\tnode_modules/b\t./a\n')
+  await rm(paths.cache, { recursive: true, force: true })
+  const meta = await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    runSubject: async () => subjectResult(),
+  })
+  assert.equal(meta.subject, 'demo')
+})
+
+test('the run profile reads the cache through the link but never gains write access to it', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  const dir = path.join(paths.runs, 'demo', '1')
+  let profile = ''
+  await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    isolation: SEATBELT_HOST,
+    runSubject: async () => {
+      profile = await readFile(path.join(dir, 'sandbox.sb'), 'utf8')
+      return subjectResult()
+    },
+  })
+  const cache = await realpath(paths.cache)
+  assert.ok(!profile.includes(cache), 'the profile names the cache nowhere')
+  const realDir = await realpath(dir)
+  const writes = profile.split('\n').filter((line) => line.startsWith('(allow file-write*'))
+  assert.ok(
+    writes.some((line) => line.includes(realDir)),
+    'the run directory is writable',
+  )
+  assert.ok(!writes.some((line) => line.includes(cache)), 'the cache is not')
+  assert.ok(!profile.includes(`(deny file-read* (subpath "${cache}`))
 })
 
 test('keepTree leaves the clone, and a re-run replaces the run directory', async () => {

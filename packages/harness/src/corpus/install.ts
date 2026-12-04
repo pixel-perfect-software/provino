@@ -257,6 +257,62 @@ export async function findNodeModules(src: string): Promise<string[]> {
 /** How many files `fingerprintTree` reads at once: a `node_modules` has 100,000 of them. */
 const FINGERPRINT_CONCURRENCY = 32
 
+/** The fingerprint's lines as a file: one per line, the NUL separators written as tabs. */
+export function fingerprintListing(lines: readonly string[]): string {
+  return lines.map((line) => `${line.replaceAll('\0', '\t')}\n`).join('')
+}
+
+/** A listing line starts with its kind and a tab; a path with a newline in it continues on the next line. */
+const LISTING_START = /^[dfl]\t/
+
+/** The recorded listing's entries: lines, with a path's own newline joined back to its entry. */
+function listingEntries(recorded: string): string[] {
+  const entries: string[] = []
+  // The listing ends each entry with a newline, so the text's last one ends the last entry.
+  for (const line of (recorded.endsWith('\n') ? recorded.slice(0, -1) : recorded).split('\n')) {
+    if (LISTING_START.test(line) || entries.length === 0) entries.push(line)
+    else entries[entries.length - 1] += `\n${line}`
+  }
+  return entries.filter((entry) => entry !== '')
+}
+
+/** How many differing paths an error message names. */
+const MAX_NAMED_DIFFS = 20
+
+/**
+ * Which paths differ between the recorded listing and the fresh one, as message text: up to
+ * `MAX_NAMED_DIFFS` removed, added and changed paths (relative to `src`), then how many more.
+ * Entries are compared whole, as the listing writes them, so a path with trailing whitespace, a
+ * tab or a newline is not reported as changed when it did not change.
+ */
+export function describeFingerprintDiff(recorded: string, current: readonly string[]): string {
+  const now = new Map(current.map((line) => [fingerprintListing([line]).slice(0, -1), line]))
+  const before = listingEntries(recorded)
+  const recordedSet = new Set(before)
+  const added = [...now].filter(([entry]) => !recordedSet.has(entry))
+  const pathOf = (line: string): string => line.split('\0')[1] ?? ''
+  const diffs: string[] = []
+  const paired = new Set<string>()
+  for (const entry of before) {
+    if (now.has(entry)) continue
+    // The same path with another kind, size, digest or link text is a change, not a removal.
+    const match = added.find(([text]) => {
+      const file = pathOf(now.get(text) ?? '')
+      const rest = entry.slice(2)
+      return rest === file || rest.startsWith(`${file}\t`)
+    })
+    if (match === undefined) diffs.push(`removed ${entry.split('\t')[1] ?? ''}`)
+    else {
+      paired.add(match[0])
+      diffs.push(`changed ${pathOf(match[1])}`)
+    }
+  }
+  for (const [text, line] of added) if (!paired.has(text)) diffs.push(`added ${pathOf(line)}`)
+  const named = diffs.slice(0, MAX_NAMED_DIFFS).join('\n')
+  const more = diffs.length - MAX_NAMED_DIFFS
+  return more > 0 ? `${named}\n... and ${more} more` : named
+}
+
 /**
  * A hash over every directory, file (size and content) and symbolic link (target) under every
  * `node_modules` in the tree, volatile files aside. Two installs that give the same tree give the
@@ -273,7 +329,12 @@ export async function fingerprintTree(
       file: string,
     ) => Promise<{ readonly size: number; readonly sha256: string }>
   } = {},
-): Promise<{ readonly hash: string; readonly files: number }> {
+): Promise<{
+  readonly hash: string
+  readonly files: number
+  /** Every entry's line, sorted: `kind\0path` plus size and sha256 (files) or target (links). */
+  readonly lines: readonly string[]
+}> {
   const digest = options.digestFile ?? digestFile
   const lines: string[] = []
   const reads: (() => Promise<void>)[] = []
@@ -305,9 +366,10 @@ export async function fingerprintTree(
   await Promise.all(
     Array.from({ length: Math.max(1, options.concurrency ?? FINGERPRINT_CONCURRENCY) }, worker),
   )
+  const sorted = lines.toSorted(compareStrings)
   const hash = createHash('sha256')
-  for (const line of lines.toSorted(compareStrings)) hash.update(`${line}\n`)
-  return { hash: hash.digest('hex'), files: lines.length }
+  for (const line of sorted) hash.update(`${line}\n`)
+  return { hash: hash.digest('hex'), files: sorted.length, lines: sorted }
 }
 
 async function prepareDirs(paths: RepoPaths): Promise<void> {
@@ -456,6 +518,7 @@ export async function installRepo(
     ...(diskMb === undefined ? {} : { diskMb }),
     runnerVersions: versions,
   }
+  await writeFile(paths.installFiles, fingerprintListing(fingerprint.lines))
   await writeFile(paths.installRecord, `${JSON.stringify(record, null, 2)}\n`)
   return record
 }
@@ -552,11 +615,16 @@ export async function reinstallOffline(
   const rebuildMs = result.exitCode === 0 ? await rebuildPackages(repo, plan, deps, wrap) : 0
   const after = await fingerprintTree(paths.src)
   if (result.exitCode !== 0 || after.hash !== recorded.fingerprint) {
+    const listing = result.exitCode === 0 ? await readIfExists(paths.installFiles) : undefined
+    const named =
+      listing === undefined
+        ? ''
+        : `\nChanged paths:\n${describeFingerprintDiff(listing, after.lines)}`
     throw new HarnessError(
       'HARNESS_CORPUS_INSTALL_FAILED',
       result.exitCode === 0
-        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed; the repository is not installed, run "corpus install ${repo.id}" again`
-        : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}\nthe repository is not installed, run "corpus install ${repo.id}" again`,
+        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed, so the repository is not installed; run "corpus install ${repo.id}" again.${named}`
+        : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}\nthe repository is not installed; run "corpus install ${repo.id}" again.`,
     )
   }
   const outcome = {

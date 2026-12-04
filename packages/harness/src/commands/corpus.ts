@@ -441,7 +441,7 @@ async function clean(
       // `fs.rm` inside the harness: the agent sandbox denies `rm -rf` (B16 gap 9).
       const targets = command.everything
         ? [paths.dir]
-        : [paths.src, paths.srcMarker, paths.runs, paths.installRecord]
+        : [paths.src, paths.srcMarker, paths.runs, paths.installRecord, paths.installFiles]
       for (const target of targets) await rm(target, { recursive: true, force: true })
       return `ok   ${repo.id} cleaned${command.everything ? ' (tarball and caches too)' : ''}`
     },
