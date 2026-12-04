@@ -137,6 +137,8 @@ export interface RawFile {
   /** The file-level failure text, `''` when there is none. */
   readonly message: string
   readonly durationMs?: number
+  /** Set when the file is several runner entries and one of them crashed (failed with no tests). */
+  readonly crashed?: true
   /** Builds the file's tests once its identity allocator exists. */
   readonly tests: (allocate: Allocate) => readonly NormalizedTest[]
 }
@@ -198,11 +200,11 @@ function withoutRunnerFrames(message: string): string {
 export function assembleFile(raw: RawFile, conversion: Conversion): NormalizedFile {
   const file = toRelativePath(conversion.options.rootDir, raw.path)
   const tests = raw.tests(identityAllocator(file))
-  const crashed = raw.status === 'failed' && tests.length === 0
+  const crashed = raw.crashed === true || (raw.status === 'failed' && tests.length === 0)
   const status: FileStatus = crashed ? 'crashed' : raw.status
   const failedOutsideTests = raw.status === 'failed' && !tests.some((t) => t.status === 'failed')
   const fileError =
-    failedOutsideTests && raw.message.trim() !== ''
+    (failedOutsideTests || raw.crashed === true) && raw.message.trim() !== ''
       ? errorOf(withoutRunnerFrames(raw.message), conversion)
       : undefined
   return {
