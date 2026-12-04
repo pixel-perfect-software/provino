@@ -29,6 +29,7 @@
         "waitRun": 2
       }
     ],
-    "capture": ["transcript"]
+    "capture": ["transcript"],
+    "keepLines": "^(?:<root>/|\\s+\\S|Test suites:|Tests:)"
   }
 }
