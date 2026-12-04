@@ -325,3 +325,55 @@ describe('an unawaited poll', () => {
     assert.equal(outcome.state(), 'resolved')
   })
 })
+
+describe('a poll whose test has ended, under lateAssertionCounts: running-test', () => {
+  const run = { attempt: 0, repeat: 0 }
+
+  test('a try after the end counts in the running test, and a failed one takes back only that', async () => {
+    const clock = manualClock()
+    const { expect, current, source } = testEngine({
+      policy: POLICY,
+      pollTimers: clock.timers,
+      lateAssertionCounts: 'running-test',
+    })
+    const a = testTask('a')
+    const b = testTask('b')
+    source.begin({ test: a, ...run })
+    current.enter(a)
+    let calls = 0
+    const outcome = watch(poll(expect)(() => ++calls).toBe(3))
+    await clock.move(0)
+    source.end({ test: a, ...run })
+    source.begin({ test: b, ...run })
+    await clock.move(20)
+    await clock.move(20)
+    assert.equal(outcome.state(), 'resolved')
+    assert.equal(source.stateOf('a', run)?.assertionCalls, 0)
+    assert.equal(
+      source.stateOf('b', run)?.assertionCalls,
+      1,
+      'the failed try after the end left none',
+    )
+    assert.equal(source.stateOf('b', run)?.numPassingAsserts, 1)
+  })
+
+  test('per-expect-call: a poll called in an ended test counts in the running test', async () => {
+    const clock = manualClock()
+    const { expect, current, source } = testEngine({
+      policy: { ...POLICY, assertionCalls: 'per-expect-call' },
+      pollTimers: clock.timers,
+      lateAssertionCounts: 'running-test',
+    })
+    const a = testTask('a')
+    const b = testTask('b')
+    source.begin({ test: a, ...run })
+    current.enter(a)
+    source.end({ test: a, ...run })
+    source.begin({ test: b, ...run })
+    const outcome = watch(poll(expect)(() => 1).toBe(1))
+    await clock.move(0)
+    assert.equal(outcome.state(), 'resolved')
+    assert.equal(source.stateOf('a', run)?.assertionCalls, 0)
+    assert.equal(source.stateOf('b', run)?.assertionCalls, 1)
+  })
+})

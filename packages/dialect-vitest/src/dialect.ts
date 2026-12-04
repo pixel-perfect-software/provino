@@ -200,6 +200,8 @@ export const vitestPolicy: PolicyOverrides = {
     matcherNamespace: 'vitest',
     // Not recorded yet (T11.16): the neutral `drop` stands.
     outsideTestCounts: 'drop',
+    // A late assertion counts in the test running then (`expect/policies/late-assertions`).
+    lateAssertionCounts: 'running-test',
     // Vitest counts each `expect()` call (`expect/policies/assertions-per-expect`).
     assertionCalls: 'per-expect-call',
     pollFailsOnTimeout: true,

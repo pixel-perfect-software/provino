@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "expect/policies/late-assertions",
+  "files": [
+    {
+      "file": "late-assertions.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "a late resolves",
+              "leaves its resolves unawaited"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: Promise returned by `expect(actual).resolves.toBe(expected)` was not awaited. This assertion is asynchronous and must be awaited; otherwise, it is not guaranteed to complete before the test finishes:\n\nawait expect(actual).resolves.toBe(expected)",
+              "userFrame": "<root>/late-assertions.test.ts:9:25"
+            }
+          ],
+          "location": {
+            "line": 8,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "a late resolves",
+              "waits, then asserts once"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 12,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "a late assertion in a timer",
+              "leaves a timer that asserts"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 19,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "a late assertion in a timer",
+              "asserts once, then waits"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 25,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "expect.assertions in the next test",
+              "leaves its resolves unawaited"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: Promise returned by `expect(actual).resolves.toBe(expected)` was not awaited. This assertion is asynchronous and must be awaited; otherwise, it is not guaranteed to complete before the test finishes:\n\nawait expect(actual).resolves.toBe(expected)",
+              "userFrame": "<root>/late-assertions.test.ts:33:25"
+            }
+          ],
+          "location": {
+            "line": 32,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "expect.assertions in the next test",
+              "assertions(1) after a late resolves"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 36,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "expect.assertions in the next test",
+              "leaves a timer that asserts"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 42,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "expect.assertions in the next test",
+              "assertions(1) after a timer asserted"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected number of assertions to be 1, but got 2"
+            }
+          ],
+          "location": {
+            "line": 48,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "expect.hasAssertions in the next test",
+              "leaves its resolves unawaited"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: Promise returned by `expect(actual).resolves.toBe(expected)` was not awaited. This assertion is asynchronous and must be awaited; otherwise, it is not guaranteed to complete before the test finishes:\n\nawait expect(actual).resolves.toBe(expected)",
+              "userFrame": "<root>/late-assertions.test.ts:57:25"
+            }
+          ],
+          "location": {
+            "line": 56,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "expect.hasAssertions in the next test",
+              "hasAssertions after a late resolves, with none of its own"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected any number of assertion, but got none",
+              "userFrame": "<root>/late-assertions.test.ts:61:12"
+            }
+          ],
+          "location": {
+            "line": 60,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "expect.hasAssertions in the next test",
+              "leaves a timer that asserts"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 65,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "expect.hasAssertions in the next test",
+              "hasAssertions after a timer asserted, with none of its own"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 71,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "landing in a beforeEach",
+              "leaves a timer that asserts"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 78,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "landing in a beforeEach",
+              "the next test",
+              "assertions(1) after its beforeEach"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected number of assertions to be 1, but got 2"
+            }
+          ],
+          "location": {
+            "line": 89,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "landing between tests",
+              "leaves a timer that asserts"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 97,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "landing between tests",
+              "a beforeAll that waits",
+              "assertions(1) after the beforeAll"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 108,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertions.test.ts",
+            "path": [
+              "after the last test",
+              "leaves a timer that asserts after the last test"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 116,
+            "column": 3
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false
+}

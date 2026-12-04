@@ -29,6 +29,22 @@ export interface ExpectPolicy {
    */
   readonly outsideTestCounts: 'drop' | 'next-test'
   /**
+   * Where an assertion counts when it lands after its own test has ended (after the test's
+   * `onTestFinished` and `onTestFailed` callbacks): an unawaited `.resolves`/`.rejects` that settles
+   * later, or an assertion in a timer or callback the test left. `drop`: in its own test, which has
+   * already reported, so it counts for no test. `running-test`: in the test running when it lands,
+   * its hooks included, if exactly one is, and so does one made outside any test (a timer a
+   * `beforeAll`, a describe body or the module scope left); with none running it counts as an
+   * assertion made outside a test (`outsideTestCounts` decides); with several (concurrent tests) it
+   * stays in its own, so concurrent tests never count each other's. What moves is the call and pass
+   * counts, a failure held back (`expect.soft`, a matcher's `dontThrow()`), and `expect.assertions(n)`
+   * and `expect.hasAssertions()`; the matcher's context stays its own test's.
+   * Jest and Vitest: `running-test` (`fixtures/expect/policies/late-assertions` and
+   * `late-assertion-effects`: both keep one state for the global `expect` that every assertion
+   * counts into). Neutral: `drop`, Provino's own.
+   */
+  readonly lateAssertionCounts: 'drop' | 'running-test'
+  /**
    * What counts as an assertion call (`expect.assertions(n)`, `expect.hasAssertions()`).
    * `per-matcher-call`: each matcher call that returns a result (Jest's `makeThrowingMatcher`).
    * `per-expect-call`: each `expect()`, `expect.soft()` and `expect.poll()` call, whatever runs on

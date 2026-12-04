@@ -397,6 +397,7 @@ interface ExpectPolicy {
     };
     readonly errorShape: "matcher-result" | "assertion-error";
     readonly expand: boolean;
+    readonly lateAssertionCounts: "drop" | "running-test";
     readonly matcherNamespace: string;
     readonly matcherTable: Behaviour<MatcherTableFactory> | null;
     readonly messageArgument: boolean;

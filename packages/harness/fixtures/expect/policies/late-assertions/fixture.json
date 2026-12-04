@@ -1,0 +1,4 @@
+{
+  "description": "Assertions that land after their test has ended: an unawaited .resolves and a timer's assertion, each landing while the next test runs (its body, its beforeEach), in a beforeAll between tests, and after the file's last test (a no-crash check: nothing reads a count made then, in either runner). Jest's one state counts them in the test that is running, or carries them to the next test to end; the effect on that test's passing count, expect.assertions(n) and expect.hasAssertions().",
+  "runners": ["jest", "vitest"]
+}

@@ -31,6 +31,7 @@ export {
 } from './slot.ts'
 export { type SnapshotMatchersOptions, snapshotMatchers } from './snapshot-matchers.ts'
 export {
+  type AttemptRun,
   createStateSource,
   type StateSource,
   type StateSourceOptions,

@@ -140,6 +140,8 @@ test('the B23f keys: per-file patching externals, counts carried to the next tes
   assert.equal(neutralPolicy.module.reevaluatePatchingExternals, false)
   assert.equal(resolved.expect.outsideTestCounts, 'next-test')
   assert.equal(neutralPolicy.expect.outsideTestCounts, 'drop')
+  assert.equal(resolved.expect.lateAssertionCounts, 'running-test')
+  assert.equal(neutralPolicy.expect.lateAssertionCounts, 'drop')
   const turns = resolved.core.boundaryTurns
   assert.deepEqual(
     [

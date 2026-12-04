@@ -172,6 +172,16 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
   const promiseForms = new WeakSet<Matcher>(Object.values(table.promiseMatchers))
 
   const getState = (): MatcherState => source.current()
+  /** One assertion call, into where `source.live` says `state`'s counts go now. */
+  const countCall = (state: MatcherState): void => {
+    source.live(state).assertionCalls++
+  }
+  /** A soft assertion's failure, held back for the test where `source.live` says. */
+  const suppress = (state: MatcherState, failure: unknown): void => {
+    source
+      .live(state)
+      .suppressedErrors.push(failure instanceof Error ? failure : new Error(String(failure)))
+  }
 
   /**
    * One call of a matcher. `settled` is set under `.resolves`/`.rejects` and on a try of
@@ -226,7 +236,10 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         } catch (error) {
           throw anchor(error, at)
         }
-        if (!perExpect) state.assertionCalls++
+        // The counters go where `source.live` says: this state, or under `lateAssertionCounts:
+        // 'running-test'` the running test's once this one's has ended. The context stays the call's.
+        const counts = source.live(state)
+        if (!perExpect) counts.assertionCalls++
         if ((valid.pass && isNot) || (!valid.pass && !isNot)) {
           const message = getMessage(valid, messages.noMessage, at)
           if (assertionError !== undefined) {
@@ -239,7 +252,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
             const thrown =
               settled !== undefined && atRead ? restack(made, settled.error) : anchor(made, at)
             if (throws) throw thrown
-            state.suppressedErrors.push(thrown)
+            counts.suppressedErrors.push(thrown)
             return false
           }
           // The error made at the call (settled or async) takes the message; a sync failure gets
@@ -250,10 +263,10 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
           // The result travels with the error, so a reporter can show its own diff.
           error.matcherResult = { ...valid, message }
           if (throws) throw error
-          state.suppressedErrors.push(error)
+          counts.suppressedErrors.push(error)
           return false
         }
-        state.numPassingAsserts++
+        counts.numPassingAsserts++
         return true
       }
 
@@ -275,7 +288,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         // An `AssertionError` runner's `expect.soft` holds whatever the assertion throws (Vitest's
         // `wrapAssertion`), as the table's own failures are thrown.
         if (soft && assertionError !== undefined) {
-          state.suppressedErrors.push(error instanceof Error ? error : new Error(String(error)))
+          suppress(state, error)
           return undefined
         }
         throw error
@@ -360,9 +373,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
       // A soft assertion never rejects: whatever went wrong is the test's, at its end.
       const outcome = soft
         ? Promise.resolve(chained).then(undefined, (failure: unknown) => {
-            state.suppressedErrors.push(
-              failure instanceof Error ? failure : new Error(String(failure)),
-            )
+            suppress(state, failure)
           })
         : chained
       if (!track) return outcome
@@ -486,7 +497,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
       !atRead && (typeof actual === 'function' || types.isPromise(actual))
         ? capturedError(caller)
         : undefined
-    if (perExpect) getState().assertionCalls++
+    if (perExpect) countCall(getState())
     return assertion({
       actual,
       isNot: false,
@@ -554,7 +565,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
 
   function assertions(expected: number): void {
     const error = anchor(new Error(), assertions)
-    Object.assign(getState(), {
+    Object.assign(source.live(getState()), {
       expectedAssertionsNumber: expected,
       expectedAssertionsNumberError: error,
     })
@@ -563,7 +574,10 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
   function hasAssertions(...args: unknown[]): void {
     const error = anchor(new Error(), hasAssertions)
     anchored(() => messages.ensureNoExpected(args[0], '.hasAssertions'), hasAssertions)
-    Object.assign(getState(), { isExpectingAssertions: true, isExpectingAssertionsError: error })
+    Object.assign(source.live(getState()), {
+      isExpectingAssertions: true,
+      isExpectingAssertionsError: error,
+    })
   }
 
   /** `expect.unreachable(message)`: only on a dialect whose table words it. */
@@ -579,6 +593,8 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         timers: options.pollTimers,
         track,
         state: getState,
+        live: (state) => source.live(state),
+        countCall,
         inTest: () => source.current() !== source.file(),
         hasMatcher: (name) => registry.matchers[name] !== undefined,
         capture: capturedError,

@@ -799,6 +799,7 @@ export function createRuntimeRunner(): WorkerRunner {
       nameSeparator: policy.core.nameSeparator,
       expand: policy.expect.expand,
       outsideTestCounts: policy.expect.outsideTestCounts,
+      lateAssertionCounts: policy.expect.lateAssertionCounts,
     })
     parts.source = source
     const registry = createMatcherRegistry()
@@ -924,6 +925,14 @@ export function createRuntimeRunner(): WorkerRunner {
       activeMocks().beforeEach({}, policy.mock.between)
       if (reinstallLegacy) activeScope().clock?.install()
     })
+    // `expect.lateAssertionCounts: 'running-test'`: the state source keeps which attempts are
+    // running, from their start to their very end (after the test's callbacks).
+    if (policy.expect.lateAssertionCounts === 'running-test') {
+      coreRuntime.onBeforeTryTask(source.begin)
+      coreRuntime.onAttemptEnd((info) => {
+        for (const error of source.end(info)) info.fail(error)
+      })
+    }
     // What `expect` owes a test when its attempt ends (T7.8): soft failures, `expect.assertions`,
     // `hasAssertions`, `requireAssertions` and async assertions nobody awaited. It runs after the
     // last `afterEach` and the teardowns, in the attempt's own async context. Core adds one error

@@ -707,6 +707,43 @@ describe('the end of a test (T7.8)', () => {
       'no assertion': ['pass'],
     })
   })
+
+  it('an assertion an ended test left counts in the running test under lateAssertionCounts', async () => {
+    // The first test chains an assertion on a promise the second test resolves: it runs in the
+    // first test's async context after that test has ended.
+    const late = [
+      'let release',
+      'const gate = new Promise((resolve) => { release = resolve })',
+      "test('leaves an assertion', () => { gate.then(() => expect(1).toBe(1)) })",
+      "test('assertions(2) with one of its own', async () => {",
+      '  expect.assertions(2)',
+      '  expect(2).toBe(2)',
+      '  release()',
+      '  await gate',
+      '})',
+    ].join('\n')
+    const p = await project({ 'late.test.js': late })
+    const run = async (lateAssertionCounts: 'drop' | 'running-test') => {
+      const config = runtimeConfig(p.dir, {
+        policy: runtimePolicy({ expect: { lateAssertionCounts } }),
+      })
+      const { events } = await runJobs({
+        config,
+        jobs: [runtimeJob(config, p.path('late.test.js'))],
+      })
+      return Object.fromEntries(
+        [...resultsByName(events)].map(([name, event]) => [name, event.result.state]),
+      )
+    }
+    assert.deepEqual(await run('running-test'), {
+      'leaves an assertion': 'pass',
+      'assertions(2) with one of its own': 'pass',
+    })
+    assert.deepEqual(await run('drop'), {
+      'leaves an assertion': 'pass',
+      'assertions(2) with one of its own': 'fail',
+    })
+  })
 })
 
 describe('assertion counts of a test with repeats', () => {
