@@ -23,7 +23,7 @@ import { lookup, Resolver } from 'node:dns/promises'
 import { readFileSync, statSync } from 'node:fs'
 import net from 'node:net'
 import { networkInterfaces } from 'node:os'
-import { reachedTlsServer } from './tls-reached.ts'
+import { httpsAttempt as classifiedHttps, sshAttempt } from './probe-attempts.ts'
 
 interface Attempt {
   readonly name: string
@@ -90,18 +90,13 @@ async function dnsAttempt(): Promise<void> {
   await anyConnects([lookup(host), new Resolver({ timeout: 3_000, tries: 1 }).resolve4(host)])
 }
 
-async function httpsAttempt(): Promise<void> {
-  try {
-    const response = await fetch('https://registry.npmjs.org/', {
+function httpsAttempt(): Promise<void> {
+  return classifiedHttps(() =>
+    fetch('https://registry.npmjs.org/', {
       method: 'HEAD',
       signal: AbortSignal.timeout(TIMEOUT_MS),
-    })
-    await response.body?.cancel()
-  } catch (error) {
-    // A network that intercepts TLS answers with its own certificate: the connection reached a
-    // server, which is what the attempt asks.
-    if (!reachedTlsServer(error)) throw error
-  }
+    }),
+  )
 }
 
 async function loopbackAttempt(): Promise<void> {
@@ -169,9 +164,10 @@ await Promise.all([
   ...(container ? [attempt('netns', emptyNamespaceAttempt)] : []),
   attempt('canary', async () => void readFileSync(requiredArgument('--canary'))),
   attempt('ssh', async () =>
-    process.argv.includes('--ssh-stat')
-      ? void statSync(requiredArgument('--ssh'))
-      : void readFileSync(requiredArgument('--ssh')),
+    sshAttempt(process.argv.includes('--ssh-stat'), requiredArgument('--ssh'), {
+      stat: statSync,
+      read: readFileSync,
+    }),
   ),
   attempt('loopback', loopbackAttempt),
 ])
