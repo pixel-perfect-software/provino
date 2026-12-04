@@ -540,7 +540,9 @@ async function setupRead(): Promise<Harness> {
           [
             makeFile('src/a.test.js', [
               makeTest('src/a.test.js', ['a']),
-              makeTest('src/a.test.js', ['b'], { status: candidate ? 'failed' : 'passed' }),
+              makeTest('src/a.test.js', ['b'], {
+                status: candidate ? 'failed' : 'passed',
+              }),
             ]),
           ],
           { suite: subjectOptions.suite },
@@ -579,12 +581,28 @@ test('--candidate provino runs once by default, stores provino-1, prints the par
   assert.match(text(h.out), /read jest-extended provino #1/)
 })
 
+test('--candidate provino marks a read that compared nothing with WARN, and still exits 0', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  // Every reference test is flaky, so none is compared.
+  await writeSubjectFlaky(SUBJECT, ['src/a.test.js::a#0', 'src/a.test.js::b#0'], {
+    workRoot: h.work,
+    corpusDir: h.corpusDir,
+  })
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  const line = h.out.find((part) => part.includes('against jest'))
+  assert.ok(line !== undefined)
+  assert.match(line, /WARN nothing was compared/)
+  assert.match(line, /status 0\/0 \(n\/a\)/)
+})
+
 test('--candidate provino without a reference run is an error naming what to run first', async () => {
   const h = await setupRead()
   assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 1)
   assert.match(
     text(h.err),
-    /no reference run 1 to read Provino against; run "corpus run jest-extended" first/,
+    /reference run 1 is missing; run "corpus run jest-extended" \(or --force to redo all three\)/,
   )
   assert.deepEqual(h.started, [], 'nothing ran')
 })
@@ -593,8 +611,10 @@ test('--candidate provino without a flaky list is an error, not an empty list', 
   const h = await setupRead()
   assert.equal(await h.run('run', REPO), 0)
   await rm0(path.join(h.corpusDir, SUBJECT, 'flaky.json'))
+  const startedBefore = h.started.length
   assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 1)
   assert.match(text(h.err), /no flaky\.json/)
+  assert.equal(h.started.length, startedBefore, 'no candidate run started before the check')
 })
 
 test('--candidate is for run, takes provino only, and takes any run count', () => {

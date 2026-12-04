@@ -277,8 +277,18 @@ async function run(
           failures++
           io.out(`FAIL ${subject.id} provino\n`)
           io.err(
-            `${subject.id}: no reference run ${REFERENCE_RUN} to read Provino against; run "corpus run ${subject.id}" first\n`,
+            `${subject.id}: reference run ${REFERENCE_RUN} is missing; run "corpus run ${subject.id}" (or --force to redo all three)\n`,
           )
+          continue
+        }
+        try {
+          // The read needs the subject's inputs; fail before any candidate run starts.
+          await readSubjectInputs(subject, today({}, env.now), env.corpusDir)
+        } catch (error) {
+          if (!(error instanceof HarnessError)) throw error
+          failures++
+          io.out(`FAIL ${subject.id} provino\n`)
+          io.err(`${failureText(error)}\n`)
           continue
         }
       }

@@ -38,6 +38,11 @@ function percent(part: number, whole: number): string {
   return whole === 0 ? 'n/a' : `${((part / whole) * 100).toFixed(1)}%`
 }
 
+/** `matched/whole (pct)`, with `n/a` for a zero denominator. */
+function figure(matched: number, whole: number): string {
+  return whole === 0 ? `${matched}/0 (n/a)` : `${matched}/${whole} (${percent(matched, whole)})`
+}
+
 /**
  * Reads reference run 1 and candidate run `n` of a subject, diffs them (exact messages, console
  * off because the candidate's Jest-format document carries none, no calibration) and saves the
@@ -55,7 +60,7 @@ export async function candidateParity(
   if (!(await hasRun(paths, subject.id, REFERENCE_RUN))) {
     throw new HarnessError(
       'HARNESS_CORPUS_GATE_INPUT',
-      `${subject.id}: no reference run ${REFERENCE_RUN} to read Provino against; run "corpus run ${subject.id}" first`,
+      `${subject.id}: reference run ${REFERENCE_RUN} is missing; run "corpus run ${subject.id}" (or --force to redo all three)`,
     )
   }
   const refFile = runFile(paths, subject.id, REFERENCE_RUN)
@@ -74,13 +79,18 @@ export async function candidateParity(
   const { counts } = report
   const line = [
     `read ${subject.id} provino #${n} against jest #${REFERENCE_RUN}:`,
-    `status ${counts.statusMatched}/${counts.comparedTests} (${percent(counts.statusMatched, counts.comparedTests)}),`,
-    `message ${counts.messageMatched}/${counts.failedInBoth},`,
-    `snapshot ${counts.snapshotMatched}/${counts.snapshotFiles},`,
+    `status ${figure(counts.statusMatched, counts.comparedTests)},`,
+    `message ${figure(counts.messageMatched, counts.failedInBoth)},`,
+    `snapshot ${figure(counts.snapshotMatched, counts.snapshotFiles)},`,
     `compared ${counts.comparedTests} of ${counts.referenceTests} tests,`,
     `excluded ${percent(counts.excluded, counts.referenceTests)},`,
     `unexplained diffs ${report.diffs.length} (${tally(report.diffs.map((diff) => diff.kind))}),`,
     `report ${reportPath}`,
   ].join(' ')
-  return { report, reportPath, line }
+  // Informational like the rest of the read: nothing compared is a marker, not a failure.
+  const warned =
+    counts.referenceTests > 0 && counts.comparedTests === 0
+      ? `WARN nothing was compared (0 of ${counts.referenceTests} reference tests); ${line}`
+      : line
+  return { report, reportPath, line: warned }
 }

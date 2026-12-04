@@ -5,6 +5,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import type { NormalizedRun, TestStatus } from '@provino/types'
 import { HarnessError } from '../errors.ts'
 import { isNotFound, isRecord, readIfExists } from '../internal/guards.ts'
@@ -90,6 +91,8 @@ export interface RunReferenceOptions {
    * less `provinoRefuses`. `from` is where the bin is resolved from; default: this package.
    */
   readonly candidate?: { readonly from?: string }
+  /** The command-line parser that says what `provino jest` refuses (tests only). Default: the Jest dialect's. */
+  readonly parseCli?: typeof parseJestCli
   /** Keep the clone after the run (for looking at what a test left behind). */
   readonly keepTree?: boolean
   readonly now?: () => Date
@@ -337,16 +340,67 @@ function withPnpmNodePath(
   }
 }
 
+/** The flags `provino jest` refuses on `argv`, and its positionals, as the parser reads them. */
+function parsedRefusals(
+  argv: readonly string[],
+  parse: typeof parseJestCli,
+): { refused: Set<string>; positionals: string } | undefined {
+  try {
+    const parsed = parse(argv)
+    const refused = new Set<string>()
+    for (const diagnostic of parsed.diagnostics) {
+      if (
+        diagnostic.level === 'error' &&
+        diagnostic.code === 'JEST_CLI_UNSUPPORTED' &&
+        diagnostic.key !== undefined
+      )
+        refused.add(diagnostic.key)
+    }
+    return { refused, positionals: JSON.stringify(parsed.argv._) }
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * `provino jest`'s arguments for a subject: its `argv` without the flags the manifest says
- * `provino jest` refuses (`--flag` and `--flag=value`).
+ * `provino jest`'s arguments for a subject: its `argv` without the options the manifest says
+ * `provino jest` refuses. What to drop comes from the dialect's own parser, the one that checks
+ * `provinoRefuses`: for each token, the shortest run of tokens whose removal makes the parser stop
+ * reporting a refused option and leaves its positionals (the test path patterns) as they were. So
+ * an alias (`-u`), the kebab-case spelling, `--flag=value` and `--flag value` all go, with the
+ * value token, and a test path pattern beside them stays.
  * @public
  */
-export function candidateArgv(subject: Pick<CorpusSubject, 'argv' | 'provinoRefuses'>): string[] {
-  const refused = (subject.provinoRefuses ?? []).map((entry) => entry.flag)
-  return subject.argv.filter(
-    (arg) => !refused.some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
-  )
+export function candidateArgv(
+  subject: Pick<CorpusSubject, 'argv' | 'provinoRefuses'>,
+  parse: typeof parseJestCli = parseJestCli,
+): string[] {
+  const refusedNames = new Set((subject.provinoRefuses ?? []).map((entry) => entry.flag))
+  let argv = [...subject.argv]
+  if (refusedNames.size === 0) return argv
+  for (;;) {
+    const before = parsedRefusals(argv, parse)
+    if (before === undefined) return argv
+    const targets = [...before.refused].filter((flag) => refusedNames.has(flag))
+    if (targets.length === 0) return argv
+    let dropped = false
+    scan: for (let length = 1; length <= argv.length; length++) {
+      for (let index = 0; index + length <= argv.length; index++) {
+        const rest = [...argv.slice(0, index), ...argv.slice(index + length)]
+        const after = parsedRefusals(rest, parse)
+        if (
+          after !== undefined &&
+          after.positionals === before.positionals &&
+          targets.some((flag) => !after.refused.has(flag))
+        ) {
+          argv = rest
+          dropped = true
+          break scan
+        }
+      }
+    }
+    if (!dropped) return argv
+  }
 }
 
 /**
@@ -433,7 +487,7 @@ export async function runReference(
       cwd: path.join(tree, subject.cwd),
       rootDir: tree,
       extraRoots,
-      argv: candidate === undefined ? subject.argv : candidateArgv(subject),
+      argv: candidate === undefined ? subject.argv : candidateArgv(subject, options.parseCli),
       ...(candidate === undefined ? {} : { from: candidate.from ?? harnessPackageDir() }),
       env,
       suite: subject.id,

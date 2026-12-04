@@ -204,7 +204,8 @@ export const USAGE: string = `Usage: provino-harness <command> [options]
                 from source) in the same kind of clone instead, with the subject's argv less the
                 flags provino refuses, stores it as runs/<subject>/provino-<n> (--runs defaults to
                 1) and prints one parity line against reference run 1 (saved as parity.json there).
-                Informational: exits 0 when the runs worked even below parity 1, 1 for a failed run
+                Informational: exits 0 when the runs worked even below parity 1 (a line with WARN means
+                nothing was compared), 1 for a failed run
                 or a missing reference run or flaky.json, 2 for bad usage.
            flaky                       Write corpus/<subject>/flaky.json from the runs.
            self-diff [--today <date>]  Run 1 against runs 2 and 3, exact, console on, R2's limits.

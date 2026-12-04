@@ -15,6 +15,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
 import { runProcess } from '../run-process.ts'
@@ -719,18 +720,66 @@ test('listRuns names the finished runs in order; hasRun and readRunMeta agree', 
   assert.deepEqual(await listRuns(paths, 'demo'), [2, 3])
 })
 
+// No option is refused today, so the parser is the real one made to refuse the named options.
+const refusing =
+  (...names: string[]): typeof parseJestCli =>
+  (args) => {
+    const parsed = parseJestCli(args)
+    const given = (name: string): boolean => {
+      const value: unknown = Reflect.get(parsed.argv, name)
+      return value !== undefined && value !== false
+    }
+    return {
+      argv: parsed.argv,
+      diagnostics: names.filter(given).map((name) => ({
+        level: 'error' as const,
+        code: 'JEST_CLI_UNSUPPORTED',
+        key: `--${name}`,
+        message: `--${name} is not supported yet`,
+      })),
+    }
+  }
+
 test('candidateArgv drops the flags provino jest refuses, bare or with a value', () => {
   assert.deepEqual(
-    candidateArgv({
-      argv: ['--ci', '--watchAll', '--maxWorkers=2', 'src/a.test.js'],
-      provinoRefuses: [
-        { flag: '--watchAll', reason: 'no watch' },
-        { flag: '--maxWorkers', reason: 'read' },
-      ],
-    }),
+    candidateArgv(
+      {
+        argv: ['--ci', '--watchAll', '--maxWorkers=2', 'src/a.test.js'],
+        provinoRefuses: [
+          { flag: '--watchAll', reason: 'no watch' },
+          { flag: '--maxWorkers', reason: 'read' },
+        ],
+      },
+      refusing('watchAll', 'maxWorkers'),
+    ),
     ['--ci', 'src/a.test.js'],
   )
   assert.deepEqual(candidateArgv({ argv: ['--ci'] }), ['--ci'])
+})
+
+test('candidateArgv drops a refused option by the parser: alias, kebab-case, separate value, with a test path kept', () => {
+  const drop = (argv: string[], name: string): string[] =>
+    candidateArgv(
+      { argv, provinoRefuses: [{ flag: `--${name}`, reason: 'refused' }] },
+      refusing(name),
+    )
+  assert.deepEqual(drop(['--ci', '-u', 'src/a.test.js'], 'updateSnapshot'), [
+    '--ci',
+    'src/a.test.js',
+  ])
+  assert.deepEqual(drop(['--update-snapshot', 'src/a.test.js'], 'updateSnapshot'), [
+    'src/a.test.js',
+  ])
+  assert.deepEqual(drop(['--maxWorkers', '2', 'src/a.test.js'], 'maxWorkers'), ['src/a.test.js'])
+  assert.deepEqual(drop(['-w', '2', '--ci', 'src/a.test.js'], 'maxWorkers'), [
+    '--ci',
+    'src/a.test.js',
+  ])
+  assert.deepEqual(drop(['--max-workers=2', '--ci', 'src/a.test.js'], 'maxWorkers'), [
+    '--ci',
+    'src/a.test.js',
+  ])
+  assert.deepEqual(drop(['--ci', 'src/a.test.js'], 'maxWorkers'), ['--ci', 'src/a.test.js'])
 })
 
 test('a candidate run runs provino jest from the given checkout in provino-<n>, beside the reference runs', async () => {
@@ -746,6 +795,7 @@ test('a candidate run runs provino jest from the given checkout in provino-<n>, 
     unsandboxed: true,
     now: NOW,
     candidate: { from: '/a/checkout' },
+    parseCli: refusing('watchAll'),
     runSubject: async (options) => {
       seen.push(options)
       return subjectResult({ runnerVersion: '0.1.0' })
