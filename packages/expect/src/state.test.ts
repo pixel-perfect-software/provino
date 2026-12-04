@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict'
+import type { TestTask } from '@provino/types'
 import { test } from 'provino'
 import { manualCurrentTest, testTask } from './internal/test-support.ts'
-import { createStateSource } from './state.ts'
+import { createStateSource, type StateSourceOptions } from './state.ts'
 
-const setup = () => {
+/** A source over a manual current-test lookup, with `options` over the defaults. */
+const sourceWith = (options: Partial<StateSourceOptions> = {}) => {
   const current = manualCurrentTest()
-  const source = createStateSource(current, { nameSeparator: ' ', expand: true })
+  const source = createStateSource(current, { nameSeparator: ' ', expand: true, ...options })
   return { current, source }
 }
 
 test('outside a test the file state is current, with expand and fresh counters', () => {
-  const { source } = setup()
+  const { source } = sourceWith()
   assert.equal(source.current(), source.file())
   assert.deepEqual(source.current(), {
     assertionCalls: 0,
@@ -24,7 +26,7 @@ test('outside a test the file state is current, with expand and fresh counters',
 })
 
 test('each test gets its own state, named by the separator', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   const a = testTask('a', ['suite', 'a'])
   const b = testTask('b', ['suite', 'b'])
   current.enter(a)
@@ -40,7 +42,7 @@ test('each test gets its own state, named by the separator', () => {
 })
 
 test('a new attempt of the same test starts over', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   const a = testTask('a')
   current.enter(a, 0)
   source.current().assertionCalls = 2
@@ -49,7 +51,7 @@ test('a new attempt of the same test starts over', () => {
 })
 
 test('each repeat of a test starts over, as Vitest resets state per try', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   const a = testTask('a')
   current.enter(a, 0, 0)
   source.current().assertionCalls = 1
@@ -60,7 +62,7 @@ test('each repeat of a test starts over, as Vitest resets state per try', () => 
 })
 
 test('an earlier attempt still running never replaces the live attempt`s state', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   const a = testTask('a')
   current.enter(a, 1)
   source.current().assertionCalls = 2
@@ -74,7 +76,7 @@ test('an earlier attempt still running never replaces the live attempt`s state',
 })
 
 test('stateOf names the run: one that never read state has none', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   const a = testTask('a')
   current.enter(a, 0)
   source.current().numPassingAsserts = 1
@@ -84,7 +86,7 @@ test('stateOf names the run: one that never read state has none', () => {
 })
 
 test('a test starts from the file state: keys carry, counters and expectation errors reset', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   Object.assign(source.file(), {
     custom: 'from beforeAll',
     assertionCalls: 7,
@@ -105,7 +107,7 @@ test('a test starts from the file state: keys carry, counters and expectation er
 })
 
 test('a key a test sets stays in that test', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   current.enter(testTask('a'))
   source.current().custom = 1
   current.enter(testTask('b'))
@@ -114,7 +116,7 @@ test('a key a test sets stays in that test', () => {
 })
 
 test('startFile gives a fresh file state with testPath and drops the tests', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   current.enter(testTask('a'))
   source.current().assertionCalls = 1
   source.startFile('/x/a.test.ts')
@@ -125,20 +127,10 @@ test('startFile gives a fresh file state with testPath and drops the tests', () 
   assert.equal(source.current().testPath, '/x/a.test.ts')
 })
 
-const carrying = () => {
-  const current = manualCurrentTest()
-  const source = createStateSource(current, {
-    nameSeparator: ' ',
-    expand: false,
-    outsideTestCounts: 'next-test',
-  })
-  return { current, source }
-}
-
 const first = { attempt: 0, repeat: 0 }
 
 test('next-test: the next attempt takes the counters made outside a test, the file state is zeroed', () => {
-  const { current, source } = carrying()
+  const { current, source } = sourceWith({ outsideTestCounts: 'next-test' })
   const file = source.file()
   const held = new Error('held')
   file.assertionCalls = 2
@@ -167,7 +159,7 @@ test('next-test: the next attempt takes the counters made outside a test, the fi
 })
 
 test('next-test: counters carry once, two attempts in a row, and are never taken back', () => {
-  const { current, source } = carrying()
+  const { current, source } = sourceWith({ outsideTestCounts: 'next-test' })
   source.file().numPassingAsserts = 1
   current.enter(testTask('a'))
   source.current().numPassingAsserts += 1
@@ -182,7 +174,7 @@ test('next-test: counters carry once, two attempts in a row, and are never taken
 })
 
 test('next-test: a retry attempt is a state of its own and takes only what came after', () => {
-  const { current, source } = carrying()
+  const { current, source } = sourceWith({ outsideTestCounts: 'next-test' })
   source.file().assertionCalls = 1
   const a = testTask('a')
   current.enter(a, 0)
@@ -196,7 +188,7 @@ test('next-test: a retry attempt is a state of its own and takes only what came 
 })
 
 test('next-test: a concurrent pair, the first attempt made takes the counters', () => {
-  const { current, source } = carrying()
+  const { current, source } = sourceWith({ outsideTestCounts: 'next-test' })
   source.file().assertionCalls = 1
   const a = testTask('a')
   const b = testTask('b')
@@ -209,7 +201,7 @@ test('next-test: a concurrent pair, the first attempt made takes the counters', 
 })
 
 test('next-test: stateOf is a pure lookup, so a read moves no counts', () => {
-  const { source } = carrying()
+  const { source } = sourceWith({ outsideTestCounts: 'next-test' })
   source.file().assertionCalls = 3
   assert.equal(source.stateOf('a', first), undefined)
   assert.equal(source.file().assertionCalls, 3)
@@ -217,7 +209,7 @@ test('next-test: stateOf is a pure lookup, so a read moves no counts', () => {
 })
 
 test('next-test: settle gives an attempt that counted nothing the counters at its end', () => {
-  const { source } = carrying()
+  const { source } = sourceWith({ outsideTestCounts: 'next-test' })
   const file = source.file()
   file.isExpectingAssertions = true
   const state = source.settle('a', first)
@@ -231,7 +223,7 @@ test('next-test: settle gives an attempt that counted nothing the counters at it
 })
 
 test('next-test: counts left after an attempt settled empty reach the next attempt, not a later read of it', () => {
-  const { current, source } = carrying()
+  const { current, source } = sourceWith({ outsideTestCounts: 'next-test' })
   assert.equal(source.settle('a', first), undefined)
   source.file().numPassingAsserts = 1
   assert.equal(source.stateOf('a', first), undefined)
@@ -240,7 +232,7 @@ test('next-test: counts left after an attempt settled empty reach the next attem
 })
 
 test('next-test: counts that land in the file state after an attempt that had a state of its own go to the next attempt', () => {
-  const { current, source } = carrying()
+  const { current, source } = sourceWith({ outsideTestCounts: 'next-test' })
   const a = testTask('a')
   current.enter(a, 0)
   source.current().numPassingAsserts = 1
@@ -255,7 +247,7 @@ test('next-test: counts that land in the file state after an attempt that had a 
 })
 
 test('drop: the counters made outside a test reach no test', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   const file = source.file()
   file.assertionCalls = 2
   file.isExpectingAssertions = true
@@ -267,7 +259,7 @@ test('drop: the counters made outside a test reach no test', () => {
 })
 
 test('the last-frame cache follows frames, and startFile clears it even for the same frame', () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   const a = testTask('a')
   const b = testTask('b')
   current.enter(a)
@@ -285,27 +277,20 @@ test('the last-frame cache follows frames, and startFile clears it even for the 
   assert.equal(next.testPath, '/next.test.ts')
 })
 
-const late = (outsideTestCounts: 'drop' | 'next-test' = 'drop') => {
-  const current = manualCurrentTest()
-  const source = createStateSource(current, {
-    nameSeparator: ' ',
-    expand: false,
-    outsideTestCounts,
-    lateAssertionCounts: 'running-test',
-  })
-  return { current, source }
-}
-const RUN = { attempt: 0, repeat: 0 }
+const late = (outsideTestCounts: 'drop' | 'next-test' = 'drop') =>
+  sourceWith({ outsideTestCounts, lateAssertionCounts: 'running-test' })
+const runOf = (task: TestTask) => ({ test: task, ...first })
 
 test("running-test: an assertion in an ended test's context counts in the one test running", () => {
   const { current, source } = late()
   const a = testTask('a')
   const b = testTask('b')
-  source.begin(a, RUN)
+  source.begin(runOf(a))
   current.enter(a)
   source.current().assertionCalls = 1
-  const own = source.settle('a', RUN)
-  source.begin(b, RUN)
+  const own = source.settle('a', first)
+  source.end(runOf(a))
+  source.begin(runOf(b))
   current.enter(b)
   source.current().assertionCalls = 1
   // A timer test a left: its frame is a's, which has ended. Its context stays a's; its count moves.
@@ -313,58 +298,84 @@ test("running-test: an assertion in an ended test's context counts in the one te
   assert.equal(source.current(), own)
   source.live(source.current()).assertionCalls++
   assert.equal(own?.assertionCalls, 1)
-  assert.equal(source.stateOf('b', RUN)?.assertionCalls, 2)
+  assert.equal(source.stateOf('b', first)?.assertionCalls, 2)
 })
 
 test('running-test: a test that asserted nothing has an ended state, so its timer never makes one', () => {
   const { current, source } = late()
   const a = testTask('a')
   const b = testTask('b')
-  source.begin(a, RUN)
-  assert.equal(source.settle('a', RUN)?.currentTestName, 'a')
-  source.begin(b, RUN)
+  source.begin(runOf(a))
+  source.end(runOf(a))
+  assert.equal(source.stateOf('a', first)?.currentTestName, 'a')
+  source.begin(runOf(b))
   current.enter(a)
   source.live(source.current()).assertionCalls++
-  assert.equal(source.stateOf('a', RUN)?.assertionCalls, 0)
+  assert.equal(source.stateOf('a', first)?.assertionCalls, 0)
   // b had made no state: the late assertion makes it, as b's own first one would.
-  assert.equal(source.stateOf('b', RUN)?.assertionCalls, 1)
-  assert.equal(source.stateOf('b', RUN)?.currentTestName, 'b')
+  assert.equal(source.stateOf('b', first)?.assertionCalls, 1)
+  assert.equal(source.stateOf('b', first)?.currentTestName, 'b')
 })
 
 test('running-test: live redirects a state taken at the call once its test has ended', () => {
   const { current, source } = late()
   const a = testTask('a')
   const b = testTask('b')
-  source.begin(a, RUN)
+  source.begin(runOf(a))
   current.enter(a)
   const taken = source.current()
   assert.equal(source.live(taken), taken)
-  source.settle('a', RUN)
-  source.begin(b, RUN)
-  assert.equal(source.live(taken), source.stateOf('b', RUN))
+  source.end(runOf(a))
+  source.begin(runOf(b))
+  assert.equal(source.live(taken), source.stateOf('b', first))
+})
+
+test('running-test: a run is its own from settle to end, so its onTestFinished counts in it', () => {
+  const { current, source } = late()
+  const a = testTask('a')
+  source.begin(runOf(a))
+  current.enter(a)
+  const own = source.current()
+  source.settle('a', first)
+  // The callbacks run after the end-of-test check: still a's run, so a's counts and failures.
+  source.live(own).assertionCalls++
+  const failure = new Error('soft, in onTestFinished')
+  source.live(own).suppressedErrors.push(failure)
+  assert.equal(own.assertionCalls, 1)
+  // `end` hands back what was held back after the check, so the attempt still fails with it.
+  assert.deepEqual(source.end(runOf(a)), [failure])
+  assert.deepEqual(own.suppressedErrors, [])
+  assert.deepEqual(source.end(runOf(a)), [])
+})
+
+test('running-test: an assertion outside any test counts in the one test running', () => {
+  const { current, source } = late()
+  const b = testTask('b')
+  // A timer a beforeAll, a describe body or the module scope left: its frame is no test's.
+  source.begin(runOf(b))
+  current.enter(null)
+  assert.equal(source.live(source.file()), source.stateOf('b', first))
+  source.end(runOf(b))
+  assert.equal(source.live(source.file()), source.file())
 })
 
 test('running-test: with no test running it counts outside a test, which next-test carries on', () => {
-  const carried = late('next-test')
   const a = testTask('a')
-  carried.source.begin(a, RUN)
-  carried.current.enter(a)
-  carried.source.settle('a', RUN)
-  carried.source.live(carried.source.current()).assertionCalls++
-  assert.equal(carried.source.file().assertionCalls, 1)
   const b = testTask('b')
-  carried.source.begin(b, RUN)
-  carried.current.enter(b)
-  assert.equal(carried.source.current().assertionCalls, 1)
-
-  const dropped = late('drop')
-  dropped.source.begin(a, RUN)
-  dropped.current.enter(a)
-  dropped.source.settle('a', RUN)
-  dropped.source.live(dropped.source.current()).assertionCalls++
-  dropped.source.begin(b, RUN)
-  dropped.current.enter(b)
-  assert.equal(dropped.source.current().assertionCalls, 0)
+  for (const [outside, carried] of [
+    ['next-test', 1],
+    ['drop', 0],
+  ] as const) {
+    const { current, source } = late(outside)
+    source.begin(runOf(a))
+    current.enter(a)
+    source.end(runOf(a))
+    source.live(source.current()).assertionCalls++
+    assert.equal(source.file().assertionCalls, 1)
+    source.begin(runOf(b))
+    current.enter(b)
+    assert.equal(source.current().assertionCalls, carried, outside)
+  }
 })
 
 test("running-test: with several tests running it stays in its own, so concurrent tests never count each other's", () => {
@@ -372,10 +383,10 @@ test("running-test: with several tests running it stays in its own, so concurren
   const a = testTask('a')
   const b = testTask('b')
   const c = testTask('c')
-  for (const task of [a, b, c]) source.begin(task, RUN)
+  for (const task of [a, b, c]) source.begin(runOf(task))
   current.enter(a)
   const own = source.current()
-  source.settle('a', RUN)
+  source.end(runOf(a))
   current.enter(b)
   source.current()
   current.enter(c)
@@ -383,24 +394,27 @@ test("running-test: with several tests running it stays in its own, so concurren
   current.enter(a)
   source.live(source.current()).assertionCalls++
   assert.equal(own.assertionCalls, 1)
-  assert.equal(source.stateOf('b', RUN)?.assertionCalls, 0)
-  assert.equal(source.stateOf('c', RUN)?.assertionCalls, 0)
+  assert.equal(source.stateOf('b', first)?.assertionCalls, 0)
+  assert.equal(source.stateOf('c', first)?.assertionCalls, 0)
+  assert.equal(source.live(source.file()), source.file())
 })
 
 test("drop: an assertion in an ended test's context stays in that test's state", () => {
-  const { current, source } = setup()
+  const { current, source } = sourceWith()
   const a = testTask('a')
   const b = testTask('b')
-  source.begin(a, RUN)
+  source.begin(runOf(a))
   current.enter(a)
   const own = source.current()
-  source.settle('a', RUN)
-  source.begin(b, RUN)
+  source.settle('a', first)
+  assert.deepEqual(source.end(runOf(a)), [])
+  source.begin(runOf(b))
   current.enter(b)
   source.current()
   current.enter(a)
   source.live(source.current()).assertionCalls++
   assert.equal(own.assertionCalls, 1)
-  assert.equal(source.stateOf('b', RUN)?.assertionCalls, 0)
+  assert.equal(source.stateOf('b', first)?.assertionCalls, 0)
   assert.equal(source.live(own), own)
+  assert.equal(source.live(source.file()), source.file())
 })

@@ -910,11 +910,14 @@ export function createRuntimeRunner(): WorkerRunner {
     coreRuntime.onBeforeTryTask(() => {
       activeMocks().beforeEach({}, policy.mock.between)
     })
-    // The state source hears each attempt start, so an assertion that lands after its own test
-    // ended can count in the one running then (`expect.lateAssertionCounts`).
-    coreRuntime.onBeforeTryTask(({ test, attempt, repeat }) => {
-      source.begin(test, { attempt, repeat })
-    })
+    // `expect.lateAssertionCounts: 'running-test'`: the state source keeps which attempts are
+    // running, from their start to their very end (after the test's callbacks).
+    if (policy.expect.lateAssertionCounts === 'running-test') {
+      coreRuntime.onBeforeTryTask(source.begin)
+      coreRuntime.onAttemptEnd((info) => {
+        for (const error of source.end(info)) info.fail(error)
+      })
+    }
     // What `expect` owes a test when its attempt ends (T7.8): soft failures, `expect.assertions`,
     // `hasAssertions`, `requireAssertions` and async assertions nobody awaited. It runs after the
     // last `afterEach` and the teardowns, in the attempt's own async context. Core adds one error

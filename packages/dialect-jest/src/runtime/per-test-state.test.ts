@@ -53,6 +53,7 @@ test('control: one shared state, reset as each test starts (as in Jest), miscoun
     file: () => shared,
     startFile: () => {},
     begin: () => {},
+    end: () => [],
     live: () => shared,
     stateOf: () => shared,
     settle: () => shared,

@@ -84,9 +84,12 @@ export async function runPolicyFile(
       policy: run.expect,
       hasAssertionsWhenFailed: run.core.errors.hasAssertionsWhenFailed,
     })
-    runtime.onBeforeTryTask(({ test, attempt, repeat }) => {
-      source.begin(test, { attempt, repeat })
-    })
+    if (run.expect.lateAssertionCounts === 'running-test') {
+      runtime.onBeforeTryTask(source.begin)
+      runtime.onAttemptEnd((info) => {
+        for (const error of source.end(info)) info.fail(error)
+      })
+    }
     runtime.onAfterTryTask(({ test, attempt, repeat, failed, fail }) => {
       for (const error of endOfTest({ test, attempt, repeat, failed })) fail(error)
     })

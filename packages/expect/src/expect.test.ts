@@ -735,3 +735,41 @@ describe('the table hooks and the assertion count (B25b review)', () => {
     assert.equal(source.current().assertionCalls, 2)
   })
 })
+
+describe('an assertion whose test has ended, under lateAssertionCounts: running-test', () => {
+  const run = { attempt: 0, repeat: 0 }
+
+  test('expect.assertions and hasAssertions set the running test, as both runners do', () => {
+    const { expect, current, source } = testEngine({ lateAssertionCounts: 'running-test' })
+    const a = testTask('a')
+    const b = testTask('b')
+    source.begin({ test: a, ...run })
+    current.enter(a)
+    source.end({ test: a, ...run })
+    source.begin({ test: b, ...run })
+    // A timer test a left calls them: its context is a's, which has ended.
+    expect.assertions(3)
+    expect.hasAssertions()
+    assert.equal(source.stateOf('b', run)?.expectedAssertionsNumber, 3)
+    assert.equal(source.stateOf('b', run)?.isExpectingAssertions, true)
+    assert.equal(source.stateOf('a', run)?.expectedAssertionsNumber, null)
+    assert.equal(source.stateOf('a', run)?.isExpectingAssertions, false)
+  })
+
+  test('a soft failure is held back for the running test', () => {
+    const { expect, current, source } = testEngine({
+      policy: { soft: true },
+      lateAssertionCounts: 'running-test',
+    })
+    assert.ok(expect.soft, 'expect.soft is there')
+    const a = testTask('a')
+    const b = testTask('b')
+    source.begin({ test: a, ...run })
+    current.enter(a)
+    source.end({ test: a, ...run })
+    source.begin({ test: b, ...run })
+    expect.soft(1).toBe(2)
+    assert.equal(source.stateOf('b', run)?.suppressedErrors.length, 1)
+    assert.equal(source.stateOf('a', run)?.suppressedErrors.length, 0)
+  })
+})
