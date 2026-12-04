@@ -1,5 +1,6 @@
 // The public API of @provino/env-shared.
 import {
+  callerFileName,
   leakReport,
   linkWindowRoots,
   type Populated,
@@ -9,6 +10,11 @@ import {
   snapshotProperties,
 } from '@provino/env-shared'
 import { expectTypeOf } from 'expect-type'
+
+expectTypeOf(callerFileName).parameter(0).toEqualTypeOf<() => unknown>()
+expectTypeOf(callerFileName).returns.toEqualTypeOf<string | undefined>()
+// @ts-expect-error: the getter is a function, not a name
+callerFileName('populate')
 
 expectTypeOf(populateGlobal).parameter(0).toEqualTypeOf<object>()
 expectTypeOf(populateGlobal).parameter(1).toEqualTypeOf<object>()

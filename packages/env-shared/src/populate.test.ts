@@ -5,6 +5,7 @@ import { createContext, runInContext } from 'node:vm'
 import { GlobalWindow } from 'happy-dom'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it } from 'provino'
+import { callerFileName } from './caller.ts'
 import { populateGlobal, windowKeyComputations } from './populate.ts'
 
 type Loose = Record<string | symbol, unknown>
@@ -384,7 +385,10 @@ describe('nodeInternalKeys', () => {
   }
   const NodeFile = globalThis.File
   const NodeFormData = globalThis.FormData
-  // Taken now: the vendored key list holds `Blob`, so a window without one populates it as `undefined`.
+  // Taken now. The vendored key list holds `Blob`, so a window without one would populate it as
+  // `undefined`, and Node 22.15's undici reads `Blob` by name too (`makeEntry`'s `instanceof Blob`,
+  // node:internal/deps/undici/undici:5157; 24 and 26 read `File` only). The Jest adapter's window
+  // holds Node's `Blob` (`env/jsdom-node-blob-form-data`), so the stand-ins here do as well.
   const NodeBlob = globalThis.Blob
   const NODE_INTERNAL_KEYS: readonly string[] = ['File']
 
@@ -399,7 +403,7 @@ describe('nodeInternalKeys', () => {
   function withWindowFile(body: () => void, nodeInternalKeys?: readonly string[]): void {
     const populated = populateGlobal(
       globalThis,
-      { File: WindowFile },
+      { File: WindowFile, Blob: NodeBlob },
       {
         selfReferences: false,
         ...(nodeInternalKeys === undefined ? {} : { nodeInternalKeys }),
@@ -420,10 +424,46 @@ describe('nodeInternalKeys', () => {
     }, NODE_INTERNAL_KEYS)
   })
 
-  it("gives Node's code the window's value without the option", () => {
-    withWindowFile(() => {
-      expect(formDataEntry()).toBeInstanceOf(WindowFile)
+  /** Whether this Node's FormData reads the global `File` as it runs (22.15's undici binds it at load). */
+  function readsFileByName(): boolean {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'File')
+    let reads = 0
+    Object.defineProperty(globalThis, 'File', {
+      get: () => {
+        reads++
+        return NodeFile
+      },
+      configurable: true,
     })
+    try {
+      formDataEntry()
+    } finally {
+      if (descriptor !== undefined) Object.defineProperty(globalThis, 'File', descriptor)
+    }
+    return reads > 0
+  }
+
+  it("gives Node's code the window's value without the option", () => {
+    const byName = readsFileByName()
+    withWindowFile(() => {
+      expect(formDataEntry()).toBeInstanceOf(byName ? WindowFile : NodeFile)
+    })
+  })
+
+  it("gives Node a listed Blob it reads by name (22.15 does) the global's, not the window's", () => {
+    class WindowBlob {}
+    const populated = populateGlobal(
+      globalThis,
+      { File: WindowFile, Blob: WindowBlob },
+      { selfReferences: false, nodeInternalKeys: ['Blob', 'File'] },
+    )
+    try {
+      expect(globalThis.Blob).toBe(WindowBlob)
+      expect(formDataEntry()).toBeInstanceOf(NodeFile)
+    } finally {
+      populated.restore()
+    }
+    expect(globalThis.Blob).toBe(NodeBlob)
   })
 
   it('reads the frames with its own formatter, whatever Error.prepareStackTrace returns', () => {
@@ -482,7 +522,7 @@ describe('nodeInternalKeys', () => {
     let captures = 0
     const populated = populateGlobal(
       globalThis,
-      { File: NodeFile },
+      { File: NodeFile, Blob: NodeBlob },
       { selfReferences: false, nodeInternalKeys: NODE_INTERNAL_KEYS },
     )
     Error.captureStackTrace = (target: object, below?: Function) => {
@@ -497,5 +537,64 @@ describe('nodeInternalKeys', () => {
       populated.restore()
     }
     expect(captures).toBe(0)
+  })
+})
+
+describe('callerFileName', () => {
+  /** Called from this file: the frame above `getter` is this test file's. */
+  const read = (): string | undefined => callerFileName(read)
+
+  it('names the file of the frame that called the getter', () => {
+    expect(read()).toMatch(/populate\.test\.ts$/)
+  })
+
+  it('is undefined when the caller has no file name', () => {
+    expect(callerFileName(() => undefined)).toBeUndefined()
+    expect(Reflect.apply(callerFileName, undefined, [() => 0])).toBeUndefined()
+  })
+
+  it('reads with its own formatter and puts the formatter and the limit back', () => {
+    const previous = Error.prepareStackTrace
+    const limit = Error.stackTraceLimit
+    try {
+      for (const format of [() => 42, (_error: Error, frames: NodeJS.CallSite[]) => frames]) {
+        Error.prepareStackTrace = format
+        Error.stackTraceLimit = 0
+        expect(read()).toMatch(/populate\.test\.ts$/)
+        expect(Error.prepareStackTrace).toBe(format)
+        expect(Error.stackTraceLimit).toBe(0)
+      }
+    } finally {
+      Error.prepareStackTrace = previous
+      Error.stackTraceLimit = limit
+    }
+  })
+
+  it('removes a stackTraceLimit that was not an own property, and restores it when the capture throws', () => {
+    const own = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit')
+    const format = Error.prepareStackTrace
+    try {
+      Reflect.deleteProperty(Error, 'stackTraceLimit')
+      expect(read()).toMatch(/populate\.test\.ts$/)
+      expect(Object.hasOwn(Error, 'stackTraceLimit')).toBe(false)
+      Object.defineProperty(Error, 'stackTraceLimit', {
+        value: 7,
+        writable: true,
+        configurable: true,
+      })
+      const capture = Error.captureStackTrace
+      Error.captureStackTrace = () => {
+        throw new RangeError('boom')
+      }
+      try {
+        expect(() => callerFileName(read)).toThrow('boom')
+      } finally {
+        Error.captureStackTrace = capture
+      }
+      expect(Error.stackTraceLimit).toBe(7)
+      expect(Error.prepareStackTrace).toBe(format)
+    } finally {
+      if (own !== undefined) Object.defineProperty(Error, 'stackTraceLimit', own)
+    }
   })
 })

@@ -10,6 +10,7 @@
 // `node:internal/` file, found from one captured frame) the global's earlier value of a listed key,
 // as Node's built-ins see it when the window is a realm of its own (Jest's).
 import type { GlobalReadWatch } from '@provino/types'
+import { callerFileName } from './caller.ts'
 import { KEYS } from './vendor/vitest/jsdom-keys.ts'
 
 const SKIP_KEYS: readonly string[] = ['window', 'self', 'top', 'parent']
@@ -68,27 +69,7 @@ export interface PopulateOptions {
 
 /** Whether the code that called `getter` is a Node built-in. */
 function readByNodeInternals(getter: () => unknown): boolean {
-  // Read with our own formatter whatever the process has (a user's can return anything, or move
-  // frames), one frame deep; both are put back however the capture ends.
-  const format = Error.prepareStackTrace
-  const hadLimit = Object.hasOwn(Error, 'stackTraceLimit')
-  const limit = Error.stackTraceLimit
-  const holder: { stack?: unknown } = {}
-  try {
-    Error.prepareStackTrace = (_error, frames) => frames
-    Error.stackTraceLimit = 1
-    Error.captureStackTrace(holder, getter)
-    const frames = holder.stack
-    const reader: unknown = Array.isArray(frames) ? frames[0] : undefined
-    return (
-      reader !== undefined &&
-      (reader as NodeJS.CallSite).getFileName()?.startsWith('node:internal/') === true
-    )
-  } finally {
-    Error.prepareStackTrace = format
-    if (hadLimit) Error.stackTraceLimit = limit
-    else Reflect.deleteProperty(Error, 'stackTraceLimit')
-  }
+  return callerFileName(getter)?.startsWith('node:internal/') === true
 }
 
 /**
