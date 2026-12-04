@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "watch/detect-open-handles",
+  "files": [],
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "runs": [
+      {
+        "files": [
+          {
+            "path": "leak.test.ts",
+            "status": "passed",
+            "tests": [
+              {
+                "fullName": "leaks an interval",
+                "status": "passed"
+              }
+            ]
+          }
+        ],
+        "snapshot": {
+          "added": 0,
+          "updated": 0,
+          "unmatched": 0
+        },
+        "wasInterrupted": false
+      },
+      {
+        "files": [
+          {
+            "path": "leak.test.ts",
+            "status": "passed",
+            "tests": [
+              {
+                "fullName": "leaks an interval, saved",
+                "status": "passed"
+              }
+            ]
+          }
+        ],
+        "snapshot": {
+          "added": 0,
+          "updated": 0,
+          "unmatched": 0
+        },
+        "wasInterrupted": false
+      }
+    ],
+    "transcript": "Test Suites: 1 passed, 1 total\nTests:       1 passed, 1 total\nTest Suites: 1 passed, 1 total\nTests:       1 passed, 1 total"
+  }
+}
