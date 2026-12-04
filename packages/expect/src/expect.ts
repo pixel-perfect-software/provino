@@ -226,7 +226,10 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         } catch (error) {
           throw anchor(error, at)
         }
-        if (!perExpect) state.assertionCalls++
+        // The counters go where `source.live` says: this state, or under `lateAssertionCounts:
+        // 'running-test'` the running test's once this one's has ended. The context stays the call's.
+        const counts = source.live(state)
+        if (!perExpect) counts.assertionCalls++
         if ((valid.pass && isNot) || (!valid.pass && !isNot)) {
           const message = getMessage(valid, messages.noMessage, at)
           if (assertionError !== undefined) {
@@ -239,7 +242,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
             const thrown =
               settled !== undefined && atRead ? restack(made, settled.error) : anchor(made, at)
             if (throws) throw thrown
-            state.suppressedErrors.push(thrown)
+            counts.suppressedErrors.push(thrown)
             return false
           }
           // The error made at the call (settled or async) takes the message; a sync failure gets
@@ -250,10 +253,10 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
           // The result travels with the error, so a reporter can show its own diff.
           error.matcherResult = { ...valid, message }
           if (throws) throw error
-          state.suppressedErrors.push(error)
+          counts.suppressedErrors.push(error)
           return false
         }
-        state.numPassingAsserts++
+        counts.numPassingAsserts++
         return true
       }
 
@@ -275,7 +278,9 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         // An `AssertionError` runner's `expect.soft` holds whatever the assertion throws (Vitest's
         // `wrapAssertion`), as the table's own failures are thrown.
         if (soft && assertionError !== undefined) {
-          state.suppressedErrors.push(error instanceof Error ? error : new Error(String(error)))
+          source
+            .live(state)
+            .suppressedErrors.push(error instanceof Error ? error : new Error(String(error)))
           return undefined
         }
         throw error
@@ -336,14 +341,12 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         outerErr.message = message
         throw outerErr
       }
-      // It counts where `source.live` says when it settles: the call's own test while that runs, and
-      // under `lateAssertionCounts: 'running-test'` the running one once it has ended.
       const settle = (value: unknown, above: Caller): unknown =>
         makeThrowingMatcher(
           matcherName,
           matcher,
           { ...target, actual: value },
-          { state: source.live(state), above, error },
+          { state, above, error },
         )(...args)
       const chained = actualWrapper.then(
         function onResolved(result) {
@@ -490,7 +493,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
       !atRead && (typeof actual === 'function' || types.isPromise(actual))
         ? capturedError(caller)
         : undefined
-    if (perExpect) getState().assertionCalls++
+    if (perExpect) source.live(getState()).assertionCalls++
     return assertion({
       actual,
       isNot: false,

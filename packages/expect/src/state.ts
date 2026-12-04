@@ -56,9 +56,10 @@ export interface StateSource {
    */
   begin(test: TestTask, run: TestRun): void
   /**
-   * Under `lateAssertionCounts: 'running-test'`, the state a count made into `state` goes to now:
-   * `state` itself while its run has not ended, else what `current()` would give a late assertion.
-   * `.resolves`/`.rejects` take their state at the call and ask this one as they settle.
+   * Where a count into `state` goes now: `state` itself while its run has not ended; under
+   * `lateAssertionCounts: 'running-test'`, once it has, the one run running (else the file's state,
+   * or with several running `state` again). The engine asks it for the counters only: a late
+   * assertion's matcher context (`currentTestName`, the snapshot state) stays its own test's.
    */
   live(state: MatcherState): MatcherState
   /**
@@ -146,8 +147,6 @@ export function createStateSource(
       if (frame?.test == null) return fileState
       if (frame === lastFrame) return lastState
       const state = stateFor(frame.test, frame)
-      // A frame whose run has ended is not cached: where it counts moves as runs start and end.
-      if (late && ended.has(state)) return lateTarget(state)
       lastFrame = frame
       lastState = state
       return state
@@ -172,13 +171,14 @@ export function createStateSource(
     settle(testId: string, run: TestRun): MatcherState | undefined {
       const state = settleState(testId, run)
       if (!late) return state
-      running.delete(`${testId}\0${runKey(run)}`)
+      const key = `${testId}\0${runKey(run)}`
+      const test = running.get(key)?.test
+      running.delete(key)
       // A run that asserted nothing gets its state now, so a timer it left that asserts later
       // finds it ended rather than making a fresh one.
       const settled =
-        state ?? addState(testId, run, newAttemptState(fileState, testId, undefined, nameSeparator))
+        state ?? addState(testId, run, newAttemptState(fileState, testId, test, nameSeparator))
       ended.add(settled)
-      if (lastState === settled) lastFrame = undefined
       return settled
     },
   }

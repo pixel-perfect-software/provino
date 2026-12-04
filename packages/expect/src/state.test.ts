@@ -308,9 +308,10 @@ test("running-test: an assertion in an ended test's context counts in the one te
   source.begin(b, RUN)
   current.enter(b)
   source.current().assertionCalls = 1
-  // A timer test a left: its frame is a's, which has ended.
+  // A timer test a left: its frame is a's, which has ended. Its context stays a's; its count moves.
   current.enter(a)
-  source.current().assertionCalls++
+  assert.equal(source.current(), own)
+  source.live(source.current()).assertionCalls++
   assert.equal(own?.assertionCalls, 1)
   assert.equal(source.stateOf('b', RUN)?.assertionCalls, 2)
 })
@@ -320,10 +321,10 @@ test('running-test: a test that asserted nothing has an ended state, so its time
   const a = testTask('a')
   const b = testTask('b')
   source.begin(a, RUN)
-  assert.ok(source.settle('a', RUN))
+  assert.equal(source.settle('a', RUN)?.currentTestName, 'a')
   source.begin(b, RUN)
   current.enter(a)
-  source.current().assertionCalls++
+  source.live(source.current()).assertionCalls++
   assert.equal(source.stateOf('a', RUN)?.assertionCalls, 0)
   // b had made no state: the late assertion makes it, as b's own first one would.
   assert.equal(source.stateOf('b', RUN)?.assertionCalls, 1)
@@ -349,7 +350,7 @@ test('running-test: with no test running it counts outside a test, which next-te
   carried.source.begin(a, RUN)
   carried.current.enter(a)
   carried.source.settle('a', RUN)
-  carried.source.current().assertionCalls++
+  carried.source.live(carried.source.current()).assertionCalls++
   assert.equal(carried.source.file().assertionCalls, 1)
   const b = testTask('b')
   carried.source.begin(b, RUN)
@@ -360,7 +361,7 @@ test('running-test: with no test running it counts outside a test, which next-te
   dropped.source.begin(a, RUN)
   dropped.current.enter(a)
   dropped.source.settle('a', RUN)
-  dropped.source.current().assertionCalls++
+  dropped.source.live(dropped.source.current()).assertionCalls++
   dropped.source.begin(b, RUN)
   dropped.current.enter(b)
   assert.equal(dropped.source.current().assertionCalls, 0)
@@ -380,7 +381,7 @@ test("running-test: with several tests running it stays in its own, so concurren
   current.enter(c)
   source.current()
   current.enter(a)
-  source.current().assertionCalls++
+  source.live(source.current()).assertionCalls++
   assert.equal(own.assertionCalls, 1)
   assert.equal(source.stateOf('b', RUN)?.assertionCalls, 0)
   assert.equal(source.stateOf('c', RUN)?.assertionCalls, 0)
@@ -398,7 +399,7 @@ test("drop: an assertion in an ended test's context stays in that test's state",
   current.enter(b)
   source.current()
   current.enter(a)
-  source.current().assertionCalls++
+  source.live(source.current()).assertionCalls++
   assert.equal(own.assertionCalls, 1)
   assert.equal(source.stateOf('b', RUN)?.assertionCalls, 0)
   assert.equal(source.live(own), own)
