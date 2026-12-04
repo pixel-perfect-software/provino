@@ -1,0 +1,4 @@
+{
+  "description": "What else an assertion that lands after its test ended changes, beside the counts: an expect.assertions(n) or expect.hasAssertions() a timer calls, a failure held back (Jest's dontThrow, Vitest's expect.soft), and assertions from a timer that a beforeAll, a describe body or the module scope left, each landing while the next test runs. Both runners apply each to the test running then. Vitest's onTestFinished: an assertion there comes after the count check, and a soft failure there fails its own test.",
+  "runners": ["jest", "vitest"]
+}

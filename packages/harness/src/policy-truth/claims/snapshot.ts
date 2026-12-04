@@ -662,14 +662,14 @@ export const expectClaims: Claims = {
   // so an assertion a timer left lands in the test running then and fails its `expect.assertions(1)`.
   'expect.lateAssertionCounts': golden('expect/policies/late-assertions', {
     read: (g) => {
-      const status = statusOf(
-        g,
-        'expect.assertions in the next test',
-        'assertions(1) after a timer asserted',
-      )
-      return oneOf(status, [
+      const titles = ['expect.assertions in the next test', 'assertions(1) after a timer asserted']
+      const status = statusOf(g, ...titles)
+      // The count text: the timer's assertion and the test's own are two (Jest's words, Vitest's).
+      const [message = ''] = errorsOf(g, ...titles)
+      const countedTwo = /received two assertion calls|but got 2\b/.test(message)
+      return oneOf({ status, message }, [
         ['drop', status === 'passed'],
-        ['running-test', status === 'failed'],
+        ['running-test', status === 'failed' && countedTwo],
       ])
     },
   }),

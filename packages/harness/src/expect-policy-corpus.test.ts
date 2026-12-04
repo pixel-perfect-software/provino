@@ -39,6 +39,7 @@ test('the policy corpus is there', () => {
     'assertions-outside-test',
     'assertions-per-expect',
     'context-expect',
+    'late-assertion-effects',
     'late-assertions',
     'removed-aliases',
     'soft-and-poll',
@@ -53,6 +54,7 @@ describe('the Jest goldens', () => {
     'assertions-count',
     'assertions-outside-test',
     'assertions-per-expect',
+    'late-assertion-effects',
     'late-assertions',
     'removed-aliases',
     'unawaited-async',
@@ -101,6 +103,7 @@ describe('the Vitest goldens, as counting outcomes', () => {
   for (const name of [
     'assertions-count',
     'assertions-per-expect',
+    'late-assertion-effects',
     'late-assertions',
     'removed-aliases',
     'soft-and-poll',
@@ -131,6 +134,8 @@ describe('the corpus catches a wrong policy value', () => {
     ['assertions-outside-test', 'jest', 'counts-dropped'],
     ['late-assertions', 'jest', 'late-dropped'],
     ['late-assertions', 'vitest', 'late-dropped'],
+    ['late-assertion-effects', 'jest', 'late-dropped'],
+    ['late-assertion-effects', 'vitest', 'late-dropped'],
     ['assertions-per-expect', 'jest', 'calls-per-expect'],
     ['assertions-per-expect', 'vitest', 'calls-per-matcher'],
   ] as const) {
