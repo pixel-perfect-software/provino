@@ -7,6 +7,6 @@
   "runErrors": [],
   "success": true,
   "observed": {
-    "transcript": "(node:9889) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n<root>/a.test.ts\n  group\n    a first\n<root>/b.test.ts\n  b\n\nTest suites: 2\nTests:       2 total, 2 runnable\n\n(node:9890) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n<root>/a.test.ts\n  group\n    a saved\n    skipped [skipped]\n<root>/b.test.ts\n  b\n\nTest suites: 2\nTests:       3 total, 2 runnable, 1 skipped"
+    "transcript": "<root>/a.test.ts\n  group\n    a first\n<root>/b.test.ts\n  b\nTest suites: 2\nTests:       2 total, 2 runnable\n<root>/a.test.ts\n  group\n    a saved\n    skipped [skipped]\n<root>/b.test.ts\n  b\nTest suites: 2\nTests:       3 total, 2 runnable, 1 skipped"
   }
 }
