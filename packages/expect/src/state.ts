@@ -23,6 +23,13 @@ export interface StateSourceOptions {
    * none having asserted (Jest shares one state; the declared improvement).
    */
   readonly outsideTestCounts?: 'drop' | 'next-test'
+  /**
+   * `ExpectPolicy.lateAssertionCounts`, `'drop'` when left out. Under `'running-test'` an assertion
+   * whose own test run has ended (settled) counts in the run that is running when it lands, if
+   * exactly one is (`begin` to `settle`); with none running it counts as one made outside a test,
+   * and with several it stays in its own run, so concurrent runs never count each other's.
+   */
+  readonly lateAssertionCounts?: 'drop' | 'running-test'
 }
 
 /**
@@ -43,6 +50,17 @@ export interface StateSource {
    * if that run read or counted any. A pure lookup: it moves nothing.
    */
   stateOf(testId: string, run: TestRun): MatcherState | undefined
+  /**
+   * Starts a run of `test`: the worker calls it as the attempt starts, before its `beforeEach`
+   * hooks. Only `lateAssertionCounts: 'running-test'` reads which runs are running.
+   */
+  begin(test: TestTask, run: TestRun): void
+  /**
+   * Under `lateAssertionCounts: 'running-test'`, the state a count made into `state` goes to now:
+   * `state` itself while its run has not ended, else what `current()` would give a late assertion.
+   * `.resolves`/`.rejects` take their state at the call and ask this one as they settle.
+   */
+  live(state: MatcherState): MatcherState
   /**
    * Ends a run: its state, made now when the run made none and (under `outsideTestCounts:
    * 'next-test'`) the file state holds counts to take, else what `stateOf` gives. The end-of-test
@@ -72,8 +90,14 @@ export function createStateSource(
   currentTest: CurrentTest,
   options: StateSourceOptions,
 ): StateSource {
-  const { nameSeparator, expand, outsideTestCounts = 'drop' } = options
+  const {
+    nameSeparator,
+    expand,
+    outsideTestCounts = 'drop',
+    lateAssertionCounts = 'drop',
+  } = options
   const carry = outsideTestCounts === 'next-test'
+  const late = lateAssertionCounts === 'running-test'
   let fileState = newFileState(expand, undefined)
   /** Each test's runs, by `runKey`. */
   let tests = new Map<string, Map<number, MatcherState>>()
@@ -81,25 +105,49 @@ export function createStateSource(
   // a run's state is never replaced, so this hit needs no invalidation within a file.
   let lastFrame: Frame | undefined
   let lastState = fileState
+  // Under `late` only: the runs between `begin` and `settle`, and the states of runs that ended.
+  let running = new Map<string, { readonly test: TestTask; readonly run: TestRun }>()
+  let ended = new WeakSet<MatcherState>()
+
+  /** The state of one run of `test`, made on first use (taking the carried counters). */
+  const stateFor = (test: TestTask, run: TestRun): MatcherState => {
+    let runs = tests.get(test.id)
+    if (runs === undefined) {
+      runs = new Map()
+      tests.set(test.id, runs)
+    }
+    const key = runKey(run)
+    let state = runs.get(key)
+    if (state === undefined) {
+      state = newAttemptState(fileState, test.id, test, nameSeparator)
+      if (carry) moveCounters(fileState, state)
+      runs.set(key, state)
+    }
+    return state
+  }
+
+  /**
+   * Where a late assertion counts: the one run running, else (none) the file's state, which
+   * `outsideTestCounts` decides about; with several running, its own ended state (counted by no one).
+   */
+  const lateTarget = (own: MatcherState): MatcherState => {
+    if (running.size === 0) return fileState
+    if (running.size > 1) return own
+    const [only] = running.values()
+    return only === undefined ? own : stateFor(only.test, only.run)
+  }
+
+  const live = (state: MatcherState): MatcherState =>
+    late && ended.has(state) ? lateTarget(state) : state
 
   return {
     current(): MatcherState {
       const frame = currentTest.get()
       if (frame?.test == null) return fileState
       if (frame === lastFrame) return lastState
-      const { test } = frame
-      let runs = tests.get(test.id)
-      if (runs === undefined) {
-        runs = new Map()
-        tests.set(test.id, runs)
-      }
-      const key = runKey(frame)
-      let state = runs.get(key)
-      if (state === undefined) {
-        state = newAttemptState(fileState, test.id, test, nameSeparator)
-        if (carry) moveCounters(fileState, state)
-        runs.set(key, state)
-      }
+      const state = stateFor(frame.test, frame)
+      // A frame whose run has ended is not cached: where it counts moves as runs start and end.
+      if (late && ended.has(state)) return lateTarget(state)
       lastFrame = frame
       lastState = state
       return state
@@ -111,26 +159,49 @@ export function createStateSource(
       fileState = newFileState(expand, testPath)
       tests = new Map()
       lastFrame = undefined
+      running = new Map()
+      ended = new WeakSet()
     },
+    begin(test: TestTask, run: TestRun): void {
+      if (late) running.set(`${test.id}\0${runKey(run)}`, { test, run })
+    },
+    live,
     stateOf(testId: string, run: TestRun): MatcherState | undefined {
       return tests.get(testId)?.get(runKey(run))
     },
     settle(testId: string, run: TestRun): MatcherState | undefined {
-      const found = tests.get(testId)?.get(runKey(run))
-      if (found !== undefined || !carry || !hasCounts(fileState)) return found
-      // An attempt that made no assertion of its own still ends: it takes what was counted before
-      // it, as Jest's `test_done` reads the state whatever the test did (`expect.hasAssertions()`
-      // from a `beforeAll` fails it).
-      const state = newAttemptState(fileState, testId, undefined, nameSeparator)
-      moveCounters(fileState, state)
-      let runs = tests.get(testId)
-      if (runs === undefined) {
-        runs = new Map()
-        tests.set(testId, runs)
-      }
-      runs.set(runKey(run), state)
-      return state
+      const state = settleState(testId, run)
+      if (!late) return state
+      running.delete(`${testId}\0${runKey(run)}`)
+      // A run that asserted nothing gets its state now, so a timer it left that asserts later
+      // finds it ended rather than making a fresh one.
+      const settled =
+        state ?? addState(testId, run, newAttemptState(fileState, testId, undefined, nameSeparator))
+      ended.add(settled)
+      if (lastState === settled) lastFrame = undefined
+      return settled
     },
+  }
+
+  function settleState(testId: string, run: TestRun): MatcherState | undefined {
+    const found = tests.get(testId)?.get(runKey(run))
+    if (found !== undefined || !carry || !hasCounts(fileState)) return found
+    // An attempt that made no assertion of its own still ends: it takes what was counted before
+    // it, as Jest's `test_done` reads the state whatever the test did (`expect.hasAssertions()`
+    // from a `beforeAll` fails it).
+    const state = newAttemptState(fileState, testId, undefined, nameSeparator)
+    moveCounters(fileState, state)
+    return addState(testId, run, state)
+  }
+
+  function addState(testId: string, run: TestRun, state: MatcherState): MatcherState {
+    let runs = tests.get(testId)
+    if (runs === undefined) {
+      runs = new Map()
+      tests.set(testId, runs)
+    }
+    runs.set(runKey(run), state)
+    return state
   }
 }
 

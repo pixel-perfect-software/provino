@@ -793,6 +793,7 @@ export function createRuntimeRunner(): WorkerRunner {
       nameSeparator: policy.core.nameSeparator,
       expand: policy.expect.expand,
       outsideTestCounts: policy.expect.outsideTestCounts,
+      lateAssertionCounts: policy.expect.lateAssertionCounts,
     })
     parts.source = source
     const registry = createMatcherRegistry()
@@ -908,6 +909,11 @@ export function createRuntimeRunner(): WorkerRunner {
     // policy's `mock.between` through the policy, so there is nothing else to pass.
     coreRuntime.onBeforeTryTask(() => {
       activeMocks().beforeEach({}, policy.mock.between)
+    })
+    // The state source hears each attempt start, so an assertion that lands after its own test
+    // ended can count in the one running then (`expect.lateAssertionCounts`).
+    coreRuntime.onBeforeTryTask(({ test, attempt, repeat }) => {
+      source.begin(test, { attempt, repeat })
     })
     // What `expect` owes a test when its attempt ends (T7.8): soft failures, `expect.assertions`,
     // `hasAssertions`, `requireAssertions` and async assertions nobody awaited. It runs after the

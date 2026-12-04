@@ -284,3 +284,122 @@ test('the last-frame cache follows frames, and startFile clears it even for the 
   assert.notEqual(next, stateA)
   assert.equal(next.testPath, '/next.test.ts')
 })
+
+const late = (outsideTestCounts: 'drop' | 'next-test' = 'drop') => {
+  const current = manualCurrentTest()
+  const source = createStateSource(current, {
+    nameSeparator: ' ',
+    expand: false,
+    outsideTestCounts,
+    lateAssertionCounts: 'running-test',
+  })
+  return { current, source }
+}
+const RUN = { attempt: 0, repeat: 0 }
+
+test("running-test: an assertion in an ended test's context counts in the one test running", () => {
+  const { current, source } = late()
+  const a = testTask('a')
+  const b = testTask('b')
+  source.begin(a, RUN)
+  current.enter(a)
+  source.current().assertionCalls = 1
+  const own = source.settle('a', RUN)
+  source.begin(b, RUN)
+  current.enter(b)
+  source.current().assertionCalls = 1
+  // A timer test a left: its frame is a's, which has ended.
+  current.enter(a)
+  source.current().assertionCalls++
+  assert.equal(own?.assertionCalls, 1)
+  assert.equal(source.stateOf('b', RUN)?.assertionCalls, 2)
+})
+
+test('running-test: a test that asserted nothing has an ended state, so its timer never makes one', () => {
+  const { current, source } = late()
+  const a = testTask('a')
+  const b = testTask('b')
+  source.begin(a, RUN)
+  assert.ok(source.settle('a', RUN))
+  source.begin(b, RUN)
+  current.enter(a)
+  source.current().assertionCalls++
+  assert.equal(source.stateOf('a', RUN)?.assertionCalls, 0)
+  // b had made no state: the late assertion makes it, as b's own first one would.
+  assert.equal(source.stateOf('b', RUN)?.assertionCalls, 1)
+  assert.equal(source.stateOf('b', RUN)?.currentTestName, 'b')
+})
+
+test('running-test: live redirects a state taken at the call once its test has ended', () => {
+  const { current, source } = late()
+  const a = testTask('a')
+  const b = testTask('b')
+  source.begin(a, RUN)
+  current.enter(a)
+  const taken = source.current()
+  assert.equal(source.live(taken), taken)
+  source.settle('a', RUN)
+  source.begin(b, RUN)
+  assert.equal(source.live(taken), source.stateOf('b', RUN))
+})
+
+test('running-test: with no test running it counts outside a test, which next-test carries on', () => {
+  const carried = late('next-test')
+  const a = testTask('a')
+  carried.source.begin(a, RUN)
+  carried.current.enter(a)
+  carried.source.settle('a', RUN)
+  carried.source.current().assertionCalls++
+  assert.equal(carried.source.file().assertionCalls, 1)
+  const b = testTask('b')
+  carried.source.begin(b, RUN)
+  carried.current.enter(b)
+  assert.equal(carried.source.current().assertionCalls, 1)
+
+  const dropped = late('drop')
+  dropped.source.begin(a, RUN)
+  dropped.current.enter(a)
+  dropped.source.settle('a', RUN)
+  dropped.source.current().assertionCalls++
+  dropped.source.begin(b, RUN)
+  dropped.current.enter(b)
+  assert.equal(dropped.source.current().assertionCalls, 0)
+})
+
+test("running-test: with several tests running it stays in its own, so concurrent tests never count each other's", () => {
+  const { current, source } = late()
+  const a = testTask('a')
+  const b = testTask('b')
+  const c = testTask('c')
+  for (const task of [a, b, c]) source.begin(task, RUN)
+  current.enter(a)
+  const own = source.current()
+  source.settle('a', RUN)
+  current.enter(b)
+  source.current()
+  current.enter(c)
+  source.current()
+  current.enter(a)
+  source.current().assertionCalls++
+  assert.equal(own.assertionCalls, 1)
+  assert.equal(source.stateOf('b', RUN)?.assertionCalls, 0)
+  assert.equal(source.stateOf('c', RUN)?.assertionCalls, 0)
+})
+
+test("drop: an assertion in an ended test's context stays in that test's state", () => {
+  const { current, source } = setup()
+  const a = testTask('a')
+  const b = testTask('b')
+  source.begin(a, RUN)
+  current.enter(a)
+  const own = source.current()
+  source.settle('a', RUN)
+  source.begin(b, RUN)
+  current.enter(b)
+  source.current()
+  current.enter(a)
+  source.current().assertionCalls++
+  assert.equal(own.assertionCalls, 1)
+  assert.equal(source.stateOf('b', RUN)?.assertionCalls, 0)
+  assert.equal(source.live(own), own)
+})

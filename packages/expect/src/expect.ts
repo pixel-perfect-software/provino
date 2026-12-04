@@ -336,12 +336,14 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         outerErr.message = message
         throw outerErr
       }
+      // It counts where `source.live` says when it settles: the call's own test while that runs, and
+      // under `lateAssertionCounts: 'running-test'` the running one once it has ended.
       const settle = (value: unknown, above: Caller): unknown =>
         makeThrowingMatcher(
           matcherName,
           matcher,
           { ...target, actual: value },
-          { state, above, error },
+          { state: source.live(state), above, error },
         )(...args)
       const chained = actualWrapper.then(
         function onResolved(result) {
@@ -360,9 +362,11 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
       // A soft assertion never rejects: whatever went wrong is the test's, at its end.
       const outcome = soft
         ? Promise.resolve(chained).then(undefined, (failure: unknown) => {
-            state.suppressedErrors.push(
-              failure instanceof Error ? failure : new Error(String(failure)),
-            )
+            source
+              .live(state)
+              .suppressedErrors.push(
+                failure instanceof Error ? failure : new Error(String(failure)),
+              )
           })
         : chained
       if (!track) return outcome
