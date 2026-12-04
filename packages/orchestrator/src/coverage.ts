@@ -86,7 +86,7 @@ type CoveredProject = Omit<ResolvedProject, 'config'> & {
  */
 async function untestedCandidates(
   project: CoveredProject,
-  scope: RunCoverageHooks['scope'],
+  counted: (path: string) => boolean,
 ): Promise<readonly string[]> {
   const coverage = project.config.coverage
   if (coverage === undefined || coverage.include.length === 0) return []
@@ -99,8 +99,27 @@ async function untestedCandidates(
       crawlIgnorePatterns: [],
     },
   )
-  const counted = createCoverageFilter(scope === undefined ? coverage : { ...coverage, ...scope })
   return files.filter((path) => counted(path)).sort()
+}
+
+/** A project's coverage filter (`all`), and the same under the run's scope (`scoped`). */
+interface ProjectFilters {
+  readonly all: (path: string) => boolean
+  readonly scoped: (path: string) => boolean
+}
+
+/** Each project's filters, made once for the run; none for a project that collects nothing. */
+function filtersOf(
+  project: CoveredProject,
+  scope: RunCoverageHooks['scope'],
+): ProjectFilters | undefined {
+  const coverage = project.config.coverage
+  if (coverage === undefined) return undefined
+  const all = createCoverageFilter(coverage)
+  return {
+    all,
+    scoped: scope === undefined ? all : createCoverageFilter({ ...coverage, ...scope }),
+  }
 }
 
 /**
@@ -126,8 +145,13 @@ export async function finishCoverage(
   const v8 = first?.config.coverage?.provider === 'v8'
   const emptyV8: V8ScriptCoverage[] = []
   const untestedFailures: { path: string; error: ReturnType<typeof serializeError> }[] = []
+  const { scope } = options
+  const filters = projects.map((project) => filtersOf(project, scope))
   const candidates = await Promise.all(
-    projects.map((project) => untestedCandidates(project, options.scope)),
+    projects.map((project, index) => {
+      const own = filters[index]
+      return own === undefined ? [] : untestedCandidates(project, own.scoped)
+    }),
   )
   const total = candidates.reduce((sum, list) => sum + list.length, 0)
   if (total > 0) {
@@ -152,7 +176,10 @@ export async function finishCoverage(
           }
           continue
         }
-        await coverUntested(project, paths, aggregate.addUntested, untestedFailures)
+        const own = filters[index]
+        if (own !== undefined) {
+          await coverUntested(project, own.all, paths, aggregate.addUntested, untestedFailures)
+        }
       }
     } finally {
       options.onUntested?.end()
@@ -166,25 +193,16 @@ export async function finishCoverage(
           hashbang: first.policy.coverage.v8Hashbang,
         })
       : await reporting.remapCoverage(aggregate.map)
-  // Each file's plain data (a `CoverageMap`'s own `toJSON` keeps its `FileCoverage` objects).
-  const { scope } = options
+  let sources = remapped.sources
   if (scope !== undefined) {
-    // What the scope alone leaves out: a path no project's filter counts without it stays.
-    const kept = projects.flatMap((project) => {
-      const coverage = project.config.coverage
-      return coverage === undefined
-        ? []
-        : [
-            [
-              createCoverageFilter(coverage),
-              createCoverageFilter({ ...coverage, ...scope }),
-            ] as const,
-          ]
-    })
-    remapped.map.filter(
-      (path) => kept.length === 0 || kept.some(([all, scoped]) => !all(path) || scoped(path)),
-    )
+    // What the scope alone leaves out: a path some project counts without it, and none with it.
+    const kept = filters.filter((own) => own !== undefined)
+    const keeps = (path: string): boolean =>
+      !kept.some((own) => own.all(path)) || kept.some((own) => own.scoped(path))
+    remapped.map.filter(keeps)
+    sources = Object.fromEntries(Object.entries(sources).filter(([path]) => keeps(path)))
   }
+  // Each file's plain data (a `CoverageMap`'s own `toJSON` keeps its `FileCoverage` objects).
   const map = Object.fromEntries(
     remapped.map
       .files()
@@ -204,7 +222,7 @@ export async function finishCoverage(
     totals: reporting.coverageTotals(remapped.map),
     thresholdFailures,
     map,
-    ...(Object.keys(remapped.sources).length === 0 ? {} : { sources: remapped.sources }),
+    ...(Object.keys(sources).length === 0 ? {} : { sources }),
     ...(untestedFailures.length === 0 ? {} : { untestedFailures }),
   }
 }
@@ -216,6 +234,7 @@ export async function finishCoverage(
  */
 async function coverUntested(
   project: CoveredProject,
+  counted: (path: string) => boolean,
   paths: readonly string[],
   add: (data: IstanbulFileCoverageData) => void,
   failures: { path: string; error: ReturnType<typeof serializeError> }[],
@@ -234,7 +253,7 @@ async function coverUntested(
         instrumenter: istanbulInstrumenter({
           coverageVariable: project.policy.coverage.istanbulVariable,
         }),
-        shouldInstrument: createCoverageFilter(coverage),
+        shouldInstrument: counted,
       },
     },
   )
