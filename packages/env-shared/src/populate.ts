@@ -1,8 +1,8 @@
 // T8.2: `populateGlobal` and its restore. The semantics are Vitest 5.0.5's `populateGlobal`
 // (`packages/vitest/src/integrations/env/utils.ts`), kept line for line where they decide what a
 // test sees: which keys are copied, write-through accessors with an override map, bound
-// functions, `window`/`self`/`top`/`parent` as the global, `document.defaultView`. Two changes
-// make the restore exact: descriptors are captured (as Vitest does for the keys it overrides)
+// functions, `window`/`self`/`top`/`parent` as the global (plain assignment, Vitest's rule, except
+// under `selfReferenceAccessors`), `document.defaultView`. Two changes make the restore exact: descriptors are captured (as Vitest does for the keys it overrides)
 // for every key it touches, `window` and its three siblings included, and `restore` puts back
 // exactly those and deletes the rest. A third difference changes no result: the list of keys is
 // computed once for a run of windows with the same own names, not for every window.
@@ -40,10 +40,15 @@ export interface PopulateOptions {
   /**
    * With `selfReferences`, define `window`, `self`, `top` and `parent` as accessors that return the
    * global when the window has them as accessors (jsdom's are), instead of as data properties.
-   * Jest's test code runs inside the window, whose four names are getters, so a test can spy on
-   * one (`spyOn(globalThis, 'window', 'get')`). Each accessor is configurable and enumerable as the
-   * window's is, and has no setter, as the window's has none. A name the window has as data
-   * (happy-dom's) stays data. Default `false`, which is Vitest's rule: plain assignment.
+   * Jest's test code runs inside the window, whose names are getters, so a test can spy on one
+   * (`spyOn(globalThis, 'window', 'get')`). Each accessor is enumerable and always configurable,
+   * because the worker's global outlives the file (jsdom 26 and later make the window's own
+   * `window` and `top` non-configurable, which could be neither restored nor defined by the
+   * next file). It follows the window's descriptor for the setter: where the window has one
+   * (jsdom's "replaceable" `self` and `parent`) assigning replaces the property with the value,
+   * as jsdom's does; where it has none, assigning in strict code throws. A name the window has as
+   * data (happy-dom's `window`) stays data. Default `false`, which is Vitest's rule: plain
+   * assignment.
    */
   readonly selfReferenceAccessors?: boolean
 }
@@ -246,24 +251,34 @@ export function populateGlobal(
   }
 
   if (selfReferences) {
-    for (const key of [...SKIP_KEYS, 'global']) {
-      if (key === 'global' && !('global' in target)) continue
-      capture(key)
-    }
+    if ('global' in target) capture('global')
+    // The global itself, as one getter for the four names and `document.defaultView`.
+    const reference = (): object => target
     for (const key of SKIP_KEYS) {
+      capture(key)
       const own = selfReferenceAccessors ? Object.getOwnPropertyDescriptor(win, key) : undefined
-      if (own?.get !== undefined) {
-        // The window's getter, but always configurable: the worker's global outlives the file, and
-        // a non-configurable key (jsdom 26's `window` and `top`) could neither be restored nor
-        // defined by the next file.
-        Object.defineProperty(target, key, {
-          get: () => target,
-          enumerable: own.enumerable ?? true,
-          configurable: true,
-        })
-      } else {
+      if (own?.get === undefined) {
         target[key] = target
+        continue
       }
+      // Enumerable as the window's are (jsdom 20 through 31 all are), configurable always.
+      Object.defineProperty(target, key, {
+        get: reference,
+        ...(own.set === undefined
+          ? {}
+          : {
+              set(value: unknown) {
+                Object.defineProperty(target, key, {
+                  value,
+                  writable: true,
+                  enumerable: true,
+                  configurable: true,
+                })
+              },
+            }),
+        enumerable: true,
+        configurable: true,
+      })
     }
     if (target.global !== undefined) target.global = target
 
@@ -272,7 +287,7 @@ export function populateGlobal(
     const document = target.document as object | undefined
     if (document !== undefined && (document as { defaultView?: unknown }).defaultView) {
       Object.defineProperty(document, 'defaultView', {
-        get: () => target,
+        get: reference,
         enumerable: true,
         configurable: true,
       })

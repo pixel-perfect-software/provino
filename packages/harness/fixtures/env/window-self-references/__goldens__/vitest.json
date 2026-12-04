@@ -78,6 +78,27 @@
           "id": {
             "file": "window-self-references.test.ts",
             "path": [
+              "window has a setter"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected 'undefined' to be 'function' // Object.is equality",
+              "userFrame": "<root>/window-self-references.test.ts:27:38"
+            }
+          ],
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
               "window reads as the global"
             ],
             "dupIndex": 0
@@ -85,7 +106,7 @@
           "status": "passed",
           "errors": [],
           "location": {
-            "line": 26,
+            "line": 30,
             "column": 3
           }
         },
@@ -159,6 +180,27 @@
           "id": {
             "file": "window-self-references.test.ts",
             "path": [
+              "self has a setter"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected 'undefined' to be 'function' // Object.is equality",
+              "userFrame": "<root>/window-self-references.test.ts:27:38"
+            }
+          ],
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
               "self reads as the global"
             ],
             "dupIndex": 0
@@ -166,7 +208,7 @@
           "status": "passed",
           "errors": [],
           "location": {
-            "line": 26,
+            "line": 30,
             "column": 3
           }
         },
@@ -240,6 +282,27 @@
           "id": {
             "file": "window-self-references.test.ts",
             "path": [
+              "top has a setter"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected 'undefined' to be 'function' // Object.is equality",
+              "userFrame": "<root>/window-self-references.test.ts:27:38"
+            }
+          ],
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
               "top reads as the global"
             ],
             "dupIndex": 0
@@ -247,7 +310,7 @@
           "status": "passed",
           "errors": [],
           "location": {
-            "line": 26,
+            "line": 30,
             "column": 3
           }
         },
@@ -321,6 +384,27 @@
           "id": {
             "file": "window-self-references.test.ts",
             "path": [
+              "parent has a setter"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected 'undefined' to be 'function' // Object.is equality",
+              "userFrame": "<root>/window-self-references.test.ts:27:38"
+            }
+          ],
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
               "parent reads as the global"
             ],
             "dupIndex": 0
@@ -328,7 +412,151 @@
           "status": "passed",
           "errors": [],
           "location": {
-            "line": 26,
+            "line": 30,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "assigning window in strict code throws"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected [Function] to throw an error",
+              "userFrame": "<root>/window-self-references.test.ts:43:31"
+            }
+          ],
+          "location": {
+            "line": 42,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "assigning window in strict code replaces it with a data property"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 46,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "assigning self in strict code throws"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected [Function] to throw an error",
+              "userFrame": "<root>/window-self-references.test.ts:43:31"
+            }
+          ],
+          "location": {
+            "line": 42,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "assigning self in strict code replaces it with a data property"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 46,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "assigning top in strict code throws"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected [Function] to throw an error",
+              "userFrame": "<root>/window-self-references.test.ts:43:31"
+            }
+          ],
+          "location": {
+            "line": 42,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "assigning top in strict code replaces it with a data property"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 46,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "assigning parent in strict code throws"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected [Function] to throw an error",
+              "userFrame": "<root>/window-self-references.test.ts:43:31"
+            }
+          ],
+          "location": {
+            "line": 42,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "window-self-references.test.ts",
+            "path": [
+              "assigning parent in strict code replaces it with a data property"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 46,
             "column": 3
           }
         }

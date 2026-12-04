@@ -269,53 +269,107 @@ describe('the key list', () => {
 describe('selfReferenceAccessors', () => {
   const KEYS = ['window', 'self', 'top', 'parent'] as const
 
-  it('defines the four names as configurable getters that return the global, and restores them', () => {
+  /** A window shaped as jsdom 26's: `window` and `top` non-configurable getters, `self` and `parent` replaceable. */
+  function standIn(): object {
+    const win: Loose = { document: { defaultView: {} } }
+    const get = (): unknown => win
+    for (const key of ['window', 'top'])
+      Object.defineProperty(win, key, { get, enumerable: true, configurable: false })
+    for (const key of ['self', 'parent']) {
+      Object.defineProperty(win, key, {
+        get,
+        set(value: unknown) {
+          Object.defineProperty(win, key, {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          })
+        },
+        enumerable: true,
+        configurable: true,
+      })
+    }
+    return win
+  }
+
+  for (const [name, make] of windows()) {
+    for (const selfReferenceAccessors of [false, true]) {
+      // An accessor wherever the window has one: jsdom's four, happy-dom's `self`, `top` and `parent`.
+      const dataKey = (key: string): boolean =>
+        !selfReferenceAccessors || (name === 'happy-dom' && key === 'window')
+      it(`a ${name} window gives ${selfReferenceAccessors ? "the window's accessors" : 'data properties'} (selfReferenceAccessors: ${selfReferenceAccessors}), and restores`, () => {
+        const global = freshGlobal()
+        const before = snapshot(global)
+        const { win, close } = make()
+        try {
+          const populated = populateGlobal(global, win, { selfReferenceAccessors })
+          for (const key of KEYS) {
+            const descriptor = Object.getOwnPropertyDescriptor(global, key)
+            const accessor = !dataKey(key)
+            assert.equal(descriptor?.get !== undefined, accessor, key)
+            assert.equal(descriptor?.configurable, true, key)
+            assert.equal(descriptor?.enumerable, true, key)
+            assert.equal(global[key], global, key)
+            if (accessor) {
+              // A setter exactly where the window has one.
+              const own = Object.getOwnPropertyDescriptor(win, key)
+              assert.equal(descriptor?.set !== undefined, own?.set !== undefined, key)
+            }
+          }
+          populated.restore()
+          const after = snapshot(global)
+          assert.deepEqual(new Set(after.names), new Set(before.names))
+          assert.deepStrictEqual(after.descriptors, before.descriptors)
+        } finally {
+          close()
+        }
+      })
+    }
+  }
+
+  it('a setter replaces the property with the value, as the window does', () => {
+    const global = freshGlobal()
+    populateGlobal(global, standIn(), { selfReferenceAccessors: true })
+    for (const key of ['self', 'parent'] as const) {
+      const value = {}
+      global[key] = value
+      assert.equal(global[key], value, key)
+      const descriptor = Object.getOwnPropertyDescriptor(global, key)
+      assert.deepEqual(
+        { writable: descriptor?.writable, configurable: descriptor?.configurable },
+        { writable: true, configurable: true },
+        key,
+      )
+    }
+    // No setter on the window's, so none here: an assignment is refused (a throw in strict code).
+    // (A plain object stands in for the global here: a vm context's global ignores the refusal.)
+    const plain: Loose = {}
+    populateGlobal(plain, standIn(), { selfReferenceAccessors: true })
+    for (const key of ['window', 'top'] as const) {
+      assert.equal(Reflect.set(plain, key, {}), false, key)
+      assert.equal(plain[key], plain, key)
+    }
+  })
+
+  it('a window with non-configurable getters is spied on, restored exactly and populated again', () => {
     const global = freshGlobal()
     const before = snapshot(global)
-    const win = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost:3000' }).window
-    try {
-      const populated = populateGlobal(global, win, { selfReferenceAccessors: true })
-      for (const key of KEYS) {
-        const descriptor = Object.getOwnPropertyDescriptor(global, key)
-        assert.equal(typeof descriptor?.get, 'function', key)
-        assert.ok(!('value' in (descriptor ?? {})), key)
-        assert.equal(descriptor?.set, undefined, key)
-        assert.equal(descriptor?.configurable, true, key)
-        assert.equal(descriptor?.enumerable, true, key)
-        assert.equal(global[key], global, key)
-      }
-      populated.restore()
-      const after = snapshot(global)
-      assert.deepEqual(new Set(after.names), new Set(before.names))
-      assert.deepStrictEqual(after.descriptors, before.descriptors)
-    } finally {
-      win.close()
+    const win = standIn()
+    const populated = populateGlobal(global, win, { selfReferenceAccessors: true })
+    for (const key of KEYS) {
+      const original = Object.getOwnPropertyDescriptor(global, key)
+      const spy = { get: () => undefined, configurable: true, enumerable: true }
+      Object.defineProperty(global, key, spy)
+      assert.equal(global[key], undefined, key)
+      Object.defineProperty(global, key, original ?? assert.fail(key))
+      assert.equal(global[key], global, key)
     }
-  })
-
-  it('leaves a name the window has as data as data', () => {
-    const global = freshGlobal()
-    const win = new GlobalWindow()
-    try {
-      populateGlobal(global, win, { selfReferenceAccessors: true })
-      const descriptor = Object.getOwnPropertyDescriptor(global, 'window')
-      assert.ok(descriptor && 'value' in descriptor)
-    } finally {
-      void win.happyDOM.close()
-    }
-  })
-
-  it('is off by default: the names are data properties', () => {
-    const global = freshGlobal()
-    const win = new JSDOM('', { runScripts: 'dangerously', url: 'http://localhost:3000' }).window
-    try {
-      populateGlobal(global, win)
-      for (const key of KEYS) {
-        const descriptor = Object.getOwnPropertyDescriptor(global, key)
-        assert.ok(descriptor && 'value' in descriptor, key)
-      }
-    } finally {
-      win.close()
-    }
+    populated.restore()
+    assert.deepStrictEqual(snapshot(global).descriptors, before.descriptors)
+    const again = populateGlobal(global, win, { selfReferenceAccessors: true })
+    for (const key of KEYS) assert.equal(global[key], global, key)
+    again.restore()
+    assert.deepStrictEqual(snapshot(global).descriptors, before.descriptors)
   })
 })

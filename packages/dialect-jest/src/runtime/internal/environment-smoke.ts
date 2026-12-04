@@ -3,6 +3,7 @@
 // three observations the smoke test reads, tear it down, and print them as JSON.
 //   node --conditions=provino-source environment-smoke.ts <entry path> [<testEnvironmentOptions JSON>]
 import { jestEnvironment } from '../jest-environment.ts'
+import { setupContext } from './setup-context.ts'
 
 const [entry, optionsJson] = process.argv.slice(2)
 if (entry === undefined) throw new Error('usage: environment-smoke.ts <entry> [options]')
@@ -23,18 +24,7 @@ const options = {
 const prepared = await jestEnvironment.prepare?.(options)
 for (const key of Reflect.ownKeys(globalThis)) Object.getOwnPropertyDescriptor(globalThis, key)
 const before = new Set(Reflect.ownKeys(globalThis))
-const instance = await jestEnvironment.setup(
-  {
-    options,
-    realm: 'worker',
-    scope: 'file',
-    testPath: `${process.cwd()}/smoke.test.js`,
-    pragmas: {},
-    console,
-    signal: new AbortController().signal,
-  },
-  prepared,
-)
+const instance = await jestEnvironment.setup(setupContext('smoke.test.js', options), prepared)
 
 const document = global.document as
   | {

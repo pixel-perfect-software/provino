@@ -1,28 +1,18 @@
 // A jsdom file's `window`, `self`, `top` and `parent` are accessors on the global, as they are on
-// the window Jest hands the test (recorded: `env/window-self-references`; jsdom 20's are all
-// configurable, so a test can spy on the getter to simulate a server render). Run against the
-// project's own `jest-environment-jsdom` (29.7, jsdom 20) through the adapter.
+// the window Jest hands the test (recorded: `env/window-self-references`). Run against the
+// project's own `jest-environment-jsdom` (29.7, jsdom 20, whose four are all configurable getters
+// with no setter) through the adapter. This matches jest-environment-jsdom 29, not Jest 30.5's
+// jsdom 26, whose `window` and `top` are not configurable (divergence DV239: ours stay
+// configurable, so the global is restored). The descriptor shape itself is `populate.test.ts`'s.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import type { EnvironmentSetupContext } from '@provino/types'
 import { spyOn, test } from 'provino'
+import { setupContext } from './internal/setup-context.ts'
 import { fromJestEnvironment, type JestEnvironmentClass } from './jest-environment.ts'
 
 const require = createRequire(import.meta.url)
 const KEYS = ['window', 'self', 'top', 'parent'] as const
-
-function setupContext(): EnvironmentSetupContext<{ readonly [key: string]: never }> {
-  return {
-    options: {},
-    realm: 'worker',
-    scope: 'file',
-    testPath: `${process.cwd()}/window-references.test.js`,
-    pragmas: {},
-    console,
-    signal: new AbortController().signal,
-    windowIntrinsics: 'worker',
-  } as unknown as EnvironmentSetupContext<{ readonly [key: string]: never }>
-}
+type Key = (typeof KEYS)[number]
 
 function jsdom29(): JestEnvironmentClass {
   const loaded = require('jest-environment-jsdom-29') as {
@@ -35,54 +25,35 @@ function jsdom29(): JestEnvironmentClass {
 }
 
 const projectConfig = { testEnvironmentOptions: {}, globals: {}, cwd: process.cwd() }
-const globalConfig = {}
 
-test('window, self, top and parent are configurable accessors that return the global', async () => {
-  const instance = await fromJestEnvironment(jsdom29(), projectConfig, globalConfig).setup(
-    setupContext(),
-    undefined,
-  )
-  const seen = KEYS.map((key) => {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
-    return {
-      key,
-      accessor: typeof descriptor?.get === 'function' && !('value' in (descriptor ?? {})),
-      configurable: descriptor?.configurable,
-      enumerable: descriptor?.enumerable,
-      returnsGlobal: descriptor?.get?.call(globalThis) === globalThis,
+/** The four keys' descriptors on the worker's global, now. */
+function descriptors(): Map<Key, PropertyDescriptor | undefined> {
+  return new Map(KEYS.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
+}
+
+/** One environment, built once per test the same way. */
+async function setUp(): Promise<{ teardown(): unknown }> {
+  const context = {
+    ...setupContext('window-references.test.js'),
+    windowIntrinsics: 'worker' as const,
+  }
+  return fromJestEnvironment(jsdom29(), projectConfig, {}).setup(context, undefined)
+}
+
+test('the four names are accessors, spied on and restored one by one, and gone after teardown', async () => {
+  const before = descriptors()
+  const instance = await setUp()
+  const global = globalThis as unknown as Record<Key, unknown>
+  try {
+    for (const key of KEYS) {
+      assert.equal(typeof Object.getOwnPropertyDescriptor(globalThis, key)?.get, 'function', key)
+      const spy = spyOn(global, key, 'get').mockReturnValue(undefined)
+      assert.equal(global[key], undefined, key)
+      spy.mockRestore()
+      assert.equal(global[key], globalThis, key)
     }
-  })
-  try {
-    assert.deepEqual(
-      seen,
-      KEYS.map((key) => ({
-        key,
-        accessor: true,
-        configurable: true,
-        enumerable: true,
-        returnsGlobal: true,
-      })),
-    )
   } finally {
     await instance.teardown()
   }
-  for (const key of KEYS)
-    assert.ok(!(key in globalThis) || key === 'self' || key === 'top' || key === 'parent')
-})
-
-test('a getter spy on window replaces it and restores it', async () => {
-  const instance = await fromJestEnvironment(jsdom29(), projectConfig, globalConfig).setup(
-    setupContext(),
-    undefined,
-  )
-  try {
-    const spy = spyOn(globalThis as { window?: unknown }, 'window', 'get').mockReturnValue(
-      undefined,
-    )
-    assert.equal(typeof (globalThis as { window?: unknown }).window, 'undefined')
-    spy.mockRestore()
-    assert.equal((globalThis as { window?: unknown }).window, globalThis)
-  } finally {
-    await instance.teardown()
-  }
+  assert.deepEqual(descriptors(), before)
 })

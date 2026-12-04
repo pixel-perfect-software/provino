@@ -23,7 +23,29 @@ for (const key of KEYS) {
     expect(descriptor()?.enumerable).toBe(true)
   })
 
+  test(`${key} has a setter`, () => {
+    expect(typeof descriptor()?.set).toBe('function')
+  })
+
   test(`${key} reads as the global`, () => {
     expect((globalThis as Record<string, unknown>)[key]).toBe(globalThis)
+  })
+}
+
+// Assignment in strict code: a name with a setter on the window is replaced (here by the global
+// itself, so nothing else changes), one without throws.
+// A function made from text, so it is strict whatever the test file's own mode.
+const assign = new Function('key', "'use strict'; globalThis[key] = globalThis") as (
+  key: string,
+) => void
+for (const key of KEYS) {
+  test(`assigning ${key} in strict code throws`, () => {
+    expect(() => assign(key)).toThrow()
+  })
+
+  test(`assigning ${key} in strict code replaces it with a data property`, () => {
+    assign(key)
+    const d = Object.getOwnPropertyDescriptor(globalThis, key)
+    expect(d !== undefined && 'value' in d && d.writable === true).toBe(true)
   })
 }
