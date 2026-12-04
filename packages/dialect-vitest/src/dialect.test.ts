@@ -78,6 +78,7 @@ test('the B23f keys: D151 is recorded as Vitest re-evaluating, the rest stay neu
   assert.equal(resolved.module.reevaluatePatchingExternals, true)
   assert.equal(resolved.module.reevaluateHookingExternals, true)
   assert.equal(resolved.expect.outsideTestCounts, 'drop')
+  assert.equal(resolved.expect.lateAssertionCounts, 'running-test')
   assert.deepEqual(resolved.core.boundaryTurns, neutralPolicy.core.boundaryTurns)
 })
 

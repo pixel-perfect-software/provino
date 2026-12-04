@@ -260,6 +260,8 @@ export const neutralPolicy: Policy = deepFreeze({
     matcherTable: null,
     // Ours: an assertion made outside any test counts for no test.
     outsideTestCounts: 'drop',
+    // Ours: an assertion that lands after its test ended counts for no test.
+    lateAssertionCounts: 'drop',
     assertionCalls: 'per-matcher-call',
     errorShape: 'assertion-error',
     // Ours: `.resolves`/`.rejects` check their value where they are read, as the error shape's runner does.
