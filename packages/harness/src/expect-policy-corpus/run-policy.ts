@@ -51,6 +51,7 @@ export async function runPolicyFile(
     nameSeparator: run.core.nameSeparator,
     expand: run.expect.expand,
     outsideTestCounts: run.expect.outsideTestCounts,
+    lateAssertionCounts: run.expect.lateAssertionCounts,
   })
   const registry = createMatcherRegistry()
   const slot = installMatchersSlot(source, registry)
@@ -82,6 +83,9 @@ export async function runPolicyFile(
       messages: table.messages,
       policy: run.expect,
       hasAssertionsWhenFailed: run.core.errors.hasAssertionsWhenFailed,
+    })
+    runtime.onBeforeTryTask(({ test, attempt, repeat }) => {
+      source.begin(test, { attempt, repeat })
     })
     runtime.onAfterTryTask(({ test, attempt, repeat, failed, fail }) => {
       for (const error of endOfTest({ test, attempt, repeat, failed })) fail(error)

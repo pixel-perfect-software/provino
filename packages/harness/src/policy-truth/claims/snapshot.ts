@@ -657,6 +657,22 @@ export const expectClaims: Claims = {
     }),
     pending('T11.16', "Vitest's counters aren't recorded: the neutral `drop` stands"),
   ),
+  // Both runners count every assertion of the global `expect` into one state: Jest's is reset at
+  // `test_done` (jestAdapterInit.ts L362-367), Vitest's at each test's start (runner.onBeforeTryTask),
+  // so an assertion a timer left lands in the test running then and fails its `expect.assertions(1)`.
+  'expect.lateAssertionCounts': golden('expect/policies/late-assertions', {
+    read: (g) => {
+      const status = statusOf(
+        g,
+        'expect.assertions in the next test',
+        'assertions(1) after a timer asserted',
+      )
+      return oneOf(status, [
+        ['drop', status === 'passed'],
+        ['running-test', status === 'failed'],
+      ])
+    },
+  }),
   // Jest counts a matcher call that returns a result (makeThrowingMatcher's processResult), Vitest
   // each `expect()` call (integrations/chai/index.ts L18-L20): one `expect(1)` used for two
   // matchers meets `expect.assertions(2)` under Jest and misses it under Vitest.

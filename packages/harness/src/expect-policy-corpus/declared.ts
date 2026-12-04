@@ -95,6 +95,34 @@ export const VITEST_DECLARED: Readonly<Record<string, Declared>> = {
         ],
       },
     },
+  'late-assertions (vitest) late-assertions.test.ts::expect.assertions in the next test › assertions(1) after a timer asserted#0':
+    {
+      reason: COUNT_FRAME,
+      ours: {
+        status: 'failed',
+        errors: [
+          {
+            name: 'Error',
+            message: 'Error: expected number of assertions to be 1, but got 2',
+            userFrame: '<root>/late-assertions.test.ts:49:12',
+          },
+        ],
+      },
+    },
+  'late-assertions (vitest) late-assertions.test.ts::landing in a beforeEach › the next test › assertions(1) after its beforeEach#0':
+    {
+      reason: COUNT_FRAME,
+      ours: {
+        status: 'failed',
+        errors: [
+          {
+            name: 'Error',
+            message: 'Error: expected number of assertions to be 1, but got 2',
+            userFrame: '<root>/late-assertions.test.ts:90:14',
+          },
+        ],
+      },
+    },
   [`assertions-count (vitest) ${COUNT} › assertions(2) missed after a failed assertion#0`]: {
     reason:
       'Vitest checks the counts only on a test whose body passed; Provino adds the count error to ' +
