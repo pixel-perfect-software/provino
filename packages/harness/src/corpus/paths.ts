@@ -85,6 +85,15 @@ export function runDir(paths: RepoPaths, subjectId: string, n: number): string {
 }
 
 /**
+ * One Provino candidate run's directory (the R6 read): `<work>/<repo>/runs/<subject>/provino-<n>/`,
+ * beside the reference runs, which are numbered alone, so `listRuns` never counts it.
+ * @public
+ */
+export function candidateRunDir(paths: RepoPaths, subjectId: string, n: number): string {
+  return path.join(paths.runs, subjectId, `provino-${n}`)
+}
+
+/**
  * The `HOME` of a run or an install whose directory is `dir`: inside it, so nothing reads or
  * writes the user's own.
  * @public

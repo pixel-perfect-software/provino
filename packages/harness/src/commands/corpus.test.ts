@@ -6,8 +6,9 @@ import assert from 'node:assert/strict'
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'provino'
+import { writeSubjectFlaky } from '../corpus/files.ts'
 import { type CorpusRepo, defaultManifestPath, readCorpusManifest } from '../corpus/manifest.ts'
-import { repoPaths } from '../corpus/paths.ts'
+import { candidateRunDir, repoPaths } from '../corpus/paths.ts'
 import { runReference } from '../corpus/run.ts'
 import { fakeDeps, finished, tempDir, writeTree } from '../corpus/test-support.ts'
 import { HarnessError } from '../errors.ts'
@@ -519,6 +520,112 @@ test('an id that is not in the manifest is a usage error, exit 2', async () => {
   const h = await setup()
   assert.equal(await h.run('flaky', 'no-such-repo'), 2)
   assert.match(text(h.err), /no corpus repository or subject "no-such-repo"/)
+})
+
+/** The runs a candidate test needs: reference runs on disk, a flaky list, a candidate that fails `b`. */
+async function setupRead(): Promise<Harness> {
+  const h = await setup()
+  await recordInstall(h)
+  await writeSubjectFlaky(SUBJECT, [], { workRoot: h.work, corpusDir: h.corpusDir })
+  const reference = h.env.runReference
+  if (reference === undefined) throw new Error('no runReference')
+  h.env.runReference = (r, subject, n, runOptions) => {
+    const candidate = runOptions.candidate !== undefined
+    return runReference(r, subject, n, {
+      ...runOptions,
+      deps: { run: runProcess, resolveCorepack: async () => '/fake/corepack' },
+      unsandboxed: true,
+      runSubject: async (subjectOptions): Promise<SubjectResult> => ({
+        run: makeRun(
+          [
+            makeFile('src/a.test.js', [
+              makeTest('src/a.test.js', ['a']),
+              makeTest('src/a.test.js', ['b'], {
+                status: candidate ? 'failed' : 'passed',
+              }),
+            ]),
+          ],
+          { suite: subjectOptions.suite },
+        ),
+        runnerVersion: '30.5.2',
+        exitCode: 0,
+        rawPath: '',
+        raw: '',
+        process: finished(0, '', '', { wallMs: 10 }),
+      }),
+    })
+  }
+  return h
+}
+
+test('--candidate provino runs once by default, stores provino-1, prints the parity line and saves the report, exit 0 below parity 1', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  const dir = candidateRunDir(h.paths, SUBJECT, 1)
+  assert.match(text(h.out), /ran {2}jest-extended provino #1:/)
+  const line = h.out.find((part) => part.startsWith('read '))
+  assert.ok(line !== undefined)
+  assert.match(line, /status 1\/2 \(50\.0%\)/)
+  assert.match(line, /unexplained diffs 2 \(file-status 1, status 1\)/)
+  assert.ok(line.includes(path.join(dir, 'parity.json')))
+  const report = JSON.parse(await readFile(path.join(dir, 'parity.json'), 'utf8'))
+  assert.equal(report.counts.statusMatched, 1)
+  assert.equal(report.candidate.runner, 'jest')
+  await stat(path.join(dir, 'run.json'))
+  // Resumable: a second call has the run and reads it again; --force redoes it.
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  assert.match(text(h.out), /have jest-extended provino #1/)
+  assert.match(text(h.out), /read jest-extended provino #1/)
+})
+
+test('--candidate provino marks a read that compared nothing with WARN, and still exits 0', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  // Every reference test is flaky, so none is compared.
+  await writeSubjectFlaky(SUBJECT, ['src/a.test.js::a#0', 'src/a.test.js::b#0'], {
+    workRoot: h.work,
+    corpusDir: h.corpusDir,
+  })
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  const line = h.out.find((part) => part.includes('against jest'))
+  assert.ok(line !== undefined)
+  assert.match(line, /WARN nothing was compared/)
+  assert.match(line, /status 0\/0 \(n\/a\)/)
+})
+
+test('--candidate provino without a reference run is an error naming what to run first', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 1)
+  assert.match(
+    text(h.err),
+    /reference run 1 is missing; run "corpus run jest-extended" \(or --force to redo all three\)/,
+  )
+  assert.deepEqual(h.started, [], 'nothing ran')
+})
+
+test('--candidate provino without a flaky list is an error, not an empty list', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  await rm0(path.join(h.corpusDir, SUBJECT, 'flaky.json'))
+  const startedBefore = h.started.length
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 1)
+  assert.match(text(h.err), /no flaky\.json/)
+  assert.equal(h.started.length, startedBefore, 'no candidate run started before the check')
+})
+
+test('--candidate is for run, takes provino only, and takes any run count', () => {
+  assert.throws(
+    () => command('flaky', REPO, '--candidate', 'provino'),
+    /--candidate is for corpus run/,
+  )
+  assert.throws(() => command('run', REPO, '--candidate', 'jest'), /--candidate must be provino/)
+  assert.equal(command('run', REPO, '--candidate', 'provino').runs, 1)
+  assert.equal(command('run', REPO, '--candidate', 'provino', '--runs', '2').runs, 2)
+  assert.throws(() => command('run', REPO, '--runs', '2'), /--runs must be at least 3/)
 })
 
 /** Removes a path the way a test needs, ignoring a missing one. */

@@ -5,6 +5,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import type { NormalizedRun, TestStatus } from '@provino/types'
 import { HarnessError } from '../errors.ts'
 import { isNotFound, isRecord, readIfExists } from '../internal/guards.ts'
@@ -19,7 +20,15 @@ import {
   DEFAULT_SUBJECT_TIMEOUT_MS,
   type PrepareStep,
 } from './manifest.ts'
-import { homeDir, type RepoPaths, repoPaths, runDir, tmpDir } from './paths.ts'
+import {
+  candidateRunDir,
+  harnessPackageDir,
+  homeDir,
+  type RepoPaths,
+  repoPaths,
+  runDir,
+  tmpDir,
+} from './paths.ts'
 import { type IsolationHost, isolationWrap, sandboxEnv } from './sandbox.ts'
 
 /** The most one `prepare` step may take. */
@@ -76,6 +85,14 @@ export interface RunReferenceOptions {
   readonly unsandboxed?: boolean
   /** What isolates the run: the platform and environment to judge (tests only). Default: this host's. */
   readonly isolation?: IsolationHost
+  /**
+   * Run this checkout's `provino` bin (`provino jest`) over the subject instead of its own
+   * runner (the R6 read): in `provino-<n>`, beside the reference runs, with the subject's `argv`
+   * less `provinoRefuses`. `from` is where the bin is resolved from; default: this package.
+   */
+  readonly candidate?: { readonly from?: string }
+  /** The command-line parser that says what `provino jest` refuses (tests only). Default: the Jest dialect's. */
+  readonly parseCli?: typeof parseJestCli
   /** Keep the clone after the run (for looking at what a test left behind). */
   readonly keepTree?: boolean
   readonly now?: () => Date
@@ -323,6 +340,69 @@ function withPnpmNodePath(
   }
 }
 
+/** The flags `provino jest` refuses on `argv`, and its positionals, as the parser reads them. */
+function parsedRefusals(
+  argv: readonly string[],
+  parse: typeof parseJestCli,
+): { refused: Set<string>; positionals: string } | undefined {
+  try {
+    const parsed = parse(argv)
+    const refused = new Set<string>()
+    for (const diagnostic of parsed.diagnostics) {
+      if (
+        diagnostic.level === 'error' &&
+        diagnostic.code === 'JEST_CLI_UNSUPPORTED' &&
+        diagnostic.key !== undefined
+      )
+        refused.add(diagnostic.key)
+    }
+    return { refused, positionals: JSON.stringify(parsed.argv._) }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * `provino jest`'s arguments for a subject: its `argv` without the options the manifest says
+ * `provino jest` refuses. What to drop comes from the dialect's own parser, the one that checks
+ * `provinoRefuses`: for each token, the shortest run of tokens whose removal makes the parser stop
+ * reporting a refused option and leaves its positionals (the test path patterns) as they were. So
+ * an alias (`-u`), the kebab-case spelling, `--flag=value` and `--flag value` all go, with the
+ * value token, and a test path pattern beside them stays.
+ * @public
+ */
+export function candidateArgv(
+  subject: Pick<CorpusSubject, 'argv' | 'provinoRefuses'>,
+  parse: typeof parseJestCli = parseJestCli,
+): string[] {
+  const refusedNames = new Set((subject.provinoRefuses ?? []).map((entry) => entry.flag))
+  let argv = [...subject.argv]
+  if (refusedNames.size === 0) return argv
+  for (;;) {
+    const before = parsedRefusals(argv, parse)
+    if (before === undefined) return argv
+    const targets = [...before.refused].filter((flag) => refusedNames.has(flag))
+    if (targets.length === 0) return argv
+    let dropped = false
+    scan: for (let length = 1; length <= argv.length; length++) {
+      for (let index = 0; index + length <= argv.length; index++) {
+        const rest = [...argv.slice(0, index), ...argv.slice(index + length)]
+        const after = parsedRefusals(rest, parse)
+        if (
+          after !== undefined &&
+          after.positionals === before.positionals &&
+          targets.some((flag) => !after.refused.has(flag))
+        ) {
+          argv = rest
+          dropped = true
+          break scan
+        }
+      }
+    }
+    if (!dropped) return argv
+  }
+}
+
 /**
  * One reference run: a fresh clone of the installed tree, `prepare` steps, then the subject
  * through `runSubject`, both inside the sandbox. A `HARNESS_*` error from the conversion fails the
@@ -338,7 +418,15 @@ export async function runReference(
   const deps = options.deps ?? defaultDeps
   const run = options.runSubject ?? runSubject
   const paths = repoPaths(options.workRoot, repo)
-  const dir = runDir(paths, subject.id, n)
+  const candidate = options.candidate
+  if (candidate !== undefined && subject.runner !== 'jest') {
+    throw new HarnessError(
+      'HARNESS_CORPUS_RUN_FAILED',
+      `${subject.id} is a ${subject.runner} subject: \`provino jest\` runs Jest projects only`,
+    )
+  }
+  const dir =
+    candidate === undefined ? runDir(paths, subject.id, n) : candidateRunDir(paths, subject.id, n)
   const tree = path.join(dir, 'tree')
   await rm(dir, { recursive: true, force: true })
   await mkdir(homeDir(dir), { recursive: true })
@@ -395,11 +483,12 @@ export async function runReference(
     const fired = new Set<string>()
     const outDir = path.join(dir, 'out')
     const result = await run({
-      runner: subject.runner,
+      runner: candidate === undefined ? subject.runner : 'provino-jest',
       cwd: path.join(tree, subject.cwd),
       rootDir: tree,
       extraRoots,
-      argv: subject.argv,
+      argv: candidate === undefined ? subject.argv : candidateArgv(subject, options.parseCli),
+      ...(candidate === undefined ? {} : { from: candidate.from ?? harnessPackageDir() }),
       env,
       suite: subject.id,
       outDir,
@@ -408,13 +497,17 @@ export async function runReference(
       ...(wrap === undefined ? {} : { wrap }),
     })
 
-    const sidecar = checkSidecar(result.sidecar ?? '', result.run, tree, extraRoots)
+    // Provino's Jest-format document carries no console, so the sidecar check has nothing to read.
+    const sidecar =
+      candidate === undefined
+        ? checkSidecar(result.sidecar ?? '', result.run, tree, extraRoots)
+        : { files: 0, withConsole: 0, missing: [] }
     const meta: RunMeta = {
       repo: repo.id,
       subject: subject.id,
       n,
       startedAt: startedAt.toISOString(),
-      runner: subject.runner,
+      runner: candidate === undefined ? subject.runner : 'provino',
       runnerVersion: result.runnerVersion,
       cloneMs,
       prepareMs,
@@ -447,8 +540,9 @@ export async function readRunMeta(
   paths: RepoPaths,
   subjectId: string,
   n: number,
+  kind: RunKind = 'reference',
 ): Promise<RunMeta | undefined> {
-  const text = await readIfExists(path.join(runDir(paths, subjectId, n), 'meta.json'))
+  const text = await readIfExists(path.join(dirOf(paths, subjectId, n, kind), 'meta.json'))
   if (text === undefined) return undefined
   const value: unknown = JSON.parse(text)
   return isRecord(value) && typeof value.subject === 'string' ? asRunMeta(value) : undefined
@@ -510,19 +604,39 @@ function asRunMeta(value: Record<string, unknown>): RunMeta | undefined {
 const STATUSES: readonly TestStatus[] = ['passed', 'failed', 'skipped', 'todo', 'notRun']
 
 /**
+ * Whose run a number names: the subject's own runner's (`reference`) or Provino's (`provino`).
+ * @public
+ */
+export type RunKind = 'reference' | 'provino'
+
+function dirOf(paths: RepoPaths, subjectId: string, n: number, kind: RunKind): string {
+  return kind === 'reference' ? runDir(paths, subjectId, n) : candidateRunDir(paths, subjectId, n)
+}
+
+/**
  * One finished run's `NormalizedRun` file.
  * @public
  */
-export function runFile(paths: RepoPaths, subjectId: string, n: number): string {
-  return path.join(runDir(paths, subjectId, n), 'run.json')
+export function runFile(
+  paths: RepoPaths,
+  subjectId: string,
+  n: number,
+  kind: RunKind = 'reference',
+): string {
+  return path.join(dirOf(paths, subjectId, n, kind), 'run.json')
 }
 
 /**
  * Whether a run is already on disk (its `meta.json` is written last).
  * @public
  */
-export async function hasRun(paths: RepoPaths, subjectId: string, n: number): Promise<boolean> {
-  return existsSync(path.join(runDir(paths, subjectId, n), 'meta.json'))
+export async function hasRun(
+  paths: RepoPaths,
+  subjectId: string,
+  n: number,
+  kind: RunKind = 'reference',
+): Promise<boolean> {
+  return existsSync(path.join(dirOf(paths, subjectId, n, kind), 'meta.json'))
 }
 
 /**

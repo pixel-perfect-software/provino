@@ -376,7 +376,7 @@ expectTypeOf(parseSidecar).returns.toEqualTypeOf<SidecarEntry[]>()
 expectTypeOf(SIDECAR_ENV).toEqualTypeOf<string>()
 expectTypeOf<JestConvertOptions['console']>().toEqualTypeOf<readonly SidecarEntry[] | undefined>()
 
-expectTypeOf<SubjectRunner>().toEqualTypeOf<'jest' | 'vitest' | 'provino'>()
+expectTypeOf<SubjectRunner>().toEqualTypeOf<'jest' | 'vitest' | 'provino' | 'provino-jest'>()
 expectTypeOf(runSubject).parameter(0).toEqualTypeOf<SubjectOptions>()
 expectTypeOf(runSubject).returns.resolves.toEqualTypeOf<SubjectResult>()
 expectTypeOf<SubjectResult['run']>().toEqualTypeOf<NormalizedRun>()

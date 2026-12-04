@@ -16,6 +16,19 @@ const RECORDED_JEST = path.join(
   'jest.raw.json',
 )
 
+test("provino-jest runs the bin's jest command and asks for Jest's own JSON document", () => {
+  assert.deepEqual(subjectArgs('provino-jest', ['--ci', 'src/a.test.ts'], FILES), [
+    'jest',
+    '--ci',
+    'src/a.test.ts',
+    '--json',
+    '--outputFile=/out/jest.raw.json',
+    '--testLocationInResults',
+    '--silent=false',
+    '--verbose=false',
+  ])
+})
+
 test("Jest's flags go after the caller's, so --reporters can't take a test path", () => {
   assert.deepEqual(subjectArgs('jest', ['--ci', 'src/a.test.ts'], FILES), [
     '--ci',
