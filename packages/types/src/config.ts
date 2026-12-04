@@ -423,6 +423,8 @@ export interface SerializedLoaderConfig {
   readonly esmExtensions?: readonly string[]
   /** A custom resolver module (Jest `resolver`), its `module` absolute; the export is `default`. */
   readonly resolver?: ModuleRef
+  /** Platform names tried before each extension (`ResolverOptions.platforms`). Absent means none. */
+  readonly platforms?: readonly string[]
   /**
    * The affected-test graph resolves a specifier with no path separator only through a mapper
    * (Jest `skipNodeResolution`). Only the coordinator's dependency resolution reads it. Absent

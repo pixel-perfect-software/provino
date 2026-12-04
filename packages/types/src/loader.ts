@@ -134,6 +134,13 @@ export interface LoaderOptions {
    */
   readonly esmExtensions?: readonly string[]
   /**
+   * Whether Node may load a CommonJS `node_modules` file a transform takes itself, shared by the
+   * worker, when it can parse it (the fast path). `false` makes every such file a user module, so
+   * its own requires go through `resolver`: for a resolver that answers what Node's `require`
+   * can't (platform extensions). Default `true`.
+   */
+  readonly claimedNativeLoads?: boolean
+  /**
    * The project's custom resolver as the config names it, handed to `formatMapperMiss`. Default
    * none.
    */

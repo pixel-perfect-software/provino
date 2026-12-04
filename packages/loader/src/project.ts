@@ -258,10 +258,13 @@ export async function buildProjectLoader(
     ...(transformers === undefined ? {} : { transformers }),
     ...(options.coverage === undefined ? {} : { instrumenter: options.coverage.instrumenter }),
   })
+  const platforms =
+    config.platforms === undefined || config.platforms.length === 0 ? undefined : config.platforms
   const resolver = createResolver({
     root,
     mappers,
     extensions: config.extensions,
+    ...(platforms === undefined ? {} : { platforms }),
     tsconfig: tsconfig === 'auto' || tsconfig === false ? tsconfig : { configFile: tsconfig },
     ...(config.moduleDirectories === undefined
       ? {}
@@ -296,6 +299,10 @@ export async function buildProjectLoader(
     conditions: config.conditions,
     ...(config.esmExtensions === undefined ? {} : { esmExtensions: config.esmExtensions }),
     ...(config.transformClaims === undefined ? {} : { transformClaims: config.transformClaims }),
+    // Node's `require` knows no platform extensions, so a claimed file whose own requires must find
+    // `x.ios.js` before `x.js` goes through the resolver; a project without platforms keeps Node's
+    // load of a claimed CommonJS file.
+    ...(platforms === undefined ? {} : { claimedNativeLoads: false }),
     ...(config.resolver === undefined ? {} : { resolverName: config.resolver.module }),
     ...(policy.mapperMiss === null
       ? {}

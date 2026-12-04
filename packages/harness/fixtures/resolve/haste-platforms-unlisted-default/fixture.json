@@ -1,0 +1,14 @@
+{
+  "description": "A defaultPlatform that platforms does not list is still tried first; a listed platform that is neither the default nor native is not.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "haste": {
+        "defaultPlatform": "android",
+        "platforms": ["ios"]
+      }
+    }
+  },
+  "jestEsm": true,
+  "jestTransformJs": true
+}

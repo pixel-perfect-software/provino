@@ -2,6 +2,8 @@
 
 The module resolver (Track 3, T3.2): `createResolver` over `oxc-resolver`, the Jest `moduleNameMapper` as `createNameMapper` and `jestModuleNameMapper`, and `ResolverError`. The contract (`Resolver`, `ResolveResult`, `ResolverOptions`) is in `@provino/types`. This file covers the corpus bench, the one part with non-obvious structure.
 
+**Platforms (B31 P3).** `ResolverOptions.platforms` extends the one extension list in `extensionsOf`; none or empty is the plain list and the same fingerprint.
+
 ## The corpus bench (`pnpm bench:resolve`)
 
 `bench/resolve-corpus.ts` asks Node's own ESM resolution and Provino's resolver the same requests and compares the answers. The bar is at least 531 compared requests and an agreement of at least 529/531; `--max-warm-us 15` adds the warm timing bar. Its pieces are in `bench/requests.ts` (tests: `bench/requests.test.ts`, run by `pnpm test --filter @provino/resolver`).

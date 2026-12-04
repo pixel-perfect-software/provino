@@ -633,6 +633,9 @@ function resolverKeys(input: ProjectInput): Partial<SerializedLoaderConfig> {
       ? {}
       : { resolver: { module: resolution.resolver, export: 'default' } }),
     ...(resolution?.skipNodeResolution === true ? { skipNodeResolution: true } : {}),
+    ...(resolution?.platforms === undefined || resolution.platforms.length === 0
+      ? {}
+      : { platforms: resolution.platforms }),
   }
 }
 

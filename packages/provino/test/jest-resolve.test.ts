@@ -21,6 +21,25 @@ async function observed(id: string): Promise<ReadonlyMap<string, unknown>> {
   return new Map(golden.trace.map((line) => JSON.parse(line) as Trace).map((t) => [t.id, t.value]))
 }
 
+/** Runs the fixture through the bin and holds each test's status to the one Jest recorded. */
+async function holdsJestStatuses(id: string): Promise<void> {
+  const fixture = await loadFixture(id)
+  const project = await materialize(fixture)
+  try {
+    const recorded = new Map<string, string>()
+    for (const file of fixture.golden.files) {
+      for (const test of file.tests ?? []) {
+        recorded.set(`${file.file}::${test.id.path.join(' ')}`, test.status)
+      }
+    }
+    assert.ok(recorded.size > 0)
+    const ended = await provinoRun(project.root)
+    assert.deepEqual(sorted(ended.statuses), sorted(recorded), ended.stderr)
+  } finally {
+    await project.dispose()
+  }
+}
+
 describe('moduleNameMapper against Jest 30.5.2', () => {
   it('a rule that matches and does not resolve throws the error Jest throws', async () => {
     const id = 'resolve/mapper-miss'
@@ -60,26 +79,21 @@ describe('moduleNameMapper against Jest 30.5.2', () => {
   })
 })
 
+/** `haste.defaultPlatform` and `platforms`: the platform files Jest tries first, held to Jest 30.5.2. */
+describe('haste platform extensions, against Jest 30.5.2', () => {
+  for (const id of [
+    'resolve/haste-platforms',
+    'resolve/haste-platforms-native-only',
+    'resolve/haste-platforms-unlisted-default',
+  ]) {
+    it(`${id}: each test has Jest's status`, () => holdsJestStatuses(id))
+  }
+})
+
 /** Names Jest answers itself, against `moduleNameMapper`, held to the verdicts Jest recorded. */
 describe('the order of the served names and moduleNameMapper, against Jest 30.5.2', () => {
   for (const id of ['resolve/alias-order', 'resolve/alias-jest-mock'] as const) {
-    it(`${id}: each test has Jest's status`, async () => {
-      const fixture = await loadFixture(id)
-      const project = await materialize(fixture)
-      try {
-        const recorded = new Map<string, string>()
-        for (const file of fixture.golden.files) {
-          for (const test of file.tests ?? []) {
-            recorded.set(`${file.file}::${test.id.path.join(' ')}`, test.status)
-          }
-        }
-        assert.ok(recorded.size > 0)
-        const ended = await provinoRun(project.root)
-        assert.deepEqual(sorted(ended.statuses), sorted(recorded), ended.stderr)
-      } finally {
-        await project.dispose()
-      }
-    })
+    it(`${id}: each test has Jest's status`, () => holdsJestStatuses(id))
   }
 
   // Jest's own runner takes a mapped `expect` as its own, so every file of the project crashes

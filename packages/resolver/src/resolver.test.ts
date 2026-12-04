@@ -187,3 +187,62 @@ test('the fingerprint changes with the options', () => {
   assert.notEqual(a.fingerprint, c.fingerprint)
   assert.match(a.fingerprint, /^[0-9a-f]{64}$/)
 })
+
+test('platforms: every extension with each platform in order, then the plain ones', () => {
+  const root = writeTree({
+    'x.ios.js': '',
+    'x.native.ts': '',
+    'x.ts': '',
+    'y.native.js': '',
+    'y.ts': '',
+    'z.android.ts': '',
+    'z.ts': '',
+    'only.native.ts': '',
+    'dir/index.ios.js': '',
+    'dir/index.ts': '',
+    'main.ts': '',
+  })
+  const importer = join(root, 'main.ts')
+  const resolver = createResolver({
+    root,
+    mappers: [],
+    extensions: EXTENSIONS,
+    platforms: ['ios', 'native'],
+  })
+  const path = (specifier: string): string | false => {
+    const result = resolver.resolve(specifier, context(importer, 'require'))
+    return result.type === 'file' && result.path
+  }
+  // `.ios.js` is the last of the `.ios` extensions here and still beats the plain `.ts`.
+  assert.equal(path('./x'), join(root, 'x.ios.js'))
+  assert.equal(path('./y'), join(root, 'y.native.js'))
+  assert.equal(path('./z'), join(root, 'z.ts'))
+  assert.equal(path('./only'), join(root, 'only.native.ts'))
+  assert.equal(path('./x.ts'), join(root, 'x.ts'))
+  assert.equal(path('./dir'), join(root, 'dir/index.ios.js'))
+
+  const plain = createResolver({ root, mappers: [], extensions: EXTENSIONS })
+  const found = plain.resolve('./x', context(importer, 'require'))
+  assert.equal(found.type === 'file' && found.path, join(root, 'x.ts'))
+  assert.notEqual(plain.fingerprint, resolver.fingerprint)
+  // An empty list is no platforms: the same options, so the same fingerprint.
+  const empty = createResolver({ root, mappers: [], extensions: EXTENSIONS, platforms: [] })
+  assert.equal(empty.fingerprint, plain.fingerprint)
+})
+
+test('platforms: a custom resolver is handed the platform extensions first, as jest-resolve hands them', () => {
+  const root = writeTree({ 'main.ts': '' })
+  let seen: readonly string[] | undefined
+  const resolver = createResolver({
+    root,
+    mappers: [],
+    extensions: ['.js', '.ts'],
+    platforms: ['ios', 'native'],
+    custom: (_path, options) => {
+      seen = options.extensions
+      return join(root, 'main.ts')
+    },
+  })
+  resolver.resolve('./anything', context(join(root, 'main.ts')))
+  assert.deepEqual(seen, ['.ios.js', '.ios.ts', '.native.js', '.native.ts', '.js', '.ts'])
+})

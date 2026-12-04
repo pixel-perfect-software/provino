@@ -51,7 +51,20 @@ function oxcResolverVersion(): string {
   })
 }
 
-function baseOptions(options: ResolverOptions): NapiResolveOptions {
+/**
+ * The extensions a specifier without one is tried with: each platform's, in order, then the plain
+ * ones (jest-resolve 30.5's `Resolver` constructor builds the same list from `haste`).
+ */
+function extensionsOf(options: ResolverOptions): string[] {
+  const { extensions, platforms } = options
+  if (platforms === undefined || platforms.length === 0) return [...extensions]
+  return [
+    ...platforms.flatMap((platform) => extensions.map((extension) => `.${platform}${extension}`)),
+    ...extensions,
+  ]
+}
+
+function baseOptions(options: ResolverOptions, extensions: string[]): NapiResolveOptions {
   const tsconfig = options.tsconfig ?? 'auto'
   const extensionAlias: Record<string, string[]> = {}
   for (const [ext, targets] of Object.entries({
@@ -61,7 +74,7 @@ function baseOptions(options: ResolverOptions): NapiResolveOptions {
     extensionAlias[ext] = [...targets]
   }
   const base: NapiResolveOptions = {
-    extensions: [...options.extensions],
+    extensions,
     extensionAlias,
     builtinModules: true,
     moduleType: true,
@@ -89,7 +102,8 @@ function baseOptions(options: ResolverOptions): NapiResolveOptions {
  * @public
  */
 export const createResolver: CreateResolver = (options) => {
-  const base = baseOptions(options)
+  const extensions = extensionsOf(options)
+  const base = baseOptions(options, extensions)
   const useResolveFile = base.tsconfig !== undefined
   const root = new ResolverFactory(base)
   // Jest's `modulePaths` are searched after the walk-up: a retry whose lookup directories add them.
@@ -198,7 +212,7 @@ export const createResolver: CreateResolver = (options) => {
         basedir: dirname(context.importer),
         conditions,
         defaultResolver,
-        extensions: options.extensions,
+        extensions: extensions,
         moduleDirectory: options.moduleDirectories ?? ['node_modules'],
         ...(options.modulePaths === undefined ? {} : { paths: options.modulePaths }),
         rootDir: options.root,
