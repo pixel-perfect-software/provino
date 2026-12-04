@@ -31,6 +31,8 @@ export interface ClaimsState {
   /** Native namespaces of shared externals (`Records.externals`). */
   readonly externals: ReadonlyMap<string, object>
   readonly patterns: readonly RegExp[]
+  /** `LoaderOptions.claimedNativeLoads`: whether a claimed CommonJS file may be `native`. */
+  readonly nativeLoads: boolean
   /** The ignore patterns joined with `|`, as Jest joins them; `null` for none. */
   readonly ignore: RegExp | null
   /** Each `node_modules` file asked about. A `native` one becomes `user` when Node can't parse it. */
@@ -73,7 +75,14 @@ export function compileClaims(
   const ignore = compiled('ignorePatterns (joined with "|")', () =>
     ignoreRegExp(claims.ignorePatterns),
   )
-  return { ...shared, patterns, ignore, verdicts: new Map(), users: [] }
+  return {
+    ...shared,
+    patterns,
+    nativeLoads: options.claimedNativeLoads ?? true,
+    ignore,
+    verdicts: new Map(),
+    users: [],
+  }
 }
 
 /**
@@ -130,6 +139,7 @@ function claimVerdict(claims: ClaimsState, path: string): ClaimVerdict {
     } else {
       const extension = extname(path)
       verdict =
+        !claims.nativeLoads ||
         !NODE_EXTENSIONS.has(extension) ||
         (!NEVER_READ.has(extension) && isEsmFile(claims, path, extension))
           ? 'user'
