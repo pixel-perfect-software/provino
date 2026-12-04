@@ -497,11 +497,8 @@ export async function runReference(
       ...(wrap === undefined ? {} : { wrap }),
     })
 
-    // Provino's Jest-format document carries no console, so the sidecar check has nothing to read.
-    const sidecar =
-      candidate === undefined
-        ? checkSidecar(result.sidecar ?? '', result.run, tree, extraRoots)
-        : { files: 0, withConsole: 0, missing: [] }
+    // A candidate run keeps console through the same sidecar reporter, so the same check reads it.
+    const sidecar = checkSidecar(result.sidecar ?? '', result.run, tree, extraRoots)
     const meta: RunMeta = {
       repo: repo.id,
       subject: subject.id,

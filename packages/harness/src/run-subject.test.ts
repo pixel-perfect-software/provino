@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'provino'
@@ -8,6 +8,13 @@ import { runSubject, subjectArgs } from './run-subject.ts'
 import { sidecarReporterPath } from './sidecar.ts'
 
 const FILES = { raw: '/out/jest.raw.json', sidecar: '/out/jest.console.jsonl' }
+const RECORDED_CONSOLE = path.join(
+  import.meta.dirname,
+  '..',
+  'sample',
+  '__recorded__',
+  'jest.console.jsonl',
+)
 const RECORDED_JEST = path.join(
   import.meta.dirname,
   '..',
@@ -26,6 +33,8 @@ test("provino-jest runs the bin's jest command and asks for Jest's own JSON docu
     '--testLocationInResults',
     '--silent=false',
     '--verbose=false',
+    '--reporters=default',
+    `--reporters=${sidecarReporterPath('jest')}`,
   ])
 })
 
@@ -72,6 +81,55 @@ test('Provino writes normalized-json itself and has no sidecar', () => {
     '--outputFile',
     '/out/jest.raw.json',
   ])
+})
+
+test('a provino-jest run keeps the console the sidecar reporter wrote, as a Jest run does', async () => {
+  // A stand-in `provino` that writes Jest's JSON and, to the file named in PROVINO_SIDECAR_OUT,
+  // the sidecar a reporter loaded by path would write. Written at test time (D13).
+  const dir = await mkdtemp(path.join(tmpdir(), 'provino-run-subject-'))
+  try {
+    const pkg = path.join(dir, 'node_modules', 'provino')
+    await mkdir(pkg, { recursive: true })
+    await writeFile(
+      path.join(pkg, 'package.json'),
+      JSON.stringify({ name: 'provino', version: '0.0.0-stand-in', bin: { provino: 'bin.cjs' } }),
+    )
+    await writeFile(
+      path.join(pkg, 'bin.cjs'),
+      [
+        "const fs = require('node:fs')",
+        "const out = process.argv.find((a) => a.startsWith('--outputFile=')).slice(13)",
+        'const root = process.env.STAND_IN_ROOT',
+        'const put = (from, to) =>',
+        "  fs.writeFileSync(to, fs.readFileSync(from, 'utf8').replaceAll('/__root__', root))",
+        'put(process.env.STAND_IN_JSON, out)',
+        'if (process.env.PROVINO_SIDECAR_OUT) put(process.env.STAND_IN_SIDECAR, process.env.PROVINO_SIDECAR_OUT)',
+        '',
+      ].join('\n'),
+    )
+    const real = await realpath(dir)
+    const result = await runSubject({
+      runner: 'provino-jest',
+      cwd: dir,
+      rootDir: real,
+      argv: [],
+      env: {
+        ...process.env,
+        STAND_IN_JSON: RECORDED_JEST,
+        STAND_IN_SIDECAR: RECORDED_CONSOLE,
+        STAND_IN_ROOT: real,
+      },
+      suite: 's',
+      outDir: path.join(dir, 'out'),
+      timeoutMs: 30_000,
+    })
+    assert.equal(result.run.runner, 'provino:jest')
+    assert.ok(result.sidecar !== undefined && result.sidecar.includes('normalization-inputs'))
+    const file = result.run.files.find((f) => f.file === 'normalization-inputs.test.ts')
+    assert.ok((file?.console?.length ?? 0) > 0, 'the file has console entries')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test("an earlier run's JSON in a reused outDir is not read as this run's", async () => {

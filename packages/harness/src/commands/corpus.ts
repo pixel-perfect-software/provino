@@ -304,7 +304,7 @@ async function run(
               ...(kind === 'provino' ? { candidate: {} } : {}),
             })
             io.out(
-              `ran  ${subject.id} ${label}${n}: ${meta.tests} tests (${countList(meta.statuses)}), run ${seconds(meta.runMs)}, prepare ${seconds(meta.prepareMs)}, sidecar ${kind === 'provino' ? 'n/a' : meta.sidecar.missing.length === 0 ? 'ok' : `MISSING ${meta.sidecar.missing.length}`} (local)\n`,
+              `ran  ${subject.id} ${label}${n}: ${meta.tests} tests (${countList(meta.statuses)}), run ${seconds(meta.runMs)}, prepare ${seconds(meta.prepareMs)}, sidecar ${meta.sidecar.missing.length === 0 ? 'ok' : `MISSING ${meta.sidecar.missing.length}`} (local)\n`,
             )
           } catch (error) {
             if (!(error instanceof HarnessError)) throw error

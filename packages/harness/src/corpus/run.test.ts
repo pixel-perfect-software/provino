@@ -324,6 +324,31 @@ test('runReference does not fail the sidecar check when the work root has a syml
   assert.deepEqual(meta.sidecar, { files: 1, withConsole: 1, missing: [] })
 })
 
+test('a candidate run checks its sidecar as a reference run does, so a file with console and none in the run is missing', async () => {
+  const { repo, work } = await workWithTree()
+  const entry = { file: '/x', stream: 'stdout', text: 'x' }
+  const meta = await runReference(repo, makeSubject(), 1, {
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    candidate: {},
+    runSubject: async (options) => {
+      const real = await realpath(options.cwd)
+      const line = JSON.stringify({ ...entry, file: path.join(real, 'src/a.test.js') })
+      return subjectResult({
+        run: makeRun([
+          {
+            ...makeFile('src/a.test.js', [makeTest('src/a.test.js', ['a'])]),
+            console: [{ stream: 'stdout', text: 'x' }],
+          },
+        ]),
+        sidecar: `${line}\n`,
+      })
+    },
+  })
+  assert.deepEqual(meta.sidecar, { files: 1, withConsole: 1, missing: [] })
+})
+
 test('a run that fails after the clone removes the clone unless keepTree is set', async () => {
   const { repo, work, paths } = await workWithTree()
   const tree = path.join(paths.runs, 'demo', '1', 'tree')

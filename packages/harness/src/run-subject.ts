@@ -15,7 +15,8 @@ import { parseSidecar, sidecarReporterPath } from './sidecar.ts'
  * A runner `runSubject` can run: Jest or Vitest with the sidecar reporter, or Provino (its
  * `provino` bin, which writes `normalized-json` itself). `provino-jest` is the same bin's
  * `jest` command over a Jest project: it writes Jest's own `--json` document, which is converted
- * as Jest's is and named `provino:jest` (the R6 read).
+ * as Jest's is and named `provino:jest` (the R6 read), and loads the same sidecar reporter by
+ * path, so its console is kept and attributed (per file) as Jest's is.
  * @public
  */
 export type SubjectRunner = 'jest' | 'vitest' | 'provino' | 'provino-jest'
@@ -72,7 +73,7 @@ export interface SubjectResult {
   /** The runner's JSON (Provino's `normalized-json`), as written. */
   readonly rawPath: string
   readonly raw: string
-  /** The sidecar file and its text; Provino has none, because its JSON carries console output. */
+  /** The sidecar file and its text; `provino` has none, because its JSON carries console output. */
   readonly sidecarPath?: string
   readonly sidecar?: string
   /** The process: the end of its output, its wall time. */
@@ -94,7 +95,8 @@ function outPaths(runner: SubjectRunner, outDir: string): { raw: string; sidecar
  * console straight to the terminal (`CustomConsole`) instead of buffering it for the reporters,
  * and `@jest/core` turns verbose on by itself when exactly one test file runs unless
  * `--verbose=false` is given. Jest 30.5.2 still buffered in both cases when probed, but the flag
- * costs nothing on the versions B16's repos pin. Vitest writes its JSON reporter to `raw` and adds
+ * costs nothing on the versions B16's repos pin. `provino jest` takes the same flags and hosts the
+ * sidecar reporter as a custom Jest reporter. Vitest writes its JSON reporter to `raw` and adds
  * the sidecar. Provino writes `normalized-json` to `raw`.
  * @internal
  */
@@ -125,7 +127,8 @@ export function subjectArgs(
     case 'provino':
       return [...argv, '--reporter', 'normalized-json', '--outputFile', files.raw]
     case 'provino-jest':
-      // `provino jest` has no flag for `normalized-json`; its `--json` is Jest's document.
+      // `provino jest` has no flag for `normalized-json`; its `--json` is Jest's document, and its
+      // console comes from the same sidecar reporter Jest gets, loaded by path.
       return [
         'jest',
         ...argv,
@@ -134,6 +137,8 @@ export function subjectArgs(
         '--testLocationInResults',
         '--silent=false',
         '--verbose=false',
+        '--reporters=default',
+        `--reporters=${sidecarReporterPath('jest')}`,
       ]
     default: {
       const unexpected: never = runner
@@ -199,7 +204,7 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
   try {
     result = await runProcess(target.command, target.args, {
       cwd,
-      env: provinoBin ? options.env : { ...options.env, [SIDECAR_ENV]: files.sidecar },
+      env: runner === 'provino' ? options.env : { ...options.env, [SIDECAR_ENV]: files.sidecar },
       timeoutMs,
       ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
     })
@@ -224,6 +229,7 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
   const base = { process: result, exitCode: result.exitCode, rawPath: files.raw, raw }
 
   if (runner === 'provino-jest') {
+    const sidecar = await readOutput(files.sidecar, 'sidecar', runner, result)
     const converted = convertRunnerJson('jest', raw, files.raw, {
       rootDir,
       ...roots,
@@ -231,12 +237,15 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
       runnerVersion: install.version,
       env: readRunEnvironment({ provino: install.version }),
       snapshotFiles,
+      console: parseSidecar(sidecar, files.sidecar),
       ...fired,
     })
     return {
       ...base,
       run: { ...converted, runner: 'provino:jest' },
       runnerVersion: install.version,
+      sidecarPath: files.sidecar,
+      sidecar,
     }
   }
 

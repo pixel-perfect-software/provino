@@ -4,6 +4,7 @@
 // never passes or fails it.
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import type { NormalizedFile, NormalizedRun } from '@provino/types'
 import { type DiffKind, diffRuns, type ParityReport } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
 import { parseNormalizedRun } from '../parse-normalized-run.ts'
@@ -16,12 +17,28 @@ import { hasRun, runFile } from './run.ts'
 export const REFERENCE_RUN = 1
 
 /**
+ * The console comparison of a candidate run, kept apart from the status, message and snapshot
+ * figures so those stay comparable with earlier reads.
+ * @public
+ */
+export interface ConsoleParity {
+  /** Files that printed console output in either run and are in both runs. */
+  readonly compared: number
+  /** Of those, files whose console output is the same in both runs. */
+  readonly matched: number
+  /** One diff per file whose output differs, with the reference's text and the candidate's. */
+  readonly diffs: ParityReport['diffs']
+}
+
+/**
  * One candidate run's parity against reference run 1.
  * @public
  */
 export interface CandidateParity {
   readonly report: ParityReport
-  /** The saved `ParityReport` JSON. */
+  /** Console compared on its own: Jest attributes it per file, so the unit is a file. */
+  readonly console: ConsoleParity
+  /** The saved `ParityReport` JSON, with `console` added. */
   readonly reportPath: string
   /** The one printed line. */
   readonly line: string
@@ -43,10 +60,33 @@ function figure(matched: number, whole: number): string {
   return whole === 0 ? `${matched}/0 (n/a)` : `${matched}/${whole} (${percent(matched, whole)})`
 }
 
+function hasConsole(file: NormalizedFile): boolean {
+  return (
+    (file.console?.length ?? 0) > 0 || file.tests.some((test) => (test.console?.length ?? 0) > 0)
+  )
+}
+
+/** The files both runs have that printed console output in either one, and how many agree. */
+function consoleParity(
+  ref: NormalizedRun,
+  cand: NormalizedRun,
+  diffs: ParityReport['diffs'],
+): ConsoleParity {
+  const candFiles = new Map(cand.files.map((file) => [file.file, file]))
+  let compared = 0
+  for (const file of ref.files) {
+    const other = candFiles.get(file.file)
+    if (other !== undefined && (hasConsole(file) || hasConsole(other))) compared++
+  }
+  const differing = new Set(diffs.map((diff) => diff.key))
+  return { compared, matched: Math.max(0, compared - differing.size), diffs }
+}
+
 /**
- * Reads reference run 1 and candidate run `n` of a subject, diffs them (exact messages, console
- * off because the candidate's Jest-format document carries none, no calibration) and saves the
- * `ParityReport` as `parity.json` in the candidate's directory. A missing reference run or
+ * Reads reference run 1 and candidate run `n` of a subject and diffs them twice: status, message
+ * and snapshot parity as always (exact messages, console off, no calibration), then console on its
+ * own, which adds no diff to the first report. Saves the `ParityReport` with a `console` member
+ * (the count and the files whose output differs) as `parity.json` in the candidate's directory. A missing reference run or
  * `flaky.json` is `HARNESS_CORPUS_GATE_INPUT`.
  * @public
  */
@@ -68,20 +108,23 @@ export async function candidateParity(
   const ref = parseNormalizedRun(await readFile(refFile, 'utf8'), refFile)
   const cand = parseNormalizedRun(await readFile(candFile, 'utf8'), candFile)
   const { exclusions, flaky } = await readSubjectInputs(subject, today, corpusDir)
-  const report = diffRuns(
+  const options = { messageMode: 'exact', compareTrace: false, exclusions, flaky } as const
+  const report = diffRuns(ref, cand, { ...options, compareConsole: false }, today)
+  const withConsole = diffRuns(ref, cand, { ...options, compareConsole: true }, today)
+  const consoleResult = consoleParity(
     ref,
     cand,
-    { messageMode: 'exact', compareConsole: false, compareTrace: false, exclusions, flaky },
-    today,
+    withConsole.diffs.filter((diff) => diff.kind === 'console'),
   )
   const reportPath = path.join(candidateRunDir(paths, subject.id, n), 'parity.json')
-  await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`)
+  await writeFile(reportPath, `${JSON.stringify({ ...report, console: consoleResult }, null, 2)}\n`)
   const { counts } = report
   const line = [
     `read ${subject.id} provino #${n} against jest #${REFERENCE_RUN}:`,
     `status ${figure(counts.statusMatched, counts.comparedTests)},`,
     `message ${figure(counts.messageMatched, counts.failedInBoth)},`,
     `snapshot ${figure(counts.snapshotMatched, counts.snapshotFiles)},`,
+    `console ${figure(consoleResult.matched, consoleResult.compared)},`,
     `compared ${counts.comparedTests} of ${counts.referenceTests} tests,`,
     `excluded ${percent(counts.excluded, counts.referenceTests)},`,
     `unexplained diffs ${report.diffs.length} (${tally(report.diffs.map((diff) => diff.kind))}),`,
@@ -92,5 +135,5 @@ export async function candidateParity(
     counts.referenceTests > 0 && counts.comparedTests === 0
       ? `WARN nothing was compared (0 of ${counts.referenceTests} reference tests); ${line}`
       : line
-  return { report, reportPath, line: warned }
+  return { report, console: consoleResult, reportPath, line: warned }
 }
