@@ -19,6 +19,7 @@ import {
   reinstallOffline,
 } from './install.ts'
 import { repoPaths } from './paths.ts'
+import type { IsolationHost } from './sandbox.ts'
 import {
   type Call,
   CONTAINER_HOST,
@@ -31,6 +32,11 @@ import {
   tempDir,
   writeTree,
 } from './test-support.ts'
+
+/** The macOS host with its own lock root, so no test writes pnpm's lock directories into the real temp root. */
+async function seatbeltHost(): Promise<IsolationHost> {
+  return { ...SEATBELT_HOST, lockRoot: await tempDir('lock-root') }
+}
 
 const NOW = () => new Date('2026-11-12T10:00:00Z')
 
@@ -72,6 +78,11 @@ test('the online install environment is an allowlist inside the work directory, 
   assert.equal(env.NODE_USE_ENV_PROXY, '1')
   assert.equal(env.AWS_SECRET, undefined)
   assert.equal(env.npm_config_offline, undefined)
+  assert.equal(
+    env.COREPACK_ENABLE_STRICT,
+    '0',
+    'corepack runs the manager the manifest pins, not the packageManager of a package.json it finds above the repository',
+  )
 })
 
 test('the offline environment has no proxy and tells each tool the network is off', () => {
@@ -84,6 +95,7 @@ test('the offline environment has no proxy and tells each tool the network is of
   assert.equal(env.NODE_USE_ENV_PROXY, undefined)
   assert.equal(env.npm_config_offline, 'true')
   assert.equal(env.COREPACK_ENABLE_NETWORK, '0')
+  assert.equal(env.COREPACK_ENABLE_STRICT, '0')
   assert.equal(env.YARN_ENABLE_NETWORK, 'false')
 })
 
@@ -321,7 +333,7 @@ test('rebuild packages run with scripts on after the frozen install', async () =
   const record = await installRepo(repo, {
     workRoot: work,
     deps,
-    isolation: SEATBELT_HOST,
+    isolation: await seatbeltHost(),
     now: NOW,
   })
   const [frozen, rebuild] = deps.calls.filter((call) => call.command !== 'du')
@@ -393,7 +405,7 @@ test('a failing rebuild names the package', async () => {
     return finished(1, '', 'gyp ERR')
   })
   await assert.rejects(
-    installRepo(repo, { workRoot: work, deps, isolation: SEATBELT_HOST }),
+    installRepo(repo, { workRoot: work, deps, isolation: await seatbeltHost() }),
     /rebuilding sharp exited 1/,
   )
 })
@@ -420,7 +432,12 @@ async function installed(repo = makeRepo()) {
     await reinstall()
     return finished(0)
   })
-  const record = await installRepo(repo, { workRoot: work, deps: first, now: NOW })
+  const record = await installRepo(repo, {
+    workRoot: work,
+    deps: first,
+    isolation: await seatbeltHost(),
+    now: NOW,
+  })
   return { repo, work, paths, record, reinstall }
 }
 
@@ -439,7 +456,7 @@ test('the offline re-install deletes node_modules, runs in the sandbox and check
   const outcome = await reinstallOffline(repo, {
     workRoot: work,
     deps,
-    isolation: SEATBELT_HOST,
+    isolation: await seatbeltHost(),
     now: NOW,
   })
   assert.equal(outcome.ok, true)
@@ -462,10 +479,10 @@ test('an offline re-install that gives another tree fails, and the record says s
     return finished(0)
   })
   await assert.rejects(
-    reinstallOffline(repo, { workRoot: work, deps, isolation: SEATBELT_HOST, now: NOW }),
+    reinstallOffline(repo, { workRoot: work, deps, isolation: await seatbeltHost(), now: NOW }),
     /gave another tree/,
   )
-  assert.equal((await readInstallRecord(repo, work))?.offline?.ok, false)
+  assert.equal(await readInstallRecord(repo, work), undefined, 'not installed any more')
 })
 
 test('an offline re-install whose package manager fails reports its output', async () => {
@@ -474,11 +491,41 @@ test('an offline re-install whose package manager fails reports its output', asy
     reinstallOffline(repo, {
       workRoot: work,
       deps: fakeDeps(() => finished(1, '', 'ENOTCACHED')),
-      isolation: SEATBELT_HOST,
+      isolation: await seatbeltHost(),
       now: NOW,
     }),
-    /exited 1:\nENOTCACHED/,
+    /exited 1:\nENOTCACHED[\s\S]*run "corpus install demo" again/,
   )
+})
+
+test('a failed offline re-install leaves the repository not installed, so a run refuses it', async () => {
+  const { repo, work, paths } = await installed()
+  assert.notEqual(await readInstallRecord(repo, work), undefined)
+  await assert.rejects(
+    reinstallOffline(repo, {
+      workRoot: work,
+      deps: fakeDeps(() => finished(1, '', 'Operation not permitted')),
+      isolation: await seatbeltHost(),
+      now: NOW,
+    }),
+    hasCode('HARNESS_CORPUS_INSTALL_FAILED'),
+  )
+  await assert.rejects(readFile(path.join(paths.src, 'node_modules/dep/index.js')))
+  assert.equal(await readInstallRecord(repo, work), undefined)
+  await assert.rejects(readFile(paths.installRecord), 'install.json is gone')
+})
+
+test('an offline re-install that throws after deleting node_modules leaves no record either', async () => {
+  const { repo, work } = await installed(makeRepo({ rebuild: ['sharp'] }))
+  const deps = fakeDeps(async (call: Call) => {
+    if (call.args.includes('rebuild')) return finished(1, '', 'rebuild failed')
+    return finished(0)
+  })
+  await assert.rejects(
+    reinstallOffline(repo, { workRoot: work, deps, isolation: await seatbeltHost(), now: NOW }),
+    /rebuilding sharp/,
+  )
+  assert.equal(await readInstallRecord(repo, work), undefined)
 })
 
 test('the offline re-install needs an install record first', async () => {
@@ -545,7 +592,7 @@ test('the offline re-install rebuilds the same packages, so the fingerprints agr
   const record = await installRepo(repo, {
     workRoot: work,
     deps: fakeDeps(install),
-    isolation: SEATBELT_HOST,
+    isolation: await seatbeltHost(),
     now: NOW,
   })
   const seen: Call[] = []
@@ -555,7 +602,7 @@ test('the offline re-install rebuilds the same packages, so the fingerprints agr
       seen.push(call)
       return install(call)
     }),
-    isolation: SEATBELT_HOST,
+    isolation: await seatbeltHost(),
     now: NOW,
   })
   assert.equal(outcome.fingerprint, record.fingerprint)

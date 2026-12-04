@@ -96,6 +96,13 @@ test('a repository run through nx, turbo or lerna has one subject per package it
   }
 })
 
+test('a subject whose script passes --color=true runs in colour', async () => {
+  const manifest = await readCorpusManifest()
+  const subject = manifest.repos.find((repo) => repo.id === 'jest-extended')?.subjects[0]
+  assert.ok(subject?.argv.includes('--color=true'))
+  assert.equal(subject?.env.FORCE_COLOR, '1')
+})
+
 test('the pilot is the 8 repositories D4 and D40 name', async () => {
   const manifest = await readCorpusManifest()
   assert.deepEqual(

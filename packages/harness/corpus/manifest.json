@@ -1572,11 +1572,14 @@
             "package.json"
           ],
           "argv": [
-            "--ci"
+            "--ci",
+            "--color=true"
           ],
-          "env": {},
+          "env": {
+            "FORCE_COLOR": "1"
+          },
           "r6": true,
-          "note": "Jest config is inline in package.json (ts-jest preset). --color=true is dropped: FORCE_COLOR=0 is set instead."
+          "note": "Jest config is inline in package.json (ts-jest preset). Runs as the script does, with --color=true and colour on (FORCE_COLOR=1 after the base env's 0): the committed toThrowErrorMatchingSnapshot snapshots hold colour markers (<dim>, <red>), so a colourless run fails them."
         }
       ],
       "note": ".yarnrc.yml sets enableGlobalCache: true; the installer overrides it with YARN_ENABLE_GLOBAL_CACHE=false so nothing leaves the work directory."

@@ -71,7 +71,7 @@ export interface GateSubject {
   readonly runnerVersion: string
   /** `local`: milliseconds. */
   readonly installMs: number | undefined
-  readonly offlineReinstall: 'ok' | 'failed' | 'not run'
+  readonly offlineReinstall: 'ok' | 'not run'
   readonly runs: readonly {
     readonly n: number
     readonly tests: number
@@ -149,8 +149,7 @@ export function gateSubject(input: GateInput): GateSubject {
   const missing = [...new Set(metas.flatMap((meta) => meta.sidecar.missing))].toSorted()
   const sidecarFiles = metas.reduce((most, meta) => Math.max(most, meta.sidecar.files), 0)
   const versions = new Set(metas.map((meta) => meta.runnerVersion))
-  const offlineReinstall =
-    install?.offline === undefined ? 'not run' : install.offline.ok ? 'ok' : 'failed'
+  const offlineReinstall = install?.offline === undefined ? 'not run' : 'ok'
 
   if (metas.length < MIN_REFERENCE_RUNS) {
     problems.push(`${metas.length} reference runs, ${MIN_REFERENCE_RUNS} needed`)

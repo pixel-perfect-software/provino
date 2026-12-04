@@ -38,9 +38,9 @@ export interface InstallRecord {
   readonly diskMb?: number
   /** The runner version each subject resolves from its directory. */
   readonly runnerVersions: Readonly<Record<string, string>>
-  /** The offline re-install, once it has run. */
+  /** The offline re-install, once it has succeeded: a failed one leaves no record at all. */
   readonly offline?: {
-    readonly ok: boolean
+    readonly ok: true
     readonly wallMs: number
     readonly verifiedAt: string
     readonly fingerprint: string
@@ -110,6 +110,10 @@ export function installEnv(options: {
     COREPACK_HOME: path.join(cache, 'corepack'),
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
     COREPACK_ENABLE_AUTO_PIN: '0',
+    // Corepack walks up from the repository to the nearest package.json with a packageManager
+    // field, which can be this checkout's own, and refuses a manager that differs. Strict off runs
+    // the manager the manifest pins (corepack 0.36.0 findProjectSpec: `=== '0'` sets transparent).
+    COREPACK_ENABLE_STRICT: '0',
     YARN_GLOBAL_FOLDER: path.join(cache, 'yarn-global'),
     YARN_ENABLE_GLOBAL_CACHE: 'false',
     YARN_ENABLE_SCRIPTS: 'false',
@@ -424,7 +428,12 @@ export async function installRepo(
   const rebuildWrap =
     (repo.rebuild ?? []).length === 0
       ? undefined
-      : await isolationWrap({ runDir: paths.dir, workRoot: options.workRoot, ...options.isolation })
+      : await isolationWrap({
+          runDir: paths.dir,
+          workRoot: options.workRoot,
+          pnpmLocks: true,
+          ...options.isolation,
+        })
   const wallMs = installed.wallMs + (await rebuildPackages(repo, plan, deps, rebuildWrap))
   const { versions, problems } = await runnerVersions(repo, paths)
   if (problems.length > 0) {
@@ -495,8 +504,9 @@ function rebuildArgs(plan: InstallPlan, pkg: string): string[] {
  * The offline re-install (T12.9: "frozen install, network off afterwards"): deletes every
  * `node_modules` in the tree, then runs the frozen install again with `--offline` inside the
  * sandbox, and checks the tree has the recorded fingerprint. Only the package manager's caches
- * can serve it, so it proves the first install left nothing to fetch. Writes the outcome into
- * `install.json`. The caller probes the sandbox first.
+ * can serve it, so it proves the first install left nothing to fetch. On success it writes the
+ * outcome back into `install.json`; on any failure it throws and leaves no record, so the
+ * repository counts as not installed. The caller probes the sandbox first.
  * @public
  */
 export async function reinstallOffline(
@@ -528,33 +538,37 @@ export async function reinstallOffline(
   const wrap = await isolationWrap({
     runDir: paths.dir,
     workRoot: options.workRoot,
+    pnpmLocks: true,
     ...options.isolation,
   })
+  // From here the trees are going: the repository counts as not installed until the re-install
+  // has given them back. Any failure from here on (the install, a rebuild, another tree) leaves no
+  // record, so `corpus run` refuses the repository instead of running on what is left.
+  await rm(paths.installRecord, { force: true })
   for (const dir of await findNodeModules(paths.src))
     await rm(dir, { recursive: true, force: true })
   const result = await runInstall(plan, deps, wrap)
   // The first install ran the same rebuilds before it recorded its fingerprint.
   const rebuildMs = result.exitCode === 0 ? await rebuildPackages(repo, plan, deps, wrap) : 0
   const after = await fingerprintTree(paths.src)
-  const ok = result.exitCode === 0 && after.hash === recorded.fingerprint
+  if (result.exitCode !== 0 || after.hash !== recorded.fingerprint) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      result.exitCode === 0
+        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed; the repository is not installed, run "corpus install ${repo.id}" again`
+        : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}\nthe repository is not installed, run "corpus install ${repo.id}" again`,
+    )
+  }
   const outcome = {
-    ok,
+    ok: true,
     wallMs: result.wallMs + rebuildMs,
     verifiedAt: (options.now ?? (() => new Date()))().toISOString(),
     fingerprint: after.hash,
-  }
+  } as const
   await writeFile(
     paths.installRecord,
     `${JSON.stringify({ ...recorded, offline: outcome }, null, 2)}\n`,
   )
-  if (!ok) {
-    throw new HarnessError(
-      'HARNESS_CORPUS_INSTALL_FAILED',
-      result.exitCode === 0
-        ? `${repo.id}: the offline re-install gave another tree (${after.hash.slice(0, 12)}, expected ${recorded.fingerprint.slice(0, 12)}); a file under node_modules changed`
-        : `${repo.id}: the offline re-install ${exitText(result)}:\n${tailOf(result, 1500)}`,
-    )
-  }
   return outcome
 }
 
@@ -611,12 +625,12 @@ function asInstallRecord(value: unknown): InstallRecord | undefined {
   }
   const offlineRecord =
     isRecord(offline) &&
-    typeof offline.ok === 'boolean' &&
+    offline.ok === true &&
     typeof offline.wallMs === 'number' &&
     typeof offline.verifiedAt === 'string' &&
     typeof offline.fingerprint === 'string'
       ? {
-          ok: offline.ok,
+          ok: true as const,
           wallMs: offline.wallMs,
           verifiedAt: offline.verifiedAt,
           fingerprint: offline.fingerprint,
