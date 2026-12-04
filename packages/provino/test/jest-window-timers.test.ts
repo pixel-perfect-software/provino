@@ -53,6 +53,11 @@ describe('timers on a Jest window environment, against Jest 30.5.2', () => {
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 
+  it("env/jsdom-node-blob-form-data: Node's FormData and Response make Node's File while the test sees the window's", async () => {
+    const id = 'env/jsdom-node-blob-form-data'
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
+  })
+
   // In band the files run in the bin's own process, whose global timers the coordinator uses too:
   // only what a file's own code set dies with its window.
   for (const id of [

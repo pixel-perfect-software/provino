@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createContext, runInContext } from 'node:vm'
 import { GlobalWindow } from 'happy-dom'
 import { JSDOM } from 'jsdom'
-import { describe, it } from 'provino'
+import { describe, expect, it } from 'provino'
 import { populateGlobal, windowKeyComputations } from './populate.ts'
 
 type Loose = Record<string | symbol, unknown>
@@ -372,59 +372,130 @@ describe('selfReferenceAccessors', () => {
     again.restore()
     assert.deepStrictEqual(snapshot(global).descriptors, before.descriptors)
   })
+})
 
-  it("gives Node's own code the global's value for a key listed in nodeInternalKeys, and the window's to everyone else", () => {
-    class WindowFile extends Blob {
-      constructor(parts: BlobPart[], name: string) {
-        super(parts)
-        this.name = name
-      }
-      readonly name: string
+describe('nodeInternalKeys', () => {
+  /** A window's own `File`, of another class than Node's (jsdom's extends jsdom's own `Blob`). */
+  class WindowFile {
+    readonly name: string
+    constructor(_parts: unknown[], name: string) {
+      this.name = name
     }
-    const NodeFile = globalThis.File
-    const NodeFormData = globalThis.FormData
-    const NodeBlob = globalThis.Blob
+  }
+  const NodeFile = globalThis.File
+  const NodeFormData = globalThis.FormData
+  // Taken now: the vendored key list holds `Blob`, so a window without one populates it as `undefined`.
+  const NodeBlob = globalThis.Blob
+  const NODE_INTERNAL_KEYS: readonly string[] = ['File']
+
+  /** What Node's `FormData` (Node's code, reading the global `File` by name) makes of a `Blob`. */
+  function formDataEntry(): unknown {
+    const formData = new NodeFormData()
+    formData.append('a', new NodeBlob(['x']))
+    return formData.get('a')
+  }
+
+  /** Populates a window holding `WindowFile` as `File`, runs `body`, then restores. */
+  function withWindowFile(body: () => void, nodeInternalKeys?: readonly string[]): void {
     const populated = populateGlobal(
       globalThis,
       { File: WindowFile },
       {
         selfReferences: false,
-        nodeInternalKeys: ['File'],
+        ...(nodeInternalKeys === undefined ? {} : { nodeInternalKeys }),
       },
     )
     try {
-      assert.equal(globalThis.File, WindowFile)
-      // Node's `FormData` makes its entry with the global `File`, read from a built-in.
-      const formData = new NodeFormData()
-      formData.append('a', new NodeBlob(['x']))
-      const entry = formData.get('a')
-      assert.ok(entry instanceof NodeFile)
-      assert.ok(!(entry instanceof WindowFile))
+      body()
     } finally {
       populated.restore()
     }
-    assert.equal(globalThis.File, NodeFile)
+    expect(globalThis.File).toBe(NodeFile)
+  }
+
+  it("gives Node's own code the global's value and everyone else the window's", () => {
+    withWindowFile(() => {
+      expect(globalThis.File).toBe(WindowFile)
+      expect(formDataEntry()).toBeInstanceOf(NodeFile)
+    }, NODE_INTERNAL_KEYS)
   })
 
-  it('leaves a listed key alone when the window is populated without nodeInternalKeys', () => {
-    class WindowFile extends Blob {
-      constructor(parts: BlobPart[], name: string) {
-        super(parts)
-        this.name = name
+  it("gives Node's code the window's value without the option", () => {
+    withWindowFile(() => {
+      expect(formDataEntry()).toBeInstanceOf(WindowFile)
+    })
+  })
+
+  it('reads the frames with its own formatter, whatever Error.prepareStackTrace returns', () => {
+    const previous = Error.prepareStackTrace
+    for (const format of [(_error: Error, frames: NodeJS.CallSite[]) => frames, () => 42]) {
+      Error.prepareStackTrace = format
+      try {
+        withWindowFile(() => {
+          expect(globalThis.File).toBe(WindowFile)
+          expect(formDataEntry()).toBeInstanceOf(NodeFile)
+          expect(Error.prepareStackTrace).toBe(format)
+        }, NODE_INTERNAL_KEYS)
+      } finally {
+        Error.prepareStackTrace = previous
       }
-      readonly name: string
     }
-    const NodeFile = globalThis.File
-    const NodeFormData = globalThis.FormData
-    const NodeBlob = globalThis.Blob
-    const populated = populateGlobal(globalThis, { File: WindowFile }, { selfReferences: false })
+  })
+
+  it('puts Error.stackTraceLimit back, also when it is 0', () => {
+    const previous = Error.stackTraceLimit
+    Error.stackTraceLimit = 0
     try {
-      const formData = new NodeFormData()
-      formData.append('a', new NodeBlob(['x']))
-      assert.ok(formData.get('a') instanceof WindowFile)
+      withWindowFile(() => {
+        expect(formDataEntry()).toBeInstanceOf(NodeFile)
+        expect(Error.stackTraceLimit).toBe(0)
+      }, NODE_INTERNAL_KEYS)
     } finally {
+      Error.stackTraceLimit = previous
+    }
+  })
+
+  it('takes the value of a global that is a lazy accessor once, as it populates', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'File')
+    let reads = 0
+    Object.defineProperty(globalThis, 'File', {
+      get: () => {
+        reads++
+        return NodeFile
+      },
+      configurable: true,
+    })
+    try {
+      withWindowFile(() => {
+        expect(reads).toBe(1)
+        expect(formDataEntry()).toBeInstanceOf(NodeFile)
+        expect(formDataEntry()).toBeInstanceOf(NodeFile)
+        expect(reads).toBe(1)
+      }, NODE_INTERNAL_KEYS)
+    } finally {
+      if (descriptor !== undefined) Object.defineProperty(globalThis, 'File', descriptor)
+    }
+  })
+
+  it("captures no stack when the window's value is the global's", () => {
+    const capture = Error.captureStackTrace
+    let captures = 0
+    const populated = populateGlobal(
+      globalThis,
+      { File: NodeFile },
+      { selfReferences: false, nodeInternalKeys: NODE_INTERNAL_KEYS },
+    )
+    Error.captureStackTrace = (target: object, below?: Function) => {
+      captures++
+      capture(target, below)
+    }
+    try {
+      expect(globalThis.File).toBe(NodeFile)
+      expect(formDataEntry()).toBeInstanceOf(NodeFile)
+    } finally {
+      Error.captureStackTrace = capture
       populated.restore()
     }
-    assert.equal(globalThis.File, NodeFile)
+    expect(captures).toBe(0)
   })
 })

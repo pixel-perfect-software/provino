@@ -20,7 +20,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 5,
+            "line": 28,
             "column": 1
           }
         },
@@ -36,7 +36,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 6,
+            "line": 29,
             "column": 1
           }
         },
@@ -52,7 +52,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 7,
+            "line": 30,
             "column": 1
           }
         },
@@ -68,7 +68,7 @@
           "errors": [],
           "passingAssertions": 1,
           "location": {
-            "line": 9,
+            "line": 32,
             "column": 1
           }
         },
@@ -76,23 +76,7 @@
           "id": {
             "file": "blob-form-data.test.ts",
             "path": [
-              "a Blob in a FormData built with the window File is still a Blob"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 2,
-          "location": {
-            "line": 15,
-            "column": 1
-          }
-        },
-        {
-          "id": {
-            "file": "blob-form-data.test.ts",
-            "path": [
-              "the entry's class: Node's File true, Node's Blob true"
+              "an appended Blob's entry: Node's File true, Node's Blob true, the test's File false"
             ],
             "dupIndex": 0
           },
@@ -100,7 +84,103 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 23,
+            "line": 36,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "blob-form-data.test.ts",
+            "path": [
+              "a Blob appended with a filename: Node's File true, Node's Blob true, the test's File false, name resume.txt, type text/plain"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 38,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "blob-form-data.test.ts",
+            "path": [
+              "a File the test makes: Node's File false, Node's Blob false, the test's File true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 43,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "blob-form-data.test.ts",
+            "path": [
+              "a File the test makes, appended: the string [object File]"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 45,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "blob-form-data.test.ts",
+            "path": [
+              "a File the test makes, appended with a filename, throws: TypeError"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 50,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "blob-form-data.test.ts",
+            "path": [
+              "a multipart body read by Response.formData gives a file part as Node's File"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 54,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "blob-form-data.test.ts",
+            "path": [
+              "a stack formatter that returns the frames changes none of it"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 3,
+          "location": {
+            "line": 72,
             "column": 1
           }
         }
@@ -126,19 +206,19 @@
   "success": true,
   "observed": {
     "exitCode": 0,
-    "stderr": "PASS ./blob-form-data.test.ts\nTest Suites: 1 passed, 1 total\nTests:       6 passed, 6 total\nSnapshots:   0 total",
+    "stderr": "PASS ./blob-form-data.test.ts\nTest Suites: 1 passed, 1 total\nTests:       11 passed, 11 total\nSnapshots:   0 total",
     "json": {
       ".harness-out/jest.json": {
         "numFailedTestSuites": 0,
         "numFailedTests": 0,
         "numPassedTestSuites": 1,
-        "numPassedTests": 6,
+        "numPassedTests": 11,
         "numPendingTestSuites": 0,
         "numPendingTests": 0,
         "numRuntimeErrorTestSuites": 0,
         "numTodoTests": 0,
         "numTotalTestSuites": 1,
-        "numTotalTests": 6,
+        "numTotalTests": 11,
         "openHandles": [],
         "snapshot": {
           "added": 0,
@@ -171,7 +251,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 5
+                  "line": 28
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -190,7 +270,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 6
+                  "line": 29
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -209,7 +289,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 7
+                  "line": 30
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -228,7 +308,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 9
+                  "line": 32
                 },
                 "numPassingAsserts": 1,
                 "retryMessages": [],
@@ -243,17 +323,17 @@
                 "failing": false,
                 "failureDetails": [],
                 "failureMessages": [],
-                "fullName": "a Blob in a FormData built with the window File is still a Blob",
+                "fullName": "an appended Blob's entry: Node's File true, Node's Blob true, the test's File false",
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 15
+                  "line": 36
                 },
-                "numPassingAsserts": 2,
+                "numPassingAsserts": 0,
                 "retryMessages": [],
                 "retryReasons": [],
                 "status": "passed",
-                "title": "a Blob in a FormData built with the window File is still a Blob",
+                "title": "an appended Blob's entry: Node's File true, Node's Blob true, the test's File false",
                 "startAt": "<time>"
               },
               {
@@ -262,17 +342,112 @@
                 "failing": false,
                 "failureDetails": [],
                 "failureMessages": [],
-                "fullName": "the entry's class: Node's File true, Node's Blob true",
+                "fullName": "a Blob appended with a filename: Node's File true, Node's Blob true, the test's File false, name resume.txt, type text/plain",
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 23
+                  "line": 38
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
                 "retryReasons": [],
                 "status": "passed",
-                "title": "the entry's class: Node's File true, Node's Blob true",
+                "title": "a Blob appended with a filename: Node's File true, Node's Blob true, the test's File false, name resume.txt, type text/plain",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a File the test makes: Node's File false, Node's Blob false, the test's File true",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 43
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a File the test makes: Node's File false, Node's Blob false, the test's File true",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a File the test makes, appended: the string [object File]",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 45
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a File the test makes, appended: the string [object File]",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a File the test makes, appended with a filename, throws: TypeError",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 50
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a File the test makes, appended with a filename, throws: TypeError",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a multipart body read by Response.formData gives a file part as Node's File",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 54
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a multipart body read by Response.formData gives a file part as Node's File",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a stack formatter that returns the frames changes none of it",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 72
+                },
+                "numPassingAsserts": 3,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a stack formatter that returns the frames changes none of it",
                 "startAt": "<time>"
               }
             ],

@@ -1,5 +1,5 @@
 {
-  "description": "A window environment that hands the window Node's `Blob`, `FormData` and fetch family in its constructor (as an environment that respects Node's globals does) and leaves `File` alone. A file sees Node's `Blob`; `File` is the window's own; what a Node `FormData` hands back for an appended `Blob` or `File` is an instance of which class. Each title holds what the file's globals are.",
+  "description": "A window environment that hands the window Node's `Blob`, `FormData` and fetch family in its constructor (as an environment that respects Node's globals does) and leaves the window's own `File`. The file sees Node's `Blob` and the window's `File`; a `File` the test makes is the window's; what a Node `FormData` hands back for an appended `Blob` (with and without a filename) or a window `File`, and what `Response.formData` makes of a multipart file part, is an instance of which class; and all of it holds with an `Error.prepareStackTrace` that returns the frames. Each title holds what it found.",
   "runners": ["jest"],
   "config": {
     "jest": {

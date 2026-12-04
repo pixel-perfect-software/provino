@@ -24,6 +24,7 @@ expectTypeOf<PopulateOptions>().toEqualTypeOf<{
   readonly additionalKeys?: readonly string[]
   readonly selfReferences?: boolean
   readonly selfReferenceAccessors?: boolean
+  readonly nodeInternalKeys?: readonly string[]
 }>()
 
 // @ts-expect-error: the window must be an object
@@ -32,6 +33,8 @@ populateGlobal(globalThis, 1)
 populateGlobal(globalThis, {}, ['window'])
 // @ts-expect-error: the key list is readonly strings
 populateGlobal(globalThis, {}, { additionalKeys: [1] })
+// @ts-expect-error: Node's keys are a list of names, not one name
+populateGlobal(globalThis, {}, { nodeInternalKeys: 'File' })
 
 expectTypeOf(snapshotProperties).parameter(0).toEqualTypeOf<object>()
 expectTypeOf(snapshotProperties).returns.toEqualTypeOf<PropertySnapshot>()
