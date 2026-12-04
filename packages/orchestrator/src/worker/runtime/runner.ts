@@ -127,6 +127,7 @@ import {
   setAsideOuterSlots,
   slotValues,
 } from '../internal/runtime/process-globals.ts'
+import { isRunnerFile } from '../internal/runtime/runner-files.ts'
 import { createSharedStateCheck, type SharedStateCheck } from '../internal/runtime/shared-state.ts'
 import { assertionCountSink } from '../internal/runtime/sink.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
@@ -743,6 +744,12 @@ export function createRuntimeRunner(): WorkerRunner {
     coverageLoader = parts.loader
     parts.unmapStacks = installSourceMappedStacks(parts.loader, {
       frameNames: policy.module.stackFrameNames,
+      // A project's own stack walk meets none of Provino's frames below its code, as it meets
+      // none of Jest's (`ModulePolicy.stackRunnerFrames`), with Jest's `Error.stackTraceLimit`.
+      ...(policy.module.stackRunnerFrames === 'hide' ? { runnerFile: isRunnerFile } : {}),
+      ...(policy.module.stackTraceLimit === null
+        ? {}
+        : { traceLimit: policy.module.stackTraceLimit }),
     })
     // A shared external's own subpath imports resolve as `require` would (`legacy-subpath.ts`).
     parts.unhookSubpaths = installLegacySubpathFallback()

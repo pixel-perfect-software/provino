@@ -959,6 +959,8 @@ interface ModulePolicy {
     readonly resetModulesClearsMocks: boolean;
     readonly rootMocksAutoApply: boolean;
     readonly stackFrameNames: "mapped-name" | "engine";
+    readonly stackRunnerFrames: "hide" | "keep";
+    readonly stackTraceLimit: number | null;
     readonly syncMocks: "settle" | "refuse";
     readonly unmockedPathPatterns: readonly RegExp[];
     readonly virtualRelative: boolean;

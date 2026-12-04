@@ -72,6 +72,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'module.assetImports': ['off', 'built-in'],
   'module.automockShape': ['metadata', 'deep'],
   'module.stackFrameNames': ['mapped-name', 'engine'],
+  'module.stackRunnerFrames': ['hide', 'keep'],
   'module.nativeLoadPatches': ['apply', 'skip'],
   'snapshot.ciUpdate': ['new', 'none'],
   'snapshot.throwErrorBody': ['message', 'error'],
@@ -125,6 +126,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
 const NULL_FLIPS: Readonly<Record<string, unknown>> = {
   'core.eachTitleTruncate': 40,
   'snapshot.format.maxOutputLength': 1,
+  'module.stackTraceLimit': 100,
 }
 
 /**

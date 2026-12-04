@@ -36,6 +36,15 @@ function observedMessage(g: Golden, id: string): string {
   return message
 }
 
+/** What `cli/stack-runner-frames`' test file found, by where it looked (`frames.json`). */
+function stackFramesOf(g: Golden): Readonly<Record<string, unknown>> {
+  const text = observedOf(g).files?.['frames.json']
+  if (typeof text !== 'string') {
+    throw new ObservationError(`${g.suite} (${g.runner}) wrote no frames.json`)
+  }
+  return JSON.parse(text) as Readonly<Record<string, unknown>>
+}
+
 /**
  * Whether the golden's later file still had what a package did as it loaded (D127, P42): every
  * test of the file Jest ran second passed. A runner that evaluated the package once per worker
@@ -212,6 +221,26 @@ export const moduleClaims: Claims = {
           : 'engine',
     }),
     pending('T11.16', 'no Vitest fixture records a failing frame'),
+  ),
+  // What a project's own stack walk finds below its code, once a dev warning's filter has dropped
+  // the runner's, Node's and the engine's frames: a frame outside the project is one of the
+  // runner's own it could not drop.
+  'module.stackRunnerFrames': each(
+    golden('cli/stack-runner-frames', {
+      read: (g) =>
+        Object.values(stackFramesOf(g)).some(
+          (frames) => Array.isArray(frames) && frames.includes('<outside>'),
+        )
+          ? 'keep'
+          : 'hide',
+    }),
+    pending('T11.16', 'no Vitest fixture reads a stack below a test'),
+  ),
+  'module.stackTraceLimit': each(
+    golden('cli/stack-runner-frames', {
+      read: (g) => stackFramesOf(g)['Error.stackTraceLimit in a test'],
+    }),
+    pending('T11.16', 'no Vitest fixture reads Error.stackTraceLimit'),
   ),
   // A `globalSetup` patches Node's loader in the process the tests run in; each test's title holds
   // what an installed package's own `require`s got: the files on disk (the patches reached none of

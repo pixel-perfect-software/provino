@@ -222,6 +222,10 @@ export const neutralPolicy: Policy = deepFreeze({
     reevaluatePatchingExternals: false,
     // Ours: a frame keeps the name V8 gave it.
     stackFrameNames: 'engine',
+    // Ours: a stack keeps every frame, Provino's own included.
+    stackRunnerFrames: 'keep',
+    // Ours (speed): the process's own limit, so V8 captures 10 frames for each error.
+    stackTraceLimit: null,
     // Ours: a shared package loads through Node's loader as the process has it.
     nativeLoadPatches: 'apply',
     automockShape: 'deep',
