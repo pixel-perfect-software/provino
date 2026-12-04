@@ -60,6 +60,27 @@ describe('moduleNameMapper against Jest 30.5.2', () => {
   })
 })
 
+/** `haste.defaultPlatform` and `platforms`: the platform files Jest tries first, held to Jest 30.5.2. */
+describe('haste platform extensions, against Jest 30.5.2', () => {
+  it("resolve/haste-platforms: each test has Jest's status", async () => {
+    const fixture = await loadFixture('resolve/haste-platforms')
+    const project = await materialize(fixture)
+    try {
+      const recorded = new Map<string, string>()
+      for (const file of fixture.golden.files) {
+        for (const test of file.tests ?? []) {
+          recorded.set(`${file.file}::${test.id.path.join(' ')}`, test.status)
+        }
+      }
+      assert.ok(recorded.size > 0)
+      const ended = await provinoRun(project.root)
+      assert.deepEqual(sorted(ended.statuses), sorted(recorded), ended.stderr)
+    } finally {
+      await project.dispose()
+    }
+  })
+})
+
 /** Names Jest answers itself, against `moduleNameMapper`, held to the verdicts Jest recorded. */
 describe('the order of the served names and moduleNameMapper, against Jest 30.5.2', () => {
   for (const id of ['resolve/alias-order', 'resolve/alias-jest-mock'] as const) {

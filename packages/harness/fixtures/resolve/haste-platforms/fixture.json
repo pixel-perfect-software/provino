@@ -1,0 +1,26 @@
+{
+  "description": "A React Native-style haste config (defaultPlatform 'ios', platforms android, ios and native): an extensionless specifier tries every module file extension with .ios, then with .native, then plain (jest-resolve's Resolver constructor). A platform outside the default and native is never tried; an explicit extension names its file; a directory index and a transformed package under node_modules follow the same order. One assertion per test, so the golden holds Jest's verdict on each.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "haste": {
+        "defaultPlatform": "ios",
+        "platforms": ["android", "ios", "native"]
+      },
+      "transformIgnorePatterns": ["/node_modules/(?!plat-pkg/)"]
+    }
+  },
+  "packages": {
+    "plat-pkg": {
+      "package.json": "{ \"name\": \"plat-pkg\", \"version\": \"1.0.0\", \"main\": \"./lib/main\" }\n",
+      "lib/main.ios.js": "module.exports = { which: 'main.ios', impl: require('./impl').which, order: require('./order').which }\n",
+      "lib/main.js": "module.exports = { which: 'main', impl: require('./impl').which }\n",
+      "lib/impl.ios.js": "exports.which = 'impl.ios'\n",
+      "lib/impl.js": "exports.which = 'impl'\n",
+      "lib/order.ios.json": "{ \"which\": \"order.ios.json\" }\n",
+      "lib/order.js": "exports.which = 'order.js'\n"
+    }
+  },
+  "jestEsm": true,
+  "jestTransformJs": true
+}
