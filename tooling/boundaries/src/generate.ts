@@ -244,9 +244,9 @@ function depcruiseConfig(manifest: Manifest, roots: readonly string[]): unknown 
       {
         name: 'no-circular',
         comment:
-          'No runtime dependency cycles (monorepo-architecture.md rule 7, DECISIONS D15). A cycle made only of type imports (`import type`, `import("…").T`) erases at compile time, so it is allowed.',
+          "No runtime dependency cycles (monorepo-architecture.md rule 7, DECISIONS D15). A cycle made only of type imports (`import type`, `import(\"…\").T`) erases at compile time, so it is allowed. The harness's resolve/haste-platforms* fixtures are exempt: dependency-cruiser resolves without haste platforms, so 'Platform.ts' requiring './Platform' reads as a self-import, while under Jest's haste platforms only 'Platform.ios.ts' answers it.",
         severity: 'error',
-        from: {},
+        from: { pathNot: '^packages/harness/fixtures/resolve/haste-platforms[^/]*/' },
         to: { circular: true, viaOnly: { dependencyTypesNot: ['type-only', 'type-import'] } },
       },
     ],
