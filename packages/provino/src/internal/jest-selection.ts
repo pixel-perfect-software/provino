@@ -17,6 +17,7 @@ import {
   keepFailed,
   lookupAffected,
   projectCacheKey,
+  type RunCoverageHooks,
   selectAffected,
   selectFiles,
 } from '@provino/orchestrator'
@@ -215,13 +216,7 @@ export async function changedCoverageScope(
   projects: readonly ResolvedProject[],
   selection: JestSelection,
   cache: boolean,
-): Promise<
-  | {
-      readonly changedFiles: readonly string[]
-      readonly sourcesRelatedToTestsInChangedFiles: readonly string[]
-    }
-  | undefined
-> {
+): Promise<RunCoverageHooks['scope']> {
   if (selection.selection?.kind !== 'changed') return undefined
   const { changedFiles } = selection.selection.changed
   const related = new Set<string>()

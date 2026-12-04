@@ -124,15 +124,21 @@ export interface CoverageRunOptions {
 }
 
 /**
+ * One run's coverage: its reporter and the hooks the orchestrator reads.
+ * @internal
+ */
+export interface CoverageRun {
+  readonly reporter: CoverageReporter
+  readonly hooks: RunCoverageHooks
+}
+
+/**
  * The reporter and the orchestrator's hooks of one run that collects coverage: the colour and
  * width of the terminal, the thresholds, and the notice written on a terminal while the files no
  * test loaded are covered (bold dim, cleared again on a TTY only). The caller builds the options.
  * @internal
  */
-export function createCoverageRun(run: CoverageRunOptions): {
-  readonly reporter: CoverageReporter
-  readonly hooks: RunCoverageHooks
-} {
+export function createCoverageRun(run: CoverageRunOptions): CoverageRun {
   const { stdout, stderr } = run
   const columns: unknown = Reflect.get(stdout, 'columns')
   // The text reporters' own colour and terminal rules, read from stdout.

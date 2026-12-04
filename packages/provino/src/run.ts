@@ -1,9 +1,8 @@
 import type { ExecuteOptions } from './internal/execute.ts'
 import { executeProject } from './internal/execute.ts'
-import type { NativeCoverage } from './internal/native-coverage.ts'
 import {
-  coveredRun,
   executeOptionsOf,
+  nativeCoverage,
   type ResolvedRun,
   reportNoMatch,
   reportRunError,
@@ -32,32 +31,17 @@ async function execute(
   // The coverage reporter brings `@provino/coverage/node`: loaded only for a run that collects
   // (T1.10), and started beside the config's load when `--coverage` already says it does.
   const loading = options.coverage === true ? import('./internal/native-coverage.ts') : undefined
-  const given = await resolveRun(options)
-  const collects = options.coverage === true || given.coverage.enabled
-  const resolved = collects ? coveredRun(given) : given
-  let extra: Partial<ExecuteOptions> = {}
-  let coverage: NativeCoverage | undefined
-  if (collects) {
-    const { nativeCoverageFor } = await (loading ?? import('./internal/native-coverage.ts'))
-    coverage = nativeCoverageFor(resolved, {
-      stdout,
-      stderr,
-      ci: resolved.project.config.ci,
-      passWithNoTests: options.passWithNoTests,
-    })
-    // Before the text reporters, so the table and the threshold lines come ahead of the summary.
-    extra = { leadingReporters: [coverage.reporter], coverage: coverage.hooks }
-  }
+  const { resolved, forRun } = nativeCoverage(options, await resolveRun(options), loading)
+  const coverage = await forRun?.({ stdout, stderr, passWithNoTests: options.passWithNoTests })
   const result = await executeProjectNamingPatterns(
     options,
     resolved,
-    { ...executeOptionsOf(options, resolved, stdout, stderr), ...extra },
+    { ...executeOptionsOf(options, resolved, stdout, stderr), ...coverage?.execute },
     stderr,
   )
-  // Reports that could not be written fail a run that would otherwise pass.
-  return result.exitCode === 0 && coverage?.reporter.reportsFailed() === true
-    ? { ...result, exitCode: resolved.project.policy.orchestrator.exitCodes.failure }
-    : result
+  return coverage === undefined
+    ? result
+    : { ...result, exitCode: coverage.exitCode(result.exitCode) }
 }
 
 /**

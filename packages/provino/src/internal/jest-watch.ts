@@ -31,7 +31,6 @@ import {
   createWatchSession,
   discoverProject,
   ExitCode,
-  type RunCoverageHooks,
   type RunGlobalHooks,
   type WatchSession,
 } from '@provino/orchestrator'
@@ -39,7 +38,7 @@ import { type EnvVars, isCi, type TextSink } from '@provino/reporters'
 import type { FileFilter, RunRequest } from '@provino/types'
 import type { ProvinoChoiceOptions } from '../types.ts'
 import { workerStartupEnv } from './compile-cache.ts'
-import type { CoverageReporter } from './coverage-reporter.ts'
+import type { CoverageRun } from './coverage-reporter.ts'
 import { type ExecuteOptions, executeProject } from './execute.ts'
 import { setUpJestReporters } from './jest-reporters.ts'
 import {
@@ -53,15 +52,6 @@ import { realPathOr } from './real-path.ts'
 import { type DisplayOptions, outputFor, styleFor } from './reporters.ts'
 import { UsageError } from './usage-error.ts'
 import { latchInterrupts } from './watch-interrupt.ts'
-
-/**
- * One run's coverage: its reporter and the hooks the orchestrator reads.
- * @internal
- */
-export interface RunCoverage {
-  readonly reporter: CoverageReporter
-  readonly hooks: RunCoverageHooks
-}
 
 /**
  * What watch mode reads keys from: the process's stdin by default.
@@ -99,7 +89,7 @@ export interface JestWatchCommand {
    * The coverage of one run, when its global config collects it (`coverageFor` in `jest-command.ts`):
    * a new reporter for every run, as Jest builds its CoverageReporter in each `createTestScheduler`.
    */
-  readonly coverage?: (config: JestGlobalConfig) => Promise<RunCoverage | undefined>
+  readonly coverage: (config: JestGlobalConfig) => Promise<CoverageRun | undefined>
   /** How the reporters' text looks for a run with this global config. */
   readonly display: (globalConfig: JestGlobalConfig, verbose: boolean) => DisplayOptions
   /** `--tree` and `--map`: the views the `provino` reporter prints after each run. */
@@ -227,40 +217,32 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
     )
     const keep = perProject.map((files) => new Set(files.map((file) => file.path)))
     const collecting = config.collectTests
-    if (collecting && perProject.every((files) => files.length === 0)) {
+    const results = createJestResults({
+      ...(collecting ? { collectOnly: true } : {}),
+      globalConfig: config,
+      projectConfigs: configs,
+    })
+    const none = perProject.every((files) => files.length === 0)
+    if (collecting && none) {
       // runJest.ts L333-L339: `--collectTests` with no test says so on stdout (`console.log`), runs
       // no reporter and completes the run empty.
       await stdout.write('No tests found.\n')
-      return {
-        kind: 'complete',
-        results: createJestResults({
-          collectOnly: true,
-          globalConfig: config,
-          projectConfigs: configs,
-        }).aggregated(),
-      }
+      return { kind: 'complete', results: results.aggregated() }
     }
-    if (!collecting && perProject.every((files) => files.length === 0)) {
+    if (!collecting && none) {
       // runJest.ts L369-L381 (watch mode always passes with no tests), through `CustomConsole`,
       // which clears the line first.
       const changed = jestChangedNoTestsMessage(config, { interactive, style })
       if (stdoutIsTerminal) outputStream.write(JEST_CLEAR_LINE)
       await outputStream.write(`${changed?.message ?? style.bold(JEST_NO_TESTS_PASS_TEXT)}\n`)
     }
-    const results = createJestResults({
-      ...(collecting ? { collectOnly: true } : {}),
-      globalConfig: config,
-      projectConfigs: configs,
-    })
     // runJest.ts L334-L367: `--collectTests` runs no reporter and no coverage, nor a global setup.
     // Coverage is a new reporter for every run (Jest's scheduler makes its CoverageReporter in
     // each `createTestScheduler`); with `-o` (`--watch`) it counts the changed files and the
     // sources their tests import (runJest.ts L403-L421), which the session's warm workers can't be
     // told, so the scope goes to the hooks that finish the run's coverage.
     const coverage =
-      collecting || command.coverage === undefined || !config.collectCoverage
-        ? undefined
-        : await command.coverage(config)
+      collecting || !config.collectCoverage ? undefined : await command.coverage(config)
     const scope =
       coverage === undefined ? undefined : await changedCoverageScope(projects, selection, useCache)
     const setup = collecting
@@ -276,7 +258,6 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
           coverage: coverage?.reporter,
           views: command.views,
         })
-    let reporterFailed = false
     const [project, ...others] = projects
     if (project === undefined) throw new UsageError('the config has no project to run')
     await executeProject({
@@ -286,11 +267,12 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
       // The collector hands its reporters `false` until then, so a run left unsettled writes
       // `success: false` to `--json` however it went. `executeProject` makes this call as the
       // reporters finish, before `processJestResults` below (a global setup that failed ends
-      // earlier, and a watch run has none).
-      onReporterFailures: (failures) => {
-        reporterFailed = failures.length > 0
-        results.reportersFailed(reporterFailed)
-      },
+      // earlier, and a watch run has none). A missed coverage threshold fails it too: the coverage
+      // reporter has checked them by then (`onReporterFailures` comes after the run's end).
+      onReporterFailures: (failures) =>
+        results.reportersFailed(
+          failures.length > 0 || coverage?.reporter.thresholdsFailed() === true,
+        ),
       others,
       cwd,
       stdout,
@@ -322,8 +304,6 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
         ? {}
         : { coverage: scope === undefined ? coverage.hooks : { ...coverage.hooks, scope } }),
     })
-    if (coverage?.reporter.thresholdsFailed() === true) results.reportersFailed(true)
-    else if (coverage !== undefined) results.reportersFailed(reporterFailed)
     // runJest.ts L356-L358: `--collectTests` prints each file's tree unless `--json` asks for the results.
     if (collecting && !config.json) {
       await outputStream.write(jestCollectedText(results.aggregated(), style))

@@ -1,14 +1,9 @@
 // Coverage under `provino run` (B28, D212): the coverage reporter and the hooks the orchestrator
 // reads, built from the resolved `coverage` key. It loads `@provino/coverage/node` through
 // `coverage-reporter.ts`, so `run()` imports this file only for a run that collects (T1.10).
-import type { RunCoverageHooks } from '@provino/orchestrator'
 import type { TextSink } from '@provino/reporters'
 import type { JsonValue, RunCoverageOptions } from '@provino/types'
-import {
-  type CoverageReporter,
-  type CoverageTexts,
-  createCoverageRun,
-} from './coverage-reporter.ts'
+import { type CoverageRun, type CoverageTexts, createCoverageRun } from './coverage-reporter.ts'
 import type { ResolvedRun } from './run-setup.ts'
 
 /** The lines the coverage reporter prints around the reports: Provino's own words. */
@@ -29,16 +24,6 @@ const WATERMARKS: RunCoverageOptions['watermarks'] = {
 }
 
 /**
- * What a run that collects coverage adds to `executeProject`: the reporter and the orchestrator's
- * hooks (thresholds, the notice on a terminal while untested files are covered).
- * @internal
- */
-export interface NativeCoverage {
-  readonly reporter: CoverageReporter
-  readonly hooks: RunCoverageHooks
-}
-
-/**
  * The reporter and hooks of the run `resolved` describes. The thresholds are checked in the
  * coordinator and resolve against the run's root. `reportEmptyRun` follows `passWithNoTests`: with
  * it a run that found no file still writes its (empty) reports.
@@ -52,7 +37,7 @@ export function nativeCoverageFor(
     readonly ci: boolean
     readonly passWithNoTests: boolean | undefined
   },
-): NativeCoverage {
+): CoverageRun {
   const { coverage, env, project } = resolved
   return createCoverageRun({
     options: (columns) => ({
