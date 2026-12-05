@@ -86,7 +86,7 @@ test('what needs a module registry is refused with LOADER_NOT_IMPLEMENTED', asyn
   })
   const registry = loader.createFileRegistry(testFile, { tier: 'none' })
   const refused = { code: 'LOADER_NOT_IMPLEMENTED' }
-  expect(() => registry.registerMock('./math.js', null, { kind: 'automock' })).toThrow(
+  expect(() => registry.registerMock('./math.js', null, { kind: 'automock', spy: false })).toThrow(
     expect.objectContaining(refused),
   )
   expect(() => registry.resetModules()).toThrow(expect.objectContaining(refused))
