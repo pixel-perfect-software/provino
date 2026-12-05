@@ -90,6 +90,12 @@ describe('haste platform extensions, against Jest 30.5.2', () => {
   }
 })
 
+/** A core module is answered before the project's custom `resolver` is asked (jest-runtime `requireModule`). */
+describe('core modules and a custom resolver, against Jest 30.5.2', () => {
+  it("resolve/core-before-resolver: each test has Jest's status", () =>
+    holdsJestStatuses('resolve/core-before-resolver'))
+})
+
 /** Names Jest answers itself, against `moduleNameMapper`, held to the verdicts Jest recorded. */
 describe('the order of the served names and moduleNameMapper, against Jest 30.5.2', () => {
   for (const id of ['resolve/alias-order', 'resolve/alias-jest-mock'] as const) {
