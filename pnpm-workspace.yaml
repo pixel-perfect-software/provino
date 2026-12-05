@@ -154,6 +154,10 @@ catalog:
   # `reporters-third-party.test.ts` run beside Jest, named in a Jest config as strings.
   jest-html-reporters: 3.1.7
   jest-junit: 17.0.0
+  # A Jest `runner` that imports each test file natively, with no vm, registry or transform:
+  # `provino jest` reads it as its light-runner profile, and the `cli/light-runner-*` fixtures
+  # record it beside Jest 30.5.2. Dev only.
+  jest-light-runner: 0.8.2
   jest-silent-reporter: 0.6.0
   # The version `jest@30.5.2` installs: the `ecosystem/custom-snapshot-*` fixtures call its
   # matchers from a custom matcher, as Jest documents (B23e, D128). Dev only, never ours.

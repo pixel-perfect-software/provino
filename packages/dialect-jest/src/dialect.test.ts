@@ -177,6 +177,9 @@ test('the module slice: a missing export reads undefined, and the registry texts
   assert.equal(neutralPolicy.module.syncMocks, 'settle')
   // Provino's own key: Jest maps an asset with moduleNameMapper, so the failure stays (D7).
   assert.equal(resolved.module.assetImports, 'off')
+  // Provino's own key: jest-runtime's registry is the module runner's; only a config naming
+  // jest-light-runner turns engine to native (the config reader's to-neutral.test.ts).
+  assert.equal(resolved.module.engine, 'runner')
   assert.deepEqual(resolved.module.messages, {
     'module-missing':
       "Cannot find module '{specifier}' from '{from}'\n\nTo mock a module that does not exist on disk, pass `{virtual: true}` in the mock options. See https://jestjs.io/docs/jest-object#jestmockmodulename-factory-options",

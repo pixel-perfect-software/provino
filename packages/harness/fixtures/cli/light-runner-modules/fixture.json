@@ -1,0 +1,43 @@
+{
+  "description": "A project whose Jest config names `runner: 'jest-light-runner'`, which imports each test file with Node's own `import()` (no vm context, module registry or transform), so Node's resolution, conditions, interop and module format apply. Each test's title is what it saw, and every test passes (exit 0). `require-missing`: a package whose `exports` has an `import` target and a `require` target that is not on disk (an `import` loads it). `esmodule-cjs`: a CommonJS package that sets `__esModule` and `default` (Node's default import is `module.exports`, not its `default`). `dev-prod`: `exports` with a `development` branch, under `testEnvironmentOptions.customExportConditions: ['development']`, which the light runner never reads. `type-module-cjs`: a `module.exports` file in a `\"type\": \"module\"` package (Node refuses it). `tla-only`: an ES-only package with top-level await. `titles.test.ts`: test titles built from `fn.toString()` keep the source text. Read by `provino`'s `jest-light-runner.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "runner": "jest-light-runner",
+      "testEnvironmentOptions": {
+        "customExportConditions": ["development"]
+      }
+    }
+  },
+  "packages": {
+    "require-missing": {
+      "package.json": "{\"name\":\"require-missing\",\"version\":\"1.0.0\",\"exports\":{\".\":{\"import\":\"./esm.mjs\",\"require\":\"./missing.cjs\"}}}\n",
+      "esm.mjs": "export default 'import target'\n"
+    },
+    "esmodule-cjs": {
+      "package.json": "{\"name\":\"esmodule-cjs\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "Object.defineProperty(exports, '__esModule', { value: true })\nexports.default = 'the default export'\nexports.named = 'named'\n"
+    },
+    "dev-prod": {
+      "package.json": "{\"name\":\"dev-prod\",\"version\":\"1.0.0\",\"exports\":{\".\":{\"development\":\"./dev.mjs\",\"default\":\"./prod.mjs\"}}}\n",
+      "dev.mjs": "export default 'development build'\n",
+      "prod.mjs": "export default 'production build'\n"
+    },
+    "type-module-cjs": {
+      "package.json": "{\"name\":\"type-module-cjs\",\"version\":\"1.0.0\",\"type\":\"module\",\"main\":\"index.js\"}\n",
+      "index.js": "module.exports = 'commonjs in a module package'\n"
+    },
+    "tla-only": {
+      "package.json": "{\"name\":\"tla-only\",\"version\":\"1.0.0\",\"type\":\"module\",\"exports\":\"./index.js\"}\n",
+      "index.js": "const value = await Promise.resolve('awaited at the top level')\nexport default value\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

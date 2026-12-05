@@ -47,6 +47,66 @@ function packageOf(path: string, name: string): boolean {
   return path === name || path.startsWith(`${name}/`) || path.includes(`/node_modules/${name}/`)
 }
 
+/** The two runner modules jest-light-runner 0.8 exports: `.` and `./child-process`. */
+const LIGHT_RUNNER_ENTRY = /(?:^|[\\/])jest-light-runner[\\/]src[\\/](?:index|child-process)\.js$/
+
+/**
+ * Which runner runs the project's files, from its resolved `runner`: Jest's own (`jest-runner`)
+ * or jest-light-runner (either entry). Any other runner is an error diagnostic: Provino runs a
+ * project's tests itself, so a runner module it doesn't know would be ignored, and its results
+ * could be anything (Track 11: an unsupported known key fails with a pointer).
+ */
+function runnerProfile(project: JestProjectConfig, diagnostics: Diagnostic[]): 'jest' | 'light' {
+  if (LIGHT_RUNNER_ENTRY.test(project.runner)) return 'light'
+  if (!packageOf(project.runner, 'jest-runner')) {
+    diagnostics.push({
+      level: 'error',
+      code: 'JEST_CONFIG_UNSUPPORTED',
+      key: 'runner',
+      message: `The Jest runner "${project.runner}" is not supported: provino jest runs Jest's default runner and jest-light-runner (with its "jest-light-runner/child-process" entry). See ${COMPATIBILITY_GAPS}`,
+    })
+  }
+  return 'jest'
+}
+
+/** Where the user reads what `provino jest` does with a key it can't apply. */
+const COMPATIBILITY_GAPS =
+  'https://github.com/pixel-perfect-software/provino/blob/main/wiki/compatibility.md#not-in-place-yet'
+
+/**
+ * The policy jest-light-runner's runs follow (recorded from it on Jest 30.5.2: the
+ * `cli/light-runner-*` fixtures). It imports each test file with Node's own `import()`, so Node
+ * resolves, interprets and caches every module (`module.engine: 'native'`), keeps one module cache
+ * and one global for every file of a worker (isolation `none`), and sets no deadline on a test or
+ * a hook (a timeout of 0, which is none), not even one the test or hook names itself
+ * (`timeouts.perCall: 'ignore'`). Node loads every module, so no mock or name-mapping rule reaches
+ * a shared package: both reach keys are off, which keeps the loader from walking the package graph
+ * for them. Speed and compat agree: the native load skips the transform and the registry.
+ */
+const LIGHT_RUNNER_POLICY = {
+  module: { engine: 'native', mocksReachShared: false, mappersReachShared: false },
+  core: { timeouts: { test: 0, hook: 0, perCall: 'ignore' } },
+  orchestrator: { isolationDefault: { default: 'none', byEnvironment: {} } },
+} as const satisfies PolicyOverrides
+
+/** The keys a project may set that nothing applies yet, each with whether this project set it. */
+function unappliedKeys(project: JestProjectConfig, profile: 'jest' | 'light'): readonly string[] {
+  const keys: string[] = []
+  if (project.automock) keys.push('automock')
+  if (project.resetModules) keys.push('resetModules')
+  if ((project.unmockedModulePathPatterns ?? []).length > 0) keys.push('unmockedModulePathPatterns')
+  if (project.errorOnDeprecated) keys.push('errorOnDeprecated')
+  if (project.sandboxInjectedGlobals.length > 0) keys.push('sandboxInjectedGlobals')
+  if (project.runtime !== undefined) keys.push('runtime')
+  if (!packageOf(project.testRunner, 'jest-circus')) keys.push('testRunner')
+  // jest-light-runner reads `runtime` from its options (a worker thread or a child process): Provino
+  // runs the files in its own pool.
+  if (profile === 'light' && Object.keys(project.runnerOptions).length > 0) {
+    keys.push('runnerOptions')
+  }
+  return keys
+}
+
 /**
  * The neutral environment name for a resolved Jest `testEnvironment`: `node`, `jsdom` or
  * `happy-dom` for the packages that provide them, else the path itself.
@@ -181,6 +241,15 @@ export function jestProjectToNeutral(
   options: ToNeutralOptions = {},
 ): { readonly project: NeutralProject; readonly diagnostics: readonly Diagnostic[] } {
   const diagnostics: Diagnostic[] = []
+  const profile = runnerProfile(project, diagnostics)
+  for (const key of unappliedKeys(project, profile)) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'JEST_CONFIG_NOT_APPLIED',
+      key,
+      message: `${key} is read but not applied yet. See ${COMPATIBILITY_GAPS}`,
+    })
+  }
   // Each JSON view of the config once, so a value that can't be cloned warns once.
   const testEnvironmentOptions = jsonObject(
     project.testEnvironmentOptions,
@@ -192,7 +261,9 @@ export function jestProjectToNeutral(
   // Decision D44: `jest-environment-node` is the built-in `node`; every other environment, jsdom
   // included, is the project's own Jest environment class, named by its path and run through the
   // adapter (`jestEnvironment`), so the DOM is the one Jest would build.
-  const isNode = neutralEnvironmentName(project.testEnvironment) === 'node'
+  // jest-light-runner never reads `testEnvironment` or its options: every file runs in the worker's
+  // own Node global.
+  const isNode = profile === 'light' || neutralEnvironmentName(project.testEnvironment) === 'node'
   const environment = isNode ? 'node' : project.testEnvironment
   // `--coverage` (or the key): the files that count, as `shouldInstrument` decides (B23b), under
   // either provider (T8.12). A `--collectTests` run executes nothing, so it collects nothing.
@@ -223,6 +294,8 @@ export function jestProjectToNeutral(
     })
   }
   const skipImplicit = implicit && !(withBabel && babelJestResolved)
+  // jest-light-runner transforms nothing: Node strips a TypeScript file's types itself.
+  const transformed = profile === 'jest'
   // Jest's default babel-jest instruments what it transforms, with the process's cwd as Babel's
   // (the files outside it are not instrumented): the Oxc path stands in for it, so it keeps that
   // root too. A transform the config names goes through Jest's ScriptTransformer, under `rootDir`.
@@ -235,7 +308,7 @@ export function jestProjectToNeutral(
   // patterns, which still claim what they match.
   const transforms: NeutralTransform[] = []
   const standInTransformPatterns: string[] = []
-  for (const [pattern, module, options] of project.transform) {
+  for (const [pattern, module, options] of transformed ? project.transform : []) {
     if (skipImplicit) standInTransformPatterns.push(pattern)
     else {
       transforms.push({
@@ -267,18 +340,22 @@ export function jestProjectToNeutral(
         ? { errors: { waitForUnhandledRejections: true } }
         : {}),
       // circus runs hooks with `hook.timeout || getState().testTimeout`, and `testTimeout` is
-      // `globalConfig.testTimeout`: the one value is the default of tests and of hooks.
-      ...(project.testTimeout === undefined
-        ? {}
-        : {
-            timeouts: {
-              test: project.testTimeout,
-              hook: project.testTimeout,
-              teardown: project.testTimeout,
-            },
-          }),
+      // `globalConfig.testTimeout`: the one value is the default of tests and of hooks. The light
+      // runner reads neither.
+      ...(profile === 'light'
+        ? { timeouts: LIGHT_RUNNER_POLICY.core.timeouts }
+        : project.testTimeout === undefined
+          ? {}
+          : {
+              timeouts: {
+                test: project.testTimeout,
+                hook: project.testTimeout,
+                teardown: project.testTimeout,
+              },
+            }),
     },
     mock,
+    ...(profile === 'light' ? { module: LIGHT_RUNNER_POLICY.module } : {}),
     // `--expand` is `globalConfig.expand`: Jest's `jestExpect.setState({ expand })` and circus's
     // `state.expand` (a failed `node:assert` call's diff) both read it.
     ...(globalConfig.expand ? { expect: { expand: true } } : {}),
@@ -293,6 +370,9 @@ export function jestProjectToNeutral(
         failure: globalConfig.testFailureExitCode,
         unhandled: globalConfig.testFailureExitCode,
       },
+      ...(profile === 'light'
+        ? { isolationDefault: LIGHT_RUNNER_POLICY.orchestrator.isolationDefault }
+        : {}),
     },
     snapshot: {
       serializers: [...project.snapshotSerializers],

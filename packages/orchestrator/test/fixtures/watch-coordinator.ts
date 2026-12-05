@@ -53,6 +53,7 @@ const stderr = new Writable({
 
 const base = runtimeProject(dir, {
   policy: {
+    ...(setup.engine === undefined ? {} : { module: { engine: setup.engine } }),
     orchestrator: {
       ...(setup.unhandledErrors === undefined ? {} : { unhandledErrors: setup.unhandledErrors }),
       ...(setup.extractor === undefined

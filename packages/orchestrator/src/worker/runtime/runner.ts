@@ -799,8 +799,12 @@ export function createRuntimeRunner(): WorkerRunner {
     const scope: EnvironmentScope = tier === 'none' ? 'worker' : 'file'
     parts.tier = tier
     parts.scope = scope
-    // B29b: under `none` what a file writes to the shared global or modules reaches the next.
-    if (tier === 'none') {
+    // B29b: under `none` what a file writes to the shared global or modules reaches the next. Not
+    // under the native engine: Node's own `import()` tells no one which modules a file loaded or
+    // what a package's first load wrote, so every dependency that sets up a global would be named,
+    // and the advice (isolation `registry`) means nothing there; jest-light-runner, whose runs the
+    // engine follows, prints nothing either.
+    if (tier === 'none' && policy.module.engine !== 'native') {
       parts.sharedState = createSharedStateCheck({
         modules: parts.loader.sharedModules?.(),
         rootDir: config.rootDir,
@@ -849,6 +853,36 @@ export function createRuntimeRunner(): WorkerRunner {
     })
 
     // Setup files run inside core's collection, so the hooks they register belong to the file.
+    // Under the native engine (`module.engine: 'native'`) they are the worker's instead, as
+    // jest-light-runner 0.8.2's `initialSetup` has them: imported once, while the worker's first
+    // file starts, outside its collection (a hook one declares is dropped, as circus's
+    // `resetState()` before each test file drops it), and a function default export is called and
+    // awaited (`cli/light-runner-setup-files`). One that throws fails the file, and the next file
+    // sets the worker up again from the first setup file, calling every default export again, as
+    // `run` calls `initialSetup` again while its `projectState` is unset
+    // (`cli/light-runner-setup-throws`). A snapshot serializer the setup files add
+    // (`expect.addSnapshotSerializer`) is the worker's too: the light runner keeps the list its
+    // setup left (`projectSnapshotSerializers`) for every file, so it is added again to each later
+    // file's state, ahead of the project's, as it was tried (`cli/light-runner-setup-serializer`).
+    const setupPerWorker = policy.module.engine === 'native'
+    let workerSetUp = false
+    let setupSerializers: readonly SnapshotPlugin[] = []
+    const runSetupFiles = async (files: FileRegistry, paths: readonly string[]): Promise<void> => {
+      if (!setupPerWorker) {
+        for (const setup of paths) {
+          if (scope === 'worker') files.invalidate(setup)
+          await files.import(setup)
+        }
+        return
+      }
+      if (workerSetUp) return
+      await coreRuntime.discardingRegistrations(async () => {
+        for (const setup of paths) {
+          const run: unknown = Reflect.get(Object(await files.import(setup)), 'default')
+          if (typeof run === 'function') await run()
+        }
+      })
+    }
     const importFile = async (path: string, evaluated?: () => void): Promise<unknown> => {
       const files = activeRegistry()
       const later = openSnapshotsLater
@@ -861,10 +895,7 @@ export function createRuntimeRunner(): WorkerRunner {
       // by an earlier file) are dropped and evaluated again, while their dependencies stay shared.
       // Every other tier gives the file a new registry, where there is nothing to drop.
       const shared = scope === 'worker'
-      for (const setup of config.setupFiles) {
-        if (shared) files.invalidate(setup)
-        await files.import(setup)
-      }
+      await runSetupFiles(files, config.setupFiles)
       // The globals a dialect installs only after `setupFiles` (Jest's `describe`, `expect`, ...).
       activeScope().installLateGlobals()
       // `fakeTimers.enableGlobally` installs the clock here, as jestAdapter does after
@@ -878,11 +909,20 @@ export function createRuntimeRunner(): WorkerRunner {
         for (const serializer of [...policy.snapshot.serializers].reverse()) {
           snapshotState.addSerializer(pluginOf(await files.import(serializer)))
         }
+        if (workerSetUp) {
+          for (const plugin of [...setupSerializers].reverse()) snapshotState.addSerializer(plugin)
+        }
       }
-      for (const setup of config.setupFilesAfterEnv) {
-        if (shared) files.invalidate(setup)
-        await files.import(setup)
+      const before = snapshotState?.serializers.length ?? 0
+      await runSetupFiles(files, config.setupFilesAfterEnv)
+      if (setupPerWorker && !workerSetUp && snapshotState !== undefined) {
+        // `addSerializer` puts a serializer first, so the ones the setup added lead the list.
+        setupSerializers = snapshotState.serializers.slice(
+          0,
+          snapshotState.serializers.length - before,
+        )
       }
+      workerSetUp = setupPerWorker
       if (shared) {
         files.invalidate(path)
         // What the file starts with, its setup files run: an earlier file's leftovers are named now.
@@ -1060,6 +1100,7 @@ export function createRuntimeRunner(): WorkerRunner {
       injectValue,
       environmentTornDown: () => (fileScope.getStore() ?? fallback)?.tornDown ?? true,
       setDefaultTimeout: (ms) => coreRuntime.setDefaultTimeout(ms),
+      perCallTimeouts: policy.core.timeouts.perCall,
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
     }

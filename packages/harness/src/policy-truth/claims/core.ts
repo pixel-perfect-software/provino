@@ -292,6 +292,10 @@ export const coreClaims: Claims = {
     ),
   ),
   'core.timeouts.catchSyncOverrun': corpus('runtime', 'runtime/timeouts'),
+  // Both runners bound a test and a hook by the timeout it names (a third argument of 50 ms):
+  // `ignore` lets them run on. A Jest config naming jest-light-runner gets `ignore` from the config
+  // reader, held to `cli/light-runner-explicit-timeout` by provino's jest-light-runner.test.ts.
+  'core.timeouts.perCall': corpus('runtime', 'runtime/timeouts'),
   'core.timeouts.zero': golden('core-timeouts', {
     // A test given 0 that runs past 5000 ms: failed at the default, or passed with no deadline.
     read: (g) => {

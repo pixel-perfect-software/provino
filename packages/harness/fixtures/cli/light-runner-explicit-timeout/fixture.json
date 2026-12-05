@@ -1,0 +1,17 @@
+{
+  "description": "A project whose Jest config names `runner: 'jest-light-runner'`. The light runner calls each test and hook with no deadline (its `callAsync`), so a timeout given as a test's third argument or a hook's second (50 ms here, each wait 200 ms) is never applied, and both pass (exit 0) where Jest's own runner fails them. Its `jest` object has no `setTimeout`: one test's title says what `typeof jest.setTimeout` is. Read by `provino`'s `jest-light-runner.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "runner": "jest-light-runner"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

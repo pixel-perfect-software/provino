@@ -179,6 +179,23 @@ test("jest.setTimeout hands core Jest's reading: 0 and NaN are none, a negative 
   assert.deepEqual(seen, [250, undefined, undefined, 1, undefined])
 })
 
+test('under perCallTimeouts: ignore the global jest has no setTimeout, as jest-light-runner 0.8.2 has none', async (t) => {
+  const { expect } = setUpJestExpect(t)
+  let has: boolean | undefined
+  await runRegistered((api) => {
+    const g = jestGlobals({
+      api,
+      expect,
+      registry: unusedRegistry,
+      ...mockHost(),
+      setDefaultTimeout: () => {},
+      perCallTimeouts: 'ignore',
+    })
+    has = 'setTimeout' in g.jest
+  }, jestCore)
+  assert.equal(has, false)
+})
+
 test("jest.retryTimes hands core Jest's reading of the file's retry, and replaces every option", async (t) => {
   const { expect } = setUpJestExpect(t)
   const seen: (DefaultRetry | undefined)[] = []

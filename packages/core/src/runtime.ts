@@ -22,7 +22,12 @@ import { createApi, type RuntimeApi } from './collector/api.ts'
 import { Collector } from './collector/collector.ts'
 import { type FinalizeOptions, fileIdOf, finalize } from './collector/finalize.ts'
 import { newFileState } from './collector/nodes.ts'
-import { type CurrentTestService, currentTest, reportAsyncContext } from './current/current-test.ts'
+import {
+  type CurrentTestService,
+  currentTest,
+  reportAsyncContext,
+  runInStore,
+} from './current/current-test.ts'
 import type { DefinitionEnv } from './definitions/table.ts'
 import { listenForProcessErrors, ProcessErrors, type ProcessLike } from './errors/process-errors.ts'
 import { CoreError, serializeError } from './errors.ts'
@@ -41,7 +46,7 @@ import {
   type TryTaskListeners,
   taskResult,
 } from './executor/executor.ts'
-import type { FileState } from './internal/model.ts'
+import type { FileState, Store } from './internal/model.ts'
 import { createRunRegistry } from './internal/run-registry.ts'
 import { createLazyHost } from './lazy-host.ts'
 
@@ -51,6 +56,16 @@ import { createLazyHost } from './lazy-host.ts'
  * is still Node's, so a check against the global read late would refuse it.
  */
 const CapturedAbortSignal: typeof AbortSignal = globalThis.AbortSignal
+
+/** The store `discardingRegistrations` runs in: no file, test or hook, and nothing kept. */
+const DISCARDING: Store = {
+  frame: undefined,
+  lazy: undefined,
+  collecting: undefined,
+  attempt: undefined,
+  hook: undefined,
+  discarding: true,
+}
 
 /**
  * What a runtime is built from.
@@ -195,7 +210,8 @@ export interface Runtime {
    * the call too, and is read once when the run starts, after collection (circus copies it into
    * its state at `run_start`): a call during collection or in `setupFilesAfterEnv` takes effect, one
    * made inside a hook or a test body does not. `undefined` leaves the policy's in place. A dialect
-   * maps its own odd values (Jest's `0`, `NaN` and negative numbers) before it calls.
+   * maps its own odd values (Jest's `0`, `NaN` and negative numbers) before it calls. Under
+   * `timeouts.perCall: 'ignore'` it does nothing.
    */
   setDefaultTimeout(ms: number | undefined): void
   /**
@@ -216,6 +232,13 @@ export interface Runtime {
    * file's run has begun, and a retry can no longer be set.
    */
   setDescribeRetry(retry: DescribeRetry): DescribeRetryResult
+  /**
+   * Runs `fn` where nothing is collecting: a test, a suite or a hook it declares, directly or in
+   * anything it starts, is dropped without a word, as jest-circus's `resetState()` before a file
+   * drops what a module declared earlier. For modules a runner loads once for the worker, outside
+   * every file (setup files under the native engine). Returns what `fn` returns.
+   */
+  discardingRegistrations<R>(fn: () => R): R
   /** Runs the worker teardowns (last first); rejects with an `AggregateError` if any failed. */
   dispose(): Promise<void>
 }
@@ -562,10 +585,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     captureProcessErrors: (target = process) =>
       listenForProcessErrors(processErrors, target, policy.errors.processListeners),
     setDefaultTimeout(ms) {
+      // `timeouts.perCall: 'ignore'`: only the policy's defaults bound a call.
+      if (policy.timeouts.perCall === 'ignore') return
       requestedTimeout = ms
     },
     setDefaultRetry(retry) {
       retryDefaults.value = retry
+    },
+    discardingRegistrations(fn) {
+      return runInStore(DISCARDING, fn)
     },
     setDescribeRetry(retry) {
       const suite = collector.collecting()

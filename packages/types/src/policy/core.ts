@@ -176,6 +176,15 @@ export interface CorePolicy {
      */
     readonly zero: 'default' | 'none'
     /**
+     * Whether a timeout given for one test or hook applies: a test's third argument, a hook's
+     * second, a timeout in a test's or a suite's options, and a default set from inside a file
+     * (`Runtime.setDefaultTimeout`, Jest's `jest.setTimeout`). `apply` (Jest, Vitest and neutral):
+     * it bounds that call. `ignore`: only the defaults above apply. Provino's own key, `apply`
+     * everywhere; a Jest config naming jest-light-runner gets `ignore` from the Jest config reader,
+     * as that runner sets no deadline on any call.
+     */
+    readonly perCall: 'apply' | 'ignore'
+    /**
      * How the timeout of a test or hook is worded. `null`: core's own, a `CoreError` with the code
      * `CORE_TIMEOUT` and the text `Test timed out in 5000ms.` (a teardown's and a listener's always
      * are). Otherwise the behaviour's message, on a plain `Error` (still with the code) whose stack

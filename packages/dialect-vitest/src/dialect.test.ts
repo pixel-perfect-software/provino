@@ -187,6 +187,10 @@ test("module.assetImports is off: real Vitest hands an asset to Vite (Provino's 
   assert.equal(vitestModulePolicy.assetImports, 'off')
 })
 
+test("module.engine is runner: Provino's own key, and Vitest's module runner evaluates the project's files", () => {
+  assert.equal(vitestModulePolicy.engine, 'runner')
+})
+
 test("module.syncMocks is refuse: Provino's own key (B28), and Vitest's mocker hooks imports only", () => {
   assert.equal(vitestModulePolicy.syncMocks, 'refuse')
 })

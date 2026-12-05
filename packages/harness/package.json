@@ -89,6 +89,7 @@
     "jest-html-reporters": "catalog:",
     "jest-image-snapshot": "catalog:",
     "jest-junit": "catalog:",
+    "jest-light-runner": "catalog:",
     "jest-mock-extended": "catalog:",
     "jest-serializer-vue": "catalog:",
     "jest-silent-reporter": "catalog:",

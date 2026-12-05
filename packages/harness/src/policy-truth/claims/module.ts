@@ -144,6 +144,20 @@ export const moduleClaims: Claims = {
       "Provino's own key (B28, D7): Vitest's mocker hooks imports only, so a require of a mocked module keeps the refusal by name",
     ),
   ),
+  'module.engine': each(
+    own(
+      'packages/dialect-jest/src/dialect.test.ts',
+      'engine',
+      'runner',
+      "Provino's own key: jest-runtime evaluates every module in a registry of its own, which only the module runner gives; a config naming jest-light-runner gets native from the config reader, held to cli/light-runner-* by provino's jest-light-runner.test.ts",
+    ),
+    own(
+      'packages/dialect-vitest/src/dialect.test.ts',
+      'engine',
+      'runner',
+      "Provino's own key: Vitest's module runner evaluates every module it does not externalize",
+    ),
+  ),
   'module.assetImports': each(
     own(
       'packages/dialect-jest/src/dialect.test.ts',

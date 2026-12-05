@@ -432,6 +432,7 @@ export class Collector {
    */
   #target(what: string): SuiteNode | undefined {
     const store = currentStore()
+    if (store?.discarding === true) return undefined
     if (store?.attempt !== undefined) {
       const error = new CoreError(
         'CORE_NESTED_REGISTRATION',

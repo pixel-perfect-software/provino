@@ -3,7 +3,14 @@
 // shared, so nothing is checked. Inline workers over the real entry (`runJobs`).
 import type { WorkerEvent } from '@provino/types'
 import { afterAll, describe, expect, it } from 'provino'
-import { eventsOf, runJobs, runtimeConfig, runtimeJob, trackedProjects } from './support.ts'
+import {
+  eventsOf,
+  runJobs,
+  runtimeConfig,
+  runtimeJob,
+  runtimePolicy,
+  trackedProjects,
+} from './support.ts'
 
 const project = trackedProjects(afterAll)
 
@@ -271,5 +278,27 @@ describe('the shared-state check never fails a file, and does not cry wolf (B29b
     } finally {
       Reflect.deleteProperty(globalThis, '__b29bWalks')
     }
+  })
+})
+
+describe('shared state under the native engine', () => {
+  // Node's own import() loads every module and tells no one which ones a package's first load
+  // wrote, and the advice (isolation 'registry') has no meaning there: jest-light-runner, whose runs
+  // the engine follows, says nothing either. Forked, so Node's import() is the worker's own.
+  it('is not checked: a file that leaves a global behind gets no warning', async () => {
+    // b reads nothing back: a forked worker has no `__trace`.
+    const p = await project({ ...files, 'b.test.js': "test('b', () => {})" })
+    const config = runtimeConfig(p.dir, { policy: runtimePolicy({ module: { engine: 'native' } }) })
+    const run = await runJobs({
+      pool: 'forks',
+      config,
+      isolation: 'none',
+      jobs: [runtimeJob(config, p.path('a.test.js')), runtimeJob(config, p.path('b.test.js'))],
+    })
+    expect(eventsOf(run.events, 'test-end').map((event) => event.result.state)).toEqual([
+      'pass',
+      'pass',
+    ])
+    expect(warnings(run.events)).toEqual([])
   })
 })

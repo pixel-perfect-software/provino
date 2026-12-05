@@ -190,6 +190,7 @@ interface CorePolicy {
         readonly teardown: number;
         readonly catchSyncOverrun: boolean;
         readonly zero: "default" | "none";
+        readonly perCall: "apply" | "ignore";
         readonly message: Behaviour<FormatTimeout> | null;
     };
     readonly unawaitedAsyncAssertion: "ignore" | "fail";
@@ -557,6 +558,7 @@ interface GlobalsHost {
     readonly mockPolicy: MockPolicy;
     mocks(): object;
     moduleMocks(): ModuleMockRegistry;
+    readonly perCallTimeouts?: "apply" | "ignore";
     registry(): FileRegistry;
     readonly seed: number;
     setDefaultRetry(retry: DefaultRetry | undefined): void;
@@ -941,6 +943,7 @@ interface ModulePolicy {
     readonly automockShape: "metadata" | "deep";
     readonly awaitFactory: boolean;
     readonly edgeResolveKind: "as-written" | "importer-format";
+    readonly engine: "runner" | "native";
     readonly factoryShape: "module-value" | "namespace";
     readonly injectCjsGlobals: boolean;
     readonly interopDefault: "babel" | "node";

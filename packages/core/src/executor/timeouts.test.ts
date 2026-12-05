@@ -852,6 +852,38 @@ describe('setDefaultTimeout (jest.setTimeout)', () => {
     await clock.tickAsync(1)
     assert.equal(codeOf(await running, 'slow'), 'CORE_TIMEOUT')
   })
+
+  test('under timeouts.perCall: ignore it changes nothing, and neither does an explicit timeout', async () => {
+    const first = startSignal()
+    const second = startSignal()
+    const running = runScript(
+      ({ test }, _step, runtime) => {
+        runtime.setDefaultTimeout(100)
+        test('default', () => {
+          first.signal()
+          return hang()
+        })
+        test('explicit', () => {
+          second.signal()
+          return hang()
+        }, 100)
+      },
+      { timeouts: { test: 300, perCall: 'ignore' } },
+      clockOptions(clock),
+    )
+    const state = watch(running)
+    await reached(first.started, running)
+    await clock.tickAsync(299)
+    assert.equal(state.settled, false)
+    await clock.tickAsync(1)
+    await reached(second.started, running)
+    await clock.tickAsync(299)
+    assert.equal(state.settled, false)
+    await clock.tickAsync(1)
+    const run = await running
+    assert.equal(codeOf(run, 'default'), 'CORE_TIMEOUT')
+    assert.equal(codeOf(run, 'explicit'), 'CORE_TIMEOUT')
+  })
 })
 
 describe('the clock the deadlines read', () => {
