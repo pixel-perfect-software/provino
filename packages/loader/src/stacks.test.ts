@@ -315,6 +315,14 @@ function viaRunner(make: () => Error): Error {
   return make()
 }
 
+/** Calls `make` from a frame of this file resumed by Node's tick queue, as a forked worker's test runs. */
+async function viaRunnerAfterTick(make: () => Error): Promise<Error> {
+  await new Promise<void>((resolve) => {
+    process.nextTick(resolve)
+  })
+  return make()
+}
+
 const CALLS = {
   'calls.ts': [
     'export function made(): Error {',
@@ -385,4 +393,41 @@ test('runnerFile: a module the loader compiled is never the runner’s, and with
   const none = framesWith({ runnerFile: () => false })
   assert.equal(none.length, plain.length)
   assert.deepEqual(none.slice(0, 2), plain.slice(0, 2))
+})
+
+test('runnerFile: Node’s frame that resumed the runner’s own work goes with the runner’s frames, one that called the project’s code stays', async () => {
+  const root = writeTree({
+    'calls.ts': [
+      CALLS['calls.ts'],
+      'export function later(): Promise<Error> {',
+      "  return new Promise((resolve) => setImmediate(() => resolve(new Error('later'))))",
+      '}',
+      '',
+    ].join('\n'),
+  })
+  const file = join(root, 'calls.ts')
+  const loader = await createProjectLoader(root, CONFIG, neutralPolicy.module)
+  const { made, later } = await loader
+    .createFileRegistry(file, { tier: 'registry' })
+    .import<{ made(): Error; later(): Promise<Error> }>(file)
+  const uninstall = installSourceMappedStacks(loader, {
+    runnerFile: (frameFile) => frameFile === RUNNER_FILE,
+  })
+  try {
+    // The runner's function resumes from Node's tick queue (`processTicksAndRejections`) here; a
+    // microtask checkpoint with no frame of Node's resumes it as often, depending on what else was
+    // queued: the stack below the project's frame is the same either way.
+    const resumed = await viaRunnerAfterTick(() => made())
+    const frames = framesOf(resumed.stack)
+    assert.ok(frames[0]?.includes(file), frames.join('\n'))
+    assert.deepEqual(frames.slice(1), [], frames.join('\n'))
+    // A frame of Node's that called the project's code itself is the project's caller: it stays.
+    const timed = await later()
+    assert.ok(
+      framesOf(timed.stack).some((line) => line.includes('node:internal/timers')),
+      timed.stack,
+    )
+  } finally {
+    uninstall()
+  }
 })

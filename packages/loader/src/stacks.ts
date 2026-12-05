@@ -258,17 +258,36 @@ export function installSourceMappedStacks(
     }
   }
 
+  /** Whether `site` is Node's own (`node:`) or the engine's (no file: `new Promise`, a native call). */
+  function isNodeSite(site: NodeJS.CallSite): boolean {
+    try {
+      const file: unknown = site.getFileName()
+      return typeof file !== 'string' || file === '' || file.startsWith('node:')
+    } catch {
+      return false
+    }
+  }
+
   /**
    * `sites` without the runner's frames below the first frame that is not one (`runnerFile`),
-   * each mapped as `mapSites` maps it.
+   * each mapped as `mapSites` maps it. A frame of Node's or the engine's right below a left-out
+   * frame goes too: it called the runner's own work, not the project's. That is how a test's stack
+   * reads the same whoever resumed the runner's `await`: Node's tick queue
+   * (`processTicksAndRejections`, between the runner's frames) or a microtask checkpoint with no
+   * frame at all, which depends on what else was queued.
    */
   function shownSites(sites: readonly NodeJS.CallSite[]): NodeJS.CallSite[] {
     if (runnerFile === undefined) return mapSites(sites)
     const map = process.sourceMapsEnabled ? mappedThroughOwn : mappedByLoader
     const shown: NodeJS.CallSite[] = []
     let below = false
+    let leftOut = false
     for (const site of sites) {
-      if (below && isRunnerSite(runnerFile, site)) continue
+      if (below && (isRunnerSite(runnerFile, site) || (leftOut && isNodeSite(site)))) {
+        leftOut = true
+        continue
+      }
+      leftOut = false
       below ||= !isRunnerSite(runnerFile, site)
       shown.push(map(site))
     }
