@@ -41,6 +41,16 @@ describe('applyTitleMasks', () => {
     expect(applyTitleMasks(input, undefined).run).toBe(input)
   })
 
+  it('treats a zero-width match as neither a replacement nor a use', () => {
+    const zero: TitleMask = { file: FILE, pattern: '(?<=fuzzy )' }
+    const input = runWith(['1', '2'])
+    const { run, unused } = applyTitleMasks(input, [zero])
+    expect(unused).toEqual([zero])
+    expect(run.files[0]?.tests.map((t) => t.id.path)).toEqual(
+      input.files[0]?.tests.map((t) => t.id.path),
+    )
+  })
+
   it('reports a mask that matches no title', () => {
     const dead: TitleMask = { file: FILE, pattern: 'nothing here' }
     const { unused } = applyTitleMasks(runWith(['1']), [MASK, dead])

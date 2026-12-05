@@ -14,7 +14,7 @@ import type { CorpusSubject, TitleMask } from './manifest.ts'
 export const MASKED = '<masked>'
 
 /**
- * `run` with each mask applied to its file: every match of the pattern in each title of each
+ * `run` with each mask applied to its file: every non-empty match of the pattern in each title of each
  * test's path becomes `<masked>`, and the file's `dupIndex` values are counted again over the
  * masked paths, in the order the tests are listed (as the converter counts a duplicate path).
  * `unused` is the masks that matched no title. A run with no mask for a file is returned as it was.
@@ -34,7 +34,10 @@ export function applyTitleMasks(
       const path = test.id.path.map((title) => {
         let masked = title
         for (const { mask, regex } of patterns) {
-          masked = masked.replace(regex, () => {
+          // A zero-width match (a lookbehind, `\b`) has nothing to replace: it is neither a
+          // replacement nor a use, so a pattern that only ever matches that way is reported unused.
+          masked = masked.replace(regex, (found) => {
+            if (found === '') return found
             matched.add(mask)
             return MASKED
           })

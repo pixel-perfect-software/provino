@@ -403,7 +403,11 @@ function titleMaskOf(value: unknown, at: string, source: string): TitleMask {
     throw invalid(source, `${at}.pattern`, `is not a regular expression: ${errorMessage(cause)}`)
   }
   if (compiled.test('')) {
-    throw invalid(source, `${at}.pattern`, 'must not match the empty string')
+    throw invalid(
+      source,
+      `${at}.pattern`,
+      'must not match the empty string (a zero-width match masks nothing and counts as unused)',
+    )
   }
   return { file, pattern }
 }
