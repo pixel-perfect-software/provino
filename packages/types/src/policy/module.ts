@@ -70,11 +70,9 @@ export interface ModulePolicy {
   /** Whether CJS globals (`require`, `module`, `__dirname`) are injected. Jest: `true`. Vitest: `true`. */
   readonly injectCjsGlobals: boolean
   /**
-   * What a CommonJS module's `module.require` is. `own`: the module's own `require` (mocks, the
-   * registry, builtins), the very function its wrapper gets, as an own property that doesn't
-   * enumerate. `none`: the object has no `require`. A package that reads Node's timers through
-   * `(module && module['require']).call(module, 'timers')` falls back to `MessageChannel` without
-   * it. Jest: `own`. Vitest: `none`. Neutral: `own`, as Node's module has one.
+   * What a CommonJS module's `module.require` is. `own`: the module's own `require`, the very
+   * function its wrapper gets, as an own property that doesn't enumerate. `none`: the object has
+   * no `require`. Jest: `own`. Vitest: `none`. Neutral: `own`.
    */
   readonly moduleRequire: 'own' | 'none'
   // research: track-02 L452 (mod corpus agrees for both)

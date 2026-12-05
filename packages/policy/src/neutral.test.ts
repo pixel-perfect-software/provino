@@ -38,6 +38,8 @@ const pinned: Readonly<Record<string, unknown>> = {
   'module.factoryShape': 'namespace',
   'module.missingFactoryExport': 'throw',
   'module.rootMocksAutoApply': false,
+  // compat: Node's module has `require`.
+  'module.moduleRequire': 'own',
   // No text of its own: `@provino/mock` supplies the neutral wording for every module message code.
   'module.messages': {},
   'snapshot.header': '// Provino Snapshot v1',

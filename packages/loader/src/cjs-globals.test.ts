@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { ModuleMockRegistry } from '@provino/types'
 import { afterAll, test } from 'provino'
 import { loaderOptionsFor } from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
@@ -112,4 +113,41 @@ test("under moduleRequire 'none' a CommonJS module's module object has no requir
   )
   const probe = await registry.import<{ default: { require: string } }>(join(root, 'probe.cjs'))
   assert.equal(probe.default.require, 'undefined')
+})
+
+test("under moduleRequire 'own' a module mocked for the file comes back mocked through module.require", async () => {
+  const { root, registry: _plain } = setup(
+    {
+      'probe.cjs': "module.exports = { which: module.require('./mocked.cjs').which }\n",
+      'mocked.cjs': "module.exports = { which: 'real' }\n",
+    },
+    { moduleRequire: 'own' },
+  )
+  const mocked = join(root, 'mocked.cjs')
+  const fail = (): never => {
+    throw new Error('not part of the test')
+  }
+  const mocks: ModuleMockRegistry = {
+    register: fail,
+    decide: (id) => (id === mocked ? { mocked: true, id } : { mocked: false }),
+    decideUnresolved: () => ({ mocked: false }),
+    active: () => true,
+    generation: () => 0,
+    materialize: () => ({ which: 'mocked' }),
+    mockFor: fail,
+    createMockFromModule: fail,
+    onResetModules: () => {},
+    setAutomock: fail,
+    onGenerateMock: fail,
+    enterIsolation: fail,
+    exitIsolation: fail,
+    dispose: () => {},
+  }
+  const loader = createLoader(loaderOptionsFor(root, { policy: { moduleRequire: 'own' } }))
+  const registry = loader.createFileRegistry(join(root, 'a.test.ts'), {
+    tier: 'registry',
+    moduleMocks: () => mocks,
+  })
+  const probe = await registry.import<{ default: { which: string } }>(join(root, 'probe.cjs'))
+  assert.equal(probe.default.which, 'mocked')
 })

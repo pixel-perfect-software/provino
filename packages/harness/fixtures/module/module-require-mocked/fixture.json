@@ -1,0 +1,9 @@
+{
+  "description": "A CommonJS module's `module.require` under a black-box run: the module's own `require` (same function, not enumerable), Node's timers through `(module && module['require']).call(module, 'timers')`, a sibling as the instance `require` gives, and a `jest.mock`ed module coming back mocked. The same probe as `module/module-require`, which the claim reads; this run is what `provino jest` is held to.",
+  "runners": ["jest"],
+  "run": {
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

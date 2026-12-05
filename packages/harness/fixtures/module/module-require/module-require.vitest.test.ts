@@ -2,29 +2,20 @@ import probe from './probe.cjs'
 
 vi.mock('./mocked.cjs', () => ({ default: { which: 'mocked' }, which: 'mocked' }))
 
-test('typeofRequire', () =>
-  observe('module-require.typeofRequire', () => (probe as Record<string, unknown>).typeofRequire))
+const seen = probe as Record<string, unknown>
 
-test('sameAsRequire', () =>
-  observe('module-require.sameAsRequire', () => (probe as Record<string, unknown>).sameAsRequire))
+test('typeofRequire', () => observe('module-require.typeofRequire', () => seen.typeofRequire))
 
-test('ownProperty', () =>
-  observe('module-require.ownProperty', () => (probe as Record<string, unknown>).ownProperty))
+test('sameAsRequire', () => observe('module-require.sameAsRequire', () => seen.sameAsRequire))
 
-test('enumerable', () =>
-  observe('module-require.enumerable', () => (probe as Record<string, unknown>).enumerable))
+test('ownProperty', () => observe('module-require.ownProperty', () => seen.ownProperty))
+
+test('enumerable', () => observe('module-require.enumerable', () => seen.enumerable))
 
 test('builtinThroughCall', () =>
-  observe(
-    'module-require.builtinThroughCall',
-    () => (probe as Record<string, unknown>).builtinThroughCall,
-  ))
+  observe('module-require.builtinThroughCall', () => seen.builtinThroughCall))
 
 test('siblingSameInstance', () =>
-  observe(
-    'module-require.siblingSameInstance',
-    () => (probe as Record<string, unknown>).siblingSameInstance,
-  ))
+  observe('module-require.siblingSameInstance', () => seen.siblingSameInstance))
 
-test('mockedModule', () =>
-  observe('module-require.mockedModule', () => (probe as Record<string, unknown>).mockedModule))
+test('mockedModule', () => observe('module-require.mockedModule', () => seen.mockedModule))

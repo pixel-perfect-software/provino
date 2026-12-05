@@ -40,18 +40,20 @@ function observedMessage(g: Golden, id: string): string {
 /** `module/module-require`'s probe: `own` for the module's own `require`, `none` for no `require`. */
 function moduleRequireOf(g: Golden): 'own' | 'none' {
   const seen = (key: string): unknown => observation(g, `module-require.${key}`)
-  if (seen('typeofRequire') === 'undefined') return 'none'
-  if (
-    seen('typeofRequire') === 'function' &&
-    seen('sameAsRequire') === true &&
-    seen('ownProperty') === true &&
-    seen('enumerable') === false &&
-    seen('siblingSameInstance') === true &&
-    seen('mockedModule') === 'mocked'
-  ) {
-    return 'own'
-  }
-  throw new ObservationError(`${g.suite} (${g.runner}) shows a module.require that is neither`)
+  const typeofRequire = seen('typeofRequire')
+  return oneOf<'own' | 'none'>(typeofRequire, [
+    ['none', typeofRequire === 'undefined'],
+    [
+      'own',
+      typeofRequire === 'function' &&
+        seen('sameAsRequire') === true &&
+        seen('ownProperty') === true &&
+        seen('enumerable') === false &&
+        seen('builtinThroughCall') === true &&
+        seen('siblingSameInstance') === true &&
+        seen('mockedModule') === 'mocked',
+    ],
+  ])
 }
 
 /** What `cli/stack-runner-frames`' test file found, by where it looked (`frames.json`). */
