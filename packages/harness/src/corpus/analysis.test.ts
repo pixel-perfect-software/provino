@@ -161,10 +161,6 @@ test('a self-diff needs at least two runs', () => {
 
 test('the extractor leaves out the paths the agent sandbox cannot write', () => {
   for (const left of [
-    '.env',
-    'app/.env',
-    'x/.env.local',
-    'x/.env.test.local',
     '.vscode/settings.json',
     'a/.vscode/launch.json',
     '.idea/codeStyles/x.xml',
@@ -175,6 +171,10 @@ test('the extractor leaves out the paths the agent sandbox cannot write', () => 
     assert.equal(isLeftOut(left), true, left)
   }
   for (const kept of [
+    '.env',
+    'app/.env',
+    'x/.env.local',
+    'x/.env.test.local',
     '.env.example',
     'src/environment.ts',
     '.github/workflows/ci.yml',

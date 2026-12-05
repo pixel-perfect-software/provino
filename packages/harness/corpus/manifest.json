@@ -44,9 +44,12 @@
             "jest.config.mjs"
           ],
           "argv": [
-            "--ci"
+            "--ci",
+            "--color"
           ],
-          "env": {},
+          "env": {
+            "FORCE_COLOR": "1"
+          },
           "r6": false,
           "prepare": [
             {
@@ -57,7 +60,7 @@
               "cwd": "."
             }
           ],
-          "note": "Jest tests itself: the runner is the workspace package packages/jest (yarn.lock has `jest@workspace:packages/jest`, version 0.0.0-use.local; the runnerVersion is that package.json's 30.5.2), not a registry copy. The repo's `yarn jest` is `node ./packages/jest-cli/bin/jest.js`, which loads every package from build/, so the prepare step is `yarn build:js` (= node ./scripts/build.mjs, webpack/babel into packages/*/build); unit tests import src/ through babel-jest, e2e tests spawn the built CLI. CI's test-ci-partial:parallel adds --config jest.config.ci.mjs (only github-actions/junit/silent reporters on top of jest.config.mjs, which the harness replaces), so argv is just --ci on the base config. The root config uses projects ['<rootDir>', '<rootDir>/examples/*/']: the examples are yarn workspaces with their own jest configs (angular, react-native, ...). Some e2e tests need Mercurial (hg), Python for node-gyp at install, and some may need the network or watchman; I could not tell which from reading. Not verified: whether a scripts-off yarn install needs a `rebuild` (fsevents and unrs-resolver have install scripts; their native code comes via optionalDependencies, so I left rebuild out). Tests count roughly 334 non-e2e test files plus about 245 e2e/__tests__ files (counted by file name pattern, not by reading)."
+          "note": "Jest tests itself: the runner is the workspace package packages/jest (yarn.lock has `jest@workspace:packages/jest`, version 0.0.0-use.local; the runnerVersion is that package.json's 30.5.2), not a registry copy. The repo's `yarn jest` is `node ./packages/jest-cli/bin/jest.js`, which loads every package from build/, so the prepare step is `yarn build:js` (= node ./scripts/build.mjs, webpack/babel into packages/*/build); unit tests import src/ through babel-jest, e2e tests spawn the built CLI. CI's test-ci-partial:parallel adds --config jest.config.ci.mjs (only github-actions/junit/silent reporters on top of jest.config.mjs, which the harness replaces), so argv is just --ci on the base config. The root config uses projects ['<rootDir>', '<rootDir>/examples/*/']: the examples are yarn workspaces with their own jest configs (angular, react-native, ...). Some e2e tests need Mercurial (hg), Python for node-gyp at install, and some may need the network or watchman; I could not tell which from reading. Not verified: whether a scripts-off yarn install needs a `rebuild` (fsevents and unrs-resolver have install scripts; their native code comes via optionalDependencies, so I left rebuild out). Runs in colour as CI does: test-ci-partial:parallel passes --color, and the GitHub Actions run also sets CI and GITHUB_ACTIONS, which make supports-color 7.2.0 (the copy chalk 4.1.2 loads) report level 1. The committed snapshots of expect, jest-diff, jest-snapshot, jest-matcher-utils and jest-each hold colour tags (<d>, <r>, <g>), so a colourless run fails about 900 of them. The harness base env sets FORCE_COLOR=0, which beats the --color flag (supports-color reads FORCE_COLOR after the flags), so the subject sets FORCE_COLOR=1 (level 1, CI's level) and keeps --color in argv as CI does. Tests count roughly 334 non-e2e test files plus about 245 e2e/__tests__ files (counted by file name pattern, not by reading)."
         }
       ]
     },
@@ -220,19 +223,76 @@
             "--ci"
           ],
           "env": {
-            "BABEL_ENV": "test"
+            "BABEL_ENV": "test",
+            "TEST_FUZZ": "true"
           },
           "r6": false,
           "prepare": [
             {
-              "command": "gulp",
+              "command": "yarn",
               "args": [
+                "--version"
+              ],
+              "cwd": "."
+            },
+            {
+              "command": "env",
+              "args": [
+                "BABEL_ENV=test-legacy",
+                "BABEL_9_BREAKING=false",
+                "STRIP_BABEL_VERSION_FLAG=true",
+                "make",
+                "bundle-babel-parser-dts"
+              ],
+              "cwd": "."
+            },
+            {
+              "command": "env",
+              "args": [
+                "BABEL_ENV=test-legacy",
+                "BABEL_9_BREAKING=false",
+                "STRIP_BABEL_VERSION_FLAG=true",
+                "yarn",
+                "gulp",
                 "build-dev"
+              ],
+              "cwd": "."
+            },
+            {
+              "command": "env",
+              "args": [
+                "BABEL_ENV=test-legacy",
+                "BABEL_9_BREAKING=false",
+                "STRIP_BABEL_VERSION_FLAG=true",
+                "make",
+                "build-flow-typings"
+              ],
+              "cwd": "."
+            },
+            {
+              "command": "env",
+              "args": [
+                "BABEL_ENV=test-legacy",
+                "BABEL_9_BREAKING=false",
+                "STRIP_BABEL_VERSION_FLAG=true",
+                "make",
+                "build-dist"
+              ],
+              "cwd": "."
+            },
+            {
+              "command": "env",
+              "args": [
+                "BABEL_ENV=test-legacy",
+                "BABEL_9_BREAKING=false",
+                "STRIP_BABEL_VERSION_FLAG=true",
+                "make",
+                "build-standalone"
               ],
               "cwd": "."
             }
           ],
-          "note": "Root `test` script is `make test` (lint, then `make test-only` = BABEL_ENV=test ./scripts/test.sh, which runs `yarn node $(yarn bin jest)` and, when $CI is set, adds --maxWorkers=100% and --ci; CI's job runs `node ./node_modules/.bin/jest --ci` with BABEL_ENV=test and TEST_FUZZ=true, TEST_FUZZ left out here). jest.config.ts sets `runner: jest-light-runner` (0.7.12 in yarn.lock; plain Node, no vm sandbox) with testRegex ./(packages|codemods|eslint)/[^/]+/test/.+\\.m?js$, testEnvironment node, setupFiles @cspotcode/source-map-support/register. A custom runner key like prettier's: a reviewer must decide how Provino treats it. The config is TypeScript, so Jest needs ts-node or Node type stripping to read it (I did not check which). jest and @jest/globals resolve to 30.4.2 and 30.4.1 in yarn.lock (`jest@npm:^30.4.2`). The tests import built output (packages/*/lib), so a build is needed: the prepare step is only the `gulp build-dev` part of CI's `make -j build-standalone-ci`; the full CI build also runs `make bundle-babel-parser-dts`, `make build-flow-typings`, `make build-dist` and a standalone build, runs `yarn install` inside the bootstrap target (network, so not usable here), and uses BABEL_ENV=test-legacy with BABEL_9_BREAKING=false, which the prepare entry cannot set. Whether `gulp` is a bin in node_modules/.bin and loads Gulpfile.ts on this Node I could not verify from reading. .yarnrc.yml has enableScripts: false and plugins fetched by URL (.yarn/plugins); the repo's own install already runs scripts-off, plus a postinstall script (scripts/postinstall.ts) that a scripts-off install skips. About 452 test files match testRegex outside fixtures (counted by file name). Node 22 and 24 in CI."
+          "note": "Root `test` script is `make test` (lint, then `make test-only` = BABEL_ENV=test ./scripts/test.sh, which runs `yarn node $(yarn bin jest)` and, when $CI is set, adds --maxWorkers=100% and --ci; CI's job runs `node ./node_modules/.bin/jest --ci` with BABEL_ENV=test and TEST_FUZZ=true, both set in this subject's env). jest.config.ts sets `runner: jest-light-runner` (0.7.12 in yarn.lock; plain Node, no vm sandbox) with testRegex ./(packages|codemods|eslint)/[^/]+/test/.+\\.m?js$, testEnvironment node, setupFiles @cspotcode/source-map-support/register. A custom runner key like prettier's: a reviewer must decide how Provino treats it. The config is TypeScript, so Jest needs ts-node or Node type stripping to read it (I did not check which). jest and @jest/globals resolve to 30.4.2 and 30.4.1 in yarn.lock (`jest@npm:^30.4.2`). The tests import built output (packages/*/lib), so a build is needed. The prepare steps rebuild what CI's test job downloads from its build job (`make -j build-standalone-ci`: lib directories, babel-standalone, runtime helpers) with the repo's own targets, minus that target's first step `bootstrap-only` (a `yarn install` after `clean-all`, which would delete node_modules and needs the network): `make bundle-babel-parser-dts` (tsc on babel-parser, then gulp; without the declarations `gulp build-dev` fails with a Rollup resolve error), `yarn gulp build-dev`, `make build-flow-typings`, `make build-dist` and `make build-standalone`. Each runs through `env` with the build job's variables (BABEL_ENV=test-legacy, BABEL_9_BREAKING=false, STRIP_BABEL_VERSION_FLAG=true), which differ from the test step's BABEL_ENV=test that the subject's env keeps. The first step, `yarn --version`, exists so the run's yarn shim (corepack at the pinned version, offline) is on PATH: the Makefile's `YARN := yarn` and Makefile.js's `shell.which('yarn')` find yarn by name. make only calls `node Makefile.js <target>` for these targets, so the Makefile.js rule (pack-script) is not triggered. Not verified by a run: that every step finishes offline in the sandbox. .yarnrc.yml has enableScripts: false and plugins fetched by URL (.yarn/plugins); the repo's own install already runs scripts-off, plus a postinstall script (scripts/postinstall.ts) that a scripts-off install skips. About 452 test files match testRegex outside fixtures (counted by file name). Node 22 and 24 in CI."
         }
       ]
     },

@@ -34,6 +34,8 @@ const FILES = {
   'packages/a/jest.config.js': 'module.exports = {}',
   'src/a.test.js': 'test("a", () => {})',
   '.env': 'SECRET=1',
+  'test/cases/nested/.env': 'FIXTURE=1',
+  'test/cases/nested/.env.local': 'FIXTURE=2',
   '.vscode/settings.json': '{}',
   '.gitmodules': '',
 }
@@ -169,11 +171,15 @@ test('fetchRepo extracts the tree without the left-out files and lists them', as
   assert.deepEqual(result.problems, [])
   assert.equal(result.downloaded, true)
   assert.equal(result.src, repoPaths(work, repo).src)
-  assert.deepEqual(result.leftOut, ['.env', '.gitmodules', '.vscode', '.vscode/settings.json'])
+  assert.deepEqual(result.leftOut, ['.gitmodules', '.vscode', '.vscode/settings.json'])
   const src = repoPaths(work, repo).src
   assert.equal(await readFile(path.join(src, 'src/a.test.js'), 'utf8'), 'test("a", () => {})')
-  for (const gone of ['.env', '.gitmodules', '.vscode']) {
+  for (const gone of ['.gitmodules', '.vscode']) {
     await assert.rejects(stat(path.join(src, gone)), gone)
+  }
+  // A committed `.env*` file can be a test fixture, so extraction keeps every one.
+  for (const kept of ['.env', 'test/cases/nested/.env', 'test/cases/nested/.env.local']) {
+    assert.equal((await stat(path.join(src, kept))).isFile(), true, kept)
   }
   assert.equal((await readFile(repoPaths(work, repo).srcMarker, 'utf8')).trim(), repo.sha)
 })
