@@ -1,0 +1,10 @@
+{
+  "description": "a custom resolver that is an ES module whose default export is an object with `sync`: the namespace has no `sync`, so Jest falls back to `default`. The resolver is TypeScript, as a project's own often is.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "resolver": "<rootDir>/resolver.ts"
+    }
+  },
+  "jestEsm": true
+}

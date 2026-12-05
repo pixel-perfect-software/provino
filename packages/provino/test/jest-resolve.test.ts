@@ -90,6 +90,17 @@ describe('haste platform extensions, against Jest 30.5.2', () => {
   }
 })
 
+/** A custom `resolver` module's shapes (a named `sync`, a default object, an async-only hook), held to Jest 30.5.2. */
+describe('custom resolver module shapes, against Jest 30.5.2', () => {
+  for (const id of [
+    'resolve/resolver-named-sync',
+    'resolve/resolver-default-object',
+    'resolve/resolver-async-only',
+  ]) {
+    it(`${id}: each test has Jest's status`, () => holdsJestStatuses(id))
+  }
+})
+
 /** A core module is answered before the project's custom `resolver` is asked (jest-runtime `requireModule`). */
 describe('core modules and a custom resolver, against Jest 30.5.2', () => {
   it("resolve/core-before-resolver: each test has Jest's status", () =>

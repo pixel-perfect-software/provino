@@ -109,3 +109,38 @@ test('a name-mapper miss is worded by the policy`s mapperMiss, else it is a not-
   })
   assert.match(await load(neutralPolicy.module), /^Cannot find module '@app\/missing'/)
 })
+
+// Jest's custom `resolver` is a function, or an object with `sync` and/or `async`, as the module
+// itself or as an ES module's `default`; an ES module may expose `sync` as a named export
+// (jest-resolve `toResolver`, `findNodeModule`).
+const BODY =
+  "{ return path === 'custom' ? options.rootDir + '/src/real.cjs' : options.defaultResolver(path, options) }"
+const ARROW = `(path, options) => ${BODY}`
+
+test.each([
+  ['named sync export', `export function sync(path, options) ${BODY}\n`, 'real'],
+  ['default export of a function', `export default ${ARROW}\n`, 'real'],
+  ['default export of an object with sync', `export default { sync: ${ARROW} }\n`, 'real'],
+  [
+    'async-only named export, which the sync path ignores',
+    `export async function async(path, options) ${BODY}\n`,
+    'miss',
+  ],
+] as const)('a resolver module with a %s', async (_name, source, expected) => {
+  const root = writeTree({
+    'src/real.cjs': "exports.which = 'real'\n",
+    'resolver.mjs': source,
+    'custom.test.cjs': "exports.custom = require('custom').which\n",
+  })
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, resolver: { module: join(root, 'resolver.mjs'), export: 'default' } },
+    neutralPolicy.module,
+  )
+  const custom = join(root, 'custom.test.cjs')
+  const load = (): string =>
+    loader.createFileRegistry(custom, { tier: 'registry' }).require<{ custom: string }>(custom)
+      .custom
+  if (expected === 'miss') assert.throws(load, /Cannot find module 'custom'/)
+  else assert.equal(load(), expected)
+})
