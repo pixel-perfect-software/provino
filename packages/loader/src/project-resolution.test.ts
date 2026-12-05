@@ -316,3 +316,109 @@ test('a rule that maps a dual package to its require entry reaches a package tha
   assert.equal(loaded.kind, 'cjs')
   assert.equal(loaded.same, true)
 })
+
+// The package a rule maps to is evaluated per file too (`ModulePolicy.mappersReachShared`): a
+// package that requires the mapped name is inlined, so it is evaluated again in every file, and a
+// target left shared would keep what the first file's copy wrote into it.
+function mappedStoreTree(): string {
+  const pkg = (name: string, main = 'index.js'): string =>
+    JSON.stringify({ name, version: '1.0.0', main })
+  return writeTree({
+    'node_modules/store/package.json': pkg('store'),
+    'node_modules/store/index.js': "exports.copy = 'hoisted'\nexports.registry = new Map()\n",
+    'node_modules/store-mapped/package.json': pkg('store-mapped'),
+    'node_modules/store-mapped/index.js': [
+      "const state = require('./state.js')",
+      "const dep = require('store-dep')",
+      "exports.copy = 'mapped'",
+      'exports.registry = state.registry',
+      'exports.next = () => ++state.count',
+      'exports.depNext = () => dep.next()',
+      '',
+    ].join('\n'),
+    'node_modules/store-mapped/state.js': 'exports.count = 0\nexports.registry = new Map()\n',
+    'node_modules/store-dep/package.json': pkg('store-dep'),
+    'node_modules/store-dep/index.js': 'let calls = 0\nexports.next = () => ++calls\n',
+    'node_modules/store-user/package.json': pkg('store-user'),
+    'node_modules/store-user/index.js': [
+      "const store = require('store')",
+      "store.registry.set('user', (store.registry.get('user') ?? 0) + 1)",
+      'exports.store = store',
+      '',
+    ].join('\n'),
+    'entry.test.cjs': [
+      "const store = require('store')",
+      "const user = require('store-user')",
+      'exports.store = store',
+      'exports.user = user',
+      'exports.count = store.next()',
+      'exports.dep = store.depNext()',
+      "exports.registered = store.registry.get('user')",
+      '',
+    ].join('\n'),
+  })
+}
+
+interface StoreEntry {
+  readonly store: { readonly copy: string }
+  readonly user: { readonly store: unknown }
+  readonly count: number
+  readonly dep: number
+  readonly registered: number
+}
+
+const STORE_ALIASES = [{ pattern: '^store$', targets: ['store-mapped'] }]
+
+test('the package a rule maps to is evaluated per file, with its own files and, from the second file, a dependency only it imports', async () => {
+  const root = mappedStoreTree()
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, aliases: STORE_ALIASES },
+    { ...neutralPolicy.module, reevaluateHookingExternals: true },
+  )
+  const entry = join(root, 'entry.test.cjs')
+  const run = (): StoreEntry =>
+    loader.createFileRegistry(entry, { tier: 'registry' }).require<StoreEntry>(entry)
+  const first = run()
+  assert.equal(first.store.copy, 'mapped')
+  assert.equal(first.user.store, first.store)
+  assert.deepEqual([first.count, first.dep, first.registered], [1, 1, 1])
+  const second = run()
+  assert.notEqual(second.store, first.store)
+  assert.equal(second.user.store, second.store)
+  assert.deepEqual([second.count, second.dep, second.registered], [1, 1, 1])
+  const third = run()
+  assert.deepEqual([third.count, third.dep, third.registered], [1, 1, 1])
+})
+
+test('without externals evaluated per file, the package a rule maps to is still evaluated per file, its dependencies shared', async () => {
+  const root = mappedStoreTree()
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, aliases: STORE_ALIASES },
+    neutralPolicy.module,
+  )
+  const entry = join(root, 'entry.test.cjs')
+  const run = (): StoreEntry =>
+    loader.createFileRegistry(entry, { tier: 'registry' }).require<StoreEntry>(entry)
+  const first = run()
+  const second = run()
+  assert.notEqual(second.store, first.store)
+  assert.deepEqual([second.count, second.dep, second.registered], [1, 2, 1])
+})
+
+test('with mappersReachShared off, the package a rule maps to stays shared', async () => {
+  const root = mappedStoreTree()
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, aliases: STORE_ALIASES },
+    { ...neutralPolicy.module, mappersReachShared: false, reevaluateHookingExternals: true },
+  )
+  const entry = join(root, 'entry.test.cjs')
+  const run = (): { readonly store: unknown; readonly count: number } =>
+    loader.createFileRegistry(entry, { tier: 'registry' }).require(entry)
+  const first = run()
+  const second = run()
+  assert.equal(second.store, first.store)
+  assert.equal(second.count, 2)
+})

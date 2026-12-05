@@ -1,0 +1,38 @@
+{
+  "description": "moduleNameMapper sends `store` to another installed package, `store-mapped`, which keeps module state: a counter in a file of its own package, a registry, and a dependency only it imports (store-dep) with a counter of its own. A package in node_modules that requires the mapped name (store-user) writes into the registry as it loads. Two files on one worker, the same tests in each, so whichever runs second is a warm file: each sees a fresh copy of the mapped package, of its own files and of its dependency, as Jest evaluates every module again in each test file's registry.",
+  "runners": ["jest"],
+  "packages": {
+    "store": {
+      "package.json": "{\"name\":\"store\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "exports.copy = 'hoisted'\nexports.registry = new Map()\n"
+    },
+    "store-mapped": {
+      "package.json": "{\"name\":\"store-mapped\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// The mapped package: its state lives in a file of its own package and in a dependency.\nconst state = require('./state.js')\nconst dep = require('store-dep')\nexports.copy = 'mapped'\nexports.registry = state.registry\nexports.next = () => ++state.count\nexports.depNext = () => dep.next()\n",
+      "state.js": "exports.count = 0\nexports.registry = new Map()\n"
+    },
+    "store-dep": {
+      "package.json": "{\"name\":\"store-dep\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// Imported only by the mapped package.\nlet calls = 0\nexports.next = () => ++calls\n"
+    },
+    "store-user": {
+      "package.json": "{\"name\":\"store-user\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// Requires the mapped name and writes into it as it loads.\nconst store = require('store')\nstore.registry.set('user', (store.registry.get('user') ?? 0) + 1)\nexports.store = store\n"
+    }
+  },
+  "config": {
+    "jest": {
+      "moduleNameMapper": {
+        "^store$": "store-mapped"
+      }
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
