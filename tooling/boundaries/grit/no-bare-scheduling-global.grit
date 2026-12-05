@@ -1,0 +1,13 @@
+// Package code takes Node's scheduling functions from `node:timers` (and `MessageChannel` from
+// `node:worker_threads`), never from the global: under a Jest window environment the global has no
+// `setImmediate`, `clearImmediate` or `MessageChannel` for anyone but the DOM package's own code,
+// as Jest's window has none, and Provino's own code runs there too. An import under its own name
+// reads as the global in this check, so import it under another one
+// (`import { setImmediate as nodeSetImmediate } from 'node:timers'`). Which files it covers comes
+// from the generated biome-plugins.json: every package's `src/`, tests and test support exempt.
+language js
+
+JsReferenceIdentifier() as $name where {
+  $name <: r"(?:setImmediate|clearImmediate|MessageChannel)",
+  register_diagnostic(span=$name, message="no-bare-scheduling-global: take setImmediate and clearImmediate from node:timers and MessageChannel from node:worker_threads, under another name; a Jest window file's global has none of them.")
+}

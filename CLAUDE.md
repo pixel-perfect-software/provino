@@ -48,7 +48,7 @@ Keep this table current: a wrong command here costs every session. Run everythin
 | Migrate and shard tests | `pnpm migrate:node-test rewrite\|verify <pkg>`; `pnpm test:shard check\|run <1\|2>`. Details: `commands.md` |
 | Recorded oracles      | `pnpm --filter @provino/dialect-vitest record:cli [--check]` (real Vitest's `parseCLI` answers) and `pnpm --filter @provino/harness record:hoist [--check]` (real Babel's hoist output): package scripts, not root ones; `--check` writes nothing and exits 1 on a difference. Details: `commands.md` |
 | Format and lint       | `pnpm format-and-lint` (Biome lint, import order and formatting; Markdown is excluded); fix with `pnpm format-and-lint:fix` |
-| Custom lint rules     | part of `pnpm format-and-lint` (Biome GritQL plugins `neutral-no-dialect-name`, `slice-discipline`; tests are exempt) |
+| Custom lint rules     | part of `pnpm format-and-lint` (Biome GritQL plugins `neutral-no-dialect-name`, `slice-discipline`, `no-bare-scheduling-global`; tests are exempt) |
 | Build                 | `pnpm build` (Turborepo `build`, cached): every public package to `dist/` with tsdown 0.23; `provino` is one bundle. Full row: `commands.md` |
 | Hygiene (T1.6, T10.4) | `pnpm hygiene [--base <ref>] [--only <section>]…` (builds first; `--base` default `origin/main`). Each check: `commands.md` |
 | Pack and smoke       | `pnpm pack:all --out <dir>`; `pnpm smoke:install [--keep]`. Details: `commands.md` |

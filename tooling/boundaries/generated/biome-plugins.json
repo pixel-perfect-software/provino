@@ -22,6 +22,16 @@
       ]
     },
     {
+      "path": "../grit/no-bare-scheduling-global.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "packages/*/src/**",
+        "!**/*.test.ts",
+        "!**/*.test-d.ts",
+        "!**/src/internal/test-support.ts"
+      ]
+    },
+    {
       "path": "./slice-discipline.core.grit",
       "resolutionKind": "config",
       "includes": [
