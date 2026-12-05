@@ -46,6 +46,7 @@ import {
   type InlinePerFileSources,
   type InlineState,
   mappedReach,
+  noteMappedTarget,
   servedReach,
   type UserEdges,
 } from './inline.ts'
@@ -206,8 +207,9 @@ export interface Records {
   readonly diverging: ReadonlySet<string> | null
   /**
    * Whether an external whose closure has an edge a name-mapping rule sends elsewhere is inlined
-   * (`mappedReach`): `ModulePolicy.mappersReachShared` and a resolver with rules
-   * (`LoaderOptions.unmappedResolver` given).
+   * (`mappedReach`), and so is the package such a rule sends an edge to (`noteMappedTarget`):
+   * `ModulePolicy.mappersReachShared` and a resolver with rules (`LoaderOptions.unmappedResolver`
+   * given).
    */
   readonly mapped: boolean
   /** Whether a node_modules file could be evaluated per file (`isEvaluableExternal`), built once. */
@@ -472,11 +474,12 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     userEdges,
     perFileSources: {
       claimed: claims?.users ?? [],
+      mapped: inline.mappedSeeds,
       loaded: required,
       keep: evaluable,
       userEdges,
       // Inlined in every file, for a served module, for Node's other resolution or for a mapping
-      // rule: never Node's copy.
+      // rule (in its closure, or sending an edge to it): never Node's copy.
       elsewhere:
         served.length === 0 && diverging === null && !mapped
           ? null
@@ -485,7 +488,9 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
               ((served.length > 0 && servedReach(inline, options, path, served, userEdges)) ||
                 (diverging !== null &&
                   conditionalReach(inline, options, path, diverging, userEdges)) ||
-                (mapped && mappedReach(inline, options, path, userEdges))),
+                (mapped &&
+                  (inline.mappedTargets.has(path) ||
+                    mappedReach(inline, options, path, userEdges)))),
     },
     scopeNames: { esm, cjs: dialect },
     scopePatterns,
@@ -613,6 +618,24 @@ export function resolveOrMissing(
     conditions: edgeConditions(state.edgeKinds, kind),
   })
   const found = foundOf(state, result)
+  // A node_modules package a rule maps to, where Node would load another file, is inlined in every
+  // file with the packages that require the mapped name (`noteMappedTarget`).
+  if (
+    state.mapped &&
+    found?.kind === 'external' &&
+    result.type === 'file' &&
+    result.mappedBy !== null
+  ) {
+    noteMappedTarget(
+      state.inline,
+      state.options,
+      specifier,
+      kind,
+      importer,
+      result.path,
+      state.evaluable,
+    )
+  }
   if (found !== undefined) return found
   return {
     kind: 'missing',

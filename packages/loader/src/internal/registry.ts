@@ -757,7 +757,9 @@ export class Registry {
    * edge Node would resolve to another file than the loader does (the environment's conditions,
    * `conditionalReach`), so a native load would get another build; its closure has an edge a
    * name-mapping rule sends to another file than Node would load (`mappersReachShared`,
-   * `mappedReach`), so a native load would miss the mapping; or `mocksReachShared` is on and
+   * `mappedReach`), so a native load would miss the mapping, or it is the package such a rule sends
+   * an edge to (`noteMappedTarget`: the packages that require it are evaluated per file, so it is
+   * too); or `mocksReachShared` is on and
    * the file's mocks take an edge in its graph closure. The answer is
    * kept for the instance map in play, and later edges follow it. The runner's own loads (`runner`)
    * never ask the mocks, as the module itself is never mocked.
@@ -809,7 +811,9 @@ export class Registry {
     // import.
     const seeded =
       this.#reevaluates &&
-      (state.reevaluate.active.size > 0 || (claims !== null && claims.users.length > 0))
+      (state.reevaluate.active.size > 0 ||
+        (claims !== null && claims.users.length > 0) ||
+        state.inline.mappedSeeds.length > 0)
     const served = state.options.moduleScope?.modules ?? NO_MODULES
     const mocks = runner || !policy.mocksReachShared ? null : this.context.mocks
     const diverging = state.diverging
@@ -855,7 +859,9 @@ export class Registry {
             )) ||
           (diverging !== null &&
             conditionalReach(state.inline, state.options, path, diverging, userEdges)) ||
-          (state.mapped && mappedReach(state.inline, state.options, path, userEdges))
+          (state.mapped &&
+            (state.inline.mappedTargets.has(path) ||
+              mappedReach(state.inline, state.options, path, userEdges)))
         ) {
           inlined = 'kept'
         } else if (mocks?.active()) {

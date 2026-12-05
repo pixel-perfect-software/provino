@@ -318,8 +318,10 @@ export const jestPolicy: PolicyOverrides = {
     // Recorded, Jest 30.5.2: `mod-shared-dep` and `mod-shared-dep-root` (a mock reaches the packages that require it).
     mocksReachShared: true,
     // Recorded, Jest 30.5.2: `module/mapper-reach-shared` (a package in node_modules that requires a
-    // mapped name gets the mapped copy, as jest-resolve maps every module's requests). Compat; the
-    // faster option leaves such a package shared, with Node's resolution.
+    // mapped name gets the mapped copy, as jest-resolve maps every module's requests) and
+    // `module/mapper-reach-target-per-file` (the mapped package is evaluated again in every file).
+    // Compat; the faster option leaves such a package, and the mapped one, shared, with Node's
+    // resolution.
     mappersReachShared: true,
     // Recorded, Jest 30.5.2: `ecosystem/rtl-cleanup` and `ecosystem/jest-canvas-mock` (jest-runtime
     // evaluates node_modules again in every file's registry, so a package's import-time hooks and

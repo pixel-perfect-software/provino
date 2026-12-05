@@ -188,15 +188,27 @@ export const moduleClaims: Claims = {
   'module.mockResolveKind': mod('mod-conditions'),
   'module.mocksReachShared': mod('mod-shared-dep', 'mod-shared-dep-root'),
   // Every package that requires the mapped name, directly, two packages away or by a subpath, got
-  // the mapped copy in both files (a runner that left them on Node's resolution fails them).
+  // the mapped copy in both files (a runner that left them on Node's resolution fails them); and the
+  // package a rule maps to, its own files and a dependency only it imports were fresh in the second
+  // file too (a runner that kept the mapped package shared fails them).
   'module.mappersReachShared': each(
-    golden('module/mapper-reach-shared', {
-      read: reevaluatedIn(
-        'a package that requires the mapped name gets the same mapped copy',
-        'a package two packages away gets the same mapped copy',
-        'a package that requires a subpath of the mapped name gets the mapped file',
-      ),
-    }),
+    [
+      golden('module/mapper-reach-shared', {
+        read: reevaluatedIn(
+          'a package that requires the mapped name gets the same mapped copy',
+          'a package two packages away gets the same mapped copy',
+          'a package that requires a subpath of the mapped name gets the mapped file',
+        ),
+      }),
+      golden('module/mapper-reach-target-per-file', {
+        read: reevaluatedIn(
+          'the test file and a package that requires the mapped name get one mapped copy',
+          'a package that requires the mapped name wrote into a fresh copy',
+          'the mapped package and a file of its own package start fresh',
+          'a dependency only the mapped package imports starts fresh',
+        ),
+      }),
+    ],
     pending('T11.16', 'no Vitest fixture records an alias reaching an externalized dependency'),
   ),
   // The `-esm` fixture is not evidence here: an ES module's edges are `import`s under either value.

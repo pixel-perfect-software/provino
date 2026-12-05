@@ -94,9 +94,10 @@ export interface PerFileGraph {
    * (`settlePerFile`).
    */
   file: number
-  /** How many of `active`, and of the claims' user modules, are in the set as seeds. */
+  /** How many of `active`, of the claims' user modules and of the mapped targets are seeds. */
   primedActive: number
   primedClaimed: number
+  primedMapped: number
 }
 
 /** A file's importers, and how many are in the set (or `elsewhere`) and in the region. */
@@ -121,6 +122,7 @@ function createPerFileGraph(): PerFileGraph {
     file: 0,
     primedActive: 0,
     primedClaimed: 0,
+    primedMapped: 0,
   }
 }
 
@@ -128,6 +130,11 @@ function createPerFileGraph(): PerFileGraph {
 export interface PerFileSources {
   /** The `node_modules` files the transforms made user modules, append-only (D130). */
   readonly claimed: readonly string[]
+  /**
+   * The node_modules files a name-mapping rule sends an edge to where Node would load another file,
+   * with their own package's files (`noteMappedTarget` in `inline.ts`), append-only.
+   */
+  readonly mapped: readonly string[]
   /** The externals the worker has loaded natively so far (by path, or a builtin's `node:` id). */
   readonly loaded: ReadonlyMap<string, unknown>
   /** Whether a node_modules file can be evaluated per file at all (no addon or WebAssembly). */
@@ -403,8 +410,12 @@ export function settlePerFile(
 ): readonly DynamicRefusal[] {
   const graph = state.perFile
   const { active } = state
-  const { claimed, keep } = sources
-  if (graph.primedActive !== active.size || graph.primedClaimed !== claimed.length) {
+  const { claimed, mapped, keep } = sources
+  if (
+    graph.primedActive !== active.size ||
+    graph.primedClaimed !== claimed.length ||
+    graph.primedMapped !== mapped.length
+  ) {
     for (const loaded of sources.loaded.keys()) if (inGraph(loaded)) index(loaded)
     let at = 0
     for (const seed of active) {
@@ -418,8 +429,15 @@ export function settlePerFile(
       index(seed)
       joinSet(graph, seed, !graph.answered, keep)
     }
+    for (let next = graph.primedMapped; next < mapped.length; next++) {
+      const seed = mapped[next]
+      if (seed === undefined) continue
+      index(seed)
+      joinSet(graph, seed, !graph.answered, keep)
+    }
     graph.primedActive = active.size
     graph.primedClaimed = claimed.length
+    graph.primedMapped = mapped.length
   }
   index(path)
   if (graph.probes.size === 0 || graph.file === 1) return NO_REFUSALS
