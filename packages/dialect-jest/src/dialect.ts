@@ -276,6 +276,9 @@ export const jestPolicy: PolicyOverrides = {
     resetModulesBetween: false,
     // research: track-01 L214
     injectCjsGlobals: true,
+    // Recorded, Jest 30.5.2: `module/module-require` (jest-runtime's `ModuleExecutor.exec` defines
+    // `module.require` as the module's own `require`, non-enumerable).
+    moduleRequire: 'own',
     // research: track-02 L452
     interopDefault: 'babel',
     // research: track-02 L454

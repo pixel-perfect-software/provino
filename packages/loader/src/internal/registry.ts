@@ -1135,10 +1135,16 @@ export class Registry {
       } else if (record.format === 'cjs') {
         const module = instance.module
         if (module === null) throw new Error('a CJS instance has no module object')
+        const require = this.#requireFor(record)
+        // `module.require` is the module's own `require`, an own property that doesn't enumerate,
+        // as jest-runtime defines it (`ModuleExecutor.exec`); Vitest's CommonJS module has none.
+        if (this.#state.options.policy.moduleRequire === 'own') {
+          Object.defineProperty(module, 'require', { value: require })
+        }
         this.#wrapper(record, 'sync').call(
           module.exports,
           module.exports,
-          this.#requireFor(record),
+          require,
           module,
           record.path,
           dirname(record.path),

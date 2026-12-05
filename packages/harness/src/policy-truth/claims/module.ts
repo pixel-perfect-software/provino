@@ -37,6 +37,23 @@ function observedMessage(g: Golden, id: string): string {
   return message
 }
 
+/** `module/module-require`'s probe: `own` for the module's own `require`, `none` for no `require`. */
+function moduleRequireOf(g: Golden): 'own' | 'none' {
+  const seen = (key: string): unknown => observation(g, `module-require.${key}`)
+  if (seen('typeofRequire') === 'undefined') return 'none'
+  if (
+    seen('typeofRequire') === 'function' &&
+    seen('sameAsRequire') === true &&
+    seen('ownProperty') === true &&
+    seen('enumerable') === false &&
+    seen('siblingSameInstance') === true &&
+    seen('mockedModule') === 'mocked'
+  ) {
+    return 'own'
+  }
+  throw new ObservationError(`${g.suite} (${g.runner}) shows a module.require that is neither`)
+}
+
 /** What `cli/stack-runner-frames`' test file found, by where it looked (`frames.json`). */
 function stackFramesOf(g: Golden): Readonly<Record<string, unknown>> {
   return JSON.parse(capturedFile(g, 'frames.json')) as Readonly<Record<string, unknown>>
@@ -105,6 +122,10 @@ export const moduleClaims: Claims = {
     golden('module-between'),
     golden('defaults'),
   ]),
+  // What a CommonJS module's `module.require` is: the module's own `require`, an own property
+  // that doesn't enumerate (Jest), or nothing (Vitest). The fixture's probe reads it from a `.cjs`
+  // file each runner loads itself.
+  'module.moduleRequire': golden('module/module-require', { read: moduleRequireOf }),
   'module.interopDefault': mod('mod-automock-all', 'mod-automock-cjs'),
   'module.resetModulesClearsMocks': mod('mod-do-mock', 'mod-reset-modules'),
   'module.syncMocks': each(

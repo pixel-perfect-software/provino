@@ -66,6 +66,8 @@ export const vitestModulePolicy: ModulePolicy = {
   actual: 'async-import',
   resetModulesBetween: false,
   injectCjsGlobals: true,
+  // Recorded, Vitest 5.0.5: `module/module-require` (a CommonJS module's `module` has no `require`).
+  moduleRequire: 'none',
   // Node's namespaces, not Babel's: Track 2 L452 said `babel`, the `mod-*` goldens say `node`.
   interopDefault: 'node',
   resetModulesClearsMocks: false,

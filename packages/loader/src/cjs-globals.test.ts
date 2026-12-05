@@ -78,3 +78,38 @@ test('with injectCjsGlobals off, module is not defined', async () => {
   )
   assert.equal((await registry.import<{ seen: string }>(join(root, 'off.ts'))).seen, 'undefined')
 })
+
+const MODULE_REQUIRE_PROBE = [
+  "const timers = (module && module['require']).call(module, 'timers')",
+  'module.exports = {',
+  "  own: Object.prototype.hasOwnProperty.call(module, 'require'),",
+  "  enumerable: Object.keys(module).includes('require'),",
+  '  same: module.require === require,',
+  "  timers: timers.setImmediate === require('timers').setImmediate,",
+  "  sibling: module.require('./sibling.cjs') === require('./sibling.cjs'),",
+  '}',
+].join('\n')
+
+test("under moduleRequire 'own' a CommonJS module's module.require is its own require, not enumerable", async () => {
+  const { root, registry } = setup(
+    { 'probe.cjs': MODULE_REQUIRE_PROBE, 'sibling.cjs': 'module.exports = {}\n' },
+    { moduleRequire: 'own' },
+  )
+  const probe = await registry.import<{ default: Record<string, boolean> }>(join(root, 'probe.cjs'))
+  assert.deepEqual(probe.default, {
+    own: true,
+    enumerable: false,
+    same: true,
+    timers: true,
+    sibling: true,
+  })
+})
+
+test("under moduleRequire 'none' a CommonJS module's module object has no require", async () => {
+  const { root, registry } = setup(
+    { 'probe.cjs': 'module.exports = { require: typeof module.require }\n' },
+    { moduleRequire: 'none' },
+  )
+  const probe = await registry.import<{ default: { require: string } }>(join(root, 'probe.cjs'))
+  assert.equal(probe.default.require, 'undefined')
+})
