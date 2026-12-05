@@ -20,6 +20,7 @@ import { LoaderError } from './errors.ts'
 import { edgeConditions } from './internal/edge-kind.ts'
 import { saveGraph } from './internal/inline.ts'
 import { loaderMessage } from './internal/messages.ts'
+import { createNativeLoader } from './internal/native.ts'
 import {
   CODE_CACHE_WRITE_BATCH,
   createRecords,
@@ -34,7 +35,6 @@ import { type FileContext, NO_FILE, Registry } from './internal/registry.ts'
 import { blankHashbang } from './internal/source.ts'
 import { isEvaluableExternal } from './internal/third-party.ts'
 import { pathOfUrl } from './internal/url.ts'
-import { createNativeLoader } from './internal/native.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
 import { tierFor } from './tier.ts'
 

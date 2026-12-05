@@ -1,7 +1,8 @@
 // Each title is what the import gave.
-import requireMissing from 'require-missing'
-import esmoduleCjs from 'esmodule-cjs'
+
 import devProd from 'dev-prod'
+import esmoduleCjs from 'esmodule-cjs'
+import requireMissing from 'require-missing'
 
 test(`an exports map whose require target is missing gives ${requireMissing}`, () => {
   expect(requireMissing).toBe('import target')
