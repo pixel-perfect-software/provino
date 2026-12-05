@@ -173,6 +173,18 @@ export const moduleClaims: Claims = {
   'module.mockValueOwner': mod('mod-reregister', 'mod-reset-modules'),
   'module.mockResolveKind': mod('mod-conditions'),
   'module.mocksReachShared': mod('mod-shared-dep', 'mod-shared-dep-root'),
+  // Every package that requires the mapped name, directly, two packages away or by a subpath, got
+  // the mapped copy in both files (a runner that left them on Node's resolution fails them).
+  'module.mappersReachShared': each(
+    golden('module/mapper-reach-shared', {
+      read: reevaluatedIn(
+        'a package that requires the mapped name gets the same mapped copy',
+        'a package two packages away gets the same mapped copy',
+        'a package that requires a subpath of the mapped name gets the mapped file',
+      ),
+    }),
+    pending('T11.16', 'no Vitest fixture records an alias reaching an externalized dependency'),
+  ),
   // The `-esm` fixture is not evidence here: an ES module's edges are `import`s under either value.
   'module.edgeResolveKind': each(
     ['node', 'jsdom', 'custom'].map((environment) =>

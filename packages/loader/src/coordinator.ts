@@ -76,12 +76,12 @@ function withoutMocks(config: SerializedLoaderConfig): SerializedLoaderConfig {
 
 /**
  * The module policy a coordinator-mode loader runs under: no mock reaches a shared package (no
- * mocks), and no external is evaluated per file (one registry serves every import, so nothing is
+ * mocks), no mapping rule is carried into one (no graph is walked in the coordinator), and no external is evaluated per file (one registry serves every import, so nothing is
  * evaluated again): every reevaluate key off, through `NO_REEVALUATION`, which a new key must join.
  * @internal
  */
 export function coordinatorModulePolicy(policy: ModulePolicy): ModulePolicy {
-  return { ...policy, mocksReachShared: false, ...NO_REEVALUATION }
+  return { ...policy, mocksReachShared: false, mappersReachShared: false, ...NO_REEVALUATION }
 }
 
 /**

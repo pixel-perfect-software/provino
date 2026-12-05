@@ -33,6 +33,7 @@ import {
   conditionalReach,
   createLedger,
   evaluatedPerFile,
+  mappedReach,
   mockedReach,
   noteInlined,
   packageClosure,
@@ -728,7 +729,7 @@ export class Registry {
 
   /**
    * An external as the edge should load it: the same external, or a user module (inlined) for one
-   * of five reasons. It is in the per-file set (`reevaluateHookingExternals`, `evaluatedPerFile`:
+   * of six reasons. It is in the per-file set (`reevaluateHookingExternals`, `evaluatedPerFile`:
    * its first load in this worker read a per-file global, D127, or the transforms make it a user
    * module, D130; it imports such a file through any chain, so it shares the file's copy and never
    * Node's cached one; or it is a dependency of the set that only files evaluated per file import,
@@ -736,7 +737,9 @@ export class Registry {
    * dialect serves (`@jest/globals`, which only the registry can serve); its closure reaches a
    * `node_modules` file the transforms make a user module (B23e, `claimedReach`); its closure has an
    * edge Node would resolve to another file than the loader does (the environment's conditions,
-   * `conditionalReach`), so a native load would get another build; or `mocksReachShared` is on and
+   * `conditionalReach`), so a native load would get another build; its closure has an edge a
+   * name-mapping rule sends to another file than Node would load (`mappersReachShared`,
+   * `mappedReach`), so a native load would miss the mapping; or `mocksReachShared` is on and
    * the file's mocks take an edge in its graph closure. The answer is
    * kept for the instance map in play, and later edges follow it. The runner's own loads (`runner`)
    * never ask the mocks, as the module itself is never mocked.
@@ -792,7 +795,14 @@ export class Registry {
     const served = state.options.moduleScope?.modules ?? NO_MODULES
     const mocks = runner || !policy.mocksReachShared ? null : this.context.mocks
     const diverging = state.diverging
-    if (!seeded && served.length === 0 && claims === null && mocks === null && diverging === null) {
+    if (
+      !seeded &&
+      served.length === 0 &&
+      claims === null &&
+      mocks === null &&
+      diverging === null &&
+      !state.mapped
+    ) {
       return false
     }
     const map = this.#instances
@@ -826,7 +836,8 @@ export class Registry {
               userEdges,
             )) ||
           (diverging !== null &&
-            conditionalReach(state.inline, state.options, path, diverging, userEdges))
+            conditionalReach(state.inline, state.options, path, diverging, userEdges)) ||
+          (state.mapped && mappedReach(state.inline, state.options, path, userEdges))
         ) {
           inlined = 'kept'
         } else if (mocks?.active()) {

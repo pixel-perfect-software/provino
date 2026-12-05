@@ -144,3 +144,75 @@ test.each([
   if (expected === 'miss') assert.throws(load, /Cannot find module 'custom'/)
   else assert.equal(load(), expected)
 })
+
+// A name-mapping rule reaches the requests of a package Node would load itself
+// (`ModulePolicy.mappersReachShared`): such a package is inlined from its first load, so it gets
+// the mapped copy the file gets; a rule that sends a name where Node would go anyway inlines nothing.
+function mappedTree(): string {
+  const pkg = (name: string): string => JSON.stringify({ name, version: '1.0.0', main: 'index.js' })
+  return writeTree({
+    'node_modules/tiny/package.json': pkg('tiny'),
+    'node_modules/tiny/index.js': "exports.version = 'hoisted'\n",
+    'node_modules/tiny-mapped/package.json': pkg('tiny-mapped'),
+    'node_modules/tiny-mapped/index.js': "exports.version = 'mapped'\n",
+    'node_modules/tiny-consumer/package.json': pkg('tiny-consumer'),
+    'node_modules/tiny-consumer/index.js': "exports.tiny = require('tiny')\n",
+    'node_modules/tiny-outer/package.json': pkg('tiny-outer'),
+    'node_modules/tiny-outer/index.js': "exports.tiny = require('tiny-consumer').tiny\n",
+    'node_modules/same/package.json': pkg('same'),
+    'node_modules/same/index.js': 'exports.token = {}\n',
+    'node_modules/same-consumer/package.json': pkg('same-consumer'),
+    'node_modules/same-consumer/index.js': "exports.same = require('same')\n",
+    'entry.test.cjs': [
+      "exports.tiny = require('tiny')",
+      "exports.consumer = require('tiny-consumer')",
+      "exports.outer = require('tiny-outer')",
+      "exports.sameConsumer = require('same-consumer')",
+      '',
+    ].join('\n'),
+  })
+}
+
+interface MappedEntry {
+  readonly tiny: { readonly version: string }
+  readonly consumer: { readonly tiny: { readonly version: string } }
+  readonly outer: { readonly tiny: { readonly version: string } }
+  readonly sameConsumer: { readonly same: unknown }
+}
+
+const MAPPED_ALIASES = [
+  { pattern: '^tiny$', targets: ['tiny-mapped'] },
+  { pattern: '^same$', targets: ['<rootDir>/node_modules/same'] },
+]
+
+test('a package that requires a mapped name gets the mapped copy from the first file', async () => {
+  const root = mappedTree()
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, aliases: MAPPED_ALIASES },
+    neutralPolicy.module,
+  )
+  const entry = join(root, 'entry.test.cjs')
+  const first = loader.createFileRegistry(entry, { tier: 'registry' }).require<MappedEntry>(entry)
+  assert.equal(first.tiny.version, 'mapped')
+  assert.equal(first.consumer.tiny, first.tiny)
+  assert.equal(first.outer.tiny, first.tiny)
+  // A rule that sends `same` to the file Node loads anyway leaves its importer shared.
+  const second = loader.createFileRegistry(entry, { tier: 'registry' }).require<MappedEntry>(entry)
+  assert.equal(second.sameConsumer, first.sameConsumer)
+  assert.notEqual(second.consumer, first.consumer)
+  assert.equal(second.consumer.tiny, second.tiny)
+})
+
+test('with mappersReachShared off, a package Node loads resolves its requests without the rules', async () => {
+  const root = mappedTree()
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, aliases: MAPPED_ALIASES },
+    { ...neutralPolicy.module, mappersReachShared: false },
+  )
+  const entry = join(root, 'entry.test.cjs')
+  const loaded = loader.createFileRegistry(entry, { tier: 'registry' }).require<MappedEntry>(entry)
+  assert.equal(loaded.tiny.version, 'mapped')
+  assert.equal(loaded.consumer.tiny.version, 'hoisted')
+})

@@ -267,9 +267,12 @@ export async function buildProjectLoader(
     config.resolver === undefined ? undefined : await loadCustomResolver(config.resolver)
   // The lexer's WebAssembly build starts here, once per worker, where an `await` is free (B13d Gap 9).
   // The node_modules graph is walked for a mock's reach, for a served module's (`servedReach`), and
-  // for an edge Node would resolve otherwise under the environment's conditions (`conditionalReach`).
+  // for an edge Node would resolve otherwise under the environment's conditions (`conditionalReach`),
+  // and for an edge a name-mapping rule sends elsewhere (`mappedReach`).
+  const mapsNames = mappers.length > 0
   const walksGraph =
     policy.mocksReachShared ||
+    (policy.mappersReachShared && mapsNames) ||
     (config.scopeModules ?? []).length > 0 ||
     (reevaluatesExternals(policy) && divergingConditions(config) !== null)
   if (walksGraph) await initLexer()
@@ -324,6 +327,7 @@ export async function buildProjectLoader(
       ? {}
       : { shouldInstrument: options.coverage.shouldInstrument }),
     conditions: config.conditions,
+    ...(mapsNames ? { mapsNames } : {}),
     ...(config.esmExtensions === undefined ? {} : { esmExtensions: config.esmExtensions }),
     ...(config.transformClaims === undefined ? {} : { transformClaims: config.transformClaims }),
     // Node's `require` knows no platform extensions, so a claimed file whose own requires must find

@@ -90,6 +90,9 @@ export const vitestModulePolicy: ModulePolicy = {
   assetImports: 'off',
   // Recorded, Vitest 5.0.5: `mod-shared-dep` and `mod-shared-dep-root` (a mock reaches only a direct import).
   mocksReachShared: false,
+  // Not recorded yet (T11.16): an externalized dependency loads through Node, so an alias does not
+  // reach its own imports.
+  mappersReachShared: false,
   // Recorded, Vitest 5.0.5: `module/vitest-externals-two-files` (with `isolate` on, its default,
   // each file has its own worker, so an externalized package that registers a hook as it loads
   // does so again in every file: D127). Compat; the faster option is one evaluation per worker.

@@ -150,6 +150,13 @@ export interface LoaderOptions {
    * `module-not-found`.
    */
   readonly formatMapperMiss?: FormatMapperMiss
+  /**
+   * Whether `resolver` holds name-mapping rules (Jest `moduleNameMapper`, an alias). With
+   * `ModulePolicy.mappersReachShared`, an external whose closure has an edge a rule sends to
+   * another file than Node would load is inlined from its first load. Default `false`: nothing is
+   * asked.
+   */
+  readonly mapsNames?: boolean
   /** Modules always loaded per file (Vitest `server.deps.inline`). */
   readonly inline?: readonly (string | RegExp)[]
   /**

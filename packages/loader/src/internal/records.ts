@@ -45,6 +45,7 @@ import {
   divergingConditions,
   type InlinePerFileSources,
   type InlineState,
+  mappedReach,
   servedReach,
   type UserEdges,
 } from './inline.ts'
@@ -203,6 +204,12 @@ export interface Records {
    * none, or the policy loads externals as Node does.
    */
   readonly diverging: ReadonlySet<string> | null
+  /**
+   * Whether an external whose closure has an edge a name-mapping rule sends elsewhere is inlined
+   * (`mappedReach`): `ModulePolicy.mappersReachShared` and a resolver with rules
+   * (`LoaderOptions.mapsNames`).
+   */
+  readonly mapped: boolean
   /** Whether a node_modules file could be evaluated per file (`isEvaluableExternal`), built once. */
   readonly evaluable: (path: string) => boolean
   /** `userEdgesOf` for this worker, built once. */
@@ -445,6 +452,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
   const userEdges: UserEdges = (path) => userEdgesOf(state, path)
   const served = options.moduleScope?.modules ?? []
   const diverging = reevaluatesExternals(options.policy) ? divergingConditions(options) : null
+  const mapped = options.policy.mappersReachShared && options.mapsNames === true
   const state: Records = {
     options,
     inline,
@@ -459,6 +467,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     assetRoot: options.policy.assetImports === 'built-in' ? assetRootOf(options.root) : null,
     claims,
     diverging,
+    mapped,
     evaluable,
     userEdges,
     perFileSources: {
@@ -466,15 +475,17 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
       loaded: required,
       keep: evaluable,
       userEdges,
-      // Inlined in every file, for a served module or for Node's other resolution: never Node's copy.
+      // Inlined in every file, for a served module, for Node's other resolution or for a mapping
+      // rule: never Node's copy.
       elsewhere:
-        served.length === 0 && diverging === null
+        served.length === 0 && diverging === null && !mapped
           ? null
           : (path) =>
               inGraph(path) &&
               ((served.length > 0 && servedReach(inline, options, path, served, userEdges)) ||
                 (diverging !== null &&
-                  conditionalReach(inline, options, path, diverging, userEdges))),
+                  conditionalReach(inline, options, path, diverging, userEdges)) ||
+                (mapped && mappedReach(inline, options, path, userEdges))),
     },
     scopeNames: { esm, cjs: dialect },
     scopePatterns,

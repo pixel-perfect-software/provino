@@ -945,6 +945,7 @@ interface ModulePolicy {
     readonly injectCjsGlobals: boolean;
     readonly interopDefault: "babel" | "node";
     readonly mapperMiss: Behaviour<FormatMapperMiss> | null;
+    readonly mappersReachShared: boolean;
     readonly messages: ModuleMessages;
     readonly missingFactoryExport: "undefined" | "throw";
     readonly mockResolveKind: "require" | "import";

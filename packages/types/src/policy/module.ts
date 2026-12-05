@@ -212,6 +212,23 @@ export interface ModulePolicy {
    * by `mod-shared-dep` and `mod-shared-dep-root` (Jest 30.5.2, Vitest 5.0.5). Neutral: `true`.
    */
   readonly mocksReachShared: boolean
+  // T11.16 records the Vitest value.
+  /**
+   * Whether the project's name-mapping rules (Jest `moduleNameMapper`) reach the requests of the
+   * packages in `node_modules` that load natively. When `true`, a package whose own imports, or
+   * those of any package it loads, a mapping rule sends to another file than Node would load is
+   * loaded per file through the file's registry (inlined) from its first load, so its imports get
+   * the mapped module the test file gets. A rule that maps a name to the file Node would load
+   * anyway (`^react$` to the project's own `react`) inlines nothing. When `false`, such a
+   * package stays shared, loaded natively, and Node resolves its imports without the rules.
+   *
+   * Jest: `true`, as jest-resolve applies `moduleNameMapper` to every module's requests,
+   * `node_modules` included; recorded by `module/mapper-reach-shared` (Jest 30.5.2). Vitest:
+   * `false`, as an externalized dependency loads through Node, not recorded yet. Neutral: `true`
+   * (a package that loaded the unmapped module beside the mapped one the test gets would be two
+   * copies of it; a rule that changes nothing costs nothing).
+   */
+  readonly mappersReachShared: boolean
   // D221.
   /**
    * Whether a shared node_modules package that reads a per-file global while it first loads is
