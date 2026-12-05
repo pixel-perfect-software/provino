@@ -426,16 +426,26 @@ test('flakyList records a failure whose message or user frame differs between ru
     console: {},
   })
   const byText = (message: string) =>
-    makeRun([makeFile(A, [makeTest(A, ['t'], { status: 'failed', errors: [{ message, raw: message }] })])])
+    makeRun([
+      makeFile(A, [makeTest(A, ['t'], { status: 'failed', errors: [{ message, raw: message }] })]),
+    ])
   expect(flakyList([byText('one'), byText('two'), byText('one')]).messages).toEqual([`${A}::t#0`])
 })
 
 test('a status-flaky test is not listed again for its message', () => {
   const file = (status: 'passed' | 'failed', message: string) =>
     makeFile(A, [
-      makeTest(A, ['t'], status === 'failed' ? { status, errors: [{ message, raw: message }] } : {}),
+      makeTest(
+        A,
+        ['t'],
+        status === 'failed' ? { status, errors: [{ message, raw: message }] } : {},
+      ),
     ])
-  const list = flakyList([makeRun([file('failed', 'x')]), makeRun([file('passed', '')]), makeRun([file('failed', 'y')])])
+  const list = flakyList([
+    makeRun([file('failed', 'x')]),
+    makeRun([file('passed', '')]),
+    makeRun([file('failed', 'y')]),
+  ])
   expect(list.keys).toEqual([`${A}::t#0`])
   expect(list.messages).toEqual([])
 })
@@ -491,7 +501,10 @@ test('a message that differs in the candidate but not across reference runs is s
       steady(),
       makeFile(A, [
         makeTest(A, ['steady'], { status: 'failed', errors: [{ message: 'other', raw: 'other' }] }),
-        makeTest(A, ['moves'], { status: 'failed', errors: [{ message: 'whatever', raw: 'whatever' }] }),
+        makeTest(A, ['moves'], {
+          status: 'failed',
+          errors: [{ message: 'whatever', raw: 'whatever' }],
+        }),
       ]),
     ],
     { runner: 'provino:jest' },
@@ -511,7 +524,12 @@ test('a message that differs in the candidate but not across reference runs is s
 test('the self-diff and the gate pass on a message-flaky test and print its count', () => {
   const runs = messageRuns()
   const list = flakyList(runs)
-  const bare = selfDiff(runs, { exclusions: [], flaky: list.keys, today: TODAY, numbers: numbersFor(runs) })
+  const bare = selfDiff(runs, {
+    exclusions: [],
+    flaky: list.keys,
+    today: TODAY,
+    numbers: numbersFor(runs),
+  })
   expect(bare.pass).toBe(false)
   const result = selfDiff(runs, {
     exclusions: [],
@@ -549,7 +567,12 @@ test('flaky.json writes messages only when it holds anything, sorted, and reads 
   expect(await readFile(file, 'utf8')).toBe('{\n  "keys": [\n    "a::x#0"\n  ]\n}\n')
   await writeSubjectFlaky(
     'demo',
-    { keys: [], assertionCounts: ['c::t#0'], messages: ['z::t#1', 'z::t#0'], console: { 'y.js': ['c'] } },
+    {
+      keys: [],
+      assertionCounts: ['c::t#0'],
+      messages: ['z::t#1', 'z::t#0'],
+      console: { 'y.js': ['c'] },
+    },
     { workRoot: work, corpusDir },
   )
   const text = await readFile(file, 'utf8')
