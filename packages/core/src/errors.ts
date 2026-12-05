@@ -179,7 +179,8 @@ function serialize(value: unknown, depth: number, walk: Walk): SerializedError {
   if (!isErrorLike(value)) {
     // Only the thrown value itself is handed on as it is; a cause or an aggregate's entry that is
     // no error is its string form (`toErrorOrStack` prints `thrown: …` for it).
-    return (depth === 0 ? fieldsOfMessageOrStack(value) : undefined) ?? describeValue(value)
+    if (depth === 0) return fieldsOfMessageOrStack(value) ?? describeValue(value)
+    return { ...describeValue(value), valueKind: typeof value === 'string' ? 'string' : 'other' }
   }
   const own = ownFields(value)
   if (depth >= MAX_DEPTH || walk.seen.has(value)) return own

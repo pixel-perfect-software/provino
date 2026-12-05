@@ -96,6 +96,9 @@ function baseOptions(options: ResolverOptions, extensions: string[]): NapiResolv
   return base
 }
 
+/** How many `lookupPaths` lists keep a resolver clone. */
+const LOOKUP_FACTORY_LIMIT = 16
+
 /**
  * Creates a resolver. Resolution order: the mappers, in order (the first hit wins), then
  * oxc-resolver with the context's conditions plus the call kind's (`require` or `import`).
@@ -130,6 +133,39 @@ export const createResolver: CreateResolver = (options) => {
   const factoryFor = factoriesOf(root, base)
   const retryFactoryFor =
     retryRoot === null || retryBase === null ? null : factoriesOf(retryRoot, retryBase)
+  /**
+   * A retry with `ResolveContext.lookupPaths` in place of `modulePaths`: one clone per list, kept
+   * for the last `LOOKUP_FACTORY_LIMIT` lists used (a clone holds its own native state, and a
+   * project may name any number of directories over a run).
+   */
+  const lookupFactories = new Map<string, ReturnType<typeof factoriesOf>>()
+  function lookupFactoryFor(paths: readonly string[]): ReturnType<typeof factoriesOf> | null {
+    if (paths.length === 0) return null
+    const key = paths.join('\0')
+    let factories = lookupFactories.get(key)
+    if (factories === undefined) {
+      const options = { ...base, modules: [...(base.modules ?? []), ...paths] }
+      factories = factoriesOf(root.cloneWithOptions(options), options)
+      if (lookupFactories.size >= LOOKUP_FACTORY_LIMIT) {
+        const oldest = lookupFactories.keys().next()
+        if (oldest.done !== true) lookupFactories.delete(oldest.value)
+      }
+    } else {
+      lookupFactories.delete(key)
+    }
+    lookupFactories.set(key, factories)
+    return factories
+  }
+
+  /**
+   * The context a lookup starts from: `fromDirectory`'s stand-in file when there is one (a
+   * relative specifier and the `node_modules` walk start there, and so does a tsconfig's lookup).
+   */
+  function lookupContext(context: ResolveContext): ResolveContext {
+    const { fromDirectory } = context
+    if (fromDirectory === undefined) return context
+    return { ...context, importer: join(fromDirectory, '__provino_resolve__.js') }
+  }
 
   /** The conditions a lookup runs with: the context's plus the call kind's (`require` or `import`). */
   function conditionsFor(context: ResolveContext): string[] {
@@ -148,9 +184,13 @@ export const createResolver: CreateResolver = (options) => {
 
   function resolveDirect(specifier: string, context: ResolveContext): ResolveResult {
     const conditions = conditionsFor(context)
-    let result = resolveWith(factoryFor(conditions), specifier, context)
-    if (result.path === undefined && result.builtin === undefined && retryFactoryFor !== null) {
-      result = resolveWith(retryFactoryFor(conditions), specifier, context)
+    const from = lookupContext(context)
+    let result = resolveWith(factoryFor(conditions), specifier, from)
+    if (result.path === undefined && result.builtin === undefined) {
+      // The retry's clone is made only once the walk up has missed.
+      const retry =
+        context.lookupPaths === undefined ? retryFactoryFor : lookupFactoryFor(context.lookupPaths)
+      if (retry !== null) result = resolveWith(retry(conditions), specifier, from)
     }
     if (result.builtin !== undefined && isNodeId(result.builtin.resolved)) {
       return { type: 'builtin', id: result.builtin.resolved }
@@ -208,13 +248,14 @@ export const createResolver: CreateResolver = (options) => {
     }
     let found: unknown
     try {
+      const paths = context.lookupPaths ?? options.modulePaths
       found = run(specifier, {
-        basedir: dirname(context.importer),
+        basedir: context.fromDirectory ?? dirname(context.importer),
         conditions,
         defaultResolver,
         extensions: extensions,
         moduleDirectory: options.moduleDirectories ?? ['node_modules'],
-        ...(options.modulePaths === undefined ? {} : { paths: options.modulePaths }),
+        ...(paths === undefined ? {} : { paths }),
         rootDir: options.root,
       })
     } catch {
@@ -250,7 +291,8 @@ export const createResolver: CreateResolver = (options) => {
   const resolver: Resolver = {
     resolve(specifier, context) {
       let aliased = false
-      for (const mapper of options.mappers) {
+      // A lookup from a given directory (`require.resolve`'s `paths`) skips the mappers.
+      for (const mapper of context.fromDirectory === undefined ? options.mappers : []) {
         const hit = mapper.map(specifier, context)
         if (hit === null) continue
         aliased = true

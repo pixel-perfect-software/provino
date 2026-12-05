@@ -85,7 +85,7 @@ export interface BuildOptions {
 
 /**
  * `flattenErrorStack` (jest-message-util 30.5.2, index.ts L504-L551) over a serialized error: the
- * stack (or the message when it has none, or is missing the message), then each `cause` and each
+ * stack (or the message when it has none, or is missing the message), then each `cause` that is a string or an error (any other value prints nothing) and each
  * of an aggregate's `errors` as `\n\n[cause]: …` and `\n\n[errors]: …`.
  * @public
  */
@@ -104,7 +104,9 @@ function flatten(error: SerializedError, seen: Set<SerializedError>): string {
     flattened = message
   }
   seen.add(error)
-  if (error.cause !== undefined) {
+  // A cause is followed only when it is a string or an error (`isErrorOrStackWithCause`): null, a
+  // number or a plain object prints nothing, at any depth of the chain.
+  if (error.cause !== undefined && error.cause.valueKind !== 'other') {
     flattened += `\n\n[cause]: ${seen.has(error.cause) ? '[Circular cause]' : flatten(error.cause, seen)}`
   }
   for (const nested of error.errors ?? []) {

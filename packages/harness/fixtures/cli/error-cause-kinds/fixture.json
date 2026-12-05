@@ -1,0 +1,12 @@
+{
+  "description": "What a failure message says of an error's `cause`: Jest 30.5.2 appends `[cause]: …` only when `'cause' in error` and the cause is a string or an error (`typeof cause === 'string' || isError(cause) || cause instanceof Error`, jest-message-util's `isErrorOrStackWithCause`), then follows the same rule into that cause. A cause that is `null` (here a getter), `undefined` but present, a number or a plain object prints nothing, and so does one at the end of a chain whose earlier links print. Every test fails (exit 1). Read by `provino`'s `jest-error-cause-kinds.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "run": {
+    "argv": {
+      "jest": ["-w", "1", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

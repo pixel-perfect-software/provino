@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import type { LoaderOptions, LoaderWarning, ModuleId, ModuleMockRegistry } from '@provino/types'
-import { conditionsOf } from '../graph/conditions.ts'
+import { conditionsOf, nativeConditions } from '../graph/conditions.ts'
 import {
   buildThirdPartyGraph,
   type GraphEdge,
@@ -528,21 +528,24 @@ export function claimedReach(
   return reachesTarget(state.claimed, state, options, path, claimed, userEdges)
 }
 
-/** The conditions a native load's own requests resolve with: Node's, the loader's default. */
-const NATIVE_CONDITIONS: readonly string[] = conditionsOf({})
+/** The conditions a native load's own requests resolve with: Node's own, in this process. */
+const NATIVE_CONDITIONS: readonly string[] = nativeConditions()
 
 /**
  * The conditions that tell the loader's resolution from Node's: those it resolves with and Node
- * does not, and Node's that it lacks (`browser` and `node` under a DOM environment's
- * `['browser']`), or `null` when it resolves as Node does (the node environment).
+ * does not, and Node's that it lacks (`browser`, `node`, `node-addons` and `module-sync` under a
+ * DOM environment's `['browser']`; `module-sync` under `['node', 'node-addons']`, which a native
+ * `require` matches while `require(esm)` is on), or `null` when it resolves as Node does.
+ * `native` is Node's (`nativeConditions`); a test passes its own.
  */
-export function divergingConditions(options: {
-  readonly conditions?: readonly string[] | undefined
-}): ReadonlySet<string> | null {
+export function divergingConditions(
+  options: { readonly conditions?: readonly string[] | undefined },
+  native: readonly string[] = NATIVE_CONDITIONS,
+): ReadonlySet<string> | null {
   const own = conditionsOf(options)
   const diverging = new Set<string>()
-  for (const condition of own) if (!NATIVE_CONDITIONS.includes(condition)) diverging.add(condition)
-  for (const condition of NATIVE_CONDITIONS) if (!own.includes(condition)) diverging.add(condition)
+  for (const condition of own) if (!native.includes(condition)) diverging.add(condition)
+  for (const condition of native) if (!own.includes(condition)) diverging.add(condition)
   return diverging.size === 0 ? null : diverging
 }
 

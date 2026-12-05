@@ -19,6 +19,10 @@ const FIXTURE_IDS = [
   ['env/conditions-import-custom', '`customExportConditions` with the CJS conditions'],
   ['env/conditions-import-esm', 'an ES-module-run file and its helper import under `import`'],
   ['env/conditions-import-module-sync', "an ES module's edges take a `module-sync` entry"],
+  [
+    'env/conditions-native-module-sync',
+    'a package Provino loads natively gets the same copy of a dual package as the test file, on a cold run',
+  ],
 ] as const
 
 beforeAll(() => linkEnvironments(PARENT))

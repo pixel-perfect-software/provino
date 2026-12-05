@@ -956,6 +956,7 @@ interface ModulePolicy {
     readonly nativeLoadPatches: "apply" | "skip";
     readonly reevaluateHookingExternals: boolean;
     readonly reevaluatePatchingExternals: boolean;
+    readonly requireResolvePaths: "node" | "importer-relative";
     readonly requireVirtualFlag: boolean;
     readonly resetModulesBetween: boolean;
     readonly resetModulesClearsMocks: boolean;
@@ -1272,8 +1273,10 @@ interface ReportPolicy {
 // @public
 interface ResolveContext {
     readonly conditions: readonly string[];
+    readonly fromDirectory?: string;
     readonly importer: string;
     readonly kind: ResolveKind;
+    readonly lookupPaths?: readonly string[];
 }
 
 // @public
@@ -1519,6 +1522,7 @@ interface SerializedError {
     readonly message: string;
     readonly name: string;
     readonly stack?: string;
+    readonly valueKind?: "string" | "other";
 }
 
 // @public

@@ -299,6 +299,22 @@ export interface ModulePolicy {
    */
   readonly nativeLoadPatches: 'apply' | 'skip'
   /**
+   * What `require.resolve(name, { paths })` does with `paths` (a name that is an absolute path
+   * ignores them under both). `node`: as Node's own `require.resolve`, a builtin answers first,
+   * each listed directory in order is a starting point of its own (a relative one taken from the
+   * working directory), a bare name walks up from it through `node_modules` only, no name mapper
+   * applies, and a miss is the `module-not-found` text. `importer-relative`: a name-mapper rule
+   * answers first (a rule that matches and resolves to nothing throws its miss), a relative
+   * directory in `paths` is taken from the requiring file's directory, a bare name is looked up in
+   * the directory itself after its `node_modules` walk, and a miss is the
+   * `resolve-paths-not-found` text.
+   *
+   * Jest: `importer-relative` (jest-runtime `internals/cjsRequire.ts`, `resolve`), recorded by
+   * `resolve/require-resolve-paths` (Jest 30.5.2). Vitest: `node`, not recorded yet (a test file's
+   * `require` is Node's). Neutral: `node`.
+   */
+  readonly requireResolvePaths: 'node' | 'importer-relative'
+  /**
    * The registry's error texts, by code. Empty means the neutral text. Jest's come from
    * jest-runtime's `MockState.ts` and jest-resolve; Vitest's from `@vitest/mocker`.
    */

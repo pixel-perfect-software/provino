@@ -3024,6 +3024,54 @@ test('reevaluateHookingExternals: a package whose closure Node would resolve to 
   assert.equal(load(node, 'b.test.js').lib, nodeFirst.lib)
 })
 
+test('reevaluateHookingExternals: a package a native require would load as its module-sync build goes through the registry from the first file', () => {
+  // `dual` lists `module-sync` before `node` and `require`: Node's own `require` matches it while
+  // require(esm) is on, where the loader's `['node', 'node-addons']` takes the CommonJS build.
+  const source = "module.exports = { lib: require('lib'), dual: require('dual') }\n"
+  const root = writeTree({
+    'node_modules/dual/package.json': JSON.stringify({
+      name: 'dual',
+      exports: {
+        '.': {
+          'module-sync': './index.mjs',
+          node: './index.js',
+          require: './index.js',
+          default: './index.mjs',
+        },
+      },
+    }),
+    'node_modules/dual/index.js': "class Token {}\nmodule.exports = { Token, entry: 'require' }\n",
+    'node_modules/dual/index.mjs': "export class Token {}\nexport const entry = 'module-sync'\n",
+    ...pkg(
+      'lib',
+      "const dual = require('dual')\nmodule.exports = { dual, make: () => new dual.Token() }\n",
+    ),
+    'a.test.js': source,
+    'b.test.js': source,
+  })
+  type Loaded = {
+    lib: { dual: { entry: string }; make: () => object }
+    dual: { Token: new () => object; entry: string }
+  }
+  const loader = createLoader({
+    ...loaderOptionsFor(root, {
+      policy: { reevaluateHookingExternals: true, interopDefault: 'babel' },
+    }),
+    conditions: ['node', 'node-addons'],
+  })
+  const load = (name: string): Loaded =>
+    loader
+      .createFileRegistry(join(root, name), { tier: 'registry' })
+      .require<Loaded>(join(root, name))
+  const first = load('a.test.js')
+  assert.equal(first.dual.entry, 'require', 'the file gets the build its own conditions pick')
+  assert.equal(first.lib.dual, first.dual, 'and the package that requires it gets the same copy')
+  assert.ok(first.lib.make() instanceof first.dual.Token)
+  const second = load('b.test.js')
+  assert.equal(second.lib.dual, second.dual)
+  assert.notEqual(second.lib, first.lib, 'the package is evaluated per file')
+})
+
 test('with both reevaluate keys off, no external load is watched', async () => {
   const root = writeTree({
     'node_modules/writes-cjs/package.json': JSON.stringify({

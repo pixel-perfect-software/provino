@@ -45,11 +45,12 @@ import {
 } from '../corpus/run.ts'
 import { type ProbeVerdict, runProbe } from '../corpus/sandbox.ts'
 import { type SelfDiff, selfDiff } from '../corpus/self-diff.ts'
+import { readSubjectRun, unusedMaskText } from '../corpus/title-masks.ts'
 import { HarnessError } from '../errors.ts'
 import type { CorpusCommand } from '../internal/cli-args.ts'
 import { isRecord, today } from '../internal/guards.ts'
 import { rules } from '../normalize.ts'
-import { countTests, parseNormalizedRun } from '../parse-normalized-run.ts'
+import { countTests } from '../parse-normalized-run.ts'
 import { type CommandIo, failureText } from './io.ts'
 
 /**
@@ -400,20 +401,26 @@ async function run(
   return failures === 0 ? 0 : 1
 }
 
-/** A subject's finished runs, parsed, in order. */
+/**
+ * A subject's finished runs, parsed and with its title masks applied, in order. A mask that
+ * matched no title in the first run is `HARNESS_CORPUS_GATE_INPUT`.
+ */
 async function loadRuns(
   repo: CorpusRepo,
-  subjectId: string,
+  subject: Pick<CorpusSubject, 'id' | 'titleMasks'>,
   env: CorpusEnvironment,
 ): Promise<{ runs: NormalizedRun[]; metas: RunMeta[]; numbers: number[] }> {
   const paths = repoPaths(env.workRoot, repo)
   const runs: NormalizedRun[] = []
   const metas: RunMeta[] = []
-  const numbers = await listRuns(paths, subjectId)
+  const numbers = await listRuns(paths, subject.id)
   for (const n of numbers) {
-    const file = runFile(paths, subjectId, n)
-    runs.push(parseNormalizedRun(await readFile(file, 'utf8'), file))
-    const meta = await readRunMeta(paths, subjectId, n)
+    const { run, unused } = await readSubjectRun(runFile(paths, subject.id, n), subject)
+    if (runs.length === 0 && unused.length > 0) {
+      throw new HarnessError('HARNESS_CORPUS_GATE_INPUT', unusedMaskText(subject.id, unused))
+    }
+    runs.push(run)
+    const meta = await readRunMeta(paths, subject.id, n)
     if (meta !== undefined) metas.push(meta)
   }
   return { runs, metas, numbers }
@@ -440,7 +447,7 @@ async function flaky(
   return each(repos, io, async (repo) => {
     const lines: string[] = []
     for (const subject of repo.subjects) {
-      const { runs } = await loadRuns(repo, subject.id, env)
+      const { runs } = await loadRuns(repo, subject, env)
       if (runs.length < 2) {
         throw new HarnessError(
           'HARNESS_CORPUS_GATE_INPUT',
@@ -476,7 +483,7 @@ async function subjectEvidence(
   date: string,
   env: CorpusEnvironment,
 ): Promise<SubjectEvidence> {
-  const { runs, metas, numbers } = await loadRuns(repo, subject.id, env)
+  const { runs, metas, numbers } = await loadRuns(repo, subject, env)
   const { exclusions, flaky, flakyAssertionCounts, flakyMessages, flakyConsole } =
     await readSubjectInputs(subject, date, env.corpusDir)
   const diff = selfDiff(runs, {
