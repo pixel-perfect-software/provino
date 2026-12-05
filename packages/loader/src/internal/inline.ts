@@ -10,6 +10,7 @@
 // that matters here: `decide` remembers a specifier for an id and, under automock-all, a deep
 // unmock's imports, each of which the real edge would do on its own a moment later.
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import type { LoaderOptions, LoaderWarning, ModuleId, ModuleMockRegistry } from '@provino/types'
 import { conditionsOf, nativeConditions } from '../graph/conditions.ts'
 import {
@@ -66,6 +67,11 @@ export interface InlineState {
   readonly conditional: Map<string, boolean>
   /** Per package directory, whether its `exports` or `imports` name a diverging condition. */
   readonly conditioned: Map<string, boolean>
+  /**
+   * Whether each node_modules path's closure has an edge a name-mapping rule sends to another file
+   * than Node would load (`mappedReach`), kept for the worker.
+   */
+  readonly mapped: Map<string, boolean>
 }
 
 export function createInlineState(): InlineState {
@@ -78,6 +84,7 @@ export function createInlineState(): InlineState {
     declared: new Map(),
     conditional: new Map(),
     conditioned: new Map(),
+    mapped: new Map(),
   }
 }
 
@@ -637,6 +644,78 @@ export function conditionalReach(
     path,
     (edge, importer) =>
       resolvesElsewhere(state, options, edge, importer, diverging) ? edge.specifier : null,
+    userEdges,
+  )
+}
+
+/**
+ * The file Node loads for `edge` from `importer`, or `null` when it finds none: `require`'s own
+ * lookup for a `require` edge, and for an `import` the resolver without the rules
+ * (`LoaderOptions.unmappedResolver`) under Node's conditions and the edge's kind, since a package's
+ * `exports` can give an `import` another file than `require`.
+ */
+function nodeResolves(options: LoaderOptions, edge: GraphEdge, importer: string): string | null {
+  if (edge.kind === 'require') {
+    try {
+      return createRequire(importer).resolve(edge.specifier)
+    } catch {
+      return null
+    }
+  }
+  const unmapped = options.unmappedResolver
+  if (unmapped === undefined) return null
+  try {
+    const result = unmapped.resolve(edge.specifier, {
+      importer,
+      kind: edge.kind,
+      conditions: NATIVE_CONDITIONS,
+    })
+    return result.type === 'file' ? result.path : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether a name-mapping rule takes `edge` (the resolver answers with `mappedBy`) and sends it to
+ * another file than Node's own resolution from `importer` gives (or Node finds none). A rule that
+ * maps a name to the file Node loads anyway (`^react$` to the project's own `react`) changes
+ * nothing for a native load.
+ */
+function mappedElsewhere(options: LoaderOptions, edge: GraphEdge, importer: string): boolean {
+  if (edge.target?.startsWith('node:') === true) return false
+  const result = options.resolver.resolve(edge.specifier, {
+    importer,
+    kind: edge.kind,
+    conditions: conditionsOf(options),
+  })
+  if ((result.type !== 'file' && result.type !== 'not-found') || result.mappedBy === null) {
+    return false
+  }
+  const mapped = result.type === 'file' ? result.path : null
+  return nodeResolves(options, edge, importer) !== mapped
+}
+
+/**
+ * Whether `path`'s closure has an edge a name-mapping rule sends to another file than Node would
+ * load (`mappedElsewhere`): loaded natively, the package's own requests go through Node's
+ * resolution, which knows no rules, so a package that requires a mapped `react` would get the
+ * hoisted one beside the mapped copy the file's own modules get (two Reacts). Such an external is
+ * inlined from its first load, so its edges resolve through the rules as every module's do in Jest.
+ * Kept per worker (`cachedReach`), and asked only when the resolver has rules.
+ */
+export function mappedReach(
+  state: InlineState,
+  options: LoaderOptions,
+  path: string,
+  userEdges: UserEdges,
+): boolean {
+  return cachedReach(
+    state.mapped,
+    state,
+    options,
+    path,
+    (edge, importer) => (mappedElsewhere(options, edge, importer) ? edge.specifier : null),
     userEdges,
   )
 }

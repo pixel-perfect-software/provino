@@ -216,6 +216,9 @@ export const neutralPolicy: Policy = deepFreeze({
     assetImports: 'off',
     // T2.6: R3 makes mock-aware inlining the default (D39, B13d Gap 11).
     mocksReachShared: true,
+    // Ours: a mapping rule reaches the imports of a package Node loads, so a mapped module has one
+    // copy; a rule that sends a name where Node would anyway inlines nothing.
+    mappersReachShared: true,
     // Ours (speed): a shared package loads once per worker, whatever it reads while it loads (D127);
     // a native project turns it on (`nativeModulePolicy`, D221).
     reevaluateHookingExternals: false,

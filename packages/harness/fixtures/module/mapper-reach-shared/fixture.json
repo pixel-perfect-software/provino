@@ -1,0 +1,44 @@
+{
+  "description": "moduleNameMapper sends `tiny` (and `tiny/<file>`) to another installed package, `tiny-mapped`, while the hoisted `tiny` is another copy. A package in node_modules that requires `tiny` (tiny-consumer), one that requires it two packages away (tiny-outer), and one that requires a subpath (tiny-subpath) each get the mapped copy, the same instance the test file gets, as Jest maps every module's requests, node_modules included. Two files on one worker, so the first file is a cold one and the second a warm one; each logs nothing and checks identity and the version the copy names.",
+  "runners": ["jest"],
+  "packages": {
+    "tiny": {
+      "package.json": "{\"name\":\"tiny\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "exports.version = 'hoisted'\n",
+      "extra.js": "exports.from = 'hoisted'\n"
+    },
+    "tiny-mapped": {
+      "package.json": "{\"name\":\"tiny-mapped\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "exports.version = 'mapped'\n",
+      "extra.js": "exports.from = 'mapped'\n"
+    },
+    "tiny-consumer": {
+      "package.json": "{\"name\":\"tiny-consumer\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// Requires the name the project maps.\nexports.tiny = require('tiny')\n"
+    },
+    "tiny-outer": {
+      "package.json": "{\"name\":\"tiny-outer\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// Reaches the mapped name only through another package.\nexports.tiny = require('tiny-consumer').tiny\n"
+    },
+    "tiny-subpath": {
+      "package.json": "{\"name\":\"tiny-subpath\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// Requires a file of the mapped package by its subpath.\nexports.extra = require('tiny/extra')\n"
+    }
+  },
+  "config": {
+    "jest": {
+      "moduleNameMapper": {
+        "^tiny$": "tiny-mapped",
+        "^tiny/(.*)$": "tiny-mapped/$1"
+      }
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
