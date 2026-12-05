@@ -15,6 +15,7 @@ import { DEFAULT_COLUMNS } from '../environment.ts'
 import {
   createCollector,
   type FileRecord,
+  foldedSuiteOf,
   outcomeOf,
   recordRootOrder,
 } from '../internal/collect.ts'
@@ -225,6 +226,8 @@ export function createTextReporter(mode: TextMode, options: HostTextReporterOpti
   let listing = lists(0)
   const files = zeroCounts()
   const tests = zeroCounts()
+  /** The skipped suites counted as one result each (`report.skippedSuite: 'one-result'`). */
+  const foldedSuites = new Set<TaskId>()
   /** How many files `run:start` announced; more than `files.total` when the run ended early (bail). */
   let queued = 0
   // Whether the last thing printed ended in a blank line, so the totals don't add a second.
@@ -366,6 +369,7 @@ export function createTextReporter(mode: TextMode, options: HostTextReporterOpti
       collect['run:start'](info, announced)
       Object.assign(files, zeroCounts())
       Object.assign(tests, zeroCounts())
+      foldedSuites.clear()
       failedTexts.length = 0
       lastFailed = false
       runtimeErrors = 0
@@ -387,7 +391,15 @@ export function createTextReporter(mode: TextMode, options: HostTextReporterOpti
       collect['task:end'](task, event)
       if (task.type !== 'test' || event.type !== 'test-end') return undefined
       const { state } = event.result
-      tally(tests, state)
+      const folded =
+        report.skippedSuite === 'one-result'
+          ? foldedSuiteOf(record.files.get(task.fileId)?.tasks ?? [], task)
+          : undefined
+      if (folded === undefined) tally(tests, state)
+      else if (!foldedSuites.has(folded.id)) {
+        foldedSuites.add(folded.id)
+        tally(tests, 'skip')
+      }
       if (state === 'queued' || state === 'running') return undefined
       return dots?.mark(state)
     },

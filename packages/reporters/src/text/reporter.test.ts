@@ -872,3 +872,30 @@ describe('colour', () => {
     )
   })
 })
+
+describe('report.skippedSuite', () => {
+  const FILE: FileSpec = {
+    path: 'skipped.test.ts',
+    skippedSuites: [['outer', 'skipped']],
+    tests: [
+      { path: ['outer', 'skipped', 'first'], state: 'skip' },
+      { path: ['outer', 'skipped', 'nested', 'second'], state: 'skip' },
+      { path: ['outer', 'runs'] },
+      { path: ['a skipped test'], state: 'skip' },
+    ],
+  }
+  const totals = (text: string): string | undefined =>
+    text.split('\n').find((line) => line.startsWith('Tests:'))
+
+  test('each-test counts every test under a skipped describe', async () => {
+    const text = await written(defaultReporter, [FILE])
+    assert.equal(totals(text), 'Tests:       3 skipped, 1 passed, 4 total')
+  })
+
+  test('one-result counts a skipped describe once, whatever it holds', async () => {
+    const text = await written(defaultReporter, [FILE], {
+      report: { ...REPORT, skippedSuite: 'one-result' },
+    })
+    assert.equal(totals(text), 'Tests:       2 skipped, 1 passed, 3 total')
+  })
+})

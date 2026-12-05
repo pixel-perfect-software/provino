@@ -62,6 +62,22 @@ export function newFileRecord(): FileRecord {
   }
 }
 
+/**
+ * The outermost suite above `test` that its own modifier skipped (`TaskNode.mode` is the declared
+ * mode), or `undefined`: under `report.skippedSuite: 'one-result'` its tests count as one result.
+ */
+export function foldedSuiteOf(tasks: readonly TaskNode[], test: TestTask): SuiteTask | undefined {
+  let folded: SuiteTask | undefined
+  let parentId = test.parentId
+  while (parentId !== null) {
+    const parent = tasks.find((task) => task.id === parentId)
+    if (parent?.type !== 'suite') break
+    if (parent.mode === 'skip') folded = parent
+    parentId = parent.parentId
+  }
+  return folded
+}
+
 /** Files the order a randomized run gave the file's top-level tasks under the file node's id. */
 export function recordRootOrder(entry: FileRecord, result: FileResult): void {
   if (result.childOrder === undefined) return
