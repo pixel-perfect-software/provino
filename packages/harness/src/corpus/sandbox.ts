@@ -184,23 +184,26 @@ export function sandboxEnv(options: {
 }
 
 /**
- * The command that runs `command args` under the profile at `profileFile`.
+ * The command that runs `command args` under `profile`, the profile's text. It is passed inline
+ * (`sandbox-exec -p`), never as a file, so no sandboxed command can change the profile the next
+ * one runs under: every directory a profile makes writable is open to the commands it wraps. A
+ * profile is a few kilobytes, far below the argument limit.
  * @public
  */
 export function sandboxed(
-  profileFile: string,
+  profile: string,
   command: string,
   args: readonly string[],
 ): { readonly command: string; readonly args: readonly string[] } {
-  return { command: SANDBOX_EXEC, args: ['-f', profileFile, command, ...args] }
+  return { command: SANDBOX_EXEC, args: ['-p', profile, command, ...args] }
 }
 
 /**
- * The wrap that runs every command under the profile at `profileFile`.
+ * The wrap that runs every command under `profile`, the profile's text (see `sandboxed`).
  * @public
  */
-export function sandboxWrap(profileFile: string): CommandWrap {
-  return (command, args) => sandboxed(profileFile, command, args)
+export function sandboxWrap(profile: string): CommandWrap {
+  return (command, args) => sandboxed(profile, command, args)
 }
 
 export { CONTAINER_CANARY, CONTAINER_ENV }
@@ -235,8 +238,8 @@ export interface IsolationHost {
 }
 
 /**
- * The wrap that puts one run's commands in the platform's sandbox: the Seatbelt profile written
- * into `runDir` on macOS, and `undefined` in the container (the container is the boundary; the
+ * The wrap that puts one run's commands in the platform's sandbox: the Seatbelt profile
+ * `writeProfile` makes for `runDir`, passed inline, on macOS, and `undefined` in the container (the container is the boundary; the
  * caller's probe has shown it holds). Throws like `sandboxKind`. `pnpmLocks` is for the install's
  * own sandboxed steps only (see `writeProfile`).
  * @public
@@ -291,7 +294,9 @@ export function pnpmLockDirs(uid: number, tmpRoot: string = systemTmpRoot()): st
 }
 
 /**
- * Writes a run's profile into its directory and returns the file. The run directory is writable,
+ * Makes a run's profile and returns its text, which `sandboxWrap` passes to `sandbox-exec`
+ * inline. A copy goes into the run directory as `sandbox.sb` for a person to read; nothing reads
+ * it back, since a sandboxed command can write there. The run directory is writable,
  * and so are `tree` (the subject's fixed tree location) and `tmp` (the run's short temp directory; files and unix sockets alike, the same rules as
  * the run directory), and nothing else is, except with `pnpmLocks` (an install's sandboxed steps), which adds pnpm's
  * two lock directories; the real home's credential paths and the work directory's canary are not
@@ -346,9 +351,8 @@ export async function writeProfile(options: {
     extraWritable,
     deniedReads: [await canaryDir(options.workRoot)],
   })
-  const file = path.join(options.runDir, 'sandbox.sb')
-  await writeFile(file, profile)
-  return file
+  await writeFile(path.join(options.runDir, 'sandbox.sb'), profile)
+  return profile
 }
 
 const CANARY_FILE = 'secret.txt'
