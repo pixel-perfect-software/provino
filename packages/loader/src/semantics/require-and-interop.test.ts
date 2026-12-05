@@ -319,3 +319,33 @@ test('json-import-without-attribute: Node needs `with { type: "json" }`, Provino
   )
   assert.equal(native.threw?.code, 'ERR_IMPORT_ATTRIBUTE_MISSING')
 })
+
+test('require-resolve-paths: require.resolve looks each name up from the listed directories, as Node does', async () => {
+  await expectSame({
+    entry: 'entry.cjs',
+    files: {
+      'store/node_modules/hidden/index.js': "module.exports = 'hidden'\n",
+      'store/jest/package.json': '{}\n',
+      'config/tsconfig.json': '{}\n',
+      'src/other.json': '{}\n',
+      'vendor/self-pkg/index.js': "module.exports = 'self'\n",
+      'entry.cjs': `const { join } = require('node:path')
+const attempt = (name, paths) => {
+  try {
+    return require.resolve(name, paths === undefined ? undefined : { paths })
+  } catch (error) {
+    return error.code
+  }
+}
+exports.result = {
+  unreachable: attempt('hidden'),
+  bare: attempt('hidden', [join(__dirname, 'store/jest')]),
+  relative: attempt('./tsconfig.json', [join(__dirname, 'src'), join(__dirname, 'config')]),
+  directoryItself: attempt('self-pkg', [join(__dirname, 'vendor')]),
+  absolute: attempt(join(__dirname, 'config/tsconfig.json'), [join(__dirname, 'vendor')]),
+  miss: attempt('nowhere', [join(__dirname, 'vendor')]),
+}
+`,
+    },
+  })
+})
