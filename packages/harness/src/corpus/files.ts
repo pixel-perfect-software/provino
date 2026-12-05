@@ -1,15 +1,16 @@
 // The committed per-subject files: `corpus/<subject>/exclusions.json` and `flaky.json`. They hold
 // test keys (a file relative to the repository, and a title path) and rule text, never a machine
 // path, so they are public (`assertNoPathLeak` guards the writes).
-import { mkdir, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { ExclusionRule } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
 import { type FlakyList, parseExclusions, parseFlakyList } from '../exclusions.ts'
-import { compareStrings, readIfExists } from '../internal/guards.ts'
+import { compareStrings, isNotFound, readIfExists } from '../internal/guards.ts'
 import { assertNoPathLeak } from '../internal/recording.ts'
-import type { CorpusSubject } from './manifest.ts'
+import type { CorpusRepo, CorpusSubject } from './manifest.ts'
 import { harnessPackageDir, repoRoot } from './paths.ts'
 
 /**
@@ -18,6 +19,57 @@ import { harnessPackageDir, repoRoot } from './paths.ts'
  */
 export function defaultCorpusDir(): string {
   return path.join(harnessPackageDir(), 'corpus')
+}
+
+/**
+ * Where a repository's committed lockfile is: `<corpus dir>/<id>/<lockfile>`. Only a repository
+ * whose `install.overlay` is set has one; any other gets `undefined`.
+ * @internal
+ */
+export function committedLockfile(
+  repo: Pick<CorpusRepo, 'id' | 'install'>,
+  corpusDir: string = defaultCorpusDir(),
+): string | undefined {
+  const { lockfile, overlay } = repo.install
+  if (overlay === undefined || lockfile === undefined) return undefined
+  return path.join(corpusDir, repo.id, lockfile)
+}
+
+/**
+ * Checks a repository's committed lockfile against the manifest: it is there, its sha256 is the
+ * one the overlay records, and the overlay was made for the pinned commit's date (a re-pin without
+ * `corpus lock` leaves the old date). Returns the file's path, or `undefined` for a repository
+ * with no overlay. Anything wrong is `HARNESS_CORPUS_MANIFEST_INVALID` saying to run `corpus lock`.
+ * @internal
+ */
+export async function checkCommittedLockfile(
+  repo: Pick<CorpusRepo, 'id' | 'commitDate' | 'install'>,
+  corpusDir: string = defaultCorpusDir(),
+): Promise<string | undefined> {
+  const committed = committedLockfile(repo, corpusDir)
+  const overlay = repo.install.overlay
+  if (committed === undefined || overlay === undefined) return undefined
+  const stale = (why: string): HarnessError =>
+    new HarnessError(
+      'HARNESS_CORPUS_MANIFEST_INVALID',
+      `${repo.id}: the committed lockfile ${committed} ${why}; run "corpus lock ${repo.id}"`,
+      { path: committed },
+    )
+  if (overlay.before !== repo.commitDate) {
+    throw stale(
+      `was made for the commit date ${overlay.before}, but the pin's is ${repo.commitDate}`,
+    )
+  }
+  const bytes = await readFile(committed).catch((cause: unknown) => {
+    if (isNotFound(cause)) return undefined
+    throw cause
+  })
+  if (bytes === undefined) throw stale('is not there')
+  const actual = createHash('sha256').update(bytes).digest('hex')
+  if (actual !== overlay.sha256) {
+    throw stale(`has sha256 ${actual}, but the manifest records ${overlay.sha256}`)
+  }
+  return committed
 }
 
 /**

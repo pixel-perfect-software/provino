@@ -4,7 +4,7 @@
 // offline re-install: the `node_modules` trees are deleted and installed again with the network
 // off, inside the sandbox, and the result must be the same tree, file for file.
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readlink, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { HarnessError } from '../errors.ts'
 import { compareStrings, errorMessage, isRecord, readIfExists } from '../internal/guards.ts'
@@ -12,7 +12,8 @@ import type { CommandWrap, ProcessResult } from '../run-process.ts'
 import { resolveRunnerPackage } from '../runner-package.ts'
 import { corepackCommand } from './corepack.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
-import { digestFile, diskUsageMb, readSrcMarker } from './fetch.ts'
+import { digestFile, diskUsageMb, readSrcMarker, rememberedEntries } from './fetch.ts'
+import { checkCommittedLockfile, committedLockfile, defaultCorpusDir } from './files.ts'
 import type { CorpusRepo } from './manifest.ts'
 import { homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
 import { baseEnv, type IsolationHost, isolationWrap } from './sandbox.ts'
@@ -38,6 +39,8 @@ export interface InstallRecord {
   readonly diskMb?: number
   /** The runner version each subject resolves from its directory. */
   readonly runnerVersions: Readonly<Record<string, string>>
+  /** The sha256 of the committed lockfile the install used, for a repository with an overlay. */
+  readonly overlaySha256?: string
   /** The offline re-install, once it has succeeded: a failed one leaves no record at all. */
   readonly offline?: {
     readonly ok: true
@@ -58,6 +61,34 @@ export interface InstallPlan {
   readonly cwd: string
   /** `name@version`, for the record. */
   readonly manager: { readonly name: string; readonly version: string }
+  /** The rc flags among `args` (Yarn classic only), which the rebuild repeats. */
+  readonly rcArgs: readonly string[]
+}
+
+/** A repository's own root rc settings that its install still reads (see `readRepoRc`). */
+export interface RepoRc {
+  /** The root `.yarnrc`, when there is one. */
+  readonly yarnrc?: string
+  /** The root `.npmrc`'s plain `key=value` entries. */
+  readonly npmrc: Readonly<Record<string, string>>
+}
+
+/**
+ * The root `.yarnrc` (as a path) and `.npmrc` entries of an extracted tree. An entry is kept only
+ * as a plain key (`package-lock`), since Yarn reads `npm_config_<key>` from the environment and
+ * a scoped, registry-path or `${VAR}` entry has no such form.
+ */
+export async function readRepoRc(src: string): Promise<RepoRc> {
+  const yarnrc = path.join(src, '.yarnrc')
+  const npmrc: Record<string, string> = {}
+  for (const line of ((await readIfExists(path.join(src, '.npmrc'))) ?? '').split(/\r?\n/)) {
+    const match = /^\s*([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*?)\s*$/.exec(line)
+    if (match?.[1] !== undefined && match[2] !== undefined && !match[2].includes('${')) {
+      npmrc[match[1]] = match[2]
+    }
+  }
+  const hasYarnrc = (await readIfExists(yarnrc)) !== undefined
+  return hasYarnrc ? { yarnrc, npmrc } : { npmrc }
 }
 
 const PROXY_VARIABLES: readonly string[] = [
@@ -162,6 +193,8 @@ export function installPlan(
     readonly nodeDir?: string | undefined
     /** The `corepack` to spawn, found by `resolveCorepack` (default: the bare name). */
     readonly corepack?: string | undefined
+    /** The repository's root rc settings (`readRepoRc`); only Yarn classic uses them. */
+    readonly rc?: RepoRc | undefined
   },
 ): InstallPlan {
   const paths = repoPaths(options.workRoot, repo)
@@ -174,7 +207,22 @@ export function installPlan(
   const extra = checkedInstallArgs(repo)
   const offlineFlag = options.offline ? ['--offline'] : []
   const { name, version } = repo.install
-  const base = { env, cwd: paths.src, viaCorepack: true }
+  const classic = name === 'yarn' && version.startsWith('1.')
+  // Yarn 1 reads rc files from the work dir up every parent, so a work dir under the real home
+  // reaches ~/.npmrc (EPERM offline). --no-default-rc stops the walk; the repo's own root rc
+  // files are passed back in, so online and offline read the same settings.
+  const rcArgs = classic
+    ? [
+        '--no-default-rc',
+        ...(options.rc?.yarnrc === undefined ? [] : ['--use-yarnrc', options.rc.yarnrc]),
+      ]
+    : []
+  if (classic) {
+    for (const [key, value] of Object.entries(options.rc?.npmrc ?? {})) {
+      env[`npm_config_${key.replaceAll('-', '_')}`] ??= value
+    }
+  }
+  const base = { env, cwd: paths.src, viaCorepack: true, rcArgs }
   const corepack = options.corepack ?? 'corepack'
   if (name === 'pnpm') {
     return {
@@ -205,11 +253,13 @@ export function installPlan(
         '--no-fund',
         ...offlineFlag,
         ...extra,
+        // The repository's own .npmrc may say package-lock=false, which makes npm ignore the
+        // committed file; after `extra`, so no manifest flag can undo it.
+        ...(repo.install.overlay === undefined ? [] : ['--package-lock=true']),
       ],
       manager: { name, version },
     }
   }
-  const classic = version.startsWith('1.')
   return {
     ...base,
     command: corepack,
@@ -220,6 +270,7 @@ export function installPlan(
           '--frozen-lockfile',
           '--ignore-scripts',
           '--non-interactive',
+          ...rcArgs,
           '--cache-folder',
           path.join(paths.cache, 'yarn-classic'),
           ...offlineFlag,
@@ -252,6 +303,52 @@ export async function findNodeModules(src: string): Promise<string[]> {
   }
   await walk(src)
   return found.toSorted(compareStrings)
+}
+
+/**
+ * The entries of the tarball under a `node_modules` (repository paths), and every directory above
+ * them. Some repositories commit `node_modules` directories as test fixtures, and no install
+ * makes them again, so `removeInstalled` leaves these alone. An index that lists files alone
+ * still protects their directories, through `above`.
+ */
+interface Kept {
+  readonly entries: ReadonlySet<string>
+  readonly above: ReadonlySet<string>
+}
+
+const NO_KEPT: Kept = { entries: new Set(), above: new Set() }
+const UNDER_NODE_MODULES = /(^|\/)node_modules(\/|$)/
+
+function keptFrom(tarballEntries: ReadonlySet<string>): Kept {
+  const entries = new Set<string>()
+  const above = new Set<string>()
+  for (const name of tarballEntries) {
+    if (!UNDER_NODE_MODULES.test(name)) continue
+    entries.add(name)
+    for (let at = name.lastIndexOf('/'); at > 0; at = name.lastIndexOf('/', at - 1)) {
+      if (above.has(name.slice(0, at))) break
+      above.add(name.slice(0, at))
+    }
+  }
+  return { entries, above }
+}
+
+/**
+ * Deletes what an install put under the `node_modules` at `dir` and keeps the paths in `kept`;
+ * with none, the whole directory goes in one `rm`. Only the directories above a kept entry are
+ * walked.
+ */
+async function removeInstalled(dir: string, rel: string, kept: Kept = NO_KEPT): Promise<void> {
+  if (!kept.entries.has(rel) && !kept.above.has(rel)) {
+    await rm(dir, { recursive: true, force: true })
+    return
+  }
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const child = path.join(dir, entry.name)
+    const childRel = `${rel}/${entry.name}`
+    if (entry.isDirectory()) await removeInstalled(child, childRel, kept)
+    else if (!kept.entries.has(childRel)) await rm(child, { force: true })
+  }
 }
 
 /** How many files `fingerprintTree` reads at once: a `node_modules` has 100,000 of them. */
@@ -442,6 +539,163 @@ async function runInstall(
   return result
 }
 
+const REGISTRY = 'https://registry.npmjs.org/'
+
+/**
+ * The entries of a generated lockfile that do not come from the registry: a git, tarball or
+ * `file:` spec, whose bytes the pinned `--before` date can't fix. A workspace member and a link
+ * to one are the repository's own.
+ */
+function nonRegistryEntries(lockText: string, id: string): string[] {
+  let lock: unknown
+  try {
+    lock = JSON.parse(lockText)
+  } catch (cause) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${id}: npm wrote a lockfile that is not JSON`,
+      {
+        cause,
+      },
+    )
+  }
+  const packages = isRecord(lock) && isRecord(lock.packages) ? lock.packages : {}
+  const found: string[] = []
+  for (const [key, entry] of Object.entries(packages)) {
+    if (key === '' || !isRecord(entry)) continue
+    if (entry.link === true) {
+      const target = entry.resolved
+      const own =
+        typeof target === 'string' && !target.startsWith('..') && !target.includes('node_modules/')
+      if (!own) found.push(`${key} (link to ${String(target)})`)
+    } else if (typeof entry.resolved === 'string' && !entry.resolved.startsWith(REGISTRY)) {
+      found.push(`${key} (${entry.resolved})`)
+    }
+  }
+  return found
+}
+
+/**
+ * Writes the lockfile of a repository that commits none, to `<corpus dir>/<id>/<lockfile>`: its
+ * own npm at the pinned version, through corepack, `install --package-lock-only --ignore-scripts
+ * --before=<overlay.before>`, so the versions are the ones the registry had at the pinned commit
+ * and no package's code or script runs. Nothing but the public registry is read: the user and
+ * global npm config are empty files, the repository's own `.npmrc` is set aside while npm runs, and
+ * a lockfile that names a package from anywhere else is refused. It needs the extracted tree
+ * (`corpus fetch`) and refuses a repository that is installed (`corpus clean` it first), because
+ * the installed tree's lockfile is the one `npm ci` used. Returns the file's path; the caller
+ * records its sha256 in the manifest.
+ * @public
+ */
+export async function lockRepo(
+  repo: CorpusRepo,
+  options: {
+    readonly workRoot: string
+    readonly corpusDir?: string
+    readonly deps?: CorpusDeps
+    readonly inherited?: NodeJS.ProcessEnv
+  },
+): Promise<string> {
+  const deps = options.deps ?? defaultDeps
+  const { lockfile, overlay } = repo.install
+  const target = committedLockfile(repo, options.corpusDir)
+  if (overlay === undefined || lockfile === undefined || target === undefined) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: its manifest entry has no install.overlay, so its lockfile is not committed here`,
+    )
+  }
+  const paths = repoPaths(options.workRoot, repo)
+  await srcMustExist(repo, paths)
+  if ((await readIfExists(paths.installRecord)) !== undefined) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: it is installed, and its tree holds the lockfile \`npm ci\` used; run "corpus clean ${repo.id}" first`,
+    )
+  }
+  await prepareDirs(paths)
+  const plan = installPlan(repo, {
+    workRoot: options.workRoot,
+    offline: false,
+    inherited: options.inherited,
+    corepack: await deps.resolveCorepack(),
+  })
+  const userconfig = path.join(paths.dir, 'lock.npmrc')
+  const globalconfig = path.join(paths.dir, 'lock.global.npmrc')
+  await writeFile(userconfig, '')
+  await writeFile(globalconfig, '')
+  const generated = path.join(paths.src, lockfile)
+  // Start from nothing: a lockfile left by an earlier run would pin what this must re-resolve.
+  await rm(generated, { force: true })
+  const locking: InstallPlan = {
+    ...plan,
+    args: [
+      `npm@${repo.install.version}`,
+      'install',
+      ...checkedInstallArgs(repo),
+      // After the manifest's own flags, so none of them can change what is resolved.
+      '--package-lock-only',
+      '--ignore-scripts',
+      '--package-lock=true',
+      '--no-audit',
+      '--no-fund',
+      `--before=${overlay.before}`,
+      `--registry=${REGISTRY}`,
+      `--userconfig=${userconfig}`,
+      `--globalconfig=${globalconfig}`,
+    ],
+  }
+  const npmrc = path.join(paths.src, '.npmrc')
+  const aside = `${npmrc}.provino-aside`
+  const hadNpmrc = (await readIfExists(npmrc)) !== undefined
+  if (hadNpmrc) await rename(npmrc, aside)
+  let result: Awaited<ReturnType<typeof runInstall>>
+  try {
+    result = await runInstall(locking, deps)
+  } finally {
+    if (hadNpmrc) await rename(aside, npmrc)
+  }
+  if (result.exitCode !== 0) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: npm ${exitText(result)} while locking:\n${tailOf(result, 1500)}`,
+    )
+  }
+  const text = await readIfExists(generated)
+  if (text === undefined) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: npm exited 0 but wrote no ${lockfile}`,
+    )
+  }
+  const foreign = nonRegistryEntries(text, repo.id)
+  if (foreign.length > 0) {
+    await rm(generated, { force: true })
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: the lockfile names ${foreign.length} package(s) from outside the registry, which a date can't pin: ${foreign.slice(0, 5).join(', ')}`,
+    )
+  }
+  await mkdir(path.dirname(target), { recursive: true })
+  await copyFile(generated, target)
+  await rm(generated, { force: true })
+  return target
+}
+
+/** Puts the committed lockfile of a repository with an `overlay` into its extracted tree, once it checks out. */
+async function copyCommittedLockfile(
+  repo: CorpusRepo,
+  paths: RepoPaths,
+  corpusDir: string,
+): Promise<void> {
+  const committed = await checkCommittedLockfile(repo, corpusDir)
+  const { lockfile } = repo.install
+  if (committed === undefined || lockfile === undefined) return
+  const target = path.join(paths.src, lockfile)
+  await mkdir(path.dirname(target), { recursive: true })
+  await copyFile(committed, target)
+}
+
 /**
  * Installs a repository's dependencies: the frozen install with scripts off, then the
  * repository's `rebuild` list (scripts on for those packages only), then a check that each
@@ -456,6 +710,8 @@ export async function installRepo(
     readonly workRoot: string
     readonly deps?: CorpusDeps
     readonly inherited?: NodeJS.ProcessEnv
+    /** Where committed lockfiles are (default: `packages/harness/corpus/`). */
+    readonly corpusDir?: string
     /** What isolates the run: the platform and environment to judge (tests only). Default: this host's. */
     readonly isolation?: IsolationHost
     readonly now?: () => Date
@@ -470,12 +726,14 @@ export async function installRepo(
     )
   }
   await srcMustExist(repo, paths)
+  await copyCommittedLockfile(repo, paths, options.corpusDir ?? defaultCorpusDir())
   await prepareDirs(paths)
   const plan = installPlan(repo, {
     workRoot: options.workRoot,
     offline: false,
     inherited: options.inherited,
     corepack: await deps.resolveCorepack(),
+    rc: await readRepoRc(paths.src),
   })
   const started = (options.now ?? (() => new Date()))()
   const installed = await runInstall(plan, deps)
@@ -517,6 +775,7 @@ export async function installRepo(
     fingerprintFiles: fingerprint.files,
     ...(diskMb === undefined ? {} : { diskMb }),
     runnerVersions: versions,
+    ...(repo.install.overlay === undefined ? {} : { overlaySha256: repo.install.overlay.sha256 }),
   }
   await writeFile(paths.installFiles, fingerprintListing(fingerprint.lines))
   await writeFile(paths.installRecord, `${JSON.stringify(record, null, 2)}\n`)
@@ -560,7 +819,9 @@ function rebuildPlan(plan: InstallPlan, pkg: string): InstallPlan {
 function rebuildArgs(plan: InstallPlan, pkg: string): string[] {
   const first = plan.args[0]
   // `corepack <pm>@<version>` then the subcommand; npm without a pin runs `npm` itself.
-  return plan.viaCorepack && first !== undefined ? [first, 'rebuild', pkg] : ['rebuild', pkg]
+  return plan.viaCorepack && first !== undefined
+    ? [first, 'rebuild', pkg, ...plan.rcArgs]
+    : ['rebuild', pkg]
 }
 
 /**
@@ -580,9 +841,12 @@ export async function reinstallOffline(
     /** What isolates the run: the platform and environment to judge (tests only). Default: this host's. */
     readonly isolation?: IsolationHost
     readonly now?: () => Date
+    /** Where a notice goes. Default: a line on stderr. */
+    readonly log?: (line: string) => void
   },
 ): Promise<NonNullable<InstallRecord['offline']>> {
   const deps = options.deps ?? defaultDeps
+  const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`))
   const paths = repoPaths(options.workRoot, repo)
   await srcMustExist(repo, paths)
   const recorded = await readInstallRecord(repo, options.workRoot)
@@ -597,6 +861,7 @@ export async function reinstallOffline(
     workRoot: options.workRoot,
     offline: true,
     corepack: await deps.resolveCorepack(),
+    rc: await readRepoRc(paths.src),
   })
   const wrap = await isolationWrap({
     runDir: paths.dir,
@@ -608,8 +873,17 @@ export async function reinstallOffline(
   // has given them back. Any failure from here on (the install, a rebuild, another tree) leaves no
   // record, so `corpus run` refuses the repository instead of running on what is left.
   await rm(paths.installRecord, { force: true })
-  for (const dir of await findNodeModules(paths.src))
-    await rm(dir, { recursive: true, force: true })
+  // Only what the install produced: a file the tarball holds under a `node_modules` stays.
+  const tarballEntries = await rememberedEntries(paths.tarball)
+  if (tarballEntries === undefined) {
+    log(
+      `${repo.id}: no tarball index on disk for this commit, so committed node_modules files are not protected for this re-install; run "corpus fetch ${repo.id}" first to protect them`,
+    )
+  }
+  const kept = tarballEntries === undefined ? NO_KEPT : keptFrom(tarballEntries)
+  for (const dir of await findNodeModules(paths.src)) {
+    await removeInstalled(dir, path.relative(paths.src, dir).split(path.sep).join('/'), kept)
+  }
   const result = await runInstall(plan, deps, wrap)
   // The first install ran the same rebuilds before it recorded its fingerprint.
   const rebuildMs = result.exitCode === 0 ? await rebuildPackages(repo, plan, deps, wrap) : 0
@@ -644,11 +918,12 @@ export async function reinstallOffline(
  * Reads a repository's `install.json`, or `undefined` if it has none, it is malformed, or it is
  * not of the pinned commit: a record whose `sha` differs from the manifest's, or whose extracted
  * tree (`src.sha`) is another commit's, describes a tree that is gone, so the repository counts
- * as not installed.
+ * as not installed. So does a record made from another committed lockfile than the manifest's
+ * overlay names.
  * @public
  */
 export async function readInstallRecord(
-  repo: Pick<CorpusRepo, 'id' | 'sha'>,
+  repo: Pick<CorpusRepo, 'id' | 'sha' | 'install'>,
   workRoot: string,
 ): Promise<InstallRecord | undefined> {
   const paths = repoPaths(workRoot, repo)
@@ -656,6 +931,7 @@ export async function readInstallRecord(
   if (text === undefined) return undefined
   const record = asInstallRecord(JSON.parse(text))
   if (record?.sha !== repo.sha || (await readSrcMarker(paths)) !== repo.sha) return undefined
+  if (record.overlaySha256 !== repo.install.overlay?.sha256) return undefined
   return record
 }
 
@@ -715,6 +991,7 @@ function asInstallRecord(value: unknown): InstallRecord | undefined {
     fingerprintFiles: value.fingerprintFiles,
     ...(typeof value.diskMb === 'number' ? { diskMb: value.diskMb } : {}),
     runnerVersions,
+    ...(typeof value.overlaySha256 === 'string' ? { overlaySha256: value.overlaySha256 } : {}),
     ...(offlineRecord === undefined ? {} : { offline: offlineRecord }),
   }
 }

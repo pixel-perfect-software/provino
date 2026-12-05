@@ -343,6 +343,10 @@
         {
           "path": "CI mode (TEST_ENV=ci)",
           "reason": "CircleCI runs the same Jest config against the built dist/ (the resolver rewrites @apollo/client imports to dist when TEST_ENV=ci) via `npm run test:ci`, once per project with --selectProjects; the subject runs the source-mode `npm test` once, with all seven projects"
+        },
+        {
+          "path": "scripts/codemods/ac3-to-ac4",
+          "reason": "a Vitest suite (the repo's only one) that cannot start: `@vitest/mocker` imports `vite`, which the repo's lockfile, with `legacy-peer-deps` in its .npmrc, installs only under node_modules/vitest/node_modules; and it is not in the repo's CI (D246)"
         }
       ],
       "subjects": [
@@ -371,23 +375,6 @@
             }
           ],
           "note": "Root `test` script is `node --expose-gc --experimental-import-meta-resolve --disable-warning=ExperimentalWarning ./node_modules/jest/bin/jest.js --config ./config/jest.config.ts`; the node flags are expressed as NODE_OPTIONS here (I am not sure Node accepts --expose-gc through NODE_OPTIONS). One Jest invocation runs seven projects defined in config/jest.config.ts: GraphQL Codegen Plugins (rootDir codegen), Core Tests, Core Tests - RxJS min version, Core Tests - GraphQL 16, and ReactDOM 17, 18 and 19 (rootDir src, ts-jest, a jsdom environment subclass config/FixJSDOMEnvironment.js, resolver src/config/jest/resolver.ts). The same test files run several times under different module mappings (rxjs-min, graphql-16, react-17, react-18, react-19 aliases from devDependencies), so file counts multiply: about 165 *.test.ts(x) files under src (66 of them .tsx) and 1 under codegen, by file name. CI uses `npm run test:ci` (adds TEST_ENV=ci, --ci, reporters, --logHeapUsage, --maxWorkers=2) per project against dist/; here I used source mode, where package.json `exports` points @apollo/client at src/*.ts, so no build is needed (checked: exports['.'] is ./src/core/index.ts). jest 30.4.2 and jest-environment-jsdom 30.4.1, ts-jest 29.4.12 from package-lock.json. The prepare step is the repo's `postinstall` (`patch-package`), which a scripts-off install skips and which applies patches/*.patch to @testing-library/react, pretty-format, react-dom-17, optimism and others that the React tests may depend on; I could not tell from reading which tests need which patch. jest.config.ts is TypeScript and uses import.meta, so it needs Node's TS stripping (Node 24 in CI) or a loader. No packageManager field and no engines: name from package-lock.json (lockfileVersion 3 per config/precheck.ts); .npmrc sets legacy-peer-deps=true and allow-git=root; CircleCI installs with `npm ci` on node 24.22.0."
-        },
-        {
-          "id": "apollo-client-codemod-ac3-to-ac4",
-          "cwd": "scripts/codemods/ac3-to-ac4",
-          "runner": "vitest",
-          "runnerVersion": "4.1.11",
-          "config": [
-            "scripts/codemods/ac3-to-ac4/vitest.config.ts"
-          ],
-          "argv": [
-            "run"
-          ],
-          "env": {
-            "NODE_OPTIONS": "--import ./src/devLoader.js"
-          },
-          "r6": false,
-          "note": "A workspace package (@apollo/client-codemod-migrate-3-to-4) whose own `test` script is `NODE_OPTIONS='--import ./src/devLoader.js' vitest run`. I did not find it in the root `npm test` or in any CircleCI job; the only mention in the GitHub workflows is a build step for pkg.pr.new publishing. It is included because it is the repo's only Vitest suite (11 test files by name pattern under that directory; vitest.config.ts adds **/__tests__/*.test.ts and globals: true). vitest 4.1.11 is the version package-lock.json resolves (node_modules/vitest). B22 may drop it if Tyler wants only what CI runs. The relative path in NODE_OPTIONS is resolved against the cwd."
         }
       ],
       "note": "No root packageManager string; devEngines asks for npm >=10.8.2 and package-lock.json is lockfileVersion 3, so install.version is npm 11.19.1 (inside that range), the npm that ships with Node 24."
@@ -662,8 +649,17 @@
           "env": {
             "NODE_OPTIONS": "--experimental-vm-modules --no-warnings=ExperimentalWarning"
           },
+          "prepare": [
+            {
+              "command": "pnpm",
+              "args": [
+                "build"
+              ],
+              "cwd": "."
+            }
+          ],
           "r6": false,
-          "note": "Root `test` runs Jest once at the root; the config is inline in package.json (`jest`: projects ['<rootDir>/packages/*'], reporters ['default']), so this is one subject, with each package's jest.config.js read as a project (they spread jest/jest.config.shared.js: ESM config, extensionsToTreatAsEsm .ts/.tsx, a custom transform jest/transform.js (Babel), moduleNameMapper that maps @react-router/* and react-router to the sibling packages' index.ts sources, and testMatch '<rootDir>/**/*-test.[jt]s?(x)'). The package.json lists react-router (jsdom environment, about 124 test files by the -test.ts(x) name pattern), react-router-dev (about 15), and 1 or 2 files each in create-react-router, react-router-architect, -express, -fs-routes, -node and -remix-routes-option-adapter; react-router-cloudflare and react-router-serve have no jest.config.js and no -test files that I saw. Jest 30.4.2 comes from pnpm-lock.yaml. The node flags are expressed as NODE_OPTIONS: I copied `--no-warnings=ExperimentalWarning` as the script has it, but I am not sure Node accepts that spelling there (the usual one is --disable-warning=ExperimentalWarning). No prepare step: CI's unit job runs `pnpm build`, `pnpm typecheck` and `pnpm lint` before `pnpm test`, but the moduleNameMapper points at source index.ts files, so I could not tell from reading whether any test needs a built dist (react-router-dev tests may read build output); a wrong guess would show up at the first run. pnpm-workspace.yaml sets allowBuilds false for esbuild, msw, sharp, unrs-resolver and workerd, so the repo's own install already skips those scripts and no `rebuild` is listed. .npmrc has ignore-workspace-cycles=true and enable-pre-post-scripts=true. Node >=22.22.0 (CI: 22.22 and 24)."
+          "note": "Root `test` runs Jest once at the root; the config is inline in package.json (`jest`: projects ['<rootDir>/packages/*'], reporters ['default']), so this is one subject, with each package's jest.config.js read as a project (they spread jest/jest.config.shared.js: ESM config, extensionsToTreatAsEsm .ts/.tsx, a custom transform jest/transform.js (Babel), moduleNameMapper that maps @react-router/* and react-router to the sibling packages' index.ts sources, and testMatch '<rootDir>/**/*-test.[jt]s?(x)'). The package.json lists react-router (jsdom environment, about 124 test files by the -test.ts(x) name pattern), react-router-dev (about 15), and 1 or 2 files each in create-react-router, react-router-architect, -express, -fs-routes, -node and -remix-routes-option-adapter; react-router-cloudflare and react-router-serve have no jest.config.js and no -test files that I saw. Jest 30.4.2 comes from pnpm-lock.yaml. The node flags are expressed as NODE_OPTIONS: I copied `--no-warnings=ExperimentalWarning` as the script has it, but I am not sure Node accepts that spelling there (the usual one is --disable-warning=ExperimentalWarning). Prepare step `pnpm build`, as CI's unit job runs before `pnpm test` (its typecheck and lint steps are not needed): the moduleNameMapper points the package roots at source, but tests that import a package by a subpath its package.json `exports` maps into `dist/` (react-router/dom, and a subpath of a sibling package) fail with a missing module until it is built. The prepare step runs pnpm 11.7.0 through corepack (the repository's own manager, offline). pnpm-workspace.yaml sets allowBuilds false for esbuild, msw, sharp, unrs-resolver and workerd, so the repo's own install already skips those scripts and no `rebuild` is listed. .npmrc has ignore-workspace-cycles=true and enable-pre-post-scripts=true. Node >=22.22.0 (CI: 22.22 and 24)."
         }
       ]
     },
@@ -1380,7 +1376,17 @@
             "NODE_OPTIONS": "--experimental-vm-modules"
           },
           "r6": false,
-          "note": "The Jest unit project for @nx/jest (about 26 spec files by name pattern, the largest Jest project). All Jest unit projects extend jest.preset.js: @swc/jest transform with a mut-cjs-exports plugin, testMatch '**/+(*.)+(spec|test).+(ts|js)?(x)', testTimeout 35000, maxWorkers 1, a resolver at ../../scripts/patched-jest-resolver.js and setup file ../../scripts/unit-test-setup.js (paths relative to the project directory, so cwd must be the project directory), and moduleNameMapper mocks for ora, chalk, prettier, oxfmt and others under scripts/jest-mocks. The preset requires @nx/jest/preset from the installed package's dist."
+          "prepare": [
+            {
+              "command": "node",
+              "args": [
+                "-e",
+                "const fs=require('fs'),path=require('path'),{createRequire}=require('module');const p=process.platform,a=process.arch;let t;if(p==='darwin'&&(a==='arm64'||a==='x64'))t='darwin-'+a;else if(p==='linux'&&(a==='arm64'||a==='x64')){let musl=false;try{musl=fs.readFileSync('/usr/bin/ldd','utf8').includes('musl')}catch{}t='linux-'+a+'-'+(musl?'musl':'gnu')}if(!t){console.error('no prebuilt nx binding is mapped for '+p+' '+a);process.exit(1)}const f='nx.'+t+'.node';let src;try{const nx=fs.realpathSync(path.resolve('node_modules/nx'));src=path.join(path.dirname(createRequire(path.join(nx,'package.json')).resolve('@nx/nx-'+t+'/package.json')),f)}catch(e){console.error('@nx/nx-'+t+' is not installed beside the root nx package: '+e.message);process.exit(1)}if(!fs.existsSync(src)){console.error(src+' does not exist');process.exit(1)}fs.copyFileSync(src,path.resolve('packages/nx/src/native',f));console.log('copied '+f)"
+              ],
+              "cwd": "."
+            }
+          ],
+          "note": "The Jest unit project for @nx/jest (about 26 spec files by name pattern, the largest Jest project). All Jest unit projects extend jest.preset.js: @swc/jest transform with a mut-cjs-exports plugin, testMatch '**/+(*.)+(spec|test).+(ts|js)?(x)', testTimeout 35000, maxWorkers 1, a resolver at ../../scripts/patched-jest-resolver.js and setup file ../../scripts/unit-test-setup.js (paths relative to the project directory, so cwd must be the project directory), and moduleNameMapper mocks for ora, chalk, prettier, oxfmt and others under scripts/jest-mocks. The preset requires @nx/jest/preset from the installed package's dist. The reference run crashes without the repository's Rust binding (packages/nx/src/native is built by its CI with cargo: `getHardcodedIgnorePatterns is not a function`, then the in-band process dies). Per D245 the prepare step copies the prebuilt binding that the lockfile's own nx package (the root devDependency) installed, @nx/nx-<platform>'s nx.<platform>.node, into packages/nx/src/native under the file name the loader (native-bindings.js) takes first; it fails when the platform's package is not installed. The binding is the lockfile's prebuilt one, not a build of this checkout's Rust source."
         },
         {
           "id": "nx-workspace-plugin",
@@ -1595,7 +1601,12 @@
       "pilot": false,
       "install": {
         "name": "npm",
-        "version": "11.19.1"
+        "version": "11.19.1",
+        "lockfile": "package-lock.json",
+        "overlay": {
+          "before": "2026-09-13T18:04:38Z",
+          "sha256": "18197bc55ca8479526b23c02e2b2eb2786b61686df218be71c293b05ddb6d0f2"
+        }
       },
       "testScript": "kcd-scripts test",
       "subjects": [
@@ -1614,10 +1625,10 @@
           ],
           "env": {},
           "r6": false,
-          "note": "UNCERTAIN, two items. (1) NO LOCKFILE EXISTS at this pin: the repo's .npmrc has package-lock=false and CI installs with bahmutov/npm-install useLockFile:false, so `install.lockfile` (package-lock.json) names a file that is not in the tarball and runnerVersion is INFERRED, not read: jest is not a direct dependency, it comes through kcd-scripts ^13.0.0 (caret on 13 stays on 13.x), which I recall depending on jest ^29; I could not confirm it (node_modules is not in the tarball). Whoever pins this repo must either generate and commit a lockfile at the pin or accept a floating install. (2) `kcd-scripts test` is a wrapper that runs jest with the repo's own jest.config.js (root `projects`: tests/jest.config.dom.js for jsdom, tests/jest.config.node.js for __node_tests__). kcd-scripts adds --watch only outside CI, so `--ci` alone is the CI behaviour; I did not see kcd-scripts' source so any env it sets (BABEL_ENV/NODE_ENV=test) is not listed; Jest itself sets NODE_ENV=test. All three configs `require('kcd-scripts/jest')`, so they only load after install. Coverage thresholds belong to `kcd-scripts validate`, not to `test`, so none are in argv."
+          "note": "runnerVersion 29.7.0 is read from the committed lockfile (node_modules/jest and @jest/core there): jest is not a direct dependency, it comes through kcd-scripts ^13.0.0. `kcd-scripts test` is a wrapper that runs jest with the repo's own jest.config.js (root `projects`: tests/jest.config.dom.js for jsdom, tests/jest.config.node.js for __node_tests__). kcd-scripts adds --watch only outside CI, so `--ci` alone is the CI behaviour; I did not see kcd-scripts' source so any env it sets (BABEL_ENV/NODE_ENV=test) is not listed; Jest itself sets NODE_ENV=test. All three configs `require('kcd-scripts/jest')`, so they only load after install. Coverage thresholds belong to `kcd-scripts validate`, not to `test`, so none are in argv."
         }
       ],
-      "note": "Single runner invocation at the root: jest.config.js with two inline-file projects (dom and node). CI (.github/workflows/validate.yml) runs `npm run validate` (kcd-scripts validate = lint + typecheck + test with coverage) on node 18 and 24; this subject covers only the test part. The repository commits no lockfile (.npmrc sets package-lock=false), so there is nothing to freeze: the bundle that installs it (B22) decides how to pin its dependencies. runnerVersion 29.7.0 is inferred from kcd-scripts ^13, not read from a lockfile. There is no lockfile and no packageManager field, so nothing implies an npm version: install.version is npm 11.19.1, the npm that ships with Node 24, and B22 revisits it with the dependency pin."
+      "note": "Single runner invocation at the root: jest.config.js with two inline-file projects (dom and node). CI (.github/workflows/validate.yml) runs `npm run validate` (kcd-scripts validate = lint + typecheck + test with coverage) on node 18 and 24; this subject covers only the test part. The repository commits no lockfile (.npmrc sets package-lock=false), so the harness commits one: packages/harness/corpus/testing-library-dom/package-lock.json, made by `corpus lock` with the repository's own npm 11.19.1 (metadata only, scripts off) with --before set to the pinned commit's date, and copied into the tree before `npm ci`. install.version is npm 11.19.1, the npm that ships with Node 24, because there is no packageManager field."
     },
     {
       "id": "vitest",

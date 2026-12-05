@@ -201,6 +201,18 @@ test('a repository id selects all its subjects, a subject id only itself', async
   assert.throws(() => selectRepos(manifest, { kind: 'ids', ids: ['nope'] }), /no corpus repository/)
 })
 
+test('evidence commands select as run does: a subject-only id one subject, a repository id all its subjects', async () => {
+  const manifest = await readCorpusManifest()
+  const ids = (id: string) =>
+    selectSubjects(manifest, { kind: 'ids', ids: [id] }).map((s) => s.subject.id)
+  assert.deepEqual(ids('styled-components'), ['styled-components', 'styled-components-native'])
+  assert.deepEqual(ids('styled-components-native'), ['styled-components-native'])
+  assert.deepEqual(ids('nx-eslint-rules'), ['nx-eslint-rules'])
+  assert.deepEqual(ids('nx').length > 1, true, 'a repository id takes all its subjects')
+  assert.deepEqual(ids('jest-extended'), ['jest-extended'])
+  assert.throws(() => ids('nope'), /no corpus repository/)
+})
+
 test('the parser refuses a short SHA, a non-MIT licence and a duplicate id', async () => {
   rejects(
     await edited((draft) => {
@@ -302,4 +314,60 @@ test('an unknown key is refused, so a typo cannot silently drop a field', async 
     repos: draft.repos.map((repo) => (repo.id === 'swr' ? typo : repo)),
   })
   rejects(text, /unknown key "subjectz"/)
+})
+
+const SHA256 = 'a'.repeat(64)
+
+function withOverlay(draft: Draft): void {
+  repoOf(draft, 'testing-library-dom').install = {
+    name: 'npm',
+    version: '11.19.1',
+    lockfile: 'package-lock.json',
+    overlay: { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
+  }
+}
+
+test('the parser reads an overlay and checks no file: the parser is pure', async () => {
+  const manifest = parseCorpusManifest(await edited(withOverlay), 'manifest.json')
+  assert.deepEqual(
+    selectRepos(manifest, { kind: 'ids', ids: ['testing-library-dom'] })[0]?.install.overlay,
+    { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
+  )
+})
+
+test('the parser refuses an overlay without a lockfile name, with a bad date, or for a manager but npm', async () => {
+  rejects(
+    await edited((draft) => {
+      repoOf(draft, 'testing-library-dom').install = {
+        name: 'npm',
+        version: '11.19.1',
+        overlay: { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
+      }
+    }),
+    /overlay.*needs install.lockfile/,
+  )
+  rejects(
+    await edited((draft) => {
+      withOverlay(draft)
+      repoOf(draft, 'testing-library-dom').install.overlay = { before: 'yesterday', sha256: SHA256 }
+    }),
+    /before.*a UTC date-time/,
+  )
+  rejects(
+    await edited((draft) => {
+      withOverlay(draft)
+      repoOf(draft, 'testing-library-dom').install.name = 'pnpm'
+    }),
+    /overlay is for npm/,
+  )
+  rejects(
+    await edited((draft) => {
+      withOverlay(draft)
+      repoOf(draft, 'testing-library-dom').install.overlay = {
+        before: '2026-09-13T18:04:38Z',
+        sha256: 'abc',
+      }
+    }),
+    /sha256.*a sha256/,
+  )
 })

@@ -157,13 +157,15 @@ export function baseEnv(options: {
 }
 
 /**
- * The environment a sandboxed run starts from: `baseEnv` with `HOME` and `TMPDIR` inside the run
- * directory. The subject's own `env` comes last, so it can set what a repository's script sets.
+ * The environment a sandboxed run starts from: `baseEnv` with `HOME` inside the run directory and
+ * `TMPDIR` there too, unless `tmp` names a shorter one. The subject's own `env` comes last, so it can set what a repository's script sets.
  * @public
  */
 export function sandboxEnv(options: {
-  /** The run directory: `HOME` is `<runDir>/home`, `TMPDIR` is `<runDir>/tmp`. */
+  /** The run directory: `HOME` is `<runDir>/home`. */
   readonly runDir: string
+  /** `TMPDIR`: a short directory of the run's own (default `<runDir>/tmp`). */
+  readonly tmp?: string
   /** The directories to put on `PATH` first (`node_modules/.bin` of the clone). */
   readonly pathPrefix?: readonly string[]
   readonly extra?: Readonly<Record<string, string>>
@@ -173,7 +175,7 @@ export function sandboxEnv(options: {
   return {
     ...baseEnv({
       home: homeDir(options.runDir),
-      tmp: tmpDir(options.runDir),
+      tmp: options.tmp ?? tmpDir(options.runDir),
       nodeDir: options.nodeDir,
       pathPrefix: options.pathPrefix,
     }),
@@ -247,6 +249,8 @@ export async function isolationWrap(options: {
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly pnpmLocks?: boolean
   readonly lockRoot?: string
+  /** A run's short temp directory, which the profile makes writable (see `writeProfile`). */
+  readonly tmp?: string
 }): Promise<CommandWrap | undefined> {
   if (sandboxKind(options.platform, options.env) === 'container') return undefined
   return sandboxWrap(
@@ -256,8 +260,18 @@ export async function isolationWrap(options: {
       ...(options.home === undefined ? {} : { home: options.home }),
       ...(options.pnpmLocks === true ? { pnpmLocks: true } : {}),
       ...(options.lockRoot === undefined ? {} : { lockRoot: options.lockRoot }),
+      ...(options.tmp === undefined ? {} : { tmp: options.tmp }),
     }),
   )
+}
+
+/**
+ * The system temp directory by its short real path: `/private/tmp` on macOS (`os.tmpdir()` there
+ * is a long `/var/folders/…` path, and `/tmp` is a link), else `os.tmpdir()`.
+ * @internal
+ */
+export function systemTmpRoot(): string {
+  return process.platform === 'darwin' ? '/private/tmp' : os.tmpdir()
 }
 
 /**
@@ -267,18 +281,16 @@ export async function isolationWrap(options: {
  * them (`ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK`). The paths are real ones: Seatbelt matches
  * real paths, and `/tmp` is a link to `/private/tmp`.
  */
-export function pnpmLockDirs(
-  uid: number,
-  tmpRoot: string = process.platform === 'darwin' ? '/private/tmp' : os.tmpdir(),
-): string[] {
+export function pnpmLockDirs(uid: number, tmpRoot: string = systemTmpRoot()): string[] {
   return [`pnpm-store-operation-locks-${uid}`, `pnpm-dir-locks-${uid}`].map((name) =>
     path.join(tmpRoot, name),
   )
 }
 
 /**
- * Writes a run's profile into its directory and returns the file. The run directory is writable
- * and nothing else is, except with `pnpmLocks` (an install's sandboxed steps), which adds pnpm's
+ * Writes a run's profile into its directory and returns the file. The run directory is writable,
+ * and so is `tmp` (the run's short temp directory; files and unix sockets alike, the same rules as
+ * the run directory), and nothing else is, except with `pnpmLocks` (an install's sandboxed steps), which adds pnpm's
  * two lock directories; the real home's credential paths and the work directory's canary are not
  * readable.
  * @public
@@ -292,9 +304,12 @@ export async function writeProfile(options: {
   /** The system temp directory pnpm's lock directories are in (tests only). Default `/private/tmp` on macOS. */
   readonly lockRoot?: string
   readonly uid?: number
+  /** The run's short temp directory (it must exist), writable beside the run directory. */
+  readonly tmp?: string
 }): Promise<string> {
   // Seatbelt matches real paths, so the run directory is made and resolved first.
-  const writable = await realpathOf(options.runDir)
+  const writable = [await realpathOf(options.runDir)]
+  if (options.tmp !== undefined) writable.push(await realpathOf(options.tmp))
   // The lock directories are made here, outside the profile, because a sandboxed pnpm cannot make
   // them (0700, as pnpm does). Only an install profile has them.
   const extraWritable: string[] = []
@@ -313,7 +328,7 @@ export async function writeProfile(options: {
   }
   const profile = seatbeltProfile({
     home: options.home ?? os.userInfo().homedir,
-    writable: [writable],
+    writable,
     extraWritable,
     deniedReads: [await canaryDir(options.workRoot)],
   })

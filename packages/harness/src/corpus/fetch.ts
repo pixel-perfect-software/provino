@@ -100,12 +100,7 @@ export async function ensureTarball(
   const deps = options.deps ?? defaultDeps
   const env = options.env ?? process.env
   const file = repoPaths(options.workRoot, repo).tarball
-  let present: string | undefined
-  try {
-    present = await sha256OfFile(file)
-  } catch (cause) {
-    if (!isNotFound(cause)) throw cause
-  }
+  const present = await sha256IfPresent(file)
   if (
     present !== undefined &&
     (options.expectedSha256 === undefined || present === options.expectedSha256)
@@ -169,7 +164,12 @@ const MIT_TEXT = /\bMIT\b|Permission is hereby granted, free of charge/
  */
 export function verifyEntries(repo: CorpusRepo, entries: ReadonlySet<string>): string[] {
   const problems: string[] = []
-  if (repo.install.lockfile !== undefined && !entries.has(repo.install.lockfile)) {
+  // A repository with an overlay commits no lockfile: the command checks the committed one.
+  if (
+    repo.install.lockfile !== undefined &&
+    repo.install.overlay === undefined &&
+    !entries.has(repo.install.lockfile)
+  ) {
     problems.push(`no lockfile ${repo.install.lockfile}`)
   }
   for (const subject of repo.subjects) {
@@ -272,6 +272,33 @@ function parseIndex(text: string, sha256: string): TarballIndex | undefined {
 }
 
 /**
+ * The entry names of the tarball's remembered index (repository paths, files and directories),
+ * or `undefined` when the tarball or its index for this very tarball is not on disk. It lists
+ * nothing and runs nothing.
+ * @internal
+ */
+export async function rememberedEntries(tarball: string): Promise<ReadonlySet<string> | undefined> {
+  const sha256 = await sha256IfPresent(tarball)
+  return sha256 === undefined ? undefined : (await readIndex(tarball, sha256))?.entries
+}
+
+/** The sha256 of a file, or `undefined` if it does not exist. */
+async function sha256IfPresent(file: string): Promise<string | undefined> {
+  try {
+    return await sha256OfFile(file)
+  } catch (cause) {
+    if (isNotFound(cause)) return undefined
+    throw cause
+  }
+}
+
+/** The index file next to a tarball when it was written for this sha256, else `undefined`. */
+async function readIndex(tarball: string, sha256: string): Promise<TarballIndex | undefined> {
+  const remembered = await readIfExists(indexFile(tarball))
+  return remembered === undefined ? undefined : parseIndex(remembered, sha256)
+}
+
+/**
  * The tarball's index: read from the file next to it when that was written for this sha256,
  * else made with one list pass and one read of the licence, and written. A different tarball has
  * a different sha256, so it is checked afresh.
@@ -283,8 +310,7 @@ export async function indexTarball(
   deps: CorpusDeps,
   env: NodeJS.ProcessEnv,
 ): Promise<TarballIndex> {
-  const remembered = await readIfExists(indexFile(tarball))
-  const known = remembered === undefined ? undefined : parseIndex(remembered, sha256)
+  const known = await readIndex(tarball, sha256)
   if (known !== undefined) return known
   const { entries, top } = await listTarball(tarball, deps, env)
   const entry = licenceEntry(entries)

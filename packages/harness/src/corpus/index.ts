@@ -31,13 +31,14 @@ export {
   gateSubject,
   MIN_REFERENCE_RUNS,
 } from './gate.ts'
-export type { InstallPlan, InstallRecord } from './install.ts'
+export type { InstallPlan, InstallRecord, RepoRc } from './install.ts'
 export {
   findNodeModules,
   fingerprintTree,
   installEnv,
   installPlan,
   installRepo,
+  lockRepo,
   readInstallRecord,
   reinstallOffline,
 } from './install.ts'
