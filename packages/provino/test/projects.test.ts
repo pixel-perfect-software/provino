@@ -98,6 +98,28 @@ const RHF_SHAPED: Readonly<Record<string, string>> = {
   'client/c.test.js': skip('later') + pass('hydrates'),
 }
 
+/**
+ * A project whose `runner` is a module Provino doesn't run (a lint runner, say) beside a plain one.
+ * Jest loads a project's runner only when it schedules that project's tests (`TestScheduler`), so
+ * the module, which throws when loaded, is never loaded when the project isn't selected.
+ */
+const WITH_CUSTOM_RUNNER: Readonly<Record<string, string>> = {
+  'package.json': '{"type":"commonjs"}\n',
+  'jest.config.json': JSON.stringify({
+    projects: [
+      {
+        displayName: 'lint',
+        runner: '<rootDir>/lint-runner.js',
+        testMatch: ['<rootDir>/lint/**/*.js'],
+      },
+      { displayName: 'unit', testMatch: ['<rootDir>/unit/**/*.test.js'] },
+    ],
+  }),
+  'lint-runner.js': "throw new Error('the lint runner was loaded')\n",
+  'lint/a.js': 'module.exports = 1\n',
+  'unit/a.test.js': pass('adds') + pass('subtracts'),
+}
+
 const SHAPES: readonly (readonly [string, Readonly<Record<string, string>>, number])[] = [
   ['mobx-shaped (globbed config paths)', MOBX_SHAPED, 5],
   ['react-hook-form-shaped (inline projects with displayName)', RHF_SHAPED, 3],
@@ -407,6 +429,16 @@ const SELECTIONS: readonly (readonly [
     ['--ignoreProjects', 'client', '--listTests', '--json'],
   ],
   ['a selection that names a project twice', RHF_SHAPED, ['--selectProjects', 'server', 'server']],
+  [
+    "an unselected project's custom runner is never loaded",
+    WITH_CUSTOM_RUNNER,
+    ['--selectProjects', 'unit'],
+  ],
+  [
+    "an ignored project's custom runner is never loaded",
+    WITH_CUSTOM_RUNNER,
+    ['--ignoreProjects', 'lint'],
+  ],
 ]
 
 describe('--selectProjects and --ignoreProjects (D69) against Jest 30.5.2', () => {
@@ -430,6 +462,16 @@ describe('--selectProjects and --ignoreProjects (D69) against Jest 30.5.2', () =
       )
     })
   }
+
+  // Jest would load and run the lint runner; Provino runs a project's tests itself, so a runner it
+  // doesn't know is refused, but only for a project that runs.
+  it('a selected project whose runner Provino does not run is refused, naming the runner', async () => {
+    const dir = await tree(WITH_CUSTOM_RUNNER)
+    const got = await provinoWith(dir, ['--selectProjects', 'lint'])
+    assert.equal(got.code, 1)
+    assert.match(got.stderr, /The Jest runner ".*lint-runner\.js" is not supported/)
+    assert.equal(got.statuses.size, 0)
+  })
 
   it('an empty selection is refused with Jest’s text and exit code', async () => {
     const dir = await tree(RHF_SHAPED)

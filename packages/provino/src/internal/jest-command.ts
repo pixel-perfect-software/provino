@@ -250,7 +250,13 @@ async function readProjects(
   /** Jest's `verbose`: the global config's, or any project's. */
   readonly verbose: boolean
   readonly showable: unknown
+  /** What reading the config found that holds whatever runs (the reader's, every project's warnings). */
   readonly diagnostics: readonly Diagnostic[]
+  /**
+   * Each project's own errors, in the order of `neutral`: reported only for a project that runs, as
+   * Jest loads a project's runner only when it schedules that project's tests (`TestScheduler`).
+   */
+  readonly projectErrors: readonly (readonly Diagnostic[])[]
   /**
    * The run reads no Jest config: no `--config`, no `--projects`, and the search from the working
    * directory ended at no file or at a `package.json` with no `jest` key (Jest reads `{}` there).
@@ -285,9 +291,21 @@ async function readProjects(
     const raw = await reader.load(source)
     resolved = await reader.resolve(raw, source)
   }
-  const neutral = reader.toNeutral(resolved.value)
+  // One project at a time, so each project's diagnostics stay its own.
+  const { globalConfig, configs, cacheDirectorySet } = resolved.value
+  const perProject = configs.map((config, index) =>
+    reader.toNeutral({
+      globalConfig,
+      configs: [config],
+      ...(cacheDirectorySet === undefined
+        ? {}
+        : { cacheDirectorySet: [cacheDirectorySet[index] ?? false] }),
+    }),
+  )
+  const neutral = perProject.flatMap((outcome) => outcome.value)
+  const projectDiagnostics = perProject.map((outcome) => outcome.diagnostics)
   return {
-    neutral: neutral.value,
+    neutral,
     globalConfig: resolved.value.globalConfig,
     configs: resolved.value.configs,
     cache: resolved.value.configs.every((config) => config.cache),
@@ -295,7 +313,11 @@ async function readProjects(
       resolved.value.globalConfig.verbose === true ||
       resolved.value.configs.some((config) => config.verbose === true),
     showable: { globalConfig: resolved.value.globalConfig, configs: resolved.value.configs },
-    diagnostics: [...resolved.diagnostics, ...neutral.diagnostics],
+    diagnostics: [
+      ...resolved.diagnostics,
+      ...projectDiagnostics.flatMap((list) => list.filter(({ level }) => level !== 'error')),
+    ],
+    projectErrors: projectDiagnostics.map((list) => list.filter(({ level }) => level === 'error')),
     noConfig,
   }
 }
@@ -549,6 +571,17 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     const neutrals = selecting ? chooseProjects(read.neutral, selection) : read.neutral
     const noneSelected = selecting && neutrals.length === 0
     if (selecting) await writeOut(selectionMessage(read.neutral, neutrals, selection))
+    // A project's own errors (a runner Provino doesn't run) refuse the run only when it runs:
+    // `--clearCache` loads no runner either.
+    if (
+      request.mode !== 'clear-cache' &&
+      report(
+        neutrals.flatMap((neutral) => read.projectErrors[read.neutral.indexOf(neutral)] ?? []),
+        stderr,
+      )
+    ) {
+      return usage
+    }
 
     const projects: ResolvedProject[] = []
     for (const neutral of neutrals) {
