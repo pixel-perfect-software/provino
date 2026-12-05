@@ -54,12 +54,70 @@ const RUNNER_OWN = (results: unknown): unknown =>
         })),
       )
 
+/** The fields each assertion of a results file has, sorted. */
+const ASSERTION_KEYS = (results: unknown): unknown =>
+  (Reflect.get(Object(results), 'testResults') as readonly unknown[]).flatMap((entry) =>
+    (Reflect.get(Object(entry), 'assertionResults') as readonly unknown[]).map((test) =>
+      Object.keys(Object(test)).sort(),
+    ),
+  )
+
+/** The light runner's seven fields of an assertion. */
+const LIGHT_RUNNER_KEYS = [
+  'ancestorTitles',
+  'duration',
+  'failureMessages',
+  'fullName',
+  'numPassingAsserts',
+  'status',
+  'title',
+]
+
+/** Jest's `AssertionResult` as Provino writes it (and as Jest's own runner does). */
+const ASSERTION_RESULT_KEYS = [
+  ...LIGHT_RUNNER_KEYS,
+  'failing',
+  'failureDetails',
+  'invocations',
+  'location',
+  'retryMessages',
+  'retryReasons',
+  'startAt',
+].sort()
+
+/**
+ * Holds a run whose counts and names agree with the light runner's to the golden: every capture,
+ * and of the results file each test's title and status, with the one difference left there: the
+ * fields of an assertion.
+ */
+function assertLightRunnerFields(id: string, run: RecordedRun): void {
+  const golden = run.fixture.golden.observed?.json?.['.harness-out/jest.json']
+  assert.deepEqual(testsOf(run.json['.harness-out/jest.json']), testsOf(golden), `${id}: tests`)
+  const count = testsOf(golden).length
+  assertMatchesGolden(id, run, {
+    declared: {
+      [RESULTS]: {
+        view: ASSERTION_KEYS,
+        golden: Array.from({ length: count }, () => LIGHT_RUNNER_KEYS),
+        provino: Array.from({ length: count }, () => ASSERTION_RESULT_KEYS),
+        reason:
+          "the light runner writes seven fields of an assertion; Provino writes Jest's whole AssertionResult",
+      },
+    },
+  })
+}
+
 /**
  * Holds the run to the golden: the exit code, the kept stderr lines and every test's title and
  * status. The results file differs only where the light runner reports its own counts
  * (`numPassingAsserts` is 0 for every test it ran; Provino counts the assertions).
  */
-function assertLightRunnerRun(id: string, run: RecordedRun, provinoCounts: unknown): void {
+function assertLightRunnerRun(
+  id: string,
+  run: RecordedRun,
+  provinoCounts: unknown,
+  reason = 'the light runner reports numPassingAsserts 0 for a passing test; Provino counts the assertions',
+): void {
   const golden = run.fixture.golden.observed?.json?.['.harness-out/jest.json']
   assert.deepEqual(testsOf(run.json['.harness-out/jest.json']), testsOf(golden), `${id}: tests`)
   assertMatchesGolden(id, run, {
@@ -68,8 +126,7 @@ function assertLightRunnerRun(id: string, run: RecordedRun, provinoCounts: unkno
         view: RUNNER_OWN,
         golden: testsOf(golden).map(({ title }) => ({ numPassingAsserts: 0, fullName: title })),
         provino: provinoCounts,
-        reason:
-          'the light runner reports numPassingAsserts 0 for a passing test; Provino counts the assertions',
+        reason,
       },
     },
   })
@@ -147,5 +204,40 @@ describe('a Jest config with runner: jest-light-runner, against the light runner
         fullName: title,
       })),
     )
+  })
+
+  it("cli/light-runner-process: a test file sees the worker's own process, so an env variable it sets reaches Node", async () => {
+    const id = 'cli/light-runner-process'
+    assertLightRunnerFields(id, await provinoOn(id, { parent: PARENT }))
+  })
+
+  it('cli/light-runner-todo: a todo runs as an empty test between the hooks and passes', async () => {
+    const id = 'cli/light-runner-todo'
+    const run = await provinoOn(id, { parent: PARENT })
+    assertLightRunnerRun(id, run, [
+      { numPassingAsserts: 0, fullName: 'a todo' },
+      { numPassingAsserts: 1, fullName: 'the hooks ran around the todo' },
+    ])
+  })
+
+  it('cli/light-runner-skipped-describe: a skipped describe is one pending result under its own title', async () => {
+    const id = 'cli/light-runner-skipped-describe'
+    const run = await provinoOn(id, { parent: PARENT })
+    assertLightRunnerRun(
+      id,
+      run,
+      [
+        { numPassingAsserts: 0, fullName: 'outer a skipped describe' },
+        { numPassingAsserts: 0, fullName: 'outer runs' },
+        { numPassingAsserts: 0, fullName: 'a top-level skipped describe' },
+        { numPassingAsserts: 0, fullName: 'a skipped test' },
+      ],
+      "the light runner's fullName is the title alone; Provino's joins the describe names, as Jest's does",
+    )
+  })
+
+  it('cli/light-runner-console: console output goes straight to the streams, with no console block', async () => {
+    const id = 'cli/light-runner-console'
+    assertLightRunnerFields(id, await provinoOn(id, { parent: PARENT }))
   })
 })

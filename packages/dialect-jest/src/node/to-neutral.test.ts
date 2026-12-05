@@ -357,6 +357,10 @@ test('runner: jest-light-runner and its child-process entry import natively, in 
     assert.equal(policy.core.timeouts.hook, 0, runner)
     assert.equal(policy.core.timeouts.perCall, 'ignore', runner)
     assert.deepEqual(policy.orchestrator.isolationDefault, { default: 'none', byEnvironment: {} })
+    assert.equal(policy.orchestrator.processObject, 'shared', runner)
+    assert.equal(policy.orchestrator.console, 'pass-through', runner)
+    assert.equal(policy.core.collect.todo, 'empty-test', runner)
+    assert.equal(policy.report.skippedSuite, 'one-result', runner)
   }
 })
 
@@ -368,6 +372,10 @@ test("Jest's default runner keeps the module runner and the config's timeout", a
   assert.equal(policy.module.engine, 'runner')
   assert.equal(policy.core.timeouts.test, 50)
   assert.equal(policy.core.timeouts.perCall, 'apply')
+  assert.equal(policy.orchestrator.processObject, 'per-file')
+  assert.equal(policy.orchestrator.console, 'capture')
+  assert.equal(policy.core.collect.todo, 'todo')
+  assert.equal(policy.report.skippedSuite, 'each-test')
 })
 
 test('any other runner is an error that names it and points at the compatibility page', async () => {
