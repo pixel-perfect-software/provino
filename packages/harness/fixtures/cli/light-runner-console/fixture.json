@@ -1,0 +1,17 @@
+{
+  "description": "A project whose Jest config names `runner: 'jest-light-runner'` and a test that writes with `console.log`, `console.warn` and the two streams. The light runner installs no console capture (its result's `console` is `null`), so each write goes straight to the worker's own stdout or stderr, which reach Jest's: `console.log` and `process.stdout` on stdout, `console.warn` and `process.stderr` on stderr, with no console block from the reporter. Read by `provino`'s `jest-light-runner.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "runner": "jest-light-runner"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stdout", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|^ +console\\.|^a (console|process)\\.",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
