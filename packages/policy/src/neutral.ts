@@ -316,6 +316,8 @@ export const neutralPolicy: Policy = deepFreeze({
     // Ours (#227): a window file's queued one-shot work runs while its window is there, and what is
     // left is cleared when it closes, so none of it throws into the next file's tests.
     windowFileWork: 'drain-then-cancel',
+    // Ours: a native worker sets no variable for its number.
+    workerIdVariable: null,
     passWithNoTests: false,
     exitCodes: { failure: 1, noTests: 1, unhandled: 1, usage: 2 },
     unhandledErrors: 'fail-run',
