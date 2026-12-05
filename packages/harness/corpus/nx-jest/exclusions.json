@@ -1,0 +1,34 @@
+{
+  "rules": [
+    {
+      "id": "jest-30-4-resolve-paths-mapper/get-jest-projects",
+      "reason": "The reference ran the project's own Jest 30.3.0, Provino follows Jest 30.5.2: Jest 30.4.0 applies moduleNameMapper inside require.resolve(id, { paths }), so the project's mock for yargs-parser, which calls require.resolve('yargs-parser', { paths }), resolves to itself and fails with \"(0 , _yargsparser.default) is not a function\". These tests fail only for that version difference.",
+      "kinds": [
+        "file-status",
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest/src/utils/config/get-jest-projects.spec.ts*",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "jest-30-4-resolve-paths-mapper/remove-deprecated-executors",
+      "reason": "The reference ran the project's own Jest 30.3.0, Provino follows Jest 30.5.2: Jest 30.4.0 applies moduleNameMapper inside require.resolve(id, { paths }), so the project's mock for yargs-parser, which calls require.resolve('yargs-parser', { paths }), resolves to itself and fails with \"(0 , _yargsparser.default) is not a function\". These tests fail only for that version difference.",
+      "kinds": [
+        "file-status",
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest/src/migrations/update-24-0-0/remove-deprecated-executors.spec.ts*",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    }
+  ]
+}
