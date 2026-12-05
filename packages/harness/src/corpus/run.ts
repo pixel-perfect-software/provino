@@ -133,6 +133,15 @@ function corepackEnv(runDirectory: string): Record<string, string> {
   }
 }
 
+/**
+ * pnpm's pre-run dependency check (its default `verify-deps-before-run: install`) decides a cloned
+ * tree is out of sync and spawns `pnpm install`, which cannot work offline: the harness already
+ * installed the tree with the repository's frozen install and holds it to a fingerprint, so a run
+ * never lets the manager reinstall. pnpm reads this variable over the setting (and sets it itself for
+ * some child processes). Yarn and npm run no install before `run`, so they get nothing.
+ */
+const NO_PNPM_DEPS_CHECK: Record<string, string> = { pnpm_config_verify_deps_before_run: 'false' }
+
 /** Single-quotes a string for a POSIX shell. */
 function shQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`
@@ -540,6 +549,7 @@ export async function runReference(
       prepareEnv = {
         ...env,
         ...corepackEnv(dir),
+        ...(repo.install.name === 'pnpm' ? NO_PNPM_DEPS_CHECK : {}),
         PATH: [binDir, env.PATH].filter((part) => part !== undefined).join(path.delimiter),
       }
     }
