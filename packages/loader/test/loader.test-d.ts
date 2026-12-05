@@ -4,6 +4,7 @@ import {
   createCoordinatorLoader,
   createLoader,
   createProjectLoader,
+  installSourceMappedStacks,
   type LoaderError,
   type LoaderErrorCode,
   NO_REEVALUATION,
@@ -11,6 +12,7 @@ import {
   type ProjectLoaderOptions,
   type ReevaluateKey,
   reevaluatesExternals,
+  type StackOptions,
 } from '@provino/loader'
 import {
   buildThirdPartyGraph,
@@ -155,3 +157,10 @@ export const _on: typeof NO_REEVALUATION = {
   reevaluateHookingExternals: true,
   reevaluatePatchingExternals: false,
 }
+
+// The stack formatter: the runner's own files (`ModulePolicy.stackRunnerFrames`).
+expectTypeOf<StackOptions['runnerFile']>().toEqualTypeOf<((file: string) => boolean) | undefined>()
+expectTypeOf(installSourceMappedStacks).returns.toEqualTypeOf<() => void>()
+// @ts-expect-error a file's answer is a boolean
+const wordy: StackOptions = { runnerFile: (file: string) => file }
+void wordy

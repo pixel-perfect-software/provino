@@ -5,6 +5,7 @@
 import type { Golden } from '../../golden.ts'
 import { type Claims, corpus, each, golden, inert, own, pending } from '../evidence.ts'
 import {
+  capturedFile,
   fileErrorOf,
   JEST_RUNTIME_MODULE,
   ObservationError,
@@ -34,6 +35,11 @@ function observedMessage(g: Golden, id: string): string {
     throw new ObservationError(`${g.suite} (${g.runner}) "${id}" recorded no error message`)
   }
   return message
+}
+
+/** What `cli/stack-runner-frames`' test file found, by where it looked (`frames.json`). */
+function stackFramesOf(g: Golden): Readonly<Record<string, unknown>> {
+  return JSON.parse(capturedFile(g, 'frames.json')) as Readonly<Record<string, unknown>>
 }
 
 /**
@@ -212,6 +218,20 @@ export const moduleClaims: Claims = {
           : 'engine',
     }),
     pending('T11.16', 'no Vitest fixture records a failing frame'),
+  ),
+  // What a project's own stack walk finds below its code, once a dev warning's filter has dropped
+  // the runner's, Node's and the engine's frames: a frame outside the project is one of the
+  // runner's own it could not drop.
+  'module.stackRunnerFrames': each(
+    golden('cli/stack-runner-frames', {
+      read: (g) =>
+        Object.values(stackFramesOf(g)).some(
+          (frames) => Array.isArray(frames) && frames.includes('<outside>'),
+        )
+          ? 'keep'
+          : 'hide',
+    }),
+    pending('T11.16', 'no Vitest fixture reads a stack below a test'),
   ),
   // A `globalSetup` patches Node's loader in the process the tests run in; each test's title holds
   // what an installed package's own `require`s got: the files on disk (the patches reached none of

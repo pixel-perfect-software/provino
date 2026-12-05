@@ -255,6 +255,15 @@ export interface ModulePolicy {
   readonly stackFrameNames: 'mapped-name' | 'engine'
   // T11.16 records the Vitest value.
   /**
+   * What a stack the project reads (`new Error().stack`, a caught error's) keeps of the runner's
+   * own frames. `hide`: below the first frame that is not the runner's, each of the runner's frames
+   * is left out; the frames above it, and every frame of the project, of Node and of a dependency,
+   * stay. `keep`: every frame stays. Jest: `hide` (recorded: `cli/stack-runner-frames`). Vitest:
+   * `keep`, not recorded yet. Neutral: `keep`.
+   */
+  readonly stackRunnerFrames: 'hide' | 'keep'
+  // T11.16 records the Vitest value.
+  /**
    * What a shared external's native load sees of the patches the process's own code made to
    * Node's CommonJS loader (`Module.prototype.require`, `Module._load`, `Module._resolveFilename`;
    * Next.js's require hook, which next/jest's config and transformer install, patches two). `apply`:

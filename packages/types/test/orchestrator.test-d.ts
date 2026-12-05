@@ -401,6 +401,11 @@ expectTypeOf<EnvironmentSetupContext<unknown>['windowIntrinsics']>().toEqualType
 // @ts-expect-error the roots are the worker's or the window's: there is no third realm
 const realmIntrinsics: WindowIntrinsics = 'realm'
 
+// The `Error.stackTraceLimit` a worker sets: a number, or `null` for the process's own.
+expectTypeOf<OrchestratorPolicy['stackTraceLimit']>().toEqualTypeOf<number | null>()
+// @ts-expect-error the process's own limit is `null`, never `undefined`
+const undefinedTraceLimit: OrchestratorPolicy['stackTraceLimit'] = undefined
+
 export {
   bad,
   badCoverage,
@@ -427,6 +432,7 @@ export {
   textLimit,
   undefinedDialect,
   undefinedHash,
+  undefinedTraceLimit,
   unknownCall,
   vitestWorker,
   wrongArgs,

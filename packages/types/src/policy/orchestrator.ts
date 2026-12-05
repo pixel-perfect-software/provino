@@ -270,6 +270,14 @@ export interface OrchestratorPolicy {
    * the dialect cancels itself); Vitest `outlives-file` (its value before the key).
    */
   readonly windowFileWork: 'drain-then-cancel' | 'outlives-file'
+  // T11.16 records the Vitest value.
+  /**
+   * The `Error.stackTraceLimit` a worker sets as it boots, before any file loads, and puts back
+   * when it stops; `null` leaves the process's own. Jest: `100` (recorded:
+   * `cli/stack-runner-frames`). Vitest: `null`, not recorded yet. Neutral: `null` (speed: V8
+   * captures 10 frames for each error).
+   */
+  readonly stackTraceLimit: number | null
   /**
    * The environment variable that holds the worker's number (`WorkerInit.workerNumber`), set in the
    * worker's `process.env` before its first file loads, or `null` for none. Jest:

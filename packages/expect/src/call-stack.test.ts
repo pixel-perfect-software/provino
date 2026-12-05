@@ -65,6 +65,46 @@ describe('matcherCallStack', () => {
     )
   })
 
+  test('a formatter that leaves the engine’s frames out of `.stack` changes nothing it reads', () => {
+    // The worker's formatter under `ModulePolicy.stackRunnerFrames: 'hide'` drops the runner's
+    // frames below a project's first one, the engine's among them, and carries its frame mapper.
+    const engineFrame = /\b(?:throwingMatcher|__EXTERNAL_MATCHER_TRAP__)\b/
+    const previous = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+    Error.prepareStackTrace = Object.assign(
+      (error: Error, sites: NodeJS.CallSite[]) =>
+        [String(error), ...sites.map((site) => `    at ${String(site)}`)]
+          .filter((line) => !engineFrame.test(line))
+          .join('\n'),
+      { [Symbol.for('provino.mapCallSites')]: (sites: readonly NodeJS.CallSite[]) => sites },
+    )
+    try {
+      const expect = engine()
+      const stacks: string[] = []
+      const passed = { pass: true, message: () => '' }
+      expect.extend({
+        taken() {
+          stacks.push(matcherCallStack(undefined)())
+          return passed
+        },
+        nested() {
+          ;(expect(1) as unknown as Custom).taken()
+          return passed
+        },
+      })
+      function usersNestedCall() {
+        ;(expect(1) as unknown as Custom).nested()
+      }
+      usersNestedCall()
+      assert.match(
+        stacks[0]?.split('\n')[0] ?? '',
+        /at Object\.nested .*call-stack\.test\.ts|at nested .*call-stack\.test\.ts/,
+      )
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
+      else Object.defineProperty(Error, 'prepareStackTrace', previous)
+    }
+  })
+
   test('under `.resolves`/`.rejects` it is the error made at the call', () => {
     const error = new Error('at the call')
     assert.equal(matcherCallStack(error)(), error.stack)

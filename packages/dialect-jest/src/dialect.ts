@@ -318,6 +318,8 @@ export const jestPolicy: PolicyOverrides = {
     reevaluatePatchingExternals: true,
     // jest-source-map names a frame after the map's name at its own position (`cli/failure-frames`).
     stackFrameNames: 'mapped-name',
+    // A project's stack walk meets none of the runner's frames below its code (`cli/stack-runner-frames`).
+    stackRunnerFrames: 'hide',
     // jest-runtime loads a test's modules itself, so a patch of Node's loader made outside the test
     // files (Next.js's require hook) reaches none of them (`cli/module-patch-outer-realm`).
     nativeLoadPatches: 'skip',
@@ -470,6 +472,8 @@ export const jestPolicy: PolicyOverrides = {
     // Ours (#227): a Jest project's window is its own environment class (D44), whose timers the
     // dialect cancels with the window itself (`runtime/window-timers.ts`).
     windowFileWork: 'outlives-file',
+    // jest-runner sets `Error.stackTraceLimit` to 100 in every test file's process (`cli/stack-runner-frames`).
+    stackTraceLimit: 100,
     // jest-runner sets `JEST_WORKER_ID = '1'` in band and jest-worker gives each worker its 1-based
     // slot (`env/worker-id-in-band`, `env/worker-id-pool`).
     workerIdVariable: 'JEST_WORKER_ID',

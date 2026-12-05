@@ -1,0 +1,14 @@
+{
+  "description": "What `new Error().stack` holds below a project's own code once a dev-warning helper's usual filter has dropped Jest's frames (`node_modules/jest*`, `node_modules/@jest/*`), Node's (`node:internal/`) and the engine's (`(<anonymous>)`, `(native)`): below a test file's top level, a describe body, each hook, a test body, the rest of an async test after an `await`, a module's top level required from a test, and a `setTimeout` callback; and `Error.stackTraceLimit` at the top level and in a test (jest-runner 30.5.2's `runTest` sets it to 100 in every test file's process, a worker's and an in-band run's: `src/runTest.ts` L279, built into `build/testWorker.js` and `build/index.js` at L239). A frame in the project is its root-relative file and line, any other frame `<outside>`. The test file writes what it found to `frames.json` in `afterAll`. A black-box run, read by `provino`'s `stack-runner-frames.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr", "file:frames.json"],
+    "keepLines": "^(PASS|FAIL) |^(Tests):"
+  }
+}

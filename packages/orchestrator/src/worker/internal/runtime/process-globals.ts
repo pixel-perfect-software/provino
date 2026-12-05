@@ -156,3 +156,49 @@ export function listenInPlaceOfOuter(target: ListenerTarget, listen: () => () =>
     }
   }
 }
+
+/** Who holds `Error.stackTraceLimit`: how many workers, what it was before the first, and the last value set. */
+interface TraceLimitHold {
+  count: number
+  readonly saved: PropertyDescriptor | undefined
+  value: number
+}
+
+/**
+ * The workers of this module's copy that hold `Error.stackTraceLimit` now (`setStackTraceLimit`).
+ * Module state on purpose: the limit is one setting of the process, so the record of who set it is
+ * one too.
+ */
+let traceLimitHold: TraceLimitHold | undefined
+
+/**
+ * Sets `Error.stackTraceLimit` to `limit` (`OrchestratorPolicy.stackTraceLimit`) and returns the
+ * function that undoes it. Several workers in one process (an inline pool's projects, a worker
+ * inside another one's process) share one record, so the limit stays set until the last of them is
+ * undone, in whatever order, and only then is the descriptor found before the first put back, and
+ * only if the value is still the last one a worker set (a test's own change stays). Calling the
+ * undo twice does nothing more.
+ * @internal
+ */
+export function setStackTraceLimit(limit: number): () => void {
+  const hold: TraceLimitHold = traceLimitHold ?? {
+    count: 0,
+    saved: Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit'),
+    value: limit,
+  }
+  traceLimitHold = hold
+  hold.count++
+  hold.value = limit
+  Error.stackTraceLimit = limit
+  let undone = false
+  return () => {
+    if (undone) return
+    undone = true
+    hold.count--
+    if (hold.count > 0) return
+    if (traceLimitHold === hold) traceLimitHold = undefined
+    if (Error.stackTraceLimit !== hold.value) return
+    if (hold.saved === undefined) Reflect.deleteProperty(Error, 'stackTraceLimit')
+    else Reflect.defineProperty(Error, 'stackTraceLimit', hold.saved)
+  }
+}
