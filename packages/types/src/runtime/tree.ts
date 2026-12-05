@@ -161,6 +161,13 @@ export interface SerializedError {
   readonly cause?: SerializedError
   /** The errors of an `AggregateError`, serialized. */
   readonly errors?: readonly SerializedError[]
+  /**
+   * What a `cause` or an aggregated entry was when it was no error: `'string'` for a string,
+   * `'other'` for any other value (`null`, a number, a plain object), in which case `message` is
+   * its string form. Absent for an error and for the thrown value itself. A reporter that follows
+   * only the causes a runner shows reads this instead of guessing from `message`.
+   */
+  readonly valueKind?: 'string' | 'other'
   // T7.6.
   /**
    * The diff a dialect's runner shows under the message, as text: the thrown value's own string
