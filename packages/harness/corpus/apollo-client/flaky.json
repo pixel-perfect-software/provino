@@ -1,19 +1,6 @@
 {
-  "keys": [
-    "src/link/http/__tests__/HttpLink.ts::HttpLink › Multipart responses › subscriptions › whatwg stream bodies#0",
-    "src/link/http/__tests__/HttpLink.ts::HttpLink › Multipart responses › subscriptions › whatwg stream bodies#1",
-    "src/link/http/__tests__/HttpLink.ts::HttpLink › Multipart responses › subscriptions › whatwg stream bodies#2",
-    "src/react/hooks/__tests__/useLoadableQuery.test.tsx::works with startTransition to change variables#0",
-    "src/react/hooks/__tests__/useSuspenseQuery.test.tsx::useSuspenseQuery › `refetch` works with startTransition to allow React to show stale UI until finished suspending#0"
-  ],
+  "keys": [],
   "assertionCounts": [
-    "src/__tests__/local-state/resolvers.ts::Basic resolver capabilities › should not run resolvers without @client directive (issue #9571)#0",
-    "src/__tests__/local-state/resolvers.ts::Basic resolver capabilities › should not run resolvers without @client directive (issue #9571)#1",
-    "src/__tests__/local-state/resolvers.ts::Basic resolver capabilities › should not run resolvers without @client directive (issue #9571)#2"
-  ],
-  "console": {
-    "src/react/hooks/__tests__/useLoadableQuery.test.tsx": [
-      "stderr: The current testing environment is not configured to support act(...)"
-    ]
-  }
+    "src/__tests__/local-state/resolvers.ts::Basic resolver capabilities › should not run resolvers without @client directive (issue #9571)#1"
+  ]
 }
