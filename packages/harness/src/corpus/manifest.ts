@@ -85,7 +85,24 @@ export interface CorpusSubject {
   readonly provinoRefuses?: readonly RefusedFlag[]
   /** A deadline for one run (default: 30 minutes). */
   readonly timeoutMs?: number
+  /**
+   * Titles that differ between runs by a generated value, masked when the subject's stored runs
+   * are read, so a test is the same test in every run. The runs on disk are not changed.
+   */
+  readonly titleMasks?: readonly TitleMask[]
   readonly note?: string
+}
+
+/**
+ * A test file whose titles carry a value that changes every run (a random number, a timestamp):
+ * every match of `pattern` in the file's titles reads as `<masked>` (`applyTitleMasks`).
+ * @public
+ */
+export interface TitleMask {
+  /** A test file, relative to the repository root, as a run's `file` names it. */
+  readonly file: string
+  /** JavaScript regular expression source, applied globally to each title of the path. */
+  readonly pattern: string
 }
 
 /**
@@ -382,6 +399,27 @@ function checkRefused(
   }
 }
 
+function titleMaskOf(value: unknown, at: string, source: string): TitleMask {
+  const mask = record(value, at, source)
+  onlyKeys(mask, ['file', 'pattern'], at, source)
+  const file = relativePath(mask.file, `${at}.file`, source, false)
+  const pattern = text(mask.pattern, `${at}.pattern`, source)
+  let compiled: RegExp
+  try {
+    compiled = new RegExp(pattern, 'g')
+  } catch (cause) {
+    throw invalid(source, `${at}.pattern`, `is not a regular expression: ${errorMessage(cause)}`)
+  }
+  if (compiled.test('')) {
+    throw invalid(
+      source,
+      `${at}.pattern`,
+      'must not match the empty string (a zero-width match masks nothing and counts as unused)',
+    )
+  }
+  return { file, pattern }
+}
+
 function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
   const subject = record(value, at, source)
   onlyKeys(
@@ -400,6 +438,7 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
       'referenceCountsAssertions',
       'provinoRefuses',
       'timeoutMs',
+      'titleMasks',
       'note',
     ],
     at,
@@ -456,6 +495,12 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
   ) {
     throw invalid(source, `${at}.referenceCountsAssertions`, 'must be true or false')
   }
+  const titleMasks =
+    subject.titleMasks === undefined
+      ? []
+      : arrayOf(subject.titleMasks, `${at}.titleMasks`, source, (item, where) =>
+          titleMaskOf(item, where, source),
+        )
   return {
     id: matching(subject.id, ID, `${at}.id`, 'a lowercase id (a-z, 0-9, -)', source),
     cwd: relativePath(subject.cwd, `${at}.cwd`, source, true),
@@ -478,6 +523,7 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
     ...(subject.referenceCountsAssertions === false ? { referenceCountsAssertions: false } : {}),
     ...(refused.length === 0 ? {} : { provinoRefuses: refused }),
     ...(subject.timeoutMs === undefined ? {} : { timeoutMs: subject.timeoutMs }),
+    ...(titleMasks.length === 0 ? {} : { titleMasks }),
     ...optionalText(subject.note, `${at}.note`, source),
   }
 }

@@ -608,6 +608,27 @@ test('flaky, self-diff and gate take one subject of a repository whose other sub
   )
 })
 
+test('flaky, self-diff and gate refuse a title mask that matches no title in the first run, naming the subject, file and pattern', async () => {
+  const h = await setup()
+  await recordInstall(h)
+  await h.run('run', REPO, '--runs', '3')
+  const root = JSON.parse(await readFile(defaultManifestPath(), 'utf8'))
+  const entry = root.repos.find((candidate: { id: string }) => candidate.id === REPO)
+  entry.subjects[0].titleMasks = [{ file: 'src/a.test.js', pattern: 'no such title' }]
+  const file = path.join(await tempDir('cmd-masks'), 'manifest.json')
+  await writeFile(file, JSON.stringify(root, null, 2))
+  h.env.manifestPath = file
+  for (const action of ['flaky', 'self-diff', 'gate']) {
+    h.err.length = 0
+    const args = action === 'flaky' ? [] : ['--today', TODAY]
+    assert.equal(await h.run(action, REPO, ...args), 1, action)
+    assert.match(
+      text(h.err),
+      /jest-extended: titleMasks entry for src\/a\.test\.js with pattern no such title matched no title/,
+    )
+  }
+})
+
 /** The runs a candidate test needs: reference runs on disk, a flaky list, a candidate that fails `b`. */
 async function setupRead(
   consoleTexts: { readonly reference: readonly string[]; readonly candidate: readonly string[] } = {

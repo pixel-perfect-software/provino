@@ -362,6 +362,12 @@
               "cwd": "."
             }
           ],
+          "titleMasks": [
+            {
+              "file": "test/unitCases/WasmHashes.unittest.js",
+              "pattern": "(?<=fuzzy )\\[[0-9,]*\\]"
+            }
+          ],
           "note": "Root `test` runs `test:base`, which is `node --expose-gc --max-old-space-size=4096 --experimental-vm-modules --trace-deprecation node_modules/jest-cli/bin/jest --workerIdleMemoryLimit=512MB --logHeapUsage`; the node flags are expressed as NODE_OPTIONS here (I am not sure Node accepts --expose-gc through NODE_OPTIONS; if not, the runner invocation must pass them as node arguments). The one deliberate change to the script is `--testPathIgnorePatterns <rootDir>/test/specCases/`: those suites need git submodules that are empty in the tarball (see skipped), so a faithful `yarn test` would fail on them. The remaining testMatch in jest.config.js is test/*.test.js, *.basictest.js, *.longtest.js (about 36 files, each driving thousands of generated cases from test/cases, test/configCases, test/statsCases, test/watchCases, test/hotCases) and test/unitCases/**/*.unittest.js (about 158 files). Counts are by file name. jest.config.js has globalSetup/globalTeardown (test/harness), a custom testEnvironment (test/harness/patch-node-env.js), a snapshotResolver, `prettierPath: prettier-2`, and a `--parts=<n>` switch that turns the config into n Jest projects (CI uses it only for spec jobs; not used here). The prepare step reproduces what `yarn setup` (setup/setup.js, non-interactive path) does after the install: a symlink node_modules/webpack -> .. so tests that require('webpack') resolve to the checkout; CI does the same with `yarn link` and `yarn link webpack`. I did not verify that every test needs it. Integration cases that run in a browser (web target) use Playwright Chrome (`yarn setup:browsers chrome`, CI caches ~/.cache/ms-playwright); I could not tell whether those tests skip or fail without the browser, so some may need a browser install before the run. The `unit` and `integration` CI jobs call `cover:unit` or `test:integration` with --ci, and the integration job also upgrades enhanced-resolve and other webpack deps from git main on some matrix legs (not reproduced). Jest 30.5.2 from yarn.lock (`jest@^30.3.0` and `jest-cli@^30.3.0`). .npmrc/.yarnrc set ignore-engines. Node: lts/* in CI."
         }
       ]

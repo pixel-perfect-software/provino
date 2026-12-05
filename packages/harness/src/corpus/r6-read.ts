@@ -2,7 +2,7 @@
 // subject's first reference run through `diffRuns`, with the subject's own exclusions and flaky
 // list and R2's limits left to the commands that judge. It is informational: it reports parity,
 // never passes or fails it.
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { NormalizedRun } from '@provino/types'
 import {
@@ -18,11 +18,11 @@ import {
 import { HarnessError } from '../errors.ts'
 import { scopedTo, usedRuleIds } from '../internal/diff-bars.ts'
 import { testKey } from '../normalize.ts'
-import { parseNormalizedRun } from '../parse-normalized-run.ts'
 import { readSubjectInputs } from './files.ts'
 import type { CorpusSubject } from './manifest.ts'
 import { candidateRunDir, type RepoPaths } from './paths.ts'
 import { hasRun, runFile } from './run.ts'
+import { readSubjectRun } from './title-masks.ts'
 
 /** The reference run a candidate is read against. */
 export const REFERENCE_RUN = 1
@@ -132,7 +132,7 @@ function figure(matched: number, whole: number): string {
  */
 export async function candidateParity(
   paths: RepoPaths,
-  subject: Pick<CorpusSubject, 'id' | 'referenceCountsAssertions'>,
+  subject: Pick<CorpusSubject, 'id' | 'titleMasks' | 'referenceCountsAssertions'>,
   n: number,
   today: string,
   corpusDir?: string,
@@ -145,8 +145,8 @@ export async function candidateParity(
   }
   const refFile = runFile(paths, subject.id, REFERENCE_RUN)
   const candFile = runFile(paths, subject.id, n, 'provino')
-  const ref = parseNormalizedRun(await readFile(refFile, 'utf8'), refFile)
-  const cand = parseNormalizedRun(await readFile(candFile, 'utf8'), candFile)
+  const { run: ref } = await readSubjectRun(refFile, subject)
+  const { run: cand } = await readSubjectRun(candFile, subject)
   const {
     exclusions,
     compareAssertionCounts,

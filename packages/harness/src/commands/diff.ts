@@ -2,6 +2,7 @@
 import type { NormalizedRun } from '@provino/types'
 import { readSubjectInputs } from '../corpus/files.ts'
 import { readCorpusManifest } from '../corpus/manifest.ts'
+import { applyTitleMasks } from '../corpus/title-masks.ts'
 import { DIFF_KINDS, diffRuns, type ExclusionRule, type ParityReport } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
 import { parseExclusions, parseFlakyList } from '../exclusions.ts'
@@ -49,8 +50,13 @@ async function readInputs(
         `--suite ${command.suite} is not a subject in the corpus manifest`,
       )
     }
-    // As `corpus self-diff` and `gate` do: a missing flaky list is an error, not an empty list.
-    return { ref, cand, ...(await readSubjectInputs(subject, today, options.corpusDir)) }
+    // As `corpus self-diff` and `gate` do: a missing flaky list is an error, not an empty list,
+    // and the subject's title masks apply to both runs.
+    return {
+      ref: applyTitleMasks(ref, subject.titleMasks).run,
+      cand: applyTitleMasks(cand, subject.titleMasks).run,
+      ...(await readSubjectInputs(subject, today, options.corpusDir)),
+    }
   }
   const exclusions =
     command.exclusions === undefined

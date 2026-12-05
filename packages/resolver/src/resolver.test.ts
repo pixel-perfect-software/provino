@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { ModuleMapper, ResolveContext } from '@provino/types'
+import { ResolverFactory } from 'oxc-resolver'
 import { afterAll, test } from 'provino'
 import { createResolver } from './resolver.ts'
 
@@ -245,4 +246,119 @@ test('platforms: a custom resolver is handed the platform extensions first, as j
   })
   resolver.resolve('./anything', context(join(root, 'main.ts')))
   assert.deepEqual(seen, ['.ios.js', '.ios.ts', '.native.js', '.native.ts', '.js', '.ts'])
+})
+
+test('fromDirectory: the lookup starts in that directory, skips the mappers, and lookupPaths replace modulePaths', () => {
+  const root = writeTree({
+    'app/main.ts': '',
+    'store/node_modules/hidden/index.js': '',
+    'store/jest/package.json': '{}',
+    'config/tsconfig.json': '{}',
+    'vendor/self-pkg/index.js': '',
+    'mapped.ts': '',
+  })
+  const mapper: ModuleMapper = {
+    id: 'map',
+    map: (specifier) =>
+      specifier === 'hidden'
+        ? { candidates: [join(root, 'mapped.ts')], onMiss: 'error', rule: 'hidden' }
+        : null,
+  }
+  const resolver = createResolver({ root, mappers: [mapper], extensions: EXTENSIONS })
+  const importer = join(root, 'app/main.ts')
+  const from = (fromDirectory: string, lookupPaths?: readonly string[]): ResolveContext => ({
+    ...context(importer, 'require'),
+    fromDirectory,
+    ...(lookupPaths === undefined ? {} : { lookupPaths }),
+  })
+  const pathOf = (result: ReturnType<typeof resolver.resolve>) =>
+    result.type === 'file' ? result.path : result.type
+
+  // Without it the mapper answers; from a directory it is skipped and the walk starts there.
+  assert.equal(
+    pathOf(resolver.resolve('hidden', context(importer, 'require'))),
+    join(root, 'mapped.ts'),
+  )
+  assert.equal(
+    pathOf(resolver.resolve('hidden', from(join(root, 'store/jest')))),
+    join(root, 'store/node_modules/hidden/index.js'),
+  )
+  assert.equal(
+    pathOf(resolver.resolve('./tsconfig.json', from(join(root, 'config')))),
+    join(root, 'config/tsconfig.json'),
+  )
+  // A bare name in the directory itself is found only when the directory is a lookup path.
+  assert.equal(pathOf(resolver.resolve('self-pkg', from(join(root, 'vendor')))), 'not-found')
+  assert.equal(
+    pathOf(resolver.resolve('self-pkg', from(join(root, 'vendor'), [join(root, 'vendor')]))),
+    join(root, 'vendor/self-pkg/index.js'),
+  )
+  const miss = resolver.resolve('nowhere', from(join(root, 'vendor'), [join(root, 'vendor')]))
+  assert.equal(miss.type === 'not-found' && miss.importer, importer)
+})
+
+test('fromDirectory: a custom resolver gets the directory as basedir and lookupPaths as paths', () => {
+  const root = writeTree({ 'app/main.ts': '', 'lib/x.ts': '' })
+  const seen: { basedir: string; paths: readonly string[] | undefined }[] = []
+  const resolver = createResolver({
+    root,
+    mappers: [],
+    extensions: EXTENSIONS,
+    modulePaths: [join(root, 'configured')],
+    custom: (path, options) => {
+      seen.push({ basedir: options.basedir, paths: options.paths })
+      return options.defaultResolver(path, options)
+    },
+  })
+  const importer = join(root, 'app/main.ts')
+  const result = resolver.resolve('./x.ts', {
+    ...context(importer, 'require'),
+    fromDirectory: join(root, 'lib'),
+    lookupPaths: [join(root, 'lib')],
+  })
+  assert.equal(result.type === 'file' && result.path, join(root, 'lib/x.ts'))
+  resolver.resolve('./main.ts', context(importer, 'require'))
+  assert.deepEqual(seen, [
+    { basedir: join(root, 'lib'), paths: [join(root, 'lib')] },
+    { basedir: join(root, 'app'), paths: [join(root, 'configured')] },
+  ])
+})
+
+test('lookupPaths: a clone is made only after the walk up misses, and only the last few lists keep one', () => {
+  const root = writeTree({ 'app/main.ts': '', 'node_modules/near/index.js': '' })
+  const resolver = createResolver({ root, mappers: [], extensions: EXTENSIONS })
+  const importer = join(root, 'app/main.ts')
+  const lookup = (name: string, directory: string): ReturnType<typeof resolver.resolve> =>
+    resolver.resolve(name, {
+      ...context(importer, 'require'),
+      fromDirectory: directory,
+      lookupPaths: [directory],
+    })
+  const original = ResolverFactory.prototype.cloneWithOptions
+  let clones = 0
+  ResolverFactory.prototype.cloneWithOptions = function (
+    ...args: Parameters<typeof original>
+  ): ReturnType<typeof original> {
+    clones += 1
+    return original.apply(this, args)
+  }
+  try {
+    // The walk up finds it: no clone is made for the list, however many lists there are.
+    for (let i = 0; i < 40; i += 1) assert.equal(lookup('near', join(root, `d${i}`)).type, 'file')
+    const found = clones
+    // A miss asks the list's clone, which is kept for a while and then dropped.
+    for (let i = 0; i < 40; i += 1)
+      assert.equal(lookup('nowhere', join(root, `d${i}`)).type, 'not-found')
+    const afterMisses = clones
+    assert.ok(
+      afterMisses - found <= 40 * 2,
+      'at most a list clone and its condition clone per miss',
+    )
+    lookup('nowhere', join(root, 'd39'))
+    assert.equal(clones, afterMisses, 'the latest list is kept')
+    lookup('nowhere', join(root, 'd0'))
+    assert.ok(clones > afterMisses, 'the first list was dropped once many others came after it')
+  } finally {
+    ResolverFactory.prototype.cloneWithOptions = original
+  }
 })

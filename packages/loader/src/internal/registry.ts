@@ -14,9 +14,10 @@
 // mocked edge can be pending (`awaitFactory`). Each wrapper passes its mode to its edges, so a sync
 // edge never binds a Promise: it refuses with `ERR_REQUIRE_ASYNC_MODULE` instead.
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
+import { createRequire, isBuiltin } from 'node:module'
+import { dirname, isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { inspect } from 'node:util'
 import type {
   MaterializeOptions,
   ModuleId,
@@ -56,6 +57,7 @@ import {
   type Records,
   recordFor,
   requireRefused,
+  resolveFromPaths,
   resolveOrMissing,
   resolveTarget,
   scopeOf,
@@ -132,6 +134,22 @@ interface ModuleObject {
   readonly filename: string
   exports: unknown
   loaded: boolean
+}
+
+/**
+ * What Jest's `require.resolve` loops over for `options.paths`: nothing when it is falsy, the
+ * array itself, or whatever an iterable (a string, by character) yields; `TypeError` otherwise.
+ */
+function importerPaths(paths: unknown): readonly unknown[] | undefined {
+  if (!paths) return undefined
+  if (Array.isArray(paths)) return paths
+  if (
+    (typeof paths === 'string' || typeof paths === 'object') &&
+    typeof (paths as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function'
+  ) {
+    return Array.from(paths as Iterable<unknown>)
+  }
+  throw new TypeError('options.paths is not iterable')
 }
 
 function newModuleObject(record: ModuleRecord): ModuleObject {
@@ -1266,8 +1284,40 @@ export class Registry {
     const native = createRequire(record.path)
     const require = ((specifier: string) =>
       this.requireFrom(specifier, record.path, record)) as NodeJS.Require
-    const resolve = ((specifier: string) => {
-      const target = resolveTarget(this.#state, specifier, record.path, 'require')
+    const resolve = ((specifier: string, options?: { readonly paths?: unknown }) => {
+      const paths = options?.paths
+      const fromImporter = this.#state.options.policy.requireResolvePaths === 'importer-relative'
+      if (!fromImporter && paths !== undefined) {
+        // Node answers a builtin before `paths` is read, and then wants an array.
+        if (isBuiltin(specifier)) return specifier
+        if (!Array.isArray(paths)) {
+          throw Object.assign(
+            new TypeError(`The property 'options.paths' is invalid. Received ${inspect(paths)}`),
+            { code: 'ERR_INVALID_ARG_VALUE' },
+          )
+        }
+      }
+      // `paths` are starting points of their own; an absolute name needs none. Jest takes any
+      // truthy `paths` there and iterates it (a string by character).
+      const listed = isAbsolute(specifier)
+        ? undefined
+        : fromImporter
+          ? importerPaths(paths)
+          : Array.isArray(paths)
+            ? paths
+            : undefined
+      const target =
+        listed !== undefined
+          ? resolveFromPaths(
+              this.#state,
+              specifier,
+              record.path,
+              listed.map(String),
+              Array.isArray(paths),
+            )
+          : resolveTarget(this.#state, specifier, record.path, 'require')
+      // A builtin found through `paths` answers with the name as written, as Jest's does.
+      if (listed !== undefined && target.kind === 'builtin') return specifier
       return target.kind === 'external' ? target.path : target.id
     }) as NodeJS.RequireResolve
     resolve.paths = native.resolve.paths

@@ -22,6 +22,19 @@ export interface ResolveContext {
   readonly kind: ResolveKind
   /** Environment conditions; the kind's own condition is appended by the resolver. */
   readonly conditions: readonly string[]
+  /**
+   * Resolve from this absolute directory instead of the importer's (`require.resolve`'s `paths`):
+   * a relative specifier is taken from it, a bare one walks up its `node_modules`, and a custom
+   * resolver gets it as `basedir`. The mappers are skipped: a caller that wants a name mapper's
+   * answer asks without this first.
+   */
+  readonly fromDirectory?: string
+  /**
+   * With `fromDirectory`: absolute directories a bare specifier is looked up in once the walk up
+   * from `fromDirectory` misses, in place of the configured `modulePaths` (a custom resolver gets
+   * them as `paths`). Absent: the configured `modulePaths`.
+   */
+  readonly lookupPaths?: readonly string[]
 }
 
 /**
