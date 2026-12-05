@@ -16,7 +16,7 @@ import {
   gateSubject,
   referenceKeys,
 } from '../corpus/gate.ts'
-import { installRepo, readInstallRecord, reinstallOffline } from '../corpus/install.ts'
+import { installRepo, lockRepo, readInstallRecord, reinstallOffline } from '../corpus/install.ts'
 import {
   type CorpusManifest,
   type CorpusRepo,
@@ -169,6 +169,7 @@ async function fetchAll(
         workRoot: env.workRoot,
         verifyOnly: command.verifyOnly,
         deps: env.deps,
+        corpusDir: env.corpusDir,
       })
       if (result.problems.length > 0) {
         throw new HarnessError(
@@ -212,9 +213,43 @@ async function install(
       const record = await installRepo(repo, {
         workRoot: env.workRoot,
         deps: env.deps,
+        corpusDir: env.corpusDir,
         inherited: process.env,
       })
       return `ok   ${repo.id} ${record.packageManager.name}@${record.packageManager.version}, ${seconds(record.wallMs)} (local), ${record.fingerprintFiles} files under node_modules, ${record.diskMb ?? '?'} MB under ${repoPaths(env.workRoot, repo).dir}`
+    },
+    CONCURRENCY,
+  )
+}
+
+async function lock(
+  repos: readonly CorpusRepo[],
+  io: CommandIo,
+  env: CorpusEnvironment,
+): Promise<number> {
+  return each(
+    repos,
+    io,
+    async (repo) => {
+      const fetched = await fetchRepo(repo, {
+        workRoot: env.workRoot,
+        deps: env.deps,
+        corpusDir: env.corpusDir,
+        skipCommittedLockfile: true,
+      })
+      if (fetched.problems.length > 0) {
+        throw new HarnessError(
+          'HARNESS_CORPUS_VERIFY_FAILED',
+          `${repo.id}: ${fetched.problems.join('; ')}`,
+        )
+      }
+      const file = await lockRepo(repo, {
+        workRoot: env.workRoot,
+        corpusDir: env.corpusDir,
+        deps: env.deps,
+        inherited: process.env,
+      })
+      return `ok   ${repo.id} lockfile written to ${file}`
     },
     CONCURRENCY,
   )
@@ -532,13 +567,18 @@ export async function corpusCommand(
       return 0
     }
     if (command.action === 'pin') return await pin(command, io, env)
-    const manifest: CorpusManifest = await readCorpusManifest(env.manifestPath)
+    // `lock` is what makes a committed lockfile, so it reads a manifest that is waiting for one.
+    const manifest: CorpusManifest = await readCorpusManifest(env.manifestPath, {
+      requireCommittedLockfiles: command.action !== 'lock',
+    })
     const repos = selectRepos(manifest, command.selection)
     switch (command.action) {
       case 'fetch':
         return await fetchAll(command, repos, io, env)
       case 'install':
         return await install(command, repos, io, env)
+      case 'lock':
+        return await lock(repos, io, env)
       case 'run':
         return await run(command, manifest, io, env)
       case 'flaky':

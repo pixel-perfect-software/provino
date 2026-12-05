@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import { HarnessError } from '../errors.ts'
-import { errorMessage, isRecord } from '../internal/guards.ts'
-import { harnessPackageDir } from './paths.ts'
+import { errorMessage, isRecord, readIfExists } from '../internal/guards.ts'
+import { committedLockfile, harnessPackageDir } from './paths.ts'
 
 /**
  * The runners a corpus subject can use (Track 12: each repository uses exactly one).
@@ -95,10 +95,16 @@ export interface CorpusInstall {
   readonly version: string
   /**
    * Relative to the repository root; the frozen install needs it. Absent for a repository that
-   * commits none (testing-library/dom sets `package-lock=false`): `corpus install` refuses it
-   * until the bundle that installs it decides how to pin its dependencies.
+   * commits none and has no `overlay`: `corpus install` refuses it.
    */
   readonly lockfile?: string
+  /**
+   * Set for a repository that commits no lockfile: the file named by `lockfile` is not in the
+   * tarball but committed here, at `corpus/<id>/<lockfile>`, and copied into the extracted tree
+   * before the frozen install. `corpus lock` generates it with the repository's own npm, metadata
+   * only, with `--before` set to this date (the pinned commit's `commitDate`).
+   */
+  readonly overlay?: { readonly before: string }
   /** Extra flags the repository's own CI install uses (npm's `--legacy-peer-deps`). */
   readonly args?: readonly string[]
 }
@@ -449,8 +455,30 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
 
 function installOf(value: unknown, at: string, source: string): CorpusInstall {
   const install = record(value, at, source)
-  onlyKeys(install, ['name', 'version', 'lockfile', 'args'], at, source)
+  onlyKeys(install, ['name', 'version', 'lockfile', 'overlay', 'args'], at, source)
   const name = oneOf(install.name, ['pnpm', 'npm', 'yarn'], `${at}.name`, source)
+  let overlay: { readonly before: string } | undefined
+  if (install.overlay !== undefined) {
+    const found = record(install.overlay, `${at}.overlay`, source)
+    onlyKeys(found, ['before'], `${at}.overlay`, source)
+    if (name !== 'npm') throw invalid(source, `${at}.overlay`, 'is for npm only')
+    if (install.lockfile === undefined) {
+      throw invalid(
+        source,
+        `${at}.overlay`,
+        'needs install.lockfile, the name of the file it commits',
+      )
+    }
+    overlay = {
+      before: matching(
+        found.before,
+        COMMIT_DATE,
+        `${at}.overlay.before`,
+        'a UTC date-time',
+        source,
+      ),
+    }
+  }
   return {
     name,
     version: matching(
@@ -463,6 +491,7 @@ function installOf(value: unknown, at: string, source: string): CorpusInstall {
     ...(install.lockfile === undefined
       ? {}
       : { lockfile: relativePath(install.lockfile, `${at}.lockfile`, source, false) }),
+    ...(overlay === undefined ? {} : { overlay }),
     ...(install.args === undefined ? {} : { args: strings(install.args, `${at}.args`, source) }),
   }
 }
@@ -615,6 +644,10 @@ export function defaultManifestPath(): string {
  */
 export async function readCorpusManifest(
   file: string = defaultManifestPath(),
+  options: {
+    /** Refuse a repository whose committed lockfile is not on disk (default). `corpus lock` turns it off: it makes the file. */
+    readonly requireCommittedLockfiles?: boolean
+  } = {},
 ): Promise<CorpusManifest> {
   let content: string
   try {
@@ -625,7 +658,21 @@ export async function readCorpusManifest(
       cause,
     })
   }
-  return parseCorpusManifest(content, file)
+  const manifest = parseCorpusManifest(content, file)
+  if (options.requireCommittedLockfiles !== false) {
+    for (const repo of manifest.repos) {
+      if (repo.install.overlay === undefined) continue
+      const committed = committedLockfile(path.dirname(file), repo)
+      if ((await readIfExists(committed)) === undefined) {
+        throw invalid(
+          file,
+          `repo ${repo.id} install.overlay`,
+          `says the lockfile is committed at ${committed}, which is not there; run "corpus lock ${repo.id}"`,
+        )
+      }
+    }
+  }
+  return manifest
 }
 
 /**

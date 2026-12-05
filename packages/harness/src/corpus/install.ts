@@ -13,8 +13,9 @@ import { resolveRunnerPackage } from '../runner-package.ts'
 import { corepackCommand } from './corepack.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
 import { digestFile, diskUsageMb, readSrcMarker } from './fetch.ts'
+import { defaultCorpusDir } from './files.ts'
 import type { CorpusRepo } from './manifest.ts'
-import { homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
+import { committedLockfile, homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
 import { baseEnv, type IsolationHost, isolationWrap } from './sandbox.ts'
 
 const INSTALL_TIMEOUT_MS = 30 * 60_000
@@ -203,6 +204,8 @@ export function installPlan(
         '--ignore-scripts',
         '--no-audit',
         '--no-fund',
+        // The repository's own .npmrc may say package-lock=false, which makes npm ignore the file.
+        ...(repo.install.overlay === undefined ? [] : ['--package-lock=true']),
         ...offlineFlag,
         ...extra,
       ],
@@ -443,6 +446,99 @@ async function runInstall(
 }
 
 /**
+ * Writes the lockfile of a repository that commits none, to `<corpus dir>/<id>/<lockfile>`: its
+ * own npm at the pinned version, through corepack, `install --package-lock-only --ignore-scripts
+ * --before=<overlay.before>`, so the versions are the ones the registry had at the pinned commit
+ * and no package's code or script runs. It needs the extracted tree (`corpus fetch`); the tree is
+ * left without a lockfile, and `corpus install` copies the committed one in. Returns the file's path.
+ * @public
+ */
+export async function lockRepo(
+  repo: CorpusRepo,
+  options: {
+    readonly workRoot: string
+    readonly corpusDir?: string
+    readonly deps?: CorpusDeps
+    readonly inherited?: NodeJS.ProcessEnv
+  },
+): Promise<string> {
+  const deps = options.deps ?? defaultDeps
+  const { lockfile, overlay } = repo.install
+  if (overlay === undefined || lockfile === undefined) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: its manifest entry has no install.overlay, so its lockfile is not committed here`,
+    )
+  }
+  const paths = repoPaths(options.workRoot, repo)
+  await srcMustExist(repo, paths)
+  await prepareDirs(paths)
+  const plan = installPlan(repo, {
+    workRoot: options.workRoot,
+    offline: false,
+    inherited: options.inherited,
+    corepack: await deps.resolveCorepack(),
+  })
+  const generated = path.join(paths.src, lockfile)
+  // Start from nothing: a lockfile left by an earlier install would pin what this must re-resolve.
+  await rm(generated, { force: true })
+  const locking: InstallPlan = {
+    ...plan,
+    args: [
+      `npm@${repo.install.version}`,
+      'install',
+      '--package-lock-only',
+      '--ignore-scripts',
+      '--package-lock=true',
+      '--no-audit',
+      '--no-fund',
+      `--before=${overlay.before}`,
+      ...checkedInstallArgs(repo),
+    ],
+  }
+  const result = await runInstall(locking, deps)
+  if (result.exitCode !== 0) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: npm ${exitText(result)} while locking:\n${tailOf(result, 1500)}`,
+    )
+  }
+  const text = await readIfExists(generated)
+  if (text === undefined) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: npm exited 0 but wrote no ${lockfile}`,
+    )
+  }
+  const target = committedLockfile(options.corpusDir ?? defaultCorpusDir(), repo)
+  await mkdir(path.dirname(target), { recursive: true })
+  await writeFile(target, text)
+  await rm(generated, { force: true })
+  return target
+}
+
+/** Puts the committed lockfile of a repository with an `overlay` into its extracted tree. */
+async function copyCommittedLockfile(
+  repo: CorpusRepo,
+  paths: RepoPaths,
+  corpusDir: string,
+): Promise<void> {
+  const { lockfile, overlay } = repo.install
+  if (overlay === undefined || lockfile === undefined) return
+  const committed = committedLockfile(corpusDir, repo)
+  const text = await readIfExists(committed)
+  if (text === undefined) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: its lockfile is committed at ${committed}, which is not there; run "corpus lock ${repo.id}"`,
+    )
+  }
+  const target = path.join(paths.src, lockfile)
+  await mkdir(path.dirname(target), { recursive: true })
+  await writeFile(target, text)
+}
+
+/**
  * Installs a repository's dependencies: the frozen install with scripts off, then the
  * repository's `rebuild` list (scripts on for those packages only), then a check that each
  * subject's runner is the version the manifest names. The tree's fingerprint, the wall time and the
@@ -456,6 +552,8 @@ export async function installRepo(
     readonly workRoot: string
     readonly deps?: CorpusDeps
     readonly inherited?: NodeJS.ProcessEnv
+    /** Where committed lockfiles are (default: `packages/harness/corpus/`). */
+    readonly corpusDir?: string
     /** What isolates the run: the platform and environment to judge (tests only). Default: this host's. */
     readonly isolation?: IsolationHost
     readonly now?: () => Date
@@ -470,6 +568,7 @@ export async function installRepo(
     )
   }
   await srcMustExist(repo, paths)
+  await copyCommittedLockfile(repo, paths, options.corpusDir ?? defaultCorpusDir())
   await prepareDirs(paths)
   const plan = installPlan(repo, {
     workRoot: options.workRoot,

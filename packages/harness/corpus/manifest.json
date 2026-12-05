@@ -1595,7 +1595,11 @@
       "pilot": false,
       "install": {
         "name": "npm",
-        "version": "11.19.1"
+        "version": "11.19.1",
+        "lockfile": "package-lock.json",
+        "overlay": {
+          "before": "2026-09-13T18:04:38Z"
+        }
       },
       "testScript": "kcd-scripts test",
       "subjects": [
@@ -1614,10 +1618,10 @@
           ],
           "env": {},
           "r6": false,
-          "note": "UNCERTAIN, two items. (1) NO LOCKFILE EXISTS at this pin: the repo's .npmrc has package-lock=false and CI installs with bahmutov/npm-install useLockFile:false, so `install.lockfile` (package-lock.json) names a file that is not in the tarball and runnerVersion is INFERRED, not read: jest is not a direct dependency, it comes through kcd-scripts ^13.0.0 (caret on 13 stays on 13.x), which I recall depending on jest ^29; I could not confirm it (node_modules is not in the tarball). Whoever pins this repo must either generate and commit a lockfile at the pin or accept a floating install. (2) `kcd-scripts test` is a wrapper that runs jest with the repo's own jest.config.js (root `projects`: tests/jest.config.dom.js for jsdom, tests/jest.config.node.js for __node_tests__). kcd-scripts adds --watch only outside CI, so `--ci` alone is the CI behaviour; I did not see kcd-scripts' source so any env it sets (BABEL_ENV/NODE_ENV=test) is not listed; Jest itself sets NODE_ENV=test. All three configs `require('kcd-scripts/jest')`, so they only load after install. Coverage thresholds belong to `kcd-scripts validate`, not to `test`, so none are in argv."
+          "note": "runnerVersion 29.7.0 is read from the committed lockfile (node_modules/jest and @jest/core there): jest is not a direct dependency, it comes through kcd-scripts ^13.0.0. `kcd-scripts test` is a wrapper that runs jest with the repo's own jest.config.js (root `projects`: tests/jest.config.dom.js for jsdom, tests/jest.config.node.js for __node_tests__). kcd-scripts adds --watch only outside CI, so `--ci` alone is the CI behaviour; I did not see kcd-scripts' source so any env it sets (BABEL_ENV/NODE_ENV=test) is not listed; Jest itself sets NODE_ENV=test. All three configs `require('kcd-scripts/jest')`, so they only load after install. Coverage thresholds belong to `kcd-scripts validate`, not to `test`, so none are in argv."
         }
       ],
-      "note": "Single runner invocation at the root: jest.config.js with two inline-file projects (dom and node). CI (.github/workflows/validate.yml) runs `npm run validate` (kcd-scripts validate = lint + typecheck + test with coverage) on node 18 and 24; this subject covers only the test part. The repository commits no lockfile (.npmrc sets package-lock=false), so there is nothing to freeze: the bundle that installs it (B22) decides how to pin its dependencies. runnerVersion 29.7.0 is inferred from kcd-scripts ^13, not read from a lockfile. There is no lockfile and no packageManager field, so nothing implies an npm version: install.version is npm 11.19.1, the npm that ships with Node 24, and B22 revisits it with the dependency pin."
+      "note": "Single runner invocation at the root: jest.config.js with two inline-file projects (dom and node). CI (.github/workflows/validate.yml) runs `npm run validate` (kcd-scripts validate = lint + typecheck + test with coverage) on node 18 and 24; this subject covers only the test part. The repository commits no lockfile (.npmrc sets package-lock=false), so the harness commits one: packages/harness/corpus/testing-library-dom/package-lock.json, made by `corpus lock` with the repository's own npm 11.19.1 (metadata only, scripts off) with --before set to the pinned commit's date, and copied into the tree before `npm ci`. install.version is npm 11.19.1, the npm that ships with Node 24, because there is no packageManager field."
     },
     {
       "id": "vitest",

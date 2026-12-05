@@ -10,7 +10,7 @@ function attempt(read) {
 module.exports = {
   typeofRequire: attempt(() => typeof module.require),
   sameAsRequire: attempt(() => module.require === require),
-  ownProperty: attempt(() => Object.prototype.hasOwnProperty.call(module, 'require')),
+  ownProperty: attempt(() => Object.hasOwn(module, 'require')),
   enumerable: attempt(() => Object.keys(module).includes('require')),
   // A UI library's scheduler reads Node's setImmediate this way, with the property name built at
   // run time so a bundler can't see the require.

@@ -73,6 +73,7 @@ import {
   type InstallRecord,
   installPlan,
   installRepo,
+  lockRepo,
   type PinChange,
   type ProbeAttempt,
   type ProbeMode,
@@ -453,6 +454,10 @@ expectTypeOf(tarballUrl).parameter(0).toEqualTypeOf<Pick<CorpusRepo, 'repo' | 's
 expectTypeOf(fetchRepo).returns.toEqualTypeOf<Promise<FetchResult>>()
 expectTypeOf(installPlan).returns.toEqualTypeOf<InstallPlan>()
 expectTypeOf(installRepo).returns.toEqualTypeOf<Promise<InstallRecord>>()
+expectTypeOf(lockRepo).returns.toEqualTypeOf<Promise<string>>()
+expectTypeOf<CorpusRepo['install']['overlay']>().toEqualTypeOf<
+  { readonly before: string } | undefined
+>()
 expectTypeOf(runReference).returns.toEqualTypeOf<Promise<RunMeta>>()
 expectTypeOf(runProbe).returns.toEqualTypeOf<Promise<ProbeVerdict>>()
 expectTypeOf(flakyKeys).parameter(0).toEqualTypeOf<readonly NormalizedRun[]>()
@@ -479,6 +484,10 @@ expectTypeOf<RunReferenceOptions['unsandboxed']>().toEqualTypeOf<boolean | undef
 // @ts-expect-error a corpus subject runs Jest or Vitest, nothing else
 const mochaCorpusSubject: CorpusRunner = 'mocha'
 void mochaCorpusSubject
+
+// @ts-expect-error an overlay says from when the registry is read
+const overlayWithoutDate: NonNullable<CorpusRepo['install']['overlay']> = {}
+void overlayWithoutDate
 
 // @ts-expect-error a selection is all, the pilot or a list of ids
 const badSelection: CorpusSelection = { kind: 'some' }
