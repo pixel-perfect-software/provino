@@ -207,7 +207,7 @@ export interface Records {
   /**
    * Whether an external whose closure has an edge a name-mapping rule sends elsewhere is inlined
    * (`mappedReach`): `ModulePolicy.mappersReachShared` and a resolver with rules
-   * (`LoaderOptions.mapsNames`).
+   * (`LoaderOptions.unmappedResolver` given).
    */
   readonly mapped: boolean
   /** Whether a node_modules file could be evaluated per file (`isEvaluableExternal`), built once. */
@@ -452,7 +452,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
   const userEdges: UserEdges = (path) => userEdgesOf(state, path)
   const served = options.moduleScope?.modules ?? []
   const diverging = reevaluatesExternals(options.policy) ? divergingConditions(options) : null
-  const mapped = options.policy.mappersReachShared && options.mapsNames === true
+  const mapped = options.policy.mappersReachShared && options.unmappedResolver !== undefined
   const state: Records = {
     options,
     inline,
@@ -986,7 +986,13 @@ export async function preloadAsync(
     target.kind === 'external' &&
     state.reevaluate.active.has(target.path)
   ) {
-    return linkActiveExternal(state, target.path, firstLoad)
+    return linkInlinedExternal(state, target.path, firstLoad)
+  }
+  // So is one inlined in every file (a served module, Node's other resolution or a mapping rule in
+  // its closure): a native load here would evaluate the copy the edge never takes, or fail on a name
+  // only a rule finds.
+  if (target.kind === 'external' && inlinedEverywhere(state, target.path)) {
+    return linkInlinedExternal(state, target.path, firstLoad)
   }
   const key = externalKey(target)
   if (state.externals.has(key)) return
@@ -997,8 +1003,19 @@ export async function preloadAsync(
 }
 
 /**
- * Links `path`, an external evaluated per file (`active`) and so never preloaded, as its edge will
- * link it, with every active external its ES modules import, and preloads the other externals they
+ * Whether the external at `path` is inlined in every file for a reason the worker keeps
+ * (`Records.perFileSources.elsewhere`: `servedReach`, `conditionalReach`, `mappedReach`), as the
+ * registry's `#decideInline` answers it, so the preload never loads it natively.
+ */
+function inlinedEverywhere(state: Records, path: string): boolean {
+  const elsewhere = state.perFileSources.elsewhere
+  return elsewhere !== null && !path.endsWith('.node') && elsewhere(path)
+}
+
+/**
+ * Links `path`, an external inlined at its edge (evaluated per file, `active`, or inlined in every
+ * file, `inlinedEverywhere`) and so never preloaded, as its edge will link it, with every such
+ * external its ES modules import, and preloads the other externals they
  * import (`preloadAsync`), as a user module's link does: so an edge of it to a shared package finds
  * Node's namespace, and a shared package whose graph awaits, in this package or another, is found
  * the way any other is, by the `require` Node refuses for it (`awaitingExternals`). Nothing of the
@@ -1006,10 +1023,10 @@ export async function preloadAsync(
  * joins `awaitingExternals` and takes `asyncGraph`, to a fixed point, so a member of a cycle the walk
  * reached before the await was found is marked too; its importers wait for it.
  */
-async function linkActiveExternal(
+async function linkInlinedExternal(
   state: Records,
   path: string,
-  firstLoad: FirstLoad,
+  firstLoad: FirstLoad | undefined,
 ): Promise<void> {
   const awaiting = state.reevaluate.awaitingExternals
   const walked: ModuleRecord[] = []
@@ -1027,8 +1044,14 @@ async function linkActiveExternal(
     walked.push(record)
     for (const target of record.resolved.values()) {
       if (target.kind !== 'external') continue
-      if (state.reevaluate.active.has(target.path)) stack.push(target.path)
-      else await preloadAsync(state, target, firstLoad)
+      if (
+        (firstLoad !== undefined && state.reevaluate.active.has(target.path)) ||
+        inlinedEverywhere(state, target.path)
+      ) {
+        stack.push(target.path)
+      } else {
+        await preloadAsync(state, target, firstLoad)
+      }
     }
   }
   let changed = true

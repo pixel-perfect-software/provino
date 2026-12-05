@@ -645,10 +645,29 @@ export function conditionalReach(
   )
 }
 
-/** The file Node's `require` loads for `specifier` from `importer`, or `null` when it finds none. */
-function nodeResolves(specifier: string, importer: string): string | null {
+/**
+ * The file Node loads for `edge` from `importer`, or `null` when it finds none: `require`'s own
+ * lookup for a `require` edge, and for an `import` the resolver without the rules
+ * (`LoaderOptions.unmappedResolver`) under Node's conditions and the edge's kind, since a package's
+ * `exports` can give an `import` another file than `require`.
+ */
+function nodeResolves(options: LoaderOptions, edge: GraphEdge, importer: string): string | null {
+  if (edge.kind === 'require') {
+    try {
+      return createRequire(importer).resolve(edge.specifier)
+    } catch {
+      return null
+    }
+  }
+  const unmapped = options.unmappedResolver
+  if (unmapped === undefined) return null
   try {
-    return createRequire(importer).resolve(specifier)
+    const result = unmapped.resolve(edge.specifier, {
+      importer,
+      kind: edge.kind,
+      conditions: NATIVE_CONDITIONS,
+    })
+    return result.type === 'file' ? result.path : null
   } catch {
     return null
   }
@@ -671,7 +690,7 @@ function mappedElsewhere(options: LoaderOptions, edge: GraphEdge, importer: stri
     return false
   }
   const mapped = result.type === 'file' ? result.path : null
-  return nodeResolves(edge.specifier, importer) !== mapped
+  return nodeResolves(options, edge, importer) !== mapped
 }
 
 /**

@@ -29,6 +29,9 @@ import { rootImporter } from './internal/records.ts'
 import { createLoader } from './loader.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
 
+/** The extensions Node's own resolution tries for a package's `main` (`unmappedResolver`). */
+const NODE_EXTENSIONS: readonly string[] = ['.js', '.json', '.node']
+
 /**
  * The config's `tsconfig` for the resolver and the pipeline: `'auto'` and `false` pass through, and
  * any other string is the path of the tsconfig file, read against `root` (not the process cwd) and
@@ -269,10 +272,10 @@ export async function buildProjectLoader(
   // The node_modules graph is walked for a mock's reach, for a served module's (`servedReach`), and
   // for an edge Node would resolve otherwise under the environment's conditions (`conditionalReach`),
   // and for an edge a name-mapping rule sends elsewhere (`mappedReach`).
-  const mapsNames = mappers.length > 0
+  const mapsNames = policy.mappersReachShared && mappers.length > 0
   const walksGraph =
     policy.mocksReachShared ||
-    (policy.mappersReachShared && mapsNames) ||
+    mapsNames ||
     (config.scopeModules ?? []).length > 0 ||
     (reevaluatesExternals(policy) && divergingConditions(config) !== null)
   if (walksGraph) await initLexer()
@@ -302,6 +305,10 @@ export async function buildProjectLoader(
     ...(config.modulePaths === undefined ? {} : { modulePaths: config.modulePaths }),
     ...(custom === undefined ? {} : { custom }),
   })
+  // Node's side of an `import` edge a rule takes (`mappedReach`): no rules, Node's file lookups.
+  const unmappedResolver = mapsNames
+    ? createResolver({ root, mappers: [], extensions: NODE_EXTENSIONS, tsconfig: false })
+    : undefined
   const moduleHost =
     config.moduleHost === undefined
       ? undefined
@@ -327,7 +334,7 @@ export async function buildProjectLoader(
       ? {}
       : { shouldInstrument: options.coverage.shouldInstrument }),
     conditions: config.conditions,
-    ...(mapsNames ? { mapsNames } : {}),
+    ...(unmappedResolver === undefined ? {} : { unmappedResolver }),
     ...(config.esmExtensions === undefined ? {} : { esmExtensions: config.esmExtensions }),
     ...(config.transformClaims === undefined ? {} : { transformClaims: config.transformClaims }),
     // Node's `require` knows no platform extensions, so a claimed file whose own requires must find

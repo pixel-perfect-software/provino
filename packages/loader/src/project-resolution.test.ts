@@ -216,3 +216,103 @@ test('with mappersReachShared off, a package Node loads resolves its requests wi
   assert.equal(loaded.tiny.version, 'mapped')
   assert.equal(loaded.consumer.tiny.version, 'hoisted')
 })
+
+// On the ES-module path under Node's interop the shared externals an ES module imports are preloaded
+// with a native `import()`: one the rules reach is inlined before that, so Node never loads it.
+const NODE_INTEROP = { ...neutralPolicy.module, interopDefault: 'node' as const }
+
+test('an ES module that imports a package requiring a mapped name Node cannot find gets the mapped copy', async () => {
+  const pkg = (name: string): string => JSON.stringify({ name, version: '1.0.0', main: 'index.js' })
+  const root = writeTree({
+    'node_modules/tiny-mapped/package.json': pkg('tiny-mapped'),
+    'node_modules/tiny-mapped/index.js': "exports.version = 'mapped'\n",
+    'node_modules/tiny-consumer/package.json': pkg('tiny-consumer'),
+    'node_modules/tiny-consumer/index.js': "exports.tiny = require('tiny')\n",
+    'entry.test.mjs':
+      "import consumer from 'tiny-consumer'\nexport const version = consumer.tiny.version\n",
+  })
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, aliases: [{ pattern: '^tiny$', targets: ['tiny-mapped'] }] },
+    NODE_INTEROP,
+  )
+  const entry = join(root, 'entry.test.mjs')
+  const loaded = await loader
+    .createFileRegistry(entry, { tier: 'registry' })
+    .import<{ readonly version: string }>(entry)
+  assert.equal(loaded.version, 'mapped')
+})
+
+test('an ES module that imports a package requiring a mapped name never evaluates the unmapped copy', async () => {
+  const pkg = (name: string): string => JSON.stringify({ name, version: '1.0.0', main: 'index.js' })
+  const counter = '__provinoMappedReachUnmappedEvaluations'
+  const root = writeTree({
+    'node_modules/tiny/package.json': pkg('tiny'),
+    'node_modules/tiny/index.js': `globalThis.${counter} = (globalThis.${counter} ?? 0) + 1\nexports.version = 'hoisted'\n`,
+    'node_modules/tiny-mapped/package.json': pkg('tiny-mapped'),
+    'node_modules/tiny-mapped/index.js': "exports.version = 'mapped'\n",
+    'node_modules/tiny-consumer/package.json': pkg('tiny-consumer'),
+    'node_modules/tiny-consumer/index.js': "exports.tiny = require('tiny')\n",
+    'entry.test.mjs': [
+      "import consumer from 'tiny-consumer'",
+      "import tiny from 'tiny'",
+      'export const version = consumer.tiny.version',
+      'export const same = consumer.tiny === tiny',
+      '',
+    ].join('\n'),
+  })
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, aliases: [{ pattern: '^tiny$', targets: ['tiny-mapped'] }] },
+    NODE_INTEROP,
+  )
+  const entry = join(root, 'entry.test.mjs')
+  const loaded = await loader
+    .createFileRegistry(entry, { tier: 'registry' })
+    .import<{ readonly version: string; readonly same: boolean }>(entry)
+  assert.equal(loaded.version, 'mapped')
+  assert.equal(loaded.same, true)
+  assert.equal((globalThis as Record<string, unknown>)[counter], undefined)
+})
+
+// An `import` edge is compared with Node's `import` resolution, not `require`'s: a rule that sends a
+// dual package to its CommonJS file sends an ES module's import elsewhere than Node's import entry.
+test('a rule that maps a dual package to its require entry reaches a package that imports it', async () => {
+  const root = writeTree({
+    'node_modules/dual/package.json': JSON.stringify({
+      name: 'dual',
+      version: '1.0.0',
+      exports: { import: './index.mjs', require: './index.cjs' },
+    }),
+    'node_modules/dual/index.cjs': "exports.id = {}\nexports.kind = 'cjs'\n",
+    'node_modules/dual/index.mjs': "export const id = {}\nexport const kind = 'esm'\n",
+    'node_modules/esm-user/package.json': JSON.stringify({
+      name: 'esm-user',
+      version: '1.0.0',
+      type: 'module',
+      exports: './index.js',
+    }),
+    'node_modules/esm-user/index.js': "import * as dual from 'dual'\nexport const id = dual.id\n",
+    'entry.test.mjs': [
+      "import { id as theirs } from 'esm-user'",
+      "import * as dual from 'dual'",
+      'export const kind = dual.kind',
+      'export const same = theirs === dual.id',
+      '',
+    ].join('\n'),
+  })
+  const loader = await createProjectLoader(
+    root,
+    {
+      ...CONFIG,
+      aliases: [{ pattern: '^dual$', targets: ['<rootDir>/node_modules/dual/index.cjs'] }],
+    },
+    NODE_INTEROP,
+  )
+  const entry = join(root, 'entry.test.mjs')
+  const loaded = await loader
+    .createFileRegistry(entry, { tier: 'registry' })
+    .import<{ readonly kind: string; readonly same: boolean }>(entry)
+  assert.equal(loaded.kind, 'cjs')
+  assert.equal(loaded.same, true)
+})

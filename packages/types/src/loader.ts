@@ -151,12 +151,13 @@ export interface LoaderOptions {
    */
   readonly formatMapperMiss?: FormatMapperMiss
   /**
-   * Whether `resolver` holds name-mapping rules (Jest `moduleNameMapper`, an alias). With
-   * `ModulePolicy.mappersReachShared`, an external whose closure has an edge a rule sends to
-   * another file than Node would load is inlined from its first load. Default `false`: nothing is
+   * The project's resolver without its name-mapping rules (Jest `moduleNameMapper`, an alias),
+   * given when `resolver` holds some. With `ModulePolicy.mappersReachShared`, an external whose
+   * closure has an edge a rule sends to another file than Node would load is inlined from its first
+   * load; this answers for Node's `import` resolution of such an edge. Default none: nothing is
    * asked.
    */
-  readonly mapsNames?: boolean
+  readonly unmappedResolver?: Resolver
   /** Modules always loaded per file (Vitest `server.deps.inline`). */
   readonly inline?: readonly (string | RegExp)[]
   /**
