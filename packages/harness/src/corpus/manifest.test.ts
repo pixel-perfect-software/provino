@@ -1,8 +1,6 @@
 // T12.9: the committed manifest pins all 33 F5 repositories, and the parser refuses what the brief
 // says it refuses. No network: the pins' truth is `corpus pin` and `corpus fetch --verify-only`.
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
-import path from 'node:path'
 import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
 import {
@@ -12,7 +10,6 @@ import {
   selectRepos,
   selectSubjects,
 } from './manifest.ts'
-import { tempDir, writeTree } from './test-support.ts'
 
 const R6_REPO_IDS = ['jest-extended', 'react-hook-form', 'mobx', 'swr', 'styled-components']
 
@@ -307,48 +304,23 @@ test('an unknown key is refused, so a typo cannot silently drop a field', async 
   rejects(text, /unknown key "subjectz"/)
 })
 
-/** A manifest file in a fresh directory, which holds whatever committed files `files` names. */
-async function manifestIn(
-  change: (draft: Draft) => void,
-  files: Record<string, string> = {},
-): Promise<string> {
-  const dir = await tempDir('manifest')
-  const file = path.join(dir, 'manifest.json')
-  await writeFile(file, await edited(change))
-  await writeTree(dir, files)
-  return file
-}
+const SHA256 = 'a'.repeat(64)
 
 function withOverlay(draft: Draft): void {
   repoOf(draft, 'testing-library-dom').install = {
     name: 'npm',
     version: '11.19.1',
     lockfile: 'package-lock.json',
-    overlay: { before: '2026-09-13T18:04:38Z' },
+    overlay: { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
   }
 }
 
-test('a repository whose lockfile is committed here must have the file on disk', async () => {
-  await assert.rejects(
-    readCorpusManifest(await manifestIn(withOverlay)),
-    (error) =>
-      error instanceof HarnessError &&
-      error.code === 'HARNESS_CORPUS_MANIFEST_INVALID' &&
-      /testing-library-dom.*testing-library-dom[\\/]package-lock\.json.*corpus lock testing-library-dom/.test(
-        error.message,
-      ),
-  )
-  const present = await manifestIn(withOverlay, {
-    'testing-library-dom/package-lock.json': '{}',
-  })
-  const manifest = await readCorpusManifest(present)
+test('the parser reads an overlay and checks no file: the parser is pure', async () => {
+  const manifest = parseCorpusManifest(await edited(withOverlay), 'manifest.json')
   assert.deepEqual(
     selectRepos(manifest, { kind: 'ids', ids: ['testing-library-dom'] })[0]?.install.overlay,
-    { before: '2026-09-13T18:04:38Z' },
+    { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
   )
-  // `corpus lock` is what makes the file, so it can read a manifest that is waiting for it.
-  const waiting = await manifestIn(withOverlay)
-  await readCorpusManifest(waiting, { requireCommittedLockfiles: false })
 })
 
 test('the parser refuses an overlay without a lockfile name, with a bad date, or for a manager but npm', async () => {
@@ -357,7 +329,7 @@ test('the parser refuses an overlay without a lockfile name, with a bad date, or
       repoOf(draft, 'testing-library-dom').install = {
         name: 'npm',
         version: '11.19.1',
-        overlay: { before: '2026-09-13T18:04:38Z' },
+        overlay: { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
       }
     }),
     /overlay.*needs install.lockfile/,
@@ -365,7 +337,7 @@ test('the parser refuses an overlay without a lockfile name, with a bad date, or
   rejects(
     await edited((draft) => {
       withOverlay(draft)
-      repoOf(draft, 'testing-library-dom').install.overlay = { before: 'yesterday' }
+      repoOf(draft, 'testing-library-dom').install.overlay = { before: 'yesterday', sha256: SHA256 }
     }),
     /before.*a UTC date-time/,
   )
@@ -375,5 +347,15 @@ test('the parser refuses an overlay without a lockfile name, with a bad date, or
       repoOf(draft, 'testing-library-dom').install.name = 'pnpm'
     }),
     /overlay is for npm/,
+  )
+  rejects(
+    await edited((draft) => {
+      withOverlay(draft)
+      repoOf(draft, 'testing-library-dom').install.overlay = {
+        before: '2026-09-13T18:04:38Z',
+        sha256: 'abc',
+      }
+    }),
+    /sha256.*a sha256/,
   )
 })

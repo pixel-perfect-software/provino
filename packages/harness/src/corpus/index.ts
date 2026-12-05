@@ -63,13 +63,7 @@ export {
   selectSubjects,
 } from './manifest.ts'
 export type { RepoPaths } from './paths.ts'
-export {
-  CORPUS_DIR_ENV,
-  committedLockfile,
-  corpusWorkRoot,
-  repoPaths,
-  runDir,
-} from './paths.ts'
+export { CORPUS_DIR_ENV, corpusWorkRoot, repoPaths, runDir } from './paths.ts'
 export type { PinChange, PinFailure, ResolvedCommit } from './pin.ts'
 export { pinManifest, resolveCommit } from './pin.ts'
 export type { CloneMethod, RunMeta, RunReferenceOptions, SidecarCheck } from './run.ts'

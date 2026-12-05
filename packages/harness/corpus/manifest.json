@@ -1598,7 +1598,8 @@
         "version": "11.19.1",
         "lockfile": "package-lock.json",
         "overlay": {
-          "before": "2026-09-13T18:04:38Z"
+          "before": "2026-09-13T18:04:38Z",
+          "sha256": "18197bc55ca8479526b23c02e2b2eb2786b61686df218be71c293b05ddb6d0f2"
         }
       },
       "testScript": "kcd-scripts test",

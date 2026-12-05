@@ -1,7 +1,7 @@
 // T12.9's fetcher with the real `tar` and a fake `curl`: download, reuse, mismatch, what a pin must
 // find in the tarball, and the extraction with its left-out files. No network.
 import assert from 'node:assert/strict'
-import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { cp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { afterAll, beforeAll, test } from 'provino'
 import { HarnessError } from '../errors.ts'
@@ -351,35 +351,17 @@ test('a damaged remembered check is made again', async () => {
   assert.equal(deps.calls.filter((call) => call.args.includes('-tzf')).length, 2)
 })
 
-test('a repository whose lockfile is committed here is verified against that file, not the tarball', async () => {
+test('a repository whose lockfile is committed here needs none in the tarball, and fetch does not look for the committed one', async () => {
   const work = await tempDir('fetch-overlay')
-  const corpusDir = await tempDir('fetch-overlay-committed')
   const repo = makeRepo({
     tarballSha256: sha,
     install: {
       name: 'npm',
       version: '11.19.1',
       lockfile: 'committed-only.json',
-      overlay: { before: '2026-10-30T00:00:00Z' },
+      overlay: { before: '2026-10-30T00:00:00Z', sha256: 'a'.repeat(64) },
     },
   })
-  const missing = await fetchRepo(repo, {
-    workRoot: work,
-    corpusDir,
-    verifyOnly: true,
-    deps: curlDeps(),
-  })
-  assert.deepEqual(
-    missing.problems.filter((problem) => /lockfile/.test(problem)),
-    [`no committed lockfile ${path.join(corpusDir, 'demo', 'committed-only.json')}`],
-  )
-  await mkdir(path.join(corpusDir, 'demo'), { recursive: true })
-  await writeFile(path.join(corpusDir, 'demo', 'committed-only.json'), '{}')
-  const present = await fetchRepo(repo, {
-    workRoot: work,
-    corpusDir,
-    verifyOnly: true,
-    deps: curlDeps(),
-  })
-  assert.deepEqual(present.problems, [])
+  const result = await fetchRepo(repo, { workRoot: work, verifyOnly: true, deps: curlDeps() })
+  assert.deepEqual(result.problems, [])
 })

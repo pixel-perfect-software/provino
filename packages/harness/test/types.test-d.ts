@@ -456,7 +456,7 @@ expectTypeOf(installPlan).returns.toEqualTypeOf<InstallPlan>()
 expectTypeOf(installRepo).returns.toEqualTypeOf<Promise<InstallRecord>>()
 expectTypeOf(lockRepo).returns.toEqualTypeOf<Promise<string>>()
 expectTypeOf<CorpusRepo['install']['overlay']>().toEqualTypeOf<
-  { readonly before: string } | undefined
+  { readonly before: string; readonly sha256: string } | undefined
 >()
 expectTypeOf(runReference).returns.toEqualTypeOf<Promise<RunMeta>>()
 expectTypeOf(runProbe).returns.toEqualTypeOf<Promise<ProbeVerdict>>()

@@ -109,15 +109,3 @@ export function homeDir(dir: string): string {
 export function tmpDir(dir: string): string {
   return path.join(dir, 'tmp')
 }
-
-/**
- * Where a repository's committed lockfile is: `<corpus dir>/<id>/<lockfile>`. Only a repository
- * whose `install.overlay` is set has one.
- * @public
- */
-export function committedLockfile(
-  corpusDir: string,
-  repo: { readonly id: string; readonly install: { readonly lockfile?: string | undefined } },
-): string {
-  return path.join(corpusDir, repo.id, repo.install.lockfile ?? 'package-lock.json')
-}

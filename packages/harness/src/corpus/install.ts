@@ -4,7 +4,7 @@
 // offline re-install: the `node_modules` trees are deleted and installed again with the network
 // off, inside the sandbox, and the result must be the same tree, file for file.
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readlink, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readlink, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { HarnessError } from '../errors.ts'
 import { compareStrings, errorMessage, isRecord, readIfExists } from '../internal/guards.ts'
@@ -13,9 +13,9 @@ import { resolveRunnerPackage } from '../runner-package.ts'
 import { corepackCommand } from './corepack.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
 import { digestFile, diskUsageMb, readSrcMarker } from './fetch.ts'
-import { defaultCorpusDir } from './files.ts'
+import { checkCommittedLockfile, committedLockfile, defaultCorpusDir } from './files.ts'
 import type { CorpusRepo } from './manifest.ts'
-import { committedLockfile, homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
+import { homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
 import { baseEnv, type IsolationHost, isolationWrap } from './sandbox.ts'
 
 const INSTALL_TIMEOUT_MS = 30 * 60_000
@@ -39,6 +39,8 @@ export interface InstallRecord {
   readonly diskMb?: number
   /** The runner version each subject resolves from its directory. */
   readonly runnerVersions: Readonly<Record<string, string>>
+  /** The sha256 of the committed lockfile the install used, for a repository with an overlay. */
+  readonly overlaySha256?: string
   /** The offline re-install, once it has succeeded: a failed one leaves no record at all. */
   readonly offline?: {
     readonly ok: true
@@ -204,10 +206,11 @@ export function installPlan(
         '--ignore-scripts',
         '--no-audit',
         '--no-fund',
-        // The repository's own .npmrc may say package-lock=false, which makes npm ignore the file.
-        ...(repo.install.overlay === undefined ? [] : ['--package-lock=true']),
         ...offlineFlag,
         ...extra,
+        // The repository's own .npmrc may say package-lock=false, which makes npm ignore the
+        // committed file; after `extra`, so no manifest flag can undo it.
+        ...(repo.install.overlay === undefined ? [] : ['--package-lock=true']),
       ],
       manager: { name, version },
     }
@@ -445,12 +448,52 @@ async function runInstall(
   return result
 }
 
+const REGISTRY = 'https://registry.npmjs.org/'
+
+/**
+ * The entries of a generated lockfile that do not come from the registry: a git, tarball or
+ * `file:` spec, whose bytes the pinned `--before` date can't fix. A workspace member and a link
+ * to one are the repository's own.
+ */
+function nonRegistryEntries(lockText: string, id: string): string[] {
+  let lock: unknown
+  try {
+    lock = JSON.parse(lockText)
+  } catch (cause) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${id}: npm wrote a lockfile that is not JSON`,
+      {
+        cause,
+      },
+    )
+  }
+  const packages = isRecord(lock) && isRecord(lock.packages) ? lock.packages : {}
+  const found: string[] = []
+  for (const [key, entry] of Object.entries(packages)) {
+    if (key === '' || !isRecord(entry)) continue
+    if (entry.link === true) {
+      const target = entry.resolved
+      const own =
+        typeof target === 'string' && !target.startsWith('..') && !target.includes('node_modules/')
+      if (!own) found.push(`${key} (link to ${String(target)})`)
+    } else if (typeof entry.resolved === 'string' && !entry.resolved.startsWith(REGISTRY)) {
+      found.push(`${key} (${entry.resolved})`)
+    }
+  }
+  return found
+}
+
 /**
  * Writes the lockfile of a repository that commits none, to `<corpus dir>/<id>/<lockfile>`: its
  * own npm at the pinned version, through corepack, `install --package-lock-only --ignore-scripts
  * --before=<overlay.before>`, so the versions are the ones the registry had at the pinned commit
- * and no package's code or script runs. It needs the extracted tree (`corpus fetch`); the tree is
- * left without a lockfile, and `corpus install` copies the committed one in. Returns the file's path.
+ * and no package's code or script runs. Nothing but the public registry is read: the user and
+ * global npm config are empty files, the repository's own `.npmrc` is set aside while npm runs, and
+ * a lockfile that names a package from anywhere else is refused. It needs the extracted tree
+ * (`corpus fetch`) and refuses a repository that is installed (`corpus clean` it first), because
+ * the installed tree's lockfile is the one `npm ci` used. Returns the file's path; the caller
+ * records its sha256 in the manifest.
  * @public
  */
 export async function lockRepo(
@@ -464,7 +507,8 @@ export async function lockRepo(
 ): Promise<string> {
   const deps = options.deps ?? defaultDeps
   const { lockfile, overlay } = repo.install
-  if (overlay === undefined || lockfile === undefined) {
+  const target = committedLockfile(repo, options.corpusDir)
+  if (overlay === undefined || lockfile === undefined || target === undefined) {
     throw new HarnessError(
       'HARNESS_CORPUS_INSTALL_FAILED',
       `${repo.id}: its manifest entry has no install.overlay, so its lockfile is not committed here`,
@@ -472,6 +516,12 @@ export async function lockRepo(
   }
   const paths = repoPaths(options.workRoot, repo)
   await srcMustExist(repo, paths)
+  if ((await readIfExists(paths.installRecord)) !== undefined) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: it is installed, and its tree holds the lockfile \`npm ci\` used; run "corpus clean ${repo.id}" first`,
+    )
+  }
   await prepareDirs(paths)
   const plan = installPlan(repo, {
     workRoot: options.workRoot,
@@ -479,24 +529,41 @@ export async function lockRepo(
     inherited: options.inherited,
     corepack: await deps.resolveCorepack(),
   })
+  const userconfig = path.join(paths.dir, 'lock.npmrc')
+  const globalconfig = path.join(paths.dir, 'lock.global.npmrc')
+  await writeFile(userconfig, '')
+  await writeFile(globalconfig, '')
   const generated = path.join(paths.src, lockfile)
-  // Start from nothing: a lockfile left by an earlier install would pin what this must re-resolve.
+  // Start from nothing: a lockfile left by an earlier run would pin what this must re-resolve.
   await rm(generated, { force: true })
   const locking: InstallPlan = {
     ...plan,
     args: [
       `npm@${repo.install.version}`,
       'install',
+      ...checkedInstallArgs(repo),
+      // After the manifest's own flags, so none of them can change what is resolved.
       '--package-lock-only',
       '--ignore-scripts',
       '--package-lock=true',
       '--no-audit',
       '--no-fund',
       `--before=${overlay.before}`,
-      ...checkedInstallArgs(repo),
+      `--registry=${REGISTRY}`,
+      `--userconfig=${userconfig}`,
+      `--globalconfig=${globalconfig}`,
     ],
   }
-  const result = await runInstall(locking, deps)
+  const npmrc = path.join(paths.src, '.npmrc')
+  const aside = `${npmrc}.provino-aside`
+  const hadNpmrc = (await readIfExists(npmrc)) !== undefined
+  if (hadNpmrc) await rename(npmrc, aside)
+  let result: Awaited<ReturnType<typeof runInstall>>
+  try {
+    result = await runInstall(locking, deps)
+  } finally {
+    if (hadNpmrc) await rename(aside, npmrc)
+  }
   if (result.exitCode !== 0) {
     throw new HarnessError(
       'HARNESS_CORPUS_INSTALL_FAILED',
@@ -510,32 +577,32 @@ export async function lockRepo(
       `${repo.id}: npm exited 0 but wrote no ${lockfile}`,
     )
   }
-  const target = committedLockfile(options.corpusDir ?? defaultCorpusDir(), repo)
+  const foreign = nonRegistryEntries(text, repo.id)
+  if (foreign.length > 0) {
+    await rm(generated, { force: true })
+    throw new HarnessError(
+      'HARNESS_CORPUS_INSTALL_FAILED',
+      `${repo.id}: the lockfile names ${foreign.length} package(s) from outside the registry, which a date can't pin: ${foreign.slice(0, 5).join(', ')}`,
+    )
+  }
   await mkdir(path.dirname(target), { recursive: true })
-  await writeFile(target, text)
+  await copyFile(generated, target)
   await rm(generated, { force: true })
   return target
 }
 
-/** Puts the committed lockfile of a repository with an `overlay` into its extracted tree. */
+/** Puts the committed lockfile of a repository with an `overlay` into its extracted tree, once it checks out. */
 async function copyCommittedLockfile(
   repo: CorpusRepo,
   paths: RepoPaths,
   corpusDir: string,
 ): Promise<void> {
-  const { lockfile, overlay } = repo.install
-  if (overlay === undefined || lockfile === undefined) return
-  const committed = committedLockfile(corpusDir, repo)
-  const text = await readIfExists(committed)
-  if (text === undefined) {
-    throw new HarnessError(
-      'HARNESS_CORPUS_INSTALL_FAILED',
-      `${repo.id}: its lockfile is committed at ${committed}, which is not there; run "corpus lock ${repo.id}"`,
-    )
-  }
+  const committed = await checkCommittedLockfile(repo, corpusDir)
+  const { lockfile } = repo.install
+  if (committed === undefined || lockfile === undefined) return
   const target = path.join(paths.src, lockfile)
   await mkdir(path.dirname(target), { recursive: true })
-  await writeFile(target, text)
+  await copyFile(committed, target)
 }
 
 /**
@@ -616,6 +683,7 @@ export async function installRepo(
     fingerprintFiles: fingerprint.files,
     ...(diskMb === undefined ? {} : { diskMb }),
     runnerVersions: versions,
+    ...(repo.install.overlay === undefined ? {} : { overlaySha256: repo.install.overlay.sha256 }),
   }
   await writeFile(paths.installFiles, fingerprintListing(fingerprint.lines))
   await writeFile(paths.installRecord, `${JSON.stringify(record, null, 2)}\n`)
@@ -743,11 +811,12 @@ export async function reinstallOffline(
  * Reads a repository's `install.json`, or `undefined` if it has none, it is malformed, or it is
  * not of the pinned commit: a record whose `sha` differs from the manifest's, or whose extracted
  * tree (`src.sha`) is another commit's, describes a tree that is gone, so the repository counts
- * as not installed.
+ * as not installed. So does a record made from another committed lockfile than the manifest's
+ * overlay names.
  * @public
  */
 export async function readInstallRecord(
-  repo: Pick<CorpusRepo, 'id' | 'sha'>,
+  repo: Pick<CorpusRepo, 'id' | 'sha' | 'install'>,
   workRoot: string,
 ): Promise<InstallRecord | undefined> {
   const paths = repoPaths(workRoot, repo)
@@ -755,6 +824,7 @@ export async function readInstallRecord(
   if (text === undefined) return undefined
   const record = asInstallRecord(JSON.parse(text))
   if (record?.sha !== repo.sha || (await readSrcMarker(paths)) !== repo.sha) return undefined
+  if (record.overlaySha256 !== repo.install.overlay?.sha256) return undefined
   return record
 }
 
@@ -814,6 +884,7 @@ function asInstallRecord(value: unknown): InstallRecord | undefined {
     fingerprintFiles: value.fingerprintFiles,
     ...(typeof value.diskMb === 'number' ? { diskMb: value.diskMb } : {}),
     runnerVersions,
+    ...(typeof value.overlaySha256 === 'string' ? { overlaySha256: value.overlaySha256 } : {}),
     ...(offlineRecord === undefined ? {} : { offline: offlineRecord }),
   }
 }

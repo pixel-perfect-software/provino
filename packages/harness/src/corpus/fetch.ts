@@ -8,10 +8,9 @@ import path from 'node:path'
 import { HarnessError } from '../errors.ts'
 import { isNotFound, isRecord, readIfExists } from '../internal/guards.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
-import { defaultCorpusDir } from './files.ts'
 import { isLeftOut, LEFT_OUT_PATTERNS } from './left-out.ts'
 import type { CorpusRepo } from './manifest.ts'
-import { committedLockfile, type RepoPaths, repoPaths } from './paths.ts'
+import { type RepoPaths, repoPaths } from './paths.ts'
 
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000
 const TAR_TIMEOUT_MS = 10 * 60_000
@@ -170,7 +169,7 @@ const MIT_TEXT = /\bMIT\b|Permission is hereby granted, free of charge/
  */
 export function verifyEntries(repo: CorpusRepo, entries: ReadonlySet<string>): string[] {
   const problems: string[] = []
-  // A repository with an overlay commits no lockfile: `fetchRepo` checks the committed one.
+  // A repository with an overlay commits no lockfile: the command checks the committed one.
   if (
     repo.install.lockfile !== undefined &&
     repo.install.overlay === undefined &&
@@ -333,10 +332,6 @@ export interface FetchOptions {
   readonly verifyOnly?: boolean
   readonly deps?: CorpusDeps
   readonly env?: NodeJS.ProcessEnv
-  /** Where committed lockfiles are (default: `packages/harness/corpus/`). */
-  readonly corpusDir?: string
-  /** Don't ask for the committed lockfile: `corpus lock` fetches the tree it is about to make that file from. */
-  readonly skipCommittedLockfile?: boolean
 }
 
 /**
@@ -405,12 +400,6 @@ export async function fetchRepo(repo: CorpusRepo, options: FetchOptions): Promis
   })
   const { entries, licence } = await indexTarball(paths.tarball, sha256, deps, env)
   const problems = verifyEntries(repo, entries)
-  if (repo.install.overlay !== undefined && options.skipCommittedLockfile !== true) {
-    const committed = committedLockfile(options.corpusDir ?? defaultCorpusDir(), repo)
-    if ((await readIfExists(committed)) === undefined) {
-      problems.push(`no committed lockfile ${committed}`)
-    }
-  }
   if (licence.entry === undefined) {
     problems.push('no licence file at the root')
   } else if (!licence.mit) {
