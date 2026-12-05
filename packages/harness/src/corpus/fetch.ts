@@ -100,12 +100,7 @@ export async function ensureTarball(
   const deps = options.deps ?? defaultDeps
   const env = options.env ?? process.env
   const file = repoPaths(options.workRoot, repo).tarball
-  let present: string | undefined
-  try {
-    present = await sha256OfFile(file)
-  } catch (cause) {
-    if (!isNotFound(cause)) throw cause
-  }
+  const present = await sha256IfPresent(file)
   if (
     present !== undefined &&
     (options.expectedSha256 === undefined || present === options.expectedSha256)
@@ -278,15 +273,24 @@ function parseIndex(text: string, sha256: string): TarballIndex | undefined {
  * @internal
  */
 export async function rememberedEntries(tarball: string): Promise<ReadonlySet<string> | undefined> {
-  let sha256: string
+  const sha256 = await sha256IfPresent(tarball)
+  return sha256 === undefined ? undefined : (await readIndex(tarball, sha256))?.entries
+}
+
+/** The sha256 of a file, or `undefined` if it does not exist. */
+async function sha256IfPresent(file: string): Promise<string | undefined> {
   try {
-    sha256 = await sha256OfFile(tarball)
+    return await sha256OfFile(file)
   } catch (cause) {
     if (isNotFound(cause)) return undefined
     throw cause
   }
+}
+
+/** The index file next to a tarball when it was written for this sha256, else `undefined`. */
+async function readIndex(tarball: string, sha256: string): Promise<TarballIndex | undefined> {
   const remembered = await readIfExists(indexFile(tarball))
-  return remembered === undefined ? undefined : parseIndex(remembered, sha256)?.entries
+  return remembered === undefined ? undefined : parseIndex(remembered, sha256)
 }
 
 /**
@@ -301,8 +305,7 @@ export async function indexTarball(
   deps: CorpusDeps,
   env: NodeJS.ProcessEnv,
 ): Promise<TarballIndex> {
-  const remembered = await readIfExists(indexFile(tarball))
-  const known = remembered === undefined ? undefined : parseIndex(remembered, sha256)
+  const known = await readIndex(tarball, sha256)
   if (known !== undefined) return known
   const { entries, top } = await listTarball(tarball, deps, env)
   const entry = licenceEntry(entries)
