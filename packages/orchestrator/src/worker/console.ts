@@ -280,7 +280,8 @@ function patch(
  * The call site of a console method as Jest's `BufferedConsole` keeps it: for `log` and the other
  * quiet kinds the one `at …` line of the call (Jest prints only the first frame of those); for
  * `warn` and `error` (`all`), whose text Jest prints with a code frame and every frame outside
- * Jest, the whole stack (V8's default depth of 10, as Jest's `ErrorWithStack` captures). Frames
+ * Jest, the whole stack (at least V8's default depth of 10, as Jest's `ErrorWithStack` captures, and
+ * deeper when the process's `Error.stackTraceLimit` is: `OrchestratorPolicy.stackTraceLimit`). Frames
  * are named as the worker's stack formatter names them (`at Object.log (file:4:11)` under the Jest
  * dialect: DV88).
  * `below` is the method's own front function, whose frame and those above it are left out. `null`

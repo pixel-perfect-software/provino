@@ -255,6 +255,8 @@ export const vitestPolicy: PolicyOverrides = {
     windowIntrinsics: 'window',
     // Ours (#227): the worker leaves a Vitest jsdom file's queued work as it was before the key.
     windowFileWork: 'outlives-file',
+    // Not recorded yet (T11.16): the process's own `Error.stackTraceLimit`.
+    stackTraceLimit: null,
     // Not recorded yet (T11.16): none is set.
     workerIdVariable: null,
     passWithNoTests: false,

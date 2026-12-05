@@ -152,6 +152,10 @@ expectTypeOf(moduleMocks.active).returns.toEqualTypeOf<boolean>()
 expectTypeOf(moduleMocks.generation).returns.toEqualTypeOf<number>()
 expectTypeOf<ModulePolicy['mocksReachShared']>().toEqualTypeOf<boolean>()
 expectTypeOf<ModulePolicy['stackFrameNames']>().toEqualTypeOf<'mapped-name' | 'engine'>()
+expectTypeOf<ModulePolicy['stackRunnerFrames']>().toEqualTypeOf<'hide' | 'keep'>()
+// @ts-expect-error the runner's frames are hidden or kept, nothing else
+const dropFrames: ModulePolicy['stackRunnerFrames'] = 'drop'
+void dropFrames
 
 // B23e: an edge resolves by its importer's format (`edgeResolveKind`), `module-sync` joins the
 // lookups `moduleSyncCondition` names, and a project's ES-module extensions reach the loader.

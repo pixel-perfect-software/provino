@@ -66,6 +66,13 @@ export interface StackOptions {
    * (`ModulePolicy.stackFrameNames`); `engine` (the default) keeps the name V8 gave it.
    */
   readonly frameNames?: 'mapped-name' | 'engine'
+  /**
+   * The runner's own files (`ModulePolicy.stackRunnerFrames`: `hide`). When given, a frame in a
+   * file it answers `true` for, below the first frame in a file it answers `false` for (or with
+   * no file), is left out of the stack; a module this loader compiled is never one. Asked once
+   * per file name, and only when a stack is formatted.
+   */
+  readonly runnerFile?: (file: string) => boolean
 }
 
 /**
@@ -80,6 +87,8 @@ export interface StackOptions {
  * a file it loaded: Node never sees the loader's `vm` scripts, so its `module.findSourceMap` has
  * none for them. A file Node loaded is left to Node's formatter, which maps it. Off, the cost is
  * one flag read per stack (D115, `speed`).
+ * With `runnerFile`, the runner's own frames below the first frame that is not one are left out
+ * of the formatted stack (not of what the frame mapper returns); a stack never read costs nothing.
  * The formatter also carries the frame mapper itself, under `MAP_CALL_SITES`. Returns the
  * uninstall, which puts the previous formatter back if this one is still installed.
  * Process-wide: the worker installs it once, after it made its loader.
@@ -229,9 +238,65 @@ export function installSourceMappedStacks(
     return sites.map(process.sourceMapsEnabled ? mappedThroughOwn : mappedByLoader)
   }
 
+  const runnerFile = options.runnerFile
+  /** Each file name's answer from `runnerFile`, asked once. */
+  const runnerAnswers = new Map<string, boolean>()
+
+  /** Whether `site` is in one of the runner's own files, never a module this loader compiled. */
+  function isRunnerSite(runnerFile: (file: string) => boolean, site: NodeJS.CallSite): boolean {
+    try {
+      const file: unknown = site.getFileName()
+      if (typeof file !== 'string' || file === '') return false
+      let answer = runnerAnswers.get(file)
+      if (answer === undefined) {
+        answer = runnerFile(file)
+        runnerAnswers.set(file, answer)
+      }
+      return answer && loader.getSourceMap(file as ModuleId) === null
+    } catch {
+      return false
+    }
+  }
+
+  /** Whether `site` is Node's own (`node:`) or the engine's (no file: `new Promise`, a native call). */
+  function isNodeSite(site: NodeJS.CallSite): boolean {
+    try {
+      const file: unknown = site.getFileName()
+      return typeof file !== 'string' || file === '' || file.startsWith('node:')
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * `sites` without the runner's frames below the first frame that is not one (`runnerFile`),
+   * each mapped as `mapSites` maps it. A frame of Node's or the engine's right below a left-out
+   * frame goes too: it called the runner's own work, not the project's. That is how a test's stack
+   * reads the same whoever resumed the runner's `await`: Node's tick queue
+   * (`processTicksAndRejections`, between the runner's frames) or a microtask checkpoint with no
+   * frame at all, which depends on what else was queued.
+   */
+  function shownSites(sites: readonly NodeJS.CallSite[]): NodeJS.CallSite[] {
+    if (runnerFile === undefined) return mapSites(sites)
+    const map = process.sourceMapsEnabled ? mappedThroughOwn : mappedByLoader
+    const shown: NodeJS.CallSite[] = []
+    let below = false
+    let leftOut = false
+    for (const site of sites) {
+      if (below && (isRunnerSite(runnerFile, site) || (leftOut && isNodeSite(site)))) {
+        leftOut = true
+        continue
+      }
+      leftOut = false
+      below ||= !isRunnerSite(runnerFile, site)
+      shown.push(map(site))
+    }
+    return shown
+  }
+
   const prepareStackTrace = Object.assign(
     (error: Error, sites: NodeJS.CallSite[]): unknown => {
-      const frames = mapSites(sites)
+      const frames = shownSites(sites)
       if (typeof format === 'function') return (format as PrepareStackTrace)(error, frames)
       return defaultFormat(error, frames)
     },

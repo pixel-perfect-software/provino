@@ -222,6 +222,8 @@ export const neutralPolicy: Policy = deepFreeze({
     reevaluatePatchingExternals: false,
     // Ours: a frame keeps the name V8 gave it.
     stackFrameNames: 'engine',
+    // Ours: a stack keeps every frame, Provino's own included.
+    stackRunnerFrames: 'keep',
     // Ours: a shared package loads through Node's loader as the process has it.
     nativeLoadPatches: 'apply',
     automockShape: 'deep',
@@ -316,6 +318,8 @@ export const neutralPolicy: Policy = deepFreeze({
     // Ours (#227): a window file's queued one-shot work runs while its window is there, and what is
     // left is cleared when it closes, so none of it throws into the next file's tests.
     windowFileWork: 'drain-then-cancel',
+    // Ours (speed): the process's own limit, so V8 captures 10 frames for each error.
+    stackTraceLimit: null,
     // Ours: a native worker sets no variable for its number.
     workerIdVariable: null,
     passWithNoTests: false,

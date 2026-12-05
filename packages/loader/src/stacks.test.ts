@@ -300,3 +300,134 @@ test('with Node’s source maps on, a record already mapped past the file is not
     uninstall()
   }
 })
+
+// The runner's own frames (`runnerFile`, `ModulePolicy.stackRunnerFrames: 'hide'`). This file
+// stands in for the runner: Node, not the loader under test, loaded it.
+const RUNNER_FILE = import.meta.filename
+
+/** The `at` lines of `stack`. */
+function framesOf(stack: string | undefined): string[] {
+  return (stack ?? '').split('\n').filter((line) => line.trimStart().startsWith('at '))
+}
+
+/** Calls `make` from a frame of this file, the stand-in runner's. */
+function viaRunner(make: () => Error): Error {
+  return make()
+}
+
+/** Calls `make` from a frame of this file resumed by Node's tick queue, as a forked worker's test runs. */
+async function viaRunnerAfterTick(make: () => Error): Promise<Error> {
+  await new Promise<void>((resolve) => {
+    process.nextTick(resolve)
+  })
+  return make()
+}
+
+const CALLS = {
+  'calls.ts': [
+    'export function made(): Error {',
+    "  return new Error('made')",
+    '}',
+    '',
+    'export function through(make: () => Error): Error {',
+    '  return make()',
+    '}',
+    '',
+  ].join('\n'),
+}
+
+test('runnerFile: the runner’s frames below the first other frame are left out, those above it stay', async () => {
+  const root = writeTree(CALLS)
+  const file = join(root, 'calls.ts')
+  const loader = await createProjectLoader(root, CONFIG, neutralPolicy.module)
+  const { made, through } = await loader
+    .createFileRegistry(file, { tier: 'registry' })
+    .import<{ made(): Error; through(make: () => Error): Error }>(file)
+  const asked: string[] = []
+  const uninstall = installSourceMappedStacks(loader, {
+    runnerFile: (frameFile) => {
+      asked.push(frameFile)
+      return frameFile === RUNNER_FILE
+    },
+  })
+  try {
+    // Below the project's frame: none of the runner's.
+    const below = framesOf(viaRunner(() => made()).stack)
+    assert.ok(below[0]?.includes(file), below[0])
+    assert.ok(!below.some((line) => line.includes(RUNNER_FILE)), below.join('\n'))
+    // Above it: the runner's frame that made the error stays, and only that one.
+    const above = framesOf(through(() => new Error('above')).stack)
+    assert.ok(above[0]?.includes(RUNNER_FILE), above[0])
+    assert.ok(above[1]?.includes(file), above[1])
+    assert.equal(above.filter((line) => line.includes(RUNNER_FILE)).length, 1, above.join('\n'))
+    // Each file is asked once, however many stacks name it.
+    assert.equal(asked.filter((asked) => asked === RUNNER_FILE).length, 1)
+  } finally {
+    uninstall()
+  }
+  // Uninstalled: every frame is back.
+  assert.ok(framesOf(viaRunner(() => made()).stack).some((line) => line.includes(RUNNER_FILE)))
+})
+
+test('runnerFile: a module the loader compiled is never the runner’s, and with no runner frame nothing moves', async () => {
+  const root = writeTree(CALLS)
+  const file = join(root, 'calls.ts')
+  const loader = await createProjectLoader(root, CONFIG, neutralPolicy.module)
+  const { made } = await loader
+    .createFileRegistry(file, { tier: 'registry' })
+    .import<{ made(): Error }>(file)
+  /** The stack's frames, made from one call site whatever the options. */
+  const framesWith = (options: Parameters<typeof installSourceMappedStacks>[1]): string[] => {
+    const uninstall = installSourceMappedStacks(loader, options)
+    try {
+      return framesOf(made().stack)
+    } finally {
+      uninstall()
+    }
+  }
+  const plain = framesWith({})
+  assert.ok(plain.length > 1, plain.join('\n'))
+  assert.deepEqual(framesWith({ runnerFile: () => true }), plain.slice(0, 1))
+  assert.ok(plain[0]?.includes(file), plain[0])
+  // Its caller's line differs; the frames and their count don't.
+  const none = framesWith({ runnerFile: () => false })
+  assert.equal(none.length, plain.length)
+  assert.deepEqual(none.slice(0, 2), plain.slice(0, 2))
+})
+
+test('runnerFile: Node’s frame that resumed the runner’s own work goes with the runner’s frames, one that called the project’s code stays', async () => {
+  const root = writeTree({
+    'calls.ts': [
+      CALLS['calls.ts'],
+      'export function later(): Promise<Error> {',
+      "  return new Promise((resolve) => setImmediate(() => resolve(new Error('later'))))",
+      '}',
+      '',
+    ].join('\n'),
+  })
+  const file = join(root, 'calls.ts')
+  const loader = await createProjectLoader(root, CONFIG, neutralPolicy.module)
+  const { made, later } = await loader
+    .createFileRegistry(file, { tier: 'registry' })
+    .import<{ made(): Error; later(): Promise<Error> }>(file)
+  const uninstall = installSourceMappedStacks(loader, {
+    runnerFile: (frameFile) => frameFile === RUNNER_FILE,
+  })
+  try {
+    // The runner's function resumes from Node's tick queue (`processTicksAndRejections`) here; a
+    // microtask checkpoint with no frame of Node's resumes it as often, depending on what else was
+    // queued: the stack below the project's frame is the same either way.
+    const resumed = await viaRunnerAfterTick(() => made())
+    const frames = framesOf(resumed.stack)
+    assert.ok(frames[0]?.includes(file), frames.join('\n'))
+    assert.deepEqual(frames.slice(1), [], frames.join('\n'))
+    // A frame of Node's that called the project's code itself is the project's caller: it stays.
+    const timed = await later()
+    assert.ok(
+      framesOf(timed.stack).some((line) => line.includes('node:internal/timers')),
+      timed.stack,
+    )
+  } finally {
+    uninstall()
+  }
+})

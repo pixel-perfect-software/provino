@@ -588,6 +588,16 @@ export const orchestratorClaims: Claims = {
     ],
     pending('T11.16', "no Vitest fixture records whose built-ins a jsdom window's classes end in"),
   ),
+  // What `Error.stackTraceLimit` a test reads: jest-runner sets it before any test file loads.
+  'orchestrator.stackTraceLimit': each(
+    golden('cli/stack-runner-frames', {
+      read: (g) =>
+        (JSON.parse(capturedFile(g, 'frames.json')) as Readonly<Record<string, unknown>>)[
+          'Error.stackTraceLimit in a test'
+        ],
+    }),
+    pending('T11.16', 'no Vitest fixture reads Error.stackTraceLimit'),
+  ),
   // Ours (#227): what a window file's queued work does when its window closes. Neither dialect's
   // window reaches the worker's settling (a Jest project's is its own class, whose timers the
   // dialect cancels; Vitest's keeps its value from before the key).
