@@ -501,6 +501,45 @@ describe('collect.todoWithFn', () => {
   })
 })
 
+describe('collect.todo', () => {
+  test('todo reports the todo and runs no hook around it', async () => {
+    const run = await runScript(
+      ({ test, beforeEach, afterEach }, step) => {
+        beforeEach(() => step('beforeEach'))
+        afterEach(() => step('afterEach'))
+        test.todo('later')
+      },
+      { collect: { todo: 'todo' } },
+    )
+    assert.deepEqual(run.states, { later: 'todo' })
+    assert.deepEqual(run.trace, [])
+  })
+
+  test('empty-test runs the todo as an empty test between the hooks, and it passes', async () => {
+    const run = await runScript(
+      ({ test, beforeEach, afterEach }, step) => {
+        beforeEach(() => step('beforeEach'))
+        afterEach(() => step('afterEach'))
+        test.todo('later')
+        test('next', () => step('next'))
+      },
+      { collect: { todo: 'empty-test' } },
+    )
+    assert.deepEqual(run.states, { later: 'pass', next: 'pass' })
+    assert.deepEqual(run.trace, ['beforeEach', 'afterEach', 'beforeEach', 'next', 'afterEach'])
+  })
+
+  test('empty-test keeps the check of a todo given a function', async () => {
+    const run = await runScript(
+      ({ test }) => {
+        test.todo('later', () => {})
+      },
+      { collect: { todo: 'empty-test', todoWithFn: 'throw' } },
+    )
+    assert.deepEqual(fileCodes(run), ['CORE_TODO_WITH_FN'])
+  })
+})
+
 describe('missingTestFn', () => {
   test('throw fails the file for a test with no function', async () => {
     const run = await runScript(
