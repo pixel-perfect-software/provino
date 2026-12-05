@@ -104,6 +104,36 @@ test('a run profile and the probe profile write only to the run directory, and m
   assert.deepEqual(await readdir(lockRoot), [], 'no lock directory was made')
 })
 
+test('a run profile with a short temp directory writes there and binds unix sockets there, and nowhere else outside the run', async () => {
+  const runDir = await tempDir('run-tmp')
+  const workRoot = await tempDir('run-tmp-work')
+  const tmp = await tempDir('short')
+  const file = await writeProfile({ runDir, workRoot, home: HOME, tmp })
+  const text = await readFile(file, 'utf8')
+  const writes = text.split('\n').filter((line) => line.startsWith('(allow file-write* (subpath'))
+  assert.deepEqual(writes, [
+    `(allow file-write* (subpath "${await realpath(runDir)}"))`,
+    `(allow file-write* (subpath "${await realpath(tmp)}"))`,
+  ])
+  const real = await realpath(tmp)
+  assert.ok(
+    text.includes(`(allow network-bind network-inbound (local unix-socket (subpath "${real}")))`),
+  )
+  assert.ok(text.includes(`(allow network-outbound (remote unix-socket (subpath "${real}")))`))
+  assert.ok(
+    !text.includes(`(subpath "${path.dirname(real)}")`),
+    'the parent temp root is not allowed',
+  )
+})
+
+test('sandboxEnv puts TMPDIR where the caller says, and the run directory stays the default', () => {
+  assert.equal(
+    sandboxEnv({ runDir: '/work/run', tmp: '/private/tmp/pvc-a1b2c3' }).TMPDIR,
+    '/private/tmp/pvc-a1b2c3',
+  )
+  assert.equal(sandboxEnv({ runDir: '/work/run' }).TMPDIR, '/work/run/tmp')
+})
+
 test('a lock directory that cannot be made is a HarnessError with its own code', async () => {
   const lockRoot = path.join(await tempDir('lock-blocked'), 'file')
   await writeFile(lockRoot, 'not a directory')

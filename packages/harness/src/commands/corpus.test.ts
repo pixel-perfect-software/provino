@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'provino'
 import { subjectFiles, writeSubjectFlaky } from '../corpus/files.ts'
@@ -79,6 +80,7 @@ async function setup(
     runReference: (r, subject, n, runOptions) => {
       started.push(n)
       return runReference(r, subject, n, {
+        tmpRoot: tmpdir(),
         ...runOptions,
         deps: real,
         unsandboxed: true,
@@ -621,6 +623,7 @@ async function setupRead(
   h.env.runReference = (r, subject, n, runOptions) => {
     const candidate = runOptions.candidate !== undefined
     return runReference(r, subject, n, {
+      tmpRoot: tmpdir(),
       ...runOptions,
       deps: { run: runProcess, resolveCorepack: async () => '/fake/corepack' },
       unsandboxed: true,

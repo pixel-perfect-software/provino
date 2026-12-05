@@ -3,17 +3,19 @@
 // `meta.json` (times, counts, the sidecar check) and the runner's raw output under
 // `<work>/<repo>/runs/<subject>/<n>/`. The tree itself is deleted afterwards.
 import { existsSync } from 'node:fs'
-import { mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import type { NormalizedRun, TestStatus } from '@provino/types'
 import { fileHasConsole } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
 import { isNotFound, isRecord, readIfExists } from '../internal/guards.ts'
+import { createWorkDirRegistry, type WorkDirRegistry } from '../internal/work-dirs.ts'
 import { countTests } from '../parse-normalized-run.ts'
 import type { CommandWrap } from '../run-process.ts'
 import { runSubject, type SubjectOptions, type SubjectResult } from '../run-subject.ts'
 import { parseSidecar } from '../sidecar.ts'
+import { corepackCommand } from './corepack.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
 import {
   type CorpusRepo,
@@ -28,9 +30,8 @@ import {
   type RepoPaths,
   repoPaths,
   runDir,
-  tmpDir,
 } from './paths.ts'
-import { type IsolationHost, isolationWrap, sandboxEnv } from './sandbox.ts'
+import { type IsolationHost, isolationWrap, sandboxEnv, systemTmpRoot } from './sandbox.ts'
 
 /** The most one `prepare` step may take. */
 const PREPARE_TIMEOUT_MS = 20 * 60_000
@@ -97,6 +98,57 @@ export interface RunReferenceOptions {
   /** Keep the clone after the run (for looking at what a test left behind). */
   readonly keepTree?: boolean
   readonly now?: () => Date
+  /** Where a run's short temp directory is made (tests only). Default: the system temp root, `/private/tmp` on macOS. */
+  readonly tmpRoot?: string
+  /** Removes a run's short temp directory on process exit if the run never got to (tests only). */
+  readonly tmpDirs?: WorkDirRegistry
+}
+
+/** The short temp directories of live runs, removed on exit (a signal skips every `finally`). */
+const runTmpDirs: WorkDirRegistry = createWorkDirRegistry()
+
+/**
+ * A short temp directory for one run, by its real path. A run's own directory sits deep under the
+ * work root, and a unix socket's path may not pass 104 bytes on macOS (`sun_path`), so a test that
+ * listens on `<os.tmpdir()>/…/x.sock` fails with `EINVAL` when `TMPDIR` is inside it.
+ */
+async function makeRunTmp(root: string): Promise<string> {
+  await mkdir(root, { recursive: true })
+  return realpath(await mkdtemp(path.join(await realpath(root), 'pvc-')))
+}
+
+/**
+ * The corepack settings of a prepare step that runs the repository's package manager: the
+ * manager the install downloaded (`<run>/cache/corepack`, reached through the run's `cache`
+ * link), never another one (`STRICT` off), and no download, prompt or `packageManager` rewrite.
+ * With the network off corepack has nothing to fetch, and it fails on a missing version instead.
+ */
+function corepackEnv(runDirectory: string): Record<string, string> {
+  return {
+    COREPACK_HOME: path.join(runDirectory, CACHE_LINK, 'corepack'),
+    COREPACK_ENABLE_STRICT: '0',
+    COREPACK_ENABLE_NETWORK: '0',
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
+    COREPACK_ENABLE_AUTO_PIN: '0',
+  }
+}
+
+/** Single-quotes a string for a POSIX shell. */
+function shQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+/**
+ * The text of the shim that stands for the repository's package manager: `exec` of the resolved
+ * corepack with `<name>@<version>` and the caller's arguments. A script such as
+ * `pnpm run --filter … build` calls the manager by name, and the run's `PATH` has none.
+ */
+export function managerShim(invocation: {
+  readonly command: string
+  readonly args: readonly string[]
+}): string {
+  const words = [invocation.command, ...invocation.args].map(shQuote).join(' ')
+  return `#!/bin/sh\nexec ${words} "$@"\n`
 }
 
 /** The system Python, which macOS ships; `clonefile(2)` has no `cp` flag that gives its one-call form. */
@@ -427,15 +479,23 @@ export async function runReference(
   const tree = path.join(dir, 'tree')
   await rm(dir, { recursive: true, force: true })
   await mkdir(homeDir(dir), { recursive: true })
-  await mkdir(tmpDir(dir), { recursive: true })
   const startedAt = (options.now ?? (() => new Date()))()
+  const tmpDirs = options.tmpDirs ?? runTmpDirs
+  let tmp: string | undefined
 
   try {
+    tmp = await makeRunTmp(options.tmpRoot ?? systemTmpRoot())
+    tmpDirs.track(tmp)
     const cloneStart = performance.now()
     const wrap: CommandWrap | undefined =
       options.unsandboxed === true
         ? undefined
-        : await isolationWrap({ runDir: dir, workRoot: options.workRoot, ...options.isolation })
+        : await isolationWrap({
+            runDir: dir,
+            workRoot: options.workRoot,
+            tmp,
+            ...options.isolation,
+          })
     await cloneTree(paths.src, tree, deps)
     await provideCache(
       dir,
@@ -448,6 +508,7 @@ export async function runReference(
 
     const env = sandboxEnv({
       runDir: dir,
+      tmp,
       pathPrefix: [
         path.join(tree, subject.cwd, 'node_modules', '.bin'),
         path.join(tree, 'node_modules', '.bin'),
@@ -456,12 +517,41 @@ export async function runReference(
     })
 
     const prepareStart = performance.now()
-    for (const step of subject.prepare ?? []) {
-      const command = resolvePrepareCommand(step, tree, existsSync)
-      const target = wrap === undefined ? { command, args: step.args } : wrap(command, step.args)
+    // The repository's own package manager is not on the run's PATH. A prepare step that names it
+    // runs a shim in `<run>/bin` that execs the pinned version through corepack, and that directory
+    // leads `PATH` for every prepare step, so a script that calls the manager by name gets the same
+    // pinned, offline one. The subject's runner does not see the shim.
+    const steps = subject.prepare ?? []
+    let prepareEnv = env
+    let shim: string | undefined
+    if (steps.some((step) => step.command === repo.install.name)) {
+      const binDir = path.join(dir, 'bin')
+      shim = path.join(binDir, repo.install.name)
+      await mkdir(binDir, { recursive: true })
+      await writeFile(
+        shim,
+        managerShim(
+          corepackCommand(await deps.resolveCorepack(), [
+            `${repo.install.name}@${repo.install.version}`,
+          ]),
+        ),
+      )
+      await chmod(shim, 0o755)
+      prepareEnv = {
+        ...env,
+        ...corepackEnv(dir),
+        PATH: [binDir, env.PATH].filter((part) => part !== undefined).join(path.delimiter),
+      }
+    }
+    for (const step of steps) {
+      const invocation =
+        shim !== undefined && step.command === repo.install.name
+          ? { command: shim, args: step.args }
+          : { command: resolvePrepareCommand(step, tree, existsSync), args: step.args }
+      const target = wrap === undefined ? invocation : wrap(invocation.command, invocation.args)
       const result = await deps.run(target.command, target.args, {
         cwd: path.join(tree, step.cwd ?? '.'),
-        env,
+        env: prepareEnv,
         timeoutMs: PREPARE_TIMEOUT_MS,
         tailChars: 3_000,
       })
@@ -528,6 +618,10 @@ export async function runReference(
     if (options.keepTree !== true) {
       await rm(tree, { recursive: true, force: true }).catch(() => undefined)
       await rm(path.join(dir, CACHE_LINK), { recursive: true, force: true }).catch(() => undefined)
+    }
+    if (tmp !== undefined) {
+      await rm(tmp, { recursive: true, force: true }).catch(() => undefined)
+      tmpDirs.forget(tmp)
     }
   }
 }
