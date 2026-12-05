@@ -619,9 +619,12 @@ export function resolveOrMissing(
   })
   const found = foundOf(state, result)
   // A node_modules package a rule maps to, where Node would load another file, is inlined in every
-  // file with the packages that require the mapped name (`noteMappedTarget`).
+  // file with the packages that require the mapped name (`noteMappedTarget`). Only where the policy
+  // evaluates externals per file: otherwise the per-file set can't carry the importers that stay
+  // shared, and the target alone per file would be a second copy beside theirs.
   if (
     state.mapped &&
+    reevaluatesExternals(state.options.policy) &&
     found?.kind === 'external' &&
     result.type === 'file' &&
     result.mappedBy !== null

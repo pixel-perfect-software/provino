@@ -391,7 +391,7 @@ test('the package a rule maps to is evaluated per file, with its own files and, 
   assert.deepEqual([third.count, third.dep, third.registered], [1, 1, 1])
 })
 
-test('without externals evaluated per file, the package a rule maps to is still evaluated per file, its dependencies shared', async () => {
+test('without externals evaluated per file, the package a rule maps to stays shared', async () => {
   const root = mappedStoreTree()
   const loader = await createProjectLoader(
     root,
@@ -403,8 +403,8 @@ test('without externals evaluated per file, the package a rule maps to is still 
     loader.createFileRegistry(entry, { tier: 'registry' }).require<StoreEntry>(entry)
   const first = run()
   const second = run()
-  assert.notEqual(second.store, first.store)
-  assert.deepEqual([second.count, second.dep, second.registered], [1, 2, 1])
+  assert.equal(second.store, first.store)
+  assert.deepEqual([second.count, second.dep, second.registered], [2, 2, 2])
 })
 
 test('with mappersReachShared off, the package a rule maps to stays shared', async () => {
@@ -421,4 +421,49 @@ test('with mappersReachShared off, the package a rule maps to stays shared', asy
   const second = run()
   assert.equal(second.store, first.store)
   assert.equal(second.count, 2)
+})
+// A "dedupe" rule (`^react$` to the root copy) beside one importer with a nested copy of its own:
+// under the neutral value (no `reevaluate…` key) a package Node loads keeps Node's copy, so the
+// rule's target stays shared too. Per file it would be a second React beside the one `react-dom`
+// requires natively (an "Invalid hook call"), and which file saw which depended on file order.
+function dedupeTree(): string {
+  const pkg = (name: string): string => JSON.stringify({ name, version: '1.0.0', main: 'index.js' })
+  const render =
+    "const dom = require('react-dom')\nconst React = require('react')\n" +
+    "exports.out = dom.render(() => React.state.dispatcher ?? 'Invalid hook call')\n" +
+    'exports.same = [dom.React === React]\n'
+  return writeTree({
+    'node_modules/react/package.json': pkg('react'),
+    'node_modules/react/index.js': 'exports.state = { dispatcher: null }\n',
+    'node_modules/react-dom/package.json': pkg('react-dom'),
+    'node_modules/react-dom/index.js':
+      "const React = require('react')\nexports.React = React\n" +
+      "exports.render = (fn) => { React.state.dispatcher = 'set'; try { return fn() } finally { React.state.dispatcher = null } }\n",
+    'packages/ui/node_modules/react/package.json': pkg('react'),
+    'packages/ui/node_modules/react/index.js': 'exports.state = { dispatcher: null }\n',
+    'packages/ui/index.cjs':
+      "const React = require('react')\nexports.React = React\nexports.Button = () => React.state.dispatcher ?? 'Invalid hook call'\n",
+    'a.test.cjs':
+      "const ui = require('./packages/ui/index.cjs')\nconst dom = require('react-dom')\nconst React = require('react')\n" +
+      'exports.out = dom.render(ui.Button)\nexports.same = [ui.React === React, dom.React === React]\n',
+    'b.test.cjs': render,
+    'c.test.cjs': render,
+  })
+}
+
+test('under the neutral value a dedupe rule keeps its target shared with the importers Node loads', async () => {
+  const root = dedupeTree()
+  const loader = await createProjectLoader(
+    root,
+    { ...CONFIG, aliases: [{ pattern: '^react$', targets: ['<rootDir>/node_modules/react'] }] },
+    neutralPolicy.module,
+  )
+  for (const name of ['a.test.cjs', 'b.test.cjs', 'c.test.cjs']) {
+    const file = join(root, name)
+    const loaded = loader
+      .createFileRegistry(file, { tier: 'registry' })
+      .require<{ out: string; same: boolean[] }>(file)
+    assert.notEqual(loaded.out, 'Invalid hook call', name)
+    assert.deepEqual(loaded.same, name === 'a.test.cjs' ? [true, true] : [true], name)
+  }
 })
