@@ -95,10 +95,17 @@ export interface CorpusInstall {
   readonly version: string
   /**
    * Relative to the repository root; the frozen install needs it. Absent for a repository that
-   * commits none (testing-library/dom sets `package-lock=false`): `corpus install` refuses it
-   * until the bundle that installs it decides how to pin its dependencies.
+   * commits none and has no `overlay`: `corpus install` refuses it.
    */
   readonly lockfile?: string
+  /**
+   * Set for a repository that commits no lockfile: the file named by `lockfile` is not in the
+   * tarball but committed here, at `corpus/<id>/<lockfile>`, and copied into the extracted tree
+   * before the frozen install. `corpus lock` generates it with the repository's own npm, metadata
+   * only, with `--before` set to `before` (the pinned commit's `commitDate`), and records the
+   * file's `sha256`: a file that differs, or a pin that moved, is refused until it runs again.
+   */
+  readonly overlay?: { readonly before: string; readonly sha256: string }
   /** Extra flags the repository's own CI install uses (npm's `--legacy-peer-deps`). */
   readonly args?: readonly string[]
 }
@@ -449,8 +456,31 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
 
 function installOf(value: unknown, at: string, source: string): CorpusInstall {
   const install = record(value, at, source)
-  onlyKeys(install, ['name', 'version', 'lockfile', 'args'], at, source)
+  onlyKeys(install, ['name', 'version', 'lockfile', 'overlay', 'args'], at, source)
   const name = oneOf(install.name, ['pnpm', 'npm', 'yarn'], `${at}.name`, source)
+  let overlay: { readonly before: string; readonly sha256: string } | undefined
+  if (install.overlay !== undefined) {
+    const found = record(install.overlay, `${at}.overlay`, source)
+    onlyKeys(found, ['before', 'sha256'], `${at}.overlay`, source)
+    if (name !== 'npm') throw invalid(source, `${at}.overlay`, 'is for npm only')
+    if (install.lockfile === undefined) {
+      throw invalid(
+        source,
+        `${at}.overlay`,
+        'needs install.lockfile, the name of the file it commits',
+      )
+    }
+    overlay = {
+      before: matching(
+        found.before,
+        COMMIT_DATE,
+        `${at}.overlay.before`,
+        'a UTC date-time',
+        source,
+      ),
+      sha256: matching(found.sha256, SHA256, `${at}.overlay.sha256`, 'a sha256', source),
+    }
+  }
   return {
     name,
     version: matching(
@@ -463,6 +493,7 @@ function installOf(value: unknown, at: string, source: string): CorpusInstall {
     ...(install.lockfile === undefined
       ? {}
       : { lockfile: relativePath(install.lockfile, `${at}.lockfile`, source, false) }),
+    ...(overlay === undefined ? {} : { overlay }),
     ...(install.args === undefined ? {} : { args: strings(install.args, `${at}.args`, source) }),
   }
 }
@@ -610,7 +641,8 @@ export function defaultManifestPath(): string {
 }
 
 /**
- * Reads and validates the manifest file (`parseCorpusManifest`).
+ * Reads and validates the manifest file (`parseCorpusManifest`). It reads that file only: the
+ * committed lockfiles an overlay names are checked by `checkCommittedLockfile`.
  * @public
  */
 export async function readCorpusManifest(

@@ -38,6 +38,7 @@ export {
   installEnv,
   installPlan,
   installRepo,
+  lockRepo,
   readInstallRecord,
   reinstallOffline,
 } from './install.ts'

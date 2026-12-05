@@ -315,3 +315,59 @@ test('an unknown key is refused, so a typo cannot silently drop a field', async 
   })
   rejects(text, /unknown key "subjectz"/)
 })
+
+const SHA256 = 'a'.repeat(64)
+
+function withOverlay(draft: Draft): void {
+  repoOf(draft, 'testing-library-dom').install = {
+    name: 'npm',
+    version: '11.19.1',
+    lockfile: 'package-lock.json',
+    overlay: { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
+  }
+}
+
+test('the parser reads an overlay and checks no file: the parser is pure', async () => {
+  const manifest = parseCorpusManifest(await edited(withOverlay), 'manifest.json')
+  assert.deepEqual(
+    selectRepos(manifest, { kind: 'ids', ids: ['testing-library-dom'] })[0]?.install.overlay,
+    { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
+  )
+})
+
+test('the parser refuses an overlay without a lockfile name, with a bad date, or for a manager but npm', async () => {
+  rejects(
+    await edited((draft) => {
+      repoOf(draft, 'testing-library-dom').install = {
+        name: 'npm',
+        version: '11.19.1',
+        overlay: { before: '2026-09-13T18:04:38Z', sha256: SHA256 },
+      }
+    }),
+    /overlay.*needs install.lockfile/,
+  )
+  rejects(
+    await edited((draft) => {
+      withOverlay(draft)
+      repoOf(draft, 'testing-library-dom').install.overlay = { before: 'yesterday', sha256: SHA256 }
+    }),
+    /before.*a UTC date-time/,
+  )
+  rejects(
+    await edited((draft) => {
+      withOverlay(draft)
+      repoOf(draft, 'testing-library-dom').install.name = 'pnpm'
+    }),
+    /overlay is for npm/,
+  )
+  rejects(
+    await edited((draft) => {
+      withOverlay(draft)
+      repoOf(draft, 'testing-library-dom').install.overlay = {
+        before: '2026-09-13T18:04:38Z',
+        sha256: 'abc',
+      }
+    }),
+    /sha256.*a sha256/,
+  )
+})

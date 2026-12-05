@@ -19,10 +19,12 @@ import {
   installEnv,
   installPlan,
   installRepo,
+  lockRepo,
   readInstallRecord,
   readRepoRc,
   reinstallOffline,
 } from './install.ts'
+import type { CorpusRepo } from './manifest.ts'
 import { type RepoPaths, repoPaths } from './paths.ts'
 import type { IsolationHost } from './sandbox.ts'
 import {
@@ -983,4 +985,200 @@ test('the named differences stop at 20 and say how many more', () => {
   assert.equal(text.split('\n').length, 21)
   assert.ok(text.startsWith('removed node_modules/p00'))
   assert.ok(text.endsWith('... and 5 more'))
+})
+
+const sha256Of = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+const REGISTRY_LOCK = JSON.stringify({
+  lockfileVersion: 3,
+  packages: {
+    '': {},
+    'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz' },
+  },
+})
+
+/** A work directory whose extracted tree has no lockfile, and a corpus directory that may hold one. */
+async function overlayWork(
+  committed: string | undefined,
+  extra: Partial<CorpusRepo['install']> = {},
+) {
+  const repo = makeRepo({
+    install: {
+      name: 'npm',
+      version: '11.19.1',
+      lockfile: 'package-lock.json',
+      overlay: { before: '2026-10-30T00:00:00Z', sha256: sha256Of(committed ?? '') },
+      ...extra,
+    },
+  })
+  const work = await tempDir('install-overlay')
+  const corpusDir = await tempDir('install-overlay-committed')
+  const paths = repoPaths(work, repo)
+  await writeTree(paths.src, { 'package.json': '{}' })
+  await writeFile(paths.srcMarker, `${repo.sha}\n`)
+  if (committed !== undefined) await writeTree(corpusDir, { 'demo/package-lock.json': committed })
+  return { repo, work, corpusDir, paths }
+}
+
+test('a repository with no lockfile and a committed one gets it copied into the tree before the frozen install', async () => {
+  const { repo, work, corpusDir, paths } = await overlayWork('{"lockfileVersion":3}')
+  let seen: string | undefined
+  const deps = fakeDeps(async (call) => {
+    if (call.command !== FAKE_COREPACK) return undefined
+    seen = await readFile(path.join(paths.src, 'package-lock.json'), 'utf8')
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  const record = await installRepo(repo, { workRoot: work, corpusDir, deps })
+  assert.equal(seen, '{"lockfileVersion":3}', 'the lockfile was in the tree when npm ran')
+  const install = deps.calls.find((call) => call.command === FAKE_COREPACK)
+  assert.deepEqual(install?.args.slice(0, 2), ['npm@11.19.1', 'ci'])
+  assert.ok(
+    install?.args.includes('--package-lock=true'),
+    "the repository's own package-lock=false must not make npm ignore the committed file",
+  )
+  assert.equal(record.overlaySha256, repo.install.overlay?.sha256, 'the record knows the overlay')
+  assert.deepEqual(await readInstallRecord(repo, work), record)
+})
+
+test('an install made from another lockfile counts as not installed', async () => {
+  const { repo, work, corpusDir, paths } = await overlayWork('{"lockfileVersion":3}')
+  const deps = fakeDeps(async (call) => {
+    if (call.command !== FAKE_COREPACK) return undefined
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  await installRepo(repo, { workRoot: work, corpusDir, deps })
+  const relocked = {
+    ...repo,
+    install: {
+      ...repo.install,
+      overlay: { before: '2026-10-30T00:00:00Z', sha256: 'b'.repeat(64) },
+    },
+  }
+  assert.equal(await readInstallRecord(relocked, work), undefined)
+})
+
+test('an overlay whose file is not committed, or was edited, is refused and runs nothing', async () => {
+  const missing = await overlayWork(undefined)
+  const deps = fakeDeps(() => finished(0))
+  await assert.rejects(
+    installRepo(missing.repo, { workRoot: missing.work, corpusDir: missing.corpusDir, deps }),
+    (error: unknown) =>
+      hasCode('HARNESS_CORPUS_MANIFEST_INVALID')(error) && /corpus lock demo/.test(String(error)),
+  )
+  const edited = await overlayWork('{"lockfileVersion":3}')
+  await writeFile(path.join(edited.corpusDir, 'demo', 'package-lock.json'), '{"lockfileVersion":2}')
+  await assert.rejects(
+    installRepo(edited.repo, { workRoot: edited.work, corpusDir: edited.corpusDir, deps }),
+    (error: unknown) =>
+      hasCode('HARNESS_CORPUS_MANIFEST_INVALID')(error) && /corpus lock demo/.test(String(error)),
+  )
+  assert.equal(deps.calls.length, 0)
+})
+
+function lockingDeps(paths: { src: string }, lock = REGISTRY_LOCK, onRun?: () => Promise<void>) {
+  return fakeDeps(async (call) => {
+    if (call.command !== FAKE_COREPACK) return undefined
+    await onRun?.()
+    await writeFile(path.join(paths.src, 'package-lock.json'), lock)
+    return finished(0)
+  })
+}
+
+test('lockRepo resolves from the registry alone: pinned flags last, empty user and global config, the repository .npmrc set aside', async () => {
+  const { repo, work, corpusDir, paths } = await overlayWork(undefined, {
+    args: ['--legacy-peer-deps'],
+  })
+  await writeFile(path.join(paths.src, '.npmrc'), 'registry=https://example.invalid/\n')
+  let npmrcDuring: boolean | undefined
+  const deps = lockingDeps(paths, REGISTRY_LOCK, async () => {
+    npmrcDuring = await stat(path.join(paths.src, '.npmrc')).then(
+      () => true,
+      () => false,
+    )
+  })
+  const target = await lockRepo(repo, { workRoot: work, corpusDir, deps })
+  assert.equal(target, path.join(corpusDir, 'demo', 'package-lock.json'))
+  assert.equal(await readFile(target, 'utf8'), REGISTRY_LOCK)
+  assert.equal(npmrcDuring, false, 'npm did not see the repository .npmrc')
+  assert.equal(
+    await readFile(path.join(paths.src, '.npmrc'), 'utf8'),
+    'registry=https://example.invalid/\n',
+  )
+  const call = deps.calls.find((candidate) => candidate.command === FAKE_COREPACK)
+  const args = call?.args ?? []
+  assert.deepEqual(args.slice(0, 3), ['npm@11.19.1', 'install', '--legacy-peer-deps'])
+  assert.deepEqual(args.slice(3, 8), [
+    '--package-lock-only',
+    '--ignore-scripts',
+    '--package-lock=true',
+    '--no-audit',
+    '--no-fund',
+  ])
+  assert.ok(args.includes('--before=2026-10-30T00:00:00Z'))
+  assert.ok(args.includes('--registry=https://registry.npmjs.org/'))
+  const userconfig = args.find((arg) => arg.startsWith('--userconfig='))
+  const globalconfig = args.find((arg) => arg.startsWith('--globalconfig='))
+  assert.ok(userconfig !== undefined && globalconfig !== undefined)
+  for (const flag of [userconfig, globalconfig]) {
+    assert.equal(await readFile(flag.slice(flag.indexOf('=') + 1), 'utf8'), '', 'an empty file')
+  }
+  await assert.rejects(stat(path.join(paths.src, 'package-lock.json')), { code: 'ENOENT' })
+})
+
+test('lockRepo refuses a lockfile that names a package from anywhere but the registry', async () => {
+  for (const resolved of [
+    'git+ssh://git@host/x.git#abc',
+    'https://example.invalid/a.tgz',
+    'file:../a',
+  ]) {
+    const { repo, work, corpusDir, paths } = await overlayWork(undefined)
+    const lock = JSON.stringify({
+      packages: { '': {}, 'node_modules/a': { version: '1.0.0', resolved } },
+    })
+    await assert.rejects(
+      lockRepo(repo, { workRoot: work, corpusDir, deps: lockingDeps(paths, lock) }),
+      (error: unknown) =>
+        hasCode('HARNESS_CORPUS_INSTALL_FAILED')(error) && String(error).includes('node_modules/a'),
+    )
+    await assert.rejects(stat(path.join(corpusDir, 'demo', 'package-lock.json')), {
+      code: 'ENOENT',
+    })
+  }
+})
+
+test('lockRepo refuses a repository with no overlay, a missing tree and a failed npm', async () => {
+  const { repo, work, corpusDir } = await overlayWork(undefined)
+  const deps = fakeDeps(() => finished(1, '', 'ETARGET'))
+  await assert.rejects(
+    lockRepo(makeRepo(), { workRoot: work, corpusDir, deps }),
+    /no install.overlay/,
+  )
+  await assert.rejects(
+    lockRepo(repo, { workRoot: work, corpusDir, deps }),
+    (error: unknown) =>
+      hasCode('HARNESS_CORPUS_INSTALL_FAILED')(error) && String(error).includes('ETARGET'),
+  )
+  await assert.rejects(
+    lockRepo(repo, { workRoot: await tempDir('lock-none'), corpusDir, deps }),
+    hasCode('HARNESS_CORPUS_NOT_INSTALLED'),
+  )
+})
+
+test('lockRepo leaves an installed tree and its lockfile alone and says to clean it first', async () => {
+  const { repo, work, corpusDir, paths } = await overlayWork('{"lockfileVersion":3}')
+  await writeFile(path.join(paths.src, 'package-lock.json'), '{"lockfileVersion":3}')
+  await writeFile(paths.installRecord, '{}\n')
+  const deps = fakeDeps(() => finished(0))
+  await assert.rejects(
+    lockRepo(repo, { workRoot: work, corpusDir, deps }),
+    (error: unknown) =>
+      hasCode('HARNESS_CORPUS_INSTALL_FAILED')(error) && /corpus clean demo/.test(String(error)),
+  )
+  assert.equal(
+    await readFile(path.join(paths.src, 'package-lock.json'), 'utf8'),
+    '{"lockfileVersion":3}',
+  )
+  assert.equal(deps.calls.length, 0)
 })

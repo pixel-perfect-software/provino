@@ -164,7 +164,12 @@ const MIT_TEXT = /\bMIT\b|Permission is hereby granted, free of charge/
  */
 export function verifyEntries(repo: CorpusRepo, entries: ReadonlySet<string>): string[] {
   const problems: string[] = []
-  if (repo.install.lockfile !== undefined && !entries.has(repo.install.lockfile)) {
+  // A repository with an overlay commits no lockfile: the command checks the committed one.
+  if (
+    repo.install.lockfile !== undefined &&
+    repo.install.overlay === undefined &&
+    !entries.has(repo.install.lockfile)
+  ) {
     problems.push(`no lockfile ${repo.install.lockfile}`)
   }
   for (const subject of repo.subjects) {

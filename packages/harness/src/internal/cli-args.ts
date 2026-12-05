@@ -98,6 +98,7 @@ export type CorpusAction =
   | 'pin'
   | 'fetch'
   | 'install'
+  | 'lock'
   | 'probe'
   | 'run'
   | 'flaky'
@@ -195,6 +196,9 @@ export const USAGE: string = `Usage: provino-harness <command> [options]
            install [--offline]         The repository's own frozen install, scripts off, caches in
                 the work directory. --offline (Tyler's terminal): delete node_modules, install
                 again inside the sandbox with the network off, and require the same tree.
+           lock                        Write corpus/<id>/<lockfile> for a repository that commits none
+                (install.overlay): its own npm, install --package-lock-only --ignore-scripts
+                --before=<pinned commit's date>; needs the extracted tree, runs no package code.
            probe                       (Tyler's terminal) Prove the sandbox: a TCP connect, a DNS
                 lookup, an HTTPS fetch and a read under ~/.ssh must all fail; loopback must work.
            run [--runs 3] [--force] [--keep-tree] [--candidate provino]
@@ -414,6 +418,7 @@ const CORPUS_ACTIONS: readonly CorpusAction[] = [
   'pin',
   'fetch',
   'install',
+  'lock',
   'probe',
   'run',
   'flaky',
