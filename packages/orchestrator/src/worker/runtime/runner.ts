@@ -125,6 +125,7 @@ import {
   listenInPlaceOfOuter,
   markSlotsStopped,
   setAsideOuterSlots,
+  setStackTraceLimit,
   slotValues,
 } from '../internal/runtime/process-globals.ts'
 import { isRunnerFile } from '../internal/runtime/runner-files.ts'
@@ -248,6 +249,8 @@ interface Booted {
   unmapStacks: (() => void) | undefined
   /** Removes the worker's resolve hook for a shared external's own imports (`installLegacySubpathFallback`). */
   unhookSubpaths: (() => void) | undefined
+  /** Puts back the process's `Error.stackTraceLimit` (`setStackTraceLimit`), when the policy set one. */
+  restoreTraceLimit: (() => void) | undefined
   /** What every file's snapshot state is built from: the policy's behaviours, loaded once. */
   snapshots: SnapshotBehaviours
   /** The worker's coverage collector, when the project asks for coverage (B23b, T8.8). */
@@ -744,13 +747,13 @@ export function createRuntimeRunner(): WorkerRunner {
     coverageLoader = parts.loader
     parts.unmapStacks = installSourceMappedStacks(parts.loader, {
       frameNames: policy.module.stackFrameNames,
-      // A project's own stack walk meets none of Provino's frames below its code, as it meets
-      // none of Jest's (`ModulePolicy.stackRunnerFrames`), with Jest's `Error.stackTraceLimit`.
+      // A project's own stack walk meets none of Provino's frames below its code
+      // (`ModulePolicy.stackRunnerFrames`).
       ...(policy.module.stackRunnerFrames === 'hide' ? { runnerFile: isRunnerFile } : {}),
-      ...(policy.module.stackTraceLimit === null
-        ? {}
-        : { traceLimit: policy.module.stackTraceLimit }),
     })
+    // The depth V8 captures each error's stack to (`OrchestratorPolicy.stackTraceLimit`).
+    const traceLimit = policy.orchestrator.stackTraceLimit
+    parts.restoreTraceLimit = traceLimit === null ? undefined : setStackTraceLimit(traceLimit)
     // A shared external's own subpath imports resolve as `require` would (`legacy-subpath.ts`).
     parts.unhookSubpaths = installLegacySubpathFallback()
     // D127 / P42: a shared external whose first load, while a file runs, reads a per-file global
@@ -1499,6 +1502,7 @@ export function createRuntimeRunner(): WorkerRunner {
           coverageLoader = undefined
         },
         () => torn.unmapStacks?.(),
+        () => torn.restoreTraceLimit?.(),
         () => torn.unhookSubpaths?.(),
         () => torn.uninstallLazy?.(),
         () => torn.disposeModuleScope?.(),

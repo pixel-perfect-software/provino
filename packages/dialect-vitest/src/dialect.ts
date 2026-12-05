@@ -255,6 +255,8 @@ export const vitestPolicy: PolicyOverrides = {
     windowIntrinsics: 'window',
     // Ours (#227): the worker leaves a Vitest jsdom file's queued work as it was before the key.
     windowFileWork: 'outlives-file',
+    // Not recorded yet (T11.16): the process's own `Error.stackTraceLimit`.
+    stackTraceLimit: null,
     passWithNoTests: false,
     // `usage` is `cli/unknown-flag`: cac throws on an unknown option and the process exits 1.
     exitCodes: { failure: 1, noTests: 1, unhandled: 1, usage: 1 },

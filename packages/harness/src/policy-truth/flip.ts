@@ -126,7 +126,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
 const NULL_FLIPS: Readonly<Record<string, unknown>> = {
   'core.eachTitleTruncate': 40,
   'snapshot.format.maxOutputLength': 1,
-  'module.stackTraceLimit': 100,
+  'orchestrator.stackTraceLimit': 100,
 }
 
 /**

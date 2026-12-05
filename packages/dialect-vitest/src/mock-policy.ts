@@ -99,8 +99,6 @@ export const vitestModulePolicy: ModulePolicy = {
   stackFrameNames: 'engine',
   // Not recorded yet (T11.16): a stack keeps every frame, the runner's own included.
   stackRunnerFrames: 'keep',
-  // Not recorded yet (T11.16): the process's own `Error.stackTraceLimit`.
-  stackTraceLimit: null,
   // Not recorded yet (T11.16): an externalized dependency loads through Node's loader as it is.
   nativeLoadPatches: 'apply',
   automockShape: 'deep',

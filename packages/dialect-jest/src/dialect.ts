@@ -318,13 +318,8 @@ export const jestPolicy: PolicyOverrides = {
     reevaluatePatchingExternals: true,
     // jest-source-map names a frame after the map's name at its own position (`cli/failure-frames`).
     stackFrameNames: 'mapped-name',
-    // A project's own stack walk finds none of the runner's frames below its code: Jest's are under
-    // `node_modules/jest*`, which such a walk drops (`cli/stack-runner-frames`).
+    // A project's stack walk meets none of the runner's frames below its code (`cli/stack-runner-frames`).
     stackRunnerFrames: 'hide',
-    // jest-runner's `runTest` sets `Error.stackTraceLimit = 100` in every test file's process, a
-    // worker's and an in-band run's (jest-runner 30.5.2 `src/runTest.ts` L279, built into
-    // `build/testWorker.js` and `build/index.js` at L239; `cli/stack-runner-frames`).
-    stackTraceLimit: 100,
     // jest-runtime loads a test's modules itself, so a patch of Node's loader made outside the test
     // files (Next.js's require hook) reaches none of them (`cli/module-patch-outer-realm`).
     nativeLoadPatches: 'skip',
@@ -477,6 +472,8 @@ export const jestPolicy: PolicyOverrides = {
     // Ours (#227): a Jest project's window is its own environment class (D44), whose timers the
     // dialect cancels with the window itself (`runtime/window-timers.ts`).
     windowFileWork: 'outlives-file',
+    // jest-runner sets `Error.stackTraceLimit` to 100 in every test file's process (`cli/stack-runner-frames`).
+    stackTraceLimit: 100,
     // research: track-01 L227
     passWithNoTests: false,
     // research: track-01 L228, track-09 L563; `usage` is `cli/unknown-flag` and `cli/bad-config`.

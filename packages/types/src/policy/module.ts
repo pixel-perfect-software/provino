@@ -255,23 +255,13 @@ export interface ModulePolicy {
   readonly stackFrameNames: 'mapped-name' | 'engine'
   // T11.16 records the Vitest value.
   /**
-   * Whether a stack the project reads (`new Error().stack`, a caught error's) keeps the frames of
-   * the runner's own code below the project's. `hide`: below the first frame that is not the
-   * runner's, each of the runner's frames is left out, as a runner installed under
-   * `node_modules/jest*` has its frames dropped by the filter a project's own stack walk applies
-   * (a dev warning's "called from" line); the frames above it, and every frame of the project, of
-   * Node and of a dependency, stay. `keep`: every frame stays. Jest: `hide`, recorded by
-   * `cli/stack-runner-frames`. Vitest: `keep`, not recorded yet. Neutral: `keep`.
+   * What a stack the project reads (`new Error().stack`, a caught error's) keeps of the runner's
+   * own frames. `hide`: below the first frame that is not the runner's, each of the runner's frames
+   * is left out; the frames above it, and every frame of the project, of Node and of a dependency,
+   * stay. `keep`: every frame stays. Jest: `hide` (recorded: `cli/stack-runner-frames`). Vitest:
+   * `keep`, not recorded yet. Neutral: `keep`.
    */
   readonly stackRunnerFrames: 'hide' | 'keep'
-  // T11.16 records the Vitest value.
-  /**
-   * The `Error.stackTraceLimit` the worker sets before any file loads, or `null` to leave the
-   * process's own. Jest: `100`, as jest-runner sets it in every test file's process, recorded by
-   * `cli/stack-runner-frames`. Vitest: `null`, not recorded yet. Neutral: `null` (speed: V8
-   * captures 10 frames for each error).
-   */
-  readonly stackTraceLimit: number | null
   // T11.16 records the Vitest value.
   /**
    * What a shared external's native load sees of the patches the process's own code made to

@@ -1,10 +1,12 @@
 // Which stack frames are Provino's own under `ModulePolicy.stackRunnerFrames: 'hide'`: an
 // install's packages wherever the package manager put them, and this checkout's package sources
 // and builds, never a project, test or fixture that sits under `packages/` or beside an install.
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'provino'
-import { checkoutPackagesOf, isRunnerFile, runnerFileIn } from './runner-files.ts'
+import { checkoutPackagesOf, isRunnerFile, runnerFileFor, runnerFileIn } from './runner-files.ts'
 
 const CHECKOUT = join(sep, 'work', 'provino')
 const PACKAGES = join(CHECKOUT, 'packages') + sep
@@ -77,4 +79,37 @@ describe('runnerFileIn', () => {
 
 it('isRunnerFile takes this module, which is Provino’s own', () => {
   expect(isRunnerFile(fileURLToPath(import.meta.url))).toBe(true)
+})
+
+describe('runnerFileFor', () => {
+  it('a linked install: the frames of the package this module is in, read off its real path', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'provino-runner-files-')))
+    try {
+      // A Provino build outside any `node_modules` (`link:`, a vendored copy), linked into a project.
+      const build = join(dir, 'provino-build')
+      mkdirSync(join(build, 'dist', 'worker'), { recursive: true })
+      writeFileSync(join(build, 'package.json'), '{"name":"provino"}')
+      writeFileSync(join(build, 'dist', 'worker', 'main.js'), '')
+      mkdirSync(join(dir, 'app', 'node_modules'), { recursive: true })
+      symlinkSync(build, join(dir, 'app', 'node_modules', 'provino'), 'dir')
+      const linked = join(dir, 'app', 'node_modules', 'provino', 'dist', 'worker', 'main.js')
+      for (const self of [join(build, 'dist', 'worker', 'main.js'), linked]) {
+        const isRunner = runnerFileFor(self)
+        expect(isRunner(join(build, 'dist', 'shared.js'))).toBe(true)
+        expect(isRunner(pathToFileURL(join(build, 'dist', 'cli.js')).href)).toBe(true)
+        expect(isRunner(join(dir, 'app', 'src', 'app.ts'))).toBe(false)
+        expect(isRunner(join(dir, 'provino-build-other', 'a.js'))).toBe(false)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('this checkout: its package sources, never another package’s tests', () => {
+    const isRunner = runnerFileFor(fileURLToPath(import.meta.url))
+    const self = fileURLToPath(import.meta.url)
+    const packages = self.slice(0, self.indexOf(`${sep}orchestrator${sep}`) + 1)
+    expect(isRunner(join(packages, 'core', 'src', 'a.ts'))).toBe(true)
+    expect(isRunner(join(packages, 'orchestrator', 'test', 'a.test.ts'))).toBe(false)
+  })
 })

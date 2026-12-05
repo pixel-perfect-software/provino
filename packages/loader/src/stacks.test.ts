@@ -386,21 +386,3 @@ test('runnerFile: a module the loader compiled is never the runner’s, and with
   assert.equal(none.length, plain.length)
   assert.deepEqual(none.slice(0, 2), plain.slice(0, 2))
 })
-
-test('traceLimit: Error.stackTraceLimit while installed, the process’s own after', async () => {
-  const before = Error.stackTraceLimit
-  const loader = await createProjectLoader(writeTree({}), CONFIG, neutralPolicy.module)
-  const uninstall = installSourceMappedStacks(loader, { traceLimit: before + 90 })
-  try {
-    assert.equal(Error.stackTraceLimit, before + 90)
-  } finally {
-    uninstall()
-  }
-  assert.equal(Error.stackTraceLimit, before)
-  // A limit the project set after it is left alone.
-  const again = installSourceMappedStacks(loader, { traceLimit: before + 90 })
-  Error.stackTraceLimit = before + 1
-  again()
-  assert.equal(Error.stackTraceLimit, before + 1)
-  Error.stackTraceLimit = before
-})

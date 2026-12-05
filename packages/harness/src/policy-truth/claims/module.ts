@@ -5,6 +5,7 @@
 import type { Golden } from '../../golden.ts'
 import { type Claims, corpus, each, golden, inert, own, pending } from '../evidence.ts'
 import {
+  capturedFile,
   fileErrorOf,
   JEST_RUNTIME_MODULE,
   ObservationError,
@@ -38,11 +39,7 @@ function observedMessage(g: Golden, id: string): string {
 
 /** What `cli/stack-runner-frames`' test file found, by where it looked (`frames.json`). */
 function stackFramesOf(g: Golden): Readonly<Record<string, unknown>> {
-  const text = observedOf(g).files?.['frames.json']
-  if (typeof text !== 'string') {
-    throw new ObservationError(`${g.suite} (${g.runner}) wrote no frames.json`)
-  }
-  return JSON.parse(text) as Readonly<Record<string, unknown>>
+  return JSON.parse(capturedFile(g, 'frames.json')) as Readonly<Record<string, unknown>>
 }
 
 /**
@@ -235,12 +232,6 @@ export const moduleClaims: Claims = {
           : 'hide',
     }),
     pending('T11.16', 'no Vitest fixture reads a stack below a test'),
-  ),
-  'module.stackTraceLimit': each(
-    golden('cli/stack-runner-frames', {
-      read: (g) => stackFramesOf(g)['Error.stackTraceLimit in a test'],
-    }),
-    pending('T11.16', 'no Vitest fixture reads Error.stackTraceLimit'),
   ),
   // A `globalSetup` patches Node's loader in the process the tests run in; each test's title holds
   // what an installed package's own `require`s got: the files on disk (the patches reached none of

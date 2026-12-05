@@ -153,13 +153,9 @@ expectTypeOf(moduleMocks.generation).returns.toEqualTypeOf<number>()
 expectTypeOf<ModulePolicy['mocksReachShared']>().toEqualTypeOf<boolean>()
 expectTypeOf<ModulePolicy['stackFrameNames']>().toEqualTypeOf<'mapped-name' | 'engine'>()
 expectTypeOf<ModulePolicy['stackRunnerFrames']>().toEqualTypeOf<'hide' | 'keep'>()
-expectTypeOf<ModulePolicy['stackTraceLimit']>().toEqualTypeOf<number | null>()
 // @ts-expect-error the runner's frames are hidden or kept, nothing else
 const dropFrames: ModulePolicy['stackRunnerFrames'] = 'drop'
 void dropFrames
-// @ts-expect-error a limit is a number or `null` for the process's own, never `undefined`
-const noLimit: ModulePolicy['stackTraceLimit'] = undefined
-void noLimit
 
 // B23e: an edge resolves by its importer's format (`edgeResolveKind`), `module-sync` joins the
 // lookups `moduleSyncCondition` names, and a project's ES-module extensions reach the loader.

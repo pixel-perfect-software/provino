@@ -73,11 +73,6 @@ export interface StackOptions {
    * per file name, and only when a stack is formatted.
    */
   readonly runnerFile?: (file: string) => boolean
-  /**
-   * The `Error.stackTraceLimit` to set while the formatter is installed
-   * (`ModulePolicy.stackTraceLimit`); the uninstall puts the process's own back.
-   */
-  readonly traceLimit?: number
 }
 
 /**
@@ -95,8 +90,7 @@ export interface StackOptions {
  * With `runnerFile`, the runner's own frames below the first frame that is not one are left out
  * of the formatted stack (not of what the frame mapper returns); a stack never read costs nothing.
  * The formatter also carries the frame mapper itself, under `MAP_CALL_SITES`. Returns the
- * uninstall, which puts the previous formatter back if this one is still installed, and the
- * process's `Error.stackTraceLimit` if `traceLimit` set it and it is still that value.
+ * uninstall, which puts the previous formatter back if this one is still installed.
  * Process-wide: the worker installs it once, after it made its loader.
  * @public
  */
@@ -249,8 +243,7 @@ export function installSourceMappedStacks(
   const runnerAnswers = new Map<string, boolean>()
 
   /** Whether `site` is in one of the runner's own files, never a module this loader compiled. */
-  function isRunnerSite(site: NodeJS.CallSite): boolean {
-    if (runnerFile === undefined) return false
+  function isRunnerSite(runnerFile: (file: string) => boolean, site: NodeJS.CallSite): boolean {
     try {
       const file: unknown = site.getFileName()
       if (typeof file !== 'string' || file === '') return false
@@ -265,22 +258,26 @@ export function installSourceMappedStacks(
     }
   }
 
-  /** `sites` without the runner's frames below the first frame that is not one. */
-  function withoutRunnerFrames(sites: NodeJS.CallSite[]): NodeJS.CallSite[] {
-    const first = sites.findIndex((site) => !isRunnerSite(site))
-    if (first === -1) return sites
-    let kept: NodeJS.CallSite[] | undefined
-    for (let index = first + 1; index < sites.length; index++) {
-      const site = sites[index] as NodeJS.CallSite
-      if (isRunnerSite(site)) kept ??= sites.slice(0, index)
-      else kept?.push(site)
+  /**
+   * `sites` without the runner's frames below the first frame that is not one (`runnerFile`),
+   * each mapped as `mapSites` maps it.
+   */
+  function shownSites(sites: readonly NodeJS.CallSite[]): NodeJS.CallSite[] {
+    if (runnerFile === undefined) return mapSites(sites)
+    const map = process.sourceMapsEnabled ? mappedThroughOwn : mappedByLoader
+    const shown: NodeJS.CallSite[] = []
+    let below = false
+    for (const site of sites) {
+      if (below && isRunnerSite(runnerFile, site)) continue
+      below ||= !isRunnerSite(runnerFile, site)
+      shown.push(map(site))
     }
-    return kept ?? sites
+    return shown
   }
 
   const prepareStackTrace = Object.assign(
     (error: Error, sites: NodeJS.CallSite[]): unknown => {
-      const frames = mapSites(runnerFile === undefined ? sites : withoutRunnerFrames(sites))
+      const frames = shownSites(sites)
       if (typeof format === 'function') return (format as PrepareStackTrace)(error, frames)
       return defaultFormat(error, frames)
     },
@@ -288,14 +285,7 @@ export function installSourceMappedStacks(
   )
 
   Error.prepareStackTrace = prepareStackTrace
-  const traceLimit = options.traceLimit
-  const previousLimit = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit')
-  if (traceLimit !== undefined) Error.stackTraceLimit = traceLimit
   return () => {
-    if (traceLimit !== undefined && Error.stackTraceLimit === traceLimit) {
-      if (previousLimit === undefined) Reflect.deleteProperty(Error, 'stackTraceLimit')
-      else Object.defineProperty(Error, 'stackTraceLimit', previousLimit)
-    }
     if (Error.prepareStackTrace !== prepareStackTrace) return
     if (previous === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
     else Object.defineProperty(Error, 'prepareStackTrace', previous)

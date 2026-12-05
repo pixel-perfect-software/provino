@@ -960,7 +960,6 @@ interface ModulePolicy {
     readonly rootMocksAutoApply: boolean;
     readonly stackFrameNames: "mapped-name" | "engine";
     readonly stackRunnerFrames: "hide" | "keep";
-    readonly stackTraceLimit: number | null;
     readonly syncMocks: "settle" | "refuse";
     readonly unmockedPathPatterns: readonly RegExp[];
     readonly virtualRelative: boolean;
@@ -1140,6 +1139,7 @@ interface OrchestratorPolicy {
         readonly fallback: ShardFallback;
     };
     readonly slowTestThresholdMs: number;
+    readonly stackTraceLimit: number | null;
     readonly todoOnlyFile: "pass" | "skip";
     readonly unhandledErrors: "fail-run" | "ignore";
     readonly watch: {
