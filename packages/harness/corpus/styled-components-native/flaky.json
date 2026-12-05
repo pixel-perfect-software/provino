@@ -1,3 +1,21 @@
 {
-  "keys": []
+  "keys": [],
+  "console": {
+    "packages/styled-components/src/native/transform/test/stress.test.ts": [
+      "stdout: [stress] 10k distinct shorthand expansions: 20ms",
+      "stdout: [stress] 10k distinct shorthand expansions: 9ms",
+      "stdout: [stress] 1MB ident fontFamily: 12ms",
+      "stdout: [stress] 1MB ident fontFamily: 22ms",
+      "stdout: [stress] 1MB ident fontFamily: 9ms",
+      "stdout: [stress] 2000 distinct CSS compiles (eviction-heavy): 10ms, Δheap 5.75 MB",
+      "stdout: [stress] 2000 distinct CSS compiles (eviction-heavy): 7ms, Δheap 5.79 MB",
+      "stdout: [stress] 2000 distinct CSS compiles (eviction-heavy): 8ms, Δheap 5.79 MB",
+      "stdout: [stress] 20k unique transformDecl pairs Δheap: -10.04 MB",
+      "stdout: [stress] 20k unique transformDecl pairs Δheap: -10.50 MB",
+      "stdout: [stress] 20k unique transformDecl pairs Δheap: 10.27 MB",
+      "stdout: [stress] 50k repeated transformDecl pairs Δheap: -2.38 MB",
+      "stdout: [stress] 50k repeated transformDecl pairs Δheap: 22.92 MB",
+      "stdout: [stress] 50k repeated transformDecl pairs Δheap: 22.93 MB"
+    ]
+  }
 }
