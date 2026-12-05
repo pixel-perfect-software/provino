@@ -132,7 +132,7 @@ function figure(matched: number, whole: number): string {
  */
 export async function candidateParity(
   paths: RepoPaths,
-  subject: Pick<CorpusSubject, 'id'>,
+  subject: Pick<CorpusSubject, 'id' | 'referenceCountsAssertions'>,
   n: number,
   today: string,
   corpusDir?: string,
@@ -147,8 +147,14 @@ export async function candidateParity(
   const candFile = runFile(paths, subject.id, n, 'provino')
   const ref = parseNormalizedRun(await readFile(refFile, 'utf8'), refFile)
   const cand = parseNormalizedRun(await readFile(candFile, 'utf8'), candFile)
-  const { exclusions, flaky, flakyAssertionCounts, flakyMessages, flakyConsole } =
-    await readSubjectInputs(subject, today, corpusDir)
+  const {
+    exclusions,
+    compareAssertionCounts,
+    flaky,
+    flakyAssertionCounts,
+    flakyMessages,
+    flakyConsole,
+  } = await readSubjectInputs(subject, today, corpusDir)
   const full = diffRuns(
     ref,
     cand,
@@ -157,6 +163,7 @@ export async function candidateParity(
       compareConsole: true,
       compareTrace: false,
       exclusions,
+      compareAssertionCounts,
       flaky,
       flakyAssertionCounts,
       flakyMessages,

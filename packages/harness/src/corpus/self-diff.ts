@@ -47,6 +47,8 @@ export function selfDiff(
   options: {
     readonly exclusions: readonly ExclusionRule[]
     readonly flaky: readonly string[]
+    /** False when the reference runner counts no assertions: no count is compared. */
+    readonly compareAssertionCounts?: boolean
     /** Tests whose passing-assertion count the reference varies on (`flaky.json`'s `assertionCounts`). */
     readonly flakyAssertionCounts?: readonly string[]
     /** Tests whose failure message or user frame the reference varies on (`flaky.json`'s `messages`). */
@@ -81,6 +83,9 @@ export function selfDiff(
         compareTrace: false,
         exclusions: options.exclusions,
         flaky: options.flaky,
+        ...(options.compareAssertionCounts === undefined
+          ? {}
+          : { compareAssertionCounts: options.compareAssertionCounts }),
         ...(options.flakyAssertionCounts === undefined
           ? {}
           : { flakyAssertionCounts: options.flakyAssertionCounts }),
