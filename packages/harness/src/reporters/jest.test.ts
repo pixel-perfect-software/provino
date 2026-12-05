@@ -95,7 +95,11 @@ test('each result writes a project mark with the project name and root, and pars
   const inProject = (name: string | undefined): Test =>
     ({
       context: {
-        config: { rootDir: '/work', ...(name === undefined ? {} : { displayName: { name } }) },
+        config: {
+          rootDir: '/work',
+          id: `id-${name ?? 'none'}`,
+          ...(name === undefined ? {} : { displayName: { name } }),
+        },
       },
     }) as unknown as Test
   reporter.onTestResult(inProject('server'), result('/work/a.test.ts'))
@@ -105,8 +109,8 @@ test('each result writes a project mark with the project name and root, and pars
   )
   const text = await readFile(outputFile, 'utf8')
   assert.deepEqual(parseSidecarProjects(text), [
-    { file: '/work/a.test.ts', project: { name: 'server', rootDir: '/work' } },
-    { file: '/work/a.test.ts', project: { name: '', rootDir: '/work' } },
+    { file: '/work/a.test.ts', project: { name: 'server', rootDir: '/work', id: 'id-server' } },
+    { file: '/work/a.test.ts', project: { name: '', rootDir: '/work', id: 'id-none' } },
   ])
   assert.deepEqual(parseSidecar(text), [
     { file: '/work/a.test.ts', stream: 'stdout', level: 'log', text: 'x' },

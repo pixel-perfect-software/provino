@@ -2,7 +2,13 @@ import { mkdir, readFile, rm } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { parseJestJson, parseNormalizedRun, parseVitestJson } from '@provino/harness'
+import {
+  parseJestJson,
+  parseNormalizedRun,
+  parseVitestJson,
+  SIDECAR_ENV,
+  sidecarReporterPath,
+} from '@provino/harness'
 import { defaultMaxWorkers } from '@provino/orchestrator'
 import type { NormalizedRun } from '@provino/types'
 import {
@@ -164,6 +170,15 @@ async function loadReport(runner: RunnerName, path: string): Promise<ReportRead>
     if (hasCode(error, 'HARNESS_RESULT_INVALID')) return { invalid: errorMessage(error) }
     throw error
   }
+}
+
+/**
+ * Where Jest's sidecar goes, beside its report (`jest.json` and `jest.console.jsonl`): the project
+ * marks that tell apart the results of a file several projects run.
+ * @public
+ */
+export function sidecarFileOf(reportPath: string): string {
+  return reportPath.replace(/\.json$/, '.console.jsonl')
 }
 
 /**
@@ -340,13 +355,23 @@ export async function checkRunner(
     extraArgs: [
       ...reportArgs(runner, reportPath),
       ...(isProvinoRunner(runner) ? ['--no-cache'] : []),
+      // Jest also writes the sidecar, whose project marks let `referenceRun` pair the results of a
+      // file declared twice by project, not by finish order.
+      ...(runner === 'jest'
+        ? ['--reporters=default', `--reporters=${sidecarReporterPath('jest')}`]
+        : []),
     ],
     ...(options?.bin === undefined ? {} : { bin: options.bin }),
   })
   await mkdir(dirname(reportPath), { recursive: true })
   await rm(reportPath, { force: true })
 
-  const run = await runPlanned(plan, timeoutMs)
+  const run = await runPlanned(
+    runner === 'jest'
+      ? { ...plan, env: { ...plan.env, [SIDECAR_ENV]: sidecarFileOf(reportPath) } }
+      : plan,
+    timeoutMs,
+  )
 
   const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
   const { report, parsed, invalid } = await loadReport(runner, reportPath)

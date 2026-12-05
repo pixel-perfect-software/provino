@@ -37,7 +37,11 @@ export default class JestSidecarReporter {
         : [
             {
               file: result.testFilePath,
-              project: { name: config.displayName?.name ?? '', rootDir: config.rootDir },
+              project: {
+                name: config.displayName?.name ?? '',
+                rootDir: config.rootDir,
+                id: config.id,
+              },
             },
           ]
     this.#write([

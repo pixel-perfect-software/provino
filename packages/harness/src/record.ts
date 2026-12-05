@@ -76,6 +76,7 @@ import { DIFF_ENV, type DiffEntry } from './reporters/vitest-diff.ts'
 import { runProcess } from './run-process.ts'
 import { resolveRunnerPackage } from './runner-package.ts'
 import { SCHEMA_VERSION } from './schema.ts'
+import { parseSidecarProjects, sidecarReporterPath } from './sidecar.ts'
 
 /** The diff reporter a `captureDiff` fixture's Vitest run loads by absolute path (B25b). */
 const DIFF_REPORTER_PATH = fileURLToPath(new URL('reporters/vitest-diff.ts', import.meta.url))
@@ -604,6 +605,7 @@ async function runUnderRunner(
   // `captureDiff` (B25b): Vitest's JSON has no `diff`, so a reporter of the recorder's writes it.
   const captureDiff = runner === 'vitest' && fixture.manifest.captureDiff === true
   const diffFile = path.join(outDir, 'diffs.jsonl')
+  const sidecarFile = path.join(outDir, 'jest.console.jsonl')
   const logs = { runLog: path.join(outDir, 'runs.jsonl'), doneLog: path.join(outDir, 'done.txt') }
 
   let commandArgs: (extra: readonly string[]) => string[]
@@ -619,9 +621,22 @@ async function runUnderRunner(
       : path.join(outDir, 'jest.config.json')
     const config = jestConfig(workDir, TRANSFORMER_PATH, setupFile, configOptions)
     jestCacheDirectory = config.cacheDirectory
+    // A captured run (no black-box `run`, no watch session) also gets the Jest sidecar reporter, whose
+    // project marks tell apart the instances of a file several projects run. It prints nothing, and
+    // its file is not part of the golden.
+    const marked =
+      spec === undefined && watch === undefined
+        ? {
+            ...config,
+            reporters: [
+              ...(Array.isArray(config.reporters) ? config.reporters : ['default']),
+              [sidecarReporterPath('jest'), { outputFile: sidecarFile }],
+            ],
+          }
+        : config
     await writeFile(
       configFile,
-      `${JSON.stringify(watch === undefined ? config : watchJestConfig(config, logs), null, 2)}\n`,
+      `${JSON.stringify(watch === undefined ? marked : watchJestConfig(config, logs), null, 2)}\n`,
     )
     commandArgs = (extra) =>
       exact
@@ -870,7 +885,10 @@ async function runUnderRunner(
   }
   const run =
     runner === 'jest'
-      ? convertJest(parseJestJson(json, outputFile), base)
+      ? convertJest(parseJestJson(json, outputFile), {
+          ...base,
+          projects: parseSidecarProjects((await readIfExists(sidecarFile)) ?? '', sidecarFile),
+        })
       : convertVitest(parseVitestJson(json, outputFile), base)
   // A black-box run records what happened, whatever it was; the completeness rule is for the rest.
   if (spec === undefined) {

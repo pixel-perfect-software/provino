@@ -35,12 +35,14 @@ export interface SidecarEntry {
  * Which project one result of a test file came from. A file that several Jest projects match is
  * listed once per project in Jest's JSON, which names no project; the Jest sidecar writes one mark
  * per result, in the order Jest reported them, so the converter can tell the instances apart.
- * `name` is the project's `displayName` (empty when it has none), `rootDir` its root.
+ * `name` is the project's `displayName` (empty when it has none), `rootDir` its root and `id` the
+ * id Jest gives every project (a hash of its root, config path and index), which tells apart two
+ * projects with the same name and root.
  * @public
  */
 export interface SidecarProjectMark {
   readonly file: string
-  readonly project: { readonly name: string; readonly rootDir: string }
+  readonly project: { readonly name: string; readonly rootDir: string; readonly id: string }
 }
 
 /**

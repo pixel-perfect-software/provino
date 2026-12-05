@@ -105,12 +105,40 @@ function assertionsOf(file: JestFile): readonly AnyAssertion[] {
 }
 
 /**
+ * The last tie-break: everything that reaches the converted file and its tests (durations
+ * excluded), so two entries equal on it convert to the same output and a tie never shows. It
+ * includes the outcome, so it only orders entries that the project and the structural key leave
+ * tied, which is the no-marks fallback for a file declared twice.
+ */
+function fullContentKey(file: JestFile): string {
+  const reporter = 'testFilePath' in file
+  return JSON.stringify([
+    reporter ? (file.failureMessage ?? '') : file.message,
+    reporter ? (file.testExecError?.message ?? null) : null,
+    reporter ? file.skipped : file.status,
+    reporter ? file.numFailingTests : null,
+    assertionsOf(file).map((a) => [
+      a.ancestorTitles,
+      a.title,
+      a.status,
+      a.failureMessages,
+      (a.failureMessages ?? []).map((_, i) => matcherName(prop(a, 'failureDetails'), i) ?? null),
+      a.location ?? null,
+      finiteNumber(prop(a, 'numPassingAsserts')) ?? null,
+      finiteNumber(prop(a, 'invocations')) ?? null,
+      prop(a, 'failing') === true,
+    ]),
+  ])
+}
+
+/**
  * What orders two results of one file when no project says which is which: what the tests are
  * called and where they are, and nothing a run's outcome changes. A failure (the file's message, a
  * test's status, failure messages, matcher names) or what a failure cuts short (passing-assertion
  * counts, retries) must never be in it: the reference and the candidate fail differently, and a
  * key that moved with the failure would pair one project's instance with another's. Entries equal
- * on this key keep the order Jest listed them in, which is the limit of this fallback.
+ * on this key are ordered by `fullContentKey`, so the same outcomes always give the same order;
+ * only then can a failure move an instance, which is the limit of this fallback.
  */
 function resultOrderKey(file: JestFile): string {
   return JSON.stringify(
@@ -131,7 +159,9 @@ function projectKeys(
 ): string[] | undefined {
   const own = marks.filter((mark) => mark.file === path)
   if (own.length !== count) return undefined
-  return own.map((mark) => JSON.stringify([mark.project.name, mark.project.rootDir]))
+  return own.map((mark) =>
+    JSON.stringify([mark.project.name, mark.project.rootDir, mark.project.id]),
+  )
 }
 
 const FILE_STATUS_RANK = { failed: 0, passed: 1, skipped: 2 } as const
@@ -173,6 +203,7 @@ function mergeRepeatedFiles(
         return {
           project: projects?.[index] ?? '',
           key: resultOrderKey(file),
+          full: fullContentKey(file),
           raw,
           crashed: raw.status === 'failed' && assertionsOf(file).length === 0,
         }
@@ -180,7 +211,8 @@ function mergeRepeatedFiles(
       .toSorted(
         (a, b) =>
           (a.project < b.project ? -1 : a.project > b.project ? 1 : 0) ||
-          (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+          (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) ||
+          (a.full < b.full ? -1 : a.full > b.full ? 1 : 0),
       )
     const raws = entries.map((entry) => entry.raw)
     const first = raws.toSorted(

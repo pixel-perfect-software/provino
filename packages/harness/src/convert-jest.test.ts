@@ -448,9 +448,9 @@ test('a Windows rootDir makes Windows paths relative on any host', () => {
   assert.equal(run.files[0]?.file, 'sub/a.test.ts')
 })
 
-const mark = (project: string): SidecarProjectMark => ({
+const mark = (project: string, id: string = `id-${project}`): SidecarProjectMark => ({
   file: FILE,
-  project: { name: project, rootDir: ROOT },
+  project: { name: project, rootDir: ROOT, id },
 })
 
 /** A file two projects ran: each instance listed with the project that ran it. */
@@ -528,6 +528,52 @@ test('instances stay paired by project when one project fails in the candidate o
   }
 })
 
+test('two projects with the same name and root stay paired by their ids', () => {
+  const pass = (): FormattedFile =>
+    formattedFile([formattedAssertion('renders', 'passed', extraFields({ numPassingAsserts: 2 }))])
+  const failing = (): FormattedFile =>
+    formattedFile([
+      formattedAssertion(
+        'renders',
+        'failed',
+        extraFields({ failureMessages: [failure], numPassingAsserts: 1 }),
+      ),
+    ])
+  // Same title and location in both, and the same name and root: only the id says which is which.
+  const run = (listing: readonly (readonly [FormattedFile, string])[]) =>
+    convertJest(
+      formattedRun(listing.map(([file]) => file)),
+      convertOptions({ projects: listing.map(([, id]) => mark('', id)) }),
+    )
+  const reference = run([
+    [pass(), 'a'],
+    [pass(), 'b'],
+  ])
+  for (const listing of [
+    [
+      [failing(), 'b'],
+      [pass(), 'a'],
+    ],
+    [
+      [pass(), 'a'],
+      [failing(), 'b'],
+    ],
+  ] as const) {
+    const out = run(listing)
+    assert.deepEqual(
+      out.files[0]?.tests.map((t) => [testKey(t.id), t.status]),
+      [
+        ['a.test.ts::math › renders#0', 'passed'],
+        ['a.test.ts::math › renders#1', 'failed'],
+      ],
+    )
+    assert.equal(
+      out.files[0]?.tests[0]?.passingAssertions,
+      reference.files[0]?.tests[0]?.passingAssertions,
+    )
+  }
+})
+
 test('without projects, a failure never reorders the instances of a file', () => {
   const ok = formattedFile([formattedAssertion('renders', 'passed')])
   const bad = formattedFile([
@@ -536,11 +582,10 @@ test('without projects, a failure never reorders the instances of a file', () =>
   const first = convertJest(formattedRun([ok, bad]), convertOptions())
   const second = convertJest(formattedRun([ok, bad]), convertOptions())
   assert.deepEqual(statusesOf(first), statusesOf(second))
-  // Listing order decides a tie, whatever the failure's text sorts like.
-  assert.deepEqual(
-    first.files[0]?.tests.map((t) => t.status),
-    ['passed', 'failed'],
-  )
+  // The structural key ties, so the full content key decides: the same outcomes, the same order,
+  // whichever order Jest finished them in.
+  const swapped = convertJest(formattedRun([bad, ok]), convertOptions())
+  assert.deepEqual(statusesOf(swapped), statusesOf(first))
 })
 
 test('marks that do not match the results are ignored', () => {

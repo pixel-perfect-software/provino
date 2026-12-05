@@ -79,10 +79,16 @@ function markOf(value: unknown, source: string, line: number): SidecarProjectMar
   const { file, project } = value as { file?: unknown; project?: unknown }
   const name = isRecord(project) ? project.name : undefined
   const rootDir = isRecord(project) ? project.rootDir : undefined
-  if (typeof file !== 'string' || typeof name !== 'string' || typeof rootDir !== 'string') {
-    throw invalid(source, line, 'a project mark must be { file, project: { name, rootDir } }')
+  const id = isRecord(project) ? project.id : undefined
+  if (
+    typeof file !== 'string' ||
+    typeof name !== 'string' ||
+    typeof rootDir !== 'string' ||
+    typeof id !== 'string'
+  ) {
+    throw invalid(source, line, 'a project mark must be { file, project: { name, rootDir, id } }')
   }
-  return { file, project: { name, rootDir } }
+  return { file, project: { name, rootDir, id } }
 }
 
 /** Each non-blank line as parsed JSON with its 1-based line number. */
