@@ -103,6 +103,22 @@ test('a subject whose script passes --color=true runs in colour', async () => {
   assert.equal(subject?.env.FORCE_COLOR, '1')
 })
 
+test('managerOnPath is an opt-in boolean, set on the one subject whose tests call its manager by name', async () => {
+  const manifest = await readCorpusManifest()
+  const withIt = manifest.repos.flatMap((repo) =>
+    repo.subjects.filter((subject) => subject.managerOnPath === true).map((subject) => subject.id),
+  )
+  assert.deepEqual(withIt, ['react-router'])
+  const text = await edited((draft) => {
+    Object.assign(subjectOf(draft, 'react-router'), { managerOnPath: 'yes' })
+  })
+  rejects(text, /managerOnPath.*true or false/)
+  const off = await edited((draft) => {
+    Object.assign(subjectOf(draft, 'react-router'), { managerOnPath: false })
+  })
+  assert.equal(parseCorpusManifest(off, 'manifest.json').repos.length > 0, true)
+})
+
 test('the jest subject runs in colour and the babel subject builds like the CI build job', async () => {
   const manifest = await readCorpusManifest()
   const jest = manifest.repos.find((repo) => repo.id === 'jest')?.subjects[0]

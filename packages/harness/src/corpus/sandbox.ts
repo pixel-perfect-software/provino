@@ -153,6 +153,10 @@ export function baseEnv(options: {
     TZ: 'UTC',
     LANG: 'en_US.UTF-8',
     FORCE_COLOR: '0',
+    // browserslist warns when its caniuse data is over 6 months old (node.js oldDataWarning:
+    // `if (process.env.BROWSERSLIST_IGNORE_OLD_DATA) return`). A pinned commit is always old, and
+    // the warning reaches stderr of child processes, which snapshots written at the commit lack.
+    BROWSERSLIST_IGNORE_OLD_DATA: '1',
   }
 }
 

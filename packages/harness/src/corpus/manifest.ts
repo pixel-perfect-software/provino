@@ -66,6 +66,13 @@ export interface CorpusSubject {
   /** Whether Track 12 R6 measures this subject (the 5 Jest repos, styled-components on main). */
   readonly r6: boolean
   readonly prepare?: readonly PrepareStep[]
+  /**
+   * The runner gets the repository's package manager by name on `PATH` (the run's shim, pinned and
+   * offline, with the same corepack and manager variables as a prepare step), for a subject whose
+   * tests spawn the manager. Opt-in: a test that runs an install would try the network instead of
+   * failing at once.
+   */
+  readonly managerOnPath?: boolean
   /** Flags in `argv` that `provino jest` refuses, until the named task lands. */
   readonly provinoRefuses?: readonly RefusedFlag[]
   /** A deadline for one run (default: 30 minutes). */
@@ -381,6 +388,7 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
       'env',
       'r6',
       'prepare',
+      'managerOnPath',
       'provinoRefuses',
       'timeoutMs',
       'note',
@@ -430,6 +438,9 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
   ) {
     throw invalid(source, `${at}.timeoutMs`, 'must be a positive whole number of milliseconds')
   }
+  if (subject.managerOnPath !== undefined && typeof subject.managerOnPath !== 'boolean') {
+    throw invalid(source, `${at}.managerOnPath`, 'must be true or false')
+  }
   return {
     id: matching(subject.id, ID, `${at}.id`, 'a lowercase id (a-z, 0-9, -)', source),
     cwd: relativePath(subject.cwd, `${at}.cwd`, source, true),
@@ -448,6 +459,7 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
     ...(subject.prepare === undefined
       ? {}
       : { prepare: prepareOf(subject.prepare, `${at}.prepare`, source) }),
+    ...(subject.managerOnPath === true ? { managerOnPath: true } : {}),
     ...(refused.length === 0 ? {} : { provinoRefuses: refused }),
     ...(subject.timeoutMs === undefined ? {} : { timeoutMs: subject.timeoutMs }),
     ...optionalText(subject.note, `${at}.note`, source),
