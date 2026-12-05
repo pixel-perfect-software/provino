@@ -77,6 +77,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'module.stackRunnerFrames': ['hide', 'keep'],
   'module.moduleRequire': ['own', 'none'],
   'module.nativeLoadPatches': ['apply', 'skip'],
+  'module.requireResolvePaths': ['node', 'importer-relative'],
   'snapshot.ciUpdate': ['new', 'none'],
   'snapshot.throwErrorBody': ['message', 'error'],
   'snapshot.inline.indent': ['column0', 'call'],

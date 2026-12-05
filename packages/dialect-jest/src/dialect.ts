@@ -317,6 +317,10 @@ export const jestPolicy: PolicyOverrides = {
     assetImports: 'off',
     // Recorded, Jest 30.5.2: `mod-shared-dep` and `mod-shared-dep-root` (a mock reaches the packages that require it).
     mocksReachShared: true,
+    // Recorded, Jest 30.5.2: `module/mapper-reach-shared` (a package in node_modules that requires a
+    // mapped name gets the mapped copy, as jest-resolve maps every module's requests). Compat; the
+    // faster option leaves such a package shared, with Node's resolution.
+    mappersReachShared: true,
     // Recorded, Jest 30.5.2: `ecosystem/rtl-cleanup` and `ecosystem/jest-canvas-mock` (jest-runtime
     // evaluates node_modules again in every file's registry, so a package's import-time hooks and
     // globals are the file's own; D127, P42).
@@ -332,6 +336,10 @@ export const jestPolicy: PolicyOverrides = {
     // jest-runtime loads a test's modules itself, so a patch of Node's loader made outside the test
     // files (Next.js's require hook) reaches none of them (`cli/module-patch-outer-realm`).
     nativeLoadPatches: 'skip',
+    // jest-runtime's `require.resolve` with `paths`: the mapper first, each path from the requiring
+    // file's directory and searched itself (`internals/cjsRequire.ts` `resolve`, L120-150;
+    // `resolve/require-resolve-paths`).
+    requireResolvePaths: 'importer-relative',
     // research: track-04 L314
     automockShape: 'metadata',
     // research: track-04 L316
@@ -361,6 +369,11 @@ export const jestPolicy: PolicyOverrides = {
       // `resolver.ts` L523 (`_throwModNotFoundError`), `{from}` relative to the root. Recorded:
       // `mod-root-package-uninstalled` ("load after dontMock").
       'module-not-found': "Cannot find module '{specifier}' from '{from}'",
+      // The loader's text for `require.resolve(name, { paths })` finding the name from none of the
+      // paths: jest-runtime `internals/cjsRequire.ts` L143-L147 (`resolve`). Recorded:
+      // `resolve/require-resolve-paths` (`miss-message.txt`).
+      'resolve-paths-not-found':
+        "Cannot resolve module '{specifier}' from paths [{paths}] from {importer}",
       // The loader's text for a `node_modules` file with ES module syntax that
       // `transformIgnorePatterns` keep from the transform, when Node can't load it: jest-runtime
       // `internals/CjsLoader.ts` L336-L349 (`createRequireEsmError`), which Jest throws for every

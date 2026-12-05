@@ -227,6 +227,23 @@ export interface ModulePolicy {
    * by `mod-shared-dep` and `mod-shared-dep-root` (Jest 30.5.2, Vitest 5.0.5). Neutral: `true`.
    */
   readonly mocksReachShared: boolean
+  // T11.16 records the Vitest value.
+  /**
+   * Whether the project's name-mapping rules (Jest `moduleNameMapper`) reach the requests of the
+   * packages in `node_modules` that load natively. When `true`, a package whose own imports, or
+   * those of any package it loads, a mapping rule sends to another file than Node would load is
+   * loaded per file through the file's registry (inlined) from its first load, so its imports get
+   * the mapped module the test file gets. A rule that maps a name to the file Node would load
+   * anyway (`^react$` to the project's own `react`) inlines nothing. When `false`, such a
+   * package stays shared, loaded natively, and Node resolves its imports without the rules.
+   *
+   * Jest: `true`, as jest-resolve applies `moduleNameMapper` to every module's requests,
+   * `node_modules` included; recorded by `module/mapper-reach-shared` (Jest 30.5.2). Vitest:
+   * `false`, as an externalized dependency loads through Node, not recorded yet. Neutral: `true`
+   * (a package that loaded the unmapped module beside the mapped one the test gets would be two
+   * copies of it; a rule that changes nothing costs nothing).
+   */
+  readonly mappersReachShared: boolean
   // D221.
   /**
    * Whether a shared node_modules package that reads a per-file global while it first loads is
@@ -296,6 +313,22 @@ export interface ModulePolicy {
    * (an externalized dependency loads through Node). Neutral: `apply`.
    */
   readonly nativeLoadPatches: 'apply' | 'skip'
+  /**
+   * What `require.resolve(name, { paths })` does with `paths` (a name that is an absolute path
+   * ignores them under both). `node`: as Node's own `require.resolve`, a builtin answers first,
+   * each listed directory in order is a starting point of its own (a relative one taken from the
+   * working directory), a bare name walks up from it through `node_modules` only, no name mapper
+   * applies, and a miss is the `module-not-found` text. `importer-relative`: a name-mapper rule
+   * answers first (a rule that matches and resolves to nothing throws its miss), a relative
+   * directory in `paths` is taken from the requiring file's directory, a bare name is looked up in
+   * the directory itself after its `node_modules` walk, and a miss is the
+   * `resolve-paths-not-found` text.
+   *
+   * Jest: `importer-relative` (jest-runtime `internals/cjsRequire.ts`, `resolve`), recorded by
+   * `resolve/require-resolve-paths` (Jest 30.5.2). Vitest: `node`, not recorded yet (a test file's
+   * `require` is Node's). Neutral: `node`.
+   */
+  readonly requireResolvePaths: 'node' | 'importer-relative'
   /**
    * The registry's error texts, by code. Empty means the neutral text. Jest's come from
    * jest-runtime's `MockState.ts` and jest-resolve; Vitest's from `@vitest/mocker`.

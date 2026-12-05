@@ -1,0 +1,33 @@
+{
+  "description": "`require.resolve(name, { paths })` from a CommonJS test file in a subdirectory (`tests/`): each listed directory is a starting point of its own, as when a package looks up a sibling of another installed package (`require.resolve('pkg', { paths: [dirname(otherPackageJson)] })`) or a file next to a given directory (`require.resolve('./tsconfig.json', { paths: [dir] })`). Jest 30.5.2 (jest-runtime `internals/cjsRequire.ts`, `resolve`): a `moduleNameMapper` rule answers first, a relative directory in `paths` is taken from the requiring file's directory, a bare name is looked up from each directory's `node_modules` walk and then in the directory itself, and a name no directory has throws `Cannot resolve module '<name>' from paths ['<a>', '<b>'] from <file>`. `hidden-pkg` sits in `store/node_modules`, which the test file can't reach on its own. Every test passes (exit 0); the miss's message is captured as `miss-message.txt`. The `store/` tree is written at record time (a checked-in `node_modules` is ignored). A black-box run, read by `provino`'s `jest-require-resolve-paths.test.ts`.",
+  "runners": ["jest"],
+  "files": {
+    "jest": {
+      "store/jest/package.json": "{ \"name\": \"jest-like\", \"version\": \"1.0.0\" }\n",
+      "store/node_modules/hidden-pkg/package.json": "{ \"name\": \"hidden-pkg\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n",
+      "store/node_modules/hidden-pkg/index.js": "module.exports = 'hidden'\n"
+    }
+  },
+  "config": {
+    "jest": {
+      "testEnvironment": "node",
+      "moduleNameMapper": {
+        "^mapped-name$": "<rootDir>/src/mapped.ts"
+      }
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": [
+      "exitCode",
+      "stderr",
+      "file:miss-message.txt",
+      "file:edge-cases.txt",
+      "json:.harness-out/jest.json"
+    ],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

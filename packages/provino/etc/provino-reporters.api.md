@@ -403,6 +403,7 @@ export interface SerializedError {
     readonly message: string;
     readonly name: string;
     readonly stack?: string;
+    readonly valueKind?: "string" | "other";
 }
 
 // @public

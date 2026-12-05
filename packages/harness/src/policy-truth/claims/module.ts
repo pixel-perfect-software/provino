@@ -187,6 +187,18 @@ export const moduleClaims: Claims = {
   'module.mockValueOwner': mod('mod-reregister', 'mod-reset-modules'),
   'module.mockResolveKind': mod('mod-conditions'),
   'module.mocksReachShared': mod('mod-shared-dep', 'mod-shared-dep-root'),
+  // Every package that requires the mapped name, directly, two packages away or by a subpath, got
+  // the mapped copy in both files (a runner that left them on Node's resolution fails them).
+  'module.mappersReachShared': each(
+    golden('module/mapper-reach-shared', {
+      read: reevaluatedIn(
+        'a package that requires the mapped name gets the same mapped copy',
+        'a package two packages away gets the same mapped copy',
+        'a package that requires a subpath of the mapped name gets the mapped file',
+      ),
+    }),
+    pending('T11.16', 'no Vitest fixture records an alias reaching an externalized dependency'),
+  ),
   // The `-esm` fixture is not evidence here: an ES module's edges are `import`s under either value.
   'module.edgeResolveKind': each(
     ['node', 'jsdom', 'custom'].map((environment) =>
@@ -299,6 +311,30 @@ export const moduleClaims: Claims = {
       mod('mod-automock-shape', 'mod-automock-inherited', 'mod-automock-symbol-keys'),
     ),
   ),
+  // `require.resolve(name, { paths })` from a file in `tests/`: a path given relative (`../store/jest`)
+  // finds the package only when it is taken from the requiring file's directory, and a bare name in
+  // the listed directory itself only when that directory is searched too.
+  'module.requireResolvePaths': each(
+    golden('resolve/require-resolve-paths', {
+      read: (g) => {
+        const passed = (title: string) =>
+          testIn(g, 'tests/paths.jest.test.ts', title).status === 'passed'
+        const relative = passed(
+          "a relative directory in paths is taken from the requiring file's directory",
+        )
+        const itself = passed('a bare name is looked up in the listed directory itself')
+        const mapped = passed('a moduleNameMapper rule answers before the listed directories')
+        return oneOf(
+          [relative, itself, mapped],
+          [
+            ['importer-relative', relative && itself && mapped],
+            ['node', !relative && !itself && !mapped],
+          ],
+        )
+      },
+    }),
+    pending('T11.16', 'no Vitest fixture calls require.resolve with paths'),
+  ),
   // Jest's texts. The corpus compares a crash's first paragraph; the golden shows the whole text.
   'module.messages.module-missing': [
     mod('mod-missing'),
@@ -337,6 +373,11 @@ export const moduleClaims: Claims = {
   ],
   // An ES module package `transformIgnorePatterns` keep from the transform: the crash's cause is
   // the whole text (`provino`'s `transform-node-modules.test.ts` holds the run to it).
+  // `require.resolve` with `paths` that finds the name from none of them: the test writes the
+  // error's message to a file the run captures.
+  'module.messages.resolve-paths-not-found': golden('resolve/require-resolve-paths', {
+    matches: (g, value) => templateIn(value, capturedFile(g, 'miss-message.txt')),
+  }),
   'module.messages.require-esm': golden('cli/transform-node-modules-ignored', {
     matches: (g, value) => templateIn(value, fileErrorOf(g)),
   }),

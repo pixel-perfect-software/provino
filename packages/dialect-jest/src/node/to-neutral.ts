@@ -79,11 +79,12 @@ const COMPATIBILITY_GAPS =
  * resolves, interprets and caches every module (`module.engine: 'native'`), keeps one module cache
  * and one global for every file of a worker (isolation `none`), and sets no deadline on a test or
  * a hook (a timeout of 0, which is none), not even one the test or hook names itself
- * (`timeouts.perCall: 'ignore'`). Speed and compat agree: the native load skips the
- * transform and the registry.
+ * (`timeouts.perCall: 'ignore'`). Node loads every module, so no mock or name-mapping rule reaches
+ * a shared package: both reach keys are off, which keeps the loader from walking the package graph
+ * for them. Speed and compat agree: the native load skips the transform and the registry.
  */
 const LIGHT_RUNNER_POLICY = {
-  module: { engine: 'native' },
+  module: { engine: 'native', mocksReachShared: false, mappersReachShared: false },
   core: { timeouts: { test: 0, hook: 0, perCall: 'ignore' } },
   orchestrator: { isolationDefault: { default: 'none', byEnvironment: {} } },
 } as const satisfies PolicyOverrides

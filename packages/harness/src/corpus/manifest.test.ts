@@ -119,6 +119,30 @@ test('managerOnPath is an opt-in boolean, set on the one subject whose tests cal
   assert.equal(parseCorpusManifest(off, 'manifest.json').repos.length > 0, true)
 })
 
+test('referenceCountsAssertions is an opt-out boolean, false on the two subjects whose runner reports no assertion counts', async () => {
+  const manifest = await readCorpusManifest()
+  const without = manifest.repos.flatMap((repo) =>
+    repo.subjects
+      .filter((subject) => subject.referenceCountsAssertions === false)
+      .map((subject) => subject.id),
+  )
+  assert.deepEqual(without.toSorted(), ['babel', 'prettier'])
+  const text = await edited((draft) => {
+    Object.assign(subjectOf(draft, 'prettier'), { referenceCountsAssertions: 'no' })
+  })
+  rejects(text, /referenceCountsAssertions.*true or false/)
+  const on = await edited((draft) => {
+    Object.assign(subjectOf(draft, 'prettier'), { referenceCountsAssertions: true })
+  })
+  const parsed = parseCorpusManifest(on, 'manifest.json')
+  const prettier = parsed.repos.find((repo) => repo.id === 'prettier')?.subjects[0]
+  assert.equal(
+    prettier?.referenceCountsAssertions,
+    undefined,
+    'true is the default and is not kept',
+  )
+})
+
 test('the jest subject runs in colour and the babel subject builds like the CI build job', async () => {
   const manifest = await readCorpusManifest()
   const jest = manifest.repos.find((repo) => repo.id === 'jest')?.subjects[0]
@@ -405,5 +429,34 @@ test('the parser refuses an overlay without a lockfile name, with a bad date, or
       }
     }),
     /sha256.*a sha256/,
+  )
+})
+
+test('titleMasks: a subject takes a file and a pattern, and the parsed manifest keeps them', async () => {
+  const mask = { file: 'test/a.test.js', pattern: '(?<=fuzzy )\\[[0-9,]*\\]' }
+  const text = await edited((draft) => {
+    subjectOf(draft, 'swr').titleMasks = [mask]
+  })
+  const parsed = parseCorpusManifest(text, 'manifest.json')
+  const subject = parsed.repos.find((repo) => repo.id === 'swr')?.subjects[0]
+  assert.deepEqual(subject?.titleMasks, [mask])
+})
+
+test('titleMasks: a pattern that does not compile, matches nothing but the empty string, a flags field or a typo is refused', async () => {
+  const withMask = (mask: object) =>
+    edited((draft) => {
+      Object.assign(subjectOf(draft, 'swr'), { titleMasks: [mask] })
+    })
+  rejects(
+    await withMask({ file: 'a.test.js', pattern: '(' }),
+    /pattern is not a regular expression/,
+  )
+  rejects(await withMask({ file: 'a.test.js', pattern: 'x*' }), /must not match the empty string/)
+  rejects(await withMask({ file: 'a.test.js', pattern: 'x', flags: 'g' }), /unknown key "flags"/)
+  rejects(await withMask({ file: 'a.test.js', patern: 'x' }), /unknown key "patern"/)
+  rejects(await withMask({ file: '', pattern: 'x' }), /file must be a non-empty string/)
+  rejects(
+    await withMask({ file: '/abs.test.js', pattern: 'x' }),
+    /file must be a relative POSIX path/,
   )
 })

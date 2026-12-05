@@ -2,7 +2,7 @@
 // subject's first reference run through `diffRuns`, with the subject's own exclusions and flaky
 // list and R2's limits left to the commands that judge. It is informational: it reports parity,
 // never passes or fails it.
-import { readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { NormalizedRun } from '@provino/types'
 import {
@@ -18,11 +18,11 @@ import {
 import { HarnessError } from '../errors.ts'
 import { scopedTo, usedRuleIds } from '../internal/diff-bars.ts'
 import { testKey } from '../normalize.ts'
-import { parseNormalizedRun } from '../parse-normalized-run.ts'
 import { readSubjectInputs } from './files.ts'
 import type { CorpusSubject } from './manifest.ts'
 import { candidateRunDir, type RepoPaths } from './paths.ts'
 import { hasRun, runFile } from './run.ts'
+import { readSubjectRun } from './title-masks.ts'
 
 /** The reference run a candidate is read against. */
 export const REFERENCE_RUN = 1
@@ -132,7 +132,7 @@ function figure(matched: number, whole: number): string {
  */
 export async function candidateParity(
   paths: RepoPaths,
-  subject: Pick<CorpusSubject, 'id'>,
+  subject: Pick<CorpusSubject, 'id' | 'titleMasks' | 'referenceCountsAssertions'>,
   n: number,
   today: string,
   corpusDir?: string,
@@ -145,10 +145,16 @@ export async function candidateParity(
   }
   const refFile = runFile(paths, subject.id, REFERENCE_RUN)
   const candFile = runFile(paths, subject.id, n, 'provino')
-  const ref = parseNormalizedRun(await readFile(refFile, 'utf8'), refFile)
-  const cand = parseNormalizedRun(await readFile(candFile, 'utf8'), candFile)
-  const { exclusions, flaky, flakyAssertionCounts, flakyMessages, flakyConsole } =
-    await readSubjectInputs(subject, today, corpusDir)
+  const { run: ref } = await readSubjectRun(refFile, subject)
+  const { run: cand } = await readSubjectRun(candFile, subject)
+  const {
+    exclusions,
+    compareAssertionCounts,
+    flaky,
+    flakyAssertionCounts,
+    flakyMessages,
+    flakyConsole,
+  } = await readSubjectInputs(subject, today, corpusDir)
   const full = diffRuns(
     ref,
     cand,
@@ -157,6 +163,7 @@ export async function candidateParity(
       compareConsole: true,
       compareTrace: false,
       exclusions,
+      compareAssertionCounts,
       flaky,
       flakyAssertionCounts,
       flakyMessages,
@@ -191,6 +198,9 @@ export async function candidateParity(
     `compared ${counts.comparedTests} of ${counts.referenceTests} tests,`,
     `excluded ${percent(counts.excluded, counts.referenceTests)},`,
     `unexplained diffs ${report.diffs.length} (${tally(report.diffs.map((diff) => diff.kind))}),`,
+    ...(report.assertionCountsCompared
+      ? []
+      : ['assertion counts not compared (referenceCountsAssertions: false),']),
     `report ${reportPath}`,
   ].join(' ')
   // Informational like the rest of the read: nothing compared is a marker, not a failure.

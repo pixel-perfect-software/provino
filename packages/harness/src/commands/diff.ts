@@ -2,6 +2,7 @@
 import type { NormalizedRun } from '@provino/types'
 import { readSubjectInputs } from '../corpus/files.ts'
 import { readCorpusManifest } from '../corpus/manifest.ts'
+import { applyTitleMasks } from '../corpus/title-masks.ts'
 import { DIFF_KINDS, diffRuns, type ExclusionRule, type ParityReport } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
 import { parseExclusions, parseFlakyList } from '../exclusions.ts'
@@ -31,6 +32,7 @@ async function readInputs(
   readonly cand: NormalizedRun
   readonly exclusions: readonly ExclusionRule[]
   readonly flaky: readonly string[]
+  readonly compareAssertionCounts?: boolean
   readonly flakyAssertionCounts: readonly string[]
   readonly flakyMessages: readonly string[]
   readonly flakyConsole: Readonly<Record<string, readonly string[]>>
@@ -48,8 +50,13 @@ async function readInputs(
         `--suite ${command.suite} is not a subject in the corpus manifest`,
       )
     }
-    // As `corpus self-diff` and `gate` do: a missing flaky list is an error, not an empty list.
-    return { ref, cand, ...(await readSubjectInputs(subject, today, options.corpusDir)) }
+    // As `corpus self-diff` and `gate` do: a missing flaky list is an error, not an empty list,
+    // and the subject's title masks apply to both runs.
+    return {
+      ref: applyTitleMasks(ref, subject.titleMasks).run,
+      cand: applyTitleMasks(cand, subject.titleMasks).run,
+      ...(await readSubjectInputs(subject, today, options.corpusDir)),
+    }
   }
   const exclusions =
     command.exclusions === undefined
@@ -120,7 +127,7 @@ function summaryTable(report: ParityReport, reasons: readonly string[]): string 
     ['candidate only', `${counts.candidateOnlyTests} tests`],
     [
       'reference variation',
-      `${counts.assertionCountsSkipped} assertion counts skipped, ${counts.messagesSkipped} messages skipped, ${counts.consoleLinesLeftOut} console lines left out, ${counts.fileStatusFlaky} file statuses flaky tests explain`,
+      `${report.assertionCountsCompared ? `${counts.assertionCountsSkipped} assertion counts skipped` : 'assertion counts not compared (referenceCountsAssertions: false)'}, ${counts.messagesSkipped} messages skipped, ${counts.consoleLinesLeftOut} console lines left out, ${counts.fileStatusFlaky} file statuses flaky tests explain`,
     ],
     ['', ''],
     ['diffs', tally(kinds)],
@@ -171,6 +178,9 @@ export async function diffCommand(
       compareTrace: false,
       exclusions: inputs.exclusions,
       flaky: inputs.flaky,
+      ...(inputs.compareAssertionCounts === undefined
+        ? {}
+        : { compareAssertionCounts: inputs.compareAssertionCounts }),
       flakyAssertionCounts: inputs.flakyAssertionCounts,
       flakyMessages: inputs.flakyMessages,
       flakyConsole: inputs.flakyConsole,

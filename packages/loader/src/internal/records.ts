@@ -2,7 +2,7 @@
 // compiled once per worker, its static deps are resolved once, and shared externals are loaded
 // natively. Records never hold per-file state; that lives in a registry's instances.
 import { readFileSync, realpathSync } from 'node:fs'
-import { basename, join, relative, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
@@ -45,6 +45,7 @@ import {
   divergingConditions,
   type InlinePerFileSources,
   type InlineState,
+  mappedReach,
   servedReach,
   type UserEdges,
 } from './inline.ts'
@@ -203,6 +204,12 @@ export interface Records {
    * none, or the policy loads externals as Node does.
    */
   readonly diverging: ReadonlySet<string> | null
+  /**
+   * Whether an external whose closure has an edge a name-mapping rule sends elsewhere is inlined
+   * (`mappedReach`): `ModulePolicy.mappersReachShared` and a resolver with rules
+   * (`LoaderOptions.unmappedResolver` given).
+   */
+  readonly mapped: boolean
   /** Whether a node_modules file could be evaluated per file (`isEvaluableExternal`), built once. */
   readonly evaluable: (path: string) => boolean
   /** `userEdgesOf` for this worker, built once. */
@@ -445,6 +452,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
   const userEdges: UserEdges = (path) => userEdgesOf(state, path)
   const served = options.moduleScope?.modules ?? []
   const diverging = reevaluatesExternals(options.policy) ? divergingConditions(options) : null
+  const mapped = options.policy.mappersReachShared && options.unmappedResolver !== undefined
   const state: Records = {
     options,
     inline,
@@ -459,6 +467,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     assetRoot: options.policy.assetImports === 'built-in' ? assetRootOf(options.root) : null,
     claims,
     diverging,
+    mapped,
     evaluable,
     userEdges,
     perFileSources: {
@@ -466,15 +475,17 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
       loaded: required,
       keep: evaluable,
       userEdges,
-      // Inlined in every file, for a served module or for Node's other resolution: never Node's copy.
+      // Inlined in every file, for a served module, for Node's other resolution or for a mapping
+      // rule: never Node's copy.
       elsewhere:
-        served.length === 0 && diverging === null
+        served.length === 0 && diverging === null && !mapped
           ? null
           : (path) =>
               inGraph(path) &&
               ((served.length > 0 && servedReach(inline, options, path, served, userEdges)) ||
                 (diverging !== null &&
-                  conditionalReach(inline, options, path, diverging, userEdges))),
+                  conditionalReach(inline, options, path, diverging, userEdges)) ||
+                (mapped && mappedReach(inline, options, path, userEdges))),
     },
     scopeNames: { esm, cjs: dialect },
     scopePatterns,
@@ -601,13 +612,8 @@ export function resolveOrMissing(
     kind,
     conditions: edgeConditions(state.edgeKinds, kind),
   })
-  if (result.type === 'builtin') return { kind: 'builtin', id: result.id }
-  if (result.type === 'file') {
-    if (result.format === 'addon' || isExternal(state, result.path)) {
-      return { kind: 'external', path: result.path }
-    }
-    return { kind: 'user', id: toModuleId(result.path) }
-  }
+  const found = foundOf(state, result)
+  if (found !== undefined) return found
   return {
     kind: 'missing',
     error: notFound(
@@ -618,6 +624,123 @@ export function resolveOrMissing(
       result.type === 'not-found' ? result : undefined,
     ),
   }
+}
+
+/** The target a resolution names, or `undefined` for a miss (or a virtual module). */
+function foundOf(state: Records, result: ResolveResult): Found | undefined {
+  if (result.type === 'builtin') return { kind: 'builtin', id: result.id }
+  if (result.type !== 'file') return undefined
+  if (result.format === 'addon' || isExternal(state, result.path)) {
+    return { kind: 'external', path: result.path }
+  }
+  return { kind: 'user', id: toModuleId(result.path) }
+}
+
+/** The package name a bare specifier starts with (`@scope/name` or `name`), else `undefined`. */
+function packageNameOf(specifier: string): string | undefined {
+  if (specifier === '' || specifier.startsWith('.') || specifier.startsWith('#')) return undefined
+  const parts = specifier.split('/')
+  const name = specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]
+  return name === '' ? undefined : name
+}
+
+/**
+ * What the importing file's own package answers for `specifier`: a `#imports` name, or its own
+ * name (self-reference). A bare name that resolves into another package is not an answer.
+ */
+function ownPackageTarget(
+  state: Records,
+  specifier: string,
+  importer: string,
+  kind: ResolveKind,
+  conditions: readonly string[],
+): Found | undefined {
+  const isImport = specifier.startsWith('#')
+  const name = isImport ? undefined : packageNameOf(specifier)
+  if (!isImport && name === undefined) return undefined
+  const result = state.options.resolver.resolve(specifier, { importer, kind, conditions })
+  if (isImport) return foundOf(state, result)
+  if (result.type !== 'file' || result.packageJson === null) return undefined
+  const packageDir = dirname(result.packageJson)
+  if (!importer.startsWith(packageDir + sep)) return undefined
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(result.packageJson, 'utf8'))
+    const manifestName =
+      typeof manifest === 'object' && manifest !== null && 'name' in manifest
+        ? manifest.name
+        : undefined
+    return manifestName === name ? foundOf(state, result) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * `require.resolve(specifier, { paths })` from `importer`: each listed directory in turn, as
+ * `ModulePolicy.requireResolvePaths` says, else throws `MODULE_NOT_FOUND`. A specifier that is an
+ * absolute path ignores `paths` (the caller resolves it as usual). `listable` is false when
+ * `paths` was no array but something iterable (a string): its miss cannot be listed, as in Jest.
+ */
+export function resolveFromPaths(
+  state: Records,
+  specifier: string,
+  importer: string,
+  paths: readonly string[],
+  listable = true,
+): Found {
+  const kind = edgeKind(state.edgeKinds, importer, 'require')
+  const conditions = edgeConditions(state.edgeKinds, kind)
+  const { resolver, policy } = state.options
+  const fromImporter = policy.requireResolvePaths === 'importer-relative'
+  if (fromImporter) {
+    // A name-mapper rule answers first, and one that matches with no target resolving is its miss.
+    const mapped = resolver.resolve(specifier, { importer, kind, conditions })
+    if ((mapped.type === 'file' || mapped.type === 'not-found') && mapped.mappedBy !== null) {
+      const found = foundOf(state, mapped)
+      if (found !== undefined) return found
+      throw notFound(
+        state,
+        specifier,
+        importer,
+        kind,
+        mapped.type === 'not-found' ? mapped : undefined,
+      )
+    }
+  }
+  if (!fromImporter) {
+    // Node answers the importing package's own `#imports` and its own name before it looks in
+    // any listed directory.
+    const own = ownPackageTarget(state, specifier, importer, kind, conditions)
+    if (own !== undefined) return own
+  }
+  for (const path of paths) {
+    const directory = fromImporter ? resolve(dirname(importer), path) : resolve(path)
+    const found = foundOf(
+      state,
+      resolver.resolve(specifier, {
+        importer,
+        kind,
+        conditions,
+        fromDirectory: directory,
+        // The directory itself is where a bare name is looked up last (`importer-relative`); Node
+        // looks only in the `node_modules` above it.
+        lookupPaths: fromImporter ? [directory] : [],
+      }),
+    )
+    if (found !== undefined) return found
+  }
+  // Jest prints `['${paths.join("', '")}']`: an empty list is one empty quoted entry.
+  const listed = `'${paths.join("', '")}'`
+  if (!listable && policy.requireResolvePaths === 'importer-relative') {
+    throw new TypeError('options.paths.join is not a function')
+  }
+  const message = loaderMessage(policy, 'resolve-paths-not-found', {
+    specifier,
+    paths: listed,
+    importer,
+  })
+  if (message === undefined) throw notFound(state, specifier, importer, kind)
+  throw new ModuleNotFoundError('MODULE_NOT_FOUND', message)
 }
 
 /** Resolves `specifier` from `importer` to a target, or throws `ERR_MODULE_NOT_FOUND` (`MODULE_NOT_FOUND` for `require`). */
@@ -975,7 +1098,13 @@ export async function preloadAsync(
     target.kind === 'external' &&
     state.reevaluate.active.has(target.path)
   ) {
-    return linkActiveExternal(state, target.path, firstLoad)
+    return linkInlinedExternal(state, target.path, firstLoad)
+  }
+  // So is one inlined in every file (a served module, Node's other resolution or a mapping rule in
+  // its closure): a native load here would evaluate the copy the edge never takes, or fail on a name
+  // only a rule finds.
+  if (target.kind === 'external' && inlinedEverywhere(state, target.path)) {
+    return linkInlinedExternal(state, target.path, firstLoad)
   }
   const key = externalKey(target)
   if (state.externals.has(key)) return
@@ -986,8 +1115,19 @@ export async function preloadAsync(
 }
 
 /**
- * Links `path`, an external evaluated per file (`active`) and so never preloaded, as its edge will
- * link it, with every active external its ES modules import, and preloads the other externals they
+ * Whether the external at `path` is inlined in every file for a reason the worker keeps
+ * (`Records.perFileSources.elsewhere`: `servedReach`, `conditionalReach`, `mappedReach`), as the
+ * registry's `#decideInline` answers it, so the preload never loads it natively.
+ */
+function inlinedEverywhere(state: Records, path: string): boolean {
+  const elsewhere = state.perFileSources.elsewhere
+  return elsewhere !== null && !path.endsWith('.node') && elsewhere(path)
+}
+
+/**
+ * Links `path`, an external inlined at its edge (evaluated per file, `active`, or inlined in every
+ * file, `inlinedEverywhere`) and so never preloaded, as its edge will link it, with every such
+ * external its ES modules import, and preloads the other externals they
  * import (`preloadAsync`), as a user module's link does: so an edge of it to a shared package finds
  * Node's namespace, and a shared package whose graph awaits, in this package or another, is found
  * the way any other is, by the `require` Node refuses for it (`awaitingExternals`). Nothing of the
@@ -995,10 +1135,10 @@ export async function preloadAsync(
  * joins `awaitingExternals` and takes `asyncGraph`, to a fixed point, so a member of a cycle the walk
  * reached before the await was found is marked too; its importers wait for it.
  */
-async function linkActiveExternal(
+async function linkInlinedExternal(
   state: Records,
   path: string,
-  firstLoad: FirstLoad,
+  firstLoad: FirstLoad | undefined,
 ): Promise<void> {
   const awaiting = state.reevaluate.awaitingExternals
   const walked: ModuleRecord[] = []
@@ -1016,8 +1156,14 @@ async function linkActiveExternal(
     walked.push(record)
     for (const target of record.resolved.values()) {
       if (target.kind !== 'external') continue
-      if (state.reevaluate.active.has(target.path)) stack.push(target.path)
-      else await preloadAsync(state, target, firstLoad)
+      if (
+        (firstLoad !== undefined && state.reevaluate.active.has(target.path)) ||
+        inlinedEverywhere(state, target.path)
+      ) {
+        stack.push(target.path)
+      } else {
+        await preloadAsync(state, target, firstLoad)
+      }
     }
   }
   let changed = true

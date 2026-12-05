@@ -1,0 +1,486 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "cli/error-cause-kinds",
+  "files": [
+    {
+      "file": "cause.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "a cause that is null, read from a getter"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: null cause",
+              "userFrame": "<root>/cause.test.ts:6:17"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 5,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "a cause that is present and undefined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: undefined cause",
+              "userFrame": "<root>/cause.test.ts:2:10"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 11,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "a cause that is a string"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: string cause\n\n[cause]: the reason",
+              "userFrame": "<root>/cause.test.ts:2:10"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 15,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "a cause that is a number"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: number cause",
+              "userFrame": "<root>/cause.test.ts:2:10"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 19,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "a cause that is a plain object"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: object cause",
+              "userFrame": "<root>/cause.test.ts:2:10"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 23,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "a cause that is an error"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: error cause\n\n[cause]: TypeError: inner",
+              "userFrame": "<root>/cause.test.ts:2:10"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "an error whose cause is an error whose cause is a string"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: outer\n\n[cause]: Error: middle\n\n[cause]: root reason",
+              "userFrame": "<root>/cause.test.ts:2:10"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "an error whose cause is an error whose cause is a number"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: outer\n\n[cause]: Error: middle",
+              "userFrame": "<root>/cause.test.ts:2:10"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 35,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "cause.test.ts",
+            "path": [
+              "an error whose cause is an error whose cause is null"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: outer\n\n[cause]: Error: middle",
+              "userFrame": "<root>/cause.test.ts:2:10"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 39,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "stderr": "FAIL ./cause.test.ts\nTest Suites: 1 failed, 1 total\nTests:       9 failed, 9 total\nSnapshots:   0 total",
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 1,
+        "numFailedTests": 9,
+        "numPassedTestSuites": 0,
+        "numPassedTests": 0,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 0,
+        "numRuntimeErrorTestSuites": 0,
+        "numTodoTests": 0,
+        "numTotalTestSuites": 1,
+        "numTotalTests": 9,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": false,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: null cause\n<frames>"
+                ],
+                "fullName": "a cause that is null, read from a getter",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 5
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "a cause that is null, read from a getter",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: undefined cause\n<frames>"
+                ],
+                "fullName": "a cause that is present and undefined",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 11
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "a cause that is present and undefined",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: string cause\n<frames>\n\n[cause]: the reason"
+                ],
+                "fullName": "a cause that is a string",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 15
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "a cause that is a string",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: number cause\n<frames>"
+                ],
+                "fullName": "a cause that is a number",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 19
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "a cause that is a number",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: object cause\n<frames>"
+                ],
+                "fullName": "a cause that is a plain object",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 23
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "a cause that is a plain object",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: error cause\n<frames>\n\n[cause]: TypeError: inner\n<frames>"
+                ],
+                "fullName": "a cause that is an error",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 27
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "a cause that is an error",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: outer\n<frames>\n\n[cause]: Error: middle\n<frames>\n\n[cause]: root reason"
+                ],
+                "fullName": "an error whose cause is an error whose cause is a string",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 31
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "an error whose cause is an error whose cause is a string",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: outer\n<frames>\n\n[cause]: Error: middle\n<frames>"
+                ],
+                "fullName": "an error whose cause is an error whose cause is a number",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 35
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "an error whose cause is an error whose cause is a number",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [
+                  {}
+                ],
+                "failureMessages": [
+                  "Error: outer\n<frames>\n\n[cause]: Error: middle\n<frames>"
+                ],
+                "fullName": "an error whose cause is an error whose cause is null",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 39
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "failed",
+                "title": "an error whose cause is an error whose cause is null",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "  ● a cause that is null, read from a getter\n\n    null cause\n\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n    > 6 |   const error = new Error('null cause')\n        |                 ^\n      7 |   Object.defineProperty(error, 'cause', { get: () => null })\n      8 |   throw error\n      9 | })\n\n<frames>\n\n  ● a cause that is present and undefined\n\n    undefined cause\n\n      1 | function withCause(message: string, cause: unknown): Error {\n    > 2 |   return new Error(message, { cause })\n        |          ^\n      3 | }\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n  ● a cause that is a string\n\n    string cause\n\n      1 | function withCause(message: string, cause: unknown): Error {\n    > 2 |   return new Error(message, { cause })\n        |          ^\n      3 | }\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n    Cause:\n        the reason\n\n  ● a cause that is a number\n\n    number cause\n\n      1 | function withCause(message: string, cause: unknown): Error {\n    > 2 |   return new Error(message, { cause })\n        |          ^\n      3 | }\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n  ● a cause that is a plain object\n\n    object cause\n\n      1 | function withCause(message: string, cause: unknown): Error {\n    > 2 |   return new Error(message, { cause })\n        |          ^\n      3 | }\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n  ● a cause that is an error\n\n    error cause\n\n      1 | function withCause(message: string, cause: unknown): Error {\n    > 2 |   return new Error(message, { cause })\n        |          ^\n      3 | }\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n    Cause:\n        TypeError: inner\n\n          26 |\n          27 | test('a cause that is an error', () => {\n        > 28 |   throw withCause('error cause', new TypeError('inner'))\n             |                                  ^\n          29 | })\n          30 |\n          31 | test('an error whose cause is an error whose cause is a string', () => {\n\n<frames>\n\n  ● an error whose cause is an error whose cause is a string\n\n    outer\n\n      1 | function withCause(message: string, cause: unknown): Error {\n    > 2 |   return new Error(message, { cause })\n        |          ^\n      3 | }\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n    Cause:\n        middle\n\n          1 | function withCause(message: string, cause: unknown): Error {\n        > 2 |   return new Error(message, { cause })\n            |          ^\n          3 | }\n          4 |\n          5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n        Cause:\n            root reason\n\n  ● an error whose cause is an error whose cause is a number\n\n    outer\n\n      1 | function withCause(message: string, cause: unknown): Error {\n    > 2 |   return new Error(message, { cause })\n        |          ^\n      3 | }\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n    Cause:\n        middle\n\n          1 | function withCause(message: string, cause: unknown): Error {\n        > 2 |   return new Error(message, { cause })\n            |          ^\n          3 | }\n          4 |\n          5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n  ● an error whose cause is an error whose cause is null\n\n    outer\n\n      1 | function withCause(message: string, cause: unknown): Error {\n    > 2 |   return new Error(message, { cause })\n        |          ^\n      3 | }\n      4 |\n      5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n\n    Cause:\n        middle\n\n          1 | function withCause(message: string, cause: unknown): Error {\n        > 2 |   return new Error(message, { cause })\n            |          ^\n          3 | }\n          4 |\n          5 | test('a cause that is null, read from a getter', () => {\n\n<frames>\n",
+            "name": "<root>/cause.test.ts",
+            "startTime": "<time>",
+            "status": "failed",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}

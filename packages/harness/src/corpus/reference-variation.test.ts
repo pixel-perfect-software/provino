@@ -155,6 +155,84 @@ test('a count that differs in the candidate but not across reference runs is sti
   expect(report.counts.assertionCountsSkipped).toBe(0)
 })
 
+test('compareAssertionCounts: false leaves every count out and counts them, status and messages stay compared', () => {
+  const file = (status: 'passed' | 'failed', n: number) =>
+    makeFile(A, [
+      makeTest(A, ['counted'], { passingAssertions: n }),
+      makeTest(A, ['status'], { ...(status === 'failed' ? fail : {}), passingAssertions: n }),
+    ])
+  const ref = makeRun([file('passed', 1)])
+  const cand = makeRun([file('passed', 7)], { runner: 'provino:jest' })
+  const counted = diffRuns(ref, cand, options(), TODAY)
+  expect(counted.diffs.map((d) => d.kind)).toEqual(['passing-assertions', 'passing-assertions'])
+  const skipped = diffRuns(ref, cand, options({ compareAssertionCounts: false }), TODAY)
+  expect(skipped.diffs).toEqual([])
+  expect(skipped.assertionCountsCompared).toBe(false)
+  expect(counted.assertionCountsCompared).toBe(true)
+  expect(skipped.counts.assertionCountsSkipped).toBe(0)
+  expect(skipped.counts.comparedTests).toBe(2)
+
+  const broken = makeRun([file('failed', 7)], { runner: 'provino:jest' })
+  const report = diffRuns(ref, broken, options({ compareAssertionCounts: false }), TODAY)
+  expect(report.diffs.map((d) => d.kind)).toEqual(['file-status', 'status'])
+})
+
+test('compareAssertionCounts: false leaves assertionCountsSkipped as the reference variation alone', () => {
+  const [ref, other] = countRuns()
+  const list = flakyList(countRuns())
+  const report = diffRuns(
+    ref as NormalizedRun,
+    other as NormalizedRun,
+    options({
+      flaky: list.keys,
+      flakyAssertionCounts: list.assertionCounts,
+      compareAssertionCounts: false,
+    }),
+    TODAY,
+  )
+  expect(report.assertionCountsCompared).toBe(false)
+  expect(report.diffs).toEqual([])
+  // The three count-flaky keys, and the steady tests that merely went uncompared are not in it.
+  expect(report.counts.assertionCountsSkipped).toBe(3)
+  const noFlaky = diffRuns(
+    ref as NormalizedRun,
+    other as NormalizedRun,
+    options({ compareAssertionCounts: false }),
+    TODAY,
+  )
+  expect(noFlaky.counts.assertionCountsSkipped).toBe(0)
+})
+
+test('a count-flaky key the reference gives no count still counts as reference variation', () => {
+  const file = (n?: number) =>
+    makeFile(A, [makeTest(A, ['t'], n === undefined ? {} : { passingAssertions: n })])
+  const report = diffRuns(
+    makeRun([file()]),
+    makeRun([file(3)], { runner: 'provino:jest' }),
+    options({ compareAssertionCounts: false, flakyAssertionCounts: [`${A}::t#0`] }),
+    TODAY,
+  )
+  expect(report.counts.assertionCountsSkipped).toBe(1)
+})
+
+test('selfDiff passes compareAssertionCounts: false to every pair', () => {
+  const runs = countRuns()
+  const withCounts = selfDiff(runs, { exclusions: [], flaky: [], today: TODAY, numbers: [1, 2, 3] })
+  expect(withCounts.pairs[0]?.report.diffs.length).toBeGreaterThan(0)
+  const without = selfDiff(runs, {
+    exclusions: [],
+    flaky: [],
+    compareAssertionCounts: false,
+    today: TODAY,
+    numbers: [1, 2, 3],
+  })
+  for (const pair of without.pairs) {
+    expect(pair.report.diffs).toEqual([])
+    expect(pair.report.assertionCountsCompared).toBe(false)
+    expect(pair.report.counts.assertionCountsSkipped).toBe(0)
+  }
+})
+
 test('a console line whose count varies is left out of its file on both sides, and counted', () => {
   const [ref, other] = consoleRuns()
   const list = flakyList(consoleRuns())

@@ -346,6 +346,29 @@ describe('flattenSerializedError', () => {
     assert.equal(flattenSerializedError({ name: 'Error', message: 'M', stack: 'S' }), 'MS')
   })
 
+  it('follows only a cause that is a string or an error, down the chain', () => {
+    const other = (message: string): SerializedError => ({
+      name: 'Error',
+      message,
+      valueKind: 'other',
+    })
+    const text = (cause: SerializedError): string =>
+      flattenSerializedError({ name: 'Error', message: 'top', cause })
+    assert.equal(text(other('null')), 'top')
+    assert.equal(
+      text({ name: 'Error', message: 'why', valueKind: 'string' }),
+      'top\n\n[cause]: why',
+    )
+    assert.equal(
+      flattenSerializedError({
+        name: 'Error',
+        message: 'top',
+        cause: { name: 'Error', message: 'mid', cause: other('7') },
+      }),
+      'top\n\n[cause]: mid',
+    )
+  })
+
   it('prepends a message the stack lacks, and appends causes and aggregate errors', () => {
     const error: SerializedError = {
       name: 'Error',
