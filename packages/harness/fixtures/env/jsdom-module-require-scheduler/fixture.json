@@ -1,0 +1,17 @@
+{
+  "description": "A CommonJS module loaded by a test on jest-environment-jsdom picks its task queue as a UI library's act() does: `(module && module['require']).call(module, 'timers').setImmediate`, falling back to `new MessageChannel()` only when that throws. Jest's module object has `require`, so the queue gets Node's setImmediate although the window has no MessageChannel.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "jsdom"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

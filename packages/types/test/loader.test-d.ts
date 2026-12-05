@@ -157,6 +157,12 @@ expectTypeOf<ModulePolicy['stackRunnerFrames']>().toEqualTypeOf<'hide' | 'keep'>
 const dropFrames: ModulePolicy['stackRunnerFrames'] = 'drop'
 void dropFrames
 
+// What a CommonJS module's `module.require` is.
+expectTypeOf<ModulePolicy['moduleRequire']>().toEqualTypeOf<'own' | 'none'>()
+// @ts-expect-error the module's own require, or none
+const sharedRequire: ModulePolicy['moduleRequire'] = 'shared'
+void sharedRequire
+
 // B23e: an edge resolves by its importer's format (`edgeResolveKind`), `module-sync` joins the
 // lookups `moduleSyncCondition` names, and a project's ES-module extensions reach the loader.
 expectTypeOf<ModulePolicy['edgeResolveKind']>().toEqualTypeOf<'as-written' | 'importer-format'>()

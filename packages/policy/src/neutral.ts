@@ -191,6 +191,8 @@ export const neutralPolicy: Policy = deepFreeze({
     actual: 'async-import',
     resetModulesBetween: false,
     injectCjsGlobals: true,
+    // compat: Node's module has `require`; the faster option is 'none', one defineProperty fewer per CommonJS evaluation.
+    moduleRequire: 'own',
     // Tyler, 2026-11-23: neutral uses Node's interop (speed: no wrapping, and a native project sees
     // exactly what Node gives it). Jest keeps 'babel' and Vitest 'node', each set in its own dialect.
     interopDefault: 'node',

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import type { ModuleMockRegistry } from '@provino/types'
 import { afterAll, test } from 'provino'
 import { loaderOptionsFor } from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
@@ -77,4 +78,76 @@ test('with injectCjsGlobals off, module is not defined', async () => {
     { injectCjsGlobals: false },
   )
   assert.equal((await registry.import<{ seen: string }>(join(root, 'off.ts'))).seen, 'undefined')
+})
+
+const MODULE_REQUIRE_PROBE = [
+  "const timers = (module && module['require']).call(module, 'timers')",
+  'module.exports = {',
+  "  own: Object.prototype.hasOwnProperty.call(module, 'require'),",
+  "  enumerable: Object.keys(module).includes('require'),",
+  '  same: module.require === require,',
+  "  timers: timers.setImmediate === require('timers').setImmediate,",
+  "  sibling: module.require('./sibling.cjs') === require('./sibling.cjs'),",
+  '}',
+].join('\n')
+
+test("under moduleRequire 'own' a CommonJS module's module.require is its own require, not enumerable", async () => {
+  const { root, registry } = setup(
+    { 'probe.cjs': MODULE_REQUIRE_PROBE, 'sibling.cjs': 'module.exports = {}\n' },
+    { moduleRequire: 'own' },
+  )
+  const probe = await registry.import<{ default: Record<string, boolean> }>(join(root, 'probe.cjs'))
+  assert.deepEqual(probe.default, {
+    own: true,
+    enumerable: false,
+    same: true,
+    timers: true,
+    sibling: true,
+  })
+})
+
+test("under moduleRequire 'none' a CommonJS module's module object has no require", async () => {
+  const { root, registry } = setup(
+    { 'probe.cjs': 'module.exports = { require: typeof module.require }\n' },
+    { moduleRequire: 'none' },
+  )
+  const probe = await registry.import<{ default: { require: string } }>(join(root, 'probe.cjs'))
+  assert.equal(probe.default.require, 'undefined')
+})
+
+test("under moduleRequire 'own' a module mocked for the file comes back mocked through module.require", async () => {
+  const { root, registry: _plain } = setup(
+    {
+      'probe.cjs': "module.exports = { which: module.require('./mocked.cjs').which }\n",
+      'mocked.cjs': "module.exports = { which: 'real' }\n",
+    },
+    { moduleRequire: 'own' },
+  )
+  const mocked = join(root, 'mocked.cjs')
+  const fail = (): never => {
+    throw new Error('not part of the test')
+  }
+  const mocks: ModuleMockRegistry = {
+    register: fail,
+    decide: (id) => (id === mocked ? { mocked: true, id } : { mocked: false }),
+    decideUnresolved: () => ({ mocked: false }),
+    active: () => true,
+    generation: () => 0,
+    materialize: () => ({ which: 'mocked' }),
+    mockFor: fail,
+    createMockFromModule: fail,
+    onResetModules: () => {},
+    setAutomock: fail,
+    onGenerateMock: fail,
+    enterIsolation: fail,
+    exitIsolation: fail,
+    dispose: () => {},
+  }
+  const loader = createLoader(loaderOptionsFor(root, { policy: { moduleRequire: 'own' } }))
+  const registry = loader.createFileRegistry(join(root, 'a.test.ts'), {
+    tier: 'registry',
+    moduleMocks: () => mocks,
+  })
+  const probe = await registry.import<{ default: { which: string } }>(join(root, 'probe.cjs'))
+  assert.equal(probe.default.which, 'mocked')
 })

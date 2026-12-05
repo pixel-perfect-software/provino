@@ -276,6 +276,8 @@ export class Registry {
   readonly #importsValueFile: boolean
   /** `factoryShape: 'module-value'`: an `import` sees a mock through the CommonJS interop. */
   readonly #interopsMocks: boolean
+  /** `ModulePolicy.moduleRequire` is `own`: a CommonJS module's `module.require` is its own `require`, non-enumerable. */
+  readonly #ownsModuleRequire: boolean
 
   constructor(state: Records, sharedAcrossFiles = false) {
     this.#state = state
@@ -284,6 +286,7 @@ export class Registry {
     this.#settlesSync = policy.awaitFactory && policy.syncMocks === 'settle'
     this.#importsValueFile = policy.factoryShape === 'namespace' && policy.syncMocks === 'settle'
     this.#interopsMocks = policy.factoryShape === 'module-value'
+    this.#ownsModuleRequire = policy.moduleRequire === 'own'
     this.#maps = [new Map()]
     this.#reevaluates = reevaluatesExternals(state.options.policy) && !sharedAcrossFiles
     this.#freshWrappers = !sharedAcrossFiles
@@ -1135,10 +1138,14 @@ export class Registry {
       } else if (record.format === 'cjs') {
         const module = instance.module
         if (module === null) throw new Error('a CJS instance has no module object')
+        const require = this.#requireFor(record)
+        if (this.#ownsModuleRequire) {
+          Object.defineProperty(module, 'require', { value: require })
+        }
         this.#wrapper(record, 'sync').call(
           module.exports,
           module.exports,
-          this.#requireFor(record),
+          require,
           module,
           record.path,
           dirname(record.path),

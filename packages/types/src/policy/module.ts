@@ -69,6 +69,12 @@ export interface ModulePolicy {
   // research: track-01 L214
   /** Whether CJS globals (`require`, `module`, `__dirname`) are injected. Jest: `true`. Vitest: `true`. */
   readonly injectCjsGlobals: boolean
+  /**
+   * What a CommonJS module's `module.require` is. `own`: the module's own `require`, the very
+   * function its wrapper gets, as an own property that doesn't enumerate. `none`: the object has
+   * no `require`. Jest: `own`. Vitest: `none`. Neutral: `own`.
+   */
+  readonly moduleRequire: 'own' | 'none'
   // research: track-02 L452 (mod corpus agrees for both)
   /**
    * The module shapes the runner hands out, `babel` (modules compiled by Babel's CommonJS interop)
