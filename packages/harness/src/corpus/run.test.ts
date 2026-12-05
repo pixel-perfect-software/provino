@@ -1130,6 +1130,66 @@ test('a prepare step finds the repository package manager by name: a shim that e
   assert.ok(!(runnerPath ?? '').includes(path.join(dir, 'bin')), 'the runner never sees the shim')
 })
 
+test('a subject with managerOnPath gives the runner the shim and the manager environment, with or without a manager prepare step', async () => {
+  for (const prepare of [undefined, [{ command: 'npm', args: ['run', 'x'] }]] as const) {
+    const repo = makeRepo({
+      install: { name: 'pnpm', version: '11.7.0', lockfile: 'pnpm-lock.yaml' },
+    })
+    const { work, paths } = await workWithTree()
+    const dir = path.join(paths.runs, 'demo', '1')
+    const shim = path.join(dir, 'bin', 'pnpm')
+    let runnerEnv: NodeJS.ProcessEnv = {}
+    let shimText = ''
+    await runReference(
+      repo,
+      makeSubject({ managerOnPath: true, ...(prepare === undefined ? {} : { prepare }) }),
+      1,
+      {
+        tmpRoot: SHORT_TMP_ROOT,
+        workRoot: work,
+        deps: fakeDeps((call) => (call.command === 'npm' ? finished(0) : undefined), REAL),
+        unsandboxed: true,
+        runSubject: async (options) => {
+          runnerEnv = options.env
+          shimText = await readFile(shim, 'utf8')
+          return subjectResult()
+        },
+      },
+    )
+    assert.equal(runnerEnv.PATH?.split(path.delimiter)[0], path.join(dir, 'bin'))
+    assert.equal(runnerEnv.COREPACK_HOME, path.join(dir, 'cache', 'corepack'))
+    assert.equal(runnerEnv.COREPACK_ENABLE_NETWORK, '0')
+    assert.equal(runnerEnv.pnpm_config_verify_deps_before_run, 'false')
+    assert.equal(shimText, `#!/bin/sh\nexec '${FAKE_COREPACK}' 'pnpm@11.7.0' "$@"\n`)
+  }
+})
+
+test('without managerOnPath the runner sees neither the shim directory nor the manager variables', async () => {
+  const { work, paths } = await workWithTree()
+  let runnerEnv: NodeJS.ProcessEnv = {}
+  await runReference(
+    makeRepo({ install: { name: 'pnpm', version: '11.7.0', lockfile: 'pnpm-lock.yaml' } }),
+    makeSubject({ prepare: [{ command: 'pnpm', args: ['build'] }] }),
+    1,
+    {
+      tmpRoot: SHORT_TMP_ROOT,
+      workRoot: work,
+      deps: fakeDeps(
+        (call) => (call.command.endsWith(path.join('bin', 'pnpm')) ? finished(0) : undefined),
+        REAL,
+      ),
+      unsandboxed: true,
+      runSubject: async (options) => {
+        runnerEnv = options.env
+        return subjectResult()
+      },
+    },
+  )
+  assert.ok(!(runnerEnv.PATH ?? '').includes(path.join(paths.runs, 'demo', '1', 'bin')))
+  assert.equal(runnerEnv.COREPACK_HOME, undefined)
+  assert.equal(runnerEnv.pnpm_config_verify_deps_before_run, undefined)
+})
+
 test('the shim quotes every path and runs a corepack .js file under this node', () => {
   assert.equal(
     managerShim(corepackCommand("/x y/it's/corepack.js", ['pnpm@11.7.0'])),

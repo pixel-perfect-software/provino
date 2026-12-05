@@ -9,6 +9,7 @@ import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
 import {
   BLOCKED_ATTEMPTS,
+  baseEnv,
   evaluateProbe,
   listenOutsideRun,
   type ProbeAttempt,
@@ -163,6 +164,18 @@ test("a subject's env comes after the base env, so it can turn colour on", () =>
   assert.equal(sandboxEnv({ runDir: '/r' }).FORCE_COLOR, '0')
 })
 
+test('every corpus child is told the old browser data warning is an artefact of a pinned commit', () => {
+  // browserslist's node.js: `if (process.env.BROWSERSLIST_IGNORE_OLD_DATA) return` in oldDataWarning
+  assert.equal(sandboxEnv({ runDir: '/r' }).BROWSERSLIST_IGNORE_OLD_DATA, '1')
+  assert.equal(baseEnv({ home: '/h', tmp: '/t' }).BROWSERSLIST_IGNORE_OLD_DATA, '1')
+  assert.equal(
+    sandboxEnv({ runDir: '/r', extra: { BROWSERSLIST_IGNORE_OLD_DATA: '' } })
+      .BROWSERSLIST_IGNORE_OLD_DATA,
+    '',
+    'a subject env can still set it',
+  )
+})
+
 test('the profile denies reading the credential paths under the real home', () => {
   const profile = seatbeltProfile({
     home: HOME,
@@ -210,6 +223,7 @@ test('the environment is an allowlist with HOME and TMPDIR inside the run direct
     extra: { TEST_SCOPE: 'node' },
   })
   assert.deepEqual(Object.keys(env).toSorted(), [
+    'BROWSERSLIST_IGNORE_OLD_DATA',
     'CI',
     'FORCE_COLOR',
     'HOME',
