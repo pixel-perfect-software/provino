@@ -30,6 +30,7 @@ export const jsonPrinter: SnapshotPrinter = {
 
 export const policy: SnapshotStateOptions['policy'] = {
   header: HEADER,
+  legacyHeaders: [],
   keyJoin: ' ',
   hintJoin: ': ',
   throwErrorBody: 'message',

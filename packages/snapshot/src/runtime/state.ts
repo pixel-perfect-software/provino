@@ -47,7 +47,7 @@ export interface SnapshotStateOptions {
   /** The slice's values the state reads. */
   readonly policy: Pick<
     SnapshotPolicy,
-    'header' | 'keyJoin' | 'hintJoin' | 'format' | 'throwErrorBody' | 'mismatch'
+    'header' | 'legacyHeaders' | 'keyJoin' | 'hintJoin' | 'format' | 'throwErrorBody' | 'mismatch'
   >
   /** The key of the n-th snapshot of a test (`SnapshotPolicy.key`, loaded). */
   readonly key: SnapshotKey
@@ -180,7 +180,12 @@ export class SnapshotState implements SnapshotViewSource {
       ...(maxOutputLength === null ? {} : { maxOutputLength }),
       ...extra,
     })
-    const read = readSnapFile(options.snapshotPath, options.update, options.policy.header)
+    const read = readSnapFile(
+      options.snapshotPath,
+      options.update,
+      options.policy.header,
+      options.policy.legacyHeaders,
+    )
     this.data = read.data
     this.dirty = read.dirty
     this.fileExists = read.exists

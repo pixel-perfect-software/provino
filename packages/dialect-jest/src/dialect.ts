@@ -369,6 +369,9 @@ export const jestPolicy: PolicyOverrides = {
   snapshot: {
     // research: track-01 L215, track-07 L468, track-11 L520
     header: '// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing',
+    // Provino's own key (D249, DV242): Jest 29's guide link is read as the current header, where
+    // Jest 30.5 calls it outdated (`@jest/snapshot-utils` 30.5.1 `build/index.js` L103-L106).
+    legacyHeaders: ['// Jest Snapshot v1, https://goo.gl/fbAQLP'],
     // research: track-07 L469
     keyJoin: ' ',
     // research: track-07 L469

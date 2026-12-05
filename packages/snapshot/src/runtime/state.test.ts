@@ -315,6 +315,47 @@ describe('header', () => {
     put(dir, '__snapshots__/a.test.ts.snap', 'exports[`t 1`] = `1`;\n')
     assert.throws(() => stateIn(dir, { update: 'none' }), /no snapshot header/)
   })
+
+  const LEGACY = '// Test Snapshot v1, https://old.example/guide'
+  const withLegacy = { ...policy, legacyHeaders: [LEGACY] }
+
+  test('a legacy header the policy lists is read under `none`, and the file is left as it is', () => {
+    const dir = tempDir()
+    const text = snapText({ 't 1': '1' }, LEGACY)
+    put(dir, '__snapshots__/a.test.ts.snap', text)
+    const state = stateIn(dir, { update: 'none', policy: withLegacy })
+    assert.equal(state.match({ testName: 't', received: 1, isInline: false }).pass, true)
+    state.finish()
+    assert.equal(readFileSync(snapPath(dir), 'utf8'), text, 'a run that writes nothing keeps it')
+  })
+
+  test('a snapshot written to a file with a legacy header writes the current header', () => {
+    const dir = tempDir()
+    put(dir, '__snapshots__/a.test.ts.snap', snapText({ 't 1': '1' }, LEGACY))
+    const state = stateIn(dir, { policy: withLegacy })
+    assert.equal(state.match({ testName: 't', received: 1, isInline: false }).pass, true)
+    state.match({ testName: 'u', received: 2, isInline: false })
+    state.finish()
+    assert.equal(readFileSync(snapPath(dir), 'utf8'), snapText({ 't 1': '1', 'u 1': '2' }))
+  })
+
+  test('under `all` a file with a legacy header is rewritten with the current one', () => {
+    const dir = tempDir()
+    put(dir, '__snapshots__/a.test.ts.snap', snapText({ 't 1': '1' }, LEGACY))
+    const state = stateIn(dir, { update: 'all', policy: withLegacy })
+    assert.equal(state.match({ testName: 't', received: 1, isInline: false }).pass, true)
+    state.finish()
+    assert.equal(readFileSync(snapPath(dir), 'utf8'), snapText({ 't 1': '1' }))
+  })
+
+  test('a header the policy does not list is still an error under `none`', () => {
+    const dir = tempDir()
+    put(dir, '__snapshots__/a.test.ts.snap', snapText({ 't 1': '1' }, '// Test Snapshot v2'))
+    assert.throws(
+      () => stateIn(dir, { update: 'none', policy: withLegacy }),
+      (error) => error instanceof SnapshotError && error.code === 'SNAPSHOT_HEADER_MISMATCH',
+    )
+  })
 })
 
 describe('inline snapshots', () => {

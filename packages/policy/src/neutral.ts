@@ -237,6 +237,7 @@ export const neutralPolicy: Policy = deepFreeze({
   },
   snapshot: {
     header: '// Provino Snapshot v1',
+    legacyHeaders: [],
     key: moduleRef<SnapshotKey>(BEHAVIOURS, 'snapshotKey'),
     keyJoin: ' > ',
     hintJoin: ': ',

@@ -30,6 +30,13 @@ test('the value formatter is pretty-format, the one the type allows', () => {
   assert.equal(resolved.expect.valueFormatter, 'pretty-format')
 })
 
+// Jest 30.5 calls a `.snap` file with Jest 29's guide link outdated; Provino reads it (D249, DV242),
+// so T1.7 claims `snapshot.legacyHeaders` as Provino's own, pinned here. The read itself is held by
+// `provino`'s `jest29-leftovers.test.ts`.
+test('legacyHeaders is Jest 29`s header, the one Jest 30 changed the guide link of', () => {
+  assert.deepEqual(resolved.snapshot.legacyHeaders, ['// Jest Snapshot v1, https://goo.gl/fbAQLP'])
+})
+
 // Jest has no teardowns of its own to bound (a hook returns no cleanup), so `timeouts.teardown` is
 // Provino's: the hook timeout, for the teardowns Provino adds (lazy ones). T1.7 claims it as own.
 test('the teardown timeout is Provino`s own: 5000 ms, the hook timeout', () => {
