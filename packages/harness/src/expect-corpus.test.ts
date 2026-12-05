@@ -13,6 +13,7 @@ import { describe, test } from 'node:test'
 import { vitestPolicy } from '@provino/dialect-vitest'
 import { resolvePolicy } from '@provino/policy'
 import { expectCorpusProblems } from './expect-corpus/compare.ts'
+import { declaredKeys, undeclared } from './expect-corpus/declared.ts'
 import {
   defaultFixturesRoot,
   type Fixture,
@@ -38,21 +39,39 @@ function skipOn(fixture: Fixture, profile: FixtureProfile): string | false {
   return reason === false ? false : `the ${profile} golden is ${reason}`
 }
 
+const seen = new Set<string>()
+
 for (const fixture of fixtures) {
   describe(fixture.id, () => {
     test('jest', { skip: skipOn(fixture, 'jest') }, async () => {
-      const problems = await expectCorpusProblems(fixture, corePolicyFor.jest)
+      const problems = undeclared(
+        `${fixture.id} (jest)`,
+        await expectCorpusProblems(fixture, corePolicyFor.jest),
+        seen,
+      )
       assert.deepEqual(problems, [], `${problems.length} tests differ`)
     })
     // T7.6: the Vitest dialect's own table, under its `expect` slice, with `vi` for the spies.
     test('vitest', { skip: skipOn(fixture, 'vitest') }, async () => {
-      const problems = await expectCorpusProblems(
-        fixture,
-        corePolicyFor.vitest,
-        { expectPolicy: vitestExpectPolicy, facade: 'vi', importQuery: 'vitest' },
-        'vitest',
+      const problems = undeclared(
+        `${fixture.id} (vitest)`,
+        await expectCorpusProblems(
+          fixture,
+          corePolicyFor.vitest,
+          { expectPolicy: vitestExpectPolicy, facade: 'vi', importQuery: 'vitest' },
+          'vitest',
+        ),
+        seen,
       )
       assert.deepEqual(problems, [], `${problems.length} tests differ`)
     })
   })
 }
+
+// node:test runs a file's top-level tests in order, so this one runs after every fixture's.
+test('every declared difference was used', () => {
+  assert.deepEqual(
+    declaredKeys().filter((key) => !seen.has(key)),
+    [],
+  )
+})
