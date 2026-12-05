@@ -8,7 +8,7 @@
 // best-effort `runner.stop`), and `main` settles after that. The exit is reported then, so the next
 // inline worker in this process can install what this one released. A file the cancel can't end at
 // once (a hook, a synchronous loop) holds that stop back, so the wait is bounded by the teardown timeout.
-import { MessageChannel } from 'node:worker_threads'
+import { MessageChannel as WorkerMessageChannel } from 'node:worker_threads'
 import { messagePortLink } from '@provino/rpc'
 import type {
   CoordinatorToWorker,
@@ -48,7 +48,7 @@ export function inlineTransport(options: InlineTransportOptions): TransportFacto
         `The worker entry ${entry} has no default-exported function`,
       )
     }
-    const { port1, port2 } = new MessageChannel()
+    const { port1, port2 } = new WorkerMessageChannel()
     const link = messagePortLink<CoordinatorToWorker, WorkerToCoordinator>(port1)
     const workerPort: WorkerPort = messagePortLink(port2)
     // Settles once the worker's own end has heard the link close (a `close` event, which comes

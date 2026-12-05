@@ -4,6 +4,8 @@
 // terminal whose writes take 5 ms gets a frame every 500 ms: the renderer costs 1% of the loop
 // however slow the terminal is.
 
+import { setImmediate as nodeSetImmediate } from 'node:timers'
+
 /** Runs one frame. Returns the milliseconds until another is wanted though nothing asks (a spinner), if any. */
 export type FrameCallback = () => number | undefined
 
@@ -142,7 +144,7 @@ export interface ImmediateFlusher {
  */
 export function createImmediateFlusher(
   flush: () => void,
-  immediate: (callback: () => void) => unknown = (callback) => setImmediate(callback),
+  immediate: (callback: () => void) => unknown = nodeSetImmediate,
 ): ImmediateFlusher {
   let scheduled = false
   let generation = 0

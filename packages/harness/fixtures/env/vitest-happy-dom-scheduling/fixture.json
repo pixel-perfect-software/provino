@@ -1,0 +1,11 @@
+{
+  "description": "What a happy-dom file's code sees of Node's scheduling globals under Vitest 5.0.5's `environment: 'happy-dom'`: each title holds `typeof` of `setImmediate`, `clearImmediate` and `MessageChannel`, in the test and in a listener the DOM calls. Vitest populates the window onto Node's global, so whether they stay is what the test sees.",
+  "runners": ["vitest"],
+  "config": {
+    "vitest": {
+      "test": {
+        "environment": "happy-dom"
+      }
+    }
+  }
+}

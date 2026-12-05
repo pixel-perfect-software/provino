@@ -87,6 +87,26 @@ test('a miss compiles, writes in the background, and flush waits for it: the ent
   assert.deepEqual(leftovers, [])
 })
 
+test("a write still lands when the global setImmediate is hidden, as a Jest window file's code finds it", async () => {
+  const dir = scratch()
+  const key = 'b1b2c3d4e5f60718'
+  const cache = createV8Cache({ dir })
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'setImmediate')
+  Object.defineProperty(globalThis, 'setImmediate', {
+    configurable: true,
+    enumerable: false,
+    get: () => undefined,
+  })
+  try {
+    cache.loadScript(manyFunctions(10), SCRIPT_NAME, key)
+    await cache.flush()
+  } finally {
+    if (descriptor !== undefined) Object.defineProperty(globalThis, 'setImmediate', descriptor)
+  }
+  assert.deepEqual(cache.stats, { ...ZERO, misses: 1, written: 1 })
+  assert.ok(existsSync(entryOf(dir, key)))
+})
+
 test('round trip in one process: a second cache on the same directory hits, and the script runs', async () => {
   const dir = scratch()
   const key = 'b1b2c3d4e5f60718'

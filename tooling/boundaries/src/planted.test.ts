@@ -128,6 +128,42 @@ describe.concurrent('Biome GritQL plugins', () => {
     assert.equal(count(output, 'neutral-no-dialect-name'), 8)
   })
 
+  test('no-bare-scheduling-global: setImmediate, clearImmediate and MessageChannel read as globals in package source fail', async () => {
+    const path = 'packages/transform/src/planted.ts'
+    const dir = await workspace({
+      [path]: [
+        'export const a = (): unknown => setImmediate(() => {})',
+        'export const b = (x: never): void => clearImmediate(x)',
+        'export const c = (): unknown => new MessageChannel()',
+        'export const d = typeof setImmediate',
+        'export const e = { clearImmediate }',
+        '',
+      ].join('\n'),
+    })
+    const { code, output } = await biome(dir, path)
+    assert.notEqual(code, 0, output)
+    assert.equal(count(output, 'no-bare-scheduling-global'), 5)
+  })
+
+  test('no-bare-scheduling-global spares imports under another name, members, keys, strings, tests and code outside src', async () => {
+    const dir = await workspace({
+      'packages/transform/src/ok.ts': [
+        "import { setImmediate as nodeSetImmediate } from 'node:timers'",
+        "import { MessageChannel as WorkerMessageChannel } from 'node:worker_threads'",
+        'export const a = (): unknown => nodeSetImmediate(() => {})',
+        'export const b = (): unknown => new WorkerMessageChannel()',
+        'export const c = globalThis.setImmediate',
+        "export const d = { setImmediate: nodeSetImmediate, clearImmediate() {} }['setImmediate']",
+        "export const e = 'MessageChannel'",
+        '',
+      ].join('\n'),
+      'packages/transform/src/ok.test.ts':
+        'export const f = (): unknown => setImmediate(() => {})\n',
+      'packages/transform/test/ok.ts': 'export const g = (): unknown => setImmediate(() => {})\n',
+    })
+    assert.doesNotMatch((await biome(dir, 'packages')).output, /no-bare-scheduling-global/)
+  })
+
   test('neutral-no-dialect-name spares dialects, tests and other strings', async () => {
     const dir = await workspace({
       'packages/dialect-jest/src/ok.ts': "export const a = (n: string): boolean => n === 'jest'\n",

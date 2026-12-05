@@ -25,6 +25,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { setImmediate as nodeSetImmediate } from 'node:timers'
 import { cachedDataVersionTag } from 'node:v8'
 import { Script } from 'node:vm'
 import { crc32 } from 'node:zlib'
@@ -153,8 +154,9 @@ export function createV8Cache(options: V8CacheOptions): V8Cache {
   }
 
   async function write(file: string, script: Script): Promise<void> {
-    // After the caller's turn, so the data holds the functions the top level has run.
-    await new Promise<void>((done) => setImmediate(done))
+    // After the caller's turn, so the data holds the functions the top level has run. Node's own
+    // `setImmediate`: a Jest window file's global has none (`hideNodeScheduling`).
+    await new Promise<void>((done) => nodeSetImmediate(done))
     try {
       const data = script.createCachedData()
       if (data.length === 0) throw new Error('V8 produced no cached data')

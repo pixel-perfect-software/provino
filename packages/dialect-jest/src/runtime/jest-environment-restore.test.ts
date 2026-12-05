@@ -45,10 +45,13 @@ test('a class that adds its document in `setup()` is a window: populated, and it
   )
   assert.ok('window' in global, 'its self-references are on the global')
   const fired: string[] = []
-  setImmediate(() => fired.push('the file’s'))
+  // Jest's window has no setImmediate, so a file's timer is a timeout.
+  assert.equal(typeof setImmediate, 'undefined', 'no setImmediate in a window file')
+  setTimeout(() => fired.push('the file’s'), 5)
   await instance.teardown()
-  // Immediates run in the order they were set: the file's would run before this one.
-  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(typeof setImmediate, 'function', 'back after the teardown')
+  // The file's timeout would have fired by now.
+  await new Promise((resolve) => setTimeout(resolve, 30))
   assert.deepEqual(fired, [], 'cancelled when the window closed')
   assert.ok(cleanOf())
 })

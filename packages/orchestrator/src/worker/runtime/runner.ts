@@ -23,6 +23,7 @@
 // no environment package.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import process from 'node:process'
+import { clearImmediate as nodeClearImmediate, setImmediate as nodeSetImmediate } from 'node:timers'
 import { createRuntime, currentTest, type Runtime } from '@provino/core'
 import {
   createEndOfTest,
@@ -465,8 +466,8 @@ function disposedScope(
       clearTimeout,
       setInterval,
       clearInterval,
-      setImmediate,
-      clearImmediate,
+      setImmediate: nodeSetImmediate,
+      clearImmediate: nodeClearImmediate,
       performance,
     },
     worker.modules.policy.timers,
