@@ -178,7 +178,8 @@ export async function candidateParity(
     new Set(flaky),
     full.diffs.filter((diff) => diff.kind === 'console'),
   )
-  const unused = unusedPairRules(exclusions, report)
+  // From `full`, which keeps the console exclusions `report` drops: a pair rule that excluded a console diff is used.
+  const unused = unusedPairRules(exclusions, full)
   const reportPath = path.join(candidateRunDir(paths, subject.id, n), 'parity.json')
   const saved: SavedParity = { ...report, unusedPairRules: unused, console: consoleResult }
   await writeFile(reportPath, `${JSON.stringify(saved, null, 2)}\n`)
