@@ -7,7 +7,7 @@ import type { NormalizedRun } from '@provino/types'
 import { type CorpusDeps, defaultDeps } from '../corpus/deps.ts'
 import { fetchRepo } from '../corpus/fetch.ts'
 import { defaultCorpusDir, readSubjectInputs, writeSubjectFlaky } from '../corpus/files.ts'
-import { flakyKeys } from '../corpus/flaky.ts'
+import { flakyList } from '../corpus/flaky.ts'
 import { countList, seconds } from '../corpus/format.ts'
 import {
   buildGateReport,
@@ -380,13 +380,13 @@ async function flaky(
           `${subject.id}: ${runs.length} runs on disk, 2 or more needed`,
         )
       }
-      const keys = flakyKeys(runs)
-      await writeSubjectFlaky(subject.id, keys, {
+      const list = flakyList(runs)
+      await writeSubjectFlaky(subject.id, list, {
         workRoot: env.workRoot,
         corpusDir: env.corpusDir,
       })
       lines.push(
-        `${subject.id}: ${keys.length} flaky of ${runs[0] === undefined ? 0 : countTests(runs[0])} tests`,
+        `${subject.id}: ${list.keys.length} flaky of ${runs[0] === undefined ? 0 : countTests(runs[0])} tests, ${list.assertionCounts.length} with a varying assertion count, ${Object.values(list.console).flat().length} varying console line(s)`,
       )
     }
     return `ok   ${lines.join('; ')}`
@@ -397,7 +397,7 @@ async function flaky(
 interface SubjectEvidence {
   readonly metas: RunMeta[]
   readonly selfDiff: SelfDiff
-  readonly flaky: string[]
+  readonly flaky: readonly string[]
   readonly exclusions: Awaited<ReturnType<typeof readSubjectInputs>>['exclusions']
   readonly referenceKeys: ReadonlySet<string>
 }
@@ -410,8 +410,19 @@ async function subjectEvidence(
   env: CorpusEnvironment,
 ): Promise<SubjectEvidence> {
   const { runs, metas, numbers } = await loadRuns(repo, subject.id, env)
-  const { exclusions, flaky } = await readSubjectInputs(subject, date, env.corpusDir)
-  const diff = selfDiff(runs, { exclusions, flaky, today: date, numbers })
+  const { exclusions, flaky, flakyAssertionCounts, flakyConsole } = await readSubjectInputs(
+    subject,
+    date,
+    env.corpusDir,
+  )
+  const diff = selfDiff(runs, {
+    exclusions,
+    flaky,
+    flakyAssertionCounts,
+    flakyConsole,
+    today: date,
+    numbers,
+  })
   if (diff.pairs.length === 0) {
     throw new HarnessError(
       'HARNESS_CORPUS_GATE_INPUT',
@@ -444,7 +455,7 @@ async function selfDiffAll(
         const { report } = pair
         failed ||= !pair.pass
         lines.push(
-          `${subject.id} ${pair.pair.join('-')}: status ${report.counts.statusMatched}/${report.counts.comparedTests}, message ${report.counts.messageMatched}/${report.counts.failedInBoth}, snapshot ${report.counts.snapshotMatched}/${report.counts.snapshotFiles}, suite ${report.suitePass ? 'pass' : 'FAIL'}, unexplained diffs ${report.diffs.length}, flaky ${report.counts.flaky}${pair.pass ? '' : ` FAIL: ${pair.reasons.join('; ')}`}`,
+          `${subject.id} ${pair.pair.join('-')}: status ${report.counts.statusMatched}/${report.counts.comparedTests}, message ${report.counts.messageMatched}/${report.counts.failedInBoth}, snapshot ${report.counts.snapshotMatched}/${report.counts.snapshotFiles}, suite ${report.suitePass ? 'pass' : 'FAIL'}, unexplained diffs ${report.diffs.length}, flaky ${report.counts.flaky}, assertion counts skipped ${report.counts.assertionCountsSkipped}, console lines left out ${report.counts.consoleLinesLeftOut}, file statuses flaky tests explain ${report.counts.fileStatusFlaky}${pair.pass ? '' : ` FAIL: ${pair.reasons.join('; ')}`}`,
         )
       }
     }

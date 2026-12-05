@@ -187,11 +187,52 @@ export function parseExclusions(
 }
 
 /**
- * Reads a flaky list, `{ "keys": ["file::a › b#0", ...] }` (the file B16's reference runs write;
- * Track 12 R1). `HARNESS_FLAKY_INVALID` for anything else.
+ * A subject's reference variation, found from its reference runs (`flaky.json`).
  * @public
  */
-export function parseFlaky(text: string, source: string): string[] {
+export interface FlakyList {
+  /** Test keys whose status differs between reference runs: they leave T. */
+  readonly keys: readonly string[]
+  /** Test keys whose passing-assertion count differs between reference runs: the count is not compared. */
+  readonly assertionCounts: readonly string[]
+  /**
+   * Per file, the console lines (`stream: text`) whose count differs between reference runs: they
+   * are left out of that file's console comparison on both sides.
+   */
+  readonly console: Readonly<Record<string, readonly string[]>>
+}
+
+function flakyInvalid(source: string, detail: string): HarnessError {
+  return new HarnessError('HARNESS_FLAKY_INVALID', `${source} ${detail}`, { path: source })
+}
+
+function testKeys(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((key): key is string => typeof key === 'string' && key.includes('::'))
+  )
+}
+
+/** `{ file: [line, ...] }`, each file a path (no `::`), each line a string. */
+function isConsoleLines(value: unknown): value is Record<string, string[]> {
+  return (
+    isRecord(value) &&
+    Object.entries(value).every(
+      ([file, list]) =>
+        !file.includes('::') &&
+        Array.isArray(list) &&
+        list.every((line) => typeof line === 'string'),
+    )
+  )
+}
+
+/**
+ * Reads a flaky list: `{ "keys": [...] }` (the file B16's reference runs write; Track 12 R1), with
+ * the optional `"assertionCounts": [test key, ...]` and `"console": { file: [line, ...] }`.
+ * A member left out is empty. `HARNESS_FLAKY_INVALID` for anything else.
+ * @public
+ */
+export function parseFlakyList(text: string, source: string): FlakyList {
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -201,18 +242,38 @@ export function parseFlaky(text: string, source: string): string[] {
       cause,
     })
   }
-  const keys = isRecord(value) ? value.keys : undefined
   if (
     !isRecord(value) ||
-    Object.keys(value).some((key) => key !== 'keys') ||
-    !Array.isArray(keys) ||
-    !keys.every((key): key is string => typeof key === 'string' && key.includes('::'))
+    Object.keys(value).some((key) => !['keys', 'assertionCounts', 'console'].includes(key)) ||
+    !testKeys(value.keys)
   ) {
-    throw new HarnessError(
-      'HARNESS_FLAKY_INVALID',
-      `${source} must be { "keys": [test key, ...] }, each key a test key (file::path#n)`,
-      { path: source },
+    throw flakyInvalid(
+      source,
+      'must be { "keys": [test key, ...] }, each key a test key (file::path#n), with optional "assertionCounts" and "console"',
     )
   }
-  return keys
+  const assertionCounts = value.assertionCounts ?? []
+  if (!testKeys(assertionCounts)) {
+    throw flakyInvalid(
+      source,
+      'has "assertionCounts" that is not a list of test keys (file::path#n)',
+    )
+  }
+  const lines = value.console ?? {}
+  if (!isConsoleLines(lines)) {
+    throw flakyInvalid(source, 'has "console" that is not { file: [console line, ...] }')
+  }
+  return {
+    keys: value.keys,
+    assertionCounts,
+    console: lines,
+  }
+}
+
+/**
+ * Reads a flaky list's status-flaky keys (`parseFlakyList`'s `keys`).
+ * @public
+ */
+export function parseFlaky(text: string, source: string): string[] {
+  return [...parseFlakyList(text, source).keys]
 }

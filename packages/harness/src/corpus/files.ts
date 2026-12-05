@@ -6,8 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import type { ExclusionRule } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
-import { parseExclusions, parseFlaky } from '../exclusions.ts'
-import { readIfExists } from '../internal/guards.ts'
+import { type FlakyList, parseExclusions, parseFlakyList } from '../exclusions.ts'
+import { compareStrings, readIfExists } from '../internal/guards.ts'
 import { assertNoPathLeak } from '../internal/recording.ts'
 import type { CorpusSubject } from './manifest.ts'
 import { harnessPackageDir, repoRoot } from './paths.ts'
@@ -48,21 +48,22 @@ export async function readSubjectExclusions(
 }
 
 /**
- * A subject's flaky keys, or `undefined` when `flaky.json` has not been generated.
+ * A subject's flaky list, or `undefined` when `flaky.json` has not been generated.
  * @public
  */
 export async function readSubjectFlaky(
   subjectId: string,
   corpusDir?: string,
-): Promise<string[] | undefined> {
+): Promise<FlakyList | undefined> {
   const file = subjectFiles(subjectId, corpusDir).flaky
   const text = await readIfExists(file)
-  return text === undefined ? undefined : parseFlaky(text, file)
+  return text === undefined ? undefined : parseFlakyList(text, file)
 }
 
 /**
  * What a comparison under a subject's own rules needs: its exclusion rules (under R2's limits,
- * as of `today`) and its flaky keys. A subject with no `flaky.json` is an error, not an empty
+ * as of `today`), its flaky keys and the rest of its reference variation (named as `DiffOptions`
+ * names them, so they spread into it). A subject with no `flaky.json` is an error, not an empty
  * list, or flaky tests would read as differences and the list's absence would go unnoticed.
  * @public
  */
@@ -70,29 +71,61 @@ export async function readSubjectInputs(
   subject: Pick<CorpusSubject, 'id'>,
   today: string,
   corpusDir?: string,
-): Promise<{ readonly exclusions: ExclusionRule[]; readonly flaky: string[] }> {
-  const flaky = await readSubjectFlaky(subject.id, corpusDir)
-  if (flaky === undefined) {
+): Promise<{
+  readonly exclusions: ExclusionRule[]
+  readonly flaky: readonly string[]
+  readonly flakyAssertionCounts: readonly string[]
+  readonly flakyConsole: Readonly<Record<string, readonly string[]>>
+}> {
+  const list = await readSubjectFlaky(subject.id, corpusDir)
+  if (list === undefined) {
     throw new HarnessError(
       'HARNESS_CORPUS_GATE_INPUT',
       `${subject.id}: no flaky.json; run "corpus flaky ${subject.id}" first`,
     )
   }
-  return { exclusions: await readSubjectExclusions(subject.id, today, corpusDir), flaky }
+  return {
+    exclusions: await readSubjectExclusions(subject.id, today, corpusDir),
+    flaky: list.keys,
+    flakyAssertionCounts: list.assertionCounts,
+    flakyConsole: list.console,
+  }
+}
+
+/** `Array.isArray` does not narrow a readonly array out of a union. */
+function isKeyList(value: readonly string[] | object): value is readonly string[] {
+  return Array.isArray(value)
 }
 
 /**
- * Writes a subject's `flaky.json` (`{ "keys": [...] }`, sorted, 2-space JSON). Refuses text that
- * holds this machine's paths.
+ * Writes a subject's `flaky.json`: `{ "keys": [...] }`, then `"assertionCounts"` and `"console"`
+ * only when they hold anything, so a subject the reference varies on in status alone keeps today's
+ * file byte for byte. Keys, files and lines are sorted; 2-space JSON. Refuses text that holds this
+ * machine's paths.
  * @public
  */
 export async function writeSubjectFlaky(
   subjectId: string,
-  keys: readonly string[],
+  flaky: readonly string[] | (Pick<FlakyList, 'keys'> & Partial<FlakyList>),
   options: { readonly workRoot: string; readonly corpusDir?: string },
 ): Promise<string> {
   const files = subjectFiles(subjectId, options.corpusDir)
-  const text = `${JSON.stringify({ keys: [...keys] }, null, 2)}\n`
+  const list: Pick<FlakyList, 'keys'> & Partial<FlakyList> = isKeyList(flaky)
+    ? { keys: flaky }
+    : flaky
+  const sorted = (items: readonly string[]): string[] => items.toSorted(compareStrings)
+  const assertionCounts = sorted(list.assertionCounts ?? [])
+  const lines = Object.entries(list.console ?? {})
+    .filter(([, items]) => items.length > 0)
+    .toSorted(([a], [b]) => compareStrings(a, b))
+  const value = {
+    keys: sorted(list.keys),
+    ...(assertionCounts.length === 0 ? {} : { assertionCounts }),
+    ...(lines.length === 0
+      ? {}
+      : { console: Object.fromEntries(lines.map(([file, items]) => [file, sorted(items)])) }),
+  }
+  const text = `${JSON.stringify(value, null, 2)}\n`
   assertNoPathLeak(text, [options.workRoot, repoRoot(), os.homedir()], files.flaky)
   await mkdir(files.dir, { recursive: true })
   await writeFile(files.flaky, text)

@@ -4,7 +4,7 @@ import { readSubjectInputs } from '../corpus/files.ts'
 import { readCorpusManifest } from '../corpus/manifest.ts'
 import { DIFF_KINDS, diffRuns, type ExclusionRule, type ParityReport } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
-import { parseExclusions, parseFlaky } from '../exclusions.ts'
+import { parseExclusions, parseFlakyList } from '../exclusions.ts'
 import type { DiffCommand } from '../internal/cli-args.ts'
 import { diffFailures, ruleExcluded } from '../internal/diff-bars.ts'
 import { today as dateOf } from '../internal/guards.ts'
@@ -31,6 +31,8 @@ async function readInputs(
   readonly cand: NormalizedRun
   readonly exclusions: readonly ExclusionRule[]
   readonly flaky: readonly string[]
+  readonly flakyAssertionCounts: readonly string[]
+  readonly flakyConsole: Readonly<Record<string, readonly string[]>>
 }> {
   const ref = parseNormalizedRun(await readText(command.ref, 'reference run'), command.ref)
   const cand = parseNormalizedRun(await readText(command.cand, 'candidate run'), command.cand)
@@ -55,11 +57,18 @@ async function readInputs(
           today,
           calibration: command.calibration,
         })
-  const flaky =
+  const list =
     command.flaky === undefined
-      ? []
-      : parseFlaky(await readText(command.flaky, 'flaky list'), command.flaky)
-  return { ref, cand, exclusions, flaky }
+      ? { keys: [], assertionCounts: [], console: {} }
+      : parseFlakyList(await readText(command.flaky, 'flaky list'), command.flaky)
+  return {
+    ref,
+    cand,
+    exclusions,
+    flaky: list.keys,
+    flakyAssertionCounts: list.assertionCounts,
+    flakyConsole: list.console,
+  }
 }
 
 function percent(matched: number, total: number): string {
@@ -107,6 +116,10 @@ function summaryTable(report: ParityReport, reasons: readonly string[]): string 
       `${ruleExcluded(counts)} by rules, ${counts.flaky} flaky, of ${counts.referenceTests} tests`,
     ],
     ['candidate only', `${counts.candidateOnlyTests} tests`],
+    [
+      'reference variation',
+      `${counts.assertionCountsSkipped} assertion counts skipped, ${counts.consoleLinesLeftOut} console lines left out, ${counts.fileStatusFlaky} file statuses flaky tests explain`,
+    ],
     ['', ''],
     ['diffs', tally(kinds)],
     ['excluded diffs', tally(report.excluded.map((diff) => diff.ruleId))],
@@ -156,6 +169,8 @@ export async function diffCommand(
       compareTrace: false,
       exclusions: inputs.exclusions,
       flaky: inputs.flaky,
+      flakyAssertionCounts: inputs.flakyAssertionCounts,
+      flakyConsole: inputs.flakyConsole,
     },
     today,
   )

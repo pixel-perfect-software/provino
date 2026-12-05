@@ -14,6 +14,7 @@ import {
   exitOnSignals,
   type FixtureProfile,
   type FixtureRunner,
+  type FlakyList,
   type Golden,
   type GroupExit,
   type GroupedChild,
@@ -28,6 +29,7 @@ import {
   type ProvinoConvertOptions,
   parseExclusions,
   parseFlaky,
+  parseFlakyList,
   parseJestJson,
   parseNormalizedRun,
   parseSidecar,
@@ -67,6 +69,7 @@ import {
   type FetchResult,
   fetchRepo,
   flakyKeys,
+  flakyList,
   type GateReport,
   type GateSubject,
   type InstallPlan,
@@ -389,6 +392,10 @@ expectTypeOf(convertProvino).returns.toEqualTypeOf<NormalizedRun>()
 expectTypeOf(parseExclusions).parameter(2).toEqualTypeOf<ExclusionLimits>()
 expectTypeOf(parseExclusions).returns.toEqualTypeOf<ExclusionRule[]>()
 expectTypeOf(parseFlaky).returns.toEqualTypeOf<string[]>()
+expectTypeOf(parseFlakyList).returns.toEqualTypeOf<FlakyList>()
+expectTypeOf<FlakyList['console']>().toEqualTypeOf<Readonly<Record<string, readonly string[]>>>()
+expectTypeOf<DiffOptions['flakyAssertionCounts']>().toEqualTypeOf<readonly string[] | undefined>()
+expectTypeOf<ParityReport['counts']['fileStatusFlaky']>().toEqualTypeOf<number>()
 expectTypeOf(EXCLUSION_MAX_DAYS).toEqualTypeOf<number>()
 expectTypeOf(DIFF_KINDS).toEqualTypeOf<readonly DiffKind[]>()
 expectTypeOf<ExclusionRule['policyKey']>().toEqualTypeOf<string | undefined>()
@@ -457,6 +464,7 @@ expectTypeOf(runReference).returns.toEqualTypeOf<Promise<RunMeta>>()
 expectTypeOf(runProbe).returns.toEqualTypeOf<Promise<ProbeVerdict>>()
 expectTypeOf(flakyKeys).parameter(0).toEqualTypeOf<readonly NormalizedRun[]>()
 expectTypeOf(flakyKeys).returns.toEqualTypeOf<string[]>()
+expectTypeOf(flakyList).returns.toEqualTypeOf<FlakyList>()
 expectTypeOf(selfDiff).returns.toEqualTypeOf<SelfDiff>()
 expectTypeOf<CorpusRunner>().toEqualTypeOf<'jest' | 'vitest'>()
 expectTypeOf<CorpusSelection['kind']>().toEqualTypeOf<'all' | 'pilot' | 'ids'>()
@@ -532,3 +540,13 @@ void evaluateProbe([], undefined, 'docker')
 
 // @ts-expect-error a test key in the flaky list is a string, so the runs are what `flakyKeys` takes
 void flakyKeys(['a.test.ts::x#0'])
+
+const noConsoleList: DiffOptions = {
+  messageMode: 'exact',
+  compareConsole: true,
+  compareTrace: false,
+  exclusions: [],
+  // @ts-expect-error the console lines are a record of file to lines, not a flat list
+  flakyConsole: ['stderr: x'],
+}
+void noConsoleList

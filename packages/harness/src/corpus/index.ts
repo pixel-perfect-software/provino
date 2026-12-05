@@ -21,7 +21,7 @@ export {
   subjectFiles,
   writeSubjectFlaky,
 } from './files.ts'
-export { flakyKeys } from './flaky.ts'
+export { flakyKeys, flakyList } from './flaky.ts'
 export type { GateInput, GatePair, GateReport, GateSubject } from './gate.ts'
 export {
   BASELINE_NORMALIZATION_RULES,

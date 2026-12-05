@@ -85,6 +85,16 @@ export interface DiffOptions {
    * They are left out of T, and nothing about them is reported as a diff. Default: none.
    */
   readonly flaky?: readonly string[]
+  /**
+   * Test keys whose passing-assertion count differs across reference runs. Their counts are not
+   * compared; their status and errors are, and they stay in T. Default: none.
+   */
+  readonly flakyAssertionCounts?: readonly string[]
+  /**
+   * Per file, console lines (`stream: text`) whose count differs across reference runs. They are
+   * left out of that file's console comparison, on both sides. Default: none.
+   */
+  readonly flakyConsole?: Readonly<Record<string, readonly string[]>>
 }
 
 /**
@@ -162,6 +172,18 @@ export interface ParityCounts {
   /** Files in either run. */
   readonly files: number
   readonly filesMatched: number
+  /**
+   * Tests in T in both runs whose passing-assertion count was not compared, because
+   * `DiffOptions.flakyAssertionCounts` names them. They stay in T and are not in `excluded`.
+   */
+  readonly assertionCountsSkipped: number
+  /** Console lines left out by `DiffOptions.flakyConsole`, both runs' together (compared runs only). */
+  readonly consoleLinesLeftOut: number
+  /**
+   * Files whose status differs but is no `file-status` diff: both statuses are passed or failed,
+   * and every test-status difference in the file (at least one) is on a flaky key.
+   */
+  readonly fileStatusFlaky: number
 }
 
 /**
@@ -175,7 +197,8 @@ export interface ParityCounts {
  *   error diff, the share whose errors are equal under `messageMode`.
  * - `snapshotByteParity`: over the snapshot files the reference left, the share the candidate
  *   left with the same sha256.
- * - `suitePass`: the runs agree on every file's status.
+ * - `suitePass`: the runs agree on every file's status, apart from the files whose difference only
+ *   flaky tests explain (`counts.fileStatusFlaky`).
  * @public
  */
 export interface ParityReport {
@@ -363,7 +386,12 @@ function sameSequence(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((line, i) => line === b[i])
 }
 
-function fileConsole(file: NormalizedFile): string[] {
+/**
+ * Every console line of a file, its own and its tests', as the console diff keys them
+ * (`stream: text`).
+ * @internal
+ */
+export function fileConsole(file: NormalizedFile): string[] {
   return [...consoleLines(file.console), ...file.tests.flatMap((t) => consoleLines(t.console))]
 }
 
@@ -393,6 +421,7 @@ function diffTest(
   c: NormalizedTest,
   options: DiffOptions,
   strict: boolean,
+  compareCount: boolean,
 ): void {
   if (r.status !== c.status) add(out, key, 'status', r.status, c.status)
   if (r.status === 'failed' && c.status === 'failed') {
@@ -401,6 +430,7 @@ function diffTest(
   // Only a runner that counts assertions (Jest, and Provino's Jest dialect) can disagree; a
   // Provino candidate that has no count where the reference has one disagrees too.
   if (
+    compareCount &&
     r.passingAssertions !== undefined &&
     (c.passingAssertions === undefined ? strict : r.passingAssertions !== c.passingAssertions)
   ) {
@@ -414,17 +444,31 @@ function diffTest(
   }
 }
 
+/** Lines in `leftOut` are dropped; `dropped` counts them. */
+interface ConsoleFilter {
+  readonly leftOut: ReadonlySet<string>
+  dropped: number
+}
+
+function kept(lines: readonly string[], filter: ConsoleFilter): string[] {
+  if (filter.leftOut.size === 0) return [...lines]
+  const out = lines.filter((line) => !filter.leftOut.has(line))
+  filter.dropped += lines.length - out.length
+  return out
+}
+
 /**
  * Console output is compared per test when both runs attribute any to tests in the file, else for
  * the file as a whole, as a sorted multiset (Jest attributes nothing; concurrent tests have no
  * defined order). The model has no marker for concurrent tests, so attributed output is compared
- * in sequence.
+ * in sequence. Lines the reference itself varies on (`flakyConsole`) are left out on both sides.
  */
 function diffConsole(
   out: ParityDiff[],
   rf: NormalizedFile,
   cf: NormalizedFile,
   tests: ReadonlyMap<string, NormalizedTest>,
+  filter: ConsoleFilter,
 ): void {
   const attributed = (file: NormalizedFile): boolean =>
     file.tests.some((t) => (t.console?.length ?? 0) > 0)
@@ -433,21 +477,21 @@ function diffConsole(
       const key = testKey(r.id)
       const c = tests.get(key)
       if (c === undefined) continue
-      const ref = consoleLines(r.console)
-      const cand = consoleLines(c.console)
+      const ref = kept(consoleLines(r.console), filter)
+      const cand = kept(consoleLines(c.console), filter)
       if (!sameSequence(ref, cand)) {
         add(out, key, 'console', joined(ref), joined(cand))
       }
     }
-    const ref = consoleLines(rf.console)
-    const cand = consoleLines(cf.console)
+    const ref = kept(consoleLines(rf.console), filter)
+    const cand = kept(consoleLines(cf.console), filter)
     if (!sameSequence(ref, cand)) {
       add(out, rf.file, 'console', joined(ref), joined(cand))
     }
     return
   }
-  const ref = fileConsole(rf).toSorted(compareStrings)
-  const cand = fileConsole(cf).toSorted(compareStrings)
+  const ref = kept(fileConsole(rf), filter).toSorted(compareStrings)
+  const cand = kept(fileConsole(cf), filter).toSorted(compareStrings)
   if (!sameSequence(ref, cand)) {
     add(out, rf.file, 'console', joined(ref), joined(cand))
   }
@@ -489,6 +533,48 @@ function diffSnapshots(out: ParityDiff[], ref: NormalizedRun, cand: NormalizedRu
   }
 }
 
+/**
+ * The file part of a diff key: a test key is `<file>::<title path>#<n>`, a file key is the file.
+ * @internal
+ */
+export function fileOf(key: string): string {
+  const at = key.indexOf('::')
+  return at === -1 ? key : key.slice(0, at)
+}
+
+const TEST_STATUS_FAMILY: ReadonlySet<DiffKind> = new Set<DiffKind>([
+  'status',
+  'missing-in-candidate',
+  'missing-in-reference',
+])
+const SETTLED: ReadonlySet<string> = new Set(['passed', 'failed'])
+
+/**
+ * The `file-status` diffs flaky tests explain: both statuses are passed or failed (never crashed,
+ * missing or anything else), the file has at least one test-status difference, and every one of
+ * them is on a flaky key. Computed from the flaky keys alone.
+ */
+function flakyFileStatus(
+  found: readonly ParityDiff[],
+  flaky: ReadonlySet<string>,
+): Set<ParityDiff> {
+  const explained = new Set<ParityDiff>()
+  if (flaky.size === 0) return explained
+  const testDiffs = new Map<string, ParityDiff[]>()
+  for (const diff of found) {
+    if (!TEST_STATUS_FAMILY.has(diff.kind)) continue
+    const file = fileOf(diff.key)
+    testDiffs.set(file, [...(testDiffs.get(file) ?? []), diff])
+  }
+  for (const diff of found) {
+    if (diff.kind !== 'file-status') continue
+    if (!SETTLED.has(diff.ref ?? '') || !SETTLED.has(diff.cand ?? '')) continue
+    const tests = testDiffs.get(diff.key) ?? []
+    if (tests.length > 0 && tests.every((test) => flaky.has(test.key))) explained.add(diff)
+  }
+  return explained
+}
+
 function sortDiffs<T extends ParityDiff>(diffs: readonly T[]): T[] {
   return diffs.toSorted(
     (a, b) =>
@@ -526,11 +612,18 @@ export function diffRuns(
   const refFileNames = new Set(ref.files.map((f) => f.file))
   const strict = holdsToEveryField(cand)
   const flaky = new Set(options.flaky ?? [])
+  const countFlaky = new Set(options.flakyAssertionCounts ?? [])
+  const countSkipped = new Set<string>()
+  let consoleLeftOut = 0
 
   for (const [key, r] of refTests) {
     const c = candTests.get(key)
     if (c === undefined) add(found, key, 'missing-in-candidate', r.status, undefined)
-    else diffTest(found, key, r, c, options, strict)
+    else {
+      const skipCount = countFlaky.has(key)
+      if (skipCount) countSkipped.add(key)
+      diffTest(found, key, r, c, options, strict, !skipCount)
+    }
   }
   for (const [key, c] of candTests) {
     if (!refTests.has(key)) add(found, key, 'missing-in-reference', undefined, c.status)
@@ -545,7 +638,11 @@ export function diffRuns(
     if (rf.status !== cf.status) {
       add(found, rf.file, 'file-status', rf.status, cf.status)
     }
-    if (options.compareConsole) diffConsole(found, rf, cf, candTests)
+    if (options.compareConsole) {
+      const filter = { leftOut: new Set(options.flakyConsole?.[rf.file] ?? []), dropped: 0 }
+      diffConsole(found, rf, cf, candTests, filter)
+      consoleLeftOut += filter.dropped
+    }
     if (options.compareTrace) {
       const refTrace = traceLines(rf.trace)
       const candTrace = traceLines(cf.trace)
@@ -560,13 +657,14 @@ export function diffRuns(
     }
   }
   diffSnapshots(found, ref, cand)
+  const flakyFiles = flakyFileStatus(found, flaky)
 
   const pair = [ref.runner, cand.runner] as const
   const failing: ParityDiff[] = []
   const excluded: ExcludedDiff[] = []
   // A flaky test is out of parity altogether (R1): its diffs are neither failing nor excluded.
   // Test keys hold `::` and file keys don't, so this never drops a file's diff.
-  for (const diff of found.filter((d) => !flaky.has(d.key))) {
+  for (const diff of found.filter((d) => !flaky.has(d.key) && !flakyFiles.has(d))) {
     const ruleId = matchRule(diff, active, pair)
     if (ruleId === undefined) failing.push(diff)
     else excluded.push({ ...diff, ruleId })
@@ -580,6 +678,7 @@ export function diffRuns(
   const messageFailing = keysOf(failing, MESSAGE_FAMILY)
 
   const compared = [...refTests].filter(([key]) => !statusExcluded.has(key) && !flaky.has(key))
+  const comparedKeys = new Set(compared.map(([key]) => key))
   const flakyInReference = [...refTests.keys()].filter((key) => flaky.has(key)).length
   const statusMatched = compared.filter(([key]) => !statusFailing.has(key)).length
   // A test leaves F only when every one of its message-family diffs is excluded. An excluded
@@ -620,6 +719,9 @@ export function diffRuns(
       snapshotMatched,
       files: allFiles.size,
       filesMatched: allFiles.size - fileFailing.size,
+      assertionCountsSkipped: [...countSkipped].filter((key) => comparedKeys.has(key)).length,
+      consoleLinesLeftOut: consoleLeftOut,
+      fileStatusFlaky: flakyFiles.size,
     },
     diffs: sortDiffs(failing),
     excluded: sortDiffs(excluded),

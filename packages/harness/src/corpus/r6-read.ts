@@ -10,6 +10,7 @@ import {
   diffRuns,
   type ExclusionRule,
   fileHasConsole,
+  fileOf,
   type ParityDiff,
   type ParityReport,
   STATUS_FAMILY,
@@ -61,12 +62,6 @@ export interface CandidateParity {
 export interface SavedParity extends ParityReport {
   readonly unusedPairRules: readonly string[]
   readonly console: ConsoleParity
-}
-
-/** The file part of a diff key: a test key is `<file>::<title path>#<n>`, a file key is the file. */
-function fileOf(key: string): string {
-  const at = key.indexOf('::')
-  return at === -1 ? key : key.slice(0, at)
 }
 
 /**
@@ -152,11 +147,23 @@ export async function candidateParity(
   const candFile = runFile(paths, subject.id, n, 'provino')
   const ref = parseNormalizedRun(await readFile(refFile, 'utf8'), refFile)
   const cand = parseNormalizedRun(await readFile(candFile, 'utf8'), candFile)
-  const { exclusions, flaky } = await readSubjectInputs(subject, today, corpusDir)
+  const { exclusions, flaky, flakyAssertionCounts, flakyConsole } = await readSubjectInputs(
+    subject,
+    today,
+    corpusDir,
+  )
   const full = diffRuns(
     ref,
     cand,
-    { messageMode: 'exact', compareConsole: true, compareTrace: false, exclusions, flaky },
+    {
+      messageMode: 'exact',
+      compareConsole: true,
+      compareTrace: false,
+      exclusions,
+      flaky,
+      flakyAssertionCounts,
+      flakyConsole,
+    },
     today,
   )
   const report: ParityReport = {
