@@ -105,7 +105,7 @@ function isInteractive(stream: object, env: EnvVars): boolean {
  * Whether every project loads its files with Node's own `import()` (the policy's `module.engine`
  * is `native`: a jest-light-runner project). The light runner ignores the scheduler's in-band
  * answer and runs in Jest's own process only when `maxWorkers` is 1 (jest-light-runner 0.8.2's
- * `index.js` L26-L31: `-i`, `-w 1`), so `--detectOpenHandles` alone leaves its files in worker
+ * `index.js` L24-L29: `-i`, `-w 1`), so `--detectOpenHandles` alone leaves its files in worker
  * threads, which its pool, destroyed after each run, starts fresh. In this process Node's module
  * cache would keep every module a test imports from one run to the next.
  */
