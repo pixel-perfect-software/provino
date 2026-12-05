@@ -92,6 +92,8 @@ describe('provino vitest environments against Vitest 5.0.5 (T8.6)', () => {
     'env/vitest-custom-package',
     'env/vitest-options',
     'env/vitest-docblock',
+    'env/vitest-jsdom-scheduling',
+    'env/vitest-happy-dom-scheduling',
   ]) {
     it(id, () => withVitestFixture(id, (fixture, root) => holds(fixture, root)))
   }
