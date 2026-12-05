@@ -668,6 +668,13 @@ export interface RunHost {
    * an earlier run's files into this one.
    */
   readonly stopWorkers: () => Promise<void>
+  /**
+   * Retires the workers of these projects (by identity) and resolves once they have exited. A run
+   * asks for every project Node's own `import()` loads (`module.engine: 'native'`), before its
+   * files: Node's module cache can't forget a module, so a warm worker would keep an earlier run's
+   * module state and grow with every run.
+   */
+  readonly retireProjects: (identities: ReadonlySet<string>) => Promise<void>
   /** The changed paths a worker has not been told about, which go with its next file. */
   readonly staleModules: (workerId: number) => readonly string[]
   /**
@@ -1592,6 +1599,17 @@ export async function runProjectsOn(
       coverageStore !== undefined &&
       members.some((member) => member.project.config.coverage?.provider === 'v8')
     if (takesAtStop) await host.stopWorkers()
+    // A project on the native engine starts every run with new workers, as jest-light-runner
+    // destroys its pool after each `runTests`: Node's module cache keeps every module a warm
+    // worker loaded, its state and its memory, and nothing can drop one.
+    const nativeProjects = new Set(
+      members
+        .filter((member) => member.project.policy.module.engine === 'native')
+        .map((member) => member.identity),
+    )
+    if (host !== undefined && !takesAtStop && nativeProjects.size > 0) {
+      await host.retireProjects(nativeProjects)
+    }
     running = queue.map((entry) => runFile(entry))
     pool.drain()
     await Promise.all(running)

@@ -334,6 +334,7 @@ export async function createWatchSession(
       return stale.take(workerId)
     },
     stopWorkers: () => pool.retire(() => true),
+    retireProjects: (identities) => pool.retire((key) => identities.has(key.project)),
     onProvided: (values) => {
       // A warm worker keeps what its project was provided when it booted: new values need new
       // workers, for that project alone.

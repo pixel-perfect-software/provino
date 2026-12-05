@@ -28,6 +28,8 @@ export type Step =
 /** How the session is made. */
 export interface SessionSetup {
   readonly isolation?: IsolationTier
+  /** The policy's `module.engine`. */
+  readonly engine?: 'runner' | 'native'
   /** The policy's `orchestrator.unhandledErrors`. */
   readonly unhandledErrors?: 'fail-run' | 'ignore'
   /** An absolute path: the run's own global setup module (the neutral signature). */

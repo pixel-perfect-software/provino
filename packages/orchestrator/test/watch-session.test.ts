@@ -223,6 +223,33 @@ for (const kind of ['forks', 'inline'] as const) {
       )
     })
 
+    // An inline worker shares the coordinator's process, whose module cache no new worker clears
+    // (a CommonJS test file is cached by its path, whatever the query): forks and threads only.
+    const notInline = kind === 'inline' ? it.skip : it
+    notInline(
+      'a worker of a project on the native engine is replaced for every run, with no change',
+      async () => {
+        const log = await logFile(`native-${kind}.jsonl`)
+        const { reports } = await session(
+          kind,
+          { 'src/value.js': VALUE_1, 'a.test.js': valueTest('a', log) },
+          [{ do: 'run' }, { do: 'run' }],
+          { isolation: 'none', engine: 'native' },
+        )
+        const [first, second] = reports
+        assert.deepEqual(second?.files, { 'a.test.js': 'pass' })
+        assert.notEqual(
+          second?.workers['a.test.js'],
+          first?.workers['a.test.js'],
+          "Node's module cache can't forget a module: the next run gets a new worker",
+        )
+        if (kind === 'forks') {
+          const pids = new Set(logged(log).map((line) => line.pid))
+          assert.equal(pids.size, 2, 'the second run is a new process')
+        }
+      },
+    )
+
     it('runs the global setup and teardown for every run, and new provided values replace the workers', async () => {
       const p = await makeProject({ 'src/value.js': VALUE_1 })
       const log = await logFile(`setup-${kind}.jsonl`)
