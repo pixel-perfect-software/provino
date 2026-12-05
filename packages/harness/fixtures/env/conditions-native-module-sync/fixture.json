@@ -1,0 +1,28 @@
+{
+  "description": "A dual package whose `exports` list `module-sync` before `node` and `require` (`dual`: `index.js` for `require`, `index.mjs` for `module-sync` and `default`), required by the test file and by a plain CommonJS package (`consumer`) that requires it too, in the node environment with no `--experimental-vm-modules`. jest-runtime resolves every module, node_modules included, through its own registry with its CJS conditions (`require`, `node`, `default`, `node-addons`), so both requires get `index.js`: one copy, and an object the package makes is an instance of the test file's class. Node's own `require` would match `module-sync` while require(esm) is on.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "node"
+    }
+  },
+  "packages": {
+    "dual": {
+      "package.json": "{\"name\":\"dual\",\"version\":\"1.0.0\",\"exports\":{\".\":{\"module-sync\":\"./index.mjs\",\"node\":\"./index.js\",\"require\":\"./index.js\",\"default\":\"./index.mjs\"}}}\n",
+      "index.js": "class Token {}\nmodule.exports = { Token, entry: 'require' }\n",
+      "index.mjs": "export class Token {}\nexport const entry = 'module-sync'\n"
+    },
+    "consumer": {
+      "package.json": "{\"name\":\"consumer\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "const dual = require('dual')\nexports.dual = dual\nexports.make = () => new dual.Token()\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
