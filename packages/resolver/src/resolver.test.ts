@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { ModuleMapper, ResolveContext } from '@provino/types'
+import { ResolverFactory } from 'oxc-resolver'
 import { afterAll, test } from 'provino'
 import { createResolver } from './resolver.ts'
 
@@ -321,4 +322,43 @@ test('fromDirectory: a custom resolver gets the directory as basedir and lookupP
     { basedir: join(root, 'lib'), paths: [join(root, 'lib')] },
     { basedir: join(root, 'app'), paths: [join(root, 'configured')] },
   ])
+})
+
+test('lookupPaths: a clone is made only after the walk up misses, and only the last few lists keep one', () => {
+  const root = writeTree({ 'app/main.ts': '', 'node_modules/near/index.js': '' })
+  const resolver = createResolver({ root, mappers: [], extensions: EXTENSIONS })
+  const importer = join(root, 'app/main.ts')
+  const lookup = (name: string, directory: string): ReturnType<typeof resolver.resolve> =>
+    resolver.resolve(name, {
+      ...context(importer, 'require'),
+      fromDirectory: directory,
+      lookupPaths: [directory],
+    })
+  const original = ResolverFactory.prototype.cloneWithOptions
+  let clones = 0
+  ResolverFactory.prototype.cloneWithOptions = function (
+    ...args: Parameters<typeof original>
+  ): ReturnType<typeof original> {
+    clones += 1
+    return original.apply(this, args)
+  }
+  try {
+    // The walk up finds it: no clone is made for the list, however many lists there are.
+    for (let i = 0; i < 40; i += 1) assert.equal(lookup('near', join(root, `d${i}`)).type, 'file')
+    const found = clones
+    // A miss asks the list's clone, which is kept for a while and then dropped.
+    for (let i = 0; i < 40; i += 1)
+      assert.equal(lookup('nowhere', join(root, `d${i}`)).type, 'not-found')
+    const afterMisses = clones
+    assert.ok(
+      afterMisses - found <= 40 * 2,
+      'at most a list clone and its condition clone per miss',
+    )
+    lookup('nowhere', join(root, 'd39'))
+    assert.equal(clones, afterMisses, 'the latest list is kept')
+    lookup('nowhere', join(root, 'd0'))
+    assert.ok(clones > afterMisses, 'the first list was dropped once many others came after it')
+  } finally {
+    ResolverFactory.prototype.cloneWithOptions = original
+  }
 })

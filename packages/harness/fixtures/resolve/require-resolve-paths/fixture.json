@@ -20,7 +20,13 @@
     "argv": {
       "jest": ["-w", "1"]
     },
-    "capture": ["exitCode", "stderr", "file:miss-message.txt", "json:.harness-out/jest.json"],
+    "capture": [
+      "exitCode",
+      "stderr",
+      "file:miss-message.txt",
+      "file:edge-cases.txt",
+      "json:.harness-out/jest.json"
+    ],
     "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
     "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
   }

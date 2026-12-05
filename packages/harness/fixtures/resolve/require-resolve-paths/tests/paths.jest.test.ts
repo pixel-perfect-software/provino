@@ -50,3 +50,64 @@ test('a name no listed directory has throws, naming the paths', () => {
     `Cannot resolve module 'nowhere-pkg' from paths ['../store/jest', 'missing'] from ${__filename}`,
   )
 })
+
+const resolveWith = (name: string, paths: unknown) => (): string =>
+  require.resolve(name, { paths } as unknown as { paths: string[] })
+
+const outcome = (run: () => string): string => {
+  try {
+    return `resolved ${fromRoot(run())}`
+  } catch (thrown) {
+    const error = thrown as Error & { code?: string }
+    return `${error.name} ${error.code ?? '-'}: ${error.message}`
+  }
+}
+
+test('an empty list misses, with an empty quoted entry in the message, even for a builtin', () => {
+  const listed = "['']"
+  expect(outcome(resolveWith('nowhere-pkg', []))).toBe(
+    `Error MODULE_NOT_FOUND: Cannot resolve module 'nowhere-pkg' from paths ${listed} from ${__filename}`,
+  )
+  expect(outcome(resolveWith('fs', []))).toBe(
+    `Error MODULE_NOT_FOUND: Cannot resolve module 'fs' from paths ${listed} from ${__filename}`,
+  )
+})
+
+test('a builtin resolves from a listed directory', () => {
+  expect(outcome(resolveWith('fs', ['x']))).toBe('resolved fs')
+})
+
+test('a paths that is not an array is iterated, and a miss then cannot join it', () => {
+  expect(outcome(resolveWith('nowhere-pkg', 'store'))).toBe(
+    'TypeError -: options.paths.join is not a function',
+  )
+  expect(outcome(resolveWith('fs', 'store'))).toBe('resolved fs')
+  expect(outcome(resolveWith('nowhere-pkg', 5))).toBe('TypeError -: options.paths is not iterable')
+  expect(outcome(resolveWith('fs', 5))).toBe('TypeError -: options.paths is not iterable')
+  expect(outcome(resolveWith('nowhere-pkg', {}))).toBe('TypeError -: options.paths is not iterable')
+})
+
+test('a falsy paths is no paths', () => {
+  expect(outcome(resolveWith('nowhere-pkg', null))).toContain("Cannot find module 'nowhere-pkg'")
+  expect(outcome(resolveWith('hidden-pkg', ['../store/jest']))).toBe(
+    'resolved store/node_modules/hidden-pkg/index.js',
+  )
+})
+
+test('the outcomes are written for the recording', () => {
+  const cases: [string, unknown][] = [
+    ['nowhere-pkg', []],
+    ['fs', []],
+    ['fs', ['x']],
+    ['nowhere-pkg', 'store'],
+    ['fs', 'store'],
+    ['nowhere-pkg', 5],
+    ['fs', 5],
+    ['nowhere-pkg', null],
+    ['nowhere-pkg', {}],
+  ]
+  writeFileSync(
+    join(root, 'edge-cases.txt'),
+    cases.map(([name, paths]) => outcome(resolveWith(name, paths))).join('\n'),
+  )
+})

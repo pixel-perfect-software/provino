@@ -18,7 +18,7 @@ import type { ModulePolicy } from '@provino/types'
  *   test file. No neutral text: the error is as thrown unless the dialect gives one.
  * - `resolve-paths-not-found`: `require.resolve(specifier, { paths })` found the specifier from
  *   none of the paths, under `requireResolvePaths: 'importer-relative'`. `{specifier}` as written,
- *   `{paths}` the paths as given, each in single quotes, joined by `, `, `{importer}` the requiring
+ *   `{paths}` the paths as given, joined by `', '` inside one pair of single quotes (an empty list is one empty entry), `{importer}` the requiring
  *   file. No neutral text: the miss is then a `module-not-found`.
  * - `require-esm`: Node could not load a `node_modules` file with ES module syntax that no
  *   transform takes (its native load threw). `{path}` is the file. No neutral text: Node's own

@@ -320,6 +320,59 @@ test('json-import-without-attribute: Node needs `with { type: "json" }`, Provino
   assert.equal(native.threw?.code, 'ERR_IMPORT_ATTRIBUTE_MISSING')
 })
 
+test('require-resolve-paths: the importing package answers a #import and a self-reference before the listed directories', async () => {
+  await expectSame({
+    entry: 'entry.cjs',
+    files: {
+      'package.json':
+        '{"name":"self-pkg-name","imports":{"#internal":"./internal.js"},"exports":{".":"./self-main.js"}}\n',
+      'internal.js': "module.exports = 'internal'\n",
+      'self-main.js': "module.exports = 'main'\n",
+      'vendor/package.json': '{"name":"vendor-pkg"}\n',
+      'entry.cjs': `const { join } = require('node:path')
+const attempt = (name, paths) => {
+  try {
+    return require.resolve(name, { paths })
+  } catch (error) {
+    return error.code
+  }
+}
+const vendor = [join(__dirname, 'vendor')]
+exports.result = {
+  imports: attempt('#internal', vendor),
+  selfReference: attempt('self-pkg-name', vendor),
+}
+`,
+    },
+  })
+})
+
+test('require-resolve-paths: a builtin answers before paths is used or checked; any other name needs an array', async () => {
+  await expectSame({
+    entry: 'entry.cjs',
+    files: {
+      'entry.cjs': `const attempt = (name, paths) => {
+  try {
+    return require.resolve(name, { paths })
+  } catch (error) {
+    return [error.name, error.code, error.message]
+  }
+}
+exports.result = {
+  builtinEmpty: attempt('fs', []),
+  builtinPrefixed: attempt('node:fs', []),
+  builtinString: attempt('fs', 'x'),
+  builtinNull: attempt('fs', null),
+  string: attempt('nowhere', 'x'),
+  number: attempt('nowhere', 5),
+  nullPaths: attempt('nowhere', null),
+  object: attempt('nowhere', {}),
+}
+`,
+    },
+  })
+})
+
 test('require-resolve-paths: require.resolve looks each name up from the listed directories, as Node does', async () => {
   await expectSame({
     entry: 'entry.cjs',

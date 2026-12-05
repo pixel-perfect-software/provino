@@ -96,6 +96,9 @@ function baseOptions(options: ResolverOptions, extensions: string[]): NapiResolv
   return base
 }
 
+/** How many `lookupPaths` lists keep a resolver clone. */
+const LOOKUP_FACTORY_LIMIT = 16
+
 /**
  * Creates a resolver. Resolution order: the mappers, in order (the first hit wins), then
  * oxc-resolver with the context's conditions plus the call kind's (`require` or `import`).
@@ -130,7 +133,11 @@ export const createResolver: CreateResolver = (options) => {
   const factoryFor = factoriesOf(root, base)
   const retryFactoryFor =
     retryRoot === null || retryBase === null ? null : factoriesOf(retryRoot, retryBase)
-  /** A retry with `ResolveContext.lookupPaths` in place of `modulePaths`: one per list. */
+  /**
+   * A retry with `ResolveContext.lookupPaths` in place of `modulePaths`: one clone per list, kept
+   * for the last `LOOKUP_FACTORY_LIMIT` lists used (a clone holds its own native state, and a
+   * project may name any number of directories over a run).
+   */
   const lookupFactories = new Map<string, ReturnType<typeof factoriesOf>>()
   function lookupFactoryFor(paths: readonly string[]): ReturnType<typeof factoriesOf> | null {
     if (paths.length === 0) return null
@@ -139,8 +146,14 @@ export const createResolver: CreateResolver = (options) => {
     if (factories === undefined) {
       const options = { ...base, modules: [...(base.modules ?? []), ...paths] }
       factories = factoriesOf(root.cloneWithOptions(options), options)
-      lookupFactories.set(key, factories)
+      if (lookupFactories.size >= LOOKUP_FACTORY_LIMIT) {
+        const oldest = lookupFactories.keys().next()
+        if (oldest.done !== true) lookupFactories.delete(oldest.value)
+      }
+    } else {
+      lookupFactories.delete(key)
     }
+    lookupFactories.set(key, factories)
     return factories
   }
 
@@ -173,10 +186,11 @@ export const createResolver: CreateResolver = (options) => {
     const conditions = conditionsFor(context)
     const from = lookupContext(context)
     let result = resolveWith(factoryFor(conditions), specifier, from)
-    const retry =
-      context.lookupPaths === undefined ? retryFactoryFor : lookupFactoryFor(context.lookupPaths)
-    if (result.path === undefined && result.builtin === undefined && retry !== null) {
-      result = resolveWith(retry(conditions), specifier, from)
+    if (result.path === undefined && result.builtin === undefined) {
+      // The retry's clone is made only once the walk up has missed.
+      const retry =
+        context.lookupPaths === undefined ? retryFactoryFor : lookupFactoryFor(context.lookupPaths)
+      if (retry !== null) result = resolveWith(retry(conditions), specifier, from)
     }
     if (result.builtin !== undefined && isNodeId(result.builtin.resolved)) {
       return { type: 'builtin', id: result.builtin.resolved }
