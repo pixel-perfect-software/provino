@@ -23,6 +23,7 @@ import {
   type CorpusSubject,
   defaultManifestPath,
   readCorpusManifest,
+  selectEvidenceSubjects,
   selectRepos,
   selectSubjects,
 } from '../corpus/manifest.ts'
@@ -365,6 +366,19 @@ async function loadRuns(
   return { runs, metas, numbers }
 }
 
+/**
+ * The repositories a selection names, each holding only the subjects it selects
+ * (`selectEvidenceSubjects`): `flaky`, `self-diff` and `gate` read a subject's runs, so a
+ * subject id must not pull in its repository's other subjects, which may have none.
+ */
+function evidenceRepos(manifest: CorpusManifest, command: CorpusCommand): readonly CorpusRepo[] {
+  const chosen = selectEvidenceSubjects(manifest, command.selection)
+  return selectRepos(manifest, command.selection).map((repo) => ({
+    ...repo,
+    subjects: chosen.filter((entry) => entry.repo.id === repo.id).map((entry) => entry.subject),
+  }))
+}
+
 async function flaky(
   repos: readonly CorpusRepo[],
   io: CommandIo,
@@ -542,11 +556,11 @@ export async function corpusCommand(
       case 'run':
         return await run(command, manifest, io, env)
       case 'flaky':
-        return await flaky(repos, io, env)
+        return await flaky(evidenceRepos(manifest, command), io, env)
       case 'self-diff':
-        return await selfDiffAll(command, repos, io, env)
+        return await selfDiffAll(command, evidenceRepos(manifest, command), io, env)
       case 'gate':
-        return await gate(command, manifest, repos, io, env)
+        return await gate(command, manifest, evidenceRepos(manifest, command), io, env)
       case 'clean':
         return await clean(command, repos, io, env)
       default: {

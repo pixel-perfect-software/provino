@@ -59,6 +59,7 @@ export {
   parseCorpusManifest,
   readCorpusManifest,
   selectRepos,
+  selectEvidenceSubjects,
   selectSubjects,
 } from './manifest.ts'
 export type { RepoPaths } from './paths.ts'

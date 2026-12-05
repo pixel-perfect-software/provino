@@ -662,6 +662,27 @@ export function selectRepos(
 }
 
 /**
+ * The subjects a selection names, for the commands that read what a subject's runs left on disk
+ * (`flaky`, `self-diff`, `gate`). An id that names a subject selects only that subject, even
+ * when the subject's id is also its repository's (the repository's first subject); an id that
+ * names only a repository selects all its subjects. `all` and `pilot` take every subject.
+ * @public
+ */
+export function selectEvidenceSubjects(
+  manifest: CorpusManifest,
+  selection: CorpusSelection,
+): readonly { readonly repo: CorpusRepo; readonly subject: CorpusSubject }[] {
+  if (selection.kind !== 'ids') return selectSubjects(manifest, selection)
+  const result: { repo: CorpusRepo; subject: CorpusSubject }[] = []
+  for (const repo of selectRepos(manifest, selection)) {
+    const named = repo.subjects.filter((subject) => selection.ids.includes(subject.id))
+    const taken = selection.ids.includes(repo.id) && named.length === 0 ? repo.subjects : named
+    for (const subject of taken) result.push({ repo, subject })
+  }
+  return result
+}
+
+/**
  * The subjects of the repositories a selection names. An id that names a subject selects only
  * that subject; a repository id selects all its subjects.
  * @public

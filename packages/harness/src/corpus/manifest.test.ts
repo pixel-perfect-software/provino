@@ -8,6 +8,7 @@ import {
   parseCorpusManifest,
   readCorpusManifest,
   selectRepos,
+  selectEvidenceSubjects,
   selectSubjects,
 } from './manifest.ts'
 
@@ -199,6 +200,19 @@ test('a repository id selects all its subjects, a subject id only itself', async
     ['styled-components-native'],
   )
   assert.throws(() => selectRepos(manifest, { kind: 'ids', ids: ['nope'] }), /no corpus repository/)
+})
+
+test('evidence commands: a subject id selects only that subject, even one named like its repository', async () => {
+  const manifest = await readCorpusManifest()
+  const ids = (id: string) =>
+    selectEvidenceSubjects(manifest, { kind: 'ids', ids: [id] }).map((s) => s.subject.id)
+  assert.deepEqual(ids('apollo-client'), ['apollo-client'])
+  assert.deepEqual(ids('apollo-client-codemod-ac3-to-ac4'), ['apollo-client-codemod-ac3-to-ac4'])
+  assert.deepEqual(ids('styled-components'), ['styled-components'])
+  assert.deepEqual(ids('nx-eslint-rules'), ['nx-eslint-rules'])
+  assert.deepEqual(ids('nx').length > 1, true, 'a repository id takes all its subjects')
+  assert.deepEqual(ids('jest-extended'), ['jest-extended'])
+  assert.throws(() => ids('nope'), /no corpus repository/)
 })
 
 test('the parser refuses a short SHA, a non-MIT licence and a duplicate id', async () => {
