@@ -1,13 +1,14 @@
 // `provino-harness convert`: one runner's raw output, written as a NormalizedRun file for `diff`.
 import path from 'node:path'
 import type { NormalizedRun } from '@provino/types'
+import type { ConvertOptions } from '../convert-options.ts'
 import { convertProvino } from '../convert-provino.ts'
 import { readRunEnvironment } from '../environment.ts'
 import { HarnessError } from '../errors.ts'
 import type { ConvertCommand } from '../internal/cli-args.ts'
 import { convertRunnerJson } from '../internal/convert-runner.ts'
 import { resolveRunnerPackage } from '../runner-package.ts'
-import { parseSidecar } from '../sidecar.ts'
+import { parseSidecar, parseSidecarProjects } from '../sidecar.ts'
 import { type CommandIo, failureText, readText, writeJson } from './io.ts'
 
 /** `--runner-version`, else the version of the runner installed for the root. */
@@ -24,6 +25,17 @@ function versionOf(command: ConvertCommand, root: string): string {
   }
 }
 
+async function sidecarOptions(
+  command: ConvertCommand,
+): Promise<Pick<ConvertOptions, 'console' | 'projects'>> {
+  if (command.sidecar === undefined) return {}
+  const text = await readText(command.sidecar, 'sidecar')
+  return {
+    console: parseSidecar(text, command.sidecar),
+    projects: parseSidecarProjects(text, command.sidecar),
+  }
+}
+
 async function convert(command: ConvertCommand): Promise<NormalizedRun> {
   const root = path.resolve(command.root)
   const text = await readText(command.input, 'input')
@@ -36,9 +48,7 @@ async function convert(command: ConvertCommand): Promise<NormalizedRun> {
     suite: command.suite,
     runnerVersion,
     env: readRunEnvironment({ [command.runner]: runnerVersion }),
-    ...(command.sidecar === undefined
-      ? {}
-      : { console: parseSidecar(await readText(command.sidecar, 'sidecar'), command.sidecar) }),
+    ...(await sidecarOptions(command)),
   })
 }
 

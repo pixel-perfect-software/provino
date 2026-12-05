@@ -1,5 +1,5 @@
 import type { RunEnvironment, SnapshotFileState } from '@provino/types'
-import type { SidecarEntry } from './internal/sidecar-format.ts'
+import type { SidecarEntry, SidecarProjectMark } from './internal/sidecar-format.ts'
 
 /**
  * What every converter needs besides the runner's own JSON.
@@ -30,6 +30,13 @@ export interface ConvertOptions {
    * names, else to its file. Without it the run has no `console` anywhere.
    */
   readonly console?: readonly SidecarEntry[]
+  /**
+   * Which project ran each result of a file that several Jest projects match, as the Jest sidecar
+   * wrote it (`parseSidecarProjects`). Only `convertJest` reads it: it pairs the instances of
+   * such a file by project. Without it (or when its count for a file differs from the file's
+   * results) the instances are ordered by their titles.
+   */
+  readonly projects?: readonly SidecarProjectMark[]
 }
 
 /**

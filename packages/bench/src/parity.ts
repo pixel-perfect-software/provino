@@ -7,9 +7,12 @@ import {
   type ParityDiff,
   parseJestJson,
   parseNormalizedRun,
+  parseSidecarProjects,
   readRunEnvironment,
 } from '@provino/harness'
 import type { NormalizedRun } from '@provino/types'
+import { sidecarFileOf } from './check.ts'
+import { hasCode } from './internal/guards.ts'
 import {
   type BenchPaths,
   DEFAULT_PATHS,
@@ -96,7 +99,14 @@ export async function referenceRun(
   const jestPath = join(dir, 'check', 'jest.json')
   const rootDir = await realpath(join(dir, 'jest'))
   const jestJson = options?.report ?? parseJestJson(await readFile(jestPath, 'utf8'), jestPath)
+  // The marks the check's Jest run wrote, when it wrote them (a report from before them has none).
+  const sidecar = sidecarFileOf(jestPath)
+  const marks = await readFile(sidecar, 'utf8').catch((error: unknown) => {
+    if (hasCode(error, 'ENOENT')) return ''
+    throw error
+  })
   return convertJest(jestJson, {
+    projects: parseSidecarProjects(marks, sidecar),
     rootDir,
     suite: spec.name,
     runnerVersion: versions.jest,

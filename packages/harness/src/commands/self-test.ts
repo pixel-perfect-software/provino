@@ -46,7 +46,7 @@ import {
   workDirs,
 } from '../record.ts'
 import { runSubject, type SubjectResult, type SubjectRunner } from '../run-subject.ts'
-import { parseSidecar } from '../sidecar.ts'
+import { parseSidecar, parseSidecarProjects } from '../sidecar.ts'
 import { type CommandIo, failureText, writeJson } from './io.ts'
 
 /**
@@ -223,6 +223,7 @@ function recordingOf(runner: FixtureRunner, run: SampleRun): Recording {
     env: recordedEnv(runner, result.runnerVersion),
     snapshotFiles: result.run.snapshots?.files ?? [],
     console: parseSidecar(sidecar, `${runner}.console.jsonl`),
+    projects: parseSidecarProjects(sidecar, `${runner}.console.jsonl`),
   }
   const normalized = convertRunnerJson(runner, raw, `${runner}.raw.json`, options)
   const forbidden = Object.values(paths)

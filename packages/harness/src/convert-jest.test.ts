@@ -9,6 +9,7 @@ import type { NormalizedTest } from '@provino/types'
 import { test } from 'provino'
 import { convertJest } from './convert-jest.ts'
 import { HarnessError } from './errors.ts'
+import type { SidecarProjectMark } from './internal/sidecar-format.ts'
 import { testKey } from './normalize.ts'
 import { parseJestJson } from './parse-results.ts'
 import { convertOptions, ROOT, snapshotSummary } from './test-support.ts'
@@ -447,64 +448,160 @@ test('a Windows rootDir makes Windows paths relative on any host', () => {
   assert.equal(run.files[0]?.file, 'sub/a.test.ts')
 })
 
+const mark = (project: string, id: string = `id-${project}`): SidecarProjectMark => ({
+  file: FILE,
+  project: { name: project, rootDir: ROOT, id },
+})
+
+/** A file two projects ran: each instance listed with the project that ran it. */
+function twoProjects(
+  server: FormattedFile,
+  client: FormattedFile,
+  listedFirst: 'server' | 'client',
+): { run: FormattedTestResults; projects: SidecarProjectMark[] } {
+  const listed =
+    listedFirst === 'server'
+      ? ([
+          [server, 'server'],
+          [client, 'client'],
+        ] as const)
+      : ([
+          [client, 'client'],
+          [server, 'server'],
+        ] as const)
+  return {
+    run: formattedRun(listed.map(([file]) => file)),
+    projects: listed.map(([, name]) => mark(name)),
+  }
+}
+
+const statusesOf = (run: ReturnType<typeof convertJest>): string[][] =>
+  run.files.map((f) => f.tests.map((t) => `${testKey(t.id)} ${t.status}`))
+
 test('a file that two projects both ran is one file, whichever result Jest listed first', () => {
   const server = formattedFile([formattedAssertion('renders', 'passed')])
   const client = formattedFile(
     [formattedAssertion('renders', 'failed', { failureMessages: [failure] })],
     { startTime: 1_005, endTime: 1_020 },
   )
-  const forward = convertJest(formattedRun([server, client]), convertOptions())
-  const backward = convertJest(formattedRun([client, server]), convertOptions())
-  assert.equal(forward.files.length, 1)
-  const [file] = forward.files
-  assert.ok(file)
-  assert.equal(file.status, 'failed')
-  assert.deepEqual(
-    file.tests.map((t) => [testKey(t.id), t.status]),
+  const forward = twoProjects(server, client, 'server')
+  const backward = twoProjects(server, client, 'client')
+  const a = convertJest(forward.run, convertOptions({ projects: forward.projects }))
+  const b = convertJest(backward.run, convertOptions({ projects: backward.projects }))
+  assert.equal(a.files.length, 1)
+  assert.deepEqual(statusesOf(a), [
+    ['a.test.ts::math › renders#0 failed', 'a.test.ts::math › renders#1 passed'],
+  ])
+  assert.deepEqual(statusesOf(b), statusesOf(a))
+  assert.equal(a.files[0]?.status, 'failed')
+})
+
+test('instances stay paired by project when one project fails in the candidate only', () => {
+  // The reference passes in both projects; the candidate fails the "server" one, which sorts last. The failure must
+  // not move that instance in the order.
+  const pass = (): FormattedFile =>
+    formattedFile([formattedAssertion('renders', 'passed', extraFields({ numPassingAsserts: 2 }))])
+  const reference = twoProjects(pass(), pass(), 'server')
+  const failing = formattedFile([
+    formattedAssertion(
+      'renders',
+      'failed',
+      extraFields({ failureMessages: [failure], numPassingAsserts: 1 }),
+    ),
+  ])
+  const candidate = twoProjects(failing, pass(), 'server')
+  const candidateSwapped = twoProjects(failing, pass(), 'client')
+  const ref = convertJest(reference.run, convertOptions({ projects: reference.projects }))
+  for (const listing of [candidate, candidateSwapped]) {
+    const run = convertJest(listing.run, convertOptions({ projects: listing.projects }))
+    assert.deepEqual(
+      run.files[0]?.tests.map((t) => [testKey(t.id), t.status]),
+      [
+        ['a.test.ts::math › renders#0', 'passed'],
+        ['a.test.ts::math › renders#1', 'failed'],
+      ],
+    )
+    assert.equal(
+      run.files[0]?.tests[0]?.passingAssertions,
+      ref.files[0]?.tests[0]?.passingAssertions,
+    )
+  }
+})
+
+test('two projects with the same name and root stay paired by their ids', () => {
+  const pass = (): FormattedFile =>
+    formattedFile([formattedAssertion('renders', 'passed', extraFields({ numPassingAsserts: 2 }))])
+  const failing = (): FormattedFile =>
+    formattedFile([
+      formattedAssertion(
+        'renders',
+        'failed',
+        extraFields({ failureMessages: [failure], numPassingAsserts: 1 }),
+      ),
+    ])
+  // Same title and location in both, and the same name and root: only the id says which is which.
+  const run = (listing: readonly (readonly [FormattedFile, string])[]) =>
+    convertJest(
+      formattedRun(listing.map(([file]) => file)),
+      convertOptions({ projects: listing.map(([, id]) => mark('', id)) }),
+    )
+  const reference = run([
+    [pass(), 'a'],
+    [pass(), 'b'],
+  ])
+  for (const listing of [
     [
-      [`a.test.ts::math › renders#0`, 'failed'],
-      [`a.test.ts::math › renders#1`, 'passed'],
+      [failing(), 'b'],
+      [pass(), 'a'],
     ],
-  )
+    [
+      [pass(), 'a'],
+      [failing(), 'b'],
+    ],
+  ] as const) {
+    const out = run(listing)
+    assert.deepEqual(
+      out.files[0]?.tests.map((t) => [testKey(t.id), t.status]),
+      [
+        ['a.test.ts::math › renders#0', 'passed'],
+        ['a.test.ts::math › renders#1', 'failed'],
+      ],
+    )
+    assert.equal(
+      out.files[0]?.tests[0]?.passingAssertions,
+      reference.files[0]?.tests[0]?.passingAssertions,
+    )
+  }
+})
+
+test('without projects, a failure never reorders the instances of a file', () => {
+  const ok = formattedFile([formattedAssertion('renders', 'passed')])
+  const bad = formattedFile([
+    formattedAssertion('renders', 'failed', { failureMessages: [failure] }),
+  ])
+  const first = convertJest(formattedRun([ok, bad]), convertOptions())
+  const second = convertJest(formattedRun([ok, bad]), convertOptions())
+  assert.deepEqual(statusesOf(first), statusesOf(second))
+  // The structural key ties, so the full content key decides: the same outcomes, the same order,
+  // whichever order Jest finished them in.
+  const swapped = convertJest(formattedRun([bad, ok]), convertOptions())
+  assert.deepEqual(statusesOf(swapped), statusesOf(first))
+})
+
+test('marks that do not match the results are ignored', () => {
+  const one = formattedFile([formattedAssertion('renders', 'passed')])
+  const two = formattedFile([
+    formattedAssertion('renders', 'failed', { failureMessages: [failure] }),
+  ])
+  const run = convertJest(formattedRun([two, one]), convertOptions({ projects: [mark('server')] }))
   assert.deepEqual(
-    backward.files.map((f) => f.tests.map((t) => [testKey(t.id), t.status])),
-    forward.files.map((f) => f.tests.map((t) => [testKey(t.id), t.status])),
+    run.files[0]?.tests.map((t) => t.status),
+    ['failed', 'passed'],
   )
 })
 
 /** Jest's JSON carries fields its types omit (`numPassingAsserts`, `invocations`). */
 const extraFields = (fields: object): Partial<FormattedAssertion> => fields
-
-const keysOf = (run: ReturnType<typeof convertJest>): string[][] =>
-  run.files.map((f) => f.tests.map((t) => `${testKey(t.id)} ${t.passingAssertions ?? '-'}`))
-
-test('entries that tie on titles, status and failures but differ in another field order by content', () => {
-  const one = formattedFile([
-    formattedAssertion('renders', 'passed', extraFields({ numPassingAsserts: 1 })),
-  ])
-  const three = formattedFile([
-    formattedAssertion('renders', 'passed', extraFields({ numPassingAsserts: 3 })),
-  ])
-  const forward = convertJest(formattedRun([one, three]), convertOptions())
-  const backward = convertJest(formattedRun([three, one]), convertOptions())
-  assert.deepEqual(keysOf(forward), keysOf(backward))
-  assert.equal(forward.files.length, 1)
-})
-
-test('entries that differ only in retries or location order the same either way', () => {
-  const retried = formattedFile([
-    formattedAssertion('renders', 'passed', extraFields({ invocations: 2 })),
-  ])
-  const plain = formattedFile([
-    formattedAssertion('renders', 'passed', { location: { line: 9, column: 1 } }),
-  ])
-  const forward = convertJest(formattedRun([retried, plain]), convertOptions())
-  const backward = convertJest(formattedRun([plain, retried]), convertOptions())
-  assert.deepEqual(
-    forward.files[0]?.tests.map((t) => [t.retries, t.location]),
-    backward.files[0]?.tests.map((t) => [t.retries, t.location]),
-  )
-})
 
 test('the merged file joins the distinct file-level messages and sums the durations', () => {
   const hook = (message: string, endTime: number): FormattedFile =>

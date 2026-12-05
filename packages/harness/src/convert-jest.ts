@@ -15,6 +15,7 @@ import {
   startConversion,
 } from './internal/convert.ts'
 import { finiteNumber, isRecord, prop } from './internal/guards.ts'
+import type { SidecarProjectMark } from './internal/sidecar-format.ts'
 
 type JestFile =
   | AggregatedResult['testResults'][number]
@@ -104,11 +105,12 @@ function assertionsOf(file: JestFile): readonly AnyAssertion[] {
 }
 
 /**
- * What orders two results of one file: everything that reaches the converted file and its tests
- * (durations excluded), so the order is the same on every run, whichever Jest finished first. Two
- * entries equal on this key convert to the same output, so a tie never shows.
+ * The last tie-break: everything that reaches the converted file and its tests (durations
+ * excluded), so two entries equal on it convert to the same output and a tie never shows. It
+ * includes the outcome, so it only orders entries that the project and the structural key leave
+ * tied, which is the no-marks fallback for a file declared twice.
  */
-function resultOrderKey(file: JestFile): string {
+function fullContentKey(file: JestFile): string {
   const reporter = 'testFilePath' in file
   return JSON.stringify([
     reporter ? (file.failureMessage ?? '') : file.message,
@@ -129,6 +131,39 @@ function resultOrderKey(file: JestFile): string {
   ])
 }
 
+/**
+ * What orders two results of one file when no project says which is which: what the tests are
+ * called and where they are, and nothing a run's outcome changes. A failure (the file's message, a
+ * test's status, failure messages, matcher names) or what a failure cuts short (passing-assertion
+ * counts, retries) must never be in it: the reference and the candidate fail differently, and a
+ * key that moved with the failure would pair one project's instance with another's. Entries equal
+ * on this key are ordered by `fullContentKey`, so the same outcomes always give the same order;
+ * only then can a failure move an instance, which is the limit of this fallback.
+ */
+function resultOrderKey(file: JestFile): string {
+  return JSON.stringify(
+    assertionsOf(file).map((a) => [
+      a.ancestorTitles,
+      a.title,
+      a.location ?? null,
+      prop(a, 'failing') === true,
+    ]),
+  )
+}
+
+/** The project of each result of `path`, in listing order, when the sidecar has one per result. */
+function projectKeys(
+  path: string,
+  count: number,
+  marks: readonly SidecarProjectMark[],
+): string[] | undefined {
+  const own = marks.filter((mark) => mark.file === path)
+  if (own.length !== count) return undefined
+  return own.map((mark) =>
+    JSON.stringify([mark.project.name, mark.project.rootDir, mark.project.id]),
+  )
+}
+
 const FILE_STATUS_RANK = { failed: 0, passed: 1, skipped: 2 } as const
 
 function filePath(file: JestFile): string {
@@ -143,7 +178,11 @@ function filePath(file: JestFile): string {
  * its status the worst of the entries, its message the distinct file-level messages joined, its
  * duration their sum, and a crash in any entry makes it crashed.
  */
-function mergeRepeatedFiles(files: readonly JestFile[], conversion: Conversion): RawFile[] {
+function mergeRepeatedFiles(
+  files: readonly JestFile[],
+  conversion: Conversion,
+  marks: readonly SidecarProjectMark[],
+): RawFile[] {
   const byPath = new Map<string, JestFile[]>()
   for (const file of files) {
     const path = filePath(file)
@@ -155,16 +194,26 @@ function mergeRepeatedFiles(files: readonly JestFile[], conversion: Conversion):
     const [only, ...rest] = group
     if (only === undefined) throw new HarnessError('HARNESS_RESULT_INVALID', 'an empty file group')
     if (rest.length === 0) return rawFile(only, conversion)
+    // One mark per result, in the order Jest reported them (the order of `--json`): the project
+    // decides the order, so it is the same on the reference and the candidate whatever failed.
+    const projects = projectKeys(filePath(only), group.length, marks)
     const entries = group
-      .map((file) => {
+      .map((file, index) => {
         const raw = rawFile(file, conversion)
         return {
+          project: projects?.[index] ?? '',
           key: resultOrderKey(file),
+          full: fullContentKey(file),
           raw,
           crashed: raw.status === 'failed' && assertionsOf(file).length === 0,
         }
       })
-      .toSorted((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .toSorted(
+        (a, b) =>
+          (a.project < b.project ? -1 : a.project > b.project ? 1 : 0) ||
+          (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) ||
+          (a.full < b.full ? -1 : a.full > b.full ? 1 : 0),
+      )
     const raws = entries.map((entry) => entry.raw)
     const first = raws.toSorted(
       (a, b) => FILE_STATUS_RANK[a.status] - FILE_STATUS_RANK[b.status],
@@ -208,7 +257,9 @@ export function convertJest(
 ): NormalizedRun {
   const conversion = startConversion(opts)
   const files = attachConsole(
-    mergeRepeatedFiles(input.testResults, conversion).map((raw) => assembleFile(raw, conversion)),
+    mergeRepeatedFiles(input.testResults, conversion, opts.projects ?? []).map((raw) =>
+      assembleFile(raw, conversion),
+    ),
     conversion,
   )
   const runExecError = 'runExecError' in input ? input.runExecError : undefined
