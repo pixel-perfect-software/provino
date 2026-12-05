@@ -127,6 +127,50 @@ export const result = { same: ns === again, sameComputed: ns === (await import(c
   })
 })
 
+test('dynamic-import-non-string-specifier: import() converts a URL, or any object, to a string, and a Symbol rejects', async () => {
+  await expectSame({
+    entry: 'entry.mjs',
+    files: {
+      'dyn.mjs': "export default 'd'\n",
+      'entry.mjs': `import { pathToFileURL } from 'node:url'
+const relative = { toString: () => './dyn.mjs' }
+const ns = await import(new URL('./dyn.mjs', import.meta.url))
+let threw = false
+let pending
+try {
+  pending = import(Symbol('specifier')).then(() => 'resolved', (e) => e.name)
+} catch {
+  threw = true
+}
+export const result = {
+  url: ns.default,
+  sameAsString: ns === (await import('./dyn.mjs')),
+  pathToFileURL: (await import(pathToFileURL(new URL('./dyn.mjs', import.meta.url).pathname))).default,
+  toString: (await import(relative)).default,
+  symbolThrewSync: threw,
+  symbol: await pending,
+}
+`,
+    },
+  })
+})
+
+test('dynamic-import-non-string-specifier-from-cjs: import() from CommonJS converts a URL to a string', async () => {
+  await expectSame({
+    entry: 'entry.cjs',
+    files: {
+      'dyn.mjs': "export default 'd'\n",
+      'entry.cjs': `const { pathToFileURL } = require('node:url')
+const literal = () => import('./dyn.mjs')
+exports.result = import(pathToFileURL(require('node:path').join(__dirname, 'dyn.mjs'))).then(async (ns) => ({
+  url: ns.default,
+  sameAsString: ns === (await literal()),
+}))
+`,
+    },
+  })
+})
+
 test('dynamic-import-missing-module: import() of a module that is not there rejects with ERR_MODULE_NOT_FOUND', async () => {
   await expectSame(
     {

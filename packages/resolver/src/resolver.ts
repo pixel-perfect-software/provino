@@ -3,7 +3,7 @@
 // (absolute directories searched after the `node_modules` walk-up misses) and the custom
 // `resolver` module, called with Jest's `(path, { basedir, ... })` shape.
 import { createHash } from 'node:crypto'
-import { builtinModules } from 'node:module'
+import { builtinModules, isBuiltin } from 'node:module'
 import { dirname, extname, join } from 'node:path'
 import type {
   CreateResolver,
@@ -249,9 +249,11 @@ export const createResolver: CreateResolver = (options) => {
 
   const resolver: Resolver = {
     resolve(specifier, context) {
+      let aliased = false
       for (const mapper of options.mappers) {
         const hit = mapper.map(specifier, context)
         if (hit === null) continue
+        aliased = true
         for (const candidate of hit.candidates) {
           // Jest resolves a stub target through the project's resolver too (`resolveStubModuleName`).
           const result = resolveFinal(candidate, context)
@@ -270,6 +272,14 @@ export const createResolver: CreateResolver = (options) => {
         }
         // `continue`: the first hit still wins, so later mappers are skipped.
         break
+      }
+      // A core module is answered before the project's resolver is asked, unless a mapper rule
+      // matched its name (`isCoreModule`: `!_isAliasModule`), which sends it to the resolver.
+      if (customSync !== null && !aliased && isBuiltin(specifier)) {
+        return {
+          type: 'builtin',
+          id: `node:${specifier.startsWith('node:') ? specifier.slice(5) : specifier}`,
+        }
       }
       return resolveFinal(specifier, context)
     },

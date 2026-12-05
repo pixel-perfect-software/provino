@@ -366,7 +366,10 @@ test('a mock specifier finds a package that only has a require condition', () =>
   assert.equal(resolver.resolve('cjsonly', ctx(from, [], 'import')).type, 'not-found')
 })
 
-test('custom resolver is asked for builtins too (Jest skips its own core check when one is set)', () => {
+// jest-runtime's `requireModule` (build/index.js L290) answers a core module (`isBuiltin` and no
+// `moduleNameMapper` regex matching it: jest-resolve's `isCoreModule`, L1048-L1055) before it
+// resolves anything, so the project's resolver never hears of `fs`, `node:fs` or `node:test`.
+test('a core module is answered before the custom resolver is asked', () => {
   const root = writeTree({ 'a.js': '' })
   const asked: string[] = []
   const resolver = createResolver({
@@ -385,5 +388,30 @@ test('custom resolver is asked for builtins too (Jest skips its own core check w
     type: 'builtin',
     id: 'node:fs',
   })
-  assert.deepEqual(asked, ['fs'])
+  assert.deepEqual(resolver.resolve('node:fs', ctx(join(root, 'a.js'))), {
+    type: 'builtin',
+    id: 'node:fs',
+  })
+  assert.deepEqual(resolver.resolve('node:test', ctx(join(root, 'a.js'))), {
+    type: 'builtin',
+    id: 'node:test',
+  })
+  assert.deepEqual(asked, [])
+})
+
+test('a core module a moduleNameMapper rule matches still goes to the custom resolver', () => {
+  const root = writeTree({ 'a.js': '', 'stub.js': '' })
+  const asked: string[] = []
+  const resolver = createResolver({
+    root,
+    mappers: [createNameMapper({ rules: [{ pattern: '^fs$', targets: [join(root, 'stub.js')] }] })],
+    extensions: EXTENSIONS,
+    tsconfig: false,
+    custom: (path) => {
+      asked.push(path)
+      return path
+    },
+  })
+  assert.equal(pathOf(resolver.resolve('fs', ctx(join(root, 'a.js')))), join(root, 'stub.js'))
+  assert.deepEqual(asked, [join(root, 'stub.js')])
 })
