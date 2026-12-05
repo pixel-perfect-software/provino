@@ -32,6 +32,7 @@ async function readInputs(
   readonly exclusions: readonly ExclusionRule[]
   readonly flaky: readonly string[]
   readonly flakyAssertionCounts: readonly string[]
+  readonly flakyMessages: readonly string[]
   readonly flakyConsole: Readonly<Record<string, readonly string[]>>
 }> {
   const ref = parseNormalizedRun(await readText(command.ref, 'reference run'), command.ref)
@@ -59,7 +60,7 @@ async function readInputs(
         })
   const list =
     command.flaky === undefined
-      ? { keys: [], assertionCounts: [], console: {} }
+      ? { keys: [], assertionCounts: [], messages: [], console: {} }
       : parseFlakyList(await readText(command.flaky, 'flaky list'), command.flaky)
   return {
     ref,
@@ -67,6 +68,7 @@ async function readInputs(
     exclusions,
     flaky: list.keys,
     flakyAssertionCounts: list.assertionCounts,
+    flakyMessages: list.messages,
     flakyConsole: list.console,
   }
 }
@@ -118,7 +120,7 @@ function summaryTable(report: ParityReport, reasons: readonly string[]): string 
     ['candidate only', `${counts.candidateOnlyTests} tests`],
     [
       'reference variation',
-      `${counts.assertionCountsSkipped} assertion counts skipped, ${counts.consoleLinesLeftOut} console lines left out, ${counts.fileStatusFlaky} file statuses flaky tests explain`,
+      `${counts.assertionCountsSkipped} assertion counts skipped, ${counts.messagesSkipped} messages skipped, ${counts.consoleLinesLeftOut} console lines left out, ${counts.fileStatusFlaky} file statuses flaky tests explain`,
     ],
     ['', ''],
     ['diffs', tally(kinds)],
@@ -170,6 +172,7 @@ export async function diffCommand(
       exclusions: inputs.exclusions,
       flaky: inputs.flaky,
       flakyAssertionCounts: inputs.flakyAssertionCounts,
+      flakyMessages: inputs.flakyMessages,
       flakyConsole: inputs.flakyConsole,
     },
     today,

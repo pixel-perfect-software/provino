@@ -49,6 +49,8 @@ export function selfDiff(
     readonly flaky: readonly string[]
     /** Tests whose passing-assertion count the reference varies on (`flaky.json`'s `assertionCounts`). */
     readonly flakyAssertionCounts?: readonly string[]
+    /** Tests whose failure message or user frame the reference varies on (`flaky.json`'s `messages`). */
+    readonly flakyMessages?: readonly string[]
     /** Per file, console lines the reference varies on (`flaky.json`'s `console`). */
     readonly flakyConsole?: Readonly<Record<string, readonly string[]>>
     readonly today: string
@@ -82,6 +84,7 @@ export function selfDiff(
         ...(options.flakyAssertionCounts === undefined
           ? {}
           : { flakyAssertionCounts: options.flakyAssertionCounts }),
+        ...(options.flakyMessages === undefined ? {} : { flakyMessages: options.flakyMessages }),
         ...(options.flakyConsole === undefined ? {} : { flakyConsole: options.flakyConsole }),
       },
       options.today,

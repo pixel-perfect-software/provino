@@ -453,7 +453,7 @@ async function flaky(
         corpusDir: env.corpusDir,
       })
       lines.push(
-        `${subject.id}: ${list.keys.length} flaky of ${runs[0] === undefined ? 0 : countTests(runs[0])} tests, ${list.assertionCounts.length} with a varying assertion count, ${Object.values(list.console).flat().length} varying console line(s)`,
+        `${subject.id}: ${list.keys.length} flaky of ${runs[0] === undefined ? 0 : countTests(runs[0])} tests, ${list.assertionCounts.length} with a varying assertion count, ${list.messages.length} with a varying message, ${Object.values(list.console).flat().length} varying console line(s)`,
       )
     }
     return `ok   ${lines.join('; ')}`
@@ -477,15 +477,13 @@ async function subjectEvidence(
   env: CorpusEnvironment,
 ): Promise<SubjectEvidence> {
   const { runs, metas, numbers } = await loadRuns(repo, subject.id, env)
-  const { exclusions, flaky, flakyAssertionCounts, flakyConsole } = await readSubjectInputs(
-    subject,
-    date,
-    env.corpusDir,
-  )
+  const { exclusions, flaky, flakyAssertionCounts, flakyMessages, flakyConsole } =
+    await readSubjectInputs(subject, date, env.corpusDir)
   const diff = selfDiff(runs, {
     exclusions,
     flaky,
     flakyAssertionCounts,
+    flakyMessages,
     flakyConsole,
     today: date,
     numbers,
@@ -522,7 +520,7 @@ async function selfDiffAll(
         const { report } = pair
         failed ||= !pair.pass
         lines.push(
-          `${subject.id} ${pair.pair.join('-')}: status ${report.counts.statusMatched}/${report.counts.comparedTests}, message ${report.counts.messageMatched}/${report.counts.failedInBoth}, snapshot ${report.counts.snapshotMatched}/${report.counts.snapshotFiles}, suite ${report.suitePass ? 'pass' : 'FAIL'}, unexplained diffs ${report.diffs.length}, flaky ${report.counts.flaky}, assertion counts skipped ${report.counts.assertionCountsSkipped}, console lines left out ${report.counts.consoleLinesLeftOut}, file statuses flaky tests explain ${report.counts.fileStatusFlaky}${pair.pass ? '' : ` FAIL: ${pair.reasons.join('; ')}`}`,
+          `${subject.id} ${pair.pair.join('-')}: status ${report.counts.statusMatched}/${report.counts.comparedTests}, message ${report.counts.messageMatched}/${report.counts.failedInBoth}, snapshot ${report.counts.snapshotMatched}/${report.counts.snapshotFiles}, suite ${report.suitePass ? 'pass' : 'FAIL'}, unexplained diffs ${report.diffs.length}, flaky ${report.counts.flaky}, assertion counts skipped ${report.counts.assertionCountsSkipped}, messages skipped ${report.counts.messagesSkipped}, console lines left out ${report.counts.consoleLinesLeftOut}, file statuses flaky tests explain ${report.counts.fileStatusFlaky}${pair.pass ? '' : ` FAIL: ${pair.reasons.join('; ')}`}`,
         )
       }
     }

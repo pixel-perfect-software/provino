@@ -1,6 +1,6 @@
 // The reference runner's own variation, found from its runs (D247): a passing-assertion count that
 // differs between reference runs, a console line whose count differs, and a file whose status only
-// a flaky test changed. Each rule with the cases it must still catch. Runs are built here, no disk.
+// a flaky test changed; D248 adds a failure whose message or user frame differs. Each rule with the cases it must still catch. Runs are built here, no disk.
 import { readFile } from 'node:fs/promises'
 import type { NormalizedFile, NormalizedRun } from '@provino/types'
 import { expect, test } from 'provino'
@@ -84,11 +84,13 @@ test('flakyList records count-flaky tests and console lines whose count differs,
   expect(flakyList(countRuns())).toEqual({
     keys: [],
     assertionCounts: [`${A}::counts#0`, `${A}::counts#1`, `${A}::counts#2`],
+    messages: [],
     console: {},
   })
   expect(flakyList(consoleRuns())).toEqual({
     keys: [],
     assertionCounts: [],
+    messages: [],
     console: { [A]: [`stderr: ${ACT}`] },
   })
   expect(flakyList(flipRuns()).keys).toEqual([`${A}::flaky#0`])
@@ -107,6 +109,7 @@ test('a count or a console line that never changes across reference runs is not 
   expect(flakyList([makeRun([file]), makeRun([file]), makeRun([file])])).toEqual({
     keys: [],
     assertionCounts: [],
+    messages: [],
     console: {},
   })
 })
@@ -333,7 +336,7 @@ test('the self-diff passes on all three kinds of reference variation and says wh
     buildGateReport([row], { today: TODAY, normalizationRules: [], corpus: CORPUS }),
   )
   expect(text).toMatch(
-    /^ {2}reference variation 1-2: assertion counts skipped 3, console lines left out 1, file statuses flaky tests explain 1$/m,
+    /^ {2}reference variation 1-2: assertion counts skipped 3, messages skipped 0, console lines left out 1, file statuses flaky tests explain 1$/m,
   )
 })
 
@@ -341,6 +344,7 @@ test("parseFlakyList reads today's { keys } files unchanged and the new members"
   expect(parseFlakyList('{"keys":["a.test.ts::x#0"]}', 'f.json')).toEqual({
     keys: ['a.test.ts::x#0'],
     assertionCounts: [],
+    messages: [],
     console: {},
   })
   expect(
@@ -351,6 +355,7 @@ test("parseFlakyList reads today's { keys } files unchanged and the new members"
   ).toEqual({
     keys: [],
     assertionCounts: ['a.test.ts::x#0'],
+    messages: [],
     console: { 'a.test.ts': ['stderr: hi'] },
   })
   for (const bad of [
@@ -394,4 +399,166 @@ test('flaky.json writes the new members only when they hold anything, sorted', a
   })
   expect(Object.keys(JSON.parse(text).console)).toEqual(['y.js', 'z.js'])
   expect(parseFlakyList(text, file).assertionCounts).toEqual(['z::t#0', 'z::t#1'])
+})
+
+// D248: a failure whose normalized message or user frame differs between reference runs.
+function messageRuns(): NormalizedRun[] {
+  const file = (message: string, userFrame: string) =>
+    makeFile(A, [
+      makeTest(A, ['steady'], fail),
+      makeTest(A, ['moves'], {
+        status: 'failed',
+        errors: [{ message, raw: message, userFrame }],
+      }),
+    ])
+  return [
+    makeRun([steady(), file('same text', 'src/a.test.js:10:5')]),
+    makeRun([steady(), file('same text', 'src/a.test.js:10:5')]),
+    makeRun([steady(), file('same text', 'src/a.test.js:12:3')]),
+  ]
+}
+
+test('flakyList records a failure whose message or user frame differs between runs', () => {
+  expect(flakyList(messageRuns())).toEqual({
+    keys: [],
+    assertionCounts: [],
+    messages: [`${A}::moves#0`],
+    console: {},
+  })
+  const byText = (message: string) =>
+    makeRun([makeFile(A, [makeTest(A, ['t'], { status: 'failed', errors: [{ message, raw: message }] })])])
+  expect(flakyList([byText('one'), byText('two'), byText('one')]).messages).toEqual([`${A}::t#0`])
+})
+
+test('a status-flaky test is not listed again for its message', () => {
+  const file = (status: 'passed' | 'failed', message: string) =>
+    makeFile(A, [
+      makeTest(A, ['t'], status === 'failed' ? { status, errors: [{ message, raw: message }] } : {}),
+    ])
+  const list = flakyList([makeRun([file('failed', 'x')]), makeRun([file('passed', '')]), makeRun([file('failed', 'y')])])
+  expect(list.keys).toEqual([`${A}::t#0`])
+  expect(list.messages).toEqual([])
+})
+
+test('a message-flaky test keeps its status compared, stays in T and is counted', () => {
+  const [ref, , other] = messageRuns()
+  const list = flakyList(messageRuns())
+  const opts = options({ flaky: list.keys, flakyMessages: list.messages })
+  const report = diffRuns(ref as NormalizedRun, other as NormalizedRun, opts, TODAY)
+  expect(report.diffs).toEqual([])
+  expect(report.counts.messagesSkipped).toBe(1)
+  expect(report.counts.excluded).toBe(0)
+  expect(report.counts.comparedTests).toBe(102)
+  expect(report.counts.messageMatched).toBe(report.counts.failedInBoth)
+
+  // Without the list the same pair is a user-frame diff.
+  const bare = diffRuns(ref as NormalizedRun, other as NormalizedRun, options(), TODAY)
+  expect(bare.diffs.map((d) => [d.key, d.kind])).toEqual([[`${A}::moves#0`, 'user-frame']])
+
+  // The same test passing in the candidate is still a status diff.
+  const passing = makeRun([
+    steady(),
+    makeFile(A, [makeTest(A, ['steady'], fail), makeTest(A, ['moves'])]),
+  ])
+  const broken = diffRuns(ref as NormalizedRun, passing, opts, TODAY)
+  expect(broken.diffs.map((d) => [d.key, d.kind])).toEqual([[`${A}::moves#0`, 'status']])
+  expect(broken.counts.messagesSkipped).toBe(0)
+
+  // Another error count is still an error-count diff.
+  const twice = makeRun([
+    steady(),
+    makeFile(A, [
+      makeTest(A, ['steady'], fail),
+      makeTest(A, ['moves'], {
+        status: 'failed',
+        errors: [
+          { message: 'a', raw: 'a' },
+          { message: 'b', raw: 'b' },
+        ],
+      }),
+    ]),
+  ])
+  expect(diffRuns(ref as NormalizedRun, twice, opts, TODAY).diffs.map((d) => d.kind)).toEqual([
+    'error-count',
+  ])
+})
+
+test('a message that differs in the candidate but not across reference runs is still a diff', () => {
+  const runs = messageRuns()
+  const list = flakyList(runs)
+  const cand = makeRun(
+    [
+      steady(),
+      makeFile(A, [
+        makeTest(A, ['steady'], { status: 'failed', errors: [{ message: 'other', raw: 'other' }] }),
+        makeTest(A, ['moves'], { status: 'failed', errors: [{ message: 'whatever', raw: 'whatever' }] }),
+      ]),
+    ],
+    { runner: 'provino:jest' },
+  )
+  const report = diffRuns(
+    runs[0] as NormalizedRun,
+    cand,
+    options({ flaky: list.keys, flakyMessages: list.messages }),
+    TODAY,
+  )
+  expect(report.diffs).toEqual([
+    { key: `${A}::steady#0`, kind: 'message', ref: 'boom', cand: 'other', index: 0 },
+  ])
+  expect(report.counts.messagesSkipped).toBe(1)
+})
+
+test('the self-diff and the gate pass on a message-flaky test and print its count', () => {
+  const runs = messageRuns()
+  const list = flakyList(runs)
+  const bare = selfDiff(runs, { exclusions: [], flaky: list.keys, today: TODAY, numbers: numbersFor(runs) })
+  expect(bare.pass).toBe(false)
+  const result = selfDiff(runs, {
+    exclusions: [],
+    flaky: list.keys,
+    flakyMessages: list.messages,
+    today: TODAY,
+    numbers: numbersFor(runs),
+  })
+  expect(result.pass).toBe(true)
+  expect(result.pairs.map((pair) => pair.report.counts.messagesSkipped)).toEqual([1, 1])
+  const row = gateSubject({
+    repo: makeRepo(),
+    subject: makeSubject(),
+    install: undefined,
+    metas: [],
+    selfDiff: result,
+    flaky: list.keys,
+    exclusions: [],
+    referenceKeys: referenceKeys(runs[0] as NormalizedRun),
+  })
+  expect(row.selfDiffs[1]).toMatchObject({ messagesSkipped: 1 })
+  const text = formatGateReport(
+    buildGateReport([row], { today: TODAY, normalizationRules: [], corpus: CORPUS }),
+  )
+  expect(text).toMatch(
+    /^ {2}reference variation 1-3: assertion counts skipped 0, messages skipped 1, console lines left out 0, file statuses flaky tests explain 0$/m,
+  )
+})
+
+test('flaky.json writes messages only when it holds anything, sorted, and reads it back', async () => {
+  const work = await tempDir('flaky-json-messages')
+  const corpusDir = await tempDir('flaky-json-messages-corpus')
+  const file = subjectFiles('demo', corpusDir).flaky
+  await writeSubjectFlaky('demo', { keys: ['a::x#0'], messages: [] }, { workRoot: work, corpusDir })
+  expect(await readFile(file, 'utf8')).toBe('{\n  "keys": [\n    "a::x#0"\n  ]\n}\n')
+  await writeSubjectFlaky(
+    'demo',
+    { keys: [], assertionCounts: ['c::t#0'], messages: ['z::t#1', 'z::t#0'], console: { 'y.js': ['c'] } },
+    { workRoot: work, corpusDir },
+  )
+  const text = await readFile(file, 'utf8')
+  expect(Object.keys(JSON.parse(text))).toEqual(['keys', 'assertionCounts', 'messages', 'console'])
+  expect(parseFlakyList(text, file).messages).toEqual(['z::t#0', 'z::t#1'])
+  expect(parseFlakyList('{"keys":[]}', file).messages).toEqual([])
+  for (const bad of ['{"keys":[],"messages":["a.test.ts"]}', '{"keys":[],"messages":"x"}']) {
+    expect(() => parseFlakyList(bad, 'f.json'), bad).toThrow(
+      expect.objectContaining({ code: 'HARNESS_FLAKY_INVALID' }),
+    )
+  }
 })
