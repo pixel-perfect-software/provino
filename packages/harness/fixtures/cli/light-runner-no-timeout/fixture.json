@@ -1,0 +1,18 @@
+{
+  "description": "A project whose Jest config names `runner: 'jest-light-runner'` and `testTimeout: 50`. The light runner runs the tests itself and sets no deadline on a test or a hook, so a `beforeAll` and a test that each wait 200 ms pass (exit 0) where Jest's own runner fails both with its timeout. Read by `provino`'s `jest-light-runner.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "runner": "jest-light-runner",
+      "testTimeout": 50
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

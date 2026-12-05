@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "cli/light-runner-modules",
+  "files": [
+    {
+      "file": "modules.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "modules.test.ts",
+            "path": [
+              "an exports map whose require target is missing gives import target"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0
+        },
+        {
+          "id": {
+            "file": "modules.test.ts",
+            "path": [
+              "the default import of an __esModule CommonJS package is {\"default\":\"the default export\",\"named\":\"named\"}"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0
+        },
+        {
+          "id": {
+            "file": "modules.test.ts",
+            "path": [
+              "customExportConditions is not read: the package gives the production build"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0
+        },
+        {
+          "id": {
+            "file": "modules.test.ts",
+            "path": [
+              "a module.exports file in a \"type\": \"module\" package is refused"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0
+        }
+      ]
+    },
+    {
+      "file": "titles.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "titles.test.ts",
+            "path": [
+              "() => add(1, 2)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0
+        },
+        {
+          "id": {
+            "file": "titles.test.ts",
+            "path": [
+              "() => add(2, 3)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0
+        }
+      ]
+    },
+    {
+      "file": "top-level-await.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "top-level-await.test.ts",
+            "path": [
+              "the package's top-level await settled: awaited at the top level"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "PASS ./modules.test.ts\nPASS ./titles.test.ts\nPASS ./top-level-await.test.ts\nTest Suites: 3 passed, 3 total\nTests:       7 passed, 7 total\nSnapshots:   0 total",
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 0,
+        "numFailedTests": 0,
+        "numPassedTestSuites": 3,
+        "numPassedTests": 7,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 0,
+        "numRuntimeErrorTestSuites": 0,
+        "numTodoTests": 0,
+        "numTotalTestSuites": 3,
+        "numTotalTests": 7,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": true,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failureMessages": [],
+                "fullName": "an exports map whose require target is missing gives import target",
+                "numPassingAsserts": 0,
+                "status": "passed",
+                "title": "an exports map whose require target is missing gives import target"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failureMessages": [],
+                "fullName": "the default import of an __esModule CommonJS package is {\"default\":\"the default export\",\"named\":\"named\"}",
+                "numPassingAsserts": 0,
+                "status": "passed",
+                "title": "the default import of an __esModule CommonJS package is {\"default\":\"the default export\",\"named\":\"named\"}"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failureMessages": [],
+                "fullName": "customExportConditions is not read: the package gives the production build",
+                "numPassingAsserts": 0,
+                "status": "passed",
+                "title": "customExportConditions is not read: the package gives the production build"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failureMessages": [],
+                "fullName": "a module.exports file in a \"type\": \"module\" package is refused",
+                "numPassingAsserts": 0,
+                "status": "passed",
+                "title": "a module.exports file in a \"type\": \"module\" package is refused"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/modules.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failureMessages": [],
+                "fullName": "() => add(1, 2)",
+                "numPassingAsserts": 0,
+                "status": "passed",
+                "title": "() => add(1, 2)"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failureMessages": [],
+                "fullName": "() => add(2, 3)",
+                "numPassingAsserts": 0,
+                "status": "passed",
+                "title": "() => add(2, 3)"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/titles.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failureMessages": [],
+                "fullName": "the package's top-level await settled: awaited at the top level",
+                "numPassingAsserts": 0,
+                "status": "passed",
+                "title": "the package's top-level await settled: awaited at the top level"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/top-level-await.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}
