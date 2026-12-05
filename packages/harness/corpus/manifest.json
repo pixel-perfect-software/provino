@@ -229,6 +229,32 @@
           },
           "r6": false,
           "referenceCountsAssertions": false,
+          "titleMasks": [
+            {
+              "file": "packages/babel-parser/test/attachComment-false.js",
+              "pattern": "(?<=start = )\\(\\d+, \\d+, \\d+\\)"
+            },
+            {
+              "file": "packages/babel-parser/test/estree-throws.js",
+              "pattern": "(?<=start = )\\(\\d+, \\d+, \\d+\\)"
+            },
+            {
+              "file": "packages/babel-parser/test/expressions.js",
+              "pattern": "(?<=start = )\\(\\d+, \\d+, \\d+\\)"
+            },
+            {
+              "file": "packages/babel-parser/test/index.js",
+              "pattern": "(?<=start = )\\(\\d+, \\d+, \\d+\\)"
+            },
+            {
+              "file": "packages/babel-parser/test/locations-false.js",
+              "pattern": "(?<=start = )\\(\\d+, \\d+, \\d+\\)"
+            },
+            {
+              "file": "packages/babel-parser/test/sourceType-commonjs.js",
+              "pattern": "(?<=start = )\\(\\d+, \\d+, \\d+\\)"
+            }
+          ],
           "prepare": [
             {
               "command": "yarn",
