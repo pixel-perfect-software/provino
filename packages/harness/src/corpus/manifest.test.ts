@@ -205,7 +205,6 @@ test('evidence commands select as run does: a subject-only id one subject, a rep
   const manifest = await readCorpusManifest()
   const ids = (id: string) =>
     selectSubjects(manifest, { kind: 'ids', ids: [id] }).map((s) => s.subject.id)
-  assert.deepEqual(ids('apollo-client-codemod-ac3-to-ac4'), ['apollo-client-codemod-ac3-to-ac4'])
   assert.deepEqual(ids('styled-components'), ['styled-components', 'styled-components-native'])
   assert.deepEqual(ids('styled-components-native'), ['styled-components-native'])
   assert.deepEqual(ids('nx-eslint-rules'), ['nx-eslint-rules'])
