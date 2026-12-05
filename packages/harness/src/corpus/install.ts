@@ -12,7 +12,7 @@ import type { CommandWrap, ProcessResult } from '../run-process.ts'
 import { resolveRunnerPackage } from '../runner-package.ts'
 import { corepackCommand } from './corepack.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
-import { digestFile, diskUsageMb, readSrcMarker } from './fetch.ts'
+import { digestFile, diskUsageMb, readSrcMarker, rememberedEntries } from './fetch.ts'
 import type { CorpusRepo } from './manifest.ts'
 import { homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
 import { baseEnv, type IsolationHost, isolationWrap } from './sandbox.ts'
@@ -252,6 +252,52 @@ export async function findNodeModules(src: string): Promise<string[]> {
   }
   await walk(src)
   return found.toSorted(compareStrings)
+}
+
+/**
+ * The entries of the tarball under a `node_modules` (repository paths), and every directory above
+ * them. Some repositories commit `node_modules` directories as test fixtures, and no install
+ * makes them again, so `removeInstalled` leaves these alone. An index that lists files alone
+ * still protects their directories, through `above`.
+ */
+interface Kept {
+  readonly entries: ReadonlySet<string>
+  readonly above: ReadonlySet<string>
+}
+
+const NO_KEPT: Kept = { entries: new Set(), above: new Set() }
+const UNDER_NODE_MODULES = /(^|\/)node_modules(\/|$)/
+
+function keptFrom(tarballEntries: ReadonlySet<string>): Kept {
+  const entries = new Set<string>()
+  const above = new Set<string>()
+  for (const name of tarballEntries) {
+    if (!UNDER_NODE_MODULES.test(name)) continue
+    entries.add(name)
+    for (let at = name.lastIndexOf('/'); at > 0; at = name.lastIndexOf('/', at - 1)) {
+      if (above.has(name.slice(0, at))) break
+      above.add(name.slice(0, at))
+    }
+  }
+  return { entries, above }
+}
+
+/**
+ * Deletes what an install put under the `node_modules` at `dir` and keeps the paths in `kept`;
+ * with none, the whole directory goes in one `rm`. Only the directories above a kept entry are
+ * walked.
+ */
+async function removeInstalled(dir: string, rel: string, kept: Kept = NO_KEPT): Promise<void> {
+  if (!kept.entries.has(rel) && !kept.above.has(rel)) {
+    await rm(dir, { recursive: true, force: true })
+    return
+  }
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const child = path.join(dir, entry.name)
+    const childRel = `${rel}/${entry.name}`
+    if (entry.isDirectory()) await removeInstalled(child, childRel, kept)
+    else if (!kept.entries.has(childRel)) await rm(child, { force: true })
+  }
 }
 
 /** How many files `fingerprintTree` reads at once: a `node_modules` has 100,000 of them. */
@@ -580,9 +626,12 @@ export async function reinstallOffline(
     /** What isolates the run: the platform and environment to judge (tests only). Default: this host's. */
     readonly isolation?: IsolationHost
     readonly now?: () => Date
+    /** Where a notice goes. Default: a line on stderr. */
+    readonly log?: (line: string) => void
   },
 ): Promise<NonNullable<InstallRecord['offline']>> {
   const deps = options.deps ?? defaultDeps
+  const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`))
   const paths = repoPaths(options.workRoot, repo)
   await srcMustExist(repo, paths)
   const recorded = await readInstallRecord(repo, options.workRoot)
@@ -608,8 +657,17 @@ export async function reinstallOffline(
   // has given them back. Any failure from here on (the install, a rebuild, another tree) leaves no
   // record, so `corpus run` refuses the repository instead of running on what is left.
   await rm(paths.installRecord, { force: true })
-  for (const dir of await findNodeModules(paths.src))
-    await rm(dir, { recursive: true, force: true })
+  // Only what the install produced: a file the tarball holds under a `node_modules` stays.
+  const tarballEntries = await rememberedEntries(paths.tarball)
+  if (tarballEntries === undefined) {
+    log(
+      `${repo.id}: no tarball index on disk for this commit, so committed node_modules files are not protected for this re-install; run "corpus fetch ${repo.id}" first to protect them`,
+    )
+  }
+  const kept = tarballEntries === undefined ? NO_KEPT : keptFrom(tarballEntries)
+  for (const dir of await findNodeModules(paths.src)) {
+    await removeInstalled(dir, path.relative(paths.src, dir).split(path.sep).join('/'), kept)
+  }
   const result = await runInstall(plan, deps, wrap)
   // The first install ran the same rebuilds before it recorded its fingerprint.
   const rebuildMs = result.exitCode === 0 ? await rebuildPackages(repo, plan, deps, wrap) : 0
