@@ -799,8 +799,12 @@ export function createRuntimeRunner(): WorkerRunner {
     const scope: EnvironmentScope = tier === 'none' ? 'worker' : 'file'
     parts.tier = tier
     parts.scope = scope
-    // B29b: under `none` what a file writes to the shared global or modules reaches the next.
-    if (tier === 'none') {
+    // B29b: under `none` what a file writes to the shared global or modules reaches the next. Not
+    // under the native engine: Node's own `import()` tells no one which modules a file loaded or
+    // what a package's first load wrote, so every dependency that sets up a global would be named,
+    // and the advice (isolation `registry`) means nothing there; jest-light-runner, whose runs the
+    // engine follows, prints nothing either.
+    if (tier === 'none' && policy.module.engine !== 'native') {
       parts.sharedState = createSharedStateCheck({
         modules: parts.loader.sharedModules?.(),
         rootDir: config.rootDir,
