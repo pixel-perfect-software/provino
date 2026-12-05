@@ -849,6 +849,30 @@ export function createRuntimeRunner(): WorkerRunner {
     })
 
     // Setup files run inside core's collection, so the hooks they register belong to the file.
+    // Under the native engine (`module.engine: 'native'`) they are the worker's instead, as
+    // jest-light-runner 0.8.2's `initialSetup` has them: imported once, while the worker's first
+    // file starts, outside its collection (a hook one declares is dropped, as circus's
+    // `resetState()` before each test file drops it), and a function default export is called and
+    // awaited (`cli/light-runner-setup-files`). One that throws fails the file, and the next file
+    // tries again (Node keeps the module's error).
+    const setupPerWorker = policy.module.engine === 'native'
+    let workerSetUp = false
+    const runSetupFiles = async (files: FileRegistry, paths: readonly string[]): Promise<void> => {
+      if (!setupPerWorker) {
+        for (const setup of paths) {
+          if (scope === 'worker') files.invalidate(setup)
+          await files.import(setup)
+        }
+        return
+      }
+      if (workerSetUp) return
+      await coreRuntime.discardingRegistrations(async () => {
+        for (const setup of paths) {
+          const run: unknown = Reflect.get(Object(await files.import(setup)), 'default')
+          if (typeof run === 'function') await run()
+        }
+      })
+    }
     const importFile = async (path: string, evaluated?: () => void): Promise<unknown> => {
       const files = activeRegistry()
       const later = openSnapshotsLater
@@ -861,10 +885,7 @@ export function createRuntimeRunner(): WorkerRunner {
       // by an earlier file) are dropped and evaluated again, while their dependencies stay shared.
       // Every other tier gives the file a new registry, where there is nothing to drop.
       const shared = scope === 'worker'
-      for (const setup of config.setupFiles) {
-        if (shared) files.invalidate(setup)
-        await files.import(setup)
-      }
+      await runSetupFiles(files, config.setupFiles)
       // The globals a dialect installs only after `setupFiles` (Jest's `describe`, `expect`, ...).
       activeScope().installLateGlobals()
       // `fakeTimers.enableGlobally` installs the clock here, as jestAdapter does after
@@ -879,10 +900,8 @@ export function createRuntimeRunner(): WorkerRunner {
           snapshotState.addSerializer(pluginOf(await files.import(serializer)))
         }
       }
-      for (const setup of config.setupFilesAfterEnv) {
-        if (shared) files.invalidate(setup)
-        await files.import(setup)
-      }
+      await runSetupFiles(files, config.setupFilesAfterEnv)
+      workerSetUp = setupPerWorker
       if (shared) {
         files.invalidate(path)
         // What the file starts with, its setup files run: an earlier file's leftovers are named now.
@@ -1060,6 +1079,7 @@ export function createRuntimeRunner(): WorkerRunner {
       injectValue,
       environmentTornDown: () => (fileScope.getStore() ?? fallback)?.tornDown ?? true,
       setDefaultTimeout: (ms) => coreRuntime.setDefaultTimeout(ms),
+      perCallTimeouts: policy.core.timeouts.perCall,
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
     }

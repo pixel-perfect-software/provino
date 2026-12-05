@@ -3,7 +3,10 @@
 // test file with Node's own `import()`, so Node's resolution, conditions, interop and module format
 // apply (`cli/light-runner-modules`, whose titles say what each import gave, and `fn.toString()`
 // titles keep the file's own text), and it sets no deadline on a test or a hook
-// (`cli/light-runner-no-timeout`).
+// (`cli/light-runner-no-timeout`), nor from a test's or a hook's own timeout argument, and its `jest`
+// object has no `setTimeout` (`cli/light-runner-explicit-timeout`). It imports each setup file once
+// per worker, calls a function default export, and drops the hooks one registers
+// (`cli/light-runner-setup-files`).
 import { strict as assert } from 'node:assert'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -90,5 +93,31 @@ describe('a Jest config with runner: jest-light-runner, against the light runner
     assertLightRunnerRun(id, run, [
       { numPassingAsserts: 1, fullName: 'a test that runs past testTimeout passes' },
     ])
+  })
+
+  it('cli/light-runner-explicit-timeout: no deadline from a test or hook timeout argument, and no jest.setTimeout', async () => {
+    const id = 'cli/light-runner-explicit-timeout'
+    const run = await provinoOn(id, { parent: PARENT })
+    assertLightRunnerRun(
+      id,
+      run,
+      testsOf(run.fixture.golden.observed?.json?.['.harness-out/jest.json']).map(({ title }) => ({
+        numPassingAsserts: 1,
+        fullName: title,
+      })),
+    )
+  })
+
+  it('cli/light-runner-setup-files: a setup file runs once per worker, its default export is called, its hooks are dropped', async () => {
+    const id = 'cli/light-runner-setup-files'
+    const run = await provinoOn(id, { parent: PARENT })
+    assertLightRunnerRun(
+      id,
+      run,
+      testsOf(run.fixture.golden.observed?.json?.['.harness-out/jest.json']).map(({ title }) => ({
+        numPassingAsserts: 1,
+        fullName: title,
+      })),
+    )
   })
 })

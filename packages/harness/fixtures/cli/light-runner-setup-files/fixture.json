@@ -1,0 +1,18 @@
+{
+  "description": "A project whose Jest config names `runner: 'jest-light-runner'` and a `setupFilesAfterEnv` file that registers an `afterEach` hook, counts its own evaluations, and default-exports a function that counts its calls. The light runner imports each setup file once per worker, before any test file, and calls a function default export once; it drops the hooks a setup file registers (`circus.resetState()` before each test file). Two test files on one worker (`-w 1`): each test's title says what it saw. Read by `provino`'s `jest-light-runner.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "runner": "jest-light-runner",
+      "setupFilesAfterEnv": ["<rootDir>/setup.ts"]
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
