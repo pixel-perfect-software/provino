@@ -212,7 +212,23 @@ describe('serializeError of a cause chain', () => {
 
   test('serializes a cause that is not an error as an error with its string form', () => {
     const serialized = serializeError(new Error('outer', { cause: 'because' }))
-    assert.deepEqual(serialized.cause, { name: 'Error', message: 'because' })
+    assert.deepEqual(serialized.cause, { name: 'Error', message: 'because', valueKind: 'string' })
+  })
+
+  test('says what kind of value a cause that is no error was', () => {
+    const kinds = (cause: unknown): unknown => serializeError(new Error('outer', { cause })).cause
+    assert.deepEqual(kinds(null), { name: 'Error', message: 'null', valueKind: 'other' })
+    assert.deepEqual(kinds(42), { name: 'Error', message: '42', valueKind: 'other' })
+    assert.equal((kinds({ reason: 'plain' }) as { valueKind?: string }).valueKind, 'other')
+    assert.equal((kinds(new Error('inner')) as { valueKind?: string }).valueKind, undefined)
+    const nested = serializeError(new Error('a', { cause: new Error('b', { cause: 7 }) }))
+    assert.equal(nested.cause?.cause?.valueKind, 'other')
+  })
+
+  test('leaves the thrown value itself and a cause of undefined without a kind', () => {
+    assert.equal('valueKind' in serializeError(null), false)
+    assert.equal('valueKind' in serializeError('boom'), false)
+    assert.equal('cause' in serializeError(new Error('m', { cause: undefined })), false)
   })
 
   test('stops on a cause that points back at the error', () => {
