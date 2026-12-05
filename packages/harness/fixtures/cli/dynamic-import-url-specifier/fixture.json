@@ -1,0 +1,19 @@
+{
+  "description": "`import()` called with a value that is not a string, from a test file Jest runs as an ES module (`extensionsToTreatAsEsm: ['.ts']`, Node with `--experimental-vm-modules`), the shape of a project whose test helper loads its entry with `import(pathToFileURL(...))`. V8 converts the specifier with ToString before jest-runtime's import callback sees it, so a `URL`, `pathToFileURL`'s result and an object with a `toString` each load the module, and a Symbol, which has no string, rejects the call with a TypeError (the promise rejects; the call does not throw). Every test passes (exit 0). Read by `provino`'s `jest-dynamic-import-url.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "nodeFlags": ["--experimental-vm-modules"],
+  "config": {
+    "jest": {
+      "testEnvironment": "node",
+      "extensionsToTreatAsEsm": [".ts"]
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
