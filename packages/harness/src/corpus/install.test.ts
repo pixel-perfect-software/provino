@@ -169,6 +169,24 @@ test('Yarn classic is frozen with scripts off, Berry is immutable', async () => 
   assert.deepEqual(berry.args, ['yarn@4.5.0', 'install', '--immutable'])
 })
 
+test('Yarn classic reads no rc file by default, because it walks every parent of the work directory', async () => {
+  // Yarn 1.22.22 reads `.npmrc` and `.yarnrc` from the current directory up to the root (rc.js
+  // findRc, npm-registry getPossibleConfigLocations), not only from HOME. A work directory under
+  // the user's home reaches `~/.npmrc`, which the sandbox profile denies: EPERM on the offline
+  // re-install. `HOME` and `npm_config_userconfig` cannot move that walk; `--no-default-rc` does.
+  for (const offline of [false, true]) {
+    const classic = installPlan(
+      makeRepo({ install: { name: 'yarn', version: '1.22.22', lockfile: 'yarn.lock' } }),
+      { workRoot: '/Users/someone/work', offline, inherited: { HOME: '/Users/someone' } },
+    )
+    assert.ok(classic.args.includes('--no-default-rc'), `offline: ${offline}`)
+    assert.equal(classic.env.HOME, '/Users/someone/work/demo/home')
+    for (const value of Object.values(classic.env)) {
+      assert.ok(value === undefined || !/^\/Users\/someone(\/\.|$)/.test(value), String(value))
+    }
+  }
+})
+
 test("the manifest's extra install flags are appended, and one that is not a flag is refused", async () => {
   const ok = installPlan(
     makeRepo({

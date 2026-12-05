@@ -220,6 +220,11 @@ export function installPlan(
           '--frozen-lockfile',
           '--ignore-scripts',
           '--non-interactive',
+          // Yarn 1 reads `.npmrc` and `.yarnrc` from the working directory up to the root, not
+          // only from HOME, so a work directory under the real home reaches `~/.npmrc`, which
+          // the sandbox profile denies (EPERM offline). HOME and npm_config_userconfig cannot
+          // move that walk; this flag stops it. The repository's own rc files are not read.
+          '--no-default-rc',
           '--cache-folder',
           path.join(paths.cache, 'yarn-classic'),
           ...offlineFlag,
