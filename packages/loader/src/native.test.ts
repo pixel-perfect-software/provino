@@ -7,12 +7,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createResolver } from '@provino/resolver'
-import { afterAll, expect, test } from 'provino'
+import { afterAll, beforeAll, expect, test } from 'provino'
 import { createNativeLoader } from './internal/native.ts'
 
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'provino-native-loader-')))
+// Made when the tests run, never when the file is imported (a listing imports it).
+let root = ''
+beforeAll(() => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'provino-native-loader-')))
+})
 afterAll(() => {
-  rmSync(root, { recursive: true, force: true })
+  if (root !== '') rmSync(root, { recursive: true, force: true })
 })
 
 function project(): { readonly testFile: string; readonly setupFile: string } {
@@ -63,7 +67,17 @@ test('a test file is imported again for every file; a setup file and its imports
   const { testFile, setupFile } = project()
   const child = spawnSync(
     process.execPath,
-    ['--conditions=provino-source', '--input-type=module', '-e', CHILD, root, testFile, setupFile],
+    // Node 22's type stripping warns that it is experimental: not the loader's output.
+    [
+      '--conditions=provino-source',
+      '--disable-warning=ExperimentalWarning',
+      '--input-type=module',
+      '-e',
+      CHILD,
+      root,
+      testFile,
+      setupFile,
+    ],
     { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8' },
   )
   expect(child.stderr.replace(/^ERROR: failed to copy trust settings.*\n/gm, '')).toBe('')
