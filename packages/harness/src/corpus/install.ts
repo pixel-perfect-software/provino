@@ -12,7 +12,7 @@ import type { CommandWrap, ProcessResult } from '../run-process.ts'
 import { resolveRunnerPackage } from '../runner-package.ts'
 import { corepackCommand } from './corepack.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
-import { digestFile, diskUsageMb, readSrcMarker } from './fetch.ts'
+import { digestFile, diskUsageMb, readSrcMarker, rememberedEntries } from './fetch.ts'
 import type { CorpusRepo } from './manifest.ts'
 import { homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
 import { baseEnv, type IsolationHost, isolationWrap } from './sandbox.ts'
@@ -252,6 +252,44 @@ export async function findNodeModules(src: string): Promise<string[]> {
   }
   await walk(src)
   return found.toSorted(compareStrings)
+}
+
+/**
+ * Deletes what an install put under a `node_modules` and keeps what the repository's tarball
+ * holds there: some repositories commit `node_modules` directories as test fixtures, and no
+ * install makes them again. `keep` is the tarball's entry names (repository paths); with none,
+ * the whole directory goes.
+ */
+export async function removeInstalled(
+  src: string,
+  dir: string,
+  keep: ReadonlySet<string> | undefined,
+): Promise<void> {
+  if (keep === undefined || keep.size === 0) {
+    await rm(dir, { recursive: true, force: true })
+    return
+  }
+  // Every directory above a kept entry: only these are walked, the rest goes in one `rm`.
+  const above = new Set<string>()
+  for (const name of keep) {
+    for (let at = name.lastIndexOf('/'); at > 0; at = name.lastIndexOf('/', at - 1)) {
+      if (above.has(name.slice(0, at))) break
+      above.add(name.slice(0, at))
+    }
+  }
+  const prune = async (current: string): Promise<void> => {
+    const rel = path.relative(src, current).split(path.sep).join('/')
+    if (!keep.has(rel) && !above.has(rel)) {
+      await rm(current, { recursive: true, force: true })
+      return
+    }
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      const child = path.join(current, entry.name)
+      if (entry.isDirectory()) await prune(child)
+      else if (!keep.has(`${rel}/${entry.name}`)) await rm(child, { force: true })
+    }
+  }
+  await prune(dir)
 }
 
 /** How many files `fingerprintTree` reads at once: a `node_modules` has 100,000 of them. */
@@ -608,8 +646,10 @@ export async function reinstallOffline(
   // has given them back. Any failure from here on (the install, a rebuild, another tree) leaves no
   // record, so `corpus run` refuses the repository instead of running on what is left.
   await rm(paths.installRecord, { force: true })
+  // Only what the install produced: a file the tarball holds under a `node_modules` stays.
+  const committed = await rememberedEntries(paths.tarball)
   for (const dir of await findNodeModules(paths.src))
-    await rm(dir, { recursive: true, force: true })
+    await removeInstalled(paths.src, dir, committed)
   const result = await runInstall(plan, deps, wrap)
   // The first install ran the same rebuilds before it recorded its fingerprint.
   const rebuildMs = result.exitCode === 0 ? await rebuildPackages(repo, plan, deps, wrap) : 0

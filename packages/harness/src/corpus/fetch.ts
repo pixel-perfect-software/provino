@@ -272,6 +272,24 @@ function parseIndex(text: string, sha256: string): TarballIndex | undefined {
 }
 
 /**
+ * The entry names of the tarball's remembered index (repository paths, files and directories),
+ * or `undefined` when the tarball or its index for this very tarball is not on disk. It lists
+ * nothing and runs nothing.
+ * @internal
+ */
+export async function rememberedEntries(tarball: string): Promise<ReadonlySet<string> | undefined> {
+  let sha256: string
+  try {
+    sha256 = await sha256OfFile(tarball)
+  } catch (cause) {
+    if (isNotFound(cause)) return undefined
+    throw cause
+  }
+  const remembered = await readIfExists(indexFile(tarball))
+  return remembered === undefined ? undefined : parseIndex(remembered, sha256)?.entries
+}
+
+/**
  * The tarball's index: read from the file next to it when that was written for this sha256,
  * else made with one list pass and one read of the licence, and written. A different tarball has
  * a different sha256, so it is checked afresh.

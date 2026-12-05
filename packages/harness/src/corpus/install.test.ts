@@ -8,7 +8,7 @@ import path from 'node:path'
 import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
 import { compareStrings } from '../internal/guards.ts'
-import { digestFile } from './fetch.ts'
+import { digestFile, sha256OfFile } from './fetch.ts'
 import {
   describeFingerprintDiff,
   findNodeModules,
@@ -422,8 +422,8 @@ test('readInstallRecord is undefined for no file or a malformed one', async () =
 })
 
 /** Installs through the fake, so there is a record to re-install against. */
-async function installed(repo = makeRepo()) {
-  const { work, paths } = await workWithTree(repo)
+async function installed(repo = makeRepo(), committed: Record<string, string> = {}) {
+  const { work, paths } = await workWithTree(repo, committed)
   const files = { 'node_modules/dep/index.js': 'one' }
   const reinstall = async (content = files['node_modules/dep/index.js']) => {
     await installRunner(paths.src, '30.5.2')
@@ -472,6 +472,49 @@ test('the offline re-install deletes node_modules, runs in the sandbox and check
   assert.equal(call?.options.env.npm_config_offline, 'true')
   const stored = await readInstallRecord(repo, work)
   assert.equal(stored?.offline?.ok, true)
+})
+
+test('the offline re-install keeps the node_modules files the tarball holds', async () => {
+  const fixture = 'fixtures/x/node_modules/pkg/index.js'
+  const { repo, work, paths, record, reinstall } = await installed(makeRepo(), {
+    [fixture]: 'committed',
+    'fixtures/x/node_modules/pkg/lib/deep.js': 'deep',
+  })
+  // The tarball and the index fetch wrote beside it: the repository's own files, node_modules ones too.
+  await writeFile(paths.tarball, 'tarball bytes')
+  await writeFile(
+    `${paths.tarball}.index.json`,
+    JSON.stringify({
+      sha256: await sha256OfFile(paths.tarball),
+      top: 'demo-abcdef0',
+      entries: [
+        'package.json',
+        'package-lock.json',
+        'fixtures',
+        'fixtures/x',
+        'fixtures/x/node_modules',
+        'fixtures/x/node_modules/pkg',
+        fixture,
+        'fixtures/x/node_modules/pkg/lib',
+        'fixtures/x/node_modules/pkg/lib/deep.js',
+      ],
+      licence: { mit: false },
+    }),
+  )
+  const deps = fakeDeps(async () => {
+    // The install's own files are gone; the committed ones are not.
+    await assert.rejects(readFile(path.join(paths.src, 'node_modules/dep/index.js')), 'deleted')
+    assert.equal(await readFile(path.join(paths.src, fixture), 'utf8'), 'committed')
+    await reinstall()
+    return finished(0)
+  })
+  const outcome = await reinstallOffline(repo, {
+    workRoot: work,
+    deps,
+    isolation: await seatbeltHost(),
+    now: NOW,
+  })
+  assert.equal(outcome.fingerprint, record.fingerprint)
 })
 
 test('an offline re-install that gives another tree fails, and the record says so', async () => {
