@@ -58,7 +58,6 @@ export {
   defaultManifestPath,
   parseCorpusManifest,
   readCorpusManifest,
-  selectEvidenceSubjects,
   selectRepos,
   selectSubjects,
 } from './manifest.ts'

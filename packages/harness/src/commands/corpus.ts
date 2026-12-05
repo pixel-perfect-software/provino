@@ -23,7 +23,6 @@ import {
   type CorpusSubject,
   defaultManifestPath,
   readCorpusManifest,
-  selectEvidenceSubjects,
   selectRepos,
   selectSubjects,
 } from '../corpus/manifest.ts'
@@ -368,11 +367,11 @@ async function loadRuns(
 
 /**
  * The repositories a selection names, each holding only the subjects it selects
- * (`selectEvidenceSubjects`): `flaky`, `self-diff` and `gate` read a subject's runs, so a
+ * (`selectSubjects`, as for `run`): `flaky`, `self-diff` and `gate` read a subject's runs, so a
  * subject id must not pull in its repository's other subjects, which may have none.
  */
 function evidenceRepos(manifest: CorpusManifest, command: CorpusCommand): readonly CorpusRepo[] {
-  const chosen = selectEvidenceSubjects(manifest, command.selection)
+  const chosen = selectSubjects(manifest, command.selection)
   return selectRepos(manifest, command.selection).map((repo) => ({
     ...repo,
     subjects: chosen.filter((entry) => entry.repo.id === repo.id).map((entry) => entry.subject),
