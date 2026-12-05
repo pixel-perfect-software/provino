@@ -1,0 +1,5 @@
+{
+  "description": "A stack read while code has cleared `Error.prepareStackTrace` (set it to `undefined` or `null`), as a UI library's development build does around its component-stack read: keep the formatter, clear it, read `new Error().stack`, put it back. Jest 30.5.2 still reports every frame at its place in the TypeScript file as written: the test's code runs in the environment's own context, and Node formats a stack whose context has no formatter with the one the runner installed in its own. Also: once the formatter is back a stack is mapped, an error made while it was cleared and read after is mapped, and a formatter of the test's own gets V8's structured call sites. One check per test, so the golden holds Jest's verdict on each.",
+  "runners": ["jest"],
+  "jestEsm": true
+}

@@ -89,8 +89,13 @@ export interface StackOptions {
  * one flag read per stack (D115, `speed`).
  * With `runnerFile`, the runner's own frames below the first frame that is not one are left out
  * of the formatted stack (not of what the frame mapper returns); a stack never read costs nothing.
- * The formatter also carries the frame mapper itself, under `MAP_CALL_SITES`. Returns the
- * uninstall, which puts the previous formatter back if this one is still installed.
+ * The formatter also carries the frame mapper itself, under `MAP_CALL_SITES`. It stays in
+ * place while code sets `Error.prepareStackTrace` to something that is not a function (a library
+ * that clears it around a stack read): the property is an accessor that answers with this
+ * formatter then, so such a stack is still mapped. A function written to it is the formatter
+ * until something else is written, and gets V8's call sites unmapped. Returns the uninstall,
+ * which puts the previous formatter back if this one is still installed and nothing else was
+ * written since, else leaves what was written as a plain value.
  * Process-wide: the worker installs it once, after it made its loader.
  * @public
  */
@@ -100,7 +105,8 @@ export function installSourceMappedStacks(
 ): () => void {
   const renames = options.frameNames === 'mapped-name'
   const previous = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
-  const format: unknown = previous?.value
+  // The formatter found, whether a plain value or another accessor (an outer worker's, in band).
+  const format: unknown = Error.prepareStackTrace
   const decoded = new WeakMap<SourceMapV3, SourceMap | null>()
 
   /** The decoded map of the module V8 calls `file`, or `null` when it has none or it can't be read. */
@@ -303,10 +309,48 @@ export function installSourceMappedStacks(
     { [MAP_CALL_SITES]: mapSites },
   )
 
-  Error.prepareStackTrace = prepareStackTrace
+  // What code last wrote to `Error.prepareStackTrace`; this formatter until someone writes.
+  let written: unknown = prepareStackTrace
+  // An accessor, not a value: code that clears the formatter for a moment (a UI library's
+  // development build does, around its component-stack read) must not lose the mapping. In Jest
+  // the test's context then has no formatter, and Node formats with the one the runner installed
+  // in its own context, which maps; here there is one realm, so the read answers with this
+  // formatter while what was written is no function. A function written is the formatter, and
+  // V8 hands it the raw call sites, as a test's own formatter gets them under Jest. Node reads the
+  // property once or twice per formatted stack: the getter is all the hot path pays.
+  const read = (): unknown => (typeof written === 'function' ? written : prepareStackTrace)
+  function write(this: unknown, value: unknown): void {
+    // A subclass's own formatter (`class E extends Error {}; E.prepareStackTrace = f`) stays its
+    // own, as it did when the property was a plain value.
+    if (this !== Error) {
+      Object.defineProperty(this, 'prepareStackTrace', {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      })
+      return
+    }
+    written = value
+  }
+  Object.defineProperty(Error, 'prepareStackTrace', {
+    get: read,
+    set: write,
+    enumerable: previous?.enumerable ?? false,
+    configurable: true,
+  })
   return () => {
-    if (Error.prepareStackTrace !== prepareStackTrace) return
-    if (previous === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
+    // Someone defined the property over this one: theirs stays.
+    if (Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')?.get !== read) return
+    if (written !== prepareStackTrace) {
+      // What code wrote since stays, as a plain value.
+      Object.defineProperty(Error, 'prepareStackTrace', {
+        value: written,
+        writable: true,
+        enumerable: previous?.enumerable ?? false,
+        configurable: true,
+      })
+    } else if (previous === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
     else Object.defineProperty(Error, 'prepareStackTrace', previous)
   }
 }

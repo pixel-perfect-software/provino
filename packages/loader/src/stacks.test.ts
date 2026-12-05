@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url'
 import { runInThisContext } from 'node:vm'
 import { neutralPolicy } from '@provino/policy'
 import type { Loader, SerializedLoaderConfig, SourceMapV3 } from '@provino/types'
-import { afterAll, test } from 'provino'
+import { afterAll, expect, test } from 'provino'
 import { createProjectLoader } from './project.ts'
 import { installSourceMappedStacks } from './stacks.ts'
 
@@ -147,6 +147,114 @@ test('a file the loader did not compile keeps its frame, and the uninstall puts 
   again()
   assert.equal(Error.prepareStackTrace, later)
   Error.prepareStackTrace = before
+})
+
+/**
+ * A module that reads a stack with `value` as `Error.prepareStackTrace`, then puts the formatter
+ * back, as a UI library's development build does around its component-stack read. Its
+ * `new Error` is at 10:12 in the file.
+ */
+const CLEARED = [
+  "import { first } from './values.ts'",
+  'import {',
+  '  second,',
+  "} from './values.ts'",
+  '',
+  'export function cleared(value: unknown): string | undefined {',
+  '  const formatter = Error.prepareStackTrace',
+  '  ;(Error as { prepareStackTrace?: unknown }).prepareStackTrace = value',
+  '  try {',
+  '    return new Error(String(first + second)).stack',
+  '  } finally {',
+  '    Error.prepareStackTrace = formatter',
+  '  }',
+  '}',
+  '',
+].join('\n')
+
+/** `body` with the loader's stacks installed over a tree holding `CLEARED`, then uninstalled. */
+async function withCleared(
+  body: (cleared: (value: unknown) => string | undefined, file: string) => void,
+): Promise<void> {
+  const root = writeTree({ ...TREE, 'cleared.ts': CLEARED })
+  const file = join(root, 'cleared.ts')
+  const loader = await createProjectLoader(root, CONFIG, neutralPolicy.module)
+  const uninstall = installSourceMappedStacks(loader)
+  try {
+    const { cleared } = await loader
+      .createFileRegistry(join(root, 'entry.test.ts'), { tier: 'registry' })
+      .import<{ cleared(value: unknown): string | undefined }>(file)
+    body(cleared, file)
+  } finally {
+    uninstall()
+  }
+}
+
+test('a stack read while code has set Error.prepareStackTrace to undefined or null is still mapped', async () => {
+  await withCleared((cleared, file) => {
+    expect(frameIn(cleared(undefined), file)).toBe('10:12')
+    expect(frameIn(cleared(null), file)).toBe('10:12')
+    // And once the formatter is back, as before.
+    expect(frameIn(cleared(Error.prepareStackTrace), file)).toBe('10:12')
+  })
+})
+
+test('a formatter of the code’s own gets V8’s structured call sites', async () => {
+  await withCleared((cleared) => {
+    let seen: unknown
+    const own = (_error: Error, sites: readonly NodeJS.CallSite[]): string => {
+      seen = sites
+      return 'own'
+    }
+    expect(cleared(own)).toBe('own')
+    expect(Array.isArray(seen)).toBe(true)
+    const first = (seen as readonly NodeJS.CallSite[])[0]
+    expect(typeof first?.getLineNumber()).toBe('number')
+    expect(typeof first?.getFileName()).toBe('string')
+  })
+})
+
+test('a function written to Error.prepareStackTrace reads back; a cleared one reads as the mapping formatter', async () => {
+  await withCleared(() => {
+    const installed = Error.prepareStackTrace
+    const own = (error: Error): string => String(error)
+    try {
+      Error.prepareStackTrace = own
+      expect(Error.prepareStackTrace).toBe(own)
+      ;(Error as { prepareStackTrace?: unknown }).prepareStackTrace = undefined
+      // Not undefined: one realm has one property, and V8 formats with what it reads (a known
+      // difference from Jest, whose test context reads back the undefined it was given).
+      expect(Error.prepareStackTrace).toBe(installed)
+    } finally {
+      Error.prepareStackTrace = installed
+    }
+  })
+})
+
+test('the uninstall leaves what code wrote since, and a subclass keeps its own formatter', async () => {
+  const before = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+  const root = writeTree(TREE)
+  const loader = await createProjectLoader(root, CONFIG, neutralPolicy.module)
+  const uninstall = installSourceMappedStacks(loader)
+  const installed = Error.prepareStackTrace
+  class Own extends Error {}
+  const own = (): string => 'own'
+  ;(Own as { prepareStackTrace?: unknown }).prepareStackTrace = own
+  expect(Error.prepareStackTrace).toBe(installed)
+  expect((Own as { prepareStackTrace?: unknown }).prepareStackTrace).toBe(own)
+  ;(Error as { prepareStackTrace?: unknown }).prepareStackTrace = undefined
+  uninstall()
+  try {
+    expect(Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')).toEqual({
+      value: undefined,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    })
+  } finally {
+    if (before === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
+    else Object.defineProperty(Error, 'prepareStackTrace', before)
+  }
 })
 
 /** One source-map segment, VLQ-encoded (the fields are deltas, here from zero). */
