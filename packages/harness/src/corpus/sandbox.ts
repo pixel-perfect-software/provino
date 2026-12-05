@@ -251,6 +251,8 @@ export async function isolationWrap(options: {
   readonly lockRoot?: string
   /** A run's short temp directory, which the profile makes writable (see `writeProfile`). */
   readonly tmp?: string
+  /** The subject's fixed tree location, which the profile makes writable (see `writeProfile`). */
+  readonly tree?: string
 }): Promise<CommandWrap | undefined> {
   if (sandboxKind(options.platform, options.env) === 'container') return undefined
   return sandboxWrap(
@@ -261,6 +263,7 @@ export async function isolationWrap(options: {
       ...(options.pnpmLocks === true ? { pnpmLocks: true } : {}),
       ...(options.lockRoot === undefined ? {} : { lockRoot: options.lockRoot }),
       ...(options.tmp === undefined ? {} : { tmp: options.tmp }),
+      ...(options.tree === undefined ? {} : { tree: options.tree }),
     }),
   )
 }
@@ -289,7 +292,7 @@ export function pnpmLockDirs(uid: number, tmpRoot: string = systemTmpRoot()): st
 
 /**
  * Writes a run's profile into its directory and returns the file. The run directory is writable,
- * and so is `tmp` (the run's short temp directory; files and unix sockets alike, the same rules as
+ * and so are `tree` (the subject's fixed tree location) and `tmp` (the run's short temp directory; files and unix sockets alike, the same rules as
  * the run directory), and nothing else is, except with `pnpmLocks` (an install's sandboxed steps), which adds pnpm's
  * two lock directories; the real home's credential paths and the work directory's canary are not
  * readable.
@@ -306,10 +309,21 @@ export async function writeProfile(options: {
   readonly uid?: number
   /** The run's short temp directory (it must exist), writable beside the run directory. */
   readonly tmp?: string
+  /**
+   * The subject's fixed tree location, writable beside the run directory (the same rules). Only
+   * its parent is made and resolved: the tree is cloned there, and a clone needs no directory in
+   * its place.
+   */
+  readonly tree?: string
 }): Promise<string> {
   // Seatbelt matches real paths, so the run directory is made and resolved first.
   const writable = [await realpathOf(options.runDir)]
   if (options.tmp !== undefined) writable.push(await realpathOf(options.tmp))
+  if (options.tree !== undefined) {
+    writable.push(
+      path.join(await realpathOf(path.dirname(options.tree)), path.basename(options.tree)),
+    )
+  }
   // The lock directories are made here, outside the profile, because a sandboxed pnpm cannot make
   // them (0700, as pnpm does). Only an install profile has them.
   const extraWritable: string[] = []

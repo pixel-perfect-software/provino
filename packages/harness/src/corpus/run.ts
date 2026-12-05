@@ -1,9 +1,22 @@
 // T12.10's reference runs: a repository's own runner over a subject, in a fresh clone of the
-// installed tree, inside the network-off sandbox. Each run leaves `run.json` (the `NormalizedRun`),
-// `meta.json` (times, counts, the sidecar check) and the runner's raw output under
-// `<work>/<repo>/runs/<subject>/<n>/`. The tree itself is deleted afterwards.
+// installed tree, inside the network-off sandbox. Every run of a subject clones into the same place,
+// `<work>/<repo>/runs/<subject>/tree`, one run at a time, so a path derived from the tree is the same
+// in every run. Each run leaves `run.json` (the `NormalizedRun`), `meta.json` (times, counts, the
+// sidecar check) and the runner's raw output under `<work>/<repo>/runs/<subject>/<n>/`. The tree
+// itself is deleted afterwards (`keepTree` moves it into the run's directory).
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import path from 'node:path'
 import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import type { NormalizedRun, TestStatus } from '@provino/types'
@@ -30,6 +43,8 @@ import {
   type RepoPaths,
   repoPaths,
   runDir,
+  type SubjectTree,
+  subjectTree,
 } from './paths.ts'
 import { type IsolationHost, isolationWrap, sandboxEnv, systemTmpRoot } from './sandbox.ts'
 
@@ -95,17 +110,80 @@ export interface RunReferenceOptions {
   readonly candidate?: { readonly from?: string }
   /** The command-line parser that says what `provino jest` refuses (tests only). Default: the Jest dialect's. */
   readonly parseCli?: typeof parseJestCli
-  /** Keep the clone after the run (for looking at what a test left behind). */
+  /**
+   * Keep the clone after the run (for looking at what a test left behind): it is moved, with the
+   * cache beside it, from the subject's fixed tree location into the run's directory.
+   */
   readonly keepTree?: boolean
   readonly now?: () => Date
   /** Where a run's short temp directory is made (tests only). Default: the system temp root, `/private/tmp` on macOS. */
   readonly tmpRoot?: string
   /** Removes a run's short temp directory on process exit if the run never got to (tests only). */
   readonly tmpDirs?: WorkDirRegistry
+  /** Removes a run's tree lock on process exit if the run never got to (tests only). */
+  readonly treeLocks?: WorkDirRegistry
+  /** Whether the process that holds a tree lock is still running (tests only). Default: a signal-0 check. */
+  readonly alive?: (pid: number) => boolean
 }
 
 /** The short temp directories of live runs, removed on exit (a signal skips every `finally`). */
 const runTmpDirs: WorkDirRegistry = createWorkDirRegistry()
+
+/** The tree locks this process holds, removed on exit (a signal skips every `finally`). */
+const runTreeLocks: WorkDirRegistry = createWorkDirRegistry()
+
+/** Whether a process is running: signal 0 checks without sending. `EPERM` is someone else's live process. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return isRecord(error) && error.code === 'EPERM'
+  }
+}
+
+/** The pid a lock file names, or `undefined` when it names none (or is gone). */
+async function lockHolder(lock: string): Promise<number | undefined> {
+  const text = await readIfExists(lock)
+  const pid = Number.parseInt(text ?? '', 10)
+  return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined
+}
+
+/**
+ * Takes a subject's fixed tree location for one run: the lock file is linked into place from a
+ * file that already holds this pid, so it never exists half-written and a second claim fails with
+ * `EEXIST`. A lock whose process is gone (a run a signal ended before its exit hook) is taken
+ * over; one held by a live process, this one included, refuses the run.
+ */
+async function claimTree(
+  where: SubjectTree,
+  subjectId: string,
+  alive: (pid: number) => boolean,
+): Promise<void> {
+  await mkdir(path.dirname(where.lock), { recursive: true })
+  const pending = `${where.lock}.${process.pid}.${Math.random().toString(36).slice(2)}`
+  await writeFile(pending, `${process.pid}\n`)
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await link(pending, where.lock)
+        return
+      } catch (error) {
+        if (!isRecord(error) || error.code !== 'EEXIST') throw error
+      }
+      const holder = await lockHolder(where.lock)
+      if (attempt > 0 || (holder !== undefined && alive(holder))) {
+        throw new HarnessError(
+          'HARNESS_CORPUS_RUN_FAILED',
+          `${subjectId}: another run holds the subject's tree (${where.tree}; lock ${where.lock}${holder === undefined ? '' : `, pid ${holder}`}). Every run of a subject uses that one tree, so runs of a subject go one at a time: wait for the other run, or remove the lock if no run is going.`,
+        )
+      }
+      await rm(where.lock, { force: true })
+    }
+  } finally {
+    await rm(pending, { force: true })
+  }
+}
 
 /**
  * A short temp directory for one run, by its real path. A run's own directory sits deep under the
@@ -119,13 +197,12 @@ async function makeRunTmp(root: string): Promise<string> {
 
 /**
  * The corepack settings of a prepare step that runs the repository's package manager: the
- * manager the install downloaded (`<run>/cache/corepack`, reached through the run's `cache`
- * link), never another one (`STRICT` off), and no download, prompt or `packageManager` rewrite.
+ * manager the install downloaded (`corepack` in the cache beside the tree, `cache`), never another one (`STRICT` off), and no download, prompt or `packageManager` rewrite.
  * With the network off corepack has nothing to fetch, and it fails on a missing version instead.
  */
-function corepackEnv(runDirectory: string): Record<string, string> {
+function corepackEnv(cache: string): Record<string, string> {
   return {
-    COREPACK_HOME: path.join(runDirectory, CACHE_LINK, 'corepack'),
+    COREPACK_HOME: path.join(cache, 'corepack'),
     COREPACK_ENABLE_STRICT: '0',
     COREPACK_ENABLE_NETWORK: '0',
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
@@ -272,9 +349,6 @@ export function resolvePrepareCommand(
   return step.command
 }
 
-/** The name of the link in a run's directory that reaches the repository's cache. */
-const CACHE_LINK = 'cache'
-
 /**
  * The files of an install listing (`install.files.txt`) that are links whose text resolves into
  * `cache`: what a global virtual store writes. `src` is the tree the listing's paths are
@@ -296,15 +370,15 @@ export function linksIntoCache(listing: string, src: string, cache: string): str
 /**
  * Makes the repository's cache reachable from a run's clone at the place the install saw it. A
  * package manager with a global virtual store (pnpm's) writes `node_modules` entries as relative
- * links into `<work>/<id>/cache`, which is the parent of `src`; a clone's parent is the run's
- * directory, so without this every such link dangles.
+ * links into `<work>/<id>/cache`, which is the parent of `src`; a clone's parent is the subject's
+ * runs directory, so without `cache` there (`at`) every such link dangles.
  *
  * What keeps a run from changing the shared cache depends on the mode. Under Seatbelt (`link`)
  * the run gets a link to the cache's real path: the profile allows writes to the run directory's
  * real path alone, and Seatbelt matches real paths, so a write through the link is refused. With no
  * Seatbelt wrap (the Linux container, `--unsandboxed`) nothing refuses a write, so the run gets
- * its own copy-on-write clone of the cache (`cloneTree`, the way the tree is cloned) inside the
- * run directory; a write lands in the clone and goes with it. A cache that cannot be cloned is
+ * its own copy-on-write clone of the cache (`cloneTree`, the way the tree is cloned) at `at`; a
+ * write lands in the clone and goes with it. A cache that cannot be cloned is
  * copied byte for byte, once per run.
  *
  * A cache that is gone while the install's listing has links into it fails the run, since the run
@@ -312,7 +386,7 @@ export function linksIntoCache(listing: string, src: string, cache: string): str
  * exists.
  */
 export async function provideCache(
-  runDirectory: string,
+  at: string,
   paths: Pick<RepoPaths, 'cache' | 'src'>,
   mode: 'link' | 'clone',
   listing: string | undefined,
@@ -326,9 +400,8 @@ export async function provideCache(
       `the install cache is missing (${paths.cache}) and ${linked.length} links in the installed tree point into it, such as ${linked[0]}; run "corpus install <id>" again`,
     )
   }
-  const link = path.join(runDirectory, CACHE_LINK)
-  if (mode === 'link') await symlink(await realpath(paths.cache), link)
-  else await cloneTree(await realpath(paths.cache), link, deps)
+  if (mode === 'link') await symlink(await realpath(paths.cache), at)
+  else await cloneTree(await realpath(paths.cache), at, deps)
 }
 
 /**
@@ -462,7 +535,8 @@ export function candidateArgv(
 }
 
 /**
- * One reference run: a fresh clone of the installed tree, `prepare` steps, then the subject
+ * One reference run: a fresh clone of the installed tree at the subject's fixed tree location
+ * (`subjectTree`, emptied first and held by a lock for the run), `prepare` steps, then the subject
  * through `runSubject`, both inside the sandbox. A `HARNESS_*` error from the conversion fails the
  * run. The run's directory is replaced, so a re-run starts clean.
  * @public
@@ -485,14 +559,21 @@ export async function runReference(
   }
   const dir =
     candidate === undefined ? runDir(paths, subject.id, n) : candidateRunDir(paths, subject.id, n)
-  const tree = path.join(dir, 'tree')
-  await rm(dir, { recursive: true, force: true })
-  await mkdir(homeDir(dir), { recursive: true })
+  const where = subjectTree(paths, subject.id)
+  const { tree } = where
+  const treeLocks = options.treeLocks ?? runTreeLocks
+  await claimTree(where, subject.id, options.alive ?? processAlive)
+  treeLocks.track(where.lock)
   const startedAt = (options.now ?? (() => new Date()))()
   const tmpDirs = options.tmpDirs ?? runTmpDirs
   let tmp: string | undefined
 
   try {
+    await rm(dir, { recursive: true, force: true })
+    await mkdir(homeDir(dir), { recursive: true })
+    // Whatever an earlier run left in the fixed location (a signal ends a run before its cleanup).
+    await rm(tree, { recursive: true, force: true })
+    await rm(where.cache, { recursive: true, force: true })
     tmp = await makeRunTmp(options.tmpRoot ?? systemTmpRoot())
     tmpDirs.track(tmp)
     const cloneStart = performance.now()
@@ -503,11 +584,12 @@ export async function runReference(
             runDir: dir,
             workRoot: options.workRoot,
             tmp,
+            tree,
             ...options.isolation,
           })
     await cloneTree(paths.src, tree, deps)
     await provideCache(
-      dir,
+      where.cache,
       paths,
       wrap === undefined ? 'clone' : 'link',
       await readIfExists(paths.installFiles),
@@ -548,7 +630,7 @@ export async function runReference(
       await chmod(shim, 0o755)
       prepareEnv = {
         ...env,
-        ...corepackEnv(dir),
+        ...corepackEnv(where.cache),
         ...(repo.install.name === 'pnpm' ? NO_PNPM_DEPS_CHECK : {}),
         PATH: [binDir, env.PATH].filter((part) => part !== undefined).join(path.delimiter),
       }
@@ -623,12 +705,24 @@ export async function runReference(
     await writeFile(path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`)
     return meta
   } finally {
-    // A failed run leaves no clone (with its node_modules) behind either; a failed cleanup must
-    // not replace the run's own error.
-    if (options.keepTree !== true) {
-      await rm(tree, { recursive: true, force: true }).catch(() => undefined)
-      await rm(path.join(dir, CACHE_LINK), { recursive: true, force: true }).catch(() => undefined)
+    // A failed run leaves no clone (with its node_modules) behind either, and `keepTree` moves it
+    // with its cache into the run's directory, where the tree's relative links into `../cache`
+    // still resolve; the fixed location is empty for the next run. A failed cleanup must not
+    // replace the run's own error.
+    for (const [from, kept] of [
+      [tree, 'tree'],
+      [where.cache, 'cache'],
+    ] as const) {
+      const done =
+        options.keepTree === true
+          ? rename(from, path.join(dir, kept)).catch((error: unknown) =>
+              isNotFound(error) ? undefined : rm(from, { recursive: true, force: true }),
+            )
+          : rm(from, { recursive: true, force: true })
+      await done.catch(() => undefined)
     }
+    await rm(where.lock, { force: true }).catch(() => undefined)
+    treeLocks.forget(where.lock)
     if (tmp !== undefined) {
       await rm(tmp, { recursive: true, force: true }).catch(() => undefined)
       tmpDirs.forget(tmp)

@@ -94,6 +94,33 @@ export function candidateRunDir(paths: RepoPaths, subjectId: string, n: number):
 }
 
 /**
+ * Where every run of a subject has its tree, reference and candidate alike, one run at a time:
+ * `<work>/<repo>/runs/<subject>/tree`, with the repository's cache beside it (`cache`, which the
+ * install's relative links reach from the tree's parent) and the lock a run holds while the tree is
+ * its own (`tree.lock`). One fixed path, so nothing a test derives from the tree's path (a cache
+ * file name, a title) differs between runs. A run's own outputs stay in its numbered directory.
+ * @public
+ */
+export interface SubjectTree {
+  readonly tree: string
+  readonly cache: string
+  readonly lock: string
+}
+
+/**
+ * The fixed tree location of a subject (`SubjectTree`).
+ * @public
+ */
+export function subjectTree(paths: RepoPaths, subjectId: string): SubjectTree {
+  const dir = path.join(paths.runs, subjectId)
+  return {
+    tree: path.join(dir, 'tree'),
+    cache: path.join(dir, 'cache'),
+    lock: path.join(dir, 'tree.lock'),
+  }
+}
+
+/**
  * The `HOME` of a run or an install whose directory is `dir`: inside it, so nothing reads or
  * writes the user's own.
  * @public

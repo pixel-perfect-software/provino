@@ -377,7 +377,7 @@ test('a candidate run whose runner returned no sidecar is HARNESS_SIDECAR_MISSIN
 
 test('a run that fails after the clone removes the clone unless keepTree is set', async () => {
   const { repo, work, paths } = await workWithTree()
-  const tree = path.join(paths.runs, 'demo', '1', 'tree')
+  const tree = path.join(paths.runs, 'demo', 'tree')
   const common = {
     tmpRoot: SHORT_TMP_ROOT,
     workRoot: work,
@@ -400,7 +400,11 @@ test('a run that fails after the clone removes the clone unless keepTree is set'
     }),
     hasCode('HARNESS_RUNNER_FAILED'),
   )
-  assert.ok((await stat(tree)).isDirectory(), 'keepTree keeps it')
+  await assert.rejects(stat(tree), 'the fixed location is empty again')
+  assert.ok(
+    (await stat(path.join(paths.runs, 'demo', '1', 'tree'))).isDirectory(),
+    'keepTree keeps it, in the run directory',
+  )
 })
 
 test('runReference clones the tree, runs the subject in it and writes run.json and meta.json', async () => {
@@ -424,15 +428,16 @@ test('runReference clones the tree, runs the subject in it and writes run.json a
   const options = seen[0]
   assert.ok(options !== undefined)
   const dir = path.join(paths.runs, 'demo', '1')
-  assert.equal(options.cwd, path.join(dir, 'tree'))
-  assert.equal(options.rootDir, path.join(dir, 'tree'))
+  const tree = path.join(paths.runs, 'demo', 'tree')
+  assert.equal(options.cwd, tree)
+  assert.equal(options.rootDir, tree)
   assert.equal(options.suite, 'demo')
   assert.deepEqual(options.argv, ['--ci'])
   assert.equal(options.timeoutMs, DEFAULT_SUBJECT_TIMEOUT_MS)
   assert.equal(options.outDir, path.join(dir, 'out'))
   assert.equal(options.env.EXTRA, '1')
   assert.equal(options.env.HOME, path.join(dir, 'home'))
-  assert.ok(options.env.PATH?.startsWith(path.join(dir, 'tree', 'node_modules', '.bin')))
+  assert.ok(options.env.PATH?.startsWith(path.join(tree, 'node_modules', '.bin')))
   assert.equal(options.wrap, undefined, 'unsandboxed')
   assert.ok(options.fired instanceof Set)
   assert.equal(meta.tests, 2)
@@ -444,7 +449,8 @@ test('runReference clones the tree, runs the subject in it and writes run.json a
   assert.equal(meta.runnerVersion, '30.5.2')
   assert.deepEqual(JSON.parse(await readFile(path.join(dir, 'meta.json'), 'utf8')), meta)
   assert.equal(JSON.parse(await readFile(runFile(paths, 'demo', 1), 'utf8')).suite, 'unit/suite')
-  await assert.rejects(stat(path.join(dir, 'tree')), 'the clone is deleted afterwards')
+  await assert.rejects(stat(tree), 'the clone is deleted afterwards')
+  await assert.rejects(stat(path.join(dir, 'tree')), 'and not kept in the run directory')
   assert.deepEqual(await readRunMeta(paths, 'demo', 1), meta)
 })
 
@@ -462,7 +468,8 @@ async function workWithStoreLink() {
 test('without a Seatbelt wrap the run gets its own copy of the cache, and a write to it leaves the shared cache alone', async () => {
   const { repo, work, paths } = await workWithStoreLink()
   const dir = path.join(paths.runs, 'demo', '1')
-  const tree = path.join(dir, 'tree')
+  const tree = path.join(paths.runs, 'demo', 'tree')
+  const own = path.join(paths.runs, 'demo', 'cache')
   const seen: string[] = []
   const options = {
     tmpRoot: SHORT_TMP_ROOT,
@@ -473,16 +480,15 @@ test('without a Seatbelt wrap the run gets its own copy of the cache, and a writ
       seen.push(
         await readFile(path.join(tree, 'packages/pkg/node_modules/jest/package.json'), 'utf8'),
       )
-      const own = path.join(dir, 'cache')
       assert.ok(!(await lstat(own)).isSymbolicLink(), 'a clone, not a link')
-      assert.equal(await realpath(own), path.join(await realpath(dir), 'cache'))
+      assert.equal(await realpath(own), path.join(await realpath(path.dirname(tree)), 'cache'))
       await writeFile(path.join(own, 'links/jest/package.json'), 'changed by the run')
       return subjectResult()
     },
   }
   await runReference(repo, makeSubject(), 1, options)
   assert.deepEqual(seen, ['{"name":"jest"}'])
-  await assert.rejects(stat(path.join(dir, 'cache')), { code: 'ENOENT' }, 'removed with the clone')
+  await assert.rejects(stat(own), { code: 'ENOENT' }, 'removed with the clone')
   assert.equal(
     await readFile(path.join(paths.cache, 'links/jest/package.json'), 'utf8'),
     '{"name":"jest"}',
@@ -497,7 +503,7 @@ test('without a Seatbelt wrap the run gets its own copy of the cache, and a writ
 
 test('under the Seatbelt wrap the cache is a link to its real path', async () => {
   const { repo, work, paths } = await workWithStoreLink()
-  const dir = path.join(paths.runs, 'demo', '1')
+  const dir = path.join(paths.runs, 'demo')
   let linked = ''
   await runReference(repo, makeSubject(), 1, {
     tmpRoot: SHORT_TMP_ROOT,
@@ -627,7 +633,7 @@ test('the sandboxed run wraps the runner and the prepare steps in the same profi
   assert.equal(prepared[0]?.args[0], '-f')
   assert.ok(prepared[0]?.args[2]?.endsWith('node_modules/.bin/build'))
   assert.deepEqual(prepared[0]?.args.slice(3), ['--fast'])
-  assert.equal(prepared[0]?.options.cwd, path.join(paths.runs, 'demo', '1', 'tree'))
+  assert.equal(prepared[0]?.options.cwd, path.join(paths.runs, 'demo', 'tree'))
   assert.equal(wrapped?.command, '/usr/bin/sandbox-exec')
   assert.equal(wrapped?.args[0], '-f')
   assert.equal(wrapped?.args[1], prepared[0]?.args[1], 'one profile for both')
@@ -728,7 +734,7 @@ test("a pnpm tree gives the runner NODE_PATH with its hoist directory, after the
   }
   await run(makeSubject())
   await run(makeSubject({ env: { NODE_PATH: '/own' } }))
-  const tree = path.join(paths.runs, 'demo', '1', 'tree')
+  const tree = path.join(paths.runs, 'demo', 'tree')
   const dir = path.join(tree, 'node_modules', '.pnpm', 'node_modules')
   assert.deepEqual(seen, [dir, `/own${path.delimiter}${dir}`])
 })
@@ -896,7 +902,8 @@ test('a candidate run runs provino jest from the given checkout in provino-<n>, 
   assert.equal(options.runner, 'provino-jest')
   assert.deepEqual(options.argv, ['--ci', 'src/a.test.js'])
   assert.equal(options.from, '/a/checkout')
-  assert.equal(options.cwd, path.join(dir, 'tree'))
+  assert.equal(options.cwd, path.join(paths.runs, 'demo', 'tree'))
+  assert.equal(options.outDir, path.join(dir, 'out'))
   // The bin's caches default to the clone's node_modules and its temp directory is a short one of
   // the run's own, outside the run directory.
   assert.equal(path.dirname(options.env.TMPDIR ?? ''), await realpath(SHORT_TMP_ROOT))
@@ -1000,7 +1007,8 @@ test('the run profile writes, and binds unix sockets, in the short temp director
   const tmp = seen.env.TMPDIR ?? assert.fail('no TMPDIR')
   const profile = await readFile(path.join(paths.runs, 'demo', '1', 'sandbox.sb'), 'utf8')
   const runReal = await realpath(path.join(paths.runs, 'demo', '1'))
-  for (const dir of [runReal, tmp]) {
+  const treeReal = path.join(await realpath(path.join(paths.runs, 'demo')), 'tree')
+  for (const dir of [runReal, treeReal, tmp]) {
     assert.ok(
       profile.includes(`(allow file-write* (subpath "${dir}"))`),
       `no file-write for ${dir}`,
@@ -1021,7 +1029,15 @@ test('the run profile writes, and binds unix sockets, in the short temp director
   const writes = profile
     .split('\n')
     .filter((line) => line.startsWith('(allow file-write* (subpath'))
-  assert.equal(writes.length, 2, 'the run directory and the short temp directory, nothing else')
+  assert.equal(
+    writes.length,
+    3,
+    "the run directory, the subject's fixed tree location and the short temp directory, nothing else",
+  )
+  assert.ok(
+    !profile.includes(`(subpath "${await realpath(path.join(paths.runs, 'demo'))}")`),
+    "the subject's runs directory itself is never allowed",
+  )
 })
 
 test('without a Seatbelt wrap the run still gets the short TMPDIR', async () => {
@@ -1063,7 +1079,8 @@ test('a prepare step that names the repository package manager runs the pinned v
   const dir = path.join(paths.runs, 'demo', '1')
   assert.equal(manager?.command, path.join(dir, 'bin', 'pnpm'), 'the step runs the shim')
   assert.deepEqual(manager?.args, ['build'])
-  assert.equal(manager?.options.env?.COREPACK_HOME, path.join(dir, 'cache', 'corepack'))
+  const cache = path.join(paths.runs, 'demo', 'cache')
+  assert.equal(manager?.options.env?.COREPACK_HOME, path.join(cache, 'corepack'))
   assert.equal(manager?.options.env?.COREPACK_ENABLE_STRICT, '0')
   assert.equal(manager?.options.env?.COREPACK_ENABLE_NETWORK, '0')
   assert.equal(manager?.options.env?.COREPACK_ENABLE_DOWNLOAD_PROMPT, '0')
@@ -1077,7 +1094,7 @@ test('a prepare step that names the repository package manager runs the pinned v
   assert.deepEqual(other?.args, ['run', 'x'])
   assert.equal(
     other?.options.env?.COREPACK_HOME,
-    path.join(dir, 'cache', 'corepack'),
+    path.join(cache, 'corepack'),
     'a script one step runs that calls the manager by name gets the same environment',
   )
 })
@@ -1187,5 +1204,183 @@ test('a corepack that is a .js file runs under this node, inside the sandbox wra
   assert.equal(
     await readFile(shim, 'utf8'),
     `#!/bin/sh\nexec '${process.execPath}' '/x/corepack.js' 'pnpm@11.7.0' "$@"\n`,
+  )
+})
+
+test('every run of a subject, reference and candidate alike, clones into one fixed tree, and keeps its outputs in its own directory', async () => {
+  const { repo, work, paths } = await workWithTree()
+  const seen: SubjectOptions[] = []
+  const common = {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    runSubject: async (options: SubjectOptions) => {
+      seen.push(options)
+      return subjectResult()
+    },
+  }
+  await runReference(repo, makeSubject(), 1, common)
+  await runReference(repo, makeSubject(), 2, common)
+  await runReference(repo, makeSubject(), 1, {
+    ...common,
+    candidate: {},
+    parseCli: parseJestCli,
+  })
+  const tree = path.join(paths.runs, 'demo', 'tree')
+  assert.deepEqual(
+    seen.map((options) => [options.cwd, options.rootDir, options.env.NODE_PATH]),
+    [0, 1, 2].map(() => [tree, tree, undefined]),
+  )
+  assert.deepEqual(
+    seen.map((options) => options.outDir),
+    ['1', '2', 'provino-1'].map((name) => path.join(paths.runs, 'demo', name, 'out')),
+  )
+  assert.deepEqual(
+    seen.map((options) => options.env.HOME),
+    ['1', '2', 'provino-1'].map((name) => path.join(paths.runs, 'demo', name, 'home')),
+  )
+  await assert.rejects(stat(tree), 'no tree is left in the fixed location')
+  await assert.rejects(stat(path.join(paths.runs, 'demo', 'tree.lock')), 'nor its lock')
+  assert.deepEqual(await listRuns(paths, 'demo'), [1, 2], 'the fixed location is never a run')
+})
+
+test('a run empties the fixed location before it clones: nothing an earlier run left is seen', async () => {
+  const { repo, work, paths } = await workWithTree()
+  const tree = path.join(paths.runs, 'demo', 'tree')
+  await writeTree(tree, { 'left-behind.txt': 'old' })
+  await writeTree(path.join(paths.runs, 'demo', 'cache'), { 'old.txt': 'old' })
+  let listed: string[] = []
+  await runReference(repo, makeSubject(), 1, {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    runSubject: async () => {
+      listed = (await readdir(tree)).toSorted()
+      return subjectResult()
+    },
+  })
+  assert.deepEqual(listed, ['package.json', 'src'], 'a fresh clone of the installed tree')
+  await assert.rejects(stat(path.join(paths.runs, 'demo', 'cache')))
+})
+
+test('keepTree moves the tree and its cache into the run directory, where its links into the cache still resolve', async () => {
+  const { repo, work, paths } = await workWithStoreLink()
+  await runReference(repo, makeSubject(), 2, {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    keepTree: true,
+    runSubject: async () => subjectResult(),
+  })
+  const dir = path.join(paths.runs, 'demo', '2')
+  assert.equal(
+    await readFile(path.join(dir, 'tree', 'packages/pkg/node_modules/jest/package.json'), 'utf8'),
+    '{"name":"jest"}',
+  )
+  await assert.rejects(stat(path.join(paths.runs, 'demo', 'tree')), 'the fixed location is empty')
+  await assert.rejects(stat(path.join(paths.runs, 'demo', 'cache')))
+})
+
+test('a run of a subject whose tree another live run holds fails clearly and leaves that tree alone', async () => {
+  const { repo, work, paths } = await workWithTree()
+  const tree = path.join(paths.runs, 'demo', 'tree')
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let entered: () => void = () => undefined
+  const started = new Promise<void>((resolve) => {
+    entered = resolve
+  })
+  const common = {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+  }
+  const first = runReference(repo, makeSubject(), 1, {
+    ...common,
+    runSubject: async () => {
+      entered()
+      await held
+      assert.ok(
+        (await stat(path.join(tree, 'package.json'))).isFile(),
+        'the first run kept its tree',
+      )
+      return subjectResult()
+    },
+  })
+  await started
+  let secondStarted = false
+  await assert.rejects(
+    runReference(repo, makeSubject(), 2, {
+      ...common,
+      runSubject: async () => {
+        secondStarted = true
+        return subjectResult()
+      },
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof HarnessError)
+      assert.equal(error.code, 'HARNESS_CORPUS_RUN_FAILED')
+      assert.match(error.message, /another run holds the subject's tree/)
+      assert.match(error.message, new RegExp(`pid ${process.pid}`))
+      return true
+    },
+  )
+  assert.equal(secondStarted, false)
+  release()
+  await first
+  assert.equal(await hasRun(paths, 'demo', 1), true)
+  assert.equal(await hasRun(paths, 'demo', 2), false)
+})
+
+test('a lock left by a process that is gone is taken over; one held by a live process is not', async () => {
+  const { repo, work, paths } = await workWithTree()
+  const lock = path.join(paths.runs, 'demo', 'tree.lock')
+  await mkdir(path.dirname(lock), { recursive: true })
+  await writeFile(lock, '424242\n')
+  const asked: number[] = []
+  const tracked: string[] = []
+  const forgotten: string[] = []
+  const common = {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+    treeLocks: {
+      track: (file: string) => tracked.push(file),
+      forget: (file: string) => forgotten.push(file),
+    },
+    runSubject: async () => {
+      assert.equal(await readFile(lock, 'utf8'), `${process.pid}\n`, 'the lock names this run')
+      return subjectResult()
+    },
+  }
+  await runReference(repo, makeSubject(), 1, {
+    ...common,
+    alive: (pid) => {
+      asked.push(pid)
+      return false
+    },
+  })
+  assert.deepEqual(asked, [424242])
+  assert.deepEqual(tracked, [lock], 'removed on exit if a signal ends the run')
+  assert.deepEqual(forgotten, [lock])
+  await assert.rejects(stat(lock), 'released after the run')
+
+  await writeFile(lock, '424242\n')
+  await assert.rejects(
+    runReference(repo, makeSubject(), 2, { ...common, alive: () => true }),
+    hasCode('HARNESS_CORPUS_RUN_FAILED'),
+  )
+  assert.equal(await readFile(lock, 'utf8'), '424242\n', "another run's lock is left alone")
+  assert.deepEqual(
+    (await readdir(path.dirname(lock))).filter((name) => name.startsWith('tree.lock.')),
+    [],
+    'no pending lock file is left behind',
   )
 })
