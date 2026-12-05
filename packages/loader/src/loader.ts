@@ -2,7 +2,7 @@
 // `registry` gives each file fresh user-module instances and shares node_modules natively;
 // `none` shares one instance map across the worker. Mocks (T2.5 + T4.8, B13c) reach every edge
 // through the file's module-mock registry. `realm` (T2.8), leak restore (T2.7), docblock
-// escalation (T2.11) and the native engine (T2.10) arrive with their tasks.
+// escalation (T2.11) arrive with their tasks; the native engine is `native.ts`.
 import { existsSync } from 'node:fs'
 import type {
   CreateLoader,
@@ -34,6 +34,7 @@ import { type FileContext, NO_FILE, Registry } from './internal/registry.ts'
 import { blankHashbang } from './internal/source.ts'
 import { isEvaluableExternal } from './internal/third-party.ts'
 import { pathOfUrl } from './internal/url.ts'
+import { createNativeLoader } from './internal/native.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
 import { tierFor } from './tier.ts'
 
@@ -49,7 +50,7 @@ const UNRESOLVED_RELATIVE_MOCK = 'unresolved-relative-mock'
  * @public
  */
 export const createLoader: CreateLoader = (options) => {
-  if (options.engine !== 'runner') throw notYet("engine: 'native'")
+  if (options.engine === 'native') return createNativeLoader(options)
   const state = createRecords(options)
   // A registration resolves as an edge of its kind does (`ModulePolicy.moduleSyncCondition`).
   const conditions = edgeConditions(state.edgeKinds, options.policy.mockResolveKind)

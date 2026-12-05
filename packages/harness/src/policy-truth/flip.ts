@@ -70,6 +70,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'module.edgeResolveKind': ['as-written', 'importer-format'],
   'module.moduleSyncCondition': ['never', 'import-and-sync-require'],
   'module.assetImports': ['off', 'built-in'],
+  'module.engine': ['runner', 'native'],
   'module.automockShape': ['metadata', 'deep'],
   'module.stackFrameNames': ['mapped-name', 'engine'],
   'module.stackRunnerFrames': ['hide', 'keep'],

@@ -187,6 +187,21 @@ export interface ModulePolicy {
    */
   readonly moduleSyncCondition: 'never' | 'import-and-sync-require'
   /**
+   * What evaluates a project's setup and test files. `runner`: Provino's module runner, with a
+   * module registry per file, mocks on every edge, the transform pipeline and the policy's
+   * resolution and interop. `native`: Node's own `import()`, with no registry, mock, transform or
+   * per-module binding: a test file is imported again for every file (a fresh URL), and everything
+   * it imports is Node's, resolved, interpreted and cached as Node does for the whole worker. A
+   * setup file is imported once per worker. Every other key of this slice that decides an edge is
+   * not read under `native`.
+   *
+   * Provino's own key: `runner` for both dialects and neutral. A Jest config whose `runner` is
+   * `jest-light-runner` gets `native` from the Jest config reader, as that runner imports each
+   * test file natively (recorded: `cli/light-runner-modules`, held by `provino`'s
+   * `jest-light-runner.test.ts`).
+   */
+  readonly engine: 'runner' | 'native'
+  /**
    * Whether the loader makes a module of its own for an asset or style file a project imports
    * (`import logo from './logo.svg'`, `import './app.css'`) instead of failing the file with
    * `TRANSFORM_UNSUPPORTED_FILE`. `off`: such a file is not a module, as before. `built-in`: an

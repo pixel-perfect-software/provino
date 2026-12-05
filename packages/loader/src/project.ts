@@ -305,7 +305,8 @@ export async function buildProjectLoader(
       : await loadModuleHost(behaviours, root, config.moduleHost, resolver, config.conditions)
   const loader = createLoader({
     root,
-    engine: 'runner',
+    // The policy's engine: Node's own import() under `native` (`internal/native.ts`).
+    engine: policy.engine,
     graphCache: config.cacheDir ?? null,
     lockfileHash: walksGraph && config.cacheDir !== undefined ? lockfileHash(root) : null,
     // V8's code cache of the wrapper scripts (B23e): only where the transform cache is (never under

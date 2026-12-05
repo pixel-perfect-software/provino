@@ -324,6 +324,88 @@ test('keys read but not applied yet warn (gap 9)', async () => {
   assert.equal(environment?.options.module, environment?.name)
 })
 
+/** A tree whose config names `runner`, with jest-light-runner's two entries installed. */
+function lightRunnerTree(config: string): string {
+  return tree({
+    'node_modules/jest-light-runner/package.json':
+      '{ "name": "jest-light-runner", "type": "module", "exports": { ".": "./src/index.js", "./child-process": "./src/child-process.js" } }\n',
+    'node_modules/jest-light-runner/src/index.js': '',
+    'node_modules/jest-light-runner/src/child-process.js': '',
+    'node_modules/jest-runner-groups/package.json': '{ "name": "jest-runner-groups" }\n',
+    'node_modules/jest-runner-groups/index.js': '',
+    'node_modules/jest-environment-jsdom/package.json': '{ "name": "jest-environment-jsdom" }\n',
+    'node_modules/jest-environment-jsdom/index.js': 'module.exports = class {}\n',
+    't.js': '',
+    'jest.config.js': `module.exports = ${config}\n`,
+  })
+}
+
+test('runner: jest-light-runner and its child-process entry import natively, in one module cache, with no deadline, and ignore testEnvironment', async () => {
+  for (const runner of ['jest-light-runner', 'jest-light-runner/child-process']) {
+    const root = lightRunnerTree(
+      `{ runner: '${runner}', testTimeout: 50, testEnvironment: 'jsdom', testEnvironmentOptions: { customExportConditions: ['development'] }, transform: { '\\\\.ts$': '<rootDir>/t.js' } }`,
+    )
+    const { neutral } = await readNeutral(root)
+    assert.deepEqual(neutral.diagnostics, [], runner)
+    const project = neutral.value[0]
+    assert.ok(project !== undefined)
+    assert.equal(project.environment.name, 'node', runner)
+    assert.deepEqual(project.transforms, [], runner)
+    const policy = resolvePolicy(project.policy)
+    assert.equal(policy.module.engine, 'native', runner)
+    assert.equal(policy.core.timeouts.test, 0, runner)
+    assert.equal(policy.core.timeouts.hook, 0, runner)
+    assert.deepEqual(policy.orchestrator.isolationDefault, { default: 'none', byEnvironment: {} })
+  }
+})
+
+test("Jest's default runner keeps the module runner and the config's timeout", async () => {
+  const root = lightRunnerTree('{ testTimeout: 50 }')
+  const { neutral } = await readNeutral(root)
+  assert.deepEqual(neutral.diagnostics, [])
+  const policy = resolvePolicy(neutral.value[0]?.policy ?? {})
+  assert.equal(policy.module.engine, 'runner')
+  assert.equal(policy.core.timeouts.test, 50)
+})
+
+test('any other runner is an error that names it and points at the compatibility page', async () => {
+  const root = lightRunnerTree("{ runner: 'groups' }")
+  const { neutral } = await readNeutral(root)
+  const [only, ...rest] = neutral.diagnostics
+  assert.deepEqual(rest, [])
+  assert.equal(only?.level, 'error')
+  assert.equal(only?.code, 'JEST_CONFIG_UNSUPPORTED')
+  assert.equal(only?.key, 'runner')
+  assert.match(only?.message ?? '', /jest-runner-groups[\\/]index\.js" is not supported/)
+  assert.match(only?.message ?? '', /wiki\/compatibility\.md/)
+})
+
+test('every key the reader reads and nothing applies warns, only when the project sets it', async () => {
+  const root = lightRunnerTree(`{
+  runner: ['jest-light-runner', { runtime: 'child_process' }],
+  automock: true,
+  resetModules: true,
+  unmockedModulePathPatterns: ['shared'],
+  errorOnDeprecated: true,
+  sandboxInjectedGlobals: ['Math'],
+}`)
+  const { neutral } = await readNeutral(root)
+  assert.deepEqual(
+    neutral.diagnostics.map((d) => `${d.level} ${d.code} ${d.key}`),
+    [
+      'warning JEST_CONFIG_NOT_APPLIED automock',
+      'warning JEST_CONFIG_NOT_APPLIED resetModules',
+      'warning JEST_CONFIG_NOT_APPLIED unmockedModulePathPatterns',
+      'warning JEST_CONFIG_NOT_APPLIED errorOnDeprecated',
+      'warning JEST_CONFIG_NOT_APPLIED sandboxInjectedGlobals',
+      'warning JEST_CONFIG_NOT_APPLIED runnerOptions',
+    ],
+  )
+  // The same keys at Jest's defaults say nothing.
+  const quiet = await readNeutral(lightRunnerTree('{ automock: false, resetModules: false }'))
+  assert.deepEqual(quiet.neutral.diagnostics, [])
+})
+
 test('globalSetup and globalTeardown reach the neutral project with the two configs a hook is called with (T9.15)', async () => {
   const root = tree({
     'jest.config.js': `module.exports = {

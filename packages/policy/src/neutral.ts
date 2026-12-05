@@ -211,6 +211,8 @@ export const neutralPolicy: Policy = deepFreeze({
     edgeResolveKind: 'as-written',
     // Ours (speed): no `module-sync` condition, so no capability probe; lookups are as before.
     moduleSyncCondition: 'never',
+    // Ours: Provino's module runner evaluates the project's files.
+    engine: 'runner',
     // Ours: an asset or style import is a failed transform, as it always was; a native project turns
     // the built-in modules on (`nativeModulePolicy`).
     assetImports: 'off',

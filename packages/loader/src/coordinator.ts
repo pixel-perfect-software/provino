@@ -81,7 +81,9 @@ function withoutMocks(config: SerializedLoaderConfig): SerializedLoaderConfig {
  * @internal
  */
 export function coordinatorModulePolicy(policy: ModulePolicy): ModulePolicy {
-  return { ...policy, mocksReachShared: false, ...NO_REEVALUATION }
+  // A global setup goes through the project's transform whatever engine runs its tests: Jest loads
+  // one through its own transform under every runner.
+  return { ...policy, mocksReachShared: false, ...NO_REEVALUATION, engine: 'runner' }
 }
 
 /**

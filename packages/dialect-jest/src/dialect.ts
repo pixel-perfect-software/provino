@@ -306,6 +306,10 @@ export const jestPolicy: PolicyOverrides = {
     // `supportsSyncEvaluate` (`Resolution.ts` L35-48), which differs by Node version: the loader's
     // `edge-kind.test.ts` holds the gate on its capability seam.
     moduleSyncCondition: 'import-and-sync-require',
+    // Provino's own key: jest-runtime evaluates every module in a registry of its own, which only the
+    // module runner gives. A config whose `runner` is `jest-light-runner` gets `native` from the
+    // config reader (`node/to-neutral.ts`, recorded: `cli/light-runner-*`).
+    engine: 'runner',
     // Provino's own key (D7): Jest maps an asset with `moduleNameMapper`, so an unmapped one fails the
     // file as it does in Jest. Only a project with no dialect has the built-in asset modules.
     assetImports: 'off',
