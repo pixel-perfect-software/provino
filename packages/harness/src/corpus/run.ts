@@ -563,11 +563,15 @@ export async function runReference(
     // The repository's own package manager is not on the run's PATH. A prepare step that names it
     // runs a shim in `<run>/bin` that execs the pinned version through corepack, and that directory
     // leads `PATH` for every prepare step, so a script that calls the manager by name gets the same
-    // pinned, offline one. The subject's runner does not see the shim.
+    // pinned, offline one. The subject's runner does not see the shim unless `managerOnPath`.
     const steps = subject.prepare ?? []
     let prepareEnv = env
+    let runnerEnv = env
     let shim: string | undefined
-    if (steps.some((step) => step.command === repo.install.name)) {
+    if (
+      subject.managerOnPath === true ||
+      steps.some((step) => step.command === repo.install.name)
+    ) {
       const binDir = path.join(dir, 'bin')
       shim = path.join(binDir, repo.install.name)
       await mkdir(binDir, { recursive: true })
@@ -586,6 +590,9 @@ export async function runReference(
         ...(repo.install.name === 'pnpm' ? NO_PNPM_DEPS_CHECK : {}),
         PATH: [binDir, env.PATH].filter((part) => part !== undefined).join(path.delimiter),
       }
+      // Opt-in (`managerOnPath`): a subject whose tests spawn the manager by name gets the same
+      // shim and variables; every other runner stays without them.
+      if (subject.managerOnPath === true) runnerEnv = prepareEnv
     }
     for (const step of steps) {
       const invocation =
@@ -621,7 +628,7 @@ export async function runReference(
       extraRoots,
       argv: candidate === undefined ? subject.argv : candidateArgv(subject, options.parseCli),
       ...(candidate === undefined ? {} : { from: candidate.from ?? harnessPackageDir() }),
-      env,
+      env: runnerEnv,
       suite: subject.id,
       outDir,
       timeoutMs: subject.timeoutMs ?? DEFAULT_SUBJECT_TIMEOUT_MS,

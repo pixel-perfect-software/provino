@@ -1,0 +1,9 @@
+{
+  "description": "A core module never reaches the project's custom resolver (jest-runtime's requireModule answers it before resolving): the resolver hands every request to the default resolver but a core module's, which it throws on, and the test requires `fs`, `node:fs` and the node:-only `node:test`. Jest 30.5.2 runs it; a runner that asks the resolver first fails with 'Cannot find module'. Jest runs fixtures without --experimental-vm-modules, so an import() of a core module can't be recorded.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "resolver": "<rootDir>/resolver.cjs"
+    }
+  }
+}
