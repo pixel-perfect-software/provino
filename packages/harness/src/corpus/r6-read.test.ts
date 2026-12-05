@@ -86,7 +86,8 @@ describe('a reference runner that reports no assertion counts', () => {
   test('with referenceCountsAssertions false they are not compared, and the read says how many', async () => {
     const { saved } = await read(counted(1), counted(5), { referenceCountsAssertions: false })
     expect(saved.diffs).toEqual([])
-    expect(saved.counts.assertionCountsSkipped).toBe(1)
+    expect(saved.assertionCountsCompared).toBe(false)
+    expect(saved.counts.assertionCountsSkipped).toBe(0)
     expect(saved.counts.statusMatched).toBe(1)
   })
 })

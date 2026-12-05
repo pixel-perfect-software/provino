@@ -92,8 +92,9 @@ export interface DiffOptions {
   readonly flakyAssertionCounts?: readonly string[]
   /**
    * `false` when the reference runner does not count assertions (a subject's
-   * `referenceCountsAssertions: false`): no test's passing-assertion count is compared, and each
-   * compared test whose reference has a count is reported in `assertionCountsSkipped`. Default: true.
+   * `referenceCountsAssertions: false`): no test's passing-assertion count is compared, and the
+   * report says so in `assertionCountsCompared`. `assertionCountsSkipped` still counts only the
+   * reference's own variation. Default: true.
    */
   readonly compareAssertionCounts?: boolean
   /**
@@ -226,6 +227,11 @@ export interface ParityReport {
   readonly snapshotByteParity: number
   readonly suitePass: boolean
   readonly counts: ParityCounts
+  /**
+   * `false` when no passing-assertion count was compared at all (`DiffOptions.compareAssertionCounts`
+   * is `false`); `counts.assertionCountsSkipped` is then still only the reference's own variation.
+   */
+  readonly assertionCountsCompared: boolean
   /** The diffs no rule excluded, sorted by key. These fail the comparison. */
   readonly diffs: readonly ParityDiff[]
   readonly excluded: readonly ExcludedDiff[]
@@ -641,8 +647,9 @@ export function diffRuns(
     const c = candTests.get(key)
     if (c === undefined) add(found, key, 'missing-in-candidate', r.status, undefined)
     else {
-      const skipCount = countsOff || countFlaky.has(key)
-      if (skipCount && (!countsOff || r.passingAssertions !== undefined)) countSkipped.add(key)
+      const flakyCount = countFlaky.has(key)
+      if (flakyCount) countSkipped.add(key)
+      const skipCount = countsOff || flakyCount
       const skipText = messageFlaky.has(key)
       if (skipText && r.status === 'failed' && c.status === 'failed') messageSkipped.add(key)
       diffTest(found, key, r, c, options, strict, !skipCount, !skipText)
@@ -729,6 +736,7 @@ export function diffRuns(
     messageParity: share(messageMatched, failedInBoth.length),
     snapshotByteParity: share(snapshotMatched, snapshotRef.length),
     suitePass: fileFailing.size === 0,
+    assertionCountsCompared: !countsOff,
     counts: {
       referenceTests: refTests.size,
       comparedTests: compared.length,

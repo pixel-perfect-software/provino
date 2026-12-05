@@ -377,7 +377,8 @@ test('--suite leaves passing-assertion counts out for a subject whose reference 
   )
   assert.equal(without.code, 0, without.stderr)
   assert.deepEqual(without.report?.diffs, [])
-  assert.equal(without.report?.counts.assertionCountsSkipped, 1)
+  assert.equal(without.report?.assertionCountsCompared, false)
+  assert.equal(without.report?.counts.assertionCountsSkipped, 0)
   const withCounts = await inProcessWith(
     { corpusDir },
     '--ref',

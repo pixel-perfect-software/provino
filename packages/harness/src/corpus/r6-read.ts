@@ -198,6 +198,9 @@ export async function candidateParity(
     `compared ${counts.comparedTests} of ${counts.referenceTests} tests,`,
     `excluded ${percent(counts.excluded, counts.referenceTests)},`,
     `unexplained diffs ${report.diffs.length} (${tally(report.diffs.map((diff) => diff.kind))}),`,
+    ...(report.assertionCountsCompared
+      ? []
+      : ['assertion counts not compared (referenceCountsAssertions: false),']),
     `report ${reportPath}`,
   ].join(' ')
   // Informational like the rest of the read: nothing compared is a marker, not a failure.

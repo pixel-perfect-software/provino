@@ -121,7 +121,7 @@ function summaryTable(report: ParityReport, reasons: readonly string[]): string 
     ['candidate only', `${counts.candidateOnlyTests} tests`],
     [
       'reference variation',
-      `${counts.assertionCountsSkipped} assertion counts skipped, ${counts.messagesSkipped} messages skipped, ${counts.consoleLinesLeftOut} console lines left out, ${counts.fileStatusFlaky} file statuses flaky tests explain`,
+      `${report.assertionCountsCompared ? `${counts.assertionCountsSkipped} assertion counts skipped` : 'assertion counts not compared (referenceCountsAssertions: false)'}, ${counts.messagesSkipped} messages skipped, ${counts.consoleLinesLeftOut} console lines left out, ${counts.fileStatusFlaky} file statuses flaky tests explain`,
     ],
     ['', ''],
     ['diffs', tally(kinds)],
