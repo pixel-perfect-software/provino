@@ -108,7 +108,7 @@ test('D65: a flaky list over 2% of the reference fails the self-diff', () => {
   assert.match(result.pairs[0]?.reasons.join('\n') ?? '', /exclude 1 of 2 reference tests/)
 })
 
-test('a flaky test that flips its file keeps a file-status diff: flaky leaves T, never the file', () => {
+test('a flaky test that flips its file leaves no file-status diff, and the report counts it (D247)', () => {
   const runs = [
     run({ a: 'passed', b: 'passed' }),
     run({ a: 'passed', b: 'failed' }, 'failed' as never),
@@ -119,12 +119,11 @@ test('a flaky test that flips its file keeps a file-status diff: flaky leaves T,
     today: TODAY,
     numbers: numbersFor(runs),
   })
+  // Still a failure: one flaky test of two is over R2's 2% cap.
   assert.equal(result.pass, false)
-  assert.equal(result.pairs[0]?.report.suitePass, false)
-  assert.deepEqual(
-    result.pairs[0]?.report.diffs.map((diff) => diff.kind),
-    ['file-status'],
-  )
+  assert.equal(result.pairs[0]?.report.suitePass, true)
+  assert.deepEqual(result.pairs[0]?.report.diffs, [])
+  assert.equal(result.pairs[0]?.report.counts.fileStatusFlaky, 1)
 })
 
 test('R2 caps the tests an exclusion rule may remove, with no calibration to lift it', () => {

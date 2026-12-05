@@ -2,11 +2,15 @@
   "rules": [
     {
       "id": "console/stress-test-timings",
-      "reason": "stress.test.ts prints measured durations and heap deltas with console.log, so its console text differs on every run of the same reference.",
+      "reason": "stress.test.ts prints measured durations and heap deltas with console.log, so its console text differs on every run. Between reference runs flaky.json's console lines leave those lines out; this rule covers a candidate's own measurements.",
       "kinds": [
         "console"
       ],
       "keyGlob": "packages/styled-components/src/native/transform/test/stress.test.ts",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
       "expires": "2027-03-01"
     }
   ]

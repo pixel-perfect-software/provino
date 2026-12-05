@@ -751,6 +751,35 @@ test('--candidate provino warns for each rule scoped to its pair that matched no
   assert.deepEqual(report.unusedPairRules, ['div/never', 'div/expired'])
 })
 
+test('--candidate provino does not call a pair-scoped console rule unused when it excluded a console diff', async () => {
+  const h = await setupRead({ reference: ['warn A'], candidate: ['warn A', 'warn A'] })
+  assert.equal(await h.run('run', REPO), 0)
+  const consoleRule = (id: string, keyGlob: string) =>
+    makeRule({
+      id,
+      keyGlob,
+      kinds: ['console'],
+      pair: ['jest', 'provino:jest'],
+    })
+  await writeFile(
+    subjectFiles(SUBJECT, h.corpusDir).exclusions,
+    JSON.stringify({
+      rules: [
+        consoleRule('div/console-used', 'src/a.test.js'),
+        consoleRule('div/console-never', 'nothing'),
+      ],
+    }),
+  )
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0, text(h.err))
+  const warns = h.out.filter((part) => part.startsWith('WARN rule '))
+  assert.equal(warns.length, 1)
+  assert.match(warns[0] ?? '', /div\/console-never/)
+  const dir = candidateRunDir(h.paths, SUBJECT, 1)
+  const report = JSON.parse(await readFile(path.join(dir, 'parity.json'), 'utf8'))
+  assert.deepEqual(report.unusedPairRules, ['div/console-never'])
+})
+
 test('--candidate provino marks a read that compared nothing with WARN, and still exits 0', async () => {
   const h = await setupRead()
   assert.equal(await h.run('run', REPO), 0)

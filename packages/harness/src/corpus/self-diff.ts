@@ -47,6 +47,10 @@ export function selfDiff(
   options: {
     readonly exclusions: readonly ExclusionRule[]
     readonly flaky: readonly string[]
+    /** Tests whose passing-assertion count the reference varies on (`flaky.json`'s `assertionCounts`). */
+    readonly flakyAssertionCounts?: readonly string[]
+    /** Per file, console lines the reference varies on (`flaky.json`'s `console`). */
+    readonly flakyConsole?: Readonly<Record<string, readonly string[]>>
     readonly today: string
     /** The number of each run in `runs`, in order (`listRuns`'s). */
     readonly numbers: readonly number[]
@@ -75,6 +79,10 @@ export function selfDiff(
         compareTrace: false,
         exclusions: options.exclusions,
         flaky: options.flaky,
+        ...(options.flakyAssertionCounts === undefined
+          ? {}
+          : { flakyAssertionCounts: options.flakyAssertionCounts }),
+        ...(options.flakyConsole === undefined ? {} : { flakyConsole: options.flakyConsole }),
       },
       options.today,
     )
