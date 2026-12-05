@@ -133,6 +133,13 @@ export type BulkPayload =
 export interface WorkerInit {
   readonly key: WorkerKey
   readonly workerId: number
+  /**
+   * The worker's number among the pool's live workers, from 1: the smallest one no live worker
+   * holds, taken when the worker starts and free again once it has exited, so a worker that
+   * replaces one that ended gets that one's number. A worker puts it in the variable
+   * `OrchestratorPolicy.workerIdVariable` names. Absent when the init is made without a pool.
+   */
+  readonly workerNumber?: number
   readonly isolation: IsolationTier
   /**
    * What the worker's project was provided, by key: the run's own values (a root project's), then

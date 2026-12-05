@@ -257,6 +257,8 @@ export const vitestPolicy: PolicyOverrides = {
     windowFileWork: 'outlives-file',
     // Not recorded yet (T11.16): the process's own `Error.stackTraceLimit`.
     stackTraceLimit: null,
+    // Not recorded yet (T11.16): none is set.
+    workerIdVariable: null,
     passWithNoTests: false,
     // `usage` is `cli/unknown-flag`: cac throws on an unknown option and the process exits 1.
     exitCodes: { failure: 1, noTests: 1, unhandled: 1, usage: 1 },

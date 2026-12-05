@@ -384,6 +384,13 @@ expectTypeOf<OrchestratorPolicy['windowFileWork']>().toEqualTypeOf<
 // @ts-expect-error the work is drained then cancelled, or outlives the file: there is no cancel-only
 const cancelOnly: OrchestratorPolicy['windowFileWork'] = 'cancel'
 
+// The variable a worker's number goes in: a name, or none.
+expectTypeOf<OrchestratorPolicy['workerIdVariable']>().toEqualTypeOf<string | null>()
+// @ts-expect-error the variable is named by a string or left null, never a boolean
+const flagVariable: OrchestratorPolicy['workerIdVariable'] = true
+// @ts-expect-error exactOptionalPropertyTypes: the init's number is absent or a number, not undefined
+const undefinedNumber: WorkerInit = { ...({} as WorkerInit), workerNumber: undefined }
+
 // Whose built-ins a window's classes end in: the worker's or the window's, and the environment's
 // setup context carries it, optional.
 expectTypeOf<OrchestratorPolicy['windowIntrinsics']>().toEqualTypeOf<WindowIntrinsics>()

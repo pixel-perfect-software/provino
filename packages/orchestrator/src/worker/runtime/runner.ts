@@ -131,6 +131,7 @@ import {
 import { isRunnerFile } from '../internal/runtime/runner-files.ts'
 import { createSharedStateCheck, type SharedStateCheck } from '../internal/runtime/shared-state.ts'
 import { assertionCountSink } from '../internal/runtime/sink.ts'
+import { setWorkerNumber } from '../internal/worker-number.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
 
 /**
@@ -236,6 +237,8 @@ interface Booted {
    * (`setAsideOuterSlots`); `undefined` for a worker alone in its process.
    */
   restoreOuterSlots: (() => void) | undefined
+  /** Puts back what the policy's `workerIdVariable` held in the worker's `process.env` before boot. */
+  restoreWorkerNumber: (() => void) | undefined
   /** What the slots held once the outer ones were set aside: none of it is this worker's. */
   slotsFound: readonly unknown[]
   /** The slot values this worker installed, taken when `start` ends: `stop` and `abandon` mark them stopped. */
@@ -710,6 +713,13 @@ export function createRuntimeRunner(): WorkerRunner {
     const config = parseProjectConfig(context.init.config)
     // A SerializedPolicy is a Policy whose behaviour keys are all refs: nothing to deserialize.
     const policy: Policy = config.policy
+    // The worker's number, in the variable the policy names, before any file or setup module loads.
+    // A test file's `process.env` is a copy of this one, made after.
+    const numberVariable = policy.orchestrator.workerIdVariable
+    const workerNumber = context.init.workerNumber
+    if (numberVariable !== null && workerNumber !== undefined) {
+      parts.restoreWorkerNumber = setWorkerNumber(numberVariable, workerNumber)
+    }
     // Where the window-file timer wrappers go on: `installWindowWork`.
     parts.tracksWindowWork =
       policy.orchestrator.windowFileWork === 'drain-then-cancel' &&
@@ -1511,6 +1521,7 @@ export function createRuntimeRunner(): WorkerRunner {
         () => torn.fileWork?.uninstall(),
         // The worker environment's teardown ran with its signal still live.
         () => workerLifetime.abort(),
+        () => torn.restoreWorkerNumber?.(),
         // Last, once this worker's own are out: what an outer worker in this process held.
         () => torn.restoreOuterSlots?.(),
       ])

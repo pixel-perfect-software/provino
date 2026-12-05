@@ -278,6 +278,12 @@ export interface OrchestratorPolicy {
    * captures 10 frames for each error).
    */
   readonly stackTraceLimit: number | null
+  /**
+   * The environment variable that holds the worker's number (`WorkerInit.workerNumber`), set in the
+   * worker's `process.env` before its first file loads, or `null` for none. Jest:
+   * `'JEST_WORKER_ID'`. Vitest and neutral: `null`.
+   */
+  readonly workerIdVariable: string | null
   // research: track-08 L515
   /**
    * Docblock pragmas that pick a file's environment.

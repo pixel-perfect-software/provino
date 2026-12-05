@@ -320,6 +320,8 @@ export const neutralPolicy: Policy = deepFreeze({
     windowFileWork: 'drain-then-cancel',
     // Ours (speed): the process's own limit, so V8 captures 10 frames for each error.
     stackTraceLimit: null,
+    // Ours: a native worker sets no variable for its number.
+    workerIdVariable: null,
     passWithNoTests: false,
     exitCodes: { failure: 1, noTests: 1, unhandled: 1, usage: 2 },
     unhandledErrors: 'fail-run',

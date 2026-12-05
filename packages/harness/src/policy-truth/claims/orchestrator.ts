@@ -19,6 +19,7 @@ import { type Claims, each, golden, own, pending } from '../evidence.ts'
 import {
   capturedFile,
   capturedJson,
+  hasTest,
   observation,
   observedOf,
   oneOf,
@@ -363,6 +364,17 @@ const VITEST_ISOLATION = {
   byEnvironment: { jsdom: 'registry', 'happy-dom': 'registry' },
 }
 
+/**
+ * A worker-number read: `JEST_WORKER_ID` when every named test is in the golden and passed (each
+ * title holds what its file saw, so a wrong value is a title that is missing), else `null`.
+ */
+const workerIdRead =
+  (...titles: readonly string[]) =>
+  (g: Golden): string | null =>
+    titles.every((title) => hasTest(g, title) && statusOf(g, title) === 'passed')
+      ? 'JEST_WORKER_ID'
+      : null
+
 export const orchestratorClaims: Claims = {
   'orchestrator.include': golden('defaults'),
   'orchestrator.exclude': golden('defaults'),
@@ -602,6 +614,25 @@ export const orchestratorClaims: Claims = {
       'outlives-file',
       'the key is ours: a Vitest jsdom file’s queued work is left as it was before the key',
     ),
+  ),
+  // Which variable holds a worker's number: a test reads it back in a run in band and in a pool.
+  'orchestrator.workerIdVariable': each(
+    [
+      golden('env/worker-id-in-band', {
+        read: workerIdRead(
+          'JEST_WORKER_ID in band is a string: 1',
+          'JEST_WORKER_ID is listed in the keys of process.env: true',
+        ),
+      }),
+      golden('env/worker-id-pool', {
+        read: workerIdRead(
+          'JEST_WORKER_ID is a string',
+          'JEST_WORKER_ID is a whole number from 1 to 2: true',
+          'JEST_WORKER_ID is listed in the keys of process.env: true',
+        ),
+      }),
+    ],
+    pending('T11.16', 'no Vitest fixture records the variables a worker is given'),
   ),
   'orchestrator.exitCodes.failure': golden('orchestrator-exit-codes', { read: exitCode }),
   'orchestrator.exitCodes.noTests': golden('orchestrator-no-tests', { read: exitCode }),

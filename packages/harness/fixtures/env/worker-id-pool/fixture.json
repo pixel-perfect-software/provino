@@ -1,0 +1,13 @@
+{
+  "description": "What `process.env.JEST_WORKER_ID` holds in a test file when jest-worker runs the files (two workers; a `workerIdleMemoryLimit` makes Jest use worker processes even for a few files). The number is the worker's 1-based slot, so a title says whether it is a whole number from 1 to 2, not which file got which worker.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "maxWorkers": 2,
+      "workerIdleMemoryLimit": "1GB"
+    }
+  },
+  "run": {
+    "capture": ["exitCode"]
+  }
+}

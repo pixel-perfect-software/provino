@@ -83,6 +83,7 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest module.stackFrameNames': 'T11.16',
   'vitest module.stackRunnerFrames': 'T11.16',
   'vitest orchestrator.processObject': 'T11.16',
+  'vitest orchestrator.workerIdVariable': 'T11.16',
   'vitest orchestrator.windowIntrinsics': 'T11.16',
   'vitest orchestrator.stackTraceLimit': 'T11.16',
   'vitest orchestrator.watch.initialRun': 'T11.16',
@@ -504,6 +505,49 @@ describe('the checks catch a wrong value', () => {
     const leaf = 'hoist.factoryReferences.allowGlobals'
     assert.equal(backedWithoutFlips(leaf, [corpus('mod', 'mocking/mod-hoist-order')]), false)
     assert.equal(backedWithoutFlips(leaf, [corpus('hoist')]), true)
+  })
+
+  test('the worker-number claim refuses a run where the variable holds a wrong value', async () => {
+    // The recorded titles hold what each file saw; a golden whose titles say the variable was a
+    // number, held 2 in band, or was not in range in a pool must not read as `JEST_WORKER_ID`.
+    const leaf = 'orchestrator.workerIdVariable'
+    const pieces = evidenceOf(leaf, 'jest').filter((piece) => piece.kind === 'golden')
+    assert.equal(pieces.length, 2)
+    const reads = async (fixture: string, retitle: (title: string) => string): Promise<unknown> => {
+      const piece = pieces.find((candidate) => candidate.fixture === fixture)
+      assert.ok(piece?.read !== undefined, fixture)
+      const real = await readGolden((await fixtureById(fixture)).dir, 'jest')
+      const edited: Golden = {
+        ...real,
+        files: real.files.map((file) => ({
+          ...file,
+          tests: file.tests.map((t) => ({
+            ...t,
+            id: { ...t.id, path: t.id.path.map(retitle) },
+          })),
+        })),
+      }
+      try {
+        return piece.read(edited)
+      } catch {
+        return null
+      }
+    }
+    const same = (title: string): string => title
+    assert.equal(await reads('env/worker-id-in-band', same), 'JEST_WORKER_ID')
+    assert.equal(await reads('env/worker-id-pool', same), 'JEST_WORKER_ID')
+    assert.equal(
+      await reads('env/worker-id-in-band', (t) => t.replace('string: 1', 'string: 2')),
+      null,
+    )
+    assert.equal(
+      await reads('env/worker-id-in-band', (t) => t.replace('is a string', 'is a number')),
+      null,
+    )
+    assert.equal(
+      await reads('env/worker-id-pool', (t) => t.replace('to 2: true', 'to 2: false')),
+      null,
+    )
   })
 
   test('a formatter claim needs a fixture that titles tests, or the neutral formatter passes', async () => {

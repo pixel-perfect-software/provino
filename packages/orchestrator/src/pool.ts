@@ -365,10 +365,25 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
    * its garbage once before it reports a heap over it (`WorkerInit.memoryLimitBytes`), and
    * `sharesProcess` for a worker that runs in this process.
    */
-  function initOf(key: WorkerKey, workerId: number): WorkerInit {
-    const init = deps.init(key, workerId)
-    if (sharesProcess) return { ...init, sharesProcess: true }
-    return recycleLimit === undefined ? init : { ...init, memoryLimitBytes: recycleLimit }
+  function initOf(key: WorkerKey, workerId: number, workerNumber: number): WorkerInit {
+    return {
+      ...deps.init(key, workerId),
+      workerNumber,
+      ...(sharesProcess
+        ? { sharesProcess: true }
+        : recycleLimit === undefined
+          ? {}
+          : { memoryLimitBytes: recycleLimit }),
+    }
+  }
+
+  /** The numbers (from 1) the workers alive, starting or stopping hold (`WorkerInit.workerNumber`). */
+  const numbersHeld = new Set<number>()
+  function takeNumber(): number {
+    let number = 1
+    while (numbersHeld.has(number)) number++
+    numbersHeld.add(number)
+    return number
   }
 
   const slots = new Set<Slot>()
@@ -610,6 +625,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   async function spawnFor(waiter: Waiter): Promise<void> {
     spawning++
     const workerId = nextWorkerId++
+    const workerNumber = takeNumber()
     const { key } = waiter.request
     const keyId = workerKeyId(key)
     const state = keyStates.get(keyId) ?? { spawning: 0 }
@@ -630,7 +646,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     const route: Slot['route'] = { handler: undefined }
     let slot: Slot
     try {
-      const transport = await factory.create(initOf(key, workerId), controller.signal)
+      const transport = await factory.create(initOf(key, workerId, workerNumber), controller.signal)
       const connection = connectWorker(transport, {
         methods: deps.methods,
         onEvents: (events) =>
@@ -667,6 +683,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       })
     } catch (error) {
       // A worker that was killed because the pool closed is not a start failure to count.
+      numbersHeld.delete(workerNumber)
       if (controller.signal.aborted) {
         doneStarting()
         waiter.resolve({ type: 'aborted' })
@@ -687,6 +704,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     doneStarting(slot)
     slots.add(slot)
     void slot.connection.exited.then(() => {
+      numbersHeld.delete(workerNumber)
       reportExit(slot)
       forget(slot)
     })

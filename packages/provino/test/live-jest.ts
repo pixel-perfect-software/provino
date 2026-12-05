@@ -120,14 +120,12 @@ async function statusesOfJestJson(cwd: string, out: string): Promise<Statuses> {
  */
 export async function provinoRun(
   cwd: string,
-  options: { readonly inChild?: boolean } = {},
+  options: { readonly inChild?: boolean; readonly args?: readonly string[] } = {},
 ): Promise<{ code: number; statuses: Statuses; stderr: string }> {
+  const argv = ['--no-cache', '--ci', '-c', 'jest.config.json', ...(options.args ?? [])]
   if (options.inChild === true) {
     const out = join(cwd, '.out-provino-jest.json')
-    const ended = await spawnCli(
-      ['jest', '--no-cache', '--ci', '-c', 'jest.config.json', '--json', `--outputFile=${out}`],
-      { cwd },
-    )
+    const ended = await spawnCli(['jest', ...argv, '--json', `--outputFile=${out}`], { cwd })
     return {
       code: ended.code ?? 1,
       statuses: await statusesOfJestJson(cwd, out),
@@ -136,7 +134,7 @@ export async function provinoRun(
   }
   const out = join(cwd, '.out-provino.json')
   const stderr = new Sink()
-  const code = await runJestCommand(['--no-cache', '--ci', '-c', 'jest.config.json'], {
+  const code = await runJestCommand(argv, {
     stdout: new Sink(),
     stderr,
     cwd,
