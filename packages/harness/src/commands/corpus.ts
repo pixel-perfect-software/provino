@@ -5,8 +5,13 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { NormalizedRun } from '@provino/types'
 import { type CorpusDeps, defaultDeps } from '../corpus/deps.ts'
-import { fetchRepo } from '../corpus/fetch.ts'
-import { defaultCorpusDir, readSubjectInputs, writeSubjectFlaky } from '../corpus/files.ts'
+import { digestFile, type FetchResult, fetchRepo } from '../corpus/fetch.ts'
+import {
+  checkCommittedLockfile,
+  defaultCorpusDir,
+  readSubjectInputs,
+  writeSubjectFlaky,
+} from '../corpus/files.ts'
 import { flakyKeys } from '../corpus/flaky.ts'
 import { countList, seconds } from '../corpus/format.ts'
 import {
@@ -16,7 +21,7 @@ import {
   gateSubject,
   referenceKeys,
 } from '../corpus/gate.ts'
-import { installRepo, readInstallRecord, reinstallOffline } from '../corpus/install.ts'
+import { installRepo, lockRepo, readInstallRecord, reinstallOffline } from '../corpus/install.ts'
 import {
   type CorpusManifest,
   type CorpusRepo,
@@ -42,7 +47,7 @@ import { type ProbeVerdict, runProbe } from '../corpus/sandbox.ts'
 import { type SelfDiff, selfDiff } from '../corpus/self-diff.ts'
 import { HarnessError } from '../errors.ts'
 import type { CorpusCommand } from '../internal/cli-args.ts'
-import { today } from '../internal/guards.ts'
+import { isRecord, today } from '../internal/guards.ts'
 import { rules } from '../normalize.ts'
 import { countTests, parseNormalizedRun } from '../parse-normalized-run.ts'
 import { type CommandIo, failureText } from './io.ts'
@@ -165,17 +170,7 @@ async function fetchAll(
     repos,
     io,
     async (repo) => {
-      const result = await fetchRepo(repo, {
-        workRoot: env.workRoot,
-        verifyOnly: command.verifyOnly,
-        deps: env.deps,
-      })
-      if (result.problems.length > 0) {
-        throw new HarnessError(
-          'HARNESS_CORPUS_VERIFY_FAILED',
-          `${repo.id}: ${result.problems.join('; ')}`,
-        )
-      }
+      const result = await fetchOrThrow(repo, env, command.verifyOnly)
       verified++
       return `ok   ${repo.id} ${result.sha256.slice(0, 12)} ${result.downloaded ? 'downloaded' : 'cached'}, ${result.entries} entries${result.src === undefined ? '' : ', extracted'}${result.leftOut.length === 0 || result.src === undefined ? '' : ` (left out: ${result.leftOut.length} editor and environment files)`}`
     },
@@ -212,12 +207,71 @@ async function install(
       const record = await installRepo(repo, {
         workRoot: env.workRoot,
         deps: env.deps,
+        corpusDir: env.corpusDir,
         inherited: process.env,
       })
       return `ok   ${repo.id} ${record.packageManager.name}@${record.packageManager.version}, ${seconds(record.wallMs)} (local), ${record.fingerprintFiles} files under node_modules, ${record.diskMb ?? '?'} MB under ${repoPaths(env.workRoot, repo).dir}`
     },
     CONCURRENCY,
   )
+}
+
+async function lock(
+  repos: readonly CorpusRepo[],
+  io: CommandIo,
+  env: CorpusEnvironment,
+): Promise<number> {
+  // One at a time: each repository rewrites the manifest.
+  return each(repos, io, async (repo) => {
+    await fetchOrThrow(repo, env)
+    const file = await lockRepo(repo, {
+      workRoot: env.workRoot,
+      corpusDir: env.corpusDir,
+      deps: env.deps,
+      inherited: process.env,
+    })
+    const sha256 = (await digestFile(file)).sha256
+    await recordOverlay(env.manifestPath, repo, sha256)
+    return `ok   ${repo.id} lockfile ${sha256.slice(0, 12)} written to ${file}; the manifest records it`
+  })
+}
+
+/** Fetches a repository and fails with what its check found. */
+async function fetchOrThrow(
+  repo: CorpusRepo,
+  env: CorpusEnvironment,
+  verifyOnly?: boolean,
+): Promise<FetchResult> {
+  const result = await fetchRepo(repo, {
+    workRoot: env.workRoot,
+    ...(verifyOnly === undefined ? {} : { verifyOnly }),
+    deps: env.deps,
+  })
+  if (result.problems.length > 0) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_VERIFY_FAILED',
+      `${repo.id}: ${result.problems.join('; ')}`,
+    )
+  }
+  return result
+}
+
+/** Writes `install.overlay` (the pinned commit's date and the file's sha256) into the manifest. */
+async function recordOverlay(
+  manifestPath: string,
+  repo: CorpusRepo,
+  sha256: string,
+): Promise<void> {
+  const root: unknown = JSON.parse(await readFile(manifestPath, 'utf8'))
+  const entry =
+    isRecord(root) && Array.isArray(root.repos)
+      ? root.repos.find((candidate: unknown) => isRecord(candidate) && candidate.id === repo.id)
+      : undefined
+  if (!isRecord(entry) || !isRecord(entry.install)) {
+    throw new HarnessError('HARNESS_CORPUS_MANIFEST_INVALID', `${manifestPath} has no ${repo.id}`)
+  }
+  entry.install.overlay = { before: repo.commitDate, sha256 }
+  await writeFile(manifestPath, `${JSON.stringify(root, null, 2)}\n`)
 }
 
 /** Probes the sandbox and prints the verdict; a leak throws and ends the command. */
@@ -363,6 +417,19 @@ async function loadRuns(
     if (meta !== undefined) metas.push(meta)
   }
   return { runs, metas, numbers }
+}
+
+/**
+ * The repositories a selection names, each holding only the subjects it selects
+ * (`selectSubjects`, as for `run`): `flaky`, `self-diff` and `gate` read a subject's runs, so a
+ * subject id must not pull in its repository's other subjects, which may have none.
+ */
+function evidenceRepos(manifest: CorpusManifest, command: CorpusCommand): readonly CorpusRepo[] {
+  const chosen = selectSubjects(manifest, command.selection)
+  return selectRepos(manifest, command.selection).map((repo) => ({
+    ...repo,
+    subjects: chosen.filter((entry) => entry.repo.id === repo.id).map((entry) => entry.subject),
+  }))
 }
 
 async function flaky(
@@ -534,19 +601,25 @@ export async function corpusCommand(
     if (command.action === 'pin') return await pin(command, io, env)
     const manifest: CorpusManifest = await readCorpusManifest(env.manifestPath)
     const repos = selectRepos(manifest, command.selection)
+    // `lock` is what makes a committed lockfile, so it is the one action that runs without it.
+    if (command.action !== 'lock') {
+      for (const repo of repos) await checkCommittedLockfile(repo, env.corpusDir)
+    }
     switch (command.action) {
       case 'fetch':
         return await fetchAll(command, repos, io, env)
       case 'install':
         return await install(command, repos, io, env)
+      case 'lock':
+        return await lock(repos, io, env)
       case 'run':
         return await run(command, manifest, io, env)
       case 'flaky':
-        return await flaky(repos, io, env)
+        return await flaky(evidenceRepos(manifest, command), io, env)
       case 'self-diff':
-        return await selfDiffAll(command, repos, io, env)
+        return await selfDiffAll(command, evidenceRepos(manifest, command), io, env)
       case 'gate':
-        return await gate(command, manifest, repos, io, env)
+        return await gate(command, manifest, evidenceRepos(manifest, command), io, env)
       case 'clean':
         return await clean(command, repos, io, env)
       default: {

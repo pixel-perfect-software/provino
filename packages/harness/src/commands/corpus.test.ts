@@ -3,6 +3,7 @@
 // their own tests under `corpus/`; here it is the command's decisions: what it refuses, what it
 // skips, what it writes, and its exit codes.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -503,6 +504,60 @@ test('install --offline probes the sandbox first', async () => {
   assert.equal(probed, true)
 })
 
+const OVERLAY_TEXT = '{"lockfileVersion":3}'
+const OVERLAY_ID = 'testing-library-dom'
+
+/** A copy of the manifest whose `${OVERLAY_ID}` entry commits `overlay`, and a corpus directory with (or without) the file. */
+async function overlayManifest(
+  h: Harness,
+  overlay: { before?: string; sha256?: string } = {},
+  committed: string | null = OVERLAY_TEXT,
+): Promise<string> {
+  const target = manifest.repos.find((candidate) => candidate.id === OVERLAY_ID)
+  assert.ok(target !== undefined)
+  const root = JSON.parse(await readFile(defaultManifestPath(), 'utf8'))
+  const entry = root.repos.find((candidate: { id: string }) => candidate.id === OVERLAY_ID)
+  entry.install.overlay = {
+    before: overlay.before ?? target.commitDate,
+    sha256: overlay.sha256 ?? createHash('sha256').update(OVERLAY_TEXT).digest('hex'),
+  }
+  const file = path.join(await tempDir('cmd-overlay'), 'manifest.json')
+  await writeFile(file, JSON.stringify(root, null, 2))
+  if (committed !== null)
+    await writeTree(h.corpusDir, { [`${OVERLAY_ID}/package-lock.json`]: committed })
+  return file
+}
+
+test('every action but lock refuses a committed lockfile that is missing, edited or for another pin, before anything runs', async () => {
+  const cases: [string, { before?: string; sha256?: string }, string | null, RegExp][] = [
+    ['missing', {}, null, /not there/],
+    ['edited', { sha256: 'c'.repeat(64) }, OVERLAY_TEXT, /sha256/],
+    ['re-pinned', { before: '2026-01-01T00:00:00Z' }, OVERLAY_TEXT, /commit date/],
+  ]
+  for (const [, overlay, committed, message] of cases) {
+    for (const action of ['fetch', 'install', 'gate']) {
+      const deps = fakeDeps(() => finished(0))
+      const h = await setup({ deps })
+      h.env.manifestPath = await overlayManifest(h, overlay, committed)
+      assert.equal(await h.run(action, OVERLAY_ID), 1, action)
+      assert.match(text(h.err), message)
+      assert.match(text(h.err), new RegExp(`corpus lock ${OVERLAY_ID}`))
+      assert.equal(deps.calls.length, 0, 'nothing ran')
+    }
+  }
+})
+
+test('a committed lockfile that matches lets the action go on, and lock never asks for it', async () => {
+  const good = await setup({ deps: fakeDeps(() => finished(22, '', 'curl: (22) 404')) })
+  good.env.manifestPath = await overlayManifest(good)
+  assert.equal(await good.run('fetch', OVERLAY_ID, '--verify-only'), 1)
+  assert.match(text(good.err), /HARNESS_CORPUS_FETCH_FAILED/, 'it got as far as the download')
+  const waiting = await setup({ deps: fakeDeps(() => finished(22, '', 'curl: (22) 404')) })
+  waiting.env.manifestPath = await overlayManifest(waiting, { sha256: 'c'.repeat(64) }, null)
+  assert.equal(await waiting.run('lock', OVERLAY_ID), 1)
+  assert.match(text(waiting.err), /HARNESS_CORPUS_FETCH_FAILED/, 'lock got as far as the download')
+})
+
 test('pin leaves the manifest as it was when a repository stops, and says so', async () => {
   const dir = await tempDir('cmd-pin')
   const copy = path.join(dir, 'manifest.json')
@@ -522,6 +577,35 @@ test('an id that is not in the manifest is a usage error, exit 2', async () => {
   const h = await setup()
   assert.equal(await h.run('flaky', 'no-such-repo'), 2)
   assert.match(text(h.err), /no corpus repository or subject "no-such-repo"/)
+})
+
+test('flaky, self-diff and gate take one subject of a repository whose other subject has no runs', async () => {
+  // A two-subject repository; only its second subject has runs, copied from a one-subject repo's
+  // (running it would run its prepare step).
+  const two = manifest.repos.find((candidate) => candidate.id === 'styled-components')
+  assert.ok(two)
+  const [other, first] = two.subjects
+  assert.ok(first && other)
+  const plan: Plan = () =>
+    Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`t${i}`, 'passed' as const]))
+  const h = await setup({ plan })
+  await recordInstall(h)
+  await recordInstall(h, true, two)
+  await h.run('run', SUBJECT, '--runs', '3')
+  await cp(path.join(h.paths.runs, SUBJECT), path.join(repoPaths(h.work, two).runs, first.id), {
+    recursive: true,
+  })
+  assert.equal(await h.run('flaky', other.id), 1, 'a subject with no runs is still refused')
+  assert.equal(await h.run('flaky', first.id), 0)
+  assert.match(text(h.out), new RegExp(`${first.id}: 0 flaky of 100 tests`))
+  assert.equal(await h.run('self-diff', first.id, '--today', TODAY), 0)
+  const out = path.join(h.work, 'g0.json')
+  assert.equal(await h.run('gate', first.id, '--today', TODAY, '--out', out), 0)
+  const report = JSON.parse(await readFile(out, 'utf8'))
+  assert.deepEqual(
+    report.subjects.map((row: { subject: string }) => row.subject),
+    [first.id],
+  )
 })
 
 /** The runs a candidate test needs: reference runs on disk, a flaky list, a candidate that fails `b`. */

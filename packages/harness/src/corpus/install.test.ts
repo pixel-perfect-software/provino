@@ -1,14 +1,16 @@
 // T12.9's installer with a fake package manager: the plan for each manager, the environment, the
 // tree fingerprint, `installRepo` and the offline re-install. No network, no real install.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
 import { compareStrings } from '../internal/guards.ts'
-import { digestFile } from './fetch.ts'
+import { defaultDeps } from './deps.ts'
+import { digestFile, indexTarball, rememberedEntries, sha256OfFile } from './fetch.ts'
 import {
   describeFingerprintDiff,
   findNodeModules,
@@ -17,10 +19,13 @@ import {
   installEnv,
   installPlan,
   installRepo,
+  lockRepo,
   readInstallRecord,
+  readRepoRc,
   reinstallOffline,
 } from './install.ts'
-import { repoPaths } from './paths.ts'
+import type { CorpusRepo } from './manifest.ts'
+import { type RepoPaths, repoPaths } from './paths.ts'
 import type { IsolationHost } from './sandbox.ts'
 import {
   type Call,
@@ -30,6 +35,7 @@ import {
   finished,
   makeRepo,
   makeSubject,
+  makeTarball,
   SEATBELT_HOST,
   tempDir,
   writeTree,
@@ -38,6 +44,10 @@ import {
 /** The macOS host with its own lock root, so no test writes pnpm's lock directories into the real temp root. */
 async function seatbeltHost(): Promise<IsolationHost> {
   return { ...SEATBELT_HOST, lockRoot: await tempDir('lock-root') }
+}
+
+function repoOf(name: 'npm' | 'pnpm' | 'yarn', version: string, lockfile: string) {
+  return makeRepo({ install: { name, version, lockfile } })
 }
 
 const NOW = () => new Date('2026-11-12T10:00:00Z')
@@ -161,12 +171,91 @@ test('Yarn classic is frozen with scripts off, Berry is immutable', async () => 
     '--ignore-scripts',
     '--non-interactive',
   ])
+  assert.ok(classic.args.includes('--no-default-rc'), 'the walk up from the work dir is cut')
   assert.ok(classic.args.includes('--offline'))
   const berry = installPlan(
     makeRepo({ install: { name: 'yarn', version: '4.5.0', lockfile: 'yarn.lock' } }),
     { workRoot: '/work', offline: false },
   )
   assert.deepEqual(berry.args, ['yarn@4.5.0', 'install', '--immutable'])
+})
+
+test("Yarn classic gets the repository's root rc files, and no other manager does", async () => {
+  // Yarn 1.22.22 getRcConfigForCwd: `--no-default-rc` skips the walk, `--use-yarnrc` still loads one file.
+  const classic = repoOf('yarn', '1.22.22', 'yarn.lock')
+  const rc = {
+    yarnrc: '/work/demo/src/.yarnrc',
+    npmrc: { 'package-lock': 'false', 'save-exact': 'true' },
+  }
+  const plan = installPlan(classic, { workRoot: '/work', offline: true, rc })
+  assert.deepEqual(plan.rcArgs, ['--no-default-rc', '--use-yarnrc', '/work/demo/src/.yarnrc'])
+  assert.deepEqual(plan.args.slice(5, 8), plan.rcArgs.slice(0), 'after the fixed flags')
+  assert.equal(plan.env.npm_config_package_lock, 'false')
+  assert.equal(plan.env.npm_config_save_exact, 'true')
+  assert.equal(plan.env.npm_config_offline, 'true', "our own settings win over the repository's")
+  const bare = installPlan(classic, { workRoot: '/work', offline: false, rc: { npmrc: {} } })
+  assert.deepEqual(bare.rcArgs, ['--no-default-rc'])
+  for (const [name, version, lockfile] of [
+    ['yarn', '4.5.0', 'yarn.lock'],
+    ['pnpm', '12.4.2', 'pnpm-lock.yaml'],
+    ['npm', '11.19.1', 'package-lock.json'],
+  ] as const) {
+    const other = installPlan(repoOf(name, version, lockfile), {
+      workRoot: '/work',
+      offline: false,
+      rc,
+    })
+    assert.deepEqual(other.rcArgs, [], name)
+    assert.ok(
+      !other.args.some((arg) => arg.startsWith('--use-yarnrc') || arg === '--no-default-rc'),
+      name,
+    )
+    assert.equal(other.env.npm_config_package_lock, undefined, name)
+  }
+})
+
+test("readRepoRc reads the root .yarnrc's path and the .npmrc's plain keys", async () => {
+  const repo = makeRepo()
+  const { paths } = await workWithTree(repo, {
+    '.yarnrc': 'ignore-engines true\n',
+    '.npmrc':
+      '; note\n# note\npackage-lock=false\n save-exact = true \nregistry=$' +
+      '{REGISTRY}\n@scope:registry=https://x.test/\n//x.test/:_authToken=abc\n',
+  })
+  assert.deepEqual(await readRepoRc(paths.src), {
+    yarnrc: path.join(paths.src, '.yarnrc'),
+    npmrc: { 'package-lock': 'false', 'save-exact': 'true' },
+  })
+  const none = await workWithTree(makeRepo({ id: 'plain' }))
+  assert.deepEqual(await readRepoRc(none.paths.src), { npmrc: {} })
+})
+
+test('Yarn classic installs and rebuilds with the repository rc files, online and offline', async () => {
+  const repo = makeRepo({
+    install: { name: 'yarn', version: '1.22.22', lockfile: 'yarn.lock' },
+    rebuild: ['esbuild'],
+  })
+  const { work, paths } = await workWithTree(repo, {
+    '.yarnrc': 'ignore-engines true\n',
+    '.npmrc': 'package-lock=false\n',
+  })
+  const deps = fakeDeps(async (call: Call) => {
+    if (call.command === 'du') return finished(0, '1\tx')
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  await installRepo(repo, { workRoot: work, deps, isolation: await seatbeltHost(), now: NOW })
+  await reinstallOffline(repo, { workRoot: work, deps, isolation: await seatbeltHost(), now: NOW })
+  const yarnrc = path.join(paths.src, '.yarnrc')
+  const runs = deps.calls.filter((call) => call.command !== 'du')
+  assert.equal(runs.length, 4)
+  for (const run of runs) {
+    const args = run.args
+    assert.ok(args.includes('--no-default-rc'))
+    assert.equal(args[args.indexOf('--use-yarnrc') + 1], yarnrc)
+    assert.equal(run.options.env.npm_config_package_lock, 'false')
+  }
+  assert.ok(runs[3]?.args.includes('rebuild'))
 })
 
 test("the manifest's extra install flags are appended, and one that is not a flag is refused", async () => {
@@ -422,12 +511,16 @@ test('readInstallRecord is undefined for no file or a malformed one', async () =
 })
 
 /** Installs through the fake, so there is a record to re-install against. */
-async function installed(repo = makeRepo()) {
-  const { work, paths } = await workWithTree(repo)
+async function installed(
+  repo = makeRepo(),
+  committed: Record<string, string> = {},
+  madeByInstall: Record<string, string> = {},
+) {
+  const { work, paths } = await workWithTree(repo, committed)
   const files = { 'node_modules/dep/index.js': 'one' }
   const reinstall = async (content = files['node_modules/dep/index.js']) => {
     await installRunner(paths.src, '30.5.2')
-    await writeTree(paths.src, { 'node_modules/dep/index.js': content })
+    await writeTree(paths.src, { 'node_modules/dep/index.js': content, ...madeByInstall })
   }
   const first = fakeDeps(async (call: Call) => {
     if (call.command === 'du') return finished(0, '1\tx')
@@ -472,6 +565,94 @@ test('the offline re-install deletes node_modules, runs in the sandbox and check
   assert.equal(call?.options.env.npm_config_offline, 'true')
   const stored = await readInstallRecord(repo, work)
   assert.equal(stored?.offline?.ok, true)
+})
+
+/** What the repository commits under a `node_modules`, a fixture no install makes again. */
+const COMMITTED = {
+  'fixtures/x/node_modules/pkg/index.js': 'committed',
+  'fixtures/x/node_modules/pkg/lib/deep.js': 'deep',
+}
+
+/** The tarball of `files` and the index fetch writes beside it, put where the re-install reads them. */
+async function placeTarball(paths: RepoPaths, files: Record<string, string>): Promise<void> {
+  await copyFile(await makeTarball(await tempDir('install-tarball'), files), paths.tarball)
+  await indexTarball(paths.tarball, await sha256OfFile(paths.tarball), defaultDeps, process.env)
+}
+
+/** Runs the offline re-install with a fake install that checks what is left of the tree first. */
+async function reinstallChecking(
+  { repo, work, reinstall }: Awaited<ReturnType<typeof installed>>,
+  before: () => Promise<void>,
+  log: (line: string) => void = () => {},
+) {
+  const deps = fakeDeps(async () => {
+    await before()
+    await reinstall()
+    return finished(0)
+  })
+  return reinstallOffline(repo, {
+    workRoot: work,
+    deps,
+    isolation: await seatbeltHost(),
+    now: NOW,
+    log,
+  })
+}
+
+test("the offline re-install keeps the node_modules files the tarball holds, and deletes the install's beside them", async () => {
+  const made = 'fixtures/x/node_modules/pkg/built.js'
+  const state = await installed(makeRepo(), COMMITTED, { [made]: 'built' })
+  const { paths, record } = state
+  await placeTarball(paths, { 'package.json': '{}', 'package-lock.json': '{}', ...COMMITTED })
+  const outcome = await reinstallChecking(state, async () => {
+    await assert.rejects(readFile(path.join(paths.src, made)), 'the install made it: gone')
+    await assert.rejects(readFile(path.join(paths.src, 'node_modules/dep/index.js')), 'gone')
+    for (const [name, text] of Object.entries(COMMITTED)) {
+      assert.equal(await readFile(path.join(paths.src, name), 'utf8'), text)
+    }
+  })
+  assert.equal(outcome.fingerprint, record.fingerprint)
+})
+
+test('an index that lists files alone still protects the files and the directories above them', async () => {
+  const state = await installed(makeRepo(), COMMITTED)
+  const { paths } = state
+  // `tar` given only the files writes no directory entries.
+  const dir = await tempDir('install-files-only')
+  const top = 'demo-abcdef0'
+  await writeTree(path.join(dir, top), COMMITTED)
+  const names = Object.keys(COMMITTED).map((name) => `${top}/${name}`)
+  const made = spawnSync('tar', ['-czf', paths.tarball, '-C', dir, ...names], { encoding: 'utf8' })
+  assert.equal(made.status, 0, made.stderr)
+  await indexTarball(paths.tarball, await sha256OfFile(paths.tarball), defaultDeps, process.env)
+  const entries = await rememberedEntries(paths.tarball)
+  assert.ok(entries?.has('fixtures/x/node_modules/pkg/index.js'))
+  assert.ok(!entries?.has('fixtures/x'), 'the index holds no directory entry')
+  await reinstallChecking(state, async () => {
+    for (const [name, text] of Object.entries(COMMITTED)) {
+      assert.equal(await readFile(path.join(paths.src, name), 'utf8'), text)
+    }
+  })
+})
+
+test('with no tarball index the whole node_modules directories go, and a line says committed files are not protected', async () => {
+  const state = await installed(makeRepo(), COMMITTED)
+  const { paths } = state
+  const lines: string[] = []
+  await reinstallChecking(
+    state,
+    async () => {
+      for (const name of Object.keys(COMMITTED)) {
+        await assert.rejects(readFile(path.join(paths.src, name)), 'deleted with its directory')
+      }
+    },
+    (line) => lines.push(line),
+  ).catch((cause: unknown) => {
+    // The fingerprint then differs (the committed files are gone), which is the failure the line warns of.
+    assert.ok(hasCode('HARNESS_CORPUS_INSTALL_FAILED')(cause))
+  })
+  assert.equal(lines.length, 1)
+  assert.match(lines[0] ?? '', /committed node_modules files are not protected/)
 })
 
 test('an offline re-install that gives another tree fails, and the record says so', async () => {
@@ -804,4 +985,200 @@ test('the named differences stop at 20 and say how many more', () => {
   assert.equal(text.split('\n').length, 21)
   assert.ok(text.startsWith('removed node_modules/p00'))
   assert.ok(text.endsWith('... and 5 more'))
+})
+
+const sha256Of = (text: string): string => createHash('sha256').update(text).digest('hex')
+
+const REGISTRY_LOCK = JSON.stringify({
+  lockfileVersion: 3,
+  packages: {
+    '': {},
+    'node_modules/a': { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz' },
+  },
+})
+
+/** A work directory whose extracted tree has no lockfile, and a corpus directory that may hold one. */
+async function overlayWork(
+  committed: string | undefined,
+  extra: Partial<CorpusRepo['install']> = {},
+) {
+  const repo = makeRepo({
+    install: {
+      name: 'npm',
+      version: '11.19.1',
+      lockfile: 'package-lock.json',
+      overlay: { before: '2026-10-30T00:00:00Z', sha256: sha256Of(committed ?? '') },
+      ...extra,
+    },
+  })
+  const work = await tempDir('install-overlay')
+  const corpusDir = await tempDir('install-overlay-committed')
+  const paths = repoPaths(work, repo)
+  await writeTree(paths.src, { 'package.json': '{}' })
+  await writeFile(paths.srcMarker, `${repo.sha}\n`)
+  if (committed !== undefined) await writeTree(corpusDir, { 'demo/package-lock.json': committed })
+  return { repo, work, corpusDir, paths }
+}
+
+test('a repository with no lockfile and a committed one gets it copied into the tree before the frozen install', async () => {
+  const { repo, work, corpusDir, paths } = await overlayWork('{"lockfileVersion":3}')
+  let seen: string | undefined
+  const deps = fakeDeps(async (call) => {
+    if (call.command !== FAKE_COREPACK) return undefined
+    seen = await readFile(path.join(paths.src, 'package-lock.json'), 'utf8')
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  const record = await installRepo(repo, { workRoot: work, corpusDir, deps })
+  assert.equal(seen, '{"lockfileVersion":3}', 'the lockfile was in the tree when npm ran')
+  const install = deps.calls.find((call) => call.command === FAKE_COREPACK)
+  assert.deepEqual(install?.args.slice(0, 2), ['npm@11.19.1', 'ci'])
+  assert.ok(
+    install?.args.includes('--package-lock=true'),
+    "the repository's own package-lock=false must not make npm ignore the committed file",
+  )
+  assert.equal(record.overlaySha256, repo.install.overlay?.sha256, 'the record knows the overlay')
+  assert.deepEqual(await readInstallRecord(repo, work), record)
+})
+
+test('an install made from another lockfile counts as not installed', async () => {
+  const { repo, work, corpusDir, paths } = await overlayWork('{"lockfileVersion":3}')
+  const deps = fakeDeps(async (call) => {
+    if (call.command !== FAKE_COREPACK) return undefined
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  await installRepo(repo, { workRoot: work, corpusDir, deps })
+  const relocked = {
+    ...repo,
+    install: {
+      ...repo.install,
+      overlay: { before: '2026-10-30T00:00:00Z', sha256: 'b'.repeat(64) },
+    },
+  }
+  assert.equal(await readInstallRecord(relocked, work), undefined)
+})
+
+test('an overlay whose file is not committed, or was edited, is refused and runs nothing', async () => {
+  const missing = await overlayWork(undefined)
+  const deps = fakeDeps(() => finished(0))
+  await assert.rejects(
+    installRepo(missing.repo, { workRoot: missing.work, corpusDir: missing.corpusDir, deps }),
+    (error: unknown) =>
+      hasCode('HARNESS_CORPUS_MANIFEST_INVALID')(error) && /corpus lock demo/.test(String(error)),
+  )
+  const edited = await overlayWork('{"lockfileVersion":3}')
+  await writeFile(path.join(edited.corpusDir, 'demo', 'package-lock.json'), '{"lockfileVersion":2}')
+  await assert.rejects(
+    installRepo(edited.repo, { workRoot: edited.work, corpusDir: edited.corpusDir, deps }),
+    (error: unknown) =>
+      hasCode('HARNESS_CORPUS_MANIFEST_INVALID')(error) && /corpus lock demo/.test(String(error)),
+  )
+  assert.equal(deps.calls.length, 0)
+})
+
+function lockingDeps(paths: { src: string }, lock = REGISTRY_LOCK, onRun?: () => Promise<void>) {
+  return fakeDeps(async (call) => {
+    if (call.command !== FAKE_COREPACK) return undefined
+    await onRun?.()
+    await writeFile(path.join(paths.src, 'package-lock.json'), lock)
+    return finished(0)
+  })
+}
+
+test('lockRepo resolves from the registry alone: pinned flags last, empty user and global config, the repository .npmrc set aside', async () => {
+  const { repo, work, corpusDir, paths } = await overlayWork(undefined, {
+    args: ['--legacy-peer-deps'],
+  })
+  await writeFile(path.join(paths.src, '.npmrc'), 'registry=https://example.invalid/\n')
+  let npmrcDuring: boolean | undefined
+  const deps = lockingDeps(paths, REGISTRY_LOCK, async () => {
+    npmrcDuring = await stat(path.join(paths.src, '.npmrc')).then(
+      () => true,
+      () => false,
+    )
+  })
+  const target = await lockRepo(repo, { workRoot: work, corpusDir, deps })
+  assert.equal(target, path.join(corpusDir, 'demo', 'package-lock.json'))
+  assert.equal(await readFile(target, 'utf8'), REGISTRY_LOCK)
+  assert.equal(npmrcDuring, false, 'npm did not see the repository .npmrc')
+  assert.equal(
+    await readFile(path.join(paths.src, '.npmrc'), 'utf8'),
+    'registry=https://example.invalid/\n',
+  )
+  const call = deps.calls.find((candidate) => candidate.command === FAKE_COREPACK)
+  const args = call?.args ?? []
+  assert.deepEqual(args.slice(0, 3), ['npm@11.19.1', 'install', '--legacy-peer-deps'])
+  assert.deepEqual(args.slice(3, 8), [
+    '--package-lock-only',
+    '--ignore-scripts',
+    '--package-lock=true',
+    '--no-audit',
+    '--no-fund',
+  ])
+  assert.ok(args.includes('--before=2026-10-30T00:00:00Z'))
+  assert.ok(args.includes('--registry=https://registry.npmjs.org/'))
+  const userconfig = args.find((arg) => arg.startsWith('--userconfig='))
+  const globalconfig = args.find((arg) => arg.startsWith('--globalconfig='))
+  assert.ok(userconfig !== undefined && globalconfig !== undefined)
+  for (const flag of [userconfig, globalconfig]) {
+    assert.equal(await readFile(flag.slice(flag.indexOf('=') + 1), 'utf8'), '', 'an empty file')
+  }
+  await assert.rejects(stat(path.join(paths.src, 'package-lock.json')), { code: 'ENOENT' })
+})
+
+test('lockRepo refuses a lockfile that names a package from anywhere but the registry', async () => {
+  for (const resolved of [
+    'git+ssh://git@host/x.git#abc',
+    'https://example.invalid/a.tgz',
+    'file:../a',
+  ]) {
+    const { repo, work, corpusDir, paths } = await overlayWork(undefined)
+    const lock = JSON.stringify({
+      packages: { '': {}, 'node_modules/a': { version: '1.0.0', resolved } },
+    })
+    await assert.rejects(
+      lockRepo(repo, { workRoot: work, corpusDir, deps: lockingDeps(paths, lock) }),
+      (error: unknown) =>
+        hasCode('HARNESS_CORPUS_INSTALL_FAILED')(error) && String(error).includes('node_modules/a'),
+    )
+    await assert.rejects(stat(path.join(corpusDir, 'demo', 'package-lock.json')), {
+      code: 'ENOENT',
+    })
+  }
+})
+
+test('lockRepo refuses a repository with no overlay, a missing tree and a failed npm', async () => {
+  const { repo, work, corpusDir } = await overlayWork(undefined)
+  const deps = fakeDeps(() => finished(1, '', 'ETARGET'))
+  await assert.rejects(
+    lockRepo(makeRepo(), { workRoot: work, corpusDir, deps }),
+    /no install.overlay/,
+  )
+  await assert.rejects(
+    lockRepo(repo, { workRoot: work, corpusDir, deps }),
+    (error: unknown) =>
+      hasCode('HARNESS_CORPUS_INSTALL_FAILED')(error) && String(error).includes('ETARGET'),
+  )
+  await assert.rejects(
+    lockRepo(repo, { workRoot: await tempDir('lock-none'), corpusDir, deps }),
+    hasCode('HARNESS_CORPUS_NOT_INSTALLED'),
+  )
+})
+
+test('lockRepo leaves an installed tree and its lockfile alone and says to clean it first', async () => {
+  const { repo, work, corpusDir, paths } = await overlayWork('{"lockfileVersion":3}')
+  await writeFile(path.join(paths.src, 'package-lock.json'), '{"lockfileVersion":3}')
+  await writeFile(paths.installRecord, '{}\n')
+  const deps = fakeDeps(() => finished(0))
+  await assert.rejects(
+    lockRepo(repo, { workRoot: work, corpusDir, deps }),
+    (error: unknown) =>
+      hasCode('HARNESS_CORPUS_INSTALL_FAILED')(error) && /corpus clean demo/.test(String(error)),
+  )
+  assert.equal(
+    await readFile(path.join(paths.src, 'package-lock.json'), 'utf8'),
+    '{"lockfileVersion":3}',
+  )
+  assert.equal(deps.calls.length, 0)
 })

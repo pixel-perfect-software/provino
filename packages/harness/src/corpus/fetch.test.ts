@@ -350,3 +350,18 @@ test('a damaged remembered check is made again', async () => {
   assert.deepEqual(again.problems, [])
   assert.equal(deps.calls.filter((call) => call.args.includes('-tzf')).length, 2)
 })
+
+test('a repository whose lockfile is committed here needs none in the tarball, and fetch does not look for the committed one', async () => {
+  const work = await tempDir('fetch-overlay')
+  const repo = makeRepo({
+    tarballSha256: sha,
+    install: {
+      name: 'npm',
+      version: '11.19.1',
+      lockfile: 'committed-only.json',
+      overlay: { before: '2026-10-30T00:00:00Z', sha256: 'a'.repeat(64) },
+    },
+  })
+  const result = await fetchRepo(repo, { workRoot: work, verifyOnly: true, deps: curlDeps() })
+  assert.deepEqual(result.problems, [])
+})
