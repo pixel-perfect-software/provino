@@ -439,6 +439,17 @@ const SELECTIONS: readonly (readonly [
     WITH_CUSTOM_RUNNER,
     ['--ignoreProjects', 'lint'],
   ],
+  // Jest lists the files before it loads any runner (`runJest` returns after `--listTests`).
+  [
+    "--listTests lists a project's files without loading its custom runner",
+    WITH_CUSTOM_RUNNER,
+    ['--ignoreProjects', 'unit', '--listTests'],
+  ],
+  [
+    '--listTests of a selected project with a custom runner',
+    WITH_CUSTOM_RUNNER,
+    ['--selectProjects', 'lint', '--listTests'],
+  ],
 ]
 
 describe('--selectProjects and --ignoreProjects (D69) against Jest 30.5.2', () => {

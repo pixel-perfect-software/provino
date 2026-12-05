@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "cli/light-runner-setup-throws",
+  "files": [
+    {
+      "file": "a.test.ts",
+      "status": "crashed",
+      "fileError": {
+        "message": "● Test suite failed to run\n\n    The setup failed on its first call",
+        "userFrame": "<root>/setup-throws.ts:4:42"
+      },
+      "tests": []
+    },
+    {
+      "file": "b.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "b.test.ts",
+            "path": [
+              "b: the first setup's default export was called 2 time(s), the second's 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "stderr": "FAIL ./a.test.ts\n  ● Test suite failed to run\n    The setup failed on its first call\nPASS ./b.test.ts\nTest Suites: 1 failed, 1 passed, 2 total\nTests:       1 passed, 1 total\nSnapshots:   0 total",
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 1,
+        "numFailedTests": 0,
+        "numPassedTestSuites": 1,
+        "numPassedTests": 1,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 0,
+        "numRuntimeErrorTestSuites": 1,
+        "numTodoTests": 0,
+        "numTotalTestSuites": 2,
+        "numTotalTests": 1,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": false,
+        "testResults": [
+          {
+            "assertionResults": [],
+            "coverage": {},
+            "endTime": "<time>",
+            "message": "  ● Test suite failed to run\n\n    The setup failed on its first call\n\n      2 | export default function throwsOnce() {\n      3 |   globalThis.throwCalls = (globalThis.throwCalls ?? 0) + 1\n    > 4 |   if (globalThis.throwCalls === 1) throw new Error('The setup failed on its first call')\n        |                                          ^\n      5 | }\n      6 |\n\n<frames>\n",
+            "name": "<root>/a.test.ts",
+            "startTime": "<time>",
+            "status": "failed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failureMessages": [],
+                "fullName": "b: the first setup's default export was called 2 time(s), the second's 2",
+                "numPassingAsserts": 0,
+                "status": "passed",
+                "title": "b: the first setup's default export was called 2 time(s), the second's 2"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/b.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}

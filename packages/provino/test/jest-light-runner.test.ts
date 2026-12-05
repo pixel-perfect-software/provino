@@ -6,7 +6,9 @@
 // (`cli/light-runner-no-timeout`), nor from a test's or a hook's own timeout argument, and its `jest`
 // object has no `setTimeout` (`cli/light-runner-explicit-timeout`). It imports each setup file once
 // per worker, calls a function default export, and drops the hooks one registers
-// (`cli/light-runner-setup-files`).
+// (`cli/light-runner-setup-files`); a setup that throws fails its file and the next file runs every
+// setup file again (`cli/light-runner-setup-throws`); a serializer the setup adds applies to every
+// file, one a test file adds to that file alone (`cli/light-runner-setup-serializer`).
 import { strict as assert } from 'node:assert'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -110,6 +112,32 @@ describe('a Jest config with runner: jest-light-runner, against the light runner
 
   it('cli/light-runner-setup-files: a setup file runs once per worker, its default export is called, its hooks are dropped', async () => {
     const id = 'cli/light-runner-setup-files'
+    const run = await provinoOn(id, { parent: PARENT })
+    assertLightRunnerRun(
+      id,
+      run,
+      testsOf(run.fixture.golden.observed?.json?.['.harness-out/jest.json']).map(({ title }) => ({
+        numPassingAsserts: 1,
+        fullName: title,
+      })),
+    )
+  })
+
+  it('cli/light-runner-setup-throws: a setup that throws fails its file, and the next file sets the worker up again from the first setup file', async () => {
+    const id = 'cli/light-runner-setup-throws'
+    const run = await provinoOn(id, { parent: PARENT })
+    assertLightRunnerRun(
+      id,
+      run,
+      testsOf(run.fixture.golden.observed?.json?.['.harness-out/jest.json']).map(({ title }) => ({
+        numPassingAsserts: 1,
+        fullName: title,
+      })),
+    )
+  })
+
+  it('cli/light-runner-setup-serializer: a serializer the setup adds applies to every file, one a test file adds to that file alone', async () => {
+    const id = 'cli/light-runner-setup-serializer'
     const run = await provinoOn(id, { parent: PARENT })
     assertLightRunnerRun(
       id,

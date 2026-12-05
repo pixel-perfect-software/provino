@@ -572,9 +572,11 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     const noneSelected = selecting && neutrals.length === 0
     if (selecting) await writeOut(selectionMessage(read.neutral, neutrals, selection))
     // A project's own errors (a runner Provino doesn't run) refuse the run only when it runs:
-    // `--clearCache` loads no runner either.
+    // `--clearCache` loads no runner, and `--listTests` lists the files before any runner loads
+    // (`runJest` returns after the listing; `TestScheduler` loads the runners).
     if (
       request.mode !== 'clear-cache' &&
+      request.mode !== 'list-files' &&
       report(
         neutrals.flatMap((neutral) => read.projectErrors[read.neutral.indexOf(neutral)] ?? []),
         stderr,

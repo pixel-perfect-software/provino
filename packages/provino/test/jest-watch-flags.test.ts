@@ -7,6 +7,7 @@
 // `detect-open-handles`) are `jest-watch.test.ts`'s.
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { afterAll, describe, it } from 'provino'
 import { commitAll, initRepo } from './hermetic-git.ts'
 import { jestConfigJson, makeProject, passing } from './support.ts'
@@ -222,4 +223,49 @@ describe('provino jest --watchAll --detectOpenHandles', () => {
     assert.equal(await watch.end(), 0)
     assert.doesNotMatch(watch.terminal.text, /open handle/)
   })
+})
+
+describe('provino jest --watchAll on a jest-light-runner project', () => {
+  // Each run appends the pid it ran in. jest-light-runner runs in Jest's own process only when
+  // `maxWorkers` is 1 (`-i`); `--detectOpenHandles` alone leaves it in worker threads, which it
+  // starts again for each run, so no module a test imports outlives its run.
+  const pidTest = (name: string): string =>
+    "const { appendFileSync } = require('node:fs')\n" +
+    "const { join } = require('node:path')\n" +
+    `test(${JSON.stringify(name)}, () => { appendFileSync(join(__dirname, '..', 'pids.txt'), \`\${process.pid}\\n\`) })\n`
+  const runner = fileURLToPath(import.meta.resolve('jest-light-runner'))
+  const pidsOf = async (path: string): Promise<readonly number[]> =>
+    (await readFile(path, 'utf8')).trim().split('\n').map(Number)
+
+  it('--detectOpenHandles runs each run in a worker, not in this process', timeout, async () => {
+    const watch = await watching(
+      ['--watchAll', '--detectOpenHandles'],
+      { 'tests/pid.test.js': pidTest('notes its pid') },
+      { runner },
+    )
+    await until(watch.terminal, /^Tests:/gm, 1)
+    await watch.save('tests/pid.test.js', pidTest('notes its pid again'))
+    await until(watch.terminal, /^Tests:/gm, 2)
+    assert.equal(await watch.end(), 0)
+    const pids = await pidsOf(watch.project.path('pids.txt'))
+    assert.equal(pids.length, 2)
+    assert.ok(!pids.includes(process.pid), 'no run went in band')
+  })
+
+  it(
+    '-i runs each run in this process, as the light runner does for maxWorkers 1',
+    timeout,
+    async () => {
+      const watch = await watching(
+        ['--watchAll', '-i'],
+        { 'tests/pid.test.js': pidTest('notes its pid') },
+        { runner },
+      )
+      await until(watch.terminal, /^Tests:/gm, 1)
+      await watch.save('tests/pid.test.js', pidTest('notes its pid again'))
+      await until(watch.terminal, /^Tests:/gm, 2)
+      assert.equal(await watch.end(), 0)
+      assert.deepEqual(await pidsOf(watch.project.path('pids.txt')), [process.pid, process.pid])
+    },
+  )
 })

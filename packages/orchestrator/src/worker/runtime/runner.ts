@@ -858,9 +858,15 @@ export function createRuntimeRunner(): WorkerRunner {
     // file starts, outside its collection (a hook one declares is dropped, as circus's
     // `resetState()` before each test file drops it), and a function default export is called and
     // awaited (`cli/light-runner-setup-files`). One that throws fails the file, and the next file
-    // tries again (Node keeps the module's error).
+    // sets the worker up again from the first setup file, calling every default export again, as
+    // `run` calls `initialSetup` again while its `projectState` is unset
+    // (`cli/light-runner-setup-throws`). A snapshot serializer the setup files add
+    // (`expect.addSnapshotSerializer`) is the worker's too: the light runner keeps the list its
+    // setup left (`projectSnapshotSerializers`) for every file, so it is added again to each later
+    // file's state, ahead of the project's, as it was tried (`cli/light-runner-setup-serializer`).
     const setupPerWorker = policy.module.engine === 'native'
     let workerSetUp = false
+    let setupSerializers: readonly SnapshotPlugin[] = []
     const runSetupFiles = async (files: FileRegistry, paths: readonly string[]): Promise<void> => {
       if (!setupPerWorker) {
         for (const setup of paths) {
@@ -903,8 +909,19 @@ export function createRuntimeRunner(): WorkerRunner {
         for (const serializer of [...policy.snapshot.serializers].reverse()) {
           snapshotState.addSerializer(pluginOf(await files.import(serializer)))
         }
+        if (workerSetUp) {
+          for (const plugin of [...setupSerializers].reverse()) snapshotState.addSerializer(plugin)
+        }
       }
+      const before = snapshotState?.serializers.length ?? 0
       await runSetupFiles(files, config.setupFilesAfterEnv)
+      if (setupPerWorker && !workerSetUp && snapshotState !== undefined) {
+        // `addSerializer` puts a serializer first, so the ones the setup added lead the list.
+        setupSerializers = snapshotState.serializers.slice(
+          0,
+          snapshotState.serializers.length - before,
+        )
+      }
       workerSetUp = setupPerWorker
       if (shared) {
         files.invalidate(path)

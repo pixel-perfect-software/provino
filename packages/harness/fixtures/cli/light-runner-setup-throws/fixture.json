@@ -1,0 +1,18 @@
+{
+  "description": "A project whose Jest config names `runner: 'jest-light-runner'` and two `setupFilesAfterEnv` files: the first's default export counts its calls, the second's throws on its first call only. The light runner sets a worker up when its first test file starts and keeps nothing of a setup that threw, so that file fails and the next file sets up again from the first setup file: its default export is called a second time. Two test files on one worker (`-w 1`): each title says what the file saw. Read by `provino`'s `jest-light-runner.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "runner": "jest-light-runner",
+      "setupFilesAfterEnv": ["<rootDir>/setup-count.ts", "<rootDir>/setup-throws.ts"]
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

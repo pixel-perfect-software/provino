@@ -101,6 +101,18 @@ function isInteractive(stream: object, env: EnvVars): boolean {
   return Reflect.get(stream, 'isTTY') === true && env.TERM !== 'dumb' && !isCi(env)
 }
 
+/**
+ * Whether every project loads its files with Node's own `import()` (the policy's `module.engine`
+ * is `native`: a jest-light-runner project). The light runner ignores the scheduler's in-band
+ * answer and runs in Jest's own process only when `maxWorkers` is 1 (jest-light-runner 0.8.2's
+ * `index.js` L26-L31: `-i`, `-w 1`), so `--detectOpenHandles` alone leaves its files in worker
+ * threads, which its pool, destroyed after each run, starts fresh. In this process Node's module
+ * cache would keep every module a test imports from one run to the next.
+ */
+function nativeEngineOnly(projects: readonly ResolvedProject[]): boolean {
+  return projects.every((project) => project.policy.module.engine === 'native')
+}
+
 /** A run's file filters: the patterns a key set (`p`), or the paths `--runTestsByPath` named. */
 function fileFiltersOf(globalConfig: JestGlobalConfig, request: RunRequest): readonly FileFilter[] {
   // As Jest: `p` sets `testPathPatterns` only (`updateGlobalConfig.ts`), and `SearchSource.ts`
@@ -140,7 +152,9 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
     // Jest runs in band for `--detectOpenHandles` whatever else it says (`shouldRunInBand`), watch
     // included, and prints no handles there: @jest/core collects them in `runJest` but only the
     // run without watch prints them (cli/index.ts L124-L133; watch.ts never reads them).
-    ...(globalConfig.runInBand || globalConfig.detectOpenHandles ? { runInBand: true } : {}),
+    ...(globalConfig.runInBand || (globalConfig.detectOpenHandles && !nativeEngineOnly(projects))
+      ? { runInBand: true }
+      : {}),
     isRelevant: (path) => jestWatchPathIsValid(globalConfig, path),
     ...(ignorePatterns.length === 0 ? {} : { ignorePatterns }),
     ...(command.changes === undefined ? {} : { changes: command.changes }),
