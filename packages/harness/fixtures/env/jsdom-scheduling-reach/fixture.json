@@ -1,5 +1,5 @@
 {
-  "description": "What a jsdom file's code reaches when it schedules work: no setImmediate or MessageChannel on its global (so a scheduler picked as a package loads falls back to setTimeout), while jsdom's own FileReader, which calls setImmediate itself, still completes.",
+  "description": "What a jsdom file's code reaches when it schedules work: no setImmediate, clearImmediate or MessageChannel on its global (so a scheduler picked as a package loads falls back to setTimeout), also in a callback jsdom calls (an event listener, a FileReader's onload, a requestAnimationFrame callback), while jsdom's own code still finds Node's: its XMLHttpRequest ends a request from a setImmediate, and still does after the test assigns its own setImmediate, which jsdom never calls.",
   "runners": ["jest"],
   "config": {
     "jest": {

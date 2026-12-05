@@ -48,7 +48,7 @@ describe('timers on a Jest window environment, against Jest 30.5.2', () => {
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 
-  it("env/jsdom-scheduling-reach: a package picks setTimeout as its scheduler, and jsdom's own FileReader still completes", async () => {
+  it("env/jsdom-scheduling-reach: a package picks setTimeout as its scheduler, a callback jsdom calls finds no setImmediate, and jsdom's own XMLHttpRequest still ends its request", async () => {
     const id = 'env/jsdom-scheduling-reach'
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
@@ -71,6 +71,7 @@ describe('timers on a Jest window environment, against Jest 30.5.2', () => {
     'env/jsdom-shared-timer-flag',
     'env/jsdom-shared-timer-flag-nested',
     'env/jsdom-shared-hook-timer',
+    'env/jsdom-scheduling-reach',
     'env/jsdom-no-fetch',
   ]) {
     it(`${id}, in band (-i): the same outcome as with one worker`, async () => {

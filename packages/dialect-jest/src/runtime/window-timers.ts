@@ -13,7 +13,9 @@
 // a window file, captures the wrapper, the same one in every file, so the timers are no per-file
 // global (D129) and nothing is evaluated again for them. While a window file runs (`track`), the
 // wrapper notes each timer it hands out, with the stack that set it; when the window closes, the
-// file's timers still pending are cancelled.
+// file's timers still pending are cancelled. A window file's own code finds no `setImmediate` or
+// `clearImmediate` (`hideNodeScheduling` in `jest-environment.ts`, as Jest's window has none):
+// their wrappers serve jsdom's own code and the worker's.
 //
 // **Which timers are the file's** is read from that stack, outward from where the timer was set,
 // only when it is asked (a timer still pending at the end, or one whose callback sets another):

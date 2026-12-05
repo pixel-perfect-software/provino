@@ -5,10 +5,12 @@
 // (`new Class({ globalConfig, projectConfig }, { console, docblockPragmas, testPath })`), set up,
 // and its `global` populated onto the worker's own global (isolation `registry`; the realm
 // `context` tier waits for T2.8). `teardown` puts the worker's global back.
+import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { dirname, join, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
+  callerFileName,
   leakReport,
   linkWindowRoots,
   linkWindowToJSON,
@@ -166,49 +168,89 @@ const NODE_SCHEDULING_GLOBALS: readonly string[] = [
   'MessageChannel',
 ]
 
-/** Frames to read when asking who reads one of the scheduling globals. */
-const CALLER_FRAMES = 8
+/** Node's module cache, where the DOM package an environment loaded is found by its class. */
+const MODULE_CACHE: NodeJS.Dict<NodeJS.Module> = createRequire(import.meta.url).cache
 
-/** A frame inside an installed jsdom, wherever its package manager put it. */
-const JSDOM_FRAME = /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?jsdom[\\/]/
+/** Each `JSDOM` class's package root, with a trailing separator (`null`: not found), found once. */
+const domRoots = new WeakMap<object, string | null>()
 
 /**
- * Whether jsdom's own code is reading the global. In Jest jsdom is loaded in Node's own realm and
- * sees Node's `setImmediate` (its FileReader, XMLHttpRequest and document loading call it); here
- * it is loaded in the worker's realm, so the one reader that must still find them is its own.
+ * The root of the DOM package the environment actually loaded: the module whose `JSDOM` export is
+ * the class of the environment's `dom` (jest-environment-jsdom's, and every class built on it),
+ * and the nearest directory above it with a `package.json`. Read from Node's module cache, so it
+ * holds wherever the package is (pnpm's store, Yarn PnP's archives, a renamed or vendored copy).
+ * `undefined` for an environment with no `dom` of that shape.
  */
-function readByJsdom(): boolean {
-  const holder: { stack?: string } = {}
-  const limit = Error.stackTraceLimit
-  Error.stackTraceLimit = CALLER_FRAMES
-  try {
-    Error.captureStackTrace(holder, readByJsdom)
-    return JSDOM_FRAME.test(holder.stack ?? '')
-  } finally {
-    Error.stackTraceLimit = limit
+function domRootOf(environment: object): string | undefined {
+  const dom = ownValue(environment, 'dom')
+  if (typeof dom !== 'object' || dom === null) return undefined
+  const domClass: unknown = dom.constructor
+  if (typeof domClass !== 'function') return undefined
+  let root = domRoots.get(domClass)
+  if (root === undefined) {
+    root = moduleRootExporting(domClass)
+    domRoots.set(domClass, root)
+  }
+  return root ?? undefined
+}
+
+/** An own data property's value, read without running a getter. */
+function ownValue(target: object, key: string): unknown {
+  return Object.getOwnPropertyDescriptor(target, key)?.value
+}
+
+function moduleRootExporting(domClass: unknown): string | null {
+  for (const [file, module] of Object.entries(MODULE_CACHE)) {
+    const exported: unknown = module?.exports
+    if (typeof exported !== 'object' || exported === null) continue
+    if (ownValue(exported, 'JSDOM') === domClass) return packageRootOf(file)
+  }
+  return null
+}
+
+function packageRootOf(file: string): string | null {
+  let directory = dirname(file)
+  for (;;) {
+    if (existsSync(join(directory, 'package.json'))) return directory + sep
+    const parent = dirname(directory)
+    if (parent === directory) return null
+    directory = parent
   }
 }
 
+/** Whether a frame's file (a path, or a `file:` URL for an ES module) is under `root`. */
+function isUnder(file: string | undefined, root: string): boolean {
+  if (file === undefined) return false
+  return (file.startsWith('file:') ? fileURLToPath(file) : file).startsWith(root)
+}
+
 /**
- * Hides Node's scheduling globals from the file's own code and from packages that pick a scheduler
- * as they load, and keeps them for jsdom's. The snapshot's restore puts the descriptors back.
+ * Hides Node's scheduling globals from the file's code, as Jest's window has none, and keeps them
+ * for the DOM package's own code, which in Jest runs in Node's realm and reads Node's global (jsdom
+ * 26's XMLHttpRequest ends a request from a `setImmediate`). Each is an accessor that asks who
+ * read it: the one frame above the getter (`callerFileName`), so a test's callback jsdom calls (an
+ * event listener, a FileReader's `onload`, a `requestAnimationFrame` callback) is the test's and
+ * finds none. An assignment (a polyfill, a `jest.fn()`) is the test's, as on Jest's window: the
+ * test's code reads it from then on and the DOM package keeps Node's. The value kept is the one the
+ * global holds now, after `installWindowTimers`, so the DOM package's timers are the tracked
+ * wrappers. With no DOM root found every reader gets the test's view. The snapshot's restore puts
+ * the descriptors back. Each read costs one frame capture (about 1 µs, `local`).
  */
-function hideNodeScheduling(window: object): void {
+function hideNodeScheduling(window: object, domRoot: string | undefined): void {
   for (const key of NODE_SCHEDULING_GLOBALS) {
     if (key in window) continue
-    const real = Reflect.get(globalThis, key)
+    const real: unknown = Reflect.get(globalThis, key)
     if (real === undefined) continue
+    // What the file's code assigned: none, as on Jest's window, until it assigns one.
+    let assigned: unknown
+    const get = (): unknown =>
+      domRoot !== undefined && isUnder(callerFileName(get), domRoot) ? real : assigned
     Reflect.defineProperty(globalThis, key, {
       configurable: true,
       enumerable: false,
-      get: () => (readByJsdom() ? real : undefined),
+      get,
       set(value: unknown) {
-        Reflect.defineProperty(globalThis, key, {
-          configurable: true,
-          enumerable: false,
-          writable: true,
-          value,
-        })
+        assigned = value
       },
     })
   }
@@ -257,7 +299,7 @@ async function setUpJest(
     })
     if (isWindow) {
       hideNodeFetch(environment.global)
-      hideNodeScheduling(environment.global)
+      hideNodeScheduling(environment.global, domRootOf(environment))
     }
     // In Jest the test runs inside the window, so a jsdom node is an instance of its `Object` and
     // a `DOMException` of its `Error`: the window's roots are re-linked to the worker's
