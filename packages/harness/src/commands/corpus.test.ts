@@ -522,6 +522,35 @@ test('an id that is not in the manifest is a usage error, exit 2', async () => {
   assert.match(text(h.err), /no corpus repository or subject "no-such-repo"/)
 })
 
+test('flaky, self-diff and gate take one subject of a repository whose other subject has no runs', async () => {
+  // A two-subject repository; only its second subject has runs, copied from a one-subject repo's
+  // (running it would run its prepare step).
+  const two = manifest.repos.find((candidate) => candidate.id === 'styled-components')
+  assert.ok(two)
+  const [other, first] = two.subjects
+  assert.ok(first && other)
+  const plan: Plan = () =>
+    Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`t${i}`, 'passed' as const]))
+  const h = await setup({ plan })
+  await recordInstall(h)
+  await recordInstall(h, true, two)
+  await h.run('run', SUBJECT, '--runs', '3')
+  await cp(path.join(h.paths.runs, SUBJECT), path.join(repoPaths(h.work, two).runs, first.id), {
+    recursive: true,
+  })
+  assert.equal(await h.run('flaky', other.id), 1, 'a subject with no runs is still refused')
+  assert.equal(await h.run('flaky', first.id), 0)
+  assert.match(text(h.out), new RegExp(`${first.id}: 0 flaky of 100 tests`))
+  assert.equal(await h.run('self-diff', first.id, '--today', TODAY), 0)
+  const out = path.join(h.work, 'g0.json')
+  assert.equal(await h.run('gate', first.id, '--today', TODAY, '--out', out), 0)
+  const report = JSON.parse(await readFile(out, 'utf8'))
+  assert.deepEqual(
+    report.subjects.map((row: { subject: string }) => row.subject),
+    [first.id],
+  )
+})
+
 /** The runs a candidate test needs: reference runs on disk, a flaky list, a candidate that fails `b`. */
 async function setupRead(
   consoleTexts: { readonly reference: readonly string[]; readonly candidate: readonly string[] } = {
