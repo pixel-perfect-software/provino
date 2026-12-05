@@ -1,0 +1,33 @@
+{
+  "keys": [],
+  "assertionCounts": [
+    "test/ConfigCacheTestCases.basictest.js::ConfigCacheTestCases › cache-dependencies › managed-options › managed-options should compile#0",
+    "test/ConfigCacheTestCases.basictest.js::ConfigCacheTestCases › cache-dependencies › managed-options › managed-options should pre-compile to fill disk cache (1st)#0",
+    "test/ConfigCacheTestCases.basictest.js::ConfigCacheTestCases › cache-dependencies › managed-options › managed-options should pre-compile to fill disk cache (2nd)#0",
+    "test/ConfigCacheTestCases.basictest.js::ConfigCacheTestCases › cache-filesystem › custom-cache-item-types › custom-cache-item-types should pre-compile to fill disk cache (1st)#0",
+    "test/ConfigTestCases.basictest.js::ConfigTestCases › cache-dependencies › managed-options › managed-options should compile#0",
+    "test/ConfigTestCases.basictest.js::ConfigTestCases › cache-filesystem › custom-cache-item-types › custom-cache-item-types should compile#0",
+    "test/TestCasesCachePack.longtest.js::TestCases › cache pack › chunks › runtime › exported tests › should not load a chunk which is included in a already loaded one#0",
+    "test/TestCasesCachePack.longtest.js::TestCases › cache pack › chunks › statical-dynamic-import › statical-dynamic-import should pre-compile to fill disk cache (1st)#0",
+    "test/TestCasesDevtoolEvalSourceMap.test.js::TestCases › devtool-eval-source-map › runtime › runtime-cases › exported tests › issue-15518: should compile and run#0",
+    "test/TestCasesDevtoolEvalSourceMap.test.js::TestCases › devtool-eval-source-map › runtime › runtime-cases › exported tests › module-caching: should cache modules correctly#0",
+    "test/TestCasesDevtoolInlineSourceMap.longtest.js::TestCases › devtool-inline-source-map › chunks › statical-dynamic-import-then-destructuring › exported tests › expect support of \"deep\" tree-shaking for destructuring assignment dynamic import#0",
+    "test/TestCasesDevtoolInlineSourceMap.longtest.js::TestCases › devtool-inline-source-map › chunks › statical-dynamic-import-then-destructuring › exported tests › should static analyze dynamic import variable destructuring assignment#0",
+    "test/TestCasesProduction.longtest.js::TestCases › production › chunks › runtime › exported tests › should not load a chunk which is included in a already loaded one#0",
+    "test/TestCasesProduction.longtest.js::TestCases › production › chunks › statical-dynamic-import › statical-dynamic-import should compile#0",
+    "test/WatchCacheUnaffectedTestCases.longtest.js::WatchCacheUnaffectedTestCases › copy › copy › exported tests 1 › should compile the next step#0",
+    "test/WatchTestCases.longtest.js::WatchTestCases › copy › copy › exported tests 0 › should compile the next step#0"
+  ],
+  "messages": [
+    "test/ConfigCacheTestCases.basictest.js::ConfigCacheTestCases › cache-dependencies › managed-options › managed-options should compile#0",
+    "test/ConfigCacheTestCases.basictest.js::ConfigCacheTestCases › cache-dependencies › managed-options › managed-options should pre-compile to fill disk cache (2nd)#0",
+    "test/HotTestCasesNode.test.js::HotTestCases › node › lazy-compilation › module-test-glob › exported tests › should not lazily compile configured imports#0",
+    "test/HotTestCasesWeb.test.js::HotTestCases › web › lazy-compilation › module-test-glob › exported tests › should not lazily compile configured imports#0",
+    "test/HotTestCasesWebWorker.test.js::HotTestCases › webworker › lazy-compilation › module-test-glob › exported tests › should not lazily compile configured imports#0"
+  ],
+  "console": {
+    "test/ConfigCacheTestCases.basictest.js": [
+      "stderr: [webpack.cache.PackFileCacheStrategy] Caching failed for pack: Error: ENOENT: no such file or directory, rename '<root>/test/js/.cache/ConfigCacheTestCases/cache-dependencies/managed-options/config-0/1.pack_' -> '<root>/test/js/.cache/ConfigCacheTestCases/cache-dependencies/managed-options/config-0/1.pack'"
+    ]
+  }
+}
