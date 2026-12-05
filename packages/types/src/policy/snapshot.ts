@@ -295,6 +295,13 @@ export interface SnapshotPolicy {
    * Vitest: `// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html`.
    */
   readonly header: string
+  /**
+   * Other first lines a `.snap` file may have that are read as if they were `header`: the file's
+   * snapshots are used, and a run that writes the file writes `header`. Any other first line is
+   * an outdated header, as before. Provino's own key. Jest: Jest 29's
+   * `// Jest Snapshot v1, https://goo.gl/fbAQLP`. Vitest: none.
+   */
+  readonly legacyHeaders: readonly string[]
   // research: track-01 L216
   /** Builds snapshot keys. Jest: `` `${name} ${n}` ``. Vitest: the same. */
   readonly key: Behaviour<SnapshotKey>

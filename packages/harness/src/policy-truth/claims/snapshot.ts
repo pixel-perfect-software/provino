@@ -219,6 +219,22 @@ const customSnapshot = (fixture: string, shows: (g: Golden) => boolean) =>
   })
 export const snapshotClaims: Claims = {
   'snapshot.header': golden('snapshot-written', { read: (g) => snap(g).split('\n')[0] }),
+  // Provino's leniency (D249, DV242), no Jest 30.5 value: Jest 30.5 calls this header outdated
+  // (`@jest/snapshot-utils` 30.5.1 `build/index.js` L103-L106).
+  'snapshot.legacyHeaders': each(
+    own(
+      'packages/dialect-jest/src/dialect.test.ts',
+      'legacyHeaders',
+      ['// Jest Snapshot v1, https://goo.gl/fbAQLP'],
+      "Jest 29's header, read so a project written for Jest 29 runs; provino's jest29-leftovers.test.ts holds the read and the rewrite",
+    ),
+    own(
+      'packages/dialect-vitest/src/dialect.test.ts',
+      'legacyHeaders',
+      [],
+      'no other header is read as Vitest’s',
+    ),
+  ),
   // The entries are `${name} ${n}`: the neutral `snapshotKey` both runners' keys follow.
   'snapshot.key': golden('snapshot-written', {
     matches: (g, value) =>

@@ -356,15 +356,19 @@ const printReceivedResults = (
   );
 };
 
-const createToHaveBeenCalledMatcher = (): MatcherFunction<[unknown]> =>
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveBeenCalledMatcher = (
+  matcherName = 'toHaveBeenCalled',
+): MatcherFunction<[unknown]> =>
   function (received: any, expected: unknown): SyncExpectationResult {
     const expectedArgument = '';
     const options: MatcherHintOptions = {
       isNot: this.isNot,
       promise: this.promise,
     };
-    ensureNoExpected(expected, 'toHaveBeenCalled', options);
-    ensureMockOrSpy(received, 'toHaveBeenCalled', expectedArgument, options);
+    ensureNoExpected(expected, matcherName, options);
+    ensureMockOrSpy(received, matcherName, expectedArgument, options);
 
     const receivedIsSpy = isSpy(received);
     const receivedName = receivedIsSpy ? 'spy' : received.getMockName();
@@ -379,7 +383,7 @@ const createToHaveBeenCalledMatcher = (): MatcherFunction<[unknown]> =>
       ? () =>
           // eslint-disable-next-line prefer-template
           matcherHint(
-            'toHaveBeenCalled',
+            matcherName,
             receivedName,
             expectedArgument,
             options,
@@ -399,7 +403,7 @@ const createToHaveBeenCalledMatcher = (): MatcherFunction<[unknown]> =>
       : () =>
           // eslint-disable-next-line prefer-template
           matcherHint(
-            'toHaveBeenCalled',
+            matcherName,
             receivedName,
             expectedArgument,
             options,
@@ -411,15 +415,19 @@ const createToHaveBeenCalledMatcher = (): MatcherFunction<[unknown]> =>
     return {message, pass};
   };
 
-const createToHaveReturnedMatcher = (): MatcherFunction<[unknown]> =>
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveReturnedMatcher = (
+  matcherName = 'toHaveReturned',
+): MatcherFunction<[unknown]> =>
   function (received: any, expected): SyncExpectationResult {
     const expectedArgument = '';
     const options: MatcherHintOptions = {
       isNot: this.isNot,
       promise: this.promise,
     };
-    ensureNoExpected(expected, 'toHaveReturned', options);
-    ensureMock(received, 'toHaveReturned', expectedArgument, options);
+    ensureNoExpected(expected, matcherName, options);
+    ensureMock(received, matcherName, expectedArgument, options);
 
     const receivedName = received.getMockName();
 
@@ -435,7 +443,7 @@ const createToHaveReturnedMatcher = (): MatcherFunction<[unknown]> =>
       ? () =>
           // eslint-disable-next-line prefer-template
           matcherHint(
-            'toHaveReturned',
+            matcherName,
             receivedName,
             expectedArgument,
             options,
@@ -460,7 +468,7 @@ const createToHaveReturnedMatcher = (): MatcherFunction<[unknown]> =>
       : () =>
           // eslint-disable-next-line prefer-template
           matcherHint(
-            'toHaveReturned',
+            matcherName,
             receivedName,
             expectedArgument,
             options,
@@ -477,7 +485,11 @@ const createToHaveReturnedMatcher = (): MatcherFunction<[unknown]> =>
     return {message, pass};
   };
 
-const createToHaveBeenCalledTimesMatcher = (): MatcherFunction<[number]> =>
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveBeenCalledTimesMatcher = (
+  matcherName = 'toHaveBeenCalledTimes',
+): MatcherFunction<[number]> =>
   function (received: any, expected): SyncExpectationResult {
     const expectedArgument = 'expected';
     const options: MatcherHintOptions = {
@@ -486,12 +498,12 @@ const createToHaveBeenCalledTimesMatcher = (): MatcherFunction<[number]> =>
     };
     ensureExpectedIsNonNegativeInteger(
       expected,
-      'toHaveBeenCalledTimes',
+      matcherName,
       options,
     );
     ensureMockOrSpy(
       received,
-      'toHaveBeenCalledTimes',
+      matcherName,
       expectedArgument,
       options,
     );
@@ -508,7 +520,7 @@ const createToHaveBeenCalledTimesMatcher = (): MatcherFunction<[number]> =>
       ? () =>
           // eslint-disable-next-line prefer-template
           matcherHint(
-            'toHaveBeenCalledTimes',
+            matcherName,
             receivedName,
             expectedArgument,
             options,
@@ -518,7 +530,7 @@ const createToHaveBeenCalledTimesMatcher = (): MatcherFunction<[number]> =>
       : () =>
           // eslint-disable-next-line prefer-template
           matcherHint(
-            'toHaveBeenCalledTimes',
+            matcherName,
             receivedName,
             expectedArgument,
             options,
@@ -530,7 +542,11 @@ const createToHaveBeenCalledTimesMatcher = (): MatcherFunction<[number]> =>
     return {message, pass};
   };
 
-const createToHaveReturnedTimesMatcher = (): MatcherFunction<[number]> =>
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveReturnedTimesMatcher = (
+  matcherName = 'toHaveReturnedTimes',
+): MatcherFunction<[number]> =>
   function (received: any, expected): SyncExpectationResult {
     const expectedArgument = 'expected';
     const options: MatcherHintOptions = {
@@ -539,10 +555,10 @@ const createToHaveReturnedTimesMatcher = (): MatcherFunction<[number]> =>
     };
     ensureExpectedIsNonNegativeInteger(
       expected,
-      'toHaveReturnedTimes',
+      matcherName,
       options,
     );
-    ensureMock(received, 'toHaveReturnedTimes', expectedArgument, options);
+    ensureMock(received, matcherName, expectedArgument, options);
 
     const receivedName = received.getMockName();
 
@@ -558,7 +574,7 @@ const createToHaveReturnedTimesMatcher = (): MatcherFunction<[number]> =>
       ? () =>
           // eslint-disable-next-line prefer-template
           matcherHint(
-            'toHaveReturnedTimes',
+            matcherName,
             receivedName,
             expectedArgument,
             options,
@@ -573,7 +589,7 @@ const createToHaveReturnedTimesMatcher = (): MatcherFunction<[number]> =>
       : () =>
           // eslint-disable-next-line prefer-template
           matcherHint(
-            'toHaveReturnedTimes',
+            matcherName,
             receivedName,
             expectedArgument,
             options,
@@ -590,7 +606,11 @@ const createToHaveReturnedTimesMatcher = (): MatcherFunction<[number]> =>
     return {message, pass};
   };
 
-const createToHaveBeenCalledWithMatcher = (): MatcherFunction<Array<unknown>> =>
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveBeenCalledWithMatcher = (
+  matcherName = 'toHaveBeenCalledWith',
+): MatcherFunction<Array<unknown>> =>
   function (received: any, ...expected): SyncExpectationResult {
     const expectedArgument = '...expected';
     const options: MatcherHintOptions = {
@@ -599,7 +619,7 @@ const createToHaveBeenCalledWithMatcher = (): MatcherFunction<Array<unknown>> =>
     };
     ensureMockOrSpy(
       received,
-      'toHaveBeenCalledWith',
+      matcherName,
       expectedArgument,
       options,
     );
@@ -628,7 +648,7 @@ const createToHaveBeenCalledWithMatcher = (): MatcherFunction<Array<unknown>> =>
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveBeenCalledWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -657,7 +677,7 @@ const createToHaveBeenCalledWithMatcher = (): MatcherFunction<Array<unknown>> =>
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveBeenCalledWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -676,14 +696,18 @@ const createToHaveBeenCalledWithMatcher = (): MatcherFunction<Array<unknown>> =>
     return {message, pass};
   };
 
-const createToHaveReturnedWithMatcher = (): MatcherFunction<[unknown]> =>
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveReturnedWithMatcher = (
+  matcherName = 'toHaveReturnedWith',
+): MatcherFunction<[unknown]> =>
   function (received: any, expected): SyncExpectationResult {
     const expectedArgument = 'expected';
     const options: MatcherHintOptions = {
       isNot: this.isNot,
       promise: this.promise,
     };
-    ensureMock(received, 'toHaveReturnedWith', expectedArgument, options);
+    ensureMock(received, matcherName, expectedArgument, options);
 
     const receivedName = received.getMockName();
     const {calls, results} = received.mock;
@@ -705,7 +729,7 @@ const createToHaveReturnedWithMatcher = (): MatcherFunction<[unknown]> =>
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveReturnedWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -737,7 +761,7 @@ const createToHaveReturnedWithMatcher = (): MatcherFunction<[unknown]> =>
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveReturnedWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -757,7 +781,11 @@ const createToHaveReturnedWithMatcher = (): MatcherFunction<[unknown]> =>
     return {message, pass};
   };
 
-const createToHaveBeenLastCalledWithMatcher = (): MatcherFunction<
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveBeenLastCalledWithMatcher = (
+  matcherName = 'toHaveBeenLastCalledWith',
+): MatcherFunction<
   Array<unknown>
 > =>
   function (received: any, ...expected): SyncExpectationResult {
@@ -768,7 +796,7 @@ const createToHaveBeenLastCalledWithMatcher = (): MatcherFunction<
     };
     ensureMockOrSpy(
       received,
-      'toHaveBeenLastCalledWith',
+      matcherName,
       expectedArgument,
       options,
     );
@@ -795,7 +823,7 @@ const createToHaveBeenLastCalledWithMatcher = (): MatcherFunction<
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveBeenLastCalledWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -835,7 +863,7 @@ const createToHaveBeenLastCalledWithMatcher = (): MatcherFunction<
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveBeenLastCalledWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -855,14 +883,18 @@ const createToHaveBeenLastCalledWithMatcher = (): MatcherFunction<
     return {message, pass};
   };
 
-const createToHaveLastReturnedWithMatcher = (): MatcherFunction<[unknown]> =>
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveLastReturnedWithMatcher = (
+  matcherName = 'toHaveLastReturnedWith',
+): MatcherFunction<[unknown]> =>
   function (received: any, expected): SyncExpectationResult {
     const expectedArgument = 'expected';
     const options: MatcherHintOptions = {
       isNot: this.isNot,
       promise: this.promise,
     };
-    ensureMock(received, 'toHaveLastReturnedWith', expectedArgument, options);
+    ensureMock(received, matcherName, expectedArgument, options);
 
     const receivedName = received.getMockName();
 
@@ -883,7 +915,7 @@ const createToHaveLastReturnedWithMatcher = (): MatcherFunction<[unknown]> =>
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveLastReturnedWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -926,7 +958,7 @@ const createToHaveLastReturnedWithMatcher = (): MatcherFunction<[unknown]> =>
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveLastReturnedWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -947,7 +979,11 @@ const createToHaveLastReturnedWithMatcher = (): MatcherFunction<[unknown]> =>
     return {message, pass};
   };
 
-const createToHaveBeenNthCalledWithMatcher = (): MatcherFunction<
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveBeenNthCalledWithMatcher = (
+  matcherName = 'toHaveBeenNthCalledWith',
+): MatcherFunction<
   [number, ...Array<unknown>]
 > =>
   function (received: any, nth, ...expected): SyncExpectationResult {
@@ -960,7 +996,7 @@ const createToHaveBeenNthCalledWithMatcher = (): MatcherFunction<
     };
     ensureMockOrSpy(
       received,
-      'toHaveBeenNthCalledWith',
+      matcherName,
       expectedArgument,
       options,
     );
@@ -969,7 +1005,7 @@ const createToHaveBeenNthCalledWithMatcher = (): MatcherFunction<
       throw new Error(
         matcherErrorMessage(
           matcherHint(
-            'toHaveBeenNthCalledWith',
+            matcherName,
             undefined,
             expectedArgument,
             options,
@@ -1007,7 +1043,7 @@ const createToHaveBeenNthCalledWithMatcher = (): MatcherFunction<
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveBeenNthCalledWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -1075,7 +1111,7 @@ const createToHaveBeenNthCalledWithMatcher = (): MatcherFunction<
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveBeenNthCalledWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -1096,7 +1132,11 @@ const createToHaveBeenNthCalledWithMatcher = (): MatcherFunction<
     return {message, pass};
   };
 
-const createToHaveNthReturnedWithMatcher = (): MatcherFunction<
+// provino: the matcher's name is a parameter again, as in Jest 29.7, so the aliases Jest 30 removed
+// can name themselves (D249); the default is the name Jest 30 hardcodes.
+export const createToHaveNthReturnedWithMatcher = (
+  matcherName = 'toHaveNthReturnedWith',
+): MatcherFunction<
   [number, unknown]
 > =>
   function (received: any, nth, expected): SyncExpectationResult {
@@ -1107,13 +1147,13 @@ const createToHaveNthReturnedWithMatcher = (): MatcherFunction<
       promise: this.promise,
       secondArgument: 'expected',
     };
-    ensureMock(received, 'toHaveNthReturnedWith', expectedArgument, options);
+    ensureMock(received, matcherName, expectedArgument, options);
 
     if (!Number.isSafeInteger(nth) || nth < 1) {
       throw new Error(
         matcherErrorMessage(
           matcherHint(
-            'toHaveNthReturnedWith',
+            matcherName,
             undefined,
             expectedArgument,
             options,
@@ -1147,7 +1187,7 @@ const createToHaveNthReturnedWithMatcher = (): MatcherFunction<
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveNthReturnedWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,
@@ -1218,7 +1258,7 @@ const createToHaveNthReturnedWithMatcher = (): MatcherFunction<
           return (
             // eslint-disable-next-line prefer-template
             matcherHint(
-              'toHaveNthReturnedWith',
+              matcherName,
               receivedName,
               expectedArgument,
               options,

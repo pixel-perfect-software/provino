@@ -1633,6 +1633,7 @@ interface SnapshotPolicy {
     };
     readonly key: Behaviour<SnapshotKey>;
     readonly keyJoin: string;
+    readonly legacyHeaders: readonly string[];
     readonly mismatch: "end-of-test" | "throw";
     readonly obsolete: {
         readonly failLocal: boolean;

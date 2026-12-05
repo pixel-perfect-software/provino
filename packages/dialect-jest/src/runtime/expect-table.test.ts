@@ -42,7 +42,10 @@ const JEST_MATCHERS = [
   'toThrow',
 ]
 
-/** Removed in Jest 30 (#14632); Vitest keeps them. */
+/**
+ * Removed in Jest 30 (#14632); Vitest keeps them. The table registers them as Jest 29.7 did, a
+ * leniency of Provino's own (D249, DV242), so a project written for Jest 29 runs.
+ */
 const REMOVED_ALIASES = [
   'toBeCalled',
   'toBeCalledTimes',
@@ -64,19 +67,43 @@ const SNAPSHOT_MATCHERS = [
   'toThrowErrorMatchingSnapshot',
 ]
 
-test('the table has Jest 30.5`s 32 matchers in order of registration, then its 4 snapshot ones', () => {
+test('the table has Jest 30.5`s 32 matchers in order of registration, its 4 snapshot ones, then Jest 29`s aliases', () => {
   const { matchers } = jestExpectTable()
   const names = Object.keys(matchers)
-  assert.deepEqual(names.toSorted(), [...JEST_MATCHERS, ...SNAPSHOT_MATCHERS].toSorted())
+  assert.deepEqual(
+    names.toSorted(),
+    [...JEST_MATCHERS, ...SNAPSHOT_MATCHERS, ...REMOVED_ALIASES].toSorted(),
+  )
   assert.equal(names[0], 'toBe')
   assert.equal(names[31], 'toThrow')
-  assert.deepEqual(names.slice(32).toSorted(), SNAPSHOT_MATCHERS)
+  assert.deepEqual(names.slice(32, 36).toSorted(), SNAPSHOT_MATCHERS)
+  assert.deepEqual(names.slice(36).toSorted(), REMOVED_ALIASES.toSorted())
   assert.equal(names.includes('toMatchFileSnapshot'), false, 'that one is Vitest`s')
 })
 
-test('no removed alias is registered', () => {
+test('each Jest 29 alias is a matcher of its own that names itself, as in Jest 29.7', (t) => {
+  const { expect } = setUpJestExpect(t)
   const { matchers } = jestExpectTable()
-  for (const alias of REMOVED_ALIASES) assert.equal(alias in matchers, false, alias)
+  for (const alias of REMOVED_ALIASES) {
+    assert.equal(typeof matchers[alias], 'function', alias)
+  }
+  const never = () => {}
+  // `expect` reads the names at runtime here, as `extend` would add them.
+  type Calls = (...args: unknown[]) => void
+  const aliasOf = (value: unknown, name: string): Calls =>
+    (expect(value) as unknown as Record<string, Calls>)[name] as Calls
+  const message = (run: () => void): string => {
+    try {
+      run()
+    } catch (error) {
+      return stripVTControlCharacters((error as Error).message)
+    }
+    throw new Error('it did not fail')
+  }
+  assert.match(
+    message(() => aliasOf(never, 'toThrowError')()),
+    /^expect\(received\)\.toThrowError\(\)\n\nReceived function did not throw$/,
+  )
 })
 
 test('toThrow has a promise form; the asymmetric tables match index.ts', () => {
@@ -85,6 +112,7 @@ test('toThrow has a promise form; the asymmetric tables match index.ts', () => {
     'toThrow',
     'toThrowErrorMatchingSnapshot',
     'toThrowErrorMatchingInlineSnapshot',
+    'toThrowError',
   ])
   assert.notEqual(table.promiseMatchers.toThrow, table.matchers.toThrow)
   assert.deepEqual(Object.keys(table.asymmetric).toSorted(), [

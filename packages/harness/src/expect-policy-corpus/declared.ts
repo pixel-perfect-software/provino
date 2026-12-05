@@ -6,6 +6,25 @@ import type { Declared } from './compare.ts'
 const CONCURRENT = 'assertions-concurrent.test.ts::global expect under test.concurrent'
 
 /** P4/P5: the improvement the build plan names (Track 7 F5, T7.8, risk table). */
+/** D249, DV242: the aliases Jest 30 removed, which Jest 30.5 calls with V8's TypeError. */
+const ALIASES = [
+  'toBeCalled',
+  'toBeCalledTimes',
+  'toBeCalledWith',
+  'lastCalledWith',
+  'nthCalledWith',
+  'toReturn',
+  'toReturnTimes',
+  'toReturnWith',
+  'lastReturnedWith',
+  'nthReturnedWith',
+  'toThrowError',
+] as const
+const JEST_29_ALIAS =
+  "the alias is registered as Jest 29.7 had it, Provino's leniency for a project written for " +
+  'Jest 29 (D249, DV242): each assertion would pass, so the test passes where Jest 30.5 fails it ' +
+  'with "is not a function"'
+
 const PER_TEST_COUNT =
   'a count per test under test.concurrent: Jest shares one counter across the five tests, so ' +
   'the two that miss their count pass there (P4/P5, our documented improvement)'
@@ -14,6 +33,12 @@ const PER_TEST_COUNT =
  * Differences from the Jest goldens, keyed `fixture (jest) test`.
  */
 export const JEST_DECLARED: Readonly<Record<string, Declared>> = {
+  ...Object.fromEntries(
+    ALIASES.map((alias) => [
+      `removed-aliases (jest) removed-aliases.test.ts::aliases removed in Jest 30 › ${alias}#0`,
+      { reason: JEST_29_ALIAS, ours: { status: 'passed', errors: [], passingAssertions: 1 } },
+    ]),
+  ),
   [`assertions-concurrent (jest) ${CONCURRENT} › assertions(1) missed after 80 ms#0`]: {
     reason: PER_TEST_COUNT,
     ours: {

@@ -21,21 +21,25 @@ export interface SnapFileRead {
 }
 
 /**
- * Reads a snapshot file. A missing file is empty data. A file whose header isn't `header` is
- * rewritten when the mode allows writes, and is an error under `none`, which writes nothing.
+ * Reads a snapshot file. A missing file is empty data. A file whose header is one of
+ * `legacyHeaders` is read as if it were `header`: it is rewritten for that alone only under `all`
+ * (`-u`), and any save writes `header`. A file with any other header is rewritten when the mode allows writes, and is
+ * an error under `none`, which writes nothing.
  * @internal
  */
 export function readSnapFile(
   path: string,
   update: SnapshotUpdateMode,
   header: string,
+  legacyHeaders: readonly string[],
 ): SnapFileRead {
   const exists = existsSync(path)
   const text = exists ? readFileSync(path, 'utf8') : ''
   const data = evaluateSnapFile(text)
-  const problem = text === '' ? null : checkSnapHeader(text, header)
+  const legacy = text !== '' && legacyHeaders.some((other) => checkSnapHeader(text, other) === null)
+  const problem = text === '' || legacy ? null : checkSnapHeader(text, header)
   if (problem !== null && update === 'none') {
     throw new SnapshotError('SNAPSHOT_HEADER_MISMATCH', problem)
   }
-  return { data, exists, dirty: problem !== null }
+  return { data, exists, dirty: problem !== null || (legacy && update === 'all') }
 }

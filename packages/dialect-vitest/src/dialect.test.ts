@@ -39,6 +39,11 @@ test('the values that are Provino`s own: the isolation tier, the hoisting id, th
   assert.equal(resolved.expect.valueFormatter, 'pretty-format')
 })
 
+// Provino's own key (D249), which only the Jest dialect sets: T1.7 claims it as own, pinned here.
+test('legacyHeaders is empty: no other header is read as Vitest`s', () => {
+  assert.deepEqual(resolved.snapshot.legacyHeaders, [])
+})
+
 test('windowFileWork is outlives-file: a jsdom file’s queued work is left as before the key (#227)', () => {
   assert.equal(resolved.orchestrator.windowFileWork, 'outlives-file')
 })
