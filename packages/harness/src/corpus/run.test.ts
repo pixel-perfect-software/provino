@@ -1185,7 +1185,7 @@ test('a subject with managerOnPath gives the runner the shim and the manager env
       },
     )
     assert.equal(runnerEnv.PATH?.split(path.delimiter)[0], path.join(dir, 'bin'))
-    assert.equal(runnerEnv.COREPACK_HOME, path.join(dir, 'cache', 'corepack'))
+    assert.equal(runnerEnv.COREPACK_HOME, path.join(paths.runs, 'demo', 'cache', 'corepack'))
     assert.equal(runnerEnv.COREPACK_ENABLE_NETWORK, '0')
     assert.equal(runnerEnv.pnpm_config_verify_deps_before_run, 'false')
     assert.equal(shimText, `#!/bin/sh\nexec '${FAKE_COREPACK}' 'pnpm@11.7.0' "$@"\n`)
