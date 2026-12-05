@@ -173,6 +173,11 @@ export function startWorker(
   })
   let init: WorkerInit | undefined
   let installed: InstalledCapture | undefined
+  /**
+   * The console a file gets under `orchestrator.console: 'pass-through'`: the one the worker found,
+   * with nothing installed, so what a file writes reaches the worker's own streams.
+   */
+  let passedConsole: Console | undefined
   /** An outer worker's console capture, set aside for this worker's life (`process-globals.ts`). */
   let restoreOuterConsole: (() => void) | undefined
   let finished = false
@@ -202,7 +207,7 @@ export function startWorker(
     init: init as WorkerInit,
     coordinator,
     sink: packer,
-    console: capture.console,
+    console: passedConsole ?? capture.console,
   })
 
   const abortAll = (reason: Error): void => {
@@ -388,7 +393,11 @@ export function startWorker(
         const inBand = init.captureConsole === true
         const streams = options.console?.streams ?? (inBand ? discardedStreams() : undefined)
         const global = options.console?.global ?? (inBand || init.key.pool !== 'inline')
-        if (streams !== undefined || global) {
+        if (init.config.policy.orchestrator.console === 'pass-through') {
+          // No capture: a file's console and stream writes go to the worker's own streams (the
+          // coordinator forwards a fork's or a thread's), and no reporter hears of them.
+          passedConsole = globalThis.console
+        } else if (streams !== undefined || global) {
           installed = capture.install(
             streams ?? { stdout: process.stdout, stderr: process.stderr },
             global ? (globalThis as { console: Console }) : undefined,
