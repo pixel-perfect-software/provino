@@ -3,7 +3,7 @@
 // `meta.json` (times, counts, the sidecar check) and the runner's raw output under
 // `<work>/<repo>/runs/<subject>/<n>/`. The tree itself is deleted afterwards.
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import type { NormalizedRun, TestStatus } from '@provino/types'
@@ -131,6 +131,24 @@ function corepackEnv(runDirectory: string): Record<string, string> {
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
     COREPACK_ENABLE_AUTO_PIN: '0',
   }
+}
+
+/** Single-quotes a string for a POSIX shell. */
+function shQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+/**
+ * The text of the shim that stands for the repository's package manager: `exec` of the resolved
+ * corepack with `<name>@<version>` and the caller's arguments. A script such as
+ * `pnpm run --filter … build` calls the manager by name, and the run's `PATH` has none.
+ */
+export function managerShim(invocation: {
+  readonly command: string
+  readonly args: readonly string[]
+}): string {
+  const words = [invocation.command, ...invocation.args].map(shQuote).join(' ')
+  return `#!/bin/sh\nexec ${words} "$@"\n`
 }
 
 /** The system Python, which macOS ships; `clonefile(2)` has no `cp` flag that gives its one-call form. */
@@ -499,20 +517,41 @@ export async function runReference(
     })
 
     const prepareStart = performance.now()
-    for (const step of subject.prepare ?? []) {
-      // The repository's own package manager is not on the run's PATH: it runs the way the install
-      // ran it, the pinned version through corepack.
-      const manager = step.command === repo.install.name
-      const invocation = manager
-        ? corepackCommand(await deps.resolveCorepack(), [
+    // The repository's own package manager is not on the run's PATH. A prepare step that names it
+    // runs a shim in `<run>/bin` that execs the pinned version through corepack, and that directory
+    // leads `PATH` for every prepare step, so a script that calls the manager by name gets the same
+    // pinned, offline one. The subject's runner does not see the shim.
+    const steps = subject.prepare ?? []
+    let prepareEnv = env
+    let shim: string | undefined
+    if (steps.some((step) => step.command === repo.install.name)) {
+      const binDir = path.join(dir, 'bin')
+      shim = path.join(binDir, repo.install.name)
+      await mkdir(binDir, { recursive: true })
+      await writeFile(
+        shim,
+        managerShim(
+          corepackCommand(await deps.resolveCorepack(), [
             `${repo.install.name}@${repo.install.version}`,
-            ...step.args,
-          ])
-        : { command: resolvePrepareCommand(step, tree, existsSync), args: step.args }
+          ]),
+        ),
+      )
+      await chmod(shim, 0o755)
+      prepareEnv = {
+        ...env,
+        ...corepackEnv(dir),
+        PATH: [binDir, env.PATH].filter((part) => part !== undefined).join(path.delimiter),
+      }
+    }
+    for (const step of steps) {
+      const invocation =
+        shim !== undefined && step.command === repo.install.name
+          ? { command: shim, args: step.args }
+          : { command: resolvePrepareCommand(step, tree, existsSync), args: step.args }
       const target = wrap === undefined ? invocation : wrap(invocation.command, invocation.args)
       const result = await deps.run(target.command, target.args, {
         cwd: path.join(tree, step.cwd ?? '.'),
-        env: manager ? { ...env, ...corepackEnv(dir) } : env,
+        env: prepareEnv,
         timeoutMs: PREPARE_TIMEOUT_MS,
         tailChars: 3_000,
       })

@@ -22,6 +22,7 @@ import { HarnessError } from '../errors.ts'
 import { runProcess } from '../run-process.ts'
 import type { SubjectOptions, SubjectResult } from '../run-subject.ts'
 import { makeFile, makeRun, makeTest } from '../test-support.ts'
+import { corepackCommand } from './corepack.ts'
 import { DEFAULT_SUBJECT_TIMEOUT_MS } from './manifest.ts'
 import { repoPaths } from './paths.ts'
 import {
@@ -31,6 +32,7 @@ import {
   cloneUnsupportedReason,
   hasRun,
   listRuns,
+  managerShim,
   readRunMeta,
   resolvePrepareCommand,
   runFile,
@@ -1048,7 +1050,7 @@ test('a prepare step that names the repository package manager runs the pinned v
     tmpRoot: SHORT_TMP_ROOT,
     workRoot: work,
     deps: fakeDeps((call) => {
-      if (call.command.includes('corepack') || call.command === 'npm') {
+      if (call.command.endsWith('/bin/pnpm') || call.command === 'npm') {
         prepared.push(call)
         return finished(0)
       }
@@ -1058,9 +1060,9 @@ test('a prepare step that names the repository package manager runs the pinned v
     runSubject: async () => subjectResult(),
   })
   const [manager, other] = prepared
-  assert.equal(manager?.command, FAKE_COREPACK)
-  assert.deepEqual(manager?.args, ['pnpm@11.7.0', 'build'])
   const dir = path.join(paths.runs, 'demo', '1')
+  assert.equal(manager?.command, path.join(dir, 'bin', 'pnpm'), 'the step runs the shim')
+  assert.deepEqual(manager?.args, ['build'])
   assert.equal(manager?.options.env?.COREPACK_HOME, path.join(dir, 'cache', 'corepack'))
   assert.equal(manager?.options.env?.COREPACK_ENABLE_STRICT, '0')
   assert.equal(manager?.options.env?.COREPACK_ENABLE_NETWORK, '0')
@@ -1068,14 +1070,98 @@ test('a prepare step that names the repository package manager runs the pinned v
   assert.equal(manager?.options.env?.COREPACK_ENABLE_AUTO_PIN, '0')
   assert.equal(other?.command, 'npm', 'another manager keeps its bare name')
   assert.deepEqual(other?.args, ['run', 'x'])
-  assert.equal(other?.options.env?.COREPACK_HOME, undefined)
+  assert.equal(
+    other?.options.env?.COREPACK_HOME,
+    path.join(dir, 'cache', 'corepack'),
+    'a script one step runs that calls the manager by name gets the same environment',
+  )
+})
+
+test('a prepare step finds the repository package manager by name: a shim that execs the pinned corepack leads PATH, and the runner does not see it', async () => {
+  const repo = makeRepo({
+    install: { name: 'pnpm', version: '11.7.0', lockfile: 'pnpm-lock.yaml' },
+  })
+  const { work, paths } = await workWithTree()
+  const subject = makeSubject({
+    prepare: [
+      { command: 'pnpm', args: ['build'] },
+      { command: 'npm', args: ['run', 'x'] },
+    ],
+  })
+  const seenEnv: NodeJS.ProcessEnv[] = []
+  let shimText = ''
+  let shimMode = 0
+  let runnerPath: string | undefined
+  const dir = path.join(paths.runs, 'demo', '1')
+  const shim = path.join(dir, 'bin', 'pnpm')
+  await runReference(repo, subject, 1, {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps((call) => {
+      if (call.command === shim || call.command === 'npm') {
+        seenEnv.push(call.options.env ?? {})
+        return finished(0)
+      }
+      return undefined
+    }, REAL),
+    unsandboxed: true,
+    runSubject: async (options) => {
+      shimText = await readFile(shim, 'utf8')
+      shimMode = (await stat(shim)).mode & 0o777
+      runnerPath = options.env.PATH
+      return subjectResult()
+    },
+  })
+  assert.equal(seenEnv.length, 2)
+  for (const env of seenEnv) {
+    assert.equal(
+      env.PATH?.split(path.delimiter)[0],
+      path.join(dir, 'bin'),
+      'the shim directory leads PATH',
+    )
+  }
+  assert.equal(shimText, `#!/bin/sh\nexec '${FAKE_COREPACK}' 'pnpm@11.7.0' "$@"\n`)
+  assert.equal(shimMode, 0o755)
+  assert.ok(!(runnerPath ?? '').includes(path.join(dir, 'bin')), 'the runner never sees the shim')
+})
+
+test('the shim quotes every path and runs a corepack .js file under this node', () => {
+  assert.equal(
+    managerShim(corepackCommand("/x y/it's/corepack.js", ['pnpm@11.7.0'])),
+    `#!/bin/sh\nexec '${process.execPath}' '/x y/it'\\''s/corepack.js' 'pnpm@11.7.0' "$@"\n`,
+  )
+})
+
+test('a repository without a prepare step for its manager gets no shim and no PATH change', async () => {
+  const { work, paths } = await workWithTree()
+  const seen: NodeJS.ProcessEnv[] = []
+  await runReference(
+    makeRepo({ install: { name: 'pnpm', version: '11.7.0', lockfile: 'pnpm-lock.yaml' } }),
+    makeSubject({ prepare: [{ command: 'npm', args: ['run', 'x'] }] }),
+    1,
+    {
+      tmpRoot: SHORT_TMP_ROOT,
+      workRoot: work,
+      deps: fakeDeps((call) => {
+        if (call.command === 'npm') {
+          seen.push(call.options.env ?? {})
+          return finished(0)
+        }
+        return undefined
+      }, REAL),
+      unsandboxed: true,
+      runSubject: async () => subjectResult(),
+    },
+  )
+  assert.ok(!(seen[0]?.PATH ?? '').includes(path.join(paths.runs, 'demo', '1', 'bin')))
+  await assert.rejects(stat(path.join(paths.runs, 'demo', '1', 'bin')))
 })
 
 test('a corepack that is a .js file runs under this node, inside the sandbox wrap', async () => {
   const repo = makeRepo({
     install: { name: 'pnpm', version: '11.7.0', lockfile: 'pnpm-lock.yaml' },
   })
-  const { work } = await workWithTree()
+  const { work, paths } = await workWithTree()
   const prepared: Call[] = []
   const deps = fakeDeps((call) => {
     if (call.command === '/usr/bin/sandbox-exec') {
@@ -1091,10 +1177,10 @@ test('a corepack that is a .js file runs under this node, inside the sandbox wra
     isolation: SEATBELT_HOST,
     runSubject: async () => subjectResult(),
   })
-  assert.deepEqual(prepared[0]?.args.slice(2), [
-    process.execPath,
-    '/x/corepack.js',
-    'pnpm@11.7.0',
-    'build',
-  ])
+  const shim = path.join(paths.runs, 'demo', '1', 'bin', 'pnpm')
+  assert.deepEqual(prepared[0]?.args.slice(2), [shim, 'build'])
+  assert.equal(
+    await readFile(shim, 'utf8'),
+    `#!/bin/sh\nexec '${process.execPath}' '/x/corepack.js' 'pnpm@11.7.0' "$@"\n`,
+  )
 })
