@@ -17,7 +17,7 @@ function nm(name: string, file = 'index.js'): string {
 }
 
 const evaluable = (path: string): boolean => !path.endsWith('.node')
-const SOURCES: PerFileSources = { claimed: [], loaded: new Map(), keep: evaluable }
+const SOURCES: PerFileSources = { claimed: [], mapped: [], loaded: new Map(), keep: evaluable }
 
 type Edges = readonly (readonly [string, readonly string[]])[]
 

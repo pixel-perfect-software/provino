@@ -234,11 +234,17 @@ export interface ModulePolicy {
    * those of any package it loads, a mapping rule sends to another file than Node would load is
    * loaded per file through the file's registry (inlined) from its first load, so its imports get
    * the mapped module the test file gets. A rule that maps a name to the file Node would load
-   * anyway (`^react$` to the project's own `react`) inlines nothing. When `false`, such a
-   * package stays shared, loaded natively, and Node resolves its imports without the rules.
+   * anyway (`^react$` to the project's own `react`) inlines nothing. The package such a rule sends
+   * a request to is loaded per file too, with the files of its own package, so a package that
+   * requires the mapped name, evaluated again in every file, never writes into a copy an earlier
+   * file left behind; where the policy evaluates externals per file, a dependency only the mapped
+   * package imports joins from the worker's second file. When `false`, such a package stays
+   * shared, loaded natively, and Node resolves its imports without the rules.
    *
    * Jest: `true`, as jest-resolve applies `moduleNameMapper` to every module's requests,
-   * `node_modules` included; recorded by `module/mapper-reach-shared` (Jest 30.5.2). Vitest:
+   * `node_modules` included, and jest-runtime evaluates every module again in each test file;
+   * recorded by `module/mapper-reach-shared` and `module/mapper-reach-target-per-file` (Jest
+   * 30.5.2). Vitest:
    * `false`, as an externalized dependency loads through Node, not recorded yet. Neutral: `true`
    * (a package that loaded the unmapped module beside the mapped one the test gets would be two
    * copies of it; a rule that changes nothing costs nothing).

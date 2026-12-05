@@ -11,7 +11,13 @@
 // unmock's imports, each of which the real edge would do on its own a moment later.
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import type { LoaderOptions, LoaderWarning, ModuleId, ModuleMockRegistry } from '@provino/types'
+import type {
+  LoaderOptions,
+  LoaderWarning,
+  ModuleId,
+  ModuleMockRegistry,
+  ResolveKind,
+} from '@provino/types'
 import { conditionsOf, nativeConditions } from '../graph/conditions.ts'
 import {
   buildThirdPartyGraph,
@@ -72,6 +78,14 @@ export interface InlineState {
    * than Node would load (`mappedReach`), kept for the worker.
    */
   readonly mapped: Map<string, boolean>
+  /**
+   * The node_modules files a name-mapping rule sends an edge to, where Node would load another file
+   * (or none), with the files of their own package their closure reaches (`noteMappedTarget`):
+   * inlined in every file, kept for the worker.
+   */
+  readonly mappedTargets: Set<string>
+  /** `mappedTargets` in the order they were found, append-only: the per-file set's seeds (D132). */
+  readonly mappedSeeds: string[]
 }
 
 export function createInlineState(): InlineState {
@@ -85,6 +99,8 @@ export function createInlineState(): InlineState {
     conditional: new Map(),
     conditioned: new Map(),
     mapped: new Map(),
+    mappedTargets: new Set(),
+    mappedSeeds: [],
   }
 }
 
@@ -654,10 +670,15 @@ export function conditionalReach(
  * (`LoaderOptions.unmappedResolver`) under Node's conditions and the edge's kind, since a package's
  * `exports` can give an `import` another file than `require`.
  */
-function nodeResolves(options: LoaderOptions, edge: GraphEdge, importer: string): string | null {
-  if (edge.kind === 'require') {
+function nodeResolves(
+  options: LoaderOptions,
+  specifier: string,
+  kind: ResolveKind,
+  importer: string,
+): string | null {
+  if (kind === 'require') {
     try {
-      return createRequire(importer).resolve(edge.specifier)
+      return createRequire(importer).resolve(specifier)
     } catch {
       return null
     }
@@ -665,9 +686,9 @@ function nodeResolves(options: LoaderOptions, edge: GraphEdge, importer: string)
   const unmapped = options.unmappedResolver
   if (unmapped === undefined) return null
   try {
-    const result = unmapped.resolve(edge.specifier, {
+    const result = unmapped.resolve(specifier, {
       importer,
-      kind: edge.kind,
+      kind,
       conditions: NATIVE_CONDITIONS,
     })
     return result.type === 'file' ? result.path : null
@@ -693,7 +714,35 @@ function mappedElsewhere(options: LoaderOptions, edge: GraphEdge, importer: stri
     return false
   }
   const mapped = result.type === 'file' ? result.path : null
-  return nodeResolves(options, edge, importer) !== mapped
+  return nodeResolves(options, edge.specifier, edge.kind, importer) !== mapped
+}
+
+/**
+ * Notes `target`, the node_modules file a name-mapping rule sent `specifier` from `importer` to,
+ * when Node's own resolution gives another file (or none): the mapped package is then inlined in
+ * every file (`mappedTargets`), with the files of its own package its static closure reaches
+ * (`packageClosure`, `keep` accepting each), and seeds the per-file set, so a dependency only it
+ * imports joins by D132's rule. A package that requires the mapped name is inlined
+ * (`mappedReach`) and so evaluated again in every file; Jest evaluates the mapped package again
+ * too, and one left shared would keep what the first file's copy wrote into it. A rule that sends
+ * a name where Node would go anyway notes nothing. Asked once per edge the registry resolves.
+ */
+export function noteMappedTarget(
+  state: InlineState,
+  options: LoaderOptions,
+  specifier: string,
+  kind: ResolveKind,
+  importer: string,
+  target: string,
+  keep: (path: string) => boolean,
+): void {
+  if (state.mappedTargets.has(target) || !keep(target)) return
+  if (nodeResolves(options, specifier, kind, importer) === target) return
+  for (const file of [target, ...packageClosure(state, options, target)]) {
+    if (state.mappedTargets.has(file) || (file !== target && !keep(file))) continue
+    state.mappedTargets.add(file)
+    state.mappedSeeds.push(file)
+  }
 }
 
 /**
