@@ -4,6 +4,7 @@ export type * from '@provino/core'
 export { USER_CALL_FRAME } from '@provino/core'
 export type * from '@provino/env-shared'
 export {
+  callerFileName,
   leakReport,
   linkWindowRoots,
   linkWindowToJSON,
