@@ -103,6 +103,26 @@ test('a subject whose script passes --color=true runs in colour', async () => {
   assert.equal(subject?.env.FORCE_COLOR, '1')
 })
 
+test('the jest subject runs in colour and the babel subject builds like the CI build job', async () => {
+  const manifest = await readCorpusManifest()
+  const jest = manifest.repos.find((repo) => repo.id === 'jest')?.subjects[0]
+  assert.ok(jest?.argv.includes('--color'))
+  assert.equal(jest?.env.FORCE_COLOR, '1')
+  const babel = manifest.repos.find((repo) => repo.id === 'babel')?.subjects[0]
+  assert.equal(babel?.env.BABEL_ENV, 'test')
+  assert.equal(babel?.env.TEST_FUZZ, 'true')
+  const steps = babel?.prepare?.map((step) => [step.command, ...step.args].join(' ')) ?? []
+  assert.equal(steps[0], 'yarn --version', 'a yarn step puts the shim on PATH for the others')
+  const build = 'env BABEL_ENV=test-legacy BABEL_9_BREAKING=false STRIP_BABEL_VERSION_FLAG=true'
+  assert.deepEqual(steps.slice(1), [
+    `${build} make bundle-babel-parser-dts`,
+    `${build} yarn gulp build-dev`,
+    `${build} make build-flow-typings`,
+    `${build} make build-dist`,
+    `${build} make build-standalone`,
+  ])
+})
+
 test('the pilot is the 8 repositories D4 and D40 name', async () => {
   const manifest = await readCorpusManifest()
   assert.deepEqual(
