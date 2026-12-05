@@ -8,6 +8,7 @@
 // (`captureProcessErrors`): an unawaited assertion that fails after its test has ended is charged
 // by `errors.lateErrors`. `node:test` has handlers of its own for those, so this runs in a child
 // process (`child.ts`).
+import { setImmediate as nodeSetImmediate } from 'node:timers'
 import { pathToFileURL } from 'node:url'
 import { createRuntime, currentTest } from '@provino/core'
 import { jestMockPolicy } from '@provino/dialect-jest/internal/dialect'
@@ -111,7 +112,7 @@ export async function runPolicyFile(
       try {
         await runtime.runFile(file)
         // The worker yields a macrotask here: Node reports a rejection a test left behind then.
-        await new Promise((resolve) => setImmediate(resolve))
+        await new Promise((resolve) => nodeSetImmediate(resolve))
       } finally {
         stopProcessErrors()
         await runtime.dispose()

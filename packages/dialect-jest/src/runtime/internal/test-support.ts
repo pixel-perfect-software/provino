@@ -3,6 +3,7 @@
 // `requireFromJest`, the oracle packages Jest installs.
 import { createRequire } from 'node:module'
 import type { TestContext } from 'node:test'
+import { clearImmediate as nodeClearImmediate, setImmediate as nodeSetImmediate } from 'node:timers'
 import { createRuntime, currentTest, type RuntimeApi, type RuntimeOptions } from '@provino/core'
 import {
   createExpect,
@@ -135,7 +136,7 @@ export async function runInterleaved(
         let step = 0
         const pause = async (): Promise<void> => {
           for (let k = 0; k < (pauses[step % pauses.length] ?? 0); k++) {
-            await new Promise((resolve) => setImmediate(resolve))
+            await new Promise((resolve) => nodeSetImmediate(resolve))
           }
           step++
         }
@@ -185,8 +186,8 @@ export function standInGlobal(warnings: string[] = []): typeof globalThis {
     clearTimeout,
     setInterval,
     clearInterval,
-    setImmediate,
-    clearImmediate,
+    setImmediate: nodeSetImmediate,
+    clearImmediate: nodeClearImmediate,
     queueMicrotask,
     Date,
     performance,

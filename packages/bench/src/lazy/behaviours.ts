@@ -3,6 +3,7 @@
 // this list is rebuilt from the behaviour table in the research. A behaviour passes when its function
 // resolves, and fails with the assertion that broke.
 import assert from 'node:assert/strict'
+import { setImmediate as nodeSetImmediate } from 'node:timers'
 import { installLazyRuntime, LazyError, type LazyRuntime, lazy as publicLazy } from '@provino/lazy'
 import type { LazyFrame, Policy } from '@provino/types'
 import { type Env, type RunResult, runFile, runFiles } from './run.ts'
@@ -231,7 +232,7 @@ export const BEHAVIOURS: readonly Behaviour[] = [
         for (const name of ['a', 'b', 'c']) {
           api.test.concurrent(name, async () => {
             const first = $.n
-            await new Promise((resolve) => setImmediate(resolve))
+            await new Promise((resolve) => nodeSetImmediate(resolve))
             seen.set(name, [first, $.n])
           })
         }

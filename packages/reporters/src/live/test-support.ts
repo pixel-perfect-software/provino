@@ -1,11 +1,12 @@
 // Helpers for the live renderer's tests (not a test file): a clock whose timers a test runs by
 // hand, a frame scheduler that draws only when a test says so, and a sink that keeps every write.
 
+import { setImmediate as nodeSetImmediate } from 'node:timers'
 import type { ReporterBus, ReporterEvents } from '@provino/types'
 import type { FrameCallback, FrameScheduler, SchedulerTimers } from './terminal/scheduler.ts'
 import type { TerminalStream } from './terminal/writer.ts'
 /** Lets pending promise work (a code frame's read) settle: one turn of the event loop. */
-export const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+export const settle = (): Promise<void> => new Promise((resolve) => nodeSetImmediate(resolve))
 
 /**
  * A bus that moves `clock` 37 ms before each event, as the goldens' runs go; once each file has

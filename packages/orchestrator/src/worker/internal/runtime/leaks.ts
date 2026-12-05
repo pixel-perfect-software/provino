@@ -4,7 +4,7 @@
 import { getHeapSnapshot } from 'node:v8'
 import type { RuntimeEventOf } from '@provino/types'
 import { WorkerError } from '../../errors.ts'
-import { nativeSetImmediate } from '../../timers.ts'
+import { nextMacrotask } from '../../timers.ts'
 import { collectGarbage } from '../memory.ts'
 import { isRecord, isStringArray } from './guards.ts'
 
@@ -130,8 +130,6 @@ export function sharedStateStoppedEvent(error: unknown): RuntimeEventOf<'console
   )
 }
 
-const tick = (): Promise<void> => new Promise((resolve) => nativeSetImmediate(resolve))
-
 /**
  * `--detectLeaks` (jest-leak-detector 30.5.2's `isLeaking`, with `LeakDetector`'s finalization
  * registry replaced by `WeakRef`s): a check that holds `targets` only weakly and, when asked,
@@ -152,7 +150,7 @@ export function createLeakCheck(
   const settle = async (signal: AbortSignal | undefined): Promise<boolean> => {
     for (let i = 0; i < 10; i++) {
       if (signal?.aborted === true) return false
-      await tick()
+      await nextMacrotask()
     }
     return true
   }
@@ -160,7 +158,7 @@ export function createLeakCheck(
     // A `WeakRef` keeps its target alive until the end of the job that made or read it (the
     // kept-objects list), and this runs in that job: one turn of the event loop lets it go.
     if (signal?.aborted === true) return false
-    await tick()
+    await nextMacrotask()
     collect()
     if (!(await settle(signal))) return false
     if (!held()) return false
