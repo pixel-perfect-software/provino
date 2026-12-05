@@ -14,6 +14,8 @@ export const flipped: TimersPolicy = {
   loopLimit: 100000,
   fakeTemporal: false,
   legacyAvailable: true,
+  // No implementation here: a test that wants one hands the clock a `legacy` option.
+  legacy: null,
   enableGlobally: true,
   optionNames: 'do-not-fake',
   notFaked: 'warn',

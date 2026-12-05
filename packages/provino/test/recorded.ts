@@ -125,6 +125,18 @@ export interface RecordedFixture {
   readonly golden: RecordedGolden
 }
 
+/** The golden's tests as `<file>::<title>` to Jest's status word, as `provinoRun` keys them. */
+export function recordedStatuses(golden: RecordedGolden): Map<string, string> {
+  const word: Readonly<Record<string, string>> = { skipped: 'pending' }
+  const statuses = new Map<string, string>()
+  for (const file of golden.files) {
+    for (const test of file.tests ?? []) {
+      statuses.set(`${file.file}::${test.id.path.join(' ')}`, word[test.status] ?? test.status)
+    }
+  }
+  return statuses
+}
+
 export async function loadFixture(id: string): Promise<RecordedFixture> {
   const dir = join(FIXTURES, id)
   return {

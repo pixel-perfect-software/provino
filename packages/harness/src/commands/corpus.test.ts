@@ -523,7 +523,12 @@ test('an id that is not in the manifest is a usage error, exit 2', async () => {
 })
 
 /** The runs a candidate test needs: reference runs on disk, a flaky list, a candidate that fails `b`. */
-async function setupRead(): Promise<Harness> {
+async function setupRead(
+  consoleTexts: { readonly reference: readonly string[]; readonly candidate: readonly string[] } = {
+    reference: [],
+    candidate: [],
+  },
+): Promise<Harness> {
   const h = await setup()
   await recordInstall(h)
   await writeSubjectFlaky(SUBJECT, [], { workRoot: h.work, corpusDir: h.corpusDir })
@@ -538,12 +543,21 @@ async function setupRead(): Promise<Harness> {
       runSubject: async (subjectOptions): Promise<SubjectResult> => ({
         run: makeRun(
           [
-            makeFile('src/a.test.js', [
-              makeTest('src/a.test.js', ['a']),
-              makeTest('src/a.test.js', ['b'], {
-                status: candidate ? 'failed' : 'passed',
-              }),
-            ]),
+            {
+              ...makeFile('src/a.test.js', [
+                makeTest('src/a.test.js', ['a']),
+                makeTest('src/a.test.js', ['b'], {
+                  status: candidate ? 'failed' : 'passed',
+                }),
+              ]),
+              ...(consoleTexts.reference.length + consoleTexts.candidate.length === 0
+                ? {}
+                : {
+                    console: (candidate ? consoleTexts.candidate : consoleTexts.reference).map(
+                      (text) => ({ stream: 'stderr' as const, level: 'warn', text }),
+                    ),
+                  }),
+            },
           ],
           {
             suite: subjectOptions.suite,
@@ -554,6 +568,8 @@ async function setupRead(): Promise<Harness> {
         exitCode: 0,
         rawPath: '',
         raw: '',
+        // A candidate run keeps its console through the sidecar too, so it returns one.
+        sidecar: '',
         process: finished(0, '', '', { wallMs: 10 }),
       }),
     })
@@ -582,6 +598,42 @@ test('--candidate provino runs once by default, stores provino-1, prints the par
   assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
   assert.match(text(h.out), /have jest-extended provino #1/)
   assert.match(text(h.out), /read jest-extended provino #1/)
+})
+
+test('--candidate provino counts console on its own, beside the status, message and snapshot figures', async () => {
+  // Jest warned once; the candidate warned twice (the parity diff this read exists to trace).
+  const h = await setupRead({ reference: ['warn A'], candidate: ['warn A', 'warn A'] })
+  assert.equal(await h.run('run', REPO), 0)
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  const line = h.out.find((part) => part.startsWith('read '))
+  assert.ok(line !== undefined)
+  assert.match(line, /status 1\/2 \(50\.0%\)/, 'status parity is computed as before')
+  assert.match(line, /snapshot [^,]*, console 0\/1 \(0\.0%\),/)
+  assert.match(line, /unexplained diffs 2 \(file-status 1, status 1\)/, 'console is not among them')
+  const dir = candidateRunDir(h.paths, SUBJECT, 1)
+  const report = JSON.parse(await readFile(path.join(dir, 'parity.json'), 'utf8'))
+  assert.equal(report.counts.statusMatched, 1)
+  assert.deepEqual(report.diffs.map((diff: { kind: string }) => diff.kind).toSorted(), [
+    'file-status',
+    'status',
+  ])
+  assert.equal(report.console.compared, 1)
+  assert.equal(report.console.matched, 0)
+  assert.deepEqual(
+    report.console.diffs.map((diff: { kind: string; key: string }) => [diff.kind, diff.key]),
+    [['console', 'src/a.test.js']],
+  )
+  assert.match(text(h.out), /sidecar ok/)
+})
+
+test('--candidate provino reads console that matches as 1/1', async () => {
+  const h = await setupRead({ reference: ['warn A'], candidate: ['warn A'] })
+  assert.equal(await h.run('run', REPO), 0)
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  const line = h.out.find((part) => part.startsWith('read '))
+  assert.match(line ?? '', /console 1\/1 \(100\.0%\),/)
 })
 
 test('--candidate provino warns for each rule scoped to its pair that matched no diff, saves the list in parity.json and exits 0', async () => {

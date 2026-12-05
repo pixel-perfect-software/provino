@@ -24,6 +24,7 @@ export type PolicyFlip =
   | 'poll-off'
   | 'poll-quiet-timeout'
   | 'counts-dropped'
+  | 'late-dropped'
   | 'calls-per-matcher'
   | 'calls-per-expect'
 
@@ -38,6 +39,8 @@ export const FLIPS: Readonly<Record<PolicyFlip, PolicyLayer>> = {
   'poll-quiet-timeout': { expect: { pollFailsOnTimeout: false } },
   /** Jest's `next-test` carry turned off: nothing counted outside a test reaches a test. */
   'counts-dropped': { expect: { outsideTestCounts: 'drop' } },
+  /** Both runners' late-assertion rule turned off: one that lands after its test counts nowhere. */
+  'late-dropped': { expect: { lateAssertionCounts: 'drop' } },
   /** Jest's count, one per matcher call that returns a result, under Vitest. */
   'calls-per-matcher': { expect: { assertionCalls: 'per-matcher-call' } },
   /** Vitest's count, one per `expect()` call, under Jest. */

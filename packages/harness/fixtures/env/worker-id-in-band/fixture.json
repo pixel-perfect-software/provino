@@ -1,0 +1,10 @@
+{
+  "description": "What `process.env.JEST_WORKER_ID` holds in a test file when the run is in band (`--runInBand`): Jest sets it to '1' in jest-runner's `runTestInternal` path before the first file. Three files; each test's title holds what its file saw.",
+  "runners": ["jest"],
+  "run": {
+    "capture": ["exitCode"],
+    "argv": {
+      "jest": ["--runInBand"]
+    }
+  }
+}

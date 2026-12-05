@@ -172,6 +172,7 @@ export const neutralPolicy: Policy = deepFreeze({
     loopLimit: 10000,
     fakeTemporal: true,
     legacyAvailable: false,
+    legacy: null,
     enableGlobally: false,
     optionNames: 'to-fake',
     notFaked: 'throw',
@@ -260,6 +261,8 @@ export const neutralPolicy: Policy = deepFreeze({
     matcherTable: null,
     // Ours: an assertion made outside any test counts for no test.
     outsideTestCounts: 'drop',
+    // Ours: an assertion that lands after its test ended counts for no test.
+    lateAssertionCounts: 'drop',
     assertionCalls: 'per-matcher-call',
     errorShape: 'assertion-error',
     // Ours: `.resolves`/`.rejects` check their value where they are read, as the error shape's runner does.
@@ -313,6 +316,8 @@ export const neutralPolicy: Policy = deepFreeze({
     // Ours (#227): a window file's queued one-shot work runs while its window is there, and what is
     // left is cleared when it closes, so none of it throws into the next file's tests.
     windowFileWork: 'drain-then-cancel',
+    // Ours: a native worker sets no variable for its number.
+    workerIdVariable: null,
     passWithNoTests: false,
     exitCodes: { failure: 1, noTests: 1, unhandled: 1, usage: 2 },
     unhandledErrors: 'fail-run',

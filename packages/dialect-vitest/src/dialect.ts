@@ -151,6 +151,8 @@ export const vitestPolicy: PolicyOverrides = {
     loopLimit: 10000,
     fakeTemporal: true,
     legacyAvailable: false,
+    // Vitest has no legacy fake timers: `legacyFakeTimers` is not one of its option names.
+    legacy: null,
     enableGlobally: false,
     optionNames: 'to-fake',
     notFaked: 'throw',
@@ -198,6 +200,8 @@ export const vitestPolicy: PolicyOverrides = {
     matcherNamespace: 'vitest',
     // Not recorded yet (T11.16): the neutral `drop` stands.
     outsideTestCounts: 'drop',
+    // A late assertion counts in the test running then (`expect/policies/late-assertions`).
+    lateAssertionCounts: 'running-test',
     // Vitest counts each `expect()` call (`expect/policies/assertions-per-expect`).
     assertionCalls: 'per-expect-call',
     pollFailsOnTimeout: true,
@@ -251,6 +255,8 @@ export const vitestPolicy: PolicyOverrides = {
     windowIntrinsics: 'window',
     // Ours (#227): the worker leaves a Vitest jsdom file's queued work as it was before the key.
     windowFileWork: 'outlives-file',
+    // Not recorded yet (T11.16): none is set.
+    workerIdVariable: null,
     passWithNoTests: false,
     // `usage` is `cli/unknown-flag`: cac throws on an unknown option and the process exits 1.
     exitCodes: { failure: 1, noTests: 1, unhandled: 1, usage: 1 },

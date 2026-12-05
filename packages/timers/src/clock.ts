@@ -212,22 +212,30 @@ export function createFakeClock(
           ? new Date(time.getTime())
           : new Date(time.epochMilliseconds)
 
-  const self: FakeClock = {
+  /** Whether a merged config asks for legacy timers, which only a legacy-capable policy has. */
+  const asksLegacy = (config: FakeTimersConfig): boolean =>
+    policy.legacyAvailable && config.legacyFakeTimers === true
+
+  /** `install` of the modern clock, over a config already layered on the defaults. */
+  function installModern(merged: FakeTimersConfig): void {
+    if (asksLegacy(merged)) {
+      throw new TimersError(
+        'TIMERS_LEGACY_UNSUPPORTED',
+        'Provino does not implement legacy fake timers (`legacyFakeTimers: true`). Use the modern fake timers: drop the option, or `doNotFake` the globals you need real.',
+      )
+    }
+    // Vitest keeps a `Date`-only time across the call; a pending timer never survives it.
+    const fakeDate = dateOnly ?? realNow()
+    uninstallClock()
+    clock = sinon.install(toSinonConfig(merged, fakeDate))
+    keepNodeTimersModulesReal(clock)
+    installed = clock
+    bindSchedulers(clock)
+  }
+
+  const modern: FakeClock = {
     install(config = {}) {
-      const merged: FakeTimersConfig = { ...options.defaults, ...config }
-      if (policy.legacyAvailable && merged.legacyFakeTimers === true) {
-        throw new TimersError(
-          'TIMERS_LEGACY_UNSUPPORTED',
-          'Provino does not implement legacy fake timers (`legacyFakeTimers: true`). Use the modern fake timers: drop the option, or `doNotFake` the globals you need real.',
-        )
-      }
-      // Vitest keeps a `Date`-only time across the call; a pending timer never survives it.
-      const fakeDate = dateOnly ?? realNow()
-      uninstallClock()
-      clock = sinon.install(toSinonConfig(merged, fakeDate))
-      keepNodeTimersModulesReal(clock)
-      installed = clock
-      bindSchedulers(clock)
+      installModern({ ...options.defaults, ...config })
     },
 
     uninstall() {
@@ -319,7 +327,7 @@ export function createFakeClock(
         return
       }
       if (policy.setSystemTimeWithoutFakes === 'warn-noop') {
-        global.console.warn(notFakedText(self.setSystemTime))
+        global.console.warn(notFakedText(modern.setSystemTime))
         return
       }
       const date = timeOf(time) ?? new Date(realNow())
@@ -363,6 +371,60 @@ export function createFakeClock(
         )
       }
     },
+
+    legacy() {
+      return null
+    },
   }
-  return self
+  const makeLegacy = options.legacy
+  if (makeLegacy === undefined) return modern
+
+  // The clock the caller gets: `modern`, or the dialect's legacy implementation while
+  // `legacyFakeTimers: true` is the one in use. Jest's runtime keeps one of each per environment and
+  // points its members at one (`JestGlobals.ts` `fakeTimersImpl`): the legacy ones from the start
+  // when the config asks for them, then whichever the last `useFakeTimers` asked for. Switching
+  // never uninstalls the other, as in Jest. The legacy one is made the first time it is needed.
+  let made: FakeClock | null = null
+  const legacyClock = (): FakeClock => {
+    made ??= makeLegacy()
+    return made
+  }
+  let usingLegacy = asksLegacy(options.defaults ?? {})
+  const active = (): FakeClock => (usingLegacy ? legacyClock() : modern)
+  return {
+    install(config = {}) {
+      const merged: FakeTimersConfig = { ...options.defaults, ...config }
+      usingLegacy = asksLegacy(merged)
+      if (usingLegacy) legacyClock().install(merged)
+      else installModern(merged)
+    },
+    uninstall: () => active().uninstall(),
+    dispose() {
+      try {
+        modern.dispose()
+      } finally {
+        made?.dispose()
+      }
+    },
+    isInstalled: () => active().isInstalled(),
+    advanceBy: (ms) => active().advanceBy(ms),
+    advanceByAsync: (ms) => active().advanceByAsync(ms),
+    next: (steps) => active().next(steps),
+    nextAsync: (steps) => active().nextAsync(steps),
+    nextFrame: () => active().nextFrame(),
+    runAll: () => active().runAll(),
+    runAllAsync: () => active().runAllAsync(),
+    runPending: () => active().runPending(),
+    runPendingAsync: () => active().runPendingAsync(),
+    runMicrotasks: () => active().runMicrotasks(),
+    clearAll: () => active().clearAll(),
+    count: () => active().count(),
+    reset: () => active().reset(),
+    setSystemTime: (time) => active().setSystemTime(time),
+    mockedSystemTime: () => active().mockedSystemTime(),
+    getRealSystemTime: () => active().getRealSystemTime(),
+    now: () => active().now(),
+    setTickMode: (mode) => active().setTickMode(mode),
+    legacy: () => (usingLegacy ? legacyClock() : null),
+  }
 }

@@ -140,6 +140,8 @@ export type TryTaskListener = (info: TryTaskInfo) => void | Promise<void>
 export interface TryTaskListeners {
   readonly before: TryTaskListener[]
   readonly after: TryTaskListener[]
+  /** `onAttemptEnd`: after the attempt's `onTestFinished` and `onTestFailed` callbacks. */
+  readonly end: TryTaskListener[]
 }
 
 /** The outcome of one task. */
@@ -1519,22 +1521,28 @@ export class Executor {
       const failed = this.#order(attempt.onFailed, 'afterEach')
       if (failed.length > 0) await this.#runCallbacks(run, attempt, failed, 'onTestFailed')
     }
+    await this.#tryTask('end', test, attempt)
     this.#pacing()?.owe(this.#cost(attempt.retryLoop ? 'retryEnd' : 'testEnd'))
     if (life !== undefined) await this.#tell(life, { type: 'test-done', ref: test, errors })
   }
 
   /**
-   * Calls the listeners registered for the start (`before`, ahead of the first `beforeEach`) or the
-   * end (`after`, behind the last `afterEach` and the teardowns, ahead of `onTestFinished`) of an
-   * attempt, in the attempt's store. A listener that throws fails the attempt.
+   * Calls the listeners registered for the start (`before`, ahead of the first `beforeEach`), the
+   * end (`after`, behind the last `afterEach` and the teardowns, ahead of `onTestFinished`) or the
+   * very end (`end`, behind the callbacks) of an attempt, in the attempt's store. A listener that
+   * throws fails the attempt.
    */
-  async #tryTask(kind: 'before' | 'after', test: TestNode, attempt: AttemptState): Promise<void> {
+  async #tryTask(
+    kind: 'before' | 'after' | 'end',
+    test: TestNode,
+    attempt: AttemptState,
+  ): Promise<void> {
     const listeners = this.#config.tryTask[kind]
     if (listeners.length === 0) return
     const info = new TryInfo(
       test.task as TestTask,
       attempt,
-      kind === 'after' && attempt.errors.length > 0,
+      kind !== 'before' && attempt.errors.length > 0,
       this.#contextFor,
     )
     for (const listener of [...listeners]) {

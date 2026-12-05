@@ -57,8 +57,8 @@ export interface JestGlobalsHost extends GlobalsHost {
 
 /**
  * What `jest.useFakeTimers` takes (Jest's `fakeTimers` config): which globals stay real, whether
- * the clock advances with real time, the loop limit, the start time. `legacyFakeTimers: true` is
- * refused when a test installs it (`TIMERS_LEGACY_UNSUPPORTED`).
+ * the clock advances with real time, the loop limit, the start time. `legacyFakeTimers: true`
+ * installs Jest's legacy fake timers instead: the timer globals become mock functions.
  * @public
  */
 export type JestFakeTimersConfig = Pick<
@@ -106,7 +106,7 @@ export interface JestTimerMembers<J> {
   getRealSystemTime(): number
   /** How the fake clock moves on its own. */
   setTimerTickMode(mode: { mode: 'manual' | 'nextAsync' } | { mode: 'interval'; delta?: number }): J
-  /** Legacy timers only: always throws, because Provino has no legacy timers. */
+  /** Legacy timers only: runs the faked `setImmediate` queue; under the modern timers it throws. */
   runAllImmediates(): void
 }
 
@@ -380,12 +380,18 @@ function timerMembers<J>(host: JestGlobalsHost, self: () => J): JestTimerMembers
   const all = createTimerMembers(() => host.timers(), host.timersPolicy, self)
   const members: Record<string, unknown> = {}
   for (const name of TIMER_MEMBER_NAMES) members[name] = all[name]
-  // jest-runtime 30.5.2 `JestGlobals.ts` `runAllImmediates`: the modern timers answer with this.
+  // jest-runtime 30.5.2 `JestGlobals.ts` L383-L393 `runAllImmediates`: the legacy timers run their
+  // immediates, the modern ones answer with this.
   Object.assign(members, {
-    runAllImmediates: (): never => {
-      throw new TypeError(
-        '`jest.runAllImmediates()` is only available when using legacy fake timers.',
-      )
+    runAllImmediates: (): void => {
+      // The dialect's legacy clock is the only one a Jest clock routes to (`jestLegacyTimers`).
+      const legacy = host.timers().legacy() as { runAllImmediates(): void } | null
+      if (legacy === null) {
+        throw new TypeError(
+          '`jest.runAllImmediates()` is only available when using legacy fake timers.',
+        )
+      }
+      legacy.runAllImmediates()
     },
   })
   // The members are loosely typed (`TimerMembers`); the interface above is their contract.

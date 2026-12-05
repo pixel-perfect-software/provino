@@ -29,6 +29,7 @@ expectTypeOf(
 expectTypeOf<FakeClockOptions>().toEqualTypeOf<{
   readonly bind?: (<F extends (...args: never[]) => unknown>(fn: F) => F) | undefined
   readonly defaults?: FakeTimersConfig | undefined
+  readonly legacy?: (() => FakeClock) | undefined
 }>()
 
 // What each method takes and returns.
@@ -88,7 +89,15 @@ expectTypeOf<TimersErrorCode>().toEqualTypeOf<
   'TIMERS_NOT_FAKED' | 'TIMERS_LEGACY_UNSUPPORTED' | 'TIMERS_INVALID_TICK_MODE'
 >()
 
+// A dialect's legacy implementation: made on first use, itself a clock.
+const withLegacy = createFakeClock(globalThis, policy, { legacy: () => clock })
+expectTypeOf(withLegacy.legacy()).toEqualTypeOf<FakeClock | null>()
+
 // Misuse.
+// @ts-expect-error the legacy option makes a clock, it is not one
+createFakeClock(globalThis, policy, { legacy: clock })
+// @ts-expect-error the legacy implementation is a whole clock
+createFakeClock(globalThis, policy, { legacy: () => ({ install: () => {} }) })
 // @ts-expect-error a global the clock can't fake
 clock.install({ doNotFake: ['setTimeoutt'] })
 // @ts-expect-error the time is a number of milliseconds or a duration

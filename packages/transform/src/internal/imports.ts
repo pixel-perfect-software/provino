@@ -2,7 +2,8 @@
 // oxc-parser's module record, plus `require('x')` calls and top-level await, which need the AST.
 // The AST is only walked when a cheap substring check says it can matter.
 import type { ImportRecord } from '@provino/types'
-import { type ParseResult, type ParserOptions, parseSync, rawTransferSupported } from 'oxc-parser'
+import { type ParseResult, type ParserOptions, rawTransferSupported } from 'oxc-parser'
+import { parseSync } from './parse-sync.ts'
 
 export interface ModuleFacts {
   readonly imports: readonly ImportRecord[]

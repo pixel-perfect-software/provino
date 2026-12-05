@@ -193,7 +193,11 @@ export interface ParityReport {
   readonly expiredExclusions: readonly ExpiredExclusion[]
 }
 
-const STATUS_FAMILY: ReadonlySet<DiffKind> = new Set<DiffKind>(['status', 'missing-in-candidate'])
+/** The diff kinds that take a test out of T when a rule excludes them. @internal */
+export const STATUS_FAMILY: ReadonlySet<DiffKind> = new Set<DiffKind>([
+  'status',
+  'missing-in-candidate',
+])
 const MESSAGE_FAMILY: ReadonlySet<DiffKind> = new Set<DiffKind>([
   'error-count',
   'message',
@@ -361,6 +365,14 @@ function sameSequence(a: readonly string[], b: readonly string[]): boolean {
 
 function fileConsole(file: NormalizedFile): string[] {
   return [...consoleLines(file.console), ...file.tests.flatMap((t) => consoleLines(t.console))]
+}
+
+/**
+ * Whether a file printed any console output, its own or its tests'.
+ * @internal
+ */
+export function fileHasConsole(file: NormalizedFile): boolean {
+  return fileConsole(file).length > 0
 }
 
 function traceLines(entries: readonly TraceEntry[] | undefined): string[] {

@@ -397,6 +397,7 @@ interface ExpectPolicy {
     };
     readonly errorShape: "matcher-result" | "assertion-error";
     readonly expand: boolean;
+    readonly lateAssertionCounts: "drop" | "running-test";
     readonly matcherNamespace: string;
     readonly matcherTable: Behaviour<MatcherTableFactory> | null;
     readonly messageArgument: boolean;
@@ -710,6 +711,9 @@ interface LegacySnapshotSerializer {
     print(...rest: never[]): string;
     test(value: unknown): boolean;
 }
+
+// @public
+type LegacyTimersFactory = (env: object, host: object) => () => object;
 
 // @public
 interface LoaderPolicies {
@@ -1143,6 +1147,7 @@ interface OrchestratorPolicy {
     readonly watchDefault: "never" | "tty-not-ci";
     readonly windowFileWork: "drain-then-cancel" | "outlives-file";
     readonly windowIntrinsics: WindowIntrinsics;
+    readonly workerIdVariable: string | null;
 }
 
 // @public
@@ -1823,6 +1828,7 @@ interface TimersPolicy {
     readonly enableGlobally: boolean;
     readonly facadeReturns: "lifecycle" | "all";
     readonly fakeTemporal: boolean;
+    readonly legacy: Behaviour<LegacyTimersFactory> | null;
     readonly legacyAvailable: boolean;
     readonly loopLimit: number;
     readonly messages: {

@@ -20,6 +20,10 @@ const FIXTURES = [
   'facade/fake-timers-setup-files',
   'facade/inject-globals-off-module',
   'facade/set-timeout-late',
+  'facade/fake-timers-legacy-global',
+  'facade/fake-timers-legacy-config',
+  'facade/fake-timers-legacy-reset-mocks',
+  'facade/fake-timers-legacy-run',
 ] as const
 
 describe('the Jest surface against Jest 30.5.2', () => {

@@ -54,11 +54,21 @@ const COUNT_FRAME =
   "the count error points at the `expect.assertions` call; Vitest's is made by its runner after " +
   'the test, so it has no frame of the test (an improvement)'
 
-const countError = (expected: number, actual: number, line: number) => ({
+/** Provino's count error, at the `expect.assertions` call (`file`, `line`, `column`). */
+const countError = (
+  expected: number,
+  actual: number,
+  line: number,
+  file = 'assertions-count.test.ts',
+  column = 12,
+) => ({
   name: 'Error',
   message: `Error: expected number of assertions to be ${expected}, but got ${actual}`,
-  userFrame: `<root>/assertions-count.test.ts:${line}:12`,
+  userFrame: `<root>/${file}:${line}:${column}`,
 })
+
+const LATE = 'late-assertions.test.ts'
+const EFFECTS = 'late-assertion-effects.test.ts'
 
 const toBeError = (received: number, expected: number, at: string) => ({
   name: 'AssertionError',
@@ -95,6 +105,21 @@ export const VITEST_DECLARED: Readonly<Record<string, Declared>> = {
         ],
       },
     },
+  [`late-assertions (vitest) ${LATE}::expect.assertions in the next test › assertions(1) after a timer asserted#0`]:
+    { reason: COUNT_FRAME, ours: { status: 'failed', errors: [countError(1, 2, 49, LATE)] } },
+  [`late-assertions (vitest) ${LATE}::landing in a beforeEach › the next test › assertions(1) after its beforeEach#0`]:
+    { reason: COUNT_FRAME, ours: { status: 'failed', errors: [countError(1, 2, 90, LATE, 14)] } },
+  [`late-assertion-effects (vitest) ${EFFECTS}::a late expect.assertions › asserts once, then waits#0`]:
+    {
+      reason: COUNT_FRAME,
+      ours: { status: 'failed', errors: [countError(3, 1, 18, EFFECTS, 14)] },
+    },
+  [`late-assertion-effects (vitest) ${EFFECTS}::a timer a beforeAll left › assertions(1), then waits#0`]:
+    { reason: COUNT_FRAME, ours: { status: 'failed', errors: [countError(1, 2, 48, EFFECTS)] } },
+  [`late-assertion-effects (vitest) ${EFFECTS}::a timer a describe body left › assertions(1), releases the timer, then waits#0`]:
+    { reason: COUNT_FRAME, ours: { status: 'failed', errors: [countError(1, 2, 71, EFFECTS)] } },
+  [`late-assertion-effects (vitest) ${EFFECTS}::a timer the module scope left › assertions(1), releases the timer, then waits#0`]:
+    { reason: COUNT_FRAME, ours: { status: 'failed', errors: [countError(1, 2, 85, EFFECTS)] } },
   [`assertions-count (vitest) ${COUNT} › assertions(2) missed after a failed assertion#0`]: {
     reason:
       'Vitest checks the counts only on a test whose body passed; Provino adds the count error to ' +

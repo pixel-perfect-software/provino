@@ -129,6 +129,7 @@ import {
 } from '../internal/runtime/process-globals.ts'
 import { createSharedStateCheck, type SharedStateCheck } from '../internal/runtime/shared-state.ts'
 import { assertionCountSink } from '../internal/runtime/sink.ts'
+import { setWorkerNumber } from '../internal/worker-number.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
 
 /**
@@ -159,6 +160,12 @@ interface Booted {
   globalValues: Readonly<Record<string, JsonValue>> | undefined
   /** The project's fake-timer defaults (Jest's `fakeTimers`), what every clock install is layered over. */
   fakeTimers: Readonly<Record<string, JsonValue>> | undefined
+  /**
+   * The policy's `timers.legacy` over the worker's globals host, for each file's clock: bound to
+   * the file's environment global, it makes the legacy fake timers `legacyFakeTimers: true`
+   * installs. Undefined when the policy has none.
+   */
+  legacyTimers: ((env: object) => () => FakeClock) | undefined
   /** The run's seed when the run is randomized (Jest's `--randomize`): every file shuffles with it. */
   shuffleSeed: number | undefined
   /**
@@ -228,6 +235,8 @@ interface Booted {
    * (`setAsideOuterSlots`); `undefined` for a worker alone in its process.
    */
   restoreOuterSlots: (() => void) | undefined
+  /** Puts back what the policy's `workerIdVariable` held in the worker's `process.env` before boot. */
+  restoreWorkerNumber: (() => void) | undefined
   /** What the slots held once the outer ones were set aside: none of it is this worker's. */
   slotsFound: readonly unknown[]
   /** The slot values this worker installed, taken when `start` ends: `stop` and `abandon` mark them stopped. */
@@ -700,6 +709,13 @@ export function createRuntimeRunner(): WorkerRunner {
     const config = parseProjectConfig(context.init.config)
     // A SerializedPolicy is a Policy whose behaviour keys are all refs: nothing to deserialize.
     const policy: Policy = config.policy
+    // The worker's number, in the variable the policy names, before any file or setup module loads.
+    // A test file's `process.env` is a copy of this one, made after.
+    const numberVariable = policy.orchestrator.workerIdVariable
+    const workerNumber = context.init.workerNumber
+    if (numberVariable !== null && workerNumber !== undefined) {
+      parts.restoreWorkerNumber = setWorkerNumber(numberVariable, workerNumber)
+    }
     // Where the window-file timer wrappers go on: `installWindowWork`.
     parts.tracksWindowWork =
       policy.orchestrator.windowFileWork === 'drain-then-cancel' &&
@@ -793,6 +809,7 @@ export function createRuntimeRunner(): WorkerRunner {
       nameSeparator: policy.core.nameSeparator,
       expand: policy.expect.expand,
       outsideTestCounts: policy.expect.outsideTestCounts,
+      lateAssertionCounts: policy.expect.lateAssertionCounts,
     })
     parts.source = source
     const registry = createMatcherRegistry()
@@ -906,9 +923,26 @@ export function createRuntimeRunner(): WorkerRunner {
     // call (before its first `beforeEach`, in its own async context). `activeMocks` is read when it
     // runs, because every file has its own registry. The project's own flags layer over the
     // policy's `mock.between` through the policy, so there is nothing else to pass.
+    // Legacy timers enabled for every test are mock functions, so a `reset` leaves them with no
+    // implementation: they are installed again after it, as jestAdapter's root `beforeEach` does
+    // (jest-circus 30.5.2 `runner.js` L68-L74; a project's config, not the timers in use, decides).
+    const reinstallLegacy =
+      policy.mock.between.reset &&
+      policy.timers.enableGlobally &&
+      policy.timers.legacyAvailable &&
+      config.fakeTimers?.legacyFakeTimers === true
     coreRuntime.onBeforeTryTask(() => {
       activeMocks().beforeEach({}, policy.mock.between)
+      if (reinstallLegacy) activeScope().clock?.install()
     })
+    // `expect.lateAssertionCounts: 'running-test'`: the state source keeps which attempts are
+    // running, from their start to their very end (after the test's callbacks).
+    if (policy.expect.lateAssertionCounts === 'running-test') {
+      coreRuntime.onBeforeTryTask(source.begin)
+      coreRuntime.onAttemptEnd((info) => {
+        for (const error of source.end(info)) info.fail(error)
+      })
+    }
     // What `expect` owes a test when its attempt ends (T7.8): soft failures, `expect.assertions`,
     // `hasAssertions`, `requireAssertions` and async assertions nobody awaited. It runs after the
     // last `afterEach` and the teardowns, in the attempt's own async context. Core adds one error
@@ -1017,6 +1051,13 @@ export function createRuntimeRunner(): WorkerRunner {
       setDefaultTimeout: (ms) => coreRuntime.setDefaultTimeout(ms),
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
+    }
+    // The dialect's legacy fake timers: the ref loads with the module that holds it (the Jest
+    // dialect's runtime, already loaded for its globals); its implementation loads only when a
+    // clock first installs it.
+    if (policy.timers.legacy !== null) {
+      const makeLegacy = await behaviours.load(policy.timers.legacy)
+      parts.legacyTimers = (env) => makeLegacy(env, host) as () => FakeClock
     }
     // The scope also serves the imports (`@jest/globals`); the bindings a module's wrapper declares
     // are `config.loader.moduleScope`, which is empty when `injectGlobals` is off.
@@ -1240,10 +1281,13 @@ export function createRuntimeRunner(): WorkerRunner {
         }
         // The fake clock of this file, on the environment's global (the registry tier keeps one
         // global per file): each callback it schedules runs as the test that scheduled it.
-        thisFile.clock = createFakeClock(instance.global, worker.modules.policy.timers, {
+        const { legacyTimers } = worker
+        const env = instance.global
+        thisFile.clock = createFakeClock(env, worker.modules.policy.timers, {
           bind: currentTest.bind,
           // jest-runtime layers every install over the project's `fakeTimers`, `enableGlobally`'s too.
           defaults: worker.fakeTimers as FakeTimersConfig | undefined,
+          legacy: legacyTimers && legacyTimers(env),
         })
         // The rest go on after `setupFiles` (`importFile`). Under `none` the environment, and so
         // the late globals of the file before, persist: a later file's `setupFiles` sees them.
@@ -1466,6 +1510,7 @@ export function createRuntimeRunner(): WorkerRunner {
         () => torn.fileWork?.uninstall(),
         // The worker environment's teardown ran with its signal still live.
         () => workerLifetime.abort(),
+        () => torn.restoreWorkerNumber?.(),
         // Last, once this worker's own are out: what an outer worker in this process held.
         () => torn.restoreOuterSlots?.(),
       ])

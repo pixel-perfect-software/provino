@@ -2,7 +2,8 @@
 // is accepted in case a `.jsx` file passed through untransformed). Raw transfer is about 3x
 // faster than the JSON AST (Track 3 F4), so it is used wherever the platform has it.
 import type { TransformDiagnostic } from '@provino/types'
-import { type ParserOptions, parseSync, rawTransferSupported } from 'oxc-parser'
+import { type ParserOptions, rawTransferSupported } from 'oxc-parser'
+import { parseSync } from '../internal/parse-sync.ts'
 import { positionOf } from '../internal/position.ts'
 import type { Program } from './ast.ts'
 import { codeFrame } from './diagnostics.ts'

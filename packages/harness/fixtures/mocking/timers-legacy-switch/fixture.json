@@ -1,0 +1,4 @@
+{
+  "description": "Switching between Jest's modern and legacy fake timers: jest-runtime keeps one of each and acts only on the one in use. Modern, then legacy, then useRealTimers leaves Date and queueMicrotask faked by the modern timers; legacy, then modern, then useRealTimers puts the legacy mocks back. Each step records whether Date is faked, whether setTimeout is a mock or sinon's fake, and whether a queued microtask ran.",
+  "runners": ["jest"]
+}

@@ -47,7 +47,7 @@ import {
 } from './evidence.ts'
 import { DOMAINS, flipsOf } from './flip.ts'
 import { coveringKey, policyLeaves, withLeaf } from './leaves.ts'
-import { observation, observations } from './observe.ts'
+import { JEST_RUNTIME_MODULE, observation, observations } from './observe.ts'
 import { type DialectSubject, SUBJECTS, subjectLeaves } from './subjects.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..', '..')
@@ -82,6 +82,7 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest module.moduleSyncCondition': 'T11.16',
   'vitest module.stackFrameNames': 'T11.16',
   'vitest orchestrator.processObject': 'T11.16',
+  'vitest orchestrator.workerIdVariable': 'T11.16',
   'vitest orchestrator.windowIntrinsics': 'T11.16',
   'vitest orchestrator.watch.initialRun': 'T11.16',
   'vitest orchestrator.watch.interruptedFiles': 'T11.16',
@@ -504,6 +505,49 @@ describe('the checks catch a wrong value', () => {
     assert.equal(backedWithoutFlips(leaf, [corpus('hoist')]), true)
   })
 
+  test('the worker-number claim refuses a run where the variable holds a wrong value', async () => {
+    // The recorded titles hold what each file saw; a golden whose titles say the variable was a
+    // number, held 2 in band, or was not in range in a pool must not read as `JEST_WORKER_ID`.
+    const leaf = 'orchestrator.workerIdVariable'
+    const pieces = evidenceOf(leaf, 'jest').filter((piece) => piece.kind === 'golden')
+    assert.equal(pieces.length, 2)
+    const reads = async (fixture: string, retitle: (title: string) => string): Promise<unknown> => {
+      const piece = pieces.find((candidate) => candidate.fixture === fixture)
+      assert.ok(piece?.read !== undefined, fixture)
+      const real = await readGolden((await fixtureById(fixture)).dir, 'jest')
+      const edited: Golden = {
+        ...real,
+        files: real.files.map((file) => ({
+          ...file,
+          tests: file.tests.map((t) => ({
+            ...t,
+            id: { ...t.id, path: t.id.path.map(retitle) },
+          })),
+        })),
+      }
+      try {
+        return piece.read(edited)
+      } catch {
+        return null
+      }
+    }
+    const same = (title: string): string => title
+    assert.equal(await reads('env/worker-id-in-band', same), 'JEST_WORKER_ID')
+    assert.equal(await reads('env/worker-id-pool', same), 'JEST_WORKER_ID')
+    assert.equal(
+      await reads('env/worker-id-in-band', (t) => t.replace('string: 1', 'string: 2')),
+      null,
+    )
+    assert.equal(
+      await reads('env/worker-id-in-band', (t) => t.replace('is a string', 'is a number')),
+      null,
+    )
+    assert.equal(
+      await reads('env/worker-id-pool', (t) => t.replace('to 2: true', 'to 2: false')),
+      null,
+    )
+  })
+
   test('a formatter claim needs a fixture that titles tests, or the neutral formatter passes', async () => {
     // `.each` titles: the neutral formatter is the only flip, and only a corpus that titles `.each`
     // tests tells it from the runner's (hook order never reaches the formatter).
@@ -589,6 +633,26 @@ describe('the checks catch a wrong value', () => {
     }
     for (const [what, build] of Object.entries(planted)) {
       assert.equal(jestSnapshotRunsOn(build), false, what)
+    }
+  })
+
+  test('the legacy-timers claim rejects a ref to another export of the runtime', async () => {
+    // A ref has no flip, so each golden's `matches` must pin the export: a check of the value's
+    // shape alone lets a ref to any behaviour through.
+    const leaf = 'timers.legacy'
+    const wrong = { module: JEST_RUNTIME_MODULE, export: 'jestGlobals' }
+    const goldens = evidenceOf(leaf, 'jest').filter((piece) => piece.kind === 'golden')
+    assert.equal(goldens.length, 2)
+    for (const piece of goldens) {
+      await assert.rejects(
+        check(piece, leaf, leaf, wrong, [], jest, jestLeaves),
+        /doesn't show the value/,
+        piece.kind === 'golden' ? piece.fixture : leaf,
+      )
+      assert.equal(
+        (await check(piece, leaf, leaf, jestLeaves.get(leaf), [], jest, jestLeaves)).size,
+        0,
+      )
     }
   })
 

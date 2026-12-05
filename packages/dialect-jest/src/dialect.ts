@@ -32,6 +32,7 @@ import type {
   GlobalSetupFailure,
   GlobalsFactory,
   InlineSnapshotWriterFactory,
+  LegacyTimersFactory,
   ModuleScopeFactory,
   PolicyOverrides,
   ShapeTestError,
@@ -239,6 +240,9 @@ export const jestPolicy: PolicyOverrides = {
     loopLimit: 100000,
     // research: track-01 L205
     legacyAvailable: true,
+    // @jest/fake-timers 30.5.2 `legacyFakeTimers.ts`, vendored in `legacy-timers/` and loaded only
+    // when a test or the config asks for it (D240); recorded: `mocking/timers-legacy*`.
+    legacy: moduleRef<LegacyTimersFactory>(RUNTIME, 'jestLegacyTimers'),
     // research: track-01 L206
     enableGlobally: false,
     // research: track-04 L350
@@ -466,6 +470,9 @@ export const jestPolicy: PolicyOverrides = {
     // Ours (#227): a Jest project's window is its own environment class (D44), whose timers the
     // dialect cancels with the window itself (`runtime/window-timers.ts`).
     windowFileWork: 'outlives-file',
+    // jest-runner sets `JEST_WORKER_ID = '1'` in band and jest-worker gives each worker its 1-based
+    // slot (`env/worker-id-in-band`, `env/worker-id-pool`).
+    workerIdVariable: 'JEST_WORKER_ID',
     // research: track-01 L227
     passWithNoTests: false,
     // research: track-01 L228, track-09 L563; `usage` is `cli/unknown-flag` and `cli/bad-config`.

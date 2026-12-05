@@ -7,6 +7,7 @@ import { mkdir, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import path from 'node:path'
 import { parseJestCli } from '@provino/dialect-jest/internal/node'
 import type { NormalizedRun, TestStatus } from '@provino/types'
+import { fileHasConsole } from '../diff.ts'
 import { HarnessError } from '../errors.ts'
 import { isNotFound, isRecord, readIfExists } from '../internal/guards.ts'
 import { countTests } from '../parse-normalized-run.ts'
@@ -291,11 +292,7 @@ export function checkSidecar(
   let withConsole = 0
   for (const file of [...withOutput].toSorted()) {
     const found = run.files.find((candidate) => candidate.file === file)
-    const has =
-      found !== undefined &&
-      ((found.console?.length ?? 0) > 0 ||
-        found.tests.some((test) => (test.console?.length ?? 0) > 0))
-    if (has) withConsole++
+    if (found !== undefined && fileHasConsole(found)) withConsole++
     else missing.push(file)
   }
   return { files: withOutput.size, withConsole, missing }
@@ -497,11 +494,14 @@ export async function runReference(
       ...(wrap === undefined ? {} : { wrap }),
     })
 
-    // Provino's Jest-format document carries no console, so the sidecar check has nothing to read.
-    const sidecar =
-      candidate === undefined
-        ? checkSidecar(result.sidecar ?? '', result.run, tree, extraRoots)
-        : { files: 0, withConsole: 0, missing: [] }
+    // A candidate run keeps console through the same sidecar reporter, so the same check reads it.
+    if (candidate !== undefined && result.sidecar === undefined) {
+      throw new HarnessError(
+        'HARNESS_SIDECAR_MISSING',
+        `${subject.id}: the candidate run returned no sidecar, so its console cannot be checked`,
+      )
+    }
+    const sidecar = checkSidecar(result.sidecar ?? '', result.run, tree, extraRoots)
     const meta: RunMeta = {
       repo: repo.id,
       subject: subject.id,

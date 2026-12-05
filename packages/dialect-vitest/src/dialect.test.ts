@@ -78,6 +78,7 @@ test('the B23f keys: D151 is recorded as Vitest re-evaluating, the rest stay neu
   assert.equal(resolved.module.reevaluatePatchingExternals, true)
   assert.equal(resolved.module.reevaluateHookingExternals, true)
   assert.equal(resolved.expect.outsideTestCounts, 'drop')
+  assert.equal(resolved.expect.lateAssertionCounts, 'running-test')
   assert.deepEqual(resolved.core.boundaryTurns, neutralPolicy.core.boundaryTurns)
 })
 
@@ -86,6 +87,12 @@ test('the B23f keys: D151 is recorded as Vitest re-evaluating, the rest stay neu
 test('interopDefault is node for Vitest, set by the dialect and not inherited from neutral', () => {
   assert.equal(vitestPolicy.module?.interopDefault, 'node')
   assert.equal(resolved.module.interopDefault, 'node')
+})
+
+// Vitest has no legacy fake timers; T1.7 claims `timers.legacy` as Provino's own reading.
+test('timers.legacy is null: Vitest has no legacy fake timers', () => {
+  assert.equal(resolved.timers.legacy, null)
+  assert.equal(resolved.timers.legacyAvailable, false)
 })
 
 test('a few divergences from the neutral policy are Vitest`s', () => {

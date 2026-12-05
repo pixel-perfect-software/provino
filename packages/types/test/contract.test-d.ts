@@ -80,6 +80,11 @@ declare const expectPolicy: ExpectPolicy
 // @ts-expect-error `carry` is not a value of outsideTestCounts
 const countsCarry: ExpectPolicy = { ...expectPolicy, outsideTestCounts: 'carry' }
 void countsCarry
+// Where an assertion that lands after its test ended counts.
+expectTypeOf<ExpectPolicy['lateAssertionCounts']>().toEqualTypeOf<'drop' | 'running-test'>()
+// @ts-expect-error `next-test` is outsideTestCounts' value, not lateAssertionCounts'
+const lateNext: ExpectPolicy = { ...expectPolicy, lateAssertionCounts: 'next-test' }
+void lateNext
 // The thirteen boundaries, spelled out: every turn is a number a policy gives, and none may be left out.
 expectTypeOf<keyof BoundaryTurns>().toEqualTypeOf<
   | 'hookStart'

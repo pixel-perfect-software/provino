@@ -1,0 +1,13 @@
+{
+  "description": "`fakeTimers: { enableGlobally: true, legacyFakeTimers: true }`: Jest's legacy fake timers are installed before the test file runs, so the timer globals are mock functions without a call, `Date` stays real, the queues run on `jest.advanceTimersByTime`, `jest.runAllImmediates` and `jest.runAllTicks`, and `jest.useRealTimers` puts the real globals back.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "fakeTimers": {
+        "enableGlobally": true,
+        "legacyFakeTimers": true
+      }
+    }
+  },
+  "jestEsm": true
+}

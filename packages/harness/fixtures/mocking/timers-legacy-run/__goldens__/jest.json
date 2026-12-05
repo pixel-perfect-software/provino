@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "mocking/timers-legacy-run",
+  "files": [
+    {
+      "file": "legacy-run.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "the clock starts at 0 and Date stays real"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "the timer globals are mock functions"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "setTimeout returns a timer object that clearTimeout takes"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "runAllTimers runs nested timers in time order and moves the clock"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "runOnlyPendingTimers leaves the timers a callback adds"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "advanceTimersByTime fires what falls due and counts an interval"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "advanceTimersToNextTimer moves to the next timers"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "runAllTicks runs the faked nextTick queue at once"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "runAllImmediates runs the faked setImmediate queue"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "clearAllTimers drops timers and immediates and keeps ticks"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "a second install keeps the pending timers and the mocks are new"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "clearAllMocks clears the timer mocks and keeps their timers"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "runAllTimers gives up after 100000 timers"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "runAllTicks gives up after 100000 ticks"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "the APIs legacy timers do not have throw"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "useRealTimers puts the real globals back"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "legacy-run.test.ts",
+            "path": [
+              "an advance call while legacy timers are real warns"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "trace": [
+    "{\"id\":\"the clock starts at 0 and Date stays real\",\"value\":{\"now\":0,\"realDate\":true}}",
+    "{\"id\":\"the timer globals are mock functions\",\"value\":{\"mocks\":{\"setTimeout\":true,\"clearTimeout\":true,\"setInterval\":true,\"clearInterval\":true,\"setImmediate\":true,\"clearImmediate\":true},\"nextTick\":true,\"setTimeoutCalls\":2,\"firstCallDelay\":10}}",
+    "{\"id\":\"setTimeout returns a timer object that clearTimeout takes\",\"value\":{\"type\":\"object\",\"ref\":true,\"unref\":true,\"fired\":[\"kept\"]}}",
+    "{\"id\":\"runAllTimers runs nested timers in time order and moves the clock\",\"value\":{\"fired\":[\"tick\",\"immediate\",\"a@100\",\"b@120\",\"c@150\"],\"elapsed\":150,\"count\":0}}",
+    "{\"id\":\"runOnlyPendingTimers leaves the timers a callback adds\",\"value\":{\"after\":[\"first\",\"interval\"],\"count\":2}}",
+    "{\"id\":\"advanceTimersByTime fires what falls due and counts an interval\",\"value\":{\"fired\":[\"tick\",\"tick\",\"timeout\",\"tick\"],\"elapsed\":35}}",
+    "{\"id\":\"advanceTimersToNextTimer moves to the next timers\",\"value\":{\"afterTwo\":[10,20],\"afterOneMore\":[10,20,30],\"count\":0}}",
+    "{\"id\":\"runAllTicks runs the faked nextTick queue at once\",\"value\":{\"before\":[],\"count\":2,\"after\":[\"one\",\"two\"],\"countAfter\":0}}",
+    "{\"id\":\"runAllImmediates runs the faked setImmediate queue\",\"value\":{\"count\":2,\"log\":[\"one\",\"two\"],\"countAfter\":0}}",
+    "{\"id\":\"clearAllTimers drops timers and immediates and keeps ticks\",\"value\":{\"before\":4,\"after\":1,\"afterTicks\":0}}",
+    "{\"id\":\"a second install keeps the pending timers and the mocks are new\",\"value\":{\"count\":1,\"sameMock\":false,\"calls\":0}}",
+    "{\"id\":\"clearAllMocks clears the timer mocks and keeps their timers\",\"value\":{\"callsAfterClear\":0,\"fired\":[\"timer\"]}}",
+    "{\"id\":\"runAllTimers gives up after 100000 timers\",\"value\":{\"name\":\"Error\",\"message\":\"Ran 100000 timers, and there are still more! Assuming we've hit an infinite recursion and bailing out...\"}}",
+    "{\"id\":\"runAllTicks gives up after 100000 ticks\",\"value\":{\"error\":{\"name\":\"Error\",\"message\":\"Ran 100000 ticks, and there are still more! Assuming we've hit an infinite recursion and bailing out...\"},\"n\":100005}}",
+    "{\"id\":\"the APIs legacy timers do not have throw\",\"value\":{\"setSystemTime\":{\"name\":\"TypeError\",\"message\":\"`jest.setSystemTime()` is not available when using legacy fake timers.\"},\"getRealSystemTime\":{\"name\":\"TypeError\",\"message\":\"`jest.getRealSystemTime()` is not available when using legacy fake timers.\"},\"advanceTimersToNextFrame\":{\"name\":\"TypeError\",\"message\":\"`jest.advanceTimersToNextFrame()` is not available when using legacy fake timers.\"},\"setTimerTickMode\":{\"name\":\"TypeError\",\"message\":\"`jest.setTimerTickMode()` is not available when using legacy fake timers.\"},\"advanceTimersByTimeAsync\":{\"name\":\"TypeError\",\"message\":\"`jest.advanceTimersByTimeAsync()` is not available when using legacy fake timers.\"},\"advanceTimersToNextTimerAsync\":{\"name\":\"TypeError\",\"message\":\"`jest.advanceTimersToNextTimerAsync()` is not available when using legacy fake timers.\"},\"runAllTimersAsync\":{\"name\":\"TypeError\",\"message\":\"`jest.runAllTimersAsync()` is not available when using legacy fake timers.\"},\"runOnlyPendingTimersAsync\":{\"name\":\"TypeError\",\"message\":\"`jest.runOnlyPendingTimersAsync()` is not available when using legacy fake timers.\"}}}",
+    "{\"id\":\"useRealTimers puts the real globals back\",\"value\":{\"setTimeout\":true,\"clearTimeout\":true,\"setInterval\":true,\"setImmediate\":true,\"nextTick\":true,\"mock\":false}}",
+    "{\"id\":\"an advance call while legacy timers are real warns\",\"value\":[\"A function to advance timers was called but the timers APIs are not mocked with fake timers. Call `jest.useFakeTimers({legacyFakeTimers: true})` in this test file or enable fake timers for all tests by setting {'enableGlobally': true, 'legacyFakeTimers': true} in Jest configuration file.\",\"A function to advance timers was called but the timers APIs are not mocked with fake timers. Call `jest.useFakeTimers({legacyFakeTimers: true})` in this test file or enable fake timers for all tests by setting {'enableGlobally': true, 'legacyFakeTimers': true} in Jest configuration file.\",\"A function to advance timers was called but the timers APIs are not mocked with fake timers. Call `jest.useFakeTimers({legacyFakeTimers: true})` in this test file or enable fake timers for all tests by setting {'enableGlobally': true, 'legacyFakeTimers': true} in Jest configuration file.\"]}"
+  ]
+}

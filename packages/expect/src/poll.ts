@@ -59,6 +59,10 @@ export interface PollEngine {
   /** Whether unawaited assertions are tracked (`CorePolicy.unawaitedAsyncAssertion: 'fail'`). */
   readonly track: boolean
   readonly state: () => MatcherState
+  /** Where a count into a state goes now (`StateSource.live`). */
+  readonly live: (state: MatcherState) => MatcherState
+  /** One assertion call into `state`, through `live`: the engine's one counting path. */
+  readonly countCall: (state: MatcherState) => void
   /** Whether a test (not just a file) is running. */
   readonly inTest: () => boolean
   readonly hasMatcher: (name: string) => boolean
@@ -162,12 +166,13 @@ export function createPoll(
             Promise.resolve().then(() => {
               // Taken here, with nothing awaited between it and the matcher, so a failed try takes
               // back its own count and not one that other code made while `fn` was awaited.
-              const before = state.assertionCalls
+              const counts = engine.live(state)
+              const before = counts.assertionCalls
               try {
                 return engine.run(name, isNot, read.value, args, state)
               } catch (error) {
                 // A try that didn't pass doesn't count as an assertion.
-                state.assertionCalls = before
+                counts.assertionCalls = before
                 throw error
               }
             }),
@@ -230,7 +235,7 @@ export function createPoll(
 
   return function poll(fn, options = {}) {
     // Counted per `expect()` call, a poll is one, whatever its tries do.
-    if (policy.assertionCalls === 'per-expect-call') engine.state().assertionCalls++
+    if (policy.assertionCalls === 'per-expect-call') engine.countCall(engine.state())
     if (!engine.inTest()) {
       throw new ExpectError('EXPECT_OUTSIDE_TEST', messages.outsideTest('poll'))
     }

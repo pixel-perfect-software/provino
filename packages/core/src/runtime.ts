@@ -177,6 +177,12 @@ export interface Runtime {
    */
   onAfterTryTask(listener: TryTaskListener): () => void
   /**
+   * Registers a function that runs at the very end of every attempt, after its `onTestFinished`
+   * and `onTestFailed` callbacks, told whether the attempt has failed: where a runner learns that
+   * nothing of the attempt runs any more. A function that throws fails the attempt.
+   */
+  onAttemptEnd(listener: TryTaskListener): () => void
+  /**
    * Listens on `target` (default: the process) for uncaught exceptions and rejections with no
    * handler, and charges each as `errors.lateErrors` says (T5.11), with the listeners placed as
    * `errors.processListeners` says. The worker calls it once; returns the function that removes
@@ -271,7 +277,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       })
     },
   })
-  const tryTask: TryTaskListeners = { before: [], after: [] }
+  const tryTask: TryTaskListeners = { before: [], after: [], end: [] }
   const defaults: TimeoutDefaults = { ms: undefined }
   const retryDefaults: RetryDefaults = { value: undefined }
   /** What `setDefaultTimeout` last asked for; `defaults.ms` takes it when the run starts. */
@@ -552,6 +558,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     runFile,
     onBeforeTryTask: (listener) => addListener(tryTask.before, listener),
     onAfterTryTask: (listener) => addListener(tryTask.after, listener),
+    onAttemptEnd: (listener) => addListener(tryTask.end, listener),
     captureProcessErrors: (target = process) =>
       listenForProcessErrors(processErrors, target, policy.errors.processListeners),
     setDefaultTimeout(ms) {

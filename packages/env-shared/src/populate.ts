@@ -5,8 +5,12 @@
 // under `selfReferenceAccessors`), `document.defaultView`. Two changes make the restore exact: descriptors are captured (as Vitest does for the keys it overrides)
 // for every key it touches, `window` and its three siblings included, and `restore` puts back
 // exactly those and deletes the rest. A third difference changes no result: the list of keys is
-// computed once for a run of windows with the same own names, not for every window.
+// computed once for a run of windows with the same own names, not for every window. A fourth is
+// an option Vitest has no counterpart for: `nodeInternalKeys` gives Node's own code (a reader in a
+// `node:internal/` file, found from one captured frame) the global's earlier value of a listed key,
+// as Node's built-ins see it when the window is a realm of its own (Jest's).
 import type { GlobalReadWatch } from '@provino/types'
+import { callerFileName } from './caller.ts'
 import { KEYS } from './vendor/vitest/jsdom-keys.ts'
 
 const SKIP_KEYS: readonly string[] = ['window', 'self', 'top', 'parent']
@@ -51,6 +55,36 @@ export interface PopulateOptions {
    * assignment.
    */
   readonly selfReferenceAccessors?: boolean
+  /**
+   * Keys whose reads by Node's own code (the code reading the key is in a `node:internal/` file)
+   * give the value the global held before it was populated, while every other reader gets the
+   * window's. Jest's test code runs inside the window while Node's built-ins read the real global,
+   * so a built-in that constructs by a global's name (`FormData` making its entries with `File`)
+   * builds Node's class, not the window's. A key the global did not have, or whose value the window
+   * holds too, is populated as any other. Each read of a listed key captures one stack frame.
+   * Default none.
+   */
+  readonly nodeInternalKeys?: readonly string[]
+}
+
+/** Whether the code that called `getter` is a Node built-in. */
+function readByNodeInternals(getter: () => unknown): boolean {
+  return callerFileName(getter)?.startsWith('node:internal/') === true
+}
+
+/**
+ * The value Node's own code keeps reading for a listed key: the global's before it was populated,
+ * a lazy accessor read once now. `undefined` when there is nothing to tell apart: the global had no
+ * such key, or the window holds the same value (a Node environment's).
+ */
+function nodeValueOf(
+  original: PropertyDescriptor | undefined,
+  target: object,
+  windowValue: unknown,
+): { readonly value: unknown } | undefined {
+  if (original === undefined) return undefined
+  const value = 'value' in original ? original.value : original.get?.call(target)
+  return value === windowValue ? undefined : { value }
 }
 
 /**
@@ -182,7 +216,12 @@ export function populateGlobal(
     keepStatics = false,
     selfReferences = true,
     selfReferenceAccessors = false,
+    nodeInternalKeys,
   } = options
+  const internalKeys: ReadonlySet<string> | undefined =
+    nodeInternalKeys === undefined || nodeInternalKeys.length === 0
+      ? undefined
+      : new Set(nodeInternalKeys)
   const keys = windowKeys(target, source, options.additionalKeys ?? [])
   const originals = new Map<string | symbol, PropertyDescriptor>()
   const overrides = new Map<string | symbol, unknown>()
@@ -230,8 +269,11 @@ export function populateGlobal(
     // Vitest captures only a listed key that exists; every own key about to be redefined is the
     // same for those and exact for the rest.
     capture(key)
+    const node =
+      internalKeys?.has(key) === true ? nodeValueOf(originals.get(key), target, member) : undefined
     const get = (): unknown => {
       if (onRead !== null) onRead()
+      if (node !== undefined && readByNodeInternals(get)) return node.value
       if (overrides.has(key)) return overrides.get(key)
       if (bound !== undefined) return bound
       return source[key]

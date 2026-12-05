@@ -113,7 +113,7 @@ These come from the run, not from your command line. They show in a test file's 
 | `ENV_JSDOM_NOT_INSTALLED` | `environment: 'jsdom'` needs the `jsdom` package (the message gives the supported versions). Install it as a dev dependency. |
 | `ENV_HAPPY_DOM_NOT_INSTALLED` | `environment: 'happy-dom'` needs the `happy-dom` package. Install it as a dev dependency. |
 | `SNAPSHOT_NO_PRINTER` | A snapshot was asserted in a project whose policy names no snapshot printer. |
-| `TIMERS_LEGACY_UNSUPPORTED` | `legacyFakeTimers: true` was asked for. Provino has the modern fake timers only: drop the option. |
+| `TIMERS_LEGACY_UNSUPPORTED` | `legacyFakeTimers: true` was asked of a fake clock built from `@provino/timers` over a policy that has legacy timers but given no legacy implementation. No project can meet it: `provino jest` has legacy timers, and Vitest and native projects ignore the option. |
 
 The `ORCH_*` and `HOIST_*` codes are plain string codes: a script should match a code it knows and treat any other as "other".
 

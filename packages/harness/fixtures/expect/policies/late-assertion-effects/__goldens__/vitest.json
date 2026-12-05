@@ -1,0 +1,331 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "expect/policies/late-assertion-effects",
+  "files": [
+    {
+      "file": "late-assertion-effects.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a late expect.assertions",
+              "leaves a timer that sets assertions(3)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 16,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a late expect.assertions",
+              "asserts once, then waits"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected number of assertions to be 3, but got 1"
+            }
+          ],
+          "location": {
+            "line": 22,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a late expect.hasAssertions",
+              "leaves a timer that calls hasAssertions"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 29,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a late expect.hasAssertions",
+              "asserts nothing, then waits"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected any number of assertion, but got none",
+              "userFrame": "<root>/late-assertion-effects.test.ts:31:14"
+            }
+          ],
+          "location": {
+            "line": 35,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a timer a beforeAll left",
+              "assertions(1), then waits"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected number of assertions to be 1, but got 2"
+            }
+          ],
+          "location": {
+            "line": 47,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a timer a beforeAll left",
+              "assertions(1) in the test after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 53,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a timer a describe body left",
+              "assertions(1), releases the timer, then waits"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected number of assertions to be 1, but got 2"
+            }
+          ],
+          "location": {
+            "line": 70,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a timer a describe body left",
+              "assertions(1) in the test after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 77,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a timer the module scope left",
+              "assertions(1), releases the timer, then waits"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected number of assertions to be 1, but got 2"
+            }
+          ],
+          "location": {
+            "line": 84,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.test.ts",
+            "path": [
+              "a timer the module scope left",
+              "assertions(1) in the test after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 91,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "file": "late-assertion-effects.vitest.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "late-assertion-effects.vitest.test.ts",
+            "path": [
+              "a late soft failure",
+              "leaves a timer with a failing soft assertion"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 5,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.vitest.test.ts",
+            "path": [
+              "a late soft failure",
+              "asserts once, then waits"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected 1 to be 2 // Object.is equality",
+              "userFrame": "<root>/late-assertion-effects.vitest.test.ts:7:22"
+            }
+          ],
+          "location": {
+            "line": 11,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.vitest.test.ts",
+            "path": [
+              "a late soft failure",
+              "the test after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 16,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.vitest.test.ts",
+            "path": [
+              "onTestFinished",
+              "assertions(1) with one more in onTestFinished"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 22,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.vitest.test.ts",
+            "path": [
+              "onTestFinished",
+              "a soft failure in onTestFinished"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "AssertionError",
+              "message": "AssertionError: expected 6 to be 7 // Object.is equality",
+              "userFrame": "<root>/late-assertion-effects.vitest.test.ts:32:22"
+            }
+          ],
+          "location": {
+            "line": 30,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "late-assertion-effects.vitest.test.ts",
+            "path": [
+              "onTestFinished",
+              "assertions(1) in the test after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "location": {
+            "line": 37,
+            "column": 3
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false
+}

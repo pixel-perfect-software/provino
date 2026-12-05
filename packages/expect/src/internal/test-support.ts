@@ -214,12 +214,20 @@ export interface TestEngineOptions {
   readonly unawaited?: UnawaitedAssertion
   readonly pollTimers?: PollTimers
   readonly table?: ExpectTable
+  /** The state source's `lateAssertionCounts`. */
+  readonly lateAssertionCounts?: 'drop' | 'running-test'
 }
 
 /** Builds an engine over `testTable()`. */
 export function testEngine(options: TestEngineOptions = {}): TestEngine {
   const current = manualCurrentTest()
-  const source = createStateSource(current, { nameSeparator: ' > ', expand: false })
+  const source = createStateSource(current, {
+    nameSeparator: ' > ',
+    expand: false,
+    ...(options.lateAssertionCounts === undefined
+      ? {}
+      : { lateAssertionCounts: options.lateAssertionCounts }),
+  })
   const registry = createMatcherRegistry()
   const policy: ExpectPolicy = { ...testPolicy, ...options.policy }
   const expect = createExpect({

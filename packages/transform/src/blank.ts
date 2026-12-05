@@ -29,9 +29,9 @@ import {
   type ParseResult,
   type ParserOptions,
   type Program,
-  parseSync,
   rawTransferSupported,
 } from 'oxc-parser'
+import { parseSync } from './internal/parse-sync.ts'
 import { CONTINUES_LINE, skipTrivia } from './internal/trivia.ts'
 import { type ImportBinding, isImportReference, walkProgram } from './runner/analyse.ts'
 

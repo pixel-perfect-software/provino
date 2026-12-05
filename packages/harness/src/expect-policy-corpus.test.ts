@@ -1,9 +1,9 @@
-// T7.8's corpus check: the six `fixtures/expect/policies` fixtures (F7, P1-P7) run through
+// T7.8's corpus check: the `fixtures/expect/policies` fixtures (F7, P1-P7) run through
 // `@provino/core` with `expect` built the way the worker builds it, end-of-test check included.
 // Each file runs in a child process (`expect-policy-corpus/child.ts`), since core listens for the
 // process's uncaught exceptions and rejections there.
 //
-// 1. The Jest goldens (4 of the 6 fixtures have one): per test, the status, each error's name,
+// 1. The Jest goldens (the fixtures the list below names): per test, the status, each error's name,
 //    message, matcher and user frame, and the passing count, under the Jest dialect's policy.
 // 2. P4-P7 with the global `expect`, under both policies: the bodies of `assertions-concurrent`
 //    count per test, so the three tests that meet their count pass and the two that miss it fail,
@@ -39,6 +39,8 @@ test('the policy corpus is there', () => {
     'assertions-outside-test',
     'assertions-per-expect',
     'context-expect',
+    'late-assertion-effects',
+    'late-assertions',
     'removed-aliases',
     'soft-and-poll',
     'unawaited-async',
@@ -52,6 +54,8 @@ describe('the Jest goldens', () => {
     'assertions-count',
     'assertions-outside-test',
     'assertions-per-expect',
+    'late-assertion-effects',
+    'late-assertions',
     'removed-aliases',
     'unawaited-async',
   ]) {
@@ -99,6 +103,8 @@ describe('the Vitest goldens, as counting outcomes', () => {
   for (const name of [
     'assertions-count',
     'assertions-per-expect',
+    'late-assertion-effects',
+    'late-assertions',
     'removed-aliases',
     'soft-and-poll',
     'unawaited-async',
@@ -126,6 +132,10 @@ describe('the corpus catches a wrong policy value', () => {
     ['soft-and-poll', 'vitest', 'poll-off'],
     ['soft-and-poll', 'vitest', 'poll-quiet-timeout'],
     ['assertions-outside-test', 'jest', 'counts-dropped'],
+    ['late-assertions', 'jest', 'late-dropped'],
+    ['late-assertions', 'vitest', 'late-dropped'],
+    ['late-assertion-effects', 'jest', 'late-dropped'],
+    ['late-assertion-effects', 'vitest', 'late-dropped'],
     ['assertions-per-expect', 'jest', 'calls-per-expect'],
     ['assertions-per-expect', 'vitest', 'calls-per-matcher'],
   ] as const) {

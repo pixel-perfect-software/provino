@@ -9,7 +9,7 @@ import { jestGlobals } from '@provino/dialect-jest/internal/runtime'
 import { vitestGlobals } from '@provino/dialect-vitest/runtime'
 import { createMockRegistry } from '@provino/mock'
 import { createBehaviourLoader } from '@provino/policy'
-import { createFakeClock } from '@provino/timers'
+import { createFakeClock, type FakeClock } from '@provino/timers'
 import type { CorePolicy, MockPolicy, RuntimeEvent, TimersPolicy } from '@provino/types'
 import { installGlobals } from '../internal/globals.ts'
 import '../internal/observe-setup.ts'
@@ -35,30 +35,29 @@ export async function runTimerFile(
   facade: TimerFacade,
 ): Promise<CoreRun> {
   const lines: string[] = []
+  const behaviours = createBehaviourLoader()
   const events: RuntimeEvent[] = []
-  const clock = createFakeClock(globalThis, timersPolicy, { bind: currentTest.bind })
+  // The dialect's legacy timers, when its policy has them, over the same host as its `jest`: the
+  // clock routes to them under `legacyFakeTimers: true`, as the worker's does.
+  const makeLegacy =
+    timersPolicy.legacy === null ? undefined : await behaviours.load(timersPolicy.legacy)
   const runtime = await createRuntime({
     policy: corePolicy,
-    behaviours: createBehaviourLoader(),
+    behaviours,
     sink: { emit: (event) => events.push(event) },
     importFile: (path) => import(`${pathToFileURL(path).href}?timer-run=${++imports}`),
     rootDir,
     ci: true,
   })
-  const object =
-    facade === 'jest'
-      ? jestGlobals(
-          unusedJestHost(runtime.api, createMockRegistry(), mockPolicy, 'the timer corpus', {
-            clock: () => clock,
-            policy: timersPolicy,
-          }),
-        ).jest
-      : vitestGlobals(
-          unusedJestHost(runtime.api, createMockRegistry(), mockPolicy, 'the timer corpus', {
-            clock: () => clock,
-            policy: timersPolicy,
-          }),
-        ).vi
+  const host = unusedJestHost(runtime.api, createMockRegistry(), mockPolicy, 'the timer corpus', {
+    clock: () => clock,
+    policy: timersPolicy,
+  })
+  const clock = createFakeClock(globalThis, timersPolicy, {
+    bind: currentTest.bind,
+    legacy: makeLegacy && (makeLegacy(globalThis, host) as () => FakeClock),
+  })
+  const object = facade === 'jest' ? jestGlobals(host).jest : vitestGlobals(host).vi
   const restore = installGlobals({
     trace: (step: string): void => {
       lines.push(step)

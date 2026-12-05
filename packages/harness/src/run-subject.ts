@@ -15,7 +15,9 @@ import { parseSidecar, sidecarReporterPath } from './sidecar.ts'
  * A runner `runSubject` can run: Jest or Vitest with the sidecar reporter, or Provino (its
  * `provino` bin, which writes `normalized-json` itself). `provino-jest` is the same bin's
  * `jest` command over a Jest project: it writes Jest's own `--json` document, which is converted
- * as Jest's is and named `provino:jest` (the R6 read).
+ * as Jest's is and named `provino:jest` (the R6 read). It gets Jest's flags, the same sidecar
+ * reporter among them (`provino jest` hosts a custom Jest reporter, which sees `testResult.console`
+ * per file), so its console is kept as Jest's is.
  * @public
  */
 export type SubjectRunner = 'jest' | 'vitest' | 'provino' | 'provino-jest'
@@ -72,7 +74,7 @@ export interface SubjectResult {
   /** The runner's JSON (Provino's `normalized-json`), as written. */
   readonly rawPath: string
   readonly raw: string
-  /** The sidecar file and its text; Provino has none, because its JSON carries console output. */
+  /** The sidecar file and its text; `provino` has none, because its JSON carries console output. */
   readonly sidecarPath?: string
   readonly sidecar?: string
   /** The process: the end of its output, its wall time. */
@@ -85,6 +87,23 @@ function outPaths(runner: SubjectRunner, outDir: string): { raw: string; sidecar
     raw: path.join(outDir, `${runner}.raw.json`),
     sidecar: path.join(outDir, `${runner}.console.jsonl`),
   }
+}
+
+/** The tail Jest and `provino jest` share: the JSON, the default reporter and the sidecar. */
+function jestArgs(
+  argv: readonly string[],
+  files: { readonly raw: string; readonly sidecar: string },
+): string[] {
+  return [
+    ...argv,
+    '--json',
+    `--outputFile=${files.raw}`,
+    '--testLocationInResults',
+    '--silent=false',
+    '--verbose=false',
+    '--reporters=default',
+    `--reporters=${sidecarReporterPath('jest')}`,
+  ]
 }
 
 /**
@@ -105,16 +124,7 @@ export function subjectArgs(
 ): string[] {
   switch (runner) {
     case 'jest':
-      return [
-        ...argv,
-        '--json',
-        `--outputFile=${files.raw}`,
-        '--testLocationInResults',
-        '--silent=false',
-        '--verbose=false',
-        '--reporters=default',
-        `--reporters=${sidecarReporterPath('jest')}`,
-      ]
+      return jestArgs(argv, files)
     case 'vitest':
       return [
         ...argv,
@@ -126,15 +136,7 @@ export function subjectArgs(
       return [...argv, '--reporter', 'normalized-json', '--outputFile', files.raw]
     case 'provino-jest':
       // `provino jest` has no flag for `normalized-json`; its `--json` is Jest's document.
-      return [
-        'jest',
-        ...argv,
-        '--json',
-        `--outputFile=${files.raw}`,
-        '--testLocationInResults',
-        '--silent=false',
-        '--verbose=false',
-      ]
+      return ['jest', ...jestArgs(argv, files)]
     default: {
       const unexpected: never = runner
       throw new HarnessError('HARNESS_USAGE', `unknown runner ${String(unexpected)}`)
@@ -199,7 +201,7 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
   try {
     result = await runProcess(target.command, target.args, {
       cwd,
-      env: provinoBin ? options.env : { ...options.env, [SIDECAR_ENV]: files.sidecar },
+      env: runner === 'provino' ? options.env : { ...options.env, [SIDECAR_ENV]: files.sidecar },
       timeoutMs,
       ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
     })
@@ -223,23 +225,6 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
   const fired = options.fired === undefined ? {} : { fired: options.fired }
   const base = { process: result, exitCode: result.exitCode, rawPath: files.raw, raw }
 
-  if (runner === 'provino-jest') {
-    const converted = convertRunnerJson('jest', raw, files.raw, {
-      rootDir,
-      ...roots,
-      suite,
-      runnerVersion: install.version,
-      env: readRunEnvironment({ provino: install.version }),
-      snapshotFiles,
-      ...fired,
-    })
-    return {
-      ...base,
-      run: { ...converted, runner: 'provino:jest' },
-      runnerVersion: install.version,
-    }
-  }
-
   if (runner === 'provino') {
     const run = convertProvino(
       raw,
@@ -255,12 +240,18 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
     ...roots,
     suite,
     runnerVersion: install.version,
-    env: readRunEnvironment({ [runner]: install.version }),
+    env: readRunEnvironment({ [provinoBin ? 'provino' : runner]: install.version }),
     snapshotFiles,
     console: parseSidecar(sidecar, files.sidecar),
     ...fired,
   }
-  const run = convertRunnerJson(runner, raw, files.raw, convertOptions)
+  const converted = convertRunnerJson(
+    runner === 'provino-jest' ? 'jest' : runner,
+    raw,
+    files.raw,
+    convertOptions,
+  )
+  const run = runner === 'provino-jest' ? { ...converted, runner: 'provino:jest' } : converted
   return {
     ...base,
     run,
