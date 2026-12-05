@@ -1177,9 +1177,14 @@ export class Registry {
     }
   }
 
-  /** `import()` as `record`'s code makes it: the registry's `importFrom`, from the record's own path. */
-  #importFor(record: ModuleRecord): (specifier: string) => Promise<object> {
-    return (specifier) => this.importFrom(specifier, record.path)
+  /**
+   * `import()` as `record`'s code makes it: the registry's `importFrom`, from the record's own path.
+   * The rewrite hands over the value as written, so this does the ToString an `import()` does
+   * first: a `URL` (`import(pathToFileURL(…))`) or any object reads as its string, and a value
+   * that has none (a Symbol) rejects the returned promise, never throws.
+   */
+  #importFor(record: ModuleRecord): (specifier: unknown) => Promise<object> {
+    return async (specifier) => this.importFrom(`${specifier}`, record.path)
   }
 
   #evaluateAsync(record: ModuleRecord): Promise<object> {
