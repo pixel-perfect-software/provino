@@ -132,7 +132,7 @@ function figure(matched: number, whole: number): string {
  */
 export async function candidateParity(
   paths: RepoPaths,
-  subject: Pick<CorpusSubject, 'id' | 'titleMasks'>,
+  subject: Pick<CorpusSubject, 'id' | 'titleMasks' | 'referenceCountsAssertions'>,
   n: number,
   today: string,
   corpusDir?: string,
@@ -147,8 +147,14 @@ export async function candidateParity(
   const candFile = runFile(paths, subject.id, n, 'provino')
   const { run: ref } = await readSubjectRun(refFile, subject)
   const { run: cand } = await readSubjectRun(candFile, subject)
-  const { exclusions, flaky, flakyAssertionCounts, flakyMessages, flakyConsole } =
-    await readSubjectInputs(subject, today, corpusDir)
+  const {
+    exclusions,
+    compareAssertionCounts,
+    flaky,
+    flakyAssertionCounts,
+    flakyMessages,
+    flakyConsole,
+  } = await readSubjectInputs(subject, today, corpusDir)
   const full = diffRuns(
     ref,
     cand,
@@ -157,6 +163,7 @@ export async function candidateParity(
       compareConsole: true,
       compareTrace: false,
       exclusions,
+      compareAssertionCounts,
       flaky,
       flakyAssertionCounts,
       flakyMessages,
@@ -191,6 +198,9 @@ export async function candidateParity(
     `compared ${counts.comparedTests} of ${counts.referenceTests} tests,`,
     `excluded ${percent(counts.excluded, counts.referenceTests)},`,
     `unexplained diffs ${report.diffs.length} (${tally(report.diffs.map((diff) => diff.kind))}),`,
+    ...(report.assertionCountsCompared
+      ? []
+      : ['assertion counts not compared (referenceCountsAssertions: false),']),
     `report ${reportPath}`,
   ].join(' ')
   // Informational like the rest of the read: nothing compared is a marker, not a failure.

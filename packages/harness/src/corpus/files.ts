@@ -114,17 +114,18 @@ export async function readSubjectFlaky(
 
 /**
  * What a comparison under a subject's own rules needs: its exclusion rules (under R2's limits,
- * as of `today`), its flaky keys and the rest of its reference variation (named as `DiffOptions`
+ * as of `today`), whether its reference counts assertions, its flaky keys and the rest of its reference variation (named as `DiffOptions`
  * names them, so they spread into it). A subject with no `flaky.json` is an error, not an empty
  * list, or flaky tests would read as differences and the list's absence would go unnoticed.
  * @public
  */
 export async function readSubjectInputs(
-  subject: Pick<CorpusSubject, 'id'>,
+  subject: Pick<CorpusSubject, 'id' | 'referenceCountsAssertions'>,
   today: string,
   corpusDir?: string,
 ): Promise<{
   readonly exclusions: ExclusionRule[]
+  readonly compareAssertionCounts: boolean
   readonly flaky: readonly string[]
   readonly flakyAssertionCounts: readonly string[]
   readonly flakyMessages: readonly string[]
@@ -139,6 +140,7 @@ export async function readSubjectInputs(
   }
   return {
     exclusions: await readSubjectExclusions(subject.id, today, corpusDir),
+    compareAssertionCounts: subject.referenceCountsAssertions !== false,
     flaky: list.keys,
     flakyAssertionCounts: list.assertionCounts,
     flakyMessages: list.messages,

@@ -346,3 +346,51 @@ test('--suite names a subject in the corpus manifest, or the command exits 2', a
   assert.equal(outcome.code, 2)
   assert.match(outcome.stderr, /--suite no-such-subject is not a subject in the corpus manifest/)
 })
+
+test('--suite leaves passing-assertion counts out for a subject whose reference reports none', async () => {
+  const counted = (n: number) =>
+    makeRun([
+      makeFile('a.test.ts', [
+        makeTest('a.test.ts', ['t'], { passingAssertions: n }),
+        makeTest('a.test.ts', ['u']),
+      ]),
+    ])
+  const ref = path.join(dir, 'counts-ref.json')
+  const cand = path.join(dir, 'counts-cand.json')
+  await writeFile(ref, JSON.stringify(counted(1)))
+  await writeFile(cand, JSON.stringify(counted(9)))
+  const corpusDir = path.join(dir, 'counts-corpus')
+  for (const id of ['prettier', 'jest-extended']) {
+    await mkdir(path.join(corpusDir, id), { recursive: true })
+    await writeFile(path.join(corpusDir, id, 'flaky.json'), JSON.stringify({ keys: [] }))
+  }
+  const bars = ['--today', TODAY, '--min', '0']
+  const without = await inProcessWith(
+    { corpusDir },
+    '--ref',
+    ref,
+    '--cand',
+    cand,
+    '--suite',
+    'prettier',
+    ...bars,
+  )
+  assert.equal(without.code, 0, without.stderr)
+  assert.deepEqual(without.report?.diffs, [])
+  assert.equal(without.report?.assertionCountsCompared, false)
+  assert.equal(without.report?.counts.assertionCountsSkipped, 0)
+  const withCounts = await inProcessWith(
+    { corpusDir },
+    '--ref',
+    ref,
+    '--cand',
+    cand,
+    '--suite',
+    'jest-extended',
+    ...bars,
+  )
+  assert.deepEqual(
+    withCounts.report?.diffs.map((d) => d.kind),
+    ['passing-assertions'],
+  )
+})

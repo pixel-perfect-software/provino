@@ -119,6 +119,30 @@ test('managerOnPath is an opt-in boolean, set on the one subject whose tests cal
   assert.equal(parseCorpusManifest(off, 'manifest.json').repos.length > 0, true)
 })
 
+test('referenceCountsAssertions is an opt-out boolean, false on the two subjects whose runner reports no assertion counts', async () => {
+  const manifest = await readCorpusManifest()
+  const without = manifest.repos.flatMap((repo) =>
+    repo.subjects
+      .filter((subject) => subject.referenceCountsAssertions === false)
+      .map((subject) => subject.id),
+  )
+  assert.deepEqual(without.toSorted(), ['babel', 'prettier'])
+  const text = await edited((draft) => {
+    Object.assign(subjectOf(draft, 'prettier'), { referenceCountsAssertions: 'no' })
+  })
+  rejects(text, /referenceCountsAssertions.*true or false/)
+  const on = await edited((draft) => {
+    Object.assign(subjectOf(draft, 'prettier'), { referenceCountsAssertions: true })
+  })
+  const parsed = parseCorpusManifest(on, 'manifest.json')
+  const prettier = parsed.repos.find((repo) => repo.id === 'prettier')?.subjects[0]
+  assert.equal(
+    prettier?.referenceCountsAssertions,
+    undefined,
+    'true is the default and is not kept',
+  )
+})
+
 test('the jest subject runs in colour and the babel subject builds like the CI build job', async () => {
   const manifest = await readCorpusManifest()
   const jest = manifest.repos.find((repo) => repo.id === 'jest')?.subjects[0]

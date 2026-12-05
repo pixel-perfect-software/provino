@@ -174,6 +174,7 @@ expectTypeOf<DiffKind>().toEqualTypeOf<
 >()
 expectTypeOf<ParityReport['statusParity']>().toEqualTypeOf<number>()
 expectTypeOf<ParityReport['suitePass']>().toEqualTypeOf<boolean>()
+expectTypeOf<ParityReport['assertionCountsCompared']>().toEqualTypeOf<boolean>()
 expectTypeOf<ParityReport['diffs'][number]['kind']>().toEqualTypeOf<DiffKind>()
 expectTypeOf<ParityReport['excluded'][number]['ruleId']>().toEqualTypeOf<string>()
 

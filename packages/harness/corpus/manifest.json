@@ -173,6 +173,7 @@
           ],
           "env": {},
           "r6": false,
+          "referenceCountsAssertions": false,
           "note": "Root `test` script is plain `jest`; CI's dev-test job runs `yarn test` (one leg also sets FULL_TEST=true and ENABLE_CODE_COVERAGE, left out). jest.config.js is an ES module (package.json type=module) and sets a custom Jest runner, `jest-light-runner/child-process` (jest-light-runner 0.8.2 in yarn.lock): the test files are imported in plain Node child processes, there is no vm sandbox, and `transform` is {}. Provino will need to treat that runner key as unsupported or refuse it; a reviewer should decide. It also sets setupFiles tests/config/format-test-setup.js and integration-test-setup.js, snapshot serializers jest-snapshot-serializer-raw and -ansi, and testMatch over tests/format/**/format.test.js (about 1,481 files by name pattern), tests/integration/__tests__ (about 77), tests/unit (about 23) and tests/dts/unit/run.js (1, which spawns tsc). Jest 30.5.2 resolves from yarn.lock (jest and @jest/globals both 30.5.2). .yarnrc.yml has enableScripts: false, so a scripts-off install is the repo's own default and no `rebuild` is listed. No prepare step: the dev run uses src/ directly (PRETTIER_DIR is the repo root unless NODE_ENV=production). Node >=22 per engines; CI tests 22 and 26."
         }
       ]
@@ -227,6 +228,7 @@
             "TEST_FUZZ": "true"
           },
           "r6": false,
+          "referenceCountsAssertions": false,
           "prepare": [
             {
               "command": "yarn",

@@ -484,10 +484,17 @@ async function subjectEvidence(
   env: CorpusEnvironment,
 ): Promise<SubjectEvidence> {
   const { runs, metas, numbers } = await loadRuns(repo, subject, env)
-  const { exclusions, flaky, flakyAssertionCounts, flakyMessages, flakyConsole } =
-    await readSubjectInputs(subject, date, env.corpusDir)
+  const {
+    exclusions,
+    compareAssertionCounts,
+    flaky,
+    flakyAssertionCounts,
+    flakyMessages,
+    flakyConsole,
+  } = await readSubjectInputs(subject, date, env.corpusDir)
   const diff = selfDiff(runs, {
     exclusions,
+    compareAssertionCounts,
     flaky,
     flakyAssertionCounts,
     flakyMessages,
@@ -527,7 +534,7 @@ async function selfDiffAll(
         const { report } = pair
         failed ||= !pair.pass
         lines.push(
-          `${subject.id} ${pair.pair.join('-')}: status ${report.counts.statusMatched}/${report.counts.comparedTests}, message ${report.counts.messageMatched}/${report.counts.failedInBoth}, snapshot ${report.counts.snapshotMatched}/${report.counts.snapshotFiles}, suite ${report.suitePass ? 'pass' : 'FAIL'}, unexplained diffs ${report.diffs.length}, flaky ${report.counts.flaky}, assertion counts skipped ${report.counts.assertionCountsSkipped}, messages skipped ${report.counts.messagesSkipped}, console lines left out ${report.counts.consoleLinesLeftOut}, file statuses flaky tests explain ${report.counts.fileStatusFlaky}${pair.pass ? '' : ` FAIL: ${pair.reasons.join('; ')}`}`,
+          `${subject.id} ${pair.pair.join('-')}: status ${report.counts.statusMatched}/${report.counts.comparedTests}, message ${report.counts.messageMatched}/${report.counts.failedInBoth}, snapshot ${report.counts.snapshotMatched}/${report.counts.snapshotFiles}, suite ${report.suitePass ? 'pass' : 'FAIL'}, unexplained diffs ${report.diffs.length}, flaky ${report.counts.flaky}, ${report.assertionCountsCompared ? `assertion counts skipped ${report.counts.assertionCountsSkipped}` : 'assertion counts not compared (referenceCountsAssertions: false)'}, messages skipped ${report.counts.messagesSkipped}, console lines left out ${report.counts.consoleLinesLeftOut}, file statuses flaky tests explain ${report.counts.fileStatusFlaky}${pair.pass ? '' : ` FAIL: ${pair.reasons.join('; ')}`}`,
         )
       }
     }

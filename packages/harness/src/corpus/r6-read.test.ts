@@ -34,7 +34,11 @@ function printing(
 async function read(
   reference: readonly NormalizedFile[],
   candidate: readonly NormalizedFile[],
-  options: { flaky?: readonly string[]; rules?: readonly ReturnType<typeof makeRule>[] } = {},
+  options: {
+    flaky?: readonly string[]
+    rules?: readonly ReturnType<typeof makeRule>[]
+    referenceCountsAssertions?: false
+  } = {},
 ) {
   const work = await tempDir('r6-read')
   const corpusDir = await tempDir('r6-read-corpus')
@@ -53,10 +57,40 @@ async function read(
   }
   await put(runFile(paths, SUBJECT, 1), makeRun(reference))
   await put(runFile(paths, SUBJECT, 1, 'provino'), makeRun(candidate, { runner: 'provino:jest' }))
-  const result = await candidateParity(paths, { id: SUBJECT }, 1, TODAY, corpusDir)
+  const result = await candidateParity(
+    paths,
+    {
+      id: SUBJECT,
+      ...(options.referenceCountsAssertions === undefined
+        ? {}
+        : { referenceCountsAssertions: options.referenceCountsAssertions }),
+    },
+    1,
+    TODAY,
+    corpusDir,
+  )
   const saved: SavedParity = JSON.parse(await readFile(result.reportPath, 'utf8'))
   return { ...result, saved }
 }
+
+describe('a reference runner that reports no assertion counts', () => {
+  const counted = (n: number) => [
+    makeFile('a.test.js', [makeTest('a.test.js', ['t'], { passingAssertions: n })]),
+  ]
+
+  test('its counts are a diff by default', async () => {
+    const { saved } = await read(counted(1), counted(5))
+    expect(saved.diffs.map((diff) => diff.kind)).toEqual(['passing-assertions'])
+  })
+
+  test('with referenceCountsAssertions false they are not compared, and the read says how many', async () => {
+    const { saved } = await read(counted(1), counted(5), { referenceCountsAssertions: false })
+    expect(saved.diffs).toEqual([])
+    expect(saved.assertionCountsCompared).toBe(false)
+    expect(saved.counts.assertionCountsSkipped).toBe(0)
+    expect(saved.counts.statusMatched).toBe(1)
+  })
+})
 
 describe('the console figure of a candidate read', () => {
   test('a file with several differing tests counts once', async () => {
