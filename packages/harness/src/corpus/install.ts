@@ -12,7 +12,7 @@ import type { CommandWrap, ProcessResult } from '../run-process.ts'
 import { resolveRunnerPackage } from '../runner-package.ts'
 import { corepackCommand } from './corepack.ts'
 import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
-import { digestFile, diskUsageMb, readSrcMarker } from './fetch.ts'
+import { digestFile, diskUsageMb, readSrcMarker, rememberedEntries } from './fetch.ts'
 import { checkCommittedLockfile, committedLockfile, defaultCorpusDir } from './files.ts'
 import type { CorpusRepo } from './manifest.ts'
 import { homeDir, type RepoPaths, repoPaths, tmpDir } from './paths.ts'
@@ -61,6 +61,34 @@ export interface InstallPlan {
   readonly cwd: string
   /** `name@version`, for the record. */
   readonly manager: { readonly name: string; readonly version: string }
+  /** The rc flags among `args` (Yarn classic only), which the rebuild repeats. */
+  readonly rcArgs: readonly string[]
+}
+
+/** A repository's own root rc settings that its install still reads (see `readRepoRc`). */
+export interface RepoRc {
+  /** The root `.yarnrc`, when there is one. */
+  readonly yarnrc?: string
+  /** The root `.npmrc`'s plain `key=value` entries. */
+  readonly npmrc: Readonly<Record<string, string>>
+}
+
+/**
+ * The root `.yarnrc` (as a path) and `.npmrc` entries of an extracted tree. An entry is kept only
+ * as a plain key (`package-lock`), since Yarn reads `npm_config_<key>` from the environment and
+ * a scoped, registry-path or `${VAR}` entry has no such form.
+ */
+export async function readRepoRc(src: string): Promise<RepoRc> {
+  const yarnrc = path.join(src, '.yarnrc')
+  const npmrc: Record<string, string> = {}
+  for (const line of ((await readIfExists(path.join(src, '.npmrc'))) ?? '').split(/\r?\n/)) {
+    const match = /^\s*([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*?)\s*$/.exec(line)
+    if (match?.[1] !== undefined && match[2] !== undefined && !match[2].includes('${')) {
+      npmrc[match[1]] = match[2]
+    }
+  }
+  const hasYarnrc = (await readIfExists(yarnrc)) !== undefined
+  return hasYarnrc ? { yarnrc, npmrc } : { npmrc }
 }
 
 const PROXY_VARIABLES: readonly string[] = [
@@ -165,6 +193,8 @@ export function installPlan(
     readonly nodeDir?: string | undefined
     /** The `corepack` to spawn, found by `resolveCorepack` (default: the bare name). */
     readonly corepack?: string | undefined
+    /** The repository's root rc settings (`readRepoRc`); only Yarn classic uses them. */
+    readonly rc?: RepoRc | undefined
   },
 ): InstallPlan {
   const paths = repoPaths(options.workRoot, repo)
@@ -177,7 +207,22 @@ export function installPlan(
   const extra = checkedInstallArgs(repo)
   const offlineFlag = options.offline ? ['--offline'] : []
   const { name, version } = repo.install
-  const base = { env, cwd: paths.src, viaCorepack: true }
+  const classic = name === 'yarn' && version.startsWith('1.')
+  // Yarn 1 reads rc files from the work dir up every parent, so a work dir under the real home
+  // reaches ~/.npmrc (EPERM offline). --no-default-rc stops the walk; the repo's own root rc
+  // files are passed back in, so online and offline read the same settings.
+  const rcArgs = classic
+    ? [
+        '--no-default-rc',
+        ...(options.rc?.yarnrc === undefined ? [] : ['--use-yarnrc', options.rc.yarnrc]),
+      ]
+    : []
+  if (classic) {
+    for (const [key, value] of Object.entries(options.rc?.npmrc ?? {})) {
+      env[`npm_config_${key.replaceAll('-', '_')}`] ??= value
+    }
+  }
+  const base = { env, cwd: paths.src, viaCorepack: true, rcArgs }
   const corepack = options.corepack ?? 'corepack'
   if (name === 'pnpm') {
     return {
@@ -215,7 +260,6 @@ export function installPlan(
       manager: { name, version },
     }
   }
-  const classic = version.startsWith('1.')
   return {
     ...base,
     command: corepack,
@@ -226,6 +270,7 @@ export function installPlan(
           '--frozen-lockfile',
           '--ignore-scripts',
           '--non-interactive',
+          ...rcArgs,
           '--cache-folder',
           path.join(paths.cache, 'yarn-classic'),
           ...offlineFlag,
@@ -258,6 +303,52 @@ export async function findNodeModules(src: string): Promise<string[]> {
   }
   await walk(src)
   return found.toSorted(compareStrings)
+}
+
+/**
+ * The entries of the tarball under a `node_modules` (repository paths), and every directory above
+ * them. Some repositories commit `node_modules` directories as test fixtures, and no install
+ * makes them again, so `removeInstalled` leaves these alone. An index that lists files alone
+ * still protects their directories, through `above`.
+ */
+interface Kept {
+  readonly entries: ReadonlySet<string>
+  readonly above: ReadonlySet<string>
+}
+
+const NO_KEPT: Kept = { entries: new Set(), above: new Set() }
+const UNDER_NODE_MODULES = /(^|\/)node_modules(\/|$)/
+
+function keptFrom(tarballEntries: ReadonlySet<string>): Kept {
+  const entries = new Set<string>()
+  const above = new Set<string>()
+  for (const name of tarballEntries) {
+    if (!UNDER_NODE_MODULES.test(name)) continue
+    entries.add(name)
+    for (let at = name.lastIndexOf('/'); at > 0; at = name.lastIndexOf('/', at - 1)) {
+      if (above.has(name.slice(0, at))) break
+      above.add(name.slice(0, at))
+    }
+  }
+  return { entries, above }
+}
+
+/**
+ * Deletes what an install put under the `node_modules` at `dir` and keeps the paths in `kept`;
+ * with none, the whole directory goes in one `rm`. Only the directories above a kept entry are
+ * walked.
+ */
+async function removeInstalled(dir: string, rel: string, kept: Kept = NO_KEPT): Promise<void> {
+  if (!kept.entries.has(rel) && !kept.above.has(rel)) {
+    await rm(dir, { recursive: true, force: true })
+    return
+  }
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const child = path.join(dir, entry.name)
+    const childRel = `${rel}/${entry.name}`
+    if (entry.isDirectory()) await removeInstalled(child, childRel, kept)
+    else if (!kept.entries.has(childRel)) await rm(child, { force: true })
+  }
 }
 
 /** How many files `fingerprintTree` reads at once: a `node_modules` has 100,000 of them. */
@@ -642,6 +733,7 @@ export async function installRepo(
     offline: false,
     inherited: options.inherited,
     corepack: await deps.resolveCorepack(),
+    rc: await readRepoRc(paths.src),
   })
   const started = (options.now ?? (() => new Date()))()
   const installed = await runInstall(plan, deps)
@@ -727,7 +819,9 @@ function rebuildPlan(plan: InstallPlan, pkg: string): InstallPlan {
 function rebuildArgs(plan: InstallPlan, pkg: string): string[] {
   const first = plan.args[0]
   // `corepack <pm>@<version>` then the subcommand; npm without a pin runs `npm` itself.
-  return plan.viaCorepack && first !== undefined ? [first, 'rebuild', pkg] : ['rebuild', pkg]
+  return plan.viaCorepack && first !== undefined
+    ? [first, 'rebuild', pkg, ...plan.rcArgs]
+    : ['rebuild', pkg]
 }
 
 /**
@@ -747,9 +841,12 @@ export async function reinstallOffline(
     /** What isolates the run: the platform and environment to judge (tests only). Default: this host's. */
     readonly isolation?: IsolationHost
     readonly now?: () => Date
+    /** Where a notice goes. Default: a line on stderr. */
+    readonly log?: (line: string) => void
   },
 ): Promise<NonNullable<InstallRecord['offline']>> {
   const deps = options.deps ?? defaultDeps
+  const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`))
   const paths = repoPaths(options.workRoot, repo)
   await srcMustExist(repo, paths)
   const recorded = await readInstallRecord(repo, options.workRoot)
@@ -764,6 +861,7 @@ export async function reinstallOffline(
     workRoot: options.workRoot,
     offline: true,
     corepack: await deps.resolveCorepack(),
+    rc: await readRepoRc(paths.src),
   })
   const wrap = await isolationWrap({
     runDir: paths.dir,
@@ -775,8 +873,17 @@ export async function reinstallOffline(
   // has given them back. Any failure from here on (the install, a rebuild, another tree) leaves no
   // record, so `corpus run` refuses the repository instead of running on what is left.
   await rm(paths.installRecord, { force: true })
-  for (const dir of await findNodeModules(paths.src))
-    await rm(dir, { recursive: true, force: true })
+  // Only what the install produced: a file the tarball holds under a `node_modules` stays.
+  const tarballEntries = await rememberedEntries(paths.tarball)
+  if (tarballEntries === undefined) {
+    log(
+      `${repo.id}: no tarball index on disk for this commit, so committed node_modules files are not protected for this re-install; run "corpus fetch ${repo.id}" first to protect them`,
+    )
+  }
+  const kept = tarballEntries === undefined ? NO_KEPT : keptFrom(tarballEntries)
+  for (const dir of await findNodeModules(paths.src)) {
+    await removeInstalled(dir, path.relative(paths.src, dir).split(path.sep).join('/'), kept)
+  }
   const result = await runInstall(plan, deps, wrap)
   // The first install ran the same rebuilds before it recorded its fingerprint.
   const rebuildMs = result.exitCode === 0 ? await rebuildPackages(repo, plan, deps, wrap) : 0
