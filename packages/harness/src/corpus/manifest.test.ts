@@ -7,8 +7,8 @@ import {
   type CorpusManifest,
   parseCorpusManifest,
   readCorpusManifest,
-  selectRepos,
   selectEvidenceSubjects,
+  selectRepos,
   selectSubjects,
 } from './manifest.ts'
 
