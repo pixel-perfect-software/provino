@@ -16,6 +16,10 @@ import type { ModulePolicy } from '@provino/types'
  * - `unresolved-mock-import`: loading a test file failed on a mock that can't stand in for a
  *   relative path (`unresolved-relative-mock`). `{message}` is that error's text, `{importer}` the
  *   test file. No neutral text: the error is as thrown unless the dialect gives one.
+ * - `resolve-paths-not-found`: `require.resolve(specifier, { paths })` found the specifier from
+ *   none of the paths, under `requireResolvePaths: 'importer-relative'`. `{specifier}` as written,
+ *   `{paths}` the paths as given, each in single quotes, joined by `, `, `{importer}` the requiring
+ *   file. No neutral text: the miss is then a `module-not-found`.
  * - `require-esm`: Node could not load a `node_modules` file with ES module syntax that no
  *   transform takes (its native load threw). `{path}` is the file. No neutral text: Node's own
  *   error stands unless the dialect gives one.
@@ -26,6 +30,7 @@ export type LoaderMessageCode =
   | 'module-not-found'
   | 'unresolved-mock-import'
   | 'require-esm'
+  | 'resolve-paths-not-found'
 
 const NEUTRAL: Readonly<Partial<Record<LoaderMessageCode, string>>> = {
   'transform-failed': '{file}{where}: {message}',

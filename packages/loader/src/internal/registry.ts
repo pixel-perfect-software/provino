@@ -15,7 +15,7 @@
 // edge never binds a Promise: it refuses with `ERR_REQUIRE_ASYNC_MODULE` instead.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createRequire } from 'node:module'
-import { dirname } from 'node:path'
+import { dirname, isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type {
   MaterializeOptions,
@@ -56,6 +56,7 @@ import {
   type Records,
   recordFor,
   requireRefused,
+  resolveFromPaths,
   resolveOrMissing,
   resolveTarget,
   scopeOf,
@@ -1266,8 +1267,13 @@ export class Registry {
     const native = createRequire(record.path)
     const require = ((specifier: string) =>
       this.requireFrom(specifier, record.path, record)) as NodeJS.Require
-    const resolve = ((specifier: string) => {
-      const target = resolveTarget(this.#state, specifier, record.path, 'require')
+    const resolve = ((specifier: string, options?: { readonly paths?: unknown }) => {
+      const paths = options?.paths
+      // `paths` are starting points of their own; an absolute name needs none.
+      const target =
+        Array.isArray(paths) && !isAbsolute(specifier)
+          ? resolveFromPaths(this.#state, specifier, record.path, paths.map(String))
+          : resolveTarget(this.#state, specifier, record.path, 'require')
       return target.kind === 'external' ? target.path : target.id
     }) as NodeJS.RequireResolve
     resolve.paths = native.resolve.paths
