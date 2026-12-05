@@ -118,6 +118,8 @@ const config: KnipConfig = {
         'jest-sonar-reporter',
         // The watch plugins `watch/plugin-typeahead-*` name in their Jest config (B23c, D120).
         'jest-watch-typeahead',
+        // The runner the `cli/light-runner-*` fixtures name in their Jest config.
+        'jest-light-runner',
         // B23e, T11.11 (D124): the ecosystem packages a fixture project loads from its own node_modules.
         ...ECOSYSTEM_PACKAGES,
         // The Prettier 3 Jest finds from the recorder's work directory (`snapshot/inline-prettier`).
@@ -214,6 +216,9 @@ const config: KnipConfig = {
         'jest-sonar-reporter',
         // The watch plugins `jest-watch-plugins.test.ts` links into its projects (B23c, D120).
         'jest-watch-typeahead',
+        // The runner the `cli/light-runner-*` fixtures name in their Jest config, which
+        // `jest-light-runner.test.ts` runs against `provino jest`.
+        'jest-light-runner',
         // B23e, T11.11 (D124): the ecosystem packages the tests' projects load from this package's node_modules.
         ...ECOSYSTEM_PACKAGES,
         // What the inline snapshot tests' projects resolve: Prettier 3, and babel-jest with the
