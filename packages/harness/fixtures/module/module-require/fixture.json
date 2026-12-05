@@ -1,0 +1,4 @@
+{
+  "description": "A CommonJS module's `module.require`: its type, whether it is the module's own `require`, whether it is an own or enumerable property, whether `(module && module['require']).call(module, 'timers')` gives Node's timers (a UI library's scheduler picks setImmediate over MessageChannel this way), whether a sibling comes back as the instance `require` gives, and whether a mocked module comes back mocked.",
+  "runners": ["jest", "vitest"]
+}

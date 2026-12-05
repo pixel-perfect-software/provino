@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "module/module-require",
+  "files": [
+    {
+      "file": "module-require.jest.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "module-require.jest.test.ts",
+            "path": [
+              "typeofRequire"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 5,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-require.jest.test.ts",
+            "path": [
+              "sameAsRequire"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 7,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-require.jest.test.ts",
+            "path": [
+              "ownProperty"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 9,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-require.jest.test.ts",
+            "path": [
+              "enumerable"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 11,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-require.jest.test.ts",
+            "path": [
+              "builtinThroughCall"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 13,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-require.jest.test.ts",
+            "path": [
+              "siblingSameInstance"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 16,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-require.jest.test.ts",
+            "path": [
+              "mockedModule"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 19,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "trace": [
+    "{\"id\":\"module-require.typeofRequire\",\"value\":\"function\"}",
+    "{\"id\":\"module-require.sameAsRequire\",\"value\":true}",
+    "{\"id\":\"module-require.ownProperty\",\"value\":true}",
+    "{\"id\":\"module-require.enumerable\",\"value\":false}",
+    "{\"id\":\"module-require.builtinThroughCall\",\"value\":true}",
+    "{\"id\":\"module-require.siblingSameInstance\",\"value\":true}",
+    "{\"id\":\"module-require.mockedModule\",\"value\":\"mocked\"}"
+  ]
+}

@@ -53,6 +53,11 @@ describe('timers on a Jest window environment, against Jest 30.5.2', () => {
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 
+  it("env/jsdom-module-require-scheduler: a CommonJS module's module.require gives Node's setImmediate, so its queue needs no MessageChannel", async () => {
+    const id = 'env/jsdom-module-require-scheduler'
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
+  })
+
   it('env/jsdom-no-fetch: a window file has no fetch, so a package that looks for one as it loads finds none', async () => {
     const id = 'env/jsdom-no-fetch'
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
