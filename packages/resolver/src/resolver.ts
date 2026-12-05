@@ -235,7 +235,7 @@ export const createResolver: CreateResolver = (options) => {
         base,
         mappers: options.mappers.map((mapper) => mapper.id),
         modulePaths,
-        custom: custom === undefined ? null : String(customSync ?? custom),
+        custom: customSync === null ? null : String(customSync),
       }),
     )
     .digest('hex')

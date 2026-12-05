@@ -1,0 +1,10 @@
+{
+  "description": "a custom resolver with only an `async` hook: the synchronous `require` lookup ignores it and uses the default resolver, so the specifier is not found. The resolver is TypeScript, as a project's own often is.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "resolver": "<rootDir>/resolver.ts"
+    }
+  },
+  "jestEsm": true
+}

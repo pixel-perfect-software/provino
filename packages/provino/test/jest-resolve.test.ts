@@ -90,6 +90,17 @@ describe('haste platform extensions, against Jest 30.5.2', () => {
   }
 })
 
+/** A custom `resolver` module's shapes (a named `sync`, a default object, an async-only hook), held to Jest 30.5.2. */
+describe('custom resolver module shapes, against Jest 30.5.2', () => {
+  for (const id of [
+    'resolve/resolver-named-sync',
+    'resolve/resolver-default-object',
+    'resolve/resolver-async-only',
+  ]) {
+    it(`${id}: each test has Jest's status`, () => holdsJestStatuses(id))
+  }
+})
+
 /** Names Jest answers itself, against `moduleNameMapper`, held to the verdicts Jest recorded. */
 describe('the order of the served names and moduleNameMapper, against Jest 30.5.2', () => {
   for (const id of ['resolve/alias-order', 'resolve/alias-jest-mock'] as const) {

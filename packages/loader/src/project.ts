@@ -2,7 +2,8 @@
 // transform pipeline (the package manifest), so the loader builds them: resolver and pipeline from
 // the project's `SerializedLoaderConfig`, then `createLoader` with the runner engine.
 import { statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { createBehaviourLoader } from '@provino/policy'
 import { createNameMapper, createResolver } from '@provino/resolver'
 import { createJestHost, createPipeline, lockfileHash } from '@provino/transform'
@@ -83,25 +84,53 @@ function buildMapper(
   return mapper
 }
 
-/** Loads a Jest `resolver` module by ref: a function, or an object with `sync` and/or `async`. */
-async function loadCustomResolver(
-  behaviours: ReturnType<typeof createBehaviourLoader>,
-  ref: ModuleRef,
-): Promise<JestCustomResolver> {
-  const loaded: unknown = await behaviours.load(ref)
+/**
+ * What Jest accepts as a loaded resolver (jest-resolve `asResolver`): a function, or an object
+ * with a `sync` or an `async` member.
+ */
+function asCustomResolver(loaded: unknown): JestCustomResolver | null {
   if (typeof loaded === 'function') return loaded as JestCustomResolver
   if (
     typeof loaded === 'object' &&
     loaded !== null &&
-    (typeof Reflect.get(loaded, 'sync') === 'function' ||
-      typeof Reflect.get(loaded, 'async') === 'function')
+    (Reflect.get(loaded, 'sync') != null || Reflect.get(loaded, 'async') != null)
   ) {
     return loaded as JestCustomResolver
   }
-  throw new LoaderError(
-    'LOADER_INVALID_MAPPER',
-    `loader.resolver: the module must export a function or an object with sync/async`,
-  )
+  return null
+}
+
+/**
+ * Loads a Jest `resolver` module by ref as jest-resolve's `toResolver` does: the module itself
+ * when it is a function or has `sync`/`async` (an ES module's named exports), else its export
+ * named by the ref (`default`). A resolver with only `async` is kept: the resolver calls its
+ * `sync` side only, so it falls back to the default resolution, as Jest's sync lookup does.
+ */
+async function loadCustomResolver(ref: ModuleRef): Promise<JestCustomResolver> {
+  let namespace: unknown
+  try {
+    namespace = await import(isAbsolute(ref.module) ? pathToFileURL(ref.module).href : ref.module)
+  } catch (cause) {
+    throw new LoaderError(
+      'LOADER_INVALID_MAPPER',
+      `loader.resolver: can't import "${ref.module}"`,
+      {
+        cause,
+      },
+    )
+  }
+  const found =
+    asCustomResolver(namespace) ??
+    (typeof namespace === 'object' && namespace !== null
+      ? asCustomResolver(Reflect.get(namespace, ref.export))
+      : null)
+  if (found === null) {
+    throw new LoaderError(
+      'LOADER_INVALID_MAPPER',
+      `loader.resolver: the module must export a function or an object with sync/async`,
+    )
+  }
+  return found
 }
 
 /**
@@ -235,9 +264,7 @@ export async function buildProjectLoader(
     )
   }
   const custom =
-    config.resolver === undefined
-      ? undefined
-      : await loadCustomResolver(behaviours, config.resolver)
+    config.resolver === undefined ? undefined : await loadCustomResolver(config.resolver)
   // The lexer's WebAssembly build starts here, once per worker, where an `await` is free (B13d Gap 9).
   // The node_modules graph is walked for a mock's reach, for a served module's (`servedReach`), and
   // for an edge Node would resolve otherwise under the environment's conditions (`conditionalReach`).
