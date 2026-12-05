@@ -58,6 +58,34 @@ export interface InstallPlan {
   readonly cwd: string
   /** `name@version`, for the record. */
   readonly manager: { readonly name: string; readonly version: string }
+  /** The rc flags among `args` (Yarn classic only), which the rebuild repeats. */
+  readonly rcArgs: readonly string[]
+}
+
+/** A repository's own root rc settings that its install still reads (see `readRepoRc`). */
+export interface RepoRc {
+  /** The root `.yarnrc`, when there is one. */
+  readonly yarnrc?: string
+  /** The root `.npmrc`'s plain `key=value` entries. */
+  readonly npmrc: Readonly<Record<string, string>>
+}
+
+/**
+ * The root `.yarnrc` (as a path) and `.npmrc` entries of an extracted tree. An entry is kept only
+ * as a plain key (`package-lock`), since Yarn reads `npm_config_<key>` from the environment and
+ * a scoped, registry-path or `${VAR}` entry has no such form.
+ */
+export async function readRepoRc(src: string): Promise<RepoRc> {
+  const yarnrc = path.join(src, '.yarnrc')
+  const npmrc: Record<string, string> = {}
+  for (const line of ((await readIfExists(path.join(src, '.npmrc'))) ?? '').split(/\r?\n/)) {
+    const match = /^\s*([A-Za-z][A-Za-z0-9-]*)\s*=\s*(.*?)\s*$/.exec(line)
+    if (match?.[1] !== undefined && match[2] !== undefined && !match[2].includes('${')) {
+      npmrc[match[1]] = match[2]
+    }
+  }
+  const hasYarnrc = (await readIfExists(yarnrc)) !== undefined
+  return hasYarnrc ? { yarnrc, npmrc } : { npmrc }
 }
 
 const PROXY_VARIABLES: readonly string[] = [
@@ -162,6 +190,8 @@ export function installPlan(
     readonly nodeDir?: string | undefined
     /** The `corepack` to spawn, found by `resolveCorepack` (default: the bare name). */
     readonly corepack?: string | undefined
+    /** The repository's root rc settings (`readRepoRc`); only Yarn classic uses them. */
+    readonly rc?: RepoRc | undefined
   },
 ): InstallPlan {
   const paths = repoPaths(options.workRoot, repo)
@@ -174,7 +204,22 @@ export function installPlan(
   const extra = checkedInstallArgs(repo)
   const offlineFlag = options.offline ? ['--offline'] : []
   const { name, version } = repo.install
-  const base = { env, cwd: paths.src, viaCorepack: true }
+  const classic = name === 'yarn' && version.startsWith('1.')
+  // Yarn 1 reads rc files from the work dir up every parent, so a work dir under the real home
+  // reaches ~/.npmrc (EPERM offline). --no-default-rc stops the walk; the repo's own root rc
+  // files are passed back in, so online and offline read the same settings.
+  const rcArgs = classic
+    ? [
+        '--no-default-rc',
+        ...(options.rc?.yarnrc === undefined ? [] : ['--use-yarnrc', options.rc.yarnrc]),
+      ]
+    : []
+  if (classic) {
+    for (const [key, value] of Object.entries(options.rc?.npmrc ?? {})) {
+      env[`npm_config_${key.replaceAll('-', '_')}`] ??= value
+    }
+  }
+  const base = { env, cwd: paths.src, viaCorepack: true, rcArgs }
   const corepack = options.corepack ?? 'corepack'
   if (name === 'pnpm') {
     return {
@@ -209,7 +254,6 @@ export function installPlan(
       manager: { name, version },
     }
   }
-  const classic = version.startsWith('1.')
   return {
     ...base,
     command: corepack,
@@ -220,11 +264,7 @@ export function installPlan(
           '--frozen-lockfile',
           '--ignore-scripts',
           '--non-interactive',
-          // Yarn 1 reads `.npmrc` and `.yarnrc` from the working directory up to the root, not
-          // only from HOME, so a work directory under the real home reaches `~/.npmrc`, which
-          // the sandbox profile denies (EPERM offline). HOME and npm_config_userconfig cannot
-          // move that walk; this flag stops it. The repository's own rc files are not read.
-          '--no-default-rc',
+          ...rcArgs,
           '--cache-folder',
           path.join(paths.cache, 'yarn-classic'),
           ...offlineFlag,
@@ -481,6 +521,7 @@ export async function installRepo(
     offline: false,
     inherited: options.inherited,
     corepack: await deps.resolveCorepack(),
+    rc: await readRepoRc(paths.src),
   })
   const started = (options.now ?? (() => new Date()))()
   const installed = await runInstall(plan, deps)
@@ -565,7 +606,9 @@ function rebuildPlan(plan: InstallPlan, pkg: string): InstallPlan {
 function rebuildArgs(plan: InstallPlan, pkg: string): string[] {
   const first = plan.args[0]
   // `corepack <pm>@<version>` then the subcommand; npm without a pin runs `npm` itself.
-  return plan.viaCorepack && first !== undefined ? [first, 'rebuild', pkg] : ['rebuild', pkg]
+  return plan.viaCorepack && first !== undefined
+    ? [first, 'rebuild', pkg, ...plan.rcArgs]
+    : ['rebuild', pkg]
 }
 
 /**
@@ -602,6 +645,7 @@ export async function reinstallOffline(
     workRoot: options.workRoot,
     offline: true,
     corepack: await deps.resolveCorepack(),
+    rc: await readRepoRc(paths.src),
   })
   const wrap = await isolationWrap({
     runDir: paths.dir,

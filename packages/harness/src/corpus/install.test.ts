@@ -18,6 +18,7 @@ import {
   installPlan,
   installRepo,
   readInstallRecord,
+  readRepoRc,
   reinstallOffline,
 } from './install.ts'
 import { repoPaths } from './paths.ts'
@@ -38,6 +39,10 @@ import {
 /** The macOS host with its own lock root, so no test writes pnpm's lock directories into the real temp root. */
 async function seatbeltHost(): Promise<IsolationHost> {
   return { ...SEATBELT_HOST, lockRoot: await tempDir('lock-root') }
+}
+
+function repoOf(name: 'npm' | 'pnpm' | 'yarn', version: string, lockfile: string) {
+  return makeRepo({ install: { name, version, lockfile } })
 }
 
 const NOW = () => new Date('2026-11-12T10:00:00Z')
@@ -161,6 +166,7 @@ test('Yarn classic is frozen with scripts off, Berry is immutable', async () => 
     '--ignore-scripts',
     '--non-interactive',
   ])
+  assert.ok(classic.args.includes('--no-default-rc'), 'the walk up from the work dir is cut')
   assert.ok(classic.args.includes('--offline'))
   const berry = installPlan(
     makeRepo({ install: { name: 'yarn', version: '4.5.0', lockfile: 'yarn.lock' } }),
@@ -169,22 +175,82 @@ test('Yarn classic is frozen with scripts off, Berry is immutable', async () => 
   assert.deepEqual(berry.args, ['yarn@4.5.0', 'install', '--immutable'])
 })
 
-test('Yarn classic reads no rc file by default, because it walks every parent of the work directory', async () => {
-  // Yarn 1.22.22 reads `.npmrc` and `.yarnrc` from the current directory up to the root (rc.js
-  // findRc, npm-registry getPossibleConfigLocations), not only from HOME. A work directory under
-  // the user's home reaches `~/.npmrc`, which the sandbox profile denies: EPERM on the offline
-  // re-install. `HOME` and `npm_config_userconfig` cannot move that walk; `--no-default-rc` does.
-  for (const offline of [false, true]) {
-    const classic = installPlan(
-      makeRepo({ install: { name: 'yarn', version: '1.22.22', lockfile: 'yarn.lock' } }),
-      { workRoot: '/Users/someone/work', offline, inherited: { HOME: '/Users/someone' } },
-    )
-    assert.ok(classic.args.includes('--no-default-rc'), `offline: ${offline}`)
-    assert.equal(classic.env.HOME, '/Users/someone/work/demo/home')
-    for (const value of Object.values(classic.env)) {
-      assert.ok(value === undefined || !/^\/Users\/someone(\/\.|$)/.test(value), String(value))
-    }
+test("Yarn classic gets the repository's root rc files, and no other manager does", async () => {
+  // Yarn 1.22.22 getRcConfigForCwd: `--no-default-rc` skips the walk, `--use-yarnrc` still loads one file.
+  const classic = repoOf('yarn', '1.22.22', 'yarn.lock')
+  const rc = {
+    yarnrc: '/work/demo/src/.yarnrc',
+    npmrc: { 'package-lock': 'false', 'save-exact': 'true' },
   }
+  const plan = installPlan(classic, { workRoot: '/work', offline: true, rc })
+  assert.deepEqual(plan.rcArgs, ['--no-default-rc', '--use-yarnrc', '/work/demo/src/.yarnrc'])
+  assert.deepEqual(plan.args.slice(5, 8), plan.rcArgs.slice(0), 'after the fixed flags')
+  assert.equal(plan.env.npm_config_package_lock, 'false')
+  assert.equal(plan.env.npm_config_save_exact, 'true')
+  assert.equal(plan.env.npm_config_offline, 'true', "our own settings win over the repository's")
+  const bare = installPlan(classic, { workRoot: '/work', offline: false, rc: { npmrc: {} } })
+  assert.deepEqual(bare.rcArgs, ['--no-default-rc'])
+  for (const [name, version, lockfile] of [
+    ['yarn', '4.5.0', 'yarn.lock'],
+    ['pnpm', '12.4.2', 'pnpm-lock.yaml'],
+    ['npm', '11.19.1', 'package-lock.json'],
+  ] as const) {
+    const other = installPlan(repoOf(name, version, lockfile), {
+      workRoot: '/work',
+      offline: false,
+      rc,
+    })
+    assert.deepEqual(other.rcArgs, [], name)
+    assert.ok(
+      !other.args.some((arg) => arg.startsWith('--use-yarnrc') || arg === '--no-default-rc'),
+      name,
+    )
+    assert.equal(other.env.npm_config_package_lock, undefined, name)
+  }
+})
+
+test("readRepoRc reads the root .yarnrc's path and the .npmrc's plain keys", async () => {
+  const repo = makeRepo()
+  const { paths } = await workWithTree(repo, {
+    '.yarnrc': 'ignore-engines true\n',
+    '.npmrc':
+      '; note\n# note\npackage-lock=false\n save-exact = true \nregistry=$' +
+      '{REGISTRY}\n@scope:registry=https://x.test/\n//x.test/:_authToken=abc\n',
+  })
+  assert.deepEqual(await readRepoRc(paths.src), {
+    yarnrc: path.join(paths.src, '.yarnrc'),
+    npmrc: { 'package-lock': 'false', 'save-exact': 'true' },
+  })
+  const none = await workWithTree(makeRepo({ id: 'plain' }))
+  assert.deepEqual(await readRepoRc(none.paths.src), { npmrc: {} })
+})
+
+test('Yarn classic installs and rebuilds with the repository rc files, online and offline', async () => {
+  const repo = makeRepo({
+    install: { name: 'yarn', version: '1.22.22', lockfile: 'yarn.lock' },
+    rebuild: ['esbuild'],
+  })
+  const { work, paths } = await workWithTree(repo, {
+    '.yarnrc': 'ignore-engines true\n',
+    '.npmrc': 'package-lock=false\n',
+  })
+  const deps = fakeDeps(async (call: Call) => {
+    if (call.command === 'du') return finished(0, '1\tx')
+    await installRunner(paths.src, '30.5.2')
+    return finished(0)
+  })
+  await installRepo(repo, { workRoot: work, deps, isolation: await seatbeltHost(), now: NOW })
+  await reinstallOffline(repo, { workRoot: work, deps, isolation: await seatbeltHost(), now: NOW })
+  const yarnrc = path.join(paths.src, '.yarnrc')
+  const runs = deps.calls.filter((call) => call.command !== 'du')
+  assert.equal(runs.length, 4)
+  for (const run of runs) {
+    const args = run.args
+    assert.ok(args.includes('--no-default-rc'))
+    assert.equal(args[args.indexOf('--use-yarnrc') + 1], yarnrc)
+    assert.equal(run.options.env.npm_config_package_lock, 'false')
+  }
+  assert.ok(runs[3]?.args.includes('rebuild'))
 })
 
 test("the manifest's extra install flags are appended, and one that is not a flag is refused", async () => {
