@@ -91,6 +91,12 @@ export interface DiffOptions {
    */
   readonly flakyAssertionCounts?: readonly string[]
   /**
+   * `false` when the reference runner does not count assertions (a subject's
+   * `referenceCountsAssertions: false`): no test's passing-assertion count is compared, and each
+   * compared test whose reference has a count is reported in `assertionCountsSkipped`. Default: true.
+   */
+  readonly compareAssertionCounts?: boolean
+  /**
    * Test keys whose failure's normalized message or user frame differs across reference runs.
    * Those two are not compared; their status and error count are, and they stay in T. Default: none.
    */
@@ -626,6 +632,7 @@ export function diffRuns(
   const flaky = new Set(options.flaky ?? [])
   const countFlaky = new Set(options.flakyAssertionCounts ?? [])
   const countSkipped = new Set<string>()
+  const countsOff = options.compareAssertionCounts === false
   const messageFlaky = new Set(options.flakyMessages ?? [])
   const messageSkipped = new Set<string>()
   let consoleLeftOut = 0
@@ -634,8 +641,8 @@ export function diffRuns(
     const c = candTests.get(key)
     if (c === undefined) add(found, key, 'missing-in-candidate', r.status, undefined)
     else {
-      const skipCount = countFlaky.has(key)
-      if (skipCount) countSkipped.add(key)
+      const skipCount = countsOff || countFlaky.has(key)
+      if (skipCount && (!countsOff || r.passingAssertions !== undefined)) countSkipped.add(key)
       const skipText = messageFlaky.has(key)
       if (skipText && r.status === 'failed' && c.status === 'failed') messageSkipped.add(key)
       diffTest(found, key, r, c, options, strict, !skipCount, !skipText)

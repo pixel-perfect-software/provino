@@ -477,10 +477,17 @@ async function subjectEvidence(
   env: CorpusEnvironment,
 ): Promise<SubjectEvidence> {
   const { runs, metas, numbers } = await loadRuns(repo, subject.id, env)
-  const { exclusions, flaky, flakyAssertionCounts, flakyMessages, flakyConsole } =
-    await readSubjectInputs(subject, date, env.corpusDir)
+  const {
+    exclusions,
+    compareAssertionCounts,
+    flaky,
+    flakyAssertionCounts,
+    flakyMessages,
+    flakyConsole,
+  } = await readSubjectInputs(subject, date, env.corpusDir)
   const diff = selfDiff(runs, {
     exclusions,
+    compareAssertionCounts,
     flaky,
     flakyAssertionCounts,
     flakyMessages,

@@ -31,6 +31,7 @@ async function readInputs(
   readonly cand: NormalizedRun
   readonly exclusions: readonly ExclusionRule[]
   readonly flaky: readonly string[]
+  readonly compareAssertionCounts?: boolean
   readonly flakyAssertionCounts: readonly string[]
   readonly flakyMessages: readonly string[]
   readonly flakyConsole: Readonly<Record<string, readonly string[]>>
@@ -171,6 +172,9 @@ export async function diffCommand(
       compareTrace: false,
       exclusions: inputs.exclusions,
       flaky: inputs.flaky,
+      ...(inputs.compareAssertionCounts === undefined
+        ? {}
+        : { compareAssertionCounts: inputs.compareAssertionCounts }),
       flakyAssertionCounts: inputs.flakyAssertionCounts,
       flakyMessages: inputs.flakyMessages,
       flakyConsole: inputs.flakyConsole,

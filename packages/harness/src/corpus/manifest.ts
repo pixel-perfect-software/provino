@@ -73,6 +73,14 @@ export interface CorpusSubject {
    * failing at once.
    */
   readonly managerOnPath?: boolean
+  /**
+   * Whether the reference runner counts passing assertions. `false` for a subject whose Jest runs
+   * with a custom `runner` that does not (jest-light-runner reports `numPassingAsserts` as 1 for
+   * a test with errors, else 0), so its counts say nothing about Provino's: every read of the
+   * subject (candidate read, self-diff, gate, `diff --suite`) leaves them out and counts them as
+   * skipped. Status, messages, snapshots and console are still compared. Default: true.
+   */
+  readonly referenceCountsAssertions?: boolean
   /** Flags in `argv` that `provino jest` refuses, until the named task lands. */
   readonly provinoRefuses?: readonly RefusedFlag[]
   /** A deadline for one run (default: 30 minutes). */
@@ -389,6 +397,7 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
       'r6',
       'prepare',
       'managerOnPath',
+      'referenceCountsAssertions',
       'provinoRefuses',
       'timeoutMs',
       'note',
@@ -441,6 +450,12 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
   if (subject.managerOnPath !== undefined && typeof subject.managerOnPath !== 'boolean') {
     throw invalid(source, `${at}.managerOnPath`, 'must be true or false')
   }
+  if (
+    subject.referenceCountsAssertions !== undefined &&
+    typeof subject.referenceCountsAssertions !== 'boolean'
+  ) {
+    throw invalid(source, `${at}.referenceCountsAssertions`, 'must be true or false')
+  }
   return {
     id: matching(subject.id, ID, `${at}.id`, 'a lowercase id (a-z, 0-9, -)', source),
     cwd: relativePath(subject.cwd, `${at}.cwd`, source, true),
@@ -460,6 +475,7 @@ function subjectOf(value: unknown, at: string, source: string): CorpusSubject {
       ? {}
       : { prepare: prepareOf(subject.prepare, `${at}.prepare`, source) }),
     ...(subject.managerOnPath === true ? { managerOnPath: true } : {}),
+    ...(subject.referenceCountsAssertions === false ? { referenceCountsAssertions: false } : {}),
     ...(refused.length === 0 ? {} : { provinoRefuses: refused }),
     ...(subject.timeoutMs === undefined ? {} : { timeoutMs: subject.timeoutMs }),
     ...optionalText(subject.note, `${at}.note`, source),

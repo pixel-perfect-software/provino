@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'provino'
 import { HarnessError } from '../errors.ts'
-import { checkCommittedLockfile, committedLockfile } from './files.ts'
+import {
+  checkCommittedLockfile,
+  committedLockfile,
+  readSubjectInputs,
+  writeSubjectFlaky,
+} from './files.ts'
 import { makeRepo, tempDir, writeTree } from './test-support.ts'
 
 const TEXT = '{"lockfileVersion":3}'
@@ -50,4 +55,18 @@ test('the committed file must be there, be the one the manifest hashes, and be f
     checkCommittedLockfile(overlayRepo({ before: '2026-09-01T00:00:00Z', sha256: SHA }), dir),
     refused(/commit date/),
   )
+})
+
+test('readSubjectInputs compares assertion counts unless the subject says its reference reports none', async () => {
+  const work = await tempDir('inputs-work')
+  const corpusDir = await tempDir('inputs-corpus')
+  await writeSubjectFlaky('demo', [], { workRoot: work, corpusDir })
+  const counted = await readSubjectInputs({ id: 'demo' }, '2026-12-05', corpusDir)
+  assert.equal(counted.compareAssertionCounts, true)
+  const without = await readSubjectInputs(
+    { id: 'demo', referenceCountsAssertions: false },
+    '2026-12-05',
+    corpusDir,
+  )
+  assert.equal(without.compareAssertionCounts, false)
 })
