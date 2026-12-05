@@ -40,6 +40,12 @@ export type { RunnerPackage } from './runner-package.ts'
 export { resolveRunnerPackage } from './runner-package.ts'
 export { SCHEMA_VERSION } from './schema.ts'
 export type { SidecarEntry, SidecarOptions } from './sidecar.ts'
-export { parseSidecar, SIDECAR_ENV, sidecarReporterPath } from './sidecar.ts'
+export {
+  parseSidecar,
+  parseSidecarProjects,
+  SIDECAR_ENV,
+  type SidecarProjectMark,
+  sidecarReporterPath,
+} from './sidecar.ts'
 export type { GroupExit, GroupedChild, SpawnInGroupOptions } from './spawn-in-group.ts'
 export { exitOnSignals, spawnInGroup } from './spawn-in-group.ts'

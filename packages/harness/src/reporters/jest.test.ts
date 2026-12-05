@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Test, TestResult } from '@jest/test-result'
 import { afterAll, beforeAll, test } from 'provino'
-import { parseSidecar } from '../sidecar.ts'
+import { parseSidecar, parseSidecarProjects } from '../sidecar.ts'
 import JestSidecarReporter from './jest.ts'
 
 let dir = ''
@@ -87,4 +87,28 @@ test('without an outputFile it writes the file in PROVINO_SIDECAR_OUT, and with 
     if (saved === undefined) delete process.env.PROVINO_SIDECAR_OUT
     else process.env.PROVINO_SIDECAR_OUT = saved
   }
+})
+
+test('each result writes a project mark with the project name and root, and parseSidecar skips it', async () => {
+  const outputFile = path.join(dir, 'projects.jsonl')
+  const reporter = new JestSidecarReporter({}, { outputFile })
+  const inProject = (name: string | undefined): Test =>
+    ({
+      context: {
+        config: { rootDir: '/work', ...(name === undefined ? {} : { displayName: { name } }) },
+      },
+    }) as unknown as Test
+  reporter.onTestResult(inProject('server'), result('/work/a.test.ts'))
+  reporter.onTestResult(
+    inProject(undefined),
+    result('/work/a.test.ts', [{ type: 'log', message: 'x', origin: '' }]),
+  )
+  const text = await readFile(outputFile, 'utf8')
+  assert.deepEqual(parseSidecarProjects(text), [
+    { file: '/work/a.test.ts', project: { name: 'server', rootDir: '/work' } },
+    { file: '/work/a.test.ts', project: { name: '', rootDir: '/work' } },
+  ])
+  assert.deepEqual(parseSidecar(text), [
+    { file: '/work/a.test.ts', stream: 'stdout', level: 'log', text: 'x' },
+  ])
 })

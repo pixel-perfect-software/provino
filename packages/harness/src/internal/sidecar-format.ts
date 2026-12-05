@@ -32,6 +32,18 @@ export interface SidecarEntry {
 }
 
 /**
+ * Which project one result of a test file came from. A file that several Jest projects match is
+ * listed once per project in Jest's JSON, which names no project; the Jest sidecar writes one mark
+ * per result, in the order Jest reported them, so the converter can tell the instances apart.
+ * `name` is the project's `displayName` (empty when it has none), `rootDir` its root.
+ * @public
+ */
+export interface SidecarProjectMark {
+  readonly file: string
+  readonly project: { readonly name: string; readonly rootDir: string }
+}
+
+/**
  * What a sidecar reporter takes from its config entry (`['<path>', { outputFile }]`). Without an
  * `outputFile` it writes to the file in `PROVINO_SIDECAR_OUT`.
  * @public
@@ -51,7 +63,7 @@ export interface SidecarOptions {
 export function openSidecar(
   options: SidecarOptions | undefined,
   env: Readonly<Record<string, string | undefined>> = process.env,
-): (entries: readonly SidecarEntry[]) => void {
+): (entries: readonly (SidecarEntry | SidecarProjectMark)[]) => void {
   const file = options?.outputFile ?? env[SIDECAR_ENV]
   if (file === undefined || file === '') {
     throw new Error(

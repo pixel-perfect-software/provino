@@ -9,7 +9,7 @@ import { SIDECAR_ENV } from './internal/sidecar-format.ts'
 import { collectSnapshotFiles, TIMEOUT_MS } from './record.ts'
 import { type CommandWrap, type ProcessResult, runProcess } from './run-process.ts'
 import { resolveRunnerPackage } from './runner-package.ts'
-import { parseSidecar, sidecarReporterPath } from './sidecar.ts'
+import { parseSidecar, parseSidecarProjects, sidecarReporterPath } from './sidecar.ts'
 
 /**
  * A runner `runSubject` can run: Jest or Vitest with the sidecar reporter, or Provino (its
@@ -246,6 +246,7 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
     env: readRunEnvironment({ [provinoBin ? 'provino' : runner]: install.version }),
     snapshotFiles,
     console: parseSidecar(sidecar, files.sidecar),
+    projects: parseSidecarProjects(sidecar, files.sidecar),
     ...fired,
   }
   const converted = convertRunnerJson(

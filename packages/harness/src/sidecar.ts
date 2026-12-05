@@ -2,9 +2,17 @@ import { fileURLToPath } from 'node:url'
 import { HarnessError } from './errors.ts'
 import type { FixtureRunner } from './fixture.ts'
 import { isRecord } from './internal/guards.ts'
-import { SIDECAR_ENV, type SidecarEntry } from './internal/sidecar-format.ts'
+import {
+  SIDECAR_ENV,
+  type SidecarEntry,
+  type SidecarProjectMark,
+} from './internal/sidecar-format.ts'
 
-export type { SidecarEntry, SidecarOptions } from './internal/sidecar-format.ts'
+export type {
+  SidecarEntry,
+  SidecarOptions,
+  SidecarProjectMark,
+} from './internal/sidecar-format.ts'
 export { SIDECAR_ENV }
 
 const REPORTER_FILES: Readonly<Record<FixtureRunner, string>> = {
@@ -67,25 +75,57 @@ function entryOf(value: unknown, source: string, line: number): SidecarEntry {
   }
 }
 
-/**
- * Reads a sidecar file (one JSON entry per line, as the sidecar reporters write it). A blank line
- * is skipped; anything else that is not an entry is `HARNESS_SIDECAR_INVALID`, naming the line.
- * @public
- */
-export function parseSidecar(text: string, source: string = 'sidecar'): SidecarEntry[] {
-  const entries: SidecarEntry[] = []
+function markOf(value: unknown, source: string, line: number): SidecarProjectMark {
+  const { file, project } = value as { file?: unknown; project?: unknown }
+  const name = isRecord(project) ? project.name : undefined
+  const rootDir = isRecord(project) ? project.rootDir : undefined
+  if (typeof file !== 'string' || typeof name !== 'string' || typeof rootDir !== 'string') {
+    throw invalid(source, line, 'a project mark must be { file, project: { name, rootDir } }')
+  }
+  return { file, project: { name, rootDir } }
+}
+
+/** Each non-blank line as parsed JSON with its 1-based line number. */
+function jsonLines(text: string, source: string): { value: unknown; line: number }[] {
+  const lines: { value: unknown; line: number }[] = []
   text.split('\n').forEach((raw, index) => {
     if (raw.trim() === '') return
-    let value: unknown
     try {
-      value = JSON.parse(raw)
+      lines.push({ value: JSON.parse(raw), line: index + 1 })
     } catch (cause) {
       throw new HarnessError('HARNESS_SIDECAR_INVALID', `${source}:${index + 1}: not JSON`, {
         path: source,
         cause,
       })
     }
-    entries.push(entryOf(value, source, index + 1))
   })
-  return entries
+  return lines
+}
+
+const isMark = (value: unknown): boolean => isRecord(value) && 'project' in value
+
+/**
+ * Reads a sidecar file (one JSON entry per line, as the sidecar reporters write it). A blank line
+ * is skipped, and so is a project mark (`parseSidecarProjects` reads those); anything else that is
+ * not an entry is `HARNESS_SIDECAR_INVALID`, naming the line.
+ * @public
+ */
+export function parseSidecar(text: string, source: string = 'sidecar'): SidecarEntry[] {
+  return jsonLines(text, source)
+    .filter(({ value }) => !isMark(value))
+    .map(({ value, line }) => entryOf(value, source, line))
+}
+
+/**
+ * The project marks in a sidecar file, in the order Jest reported the results. Empty for a
+ * sidecar written without them (an earlier run, or Vitest's).
+ * @public
+ */
+export function parseSidecarProjects(
+  text: string,
+  source: string = 'sidecar',
+): SidecarProjectMark[] {
+  return jsonLines(text, source)
+    .filter(({ value }) => isMark(value))
+    .map(({ value, line }) => markOf(value, source, line))
 }
