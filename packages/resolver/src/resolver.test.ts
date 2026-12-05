@@ -246,3 +246,79 @@ test('platforms: a custom resolver is handed the platform extensions first, as j
   resolver.resolve('./anything', context(join(root, 'main.ts')))
   assert.deepEqual(seen, ['.ios.js', '.ios.ts', '.native.js', '.native.ts', '.js', '.ts'])
 })
+
+test('fromDirectory: the lookup starts in that directory, skips the mappers, and lookupPaths replace modulePaths', () => {
+  const root = writeTree({
+    'app/main.ts': '',
+    'store/node_modules/hidden/index.js': '',
+    'store/jest/package.json': '{}',
+    'config/tsconfig.json': '{}',
+    'vendor/self-pkg/index.js': '',
+    'mapped.ts': '',
+  })
+  const mapper: ModuleMapper = {
+    id: 'map',
+    map: (specifier) =>
+      specifier === 'hidden'
+        ? { candidates: [join(root, 'mapped.ts')], onMiss: 'error', rule: 'hidden' }
+        : null,
+  }
+  const resolver = createResolver({ root, mappers: [mapper], extensions: EXTENSIONS })
+  const importer = join(root, 'app/main.ts')
+  const from = (fromDirectory: string, lookupPaths?: readonly string[]): ResolveContext => ({
+    ...context(importer, 'require'),
+    fromDirectory,
+    ...(lookupPaths === undefined ? {} : { lookupPaths }),
+  })
+  const pathOf = (result: ReturnType<typeof resolver.resolve>) =>
+    result.type === 'file' ? result.path : result.type
+
+  // Without it the mapper answers; from a directory it is skipped and the walk starts there.
+  assert.equal(
+    pathOf(resolver.resolve('hidden', context(importer, 'require'))),
+    join(root, 'mapped.ts'),
+  )
+  assert.equal(
+    pathOf(resolver.resolve('hidden', from(join(root, 'store/jest')))),
+    join(root, 'store/node_modules/hidden/index.js'),
+  )
+  assert.equal(
+    pathOf(resolver.resolve('./tsconfig.json', from(join(root, 'config')))),
+    join(root, 'config/tsconfig.json'),
+  )
+  // A bare name in the directory itself is found only when the directory is a lookup path.
+  assert.equal(pathOf(resolver.resolve('self-pkg', from(join(root, 'vendor')))), 'not-found')
+  assert.equal(
+    pathOf(resolver.resolve('self-pkg', from(join(root, 'vendor'), [join(root, 'vendor')]))),
+    join(root, 'vendor/self-pkg/index.js'),
+  )
+  const miss = resolver.resolve('nowhere', from(join(root, 'vendor'), [join(root, 'vendor')]))
+  assert.equal(miss.type === 'not-found' && miss.importer, importer)
+})
+
+test('fromDirectory: a custom resolver gets the directory as basedir and lookupPaths as paths', () => {
+  const root = writeTree({ 'app/main.ts': '', 'lib/x.ts': '' })
+  const seen: { basedir: string; paths: readonly string[] | undefined }[] = []
+  const resolver = createResolver({
+    root,
+    mappers: [],
+    extensions: EXTENSIONS,
+    modulePaths: [join(root, 'configured')],
+    custom: (path, options) => {
+      seen.push({ basedir: options.basedir, paths: options.paths })
+      return options.defaultResolver(path, options)
+    },
+  })
+  const importer = join(root, 'app/main.ts')
+  const result = resolver.resolve('./x.ts', {
+    ...context(importer, 'require'),
+    fromDirectory: join(root, 'lib'),
+    lookupPaths: [join(root, 'lib')],
+  })
+  assert.equal(result.type === 'file' && result.path, join(root, 'lib/x.ts'))
+  resolver.resolve('./main.ts', context(importer, 'require'))
+  assert.deepEqual(seen, [
+    { basedir: join(root, 'lib'), paths: [join(root, 'lib')] },
+    { basedir: join(root, 'app'), paths: [join(root, 'configured')] },
+  ])
+})
