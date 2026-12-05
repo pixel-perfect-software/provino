@@ -1068,6 +1068,11 @@ test('a prepare step that names the repository package manager runs the pinned v
   assert.equal(manager?.options.env?.COREPACK_ENABLE_NETWORK, '0')
   assert.equal(manager?.options.env?.COREPACK_ENABLE_DOWNLOAD_PROMPT, '0')
   assert.equal(manager?.options.env?.COREPACK_ENABLE_AUTO_PIN, '0')
+  assert.equal(
+    manager?.options.env?.pnpm_config_verify_deps_before_run,
+    'false',
+    'pnpm must not reinstall a tree the harness installed and fingerprinted',
+  )
   assert.equal(other?.command, 'npm', 'another manager keeps its bare name')
   assert.deepEqual(other?.args, ['run', 'x'])
   assert.equal(
