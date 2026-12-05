@@ -12,18 +12,48 @@ export function conditionsOf(options: {
 export interface NodeProcessFacts {
   /** `process.features.require_module`: whether `require()` loads ES modules (require(esm)). */
   readonly requireModule: boolean
-  /** `process.execArgv`, then `NODE_OPTIONS` split on whitespace. */
+  /** `NODE_OPTIONS` as Node tokenises it, then `process.execArgv`: the command line comes last, so it wins. */
   readonly flags: readonly string[]
+}
+
+/**
+ * `NODE_OPTIONS` split as Node's `ParseNodeOptionsEnvVar` (`src/node_options.cc`, the same on
+ * 22.15, 24 and 26) does: a space (only a space) ends a token outside quotes; a double quote
+ * starts or ends a quoted run and is dropped; inside a quoted run a backslash takes the next
+ * character literally. Node rejects an unterminated quote or a trailing backslash; this reads
+ * what it has.
+ */
+export function parseNodeOptions(options: string): string[] {
+  const tokens: string[] = []
+  let inString = false
+  let startNew = true
+  for (let i = 0; i < options.length; i++) {
+    let c = options.charAt(i)
+    if (c === '\\' && inString) {
+      if (i + 1 === options.length) break
+      c = options.charAt(++i)
+    } else if (c === ' ' && !inString) {
+      startNew = true
+      continue
+    } else if (c === '"') {
+      inString = !inString
+      continue
+    }
+    if (startNew) {
+      tokens.push(c)
+      startNew = false
+    } else {
+      tokens[tokens.length - 1] += c
+    }
+  }
+  return tokens
 }
 
 function processFacts(): NodeProcessFacts {
   const options = process.env.NODE_OPTIONS
   return {
     requireModule: Reflect.get(process.features, 'require_module') === true,
-    flags: [
-      ...process.execArgv,
-      ...(options === undefined ? [] : options.split(/\s+/).filter((flag) => flag !== '')),
-    ],
+    flags: [...(options === undefined ? [] : parseNodeOptions(options)), ...process.execArgv],
   }
 }
 
