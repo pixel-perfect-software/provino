@@ -87,6 +87,7 @@ export const neutralPolicy: Policy = deepFreeze({
       nestedInTest: 'throw',
       // A todo's body is kept for later, as RSpec's pending examples are.
       todoWithFn: 'todo',
+      todo: 'todo',
       // A broken table fails loudly, but only its own test.
       eachTableError: 'failing-test',
     },
@@ -322,6 +323,7 @@ export const neutralPolicy: Policy = deepFreeze({
     noTestsFile: 'fail-unless-pass-with-no-tests',
     // Ours: no call site is kept with a console write.
     consoleOrigin: 'none',
+    console: 'capture',
     // Ours: a file's `process` listeners and `env` changes stay in the file.
     processObject: 'per-file',
     // Ours: a window's nodes are instances of the test's own `Object`, and a `DOMException` of its
@@ -371,6 +373,7 @@ export const neutralPolicy: Policy = deepFreeze({
     // Not recorded for Vitest yet (T11.16); the neutral reporters list a file's tests on request only.
     listTestsForSingleFile: false,
     resultStatusSkipped: 'skipped',
+    skippedSuite: 'each-test',
   },
   coverage: {
     // compat (D212): the native `coverage.thresholds` is Jest's `coverageThreshold` shape, and the

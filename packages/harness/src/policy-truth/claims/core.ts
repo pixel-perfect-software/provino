@@ -230,6 +230,15 @@ const hookOrder = (...fixtures: readonly string[]) => [
   corpus('runtime', ...fixtures.map((name) => `runtime/${name}`)),
 ]
 
+/** What a todo test ended as: `todo`, or `passed` when it ran as an empty test. */
+function todoOf(g: Golden, ...titles: readonly string[]): 'todo' | 'empty-test' {
+  const status = statusOf(g, ...titles)
+  return oneOf(status, [
+    ['todo', status === 'todo'],
+    ['empty-test', status === 'passed'],
+  ])
+}
+
 export const coreClaims: Claims = {
   'core.hookOrder.beforeAll': hookOrder('hook-order', 'hook-failures-before-all'),
   'core.hookOrder.beforeEach': hookOrder('hook-order', 'hook-failures'),
@@ -461,6 +470,13 @@ export const coreClaims: Claims = {
   ),
   'core.collect.nestedInTest': corpus('runtime', 'runtime/collection-nested-test'),
   'core.collect.todoWithFn': corpus('runtime', 'runtime/collection-todo-with-fn'),
+  // A `test.todo` is reported `todo` (its body never runs), not `passed`. A Jest config naming
+  // jest-light-runner gets `empty-test` from the config reader, held to `cli/light-runner-todo` by
+  // provino's jest-light-runner.test.ts.
+  'core.collect.todo': each(
+    golden('cli/report-todo-only', { read: (g) => todoOf(g, 'later') }),
+    golden('cli/vitest-custom-reporter', { read: (g) => todoOf(g, 'suite a', 'todo') }),
+  ),
   'core.collect.eachTableError': golden('core-outcomes', {
     // An empty table: one failing test under the raw title, or nothing at all.
     read: (g) =>

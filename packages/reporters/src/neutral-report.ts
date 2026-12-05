@@ -13,4 +13,5 @@ export const NEUTRAL_REPORT: ReportPolicy = Object.freeze({
   failureTitleBullet: null,
   listTestsForSingleFile: false,
   resultStatusSkipped: 'skipped',
+  skippedSuite: 'each-test',
 })

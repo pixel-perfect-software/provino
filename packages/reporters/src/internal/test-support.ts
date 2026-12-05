@@ -35,6 +35,7 @@ export const JEST_REPORT: ReportPolicy = {
   failureTitleBullet: '  ● ',
   listTestsForSingleFile: true,
   resultStatusSkipped: 'pending',
+  skippedSuite: 'each-test',
 }
 
 export { NEUTRAL_REPORT } from '../neutral-report.ts'
@@ -126,6 +127,8 @@ export interface FileSpec {
   readonly workerExit?: WorkerExit
   /** Console writes outside any test (a `beforeAll`, the top level), sent before the first test. */
   readonly console?: readonly ConsoleSpec[]
+  /** Describe paths declared with `.skip` (their `SuiteTask.mode` is `skip`). */
+  readonly skippedSuites?: readonly (readonly string[])[]
 }
 
 /** A file's tree and the events it produces, built from its spec. */
@@ -176,8 +179,10 @@ export function buildFile(spec: FileSpec): BuiltFile {
     if (existing !== undefined) return existing.id
     const parentId = suiteFor(path.slice(0, -1))
     const id = taskId(`${fileId}/s${suites.size}`)
+    const skipped = (spec.skippedSuites ?? []).some((each) => JSON.stringify(each) === key)
     const suite: SuiteTask = {
       ...base,
+      ...(skipped ? { mode: 'skip' as const } : {}),
       id,
       parentId,
       name: path[path.length - 1] ?? '',

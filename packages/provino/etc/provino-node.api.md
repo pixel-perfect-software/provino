@@ -126,6 +126,7 @@ interface CorePolicy {
         readonly emptyDescribe: "fail-file-if-hooks" | "fail-suite" | "allow";
         readonly nestedInTest: "fail-test" | "throw";
         readonly todoWithFn: "throw" | "todo";
+        readonly todo: "todo" | "empty-test";
         readonly eachTableError: "failing-test" | "lenient";
     };
     readonly concurrency: {
@@ -1102,6 +1103,7 @@ interface OrchestratorPolicy {
         readonly checkAfter: "file" | "test";
     };
     readonly changedFiles: Behaviour<ChangedFilesProvider> | null;
+    readonly console: "capture" | "pass-through";
     readonly consoleOrigin: "stack" | "none";
     readonly coverageProvider: "v8" | "istanbul";
     readonly coverageReporters: readonly string[];
@@ -1271,6 +1273,7 @@ interface ReportPolicy {
     readonly failureTitleBullet: string | null;
     readonly listTestsForSingleFile: boolean;
     readonly resultStatusSkipped: "pending" | "skipped";
+    readonly skippedSuite: "each-test" | "one-result";
 }
 
 // @public

@@ -22,4 +22,13 @@ export interface ReportPolicy {
   // research: track-11 L522
   /** The status word for a skipped test in results. Jest: `pending`. Vitest: `skipped`. */
   readonly resultStatusSkipped: 'pending' | 'skipped'
+  /**
+   * How a suite skipped by its own modifier (`describe.skip`) is reported: each test under it as
+   * skipped (`each-test`), or one skipped result titled with the suite's own name under its
+   * parent's titles (`one-result`), which the totals count once. Nothing runs differently. Neutral,
+   * Jest and Vitest: `each-test`. A Jest config that names jest-light-runner: `one-result` (that
+   * runner never walks into a skipped child). Evidence: `policy/core-outcomes`,
+   * `cli/light-runner-skipped-describe`.
+   */
+  readonly skippedSuite: 'each-test' | 'one-result'
 }

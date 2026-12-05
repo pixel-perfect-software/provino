@@ -335,6 +335,15 @@ export interface CorePolicy {
      * (`throw`). Jest: `throw`. Vitest: `todo`.
      */
     readonly todoWithFn: 'throw' | 'todo'
+    /**
+     * What `test.todo(name)` registers: a todo that never runs and is reported `todo` (`todo`), or
+     * a test whose body is an empty function, which runs between the hooks and passes
+     * (`empty-test`). Neutral, Jest and Vitest: `todo`. A Jest config that names jest-light-runner:
+     * `empty-test` (that runner skips only a child whose mode is `skip`, so it calls the empty
+     * function jest-circus gives a todo). Evidence: `cli/report-todo-only`,
+     * `cli/light-runner-todo`.
+     */
+    readonly todo: 'todo' | 'empty-test'
     // Added in B07's review; recorded in B14a.
     /**
      * An invalid `.each` table (a value count that doesn't fill its columns, an empty table, no

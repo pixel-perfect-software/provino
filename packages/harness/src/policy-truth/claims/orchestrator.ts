@@ -554,6 +554,22 @@ export const orchestratorClaims: Claims = {
     }),
     pending('T11.16', 'no Vitest fixture records a console call site'),
   ),
+  // Jest's default reporter prints a console block under the file that wrote it; Vitest's
+  // reporters hear the write (`onUserConsoleLog`). A Jest config naming jest-light-runner gets
+  // `pass-through` from the config reader, held to `cli/light-runner-console` by provino's
+  // jest-light-runner.test.ts.
+  'orchestrator.console': each(
+    golden('cli/report-default', {
+      read: (g) =>
+        /\n {2}● Console\n {4}console\.log\n/.test(stderrOf(g)) ? 'capture' : 'pass-through',
+    }),
+    golden('cli/vitest-custom-reporter', {
+      read: (g) => {
+        const { logs } = capturedJson(g, '.harness-out/hooks.json') as { readonly logs?: unknown }
+        return Array.isArray(logs) && logs.length > 0 ? 'capture' : 'pass-through'
+      },
+    }),
+  ),
   // One worker runs two files: the second sees none of the listeners the first added to
   // `process`, and not the `env` variable it set; twelve files whose setup file adds an `exit`
   // listener each count one.
@@ -864,6 +880,16 @@ export const reportClaims: Claims = {
     pending('T11.16', 'no Vitest fixture records a run of one file under its default reporter'),
   ),
   // `--json` with an `it.skip` (`cli/json-file-states`): the word Jest's results file gives it.
+  // A `describe.skip` holding a todo: each test under it is reported, not one result for the
+  // describe. A Jest config naming jest-light-runner gets `one-result` from the config reader, held
+  // to `cli/light-runner-skipped-describe` by provino's jest-light-runner.test.ts.
+  'report.skippedSuite': golden('core-outcomes', {
+    read: (g) =>
+      oneOf(g.suite, [
+        ['each-test', hasTest(g, 'a skipped describe', 'a todo inside it')],
+        ['one-result', hasTest(g, 'a skipped describe')],
+      ]),
+  }),
   'report.resultStatusSkipped': each(
     golden('cli/json-file-states', {
       read: (g) => {

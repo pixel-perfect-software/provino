@@ -178,6 +178,16 @@ export interface OrchestratorPolicy {
    * `cli/report-default` (the `at Object.log (console.test.ts:4:11)` lines).
    */
   readonly consoleOrigin: 'stack' | 'none'
+  /**
+   * What becomes of a test file's `console` calls and its writes to `process.stdout` and
+   * `process.stderr` in a worker: `capture` (each is a console event, which the reporters print
+   * with its file) or `pass-through` (nothing is installed: they reach the worker's own streams,
+   * which the coordinator forwards, and no reporter hears of them). Neutral, Jest and Vitest:
+   * `capture`. A Jest config that names jest-light-runner: `pass-through` (that runner installs no
+   * capture and reports `console: null`). Evidence: `cli/report-default`,
+   * `cli/light-runner-console`.
+   */
+  readonly console: 'capture' | 'pass-through'
   // research: track-01 L227
   /** Whether a run that finds no tests passes. Jest: `false`. Vitest: `false`. */
   readonly passWithNoTests: boolean
