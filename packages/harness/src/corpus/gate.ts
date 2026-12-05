@@ -70,6 +70,7 @@ export interface GatePair {
   readonly unexplainedDiffs: number
   /** The reference's own variation this pair left uncompared (`ParityCounts`). */
   readonly assertionCountsSkipped: number
+  readonly messagesSkipped: number
   readonly consoleLinesLeftOut: number
   readonly fileStatusFlaky: number
   readonly pass: boolean
@@ -230,6 +231,7 @@ export function gateSubject(input: GateInput): GateSubject {
       suitePass: report.suitePass,
       unexplainedDiffs: report.diffs.length,
       assertionCountsSkipped: report.counts.assertionCountsSkipped,
+      messagesSkipped: report.counts.messagesSkipped,
       consoleLinesLeftOut: report.counts.consoleLinesLeftOut,
       fileStatusFlaky: report.counts.fileStatusFlaky,
       pass,
@@ -334,7 +336,7 @@ export function formatGateReport(report: GateReport): string {
     for (const pair of row.selfDiffs) {
       lines.push(
         `  self-diff ${pair.pair}: status ${percent(pair.statusParity)}, message ${percent(pair.messageParity)}, snapshot ${percent(pair.snapshotParity)}, suite pass ${pair.suitePass ? 'yes' : 'no'}, unexplained diffs ${pair.unexplainedDiffs} ${pair.pass ? '' : `FAIL: ${pair.reasons.join('; ')}`}`.trimEnd(),
-        `  reference variation ${pair.pair}: assertion counts skipped ${pair.assertionCountsSkipped}, console lines left out ${pair.consoleLinesLeftOut}, file statuses flaky tests explain ${pair.fileStatusFlaky}`,
+        `  reference variation ${pair.pair}: assertion counts skipped ${pair.assertionCountsSkipped}, messages skipped ${pair.messagesSkipped}, console lines left out ${pair.consoleLinesLeftOut}, file statuses flaky tests explain ${pair.fileStatusFlaky}`,
       )
     }
     const fired = countList(row.normalizationFired)

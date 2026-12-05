@@ -54,6 +54,8 @@ export interface SubjectOptions {
   readonly fired?: Set<string>
   /** Called with each chunk of the runner's output. */
   readonly onOutput?: (chunk: string) => void
+  /** Called with the runner's process group id once it is spawned (`ProcessOptions.onGroup`). */
+  readonly onGroup?: (pgid: number) => void
   /**
    * Wraps the process that is spawned (B16: a `sandbox-exec` around Node). It receives the command
    * and its arguments and returns what to run instead; the working directory, environment and
@@ -204,6 +206,7 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
       env: runner === 'provino' ? options.env : { ...options.env, [SIDECAR_ENV]: files.sidecar },
       timeoutMs,
       ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
+      ...(options.onGroup === undefined ? {} : { onGroup: options.onGroup }),
     })
   } catch (cause) {
     throw new HarnessError('HARNESS_RUNNER_FAILED', `could not start ${runner} in ${cwd}`, {

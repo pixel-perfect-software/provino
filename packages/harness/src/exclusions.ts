@@ -196,6 +196,11 @@ export interface FlakyList {
   /** Test keys whose passing-assertion count differs between reference runs: the count is not compared. */
   readonly assertionCounts: readonly string[]
   /**
+   * Test keys whose failure's normalized message or user frame differs between reference runs:
+   * those two are not compared; the status and the error count are, and the test stays in T.
+   */
+  readonly messages: readonly string[]
+  /**
    * Per file, the console lines (`stream: text`) whose count differs between reference runs: they
    * are left out of that file's console comparison on both sides.
    */
@@ -228,7 +233,8 @@ function isConsoleLines(value: unknown): value is Record<string, string[]> {
 
 /**
  * Reads a flaky list: `{ "keys": [...] }` (the file B16's reference runs write; Track 12 R1), with
- * the optional `"assertionCounts": [test key, ...]` and `"console": { file: [line, ...] }`.
+ * the optional `"assertionCounts": [test key, ...]`, `"messages": [test key, ...]` and
+ * `"console": { file: [line, ...] }`.
  * A member left out is empty. `HARNESS_FLAKY_INVALID` for anything else.
  * @public
  */
@@ -244,12 +250,14 @@ export function parseFlakyList(text: string, source: string): FlakyList {
   }
   if (
     !isRecord(value) ||
-    Object.keys(value).some((key) => !['keys', 'assertionCounts', 'console'].includes(key)) ||
+    Object.keys(value).some(
+      (key) => !['keys', 'assertionCounts', 'messages', 'console'].includes(key),
+    ) ||
     !testKeys(value.keys)
   ) {
     throw flakyInvalid(
       source,
-      'must be { "keys": [test key, ...] }, each key a test key (file::path#n), with optional "assertionCounts" and "console"',
+      'must be { "keys": [test key, ...] }, each key a test key (file::path#n), with optional "assertionCounts", "messages" and "console"',
     )
   }
   const assertionCounts = value.assertionCounts ?? []
@@ -259,6 +267,10 @@ export function parseFlakyList(text: string, source: string): FlakyList {
       'has "assertionCounts" that is not a list of test keys (file::path#n)',
     )
   }
+  const messages = value.messages ?? []
+  if (!testKeys(messages)) {
+    throw flakyInvalid(source, 'has "messages" that is not a list of test keys (file::path#n)')
+  }
   const lines = value.console ?? {}
   if (!isConsoleLines(lines)) {
     throw flakyInvalid(source, 'has "console" that is not { file: [console line, ...] }')
@@ -266,6 +278,7 @@ export function parseFlakyList(text: string, source: string): FlakyList {
   return {
     keys: value.keys,
     assertionCounts,
+    messages,
     console: lines,
   }
 }

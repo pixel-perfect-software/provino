@@ -559,7 +559,8 @@ test('the offline re-install deletes node_modules, runs in the sandbox and check
   assert.equal(outcome.wallMs, 77)
   const call = seen[0]
   assert.equal(call?.command, '/usr/bin/sandbox-exec')
-  assert.equal(call?.args[0], '-f')
+  assert.equal(call?.args[0], '-p')
+  assert.match(call?.args[1] ?? '', /pnpm-store-operation-locks-/, 'the install profile, inline')
   assert.equal(call?.args[2], FAKE_COREPACK)
   assert.ok(call?.args.includes('--offline'))
   assert.equal(call?.options.env.npm_config_offline, 'true')

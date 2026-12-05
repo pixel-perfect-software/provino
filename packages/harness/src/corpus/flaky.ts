@@ -2,6 +2,7 @@
 // subject (Track 12 R1). A test one run has and another lacks counts, because "missing" is a
 // different outcome from any status. D247 adds the reference's other variation, found from the same
 // runs: a test whose passing-assertion count differs, and per file a console line whose count does.
+// D248 adds a failure whose normalized message or user frame differs.
 import type { NormalizedRun } from '@provino/types'
 import { fileConsole } from '../diff.ts'
 import type { FlakyList } from '../exclusions.ts'
@@ -73,6 +74,31 @@ function assertionCountKeys(
 }
 
 /**
+ * The tests whose errors' normalized messages or user frames differ between two runs that both
+ * have the test, less the status-flaky ones. Only failed tests carry errors, and a test that is
+ * not status-flaky has one status in every run.
+ */
+function messageKeys(runs: readonly NormalizedRun[], statusFlaky: ReadonlySet<string>): string[] {
+  const texts = valuesByKey(runs, (run, put) => {
+    for (const file of run.files) {
+      for (const test of file.tests) {
+        put(
+          testKey(test.id),
+          JSON.stringify(test.errors.map((error) => [error.message, error.userFrame ?? null])),
+        )
+      }
+    }
+  })
+  return differing(
+    new Map(
+      [...texts]
+        .filter(([key]) => !statusFlaky.has(key))
+        .map(([key, seen]) => [key, seen.filter((value) => value !== ABSENT)]),
+    ),
+  )
+}
+
+/**
  * Per file, the console lines whose count in that file differs between two runs that both have the
  * file, compared as the console diff keys them (`stream: text`, a multiset per file). Files with
  * none are left out; the files and their lines are sorted.
@@ -102,15 +128,18 @@ function consoleLineVariation(runs: readonly NormalizedRun[]): Record<string, st
 
 /**
  * Everything the reference runs vary on (`flaky.json`): the status-flaky keys (`flakyKeys`), the
- * tests whose passing-assertion count differs between runs and are not status-flaky, and per file
+ * tests whose passing-assertion count differs between runs and are not status-flaky, the failures
+ * whose message or user frame differs and are not status-flaky, and per file
  * the console lines whose count differs. All sorted in code-point order.
  * @public
  */
 export function flakyList(runs: readonly NormalizedRun[]): FlakyList {
   const keys = flakyKeys(runs)
+  const statusFlaky = new Set(keys)
   return {
     keys,
-    assertionCounts: assertionCountKeys(runs, new Set(keys)),
+    assertionCounts: assertionCountKeys(runs, statusFlaky),
+    messages: messageKeys(runs, statusFlaky),
     console: consoleLineVariation(runs),
   }
 }

@@ -91,6 +91,11 @@ export interface DiffOptions {
    */
   readonly flakyAssertionCounts?: readonly string[]
   /**
+   * Test keys whose failure's normalized message or user frame differs across reference runs.
+   * Those two are not compared; their status and error count are, and they stay in T. Default: none.
+   */
+  readonly flakyMessages?: readonly string[]
+  /**
    * Per file, console lines (`stream: text`) whose count differs across reference runs. They are
    * left out of that file's console comparison, on both sides. Default: none.
    */
@@ -177,6 +182,11 @@ export interface ParityCounts {
    * `DiffOptions.flakyAssertionCounts` names them. They stay in T and are not in `excluded`.
    */
   readonly assertionCountsSkipped: number
+  /**
+   * Tests in F whose message and user frame were not compared, because
+   * `DiffOptions.flakyMessages` names them. They stay in T and in F, and count as matched.
+   */
+  readonly messagesSkipped: number
   /** Console lines left out by `DiffOptions.flakyConsole`, both runs' together (compared runs only). */
   readonly consoleLinesLeftOut: number
   /**
@@ -351,6 +361,7 @@ function diffErrors(
   cand: readonly NormalizedError[],
   mode: DiffOptions['messageMode'],
   strict: boolean,
+  compareText: boolean,
 ): void {
   if (ref.length !== cand.length) {
     add(out, key, 'error-count', String(ref.length), String(cand.length))
@@ -360,7 +371,7 @@ function diffErrors(
   ref.forEach((r, index) => {
     const c = cand[index]
     if (c === undefined) return
-    if (mode === 'exact' && r.message !== c.message) {
+    if (mode === 'exact' && compareText && r.message !== c.message) {
       add(out, key, 'message', r.message, c.message, index)
     }
     // A runner that reports no matcher name (Vitest's JSON) can't disagree about it; a Provino
@@ -372,7 +383,7 @@ function diffErrors(
     ) {
       add(out, key, 'matcher', r.matcher, c.matcher, index)
     }
-    if (r.userFrame !== c.userFrame) {
+    if (compareText && r.userFrame !== c.userFrame) {
       add(out, key, 'user-frame', r.userFrame, c.userFrame, index)
     }
   })
@@ -422,10 +433,11 @@ function diffTest(
   options: DiffOptions,
   strict: boolean,
   compareCount: boolean,
+  compareText: boolean,
 ): void {
   if (r.status !== c.status) add(out, key, 'status', r.status, c.status)
   if (r.status === 'failed' && c.status === 'failed') {
-    diffErrors(out, key, r.errors, c.errors, options.messageMode, strict)
+    diffErrors(out, key, r.errors, c.errors, options.messageMode, strict, compareText)
   }
   // Only a runner that counts assertions (Jest, and Provino's Jest dialect) can disagree; a
   // Provino candidate that has no count where the reference has one disagrees too.
@@ -614,6 +626,8 @@ export function diffRuns(
   const flaky = new Set(options.flaky ?? [])
   const countFlaky = new Set(options.flakyAssertionCounts ?? [])
   const countSkipped = new Set<string>()
+  const messageFlaky = new Set(options.flakyMessages ?? [])
+  const messageSkipped = new Set<string>()
   let consoleLeftOut = 0
 
   for (const [key, r] of refTests) {
@@ -622,7 +636,9 @@ export function diffRuns(
     else {
       const skipCount = countFlaky.has(key)
       if (skipCount) countSkipped.add(key)
-      diffTest(found, key, r, c, options, strict, !skipCount)
+      const skipText = messageFlaky.has(key)
+      if (skipText && r.status === 'failed' && c.status === 'failed') messageSkipped.add(key)
+      diffTest(found, key, r, c, options, strict, !skipCount, !skipText)
     }
   }
   for (const [key, c] of candTests) {
@@ -720,6 +736,7 @@ export function diffRuns(
       files: allFiles.size,
       filesMatched: allFiles.size - fileFailing.size,
       assertionCountsSkipped: [...countSkipped].filter((key) => comparedKeys.has(key)).length,
+      messagesSkipped: failedInBoth.filter(([key]) => messageSkipped.has(key)).length,
       consoleLinesLeftOut: consoleLeftOut,
       fileStatusFlaky: flakyFiles.size,
     },

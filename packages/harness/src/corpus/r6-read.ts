@@ -147,11 +147,8 @@ export async function candidateParity(
   const candFile = runFile(paths, subject.id, n, 'provino')
   const ref = parseNormalizedRun(await readFile(refFile, 'utf8'), refFile)
   const cand = parseNormalizedRun(await readFile(candFile, 'utf8'), candFile)
-  const { exclusions, flaky, flakyAssertionCounts, flakyConsole } = await readSubjectInputs(
-    subject,
-    today,
-    corpusDir,
-  )
+  const { exclusions, flaky, flakyAssertionCounts, flakyMessages, flakyConsole } =
+    await readSubjectInputs(subject, today, corpusDir)
   const full = diffRuns(
     ref,
     cand,
@@ -162,6 +159,7 @@ export async function candidateParity(
       exclusions,
       flaky,
       flakyAssertionCounts,
+      flakyMessages,
       flakyConsole,
     },
     today,

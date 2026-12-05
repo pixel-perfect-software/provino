@@ -19,6 +19,7 @@ import {
   sandboxEnv,
   sandboxed,
   sandboxKind,
+  sandboxWrap,
   seatbeltProfile,
   writeProfile,
 } from './sandbox.ts'
@@ -64,7 +65,7 @@ test('an install profile also writes to pnpm 12 lock directories for this user, 
   const lockRoot = await tempDir('lock-root')
   const runDir = await tempDir('lock-run')
   const workRoot = await tempDir('lock-work')
-  const file = await writeProfile({
+  const profile = await writeProfile({
     runDir,
     workRoot,
     home: HOME,
@@ -72,7 +73,6 @@ test('an install profile also writes to pnpm 12 lock directories for this user, 
     uid: 501,
     pnpmLocks: true,
   })
-  const profile = await readFile(file, 'utf8')
   const realLockRoot = await realpath(lockRoot)
   const realRun = await realpath(runDir)
   const stores = path.join(realLockRoot, 'pnpm-store-operation-locks-501')
@@ -96,8 +96,7 @@ test('a run profile and the probe profile write only to the run directory, and m
   const lockRoot = await tempDir('no-lock-root')
   const runDir = await tempDir('run-only')
   const workRoot = await tempDir('run-only-work')
-  const file = await writeProfile({ runDir, workRoot, home: HOME, lockRoot, uid: 501 })
-  const writes = (await readFile(file, 'utf8'))
+  const writes = (await writeProfile({ runDir, workRoot, home: HOME, lockRoot, uid: 501 }))
     .split('\n')
     .filter((line) => line.startsWith('(allow file-write*'))
   assert.equal(writes[0], `(allow file-write* (subpath "${await realpath(runDir)}"))`)
@@ -109,8 +108,7 @@ test('a run profile with a short temp directory writes there and binds unix sock
   const runDir = await tempDir('run-tmp')
   const workRoot = await tempDir('run-tmp-work')
   const tmp = await tempDir('short')
-  const file = await writeProfile({ runDir, workRoot, home: HOME, tmp })
-  const text = await readFile(file, 'utf8')
+  const text = await writeProfile({ runDir, workRoot, home: HOME, tmp })
   const writes = text.split('\n').filter((line) => line.startsWith('(allow file-write* (subpath'))
   assert.deepEqual(writes, [
     `(allow file-write* (subpath "${await realpath(runDir)}"))`,
@@ -251,11 +249,22 @@ test('the subject env comes last, so it can set what a repository script sets', 
   assert.equal(env.TZ, 'America/New_York')
 })
 
-test('sandboxed wraps a command in sandbox-exec with the profile file', () => {
-  assert.deepEqual(sandboxed('/work/run/sandbox.sb', '/usr/bin/node', ['a.js']), {
+test('sandboxed wraps a command in sandbox-exec with the profile passed inline', () => {
+  assert.deepEqual(sandboxed('(version 1)\n(deny default)\n', '/usr/bin/node', ['a.js']), {
     command: '/usr/bin/sandbox-exec',
-    args: ['-f', '/work/run/sandbox.sb', '/usr/bin/node', 'a.js'],
+    args: ['-p', '(version 1)\n(deny default)\n', '/usr/bin/node', 'a.js'],
   })
+})
+
+test('writeProfile returns the text it leaves beside the run as a copy, and nothing reads the copy back', async () => {
+  const runDir = await tempDir('copy-run')
+  const workRoot = await tempDir('copy-work')
+  const text = await writeProfile({ runDir, workRoot, home: HOME })
+  assert.equal(await readFile(path.join(runDir, 'sandbox.sb'), 'utf8'), text)
+  await writeFile(path.join(runDir, 'sandbox.sb'), '(version 1)\n(allow default)\n')
+  const wrapped = sandboxWrap(text)('/usr/bin/node', ['a.js'])
+  assert.deepEqual(wrapped.args.slice(0, 2), ['-p', text])
+  assert.ok(!wrapped.args.some((arg) => arg.endsWith('sandbox.sb')), 'no argument names a file')
 })
 
 test('only macOS has a sandbox yet', () => {
@@ -481,7 +490,8 @@ test('runProbe runs the child inside the profile, then outside as a control, and
   assert.equal(deps.calls.length, 2)
   const [inside, outside] = deps.calls
   assert.equal(inside?.command, '/usr/bin/sandbox-exec')
-  assert.equal(inside?.args[0], '-f')
+  assert.equal(inside?.args[0], '-p')
+  assert.match(inside?.args[1] ?? '', /\(deny network\*\)/, 'the probe profile, inline')
   assert.equal(inside?.args[2], process.execPath)
   assert.equal(outside?.command, process.execPath)
   assert.ok(outside?.args.some((arg) => arg.endsWith('probe-child.ts')))

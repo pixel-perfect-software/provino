@@ -127,6 +127,7 @@ export async function readSubjectInputs(
   readonly exclusions: ExclusionRule[]
   readonly flaky: readonly string[]
   readonly flakyAssertionCounts: readonly string[]
+  readonly flakyMessages: readonly string[]
   readonly flakyConsole: Readonly<Record<string, readonly string[]>>
 }> {
   const list = await readSubjectFlaky(subject.id, corpusDir)
@@ -140,6 +141,7 @@ export async function readSubjectInputs(
     exclusions: await readSubjectExclusions(subject.id, today, corpusDir),
     flaky: list.keys,
     flakyAssertionCounts: list.assertionCounts,
+    flakyMessages: list.messages,
     flakyConsole: list.console,
   }
 }
@@ -150,7 +152,7 @@ function isKeyList(value: readonly string[] | object): value is readonly string[
 }
 
 /**
- * Writes a subject's `flaky.json`: `{ "keys": [...] }`, then `"assertionCounts"` and `"console"`
+ * Writes a subject's `flaky.json`: `{ "keys": [...] }`, then `"assertionCounts"`, `"messages"` and `"console"`
  * only when they hold anything, so a subject the reference varies on in status alone keeps today's
  * file byte for byte. Keys, files and lines are sorted; 2-space JSON. Refuses text that holds this
  * machine's paths.
@@ -167,12 +169,14 @@ export async function writeSubjectFlaky(
     : flaky
   const sorted = (items: readonly string[]): string[] => items.toSorted(compareStrings)
   const assertionCounts = sorted(list.assertionCounts ?? [])
+  const messages = sorted(list.messages ?? [])
   const lines = Object.entries(list.console ?? {})
     .filter(([, items]) => items.length > 0)
     .toSorted(([a], [b]) => compareStrings(a, b))
   const value = {
     keys: sorted(list.keys),
     ...(assertionCounts.length === 0 ? {} : { assertionCounts }),
+    ...(messages.length === 0 ? {} : { messages }),
     ...(lines.length === 0
       ? {}
       : { console: Object.fromEntries(lines.map(([file, items]) => [file, sorted(items)])) }),
