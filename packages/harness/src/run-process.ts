@@ -3,7 +3,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { spawnInGroup } from './spawn-in-group.ts'
 
 /**
- * Turns the command a caller means to run into the one that is spawned (B16: `sandbox-exec -f
+ * Turns the command a caller means to run into the one that is spawned (B16: `sandbox-exec -p
  * <profile>` around it). The working directory, environment and deadline are unchanged.
  * @public
  */
@@ -34,6 +34,12 @@ export interface ProcessOptions {
   readonly onOutput?: (chunk: string) => void
   /** Also keep all of stdout and all of stderr, each on its own (`ProcessResult.streams`). */
   readonly keepStreams?: boolean
+  /**
+   * Called once, right after the spawn, with the id of the process group the command leads (its
+   * pid), so a caller can record it where a later process finds it. Not called on Windows, which
+   * has no groups, or when the spawn failed.
+   */
+  readonly onGroup?: (pgid: number) => void
 }
 
 /**
@@ -94,6 +100,7 @@ export async function runProcess(
     ...(options.killGraceMs === undefined ? {} : { killGraceMs: options.killGraceMs }),
   })
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
+  if (process.platform !== 'win32' && child.pid !== undefined) options.onGroup?.(child.pid)
 
   let output = ''
   let collecting = true

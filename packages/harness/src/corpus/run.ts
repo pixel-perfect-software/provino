@@ -7,7 +7,6 @@
 import { existsSync } from 'node:fs'
 import {
   chmod,
-  link,
   mkdir,
   mkdtemp,
   readdir,
@@ -43,10 +42,10 @@ import {
   type RepoPaths,
   repoPaths,
   runDir,
-  type SubjectTree,
   subjectTree,
 } from './paths.ts'
 import { type IsolationHost, isolationWrap, sandboxEnv, systemTmpRoot } from './sandbox.ts'
+import { claimTree, defaultTreeLockHost, recordTreeGroup, type TreeLockHost } from './tree-lock.ts'
 
 /** The most one `prepare` step may take. */
 const PREPARE_TIMEOUT_MS = 20 * 60_000
@@ -122,8 +121,11 @@ export interface RunReferenceOptions {
   readonly tmpDirs?: WorkDirRegistry
   /** Removes a run's tree lock on process exit if the run never got to (tests only). */
   readonly treeLocks?: WorkDirRegistry
-  /** Whether the process that holds a tree lock is still running (tests only). Default: a signal-0 check. */
-  readonly alive?: (pid: number) => boolean
+  /**
+   * How a stale tree lock's process and process group are checked and ended (tests only).
+   * Default: signal-0 checks, and SIGTERM then SIGKILL to the group after 2 s each.
+   */
+  readonly treeLockHost?: Partial<TreeLockHost>
 }
 
 /** The short temp directories of live runs, removed on exit (a signal skips every `finally`). */
@@ -131,59 +133,6 @@ const runTmpDirs: WorkDirRegistry = createWorkDirRegistry()
 
 /** The tree locks this process holds, removed on exit (a signal skips every `finally`). */
 const runTreeLocks: WorkDirRegistry = createWorkDirRegistry()
-
-/** Whether a process is running: signal 0 checks without sending. `EPERM` is someone else's live process. */
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return isRecord(error) && error.code === 'EPERM'
-  }
-}
-
-/** The pid a lock file names, or `undefined` when it names none (or is gone). */
-async function lockHolder(lock: string): Promise<number | undefined> {
-  const text = await readIfExists(lock)
-  const pid = Number.parseInt(text ?? '', 10)
-  return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined
-}
-
-/**
- * Takes a subject's fixed tree location for one run: the lock file is linked into place from a
- * file that already holds this pid, so it never exists half-written and a second claim fails with
- * `EEXIST`. A lock whose process is gone (a run a signal ended before its exit hook) is taken
- * over; one held by a live process, this one included, refuses the run.
- */
-async function claimTree(
-  where: SubjectTree,
-  subjectId: string,
-  alive: (pid: number) => boolean,
-): Promise<void> {
-  await mkdir(path.dirname(where.lock), { recursive: true })
-  const pending = `${where.lock}.${process.pid}.${Math.random().toString(36).slice(2)}`
-  await writeFile(pending, `${process.pid}\n`)
-  try {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await link(pending, where.lock)
-        return
-      } catch (error) {
-        if (!isRecord(error) || error.code !== 'EEXIST') throw error
-      }
-      const holder = await lockHolder(where.lock)
-      if (attempt > 0 || (holder !== undefined && alive(holder))) {
-        throw new HarnessError(
-          'HARNESS_CORPUS_RUN_FAILED',
-          `${subjectId}: another run holds the subject's tree (${where.tree}; lock ${where.lock}${holder === undefined ? '' : `, pid ${holder}`}). Every run of a subject uses that one tree, so runs of a subject go one at a time: wait for the other run, or remove the lock if no run is going.`,
-        )
-      }
-      await rm(where.lock, { force: true })
-    }
-  } finally {
-    await rm(pending, { force: true })
-  }
-}
 
 /**
  * A short temp directory for one run, by its real path. A run's own directory sits deep under the
@@ -562,8 +511,11 @@ export async function runReference(
   const where = subjectTree(paths, subject.id)
   const { tree } = where
   const treeLocks = options.treeLocks ?? runTreeLocks
-  await claimTree(where, subject.id, options.alive ?? processAlive)
+  await claimTree(where, subject.id, { ...defaultTreeLockHost, ...options.treeLockHost })
   treeLocks.track(where.lock)
+  // Each process group the run starts goes into the lock, so a run that finds this lock after a
+  // signal killed this process ends the group before it takes the tree.
+  const onGroup = (pgid: number): void => recordTreeGroup(where.lock, pgid)
   const startedAt = (options.now ?? (() => new Date()))()
   const tmpDirs = options.tmpDirs ?? runTmpDirs
   let tmp: string | undefined
@@ -646,6 +598,7 @@ export async function runReference(
         env: prepareEnv,
         timeoutMs: PREPARE_TIMEOUT_MS,
         tailChars: 3_000,
+        onGroup,
       })
       if (result.exitCode !== 0 || result.timedOut) {
         throw new HarnessError(
@@ -673,6 +626,7 @@ export async function runReference(
       outDir,
       timeoutMs: subject.timeoutMs ?? DEFAULT_SUBJECT_TIMEOUT_MS,
       fired,
+      onGroup,
       ...(wrap === undefined ? {} : { wrap }),
     })
 

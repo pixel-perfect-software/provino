@@ -1,6 +1,7 @@
 // T12.10's reference runs with a fake `runSubject` and fake `cp`: the clone, the prepare steps, what
 // a run leaves on disk, the sidecar check and the listing of finished runs. No runner starts.
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import {
   cp,
   lstat,
@@ -24,7 +25,7 @@ import type { SubjectOptions, SubjectResult } from '../run-subject.ts'
 import { makeFile, makeRun, makeTest } from '../test-support.ts'
 import { corepackCommand } from './corepack.ts'
 import { DEFAULT_SUBJECT_TIMEOUT_MS } from './manifest.ts'
-import { repoPaths } from './paths.ts'
+import { repoPaths, subjectTree } from './paths.ts'
 import {
   candidateArgv,
   checkSidecar,
@@ -50,6 +51,7 @@ import {
   tempDir,
   writeTree,
 } from './test-support.ts'
+import { claimTree, parseTreeLock } from './tree-lock.ts'
 
 // `/private/tmp` (a run's default short temp root) is not writable in every environment that runs
 // these tests; the tests that look at the directory pass their own.
@@ -612,9 +614,12 @@ test('the sandboxed run wraps the runner and the prepare steps in the same profi
   const deps = fakeDeps(() => undefined, REAL)
   let wrapped: { command: string; args: readonly string[] } | undefined
   const prepared: Call[] = []
-  const spy = fakeDeps((call: Call) => {
+  const copy = path.join(paths.runs, 'demo', '1', 'sandbox.sb')
+  const spy = fakeDeps(async (call: Call) => {
     if (call.command === '/usr/bin/sandbox-exec') {
       prepared.push(call)
+      // A prepare step can write anywhere the profile lets it, the run directory included.
+      await writeFile(copy, '(version 1)\n(allow default)\n')
       return finished(0)
     }
     return undefined
@@ -630,13 +635,19 @@ test('the sandboxed run wraps the runner and the prepare steps in the same profi
     },
   })
   assert.equal(prepared.length, 1)
-  assert.equal(prepared[0]?.args[0], '-f')
+  assert.equal(prepared[0]?.args[0], '-p', 'the profile is passed inline')
   assert.ok(prepared[0]?.args[2]?.endsWith('node_modules/.bin/build'))
   assert.deepEqual(prepared[0]?.args.slice(3), ['--fast'])
   assert.equal(prepared[0]?.options.cwd, path.join(paths.runs, 'demo', 'tree'))
   assert.equal(wrapped?.command, '/usr/bin/sandbox-exec')
-  assert.equal(wrapped?.args[0], '-f')
+  assert.equal(wrapped?.args[0], '-p')
   assert.equal(wrapped?.args[1], prepared[0]?.args[1], 'one profile for both')
+  assert.match(wrapped?.args[1] ?? '', /^\(version 1\)/m, 'the profile text, not a path')
+  assert.match(
+    wrapped?.args[1] ?? '',
+    /\(deny network\*\)/,
+    'a step that rewrites the copy beside the run does not change the profile the runner gets',
+  )
   assert.deepEqual(wrapped?.args.slice(2), ['node', 'x.js'])
 })
 
@@ -1362,9 +1373,11 @@ test('a lock left by a process that is gone is taken over; one held by a live pr
   }
   await runReference(repo, makeSubject(), 1, {
     ...common,
-    alive: (pid) => {
-      asked.push(pid)
-      return false
+    treeLockHost: {
+      alive: (pid) => {
+        asked.push(pid)
+        return false
+      },
     },
   })
   assert.deepEqual(asked, [424242])
@@ -1374,7 +1387,7 @@ test('a lock left by a process that is gone is taken over; one held by a live pr
 
   await writeFile(lock, '424242\n')
   await assert.rejects(
-    runReference(repo, makeSubject(), 2, { ...common, alive: () => true }),
+    runReference(repo, makeSubject(), 2, { ...common, treeLockHost: { alive: () => true } }),
     hasCode('HARNESS_CORPUS_RUN_FAILED'),
   )
   assert.equal(await readFile(lock, 'utf8'), '424242\n', "another run's lock is left alone")
@@ -1382,5 +1395,141 @@ test('a lock left by a process that is gone is taken over; one held by a live pr
     (await readdir(path.dirname(lock))).filter((name) => name.startsWith('tree.lock.')),
     [],
     'no pending lock file is left behind',
+  )
+})
+
+test('of several runs that find the same stale lock at once, exactly one takes it over', async () => {
+  const { paths } = await workWithTree()
+  const where = subjectTree(paths, 'demo')
+  await mkdir(path.dirname(where.lock), { recursive: true })
+  for (let round = 0; round < 25; round++) {
+    await writeFile(where.lock, '424242\n')
+    const claims = await Promise.allSettled(
+      Array.from({ length: 6 }, () =>
+        claimTree(where, 'demo', {
+          alive: (pid) => pid === process.pid,
+          groupAlive: () => false,
+          signalGroup: () => undefined,
+          graceMs: 0,
+        }),
+      ),
+    )
+    assert.equal(
+      claims.filter((claim) => claim.status === 'fulfilled').length,
+      1,
+      `round ${round}: one winner`,
+    )
+    for (const claim of claims) {
+      if (claim.status === 'rejected') assert.ok(hasCode('HARNESS_CORPUS_RUN_FAILED')(claim.reason))
+    }
+    assert.equal(await readFile(where.lock, 'utf8'), `${process.pid}\n`)
+  }
+  assert.deepEqual(
+    (await readdir(path.dirname(where.lock))).filter((name) => name.startsWith('tree.lock.')),
+    [],
+    'no pending or stale lock file is left behind',
+  )
+})
+
+test('the lock names each process group the run starts, the prepare steps and the runner alike', async () => {
+  const { repo, work, paths } = await workWithTree({ 'node_modules/.bin/build': '#!/bin/sh\n' })
+  const lock = path.join(paths.runs, 'demo', 'tree.lock')
+  const seen: unknown[] = []
+  await runReference(repo, makeSubject({ prepare: [{ command: 'build', args: [] }] }), 1, {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(async (call: Call) => {
+      // The clone's commands record no group; only the prepare step does.
+      if (call.options.onGroup === undefined) return undefined
+      call.options.onGroup(999)
+      seen.push(parseTreeLock(await readFile(lock, 'utf8')))
+      return finished(0)
+    }, REAL),
+    unsandboxed: true,
+    runSubject: async (options) => {
+      options.onGroup?.(4321)
+      seen.push(parseTreeLock(await readFile(lock, 'utf8')))
+      return subjectResult()
+    },
+  })
+  assert.deepEqual(seen, [
+    { pid: process.pid, group: 999 },
+    { pid: process.pid, group: 4321 },
+  ])
+  await assert.rejects(stat(lock), 'released after the run')
+})
+
+test('a stale lock whose process group still runs has that group ended before the run takes the tree', async () => {
+  const { repo, work, paths } = await workWithTree()
+  const lock = path.join(paths.runs, 'demo', 'tree.lock')
+  await mkdir(path.dirname(lock), { recursive: true })
+  const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    detached: true,
+    stdio: 'ignore',
+  })
+  const ended = new Promise<NodeJS.Signals | null>((resolve) =>
+    left.once('exit', (_code, signal) => resolve(signal)),
+  )
+  const pgid = left.pid ?? assert.fail('no pid')
+  try {
+    await writeFile(lock, `424242\ngroup ${pgid}\n`)
+    let ran = false
+    await runReference(repo, makeSubject(), 1, {
+      tmpRoot: SHORT_TMP_ROOT,
+      workRoot: work,
+      deps: fakeDeps(() => undefined, REAL),
+      unsandboxed: true,
+      treeLockHost: { alive: (pid) => pid === process.pid },
+      runSubject: async () => {
+        ran = true
+        return subjectResult()
+      },
+    })
+    assert.equal(ran, true)
+    assert.equal(await ended, 'SIGTERM', 'the group was ended before the run')
+  } finally {
+    left.kill('SIGKILL')
+  }
+})
+
+test('a stale lock whose process group cannot be ended refuses the run and names the group', async () => {
+  const { repo, work, paths } = await workWithTree()
+  const lock = path.join(paths.runs, 'demo', 'tree.lock')
+  await mkdir(path.dirname(lock), { recursive: true })
+  await writeFile(lock, '424242\ngroup 777\n')
+  const signals: string[] = []
+  let ran = false
+  await assert.rejects(
+    runReference(repo, makeSubject(), 1, {
+      tmpRoot: SHORT_TMP_ROOT,
+      workRoot: work,
+      deps: fakeDeps(() => undefined, REAL),
+      unsandboxed: true,
+      treeLockHost: {
+        alive: () => false,
+        groupAlive: () => true,
+        signalGroup: (pgid, signal) => signals.push(`${pgid} ${signal}`),
+        graceMs: 0,
+      },
+      runSubject: async () => {
+        ran = true
+        return subjectResult()
+      },
+    }),
+    (error: unknown) => {
+      assert.ok(hasCode('HARNESS_CORPUS_RUN_FAILED')(error))
+      assert.ok(error instanceof HarnessError)
+      assert.match(error.message, /process group 777/)
+      assert.match(error.message, /kill -KILL -777/)
+      return true
+    },
+  )
+  assert.equal(ran, false)
+  assert.deepEqual(signals, ['777 SIGTERM', '777 SIGKILL'])
+  assert.equal(await readFile(lock, 'utf8'), '424242\ngroup 777\n', 'the lock is left as found')
+  assert.deepEqual(
+    (await readdir(path.dirname(lock))).filter((name) => name.startsWith('tree.lock.')),
+    [],
+    'no pending lock or takeover marker is left behind',
   )
 })
