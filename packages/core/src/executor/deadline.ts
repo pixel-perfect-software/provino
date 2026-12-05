@@ -316,10 +316,14 @@ export function createDeadlines(
   }
 }
 
-/** A user's timeout with `timeouts.zero` applied: under `'default'`, `0` is no timeout given. */
+/**
+ * A user's timeout with `timeouts.zero` applied: under `'default'`, `0` is no timeout given.
+ * Under `timeouts.perCall: 'ignore'` no timeout is ever given.
+ */
 export function resolveTimeout(
   timeouts: CorePolicy['timeouts'],
   timeoutMs: number | undefined,
 ): number | undefined {
+  if (timeouts.perCall === 'ignore') return undefined
   return timeoutMs === 0 && timeouts.zero === 'default' ? undefined : timeoutMs
 }

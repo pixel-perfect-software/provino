@@ -265,6 +265,40 @@ describe('runFile', () => {
   })
 })
 
+describe('discardingRegistrations', () => {
+  test('what it declares, now or later, goes nowhere and says nothing; the next file runs as it is', async () => {
+    const events: RuntimeEvent[] = []
+    let later: Promise<void> | undefined
+    const runtime: Runtime = await createRuntime({
+      policy: policyWith(),
+      behaviours: createBehaviourLoader(),
+      sink: { emit: (event) => events.push(event) },
+      importFile: async () => {
+        runtime.api.test('the file test', () => {})
+      },
+      rootDir: '/project',
+    })
+    await runtime.discardingRegistrations(async () => {
+      runtime.api.afterEach(() => {
+        throw new Error('a dropped hook ran')
+      })
+      runtime.api.test('a dropped test', () => {})
+      later = Promise.resolve().then(() => runtime.api.beforeAll(() => {}))
+    })
+    await later
+    const result = await runtime.runFile('/project/a.test.ts')
+    assert.equal(result.state, 'pass')
+    const names = events.flatMap((event) =>
+      event.type === 'file-collect-end' ? event.tasks.map((task) => task.name) : [],
+    )
+    assert.deepEqual(names, ['a.test.ts', 'the file test'])
+    assert.deepEqual(
+      events.filter((event) => event.type === 'unhandled-error'),
+      [],
+    )
+  })
+})
+
 describe('filters given to one runFile', () => {
   /** What one `runFile` did: each test’s state by name, and each test’s id by name. */
   interface FileRun {

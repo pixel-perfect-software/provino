@@ -45,6 +45,8 @@ export const neutralPolicy: Policy = deepFreeze({
       teardown: 10000,
       catchSyncOverrun: true,
       zero: 'none',
+      // Ours: a timeout a test or hook names for itself bounds it.
+      perCall: 'apply',
       message: null,
     },
     nameSeparator: ' > ',

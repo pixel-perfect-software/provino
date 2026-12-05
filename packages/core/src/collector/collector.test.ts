@@ -990,6 +990,36 @@ describe('timeouts.zero', () => {
   }
 })
 
+describe('timeouts.perCall', () => {
+  const ownTimeouts: Script = ({ describe, test, beforeEach }) => {
+    beforeEach(() => {}, 25)
+    test('third arg', () => {}, 50)
+    test('option', { timeout: 60 }, () => {})
+    describe('d', () => {
+      test('inherited', () => {})
+    }, 70)
+  }
+
+  test('apply: a timeout a test, a hook or a suite names is its own', async () => {
+    const run = await runScript(ownTimeouts, { timeouts: { perCall: 'apply', test: 1234 } })
+    assert.equal(testNamed(run, 'third arg').timeoutMs, 50)
+    assert.equal(testNamed(run, 'option').timeoutMs, 60)
+    assert.equal(testNamed(run, 'd > inherited').timeoutMs, 70)
+  })
+
+  test('ignore: every test gets the default, and no hook a timeout of its own', async () => {
+    const run = await runScript(ownTimeouts, { timeouts: { perCall: 'ignore', test: 1234 } })
+    assert.equal(testNamed(run, 'third arg').timeoutMs, 1234)
+    assert.equal(testNamed(run, 'option').timeoutMs, 1234)
+    assert.equal(testNamed(run, 'd > inherited').timeoutMs, 1234)
+    const { collectFile } = bareCollector({ timeouts: { perCall: 'ignore' } })
+    const file = await collectFile('/project/a.test.ts', ({ beforeEach }) => {
+      beforeEach(() => {}, 25)
+    })
+    assert.equal(file.root.hooks.beforeEach[0]?.timeoutMs, undefined)
+  })
+})
+
 describe('suite options passed down', () => {
   test("a describe's only option makes everything inside it only, over a chained .skip", async () => {
     const run = await runScript(

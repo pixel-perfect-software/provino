@@ -211,6 +211,11 @@ export interface Store {
   readonly attempt: AttemptState | undefined
   /** The hook running, if any. */
   readonly hook: RuntimeHookKind | undefined
+  /**
+   * Set by `Runtime.discardingRegistrations`: a test, suite or hook declared here (or in anything
+   * started here) is dropped without a word.
+   */
+  readonly discarding?: true
 }
 
 /** An `onTestFinished`/`onTestFailed` callback. */

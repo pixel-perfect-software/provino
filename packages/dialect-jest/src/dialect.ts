@@ -77,6 +77,8 @@ export const jestPolicy: PolicyOverrides = {
       teardown: 5000,
       catchSyncOverrun: false,
       zero: 'default',
+      // Provino's own key: jest-circus bounds a test or hook by the timeout it names.
+      perCall: 'apply',
       // jest-circus 30.5.2's `_makeTimeoutMessage` (`src/runtime/timeout-message.ts`): `thrown:
       // "Exceeded timeout of 5000 ms for a test.` and its advice (`runtime/timeouts`,
       // `runtime/done-callback`, `runtime/done-hooks`).

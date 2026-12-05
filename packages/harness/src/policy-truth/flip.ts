@@ -21,6 +21,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'core.definitions.extendApi': ['expose', 'absent'],
   'core.definitions.plainSuiteHook': ['pass-suite', 'refuse-fixtures'],
   'core.timeouts.zero': ['default', 'none'],
+  'core.timeouts.perCall': ['apply', 'ignore'],
   'core.missingTestFn': ['throw', 'todo'],
   'core.asyncDescribe': ['throw', 'await'],
   'core.nonPromiseReturn': ['fail', 'ignore'],
