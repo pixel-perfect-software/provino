@@ -61,6 +61,7 @@ import {
   requireRefused,
   resolveFromPaths,
   resolveOrMissing,
+  resolveRunnerTarget,
   resolveTarget,
   scopeOf,
   setResolved,
@@ -581,7 +582,7 @@ export class Registry {
     const host = this.#state.host
     if (host !== null) await prepareHosted(this.#state, host, specifier, importer)
     const target = this.#maybeInline(
-      resolveTarget(this.#state, specifier, importer, 'import'),
+      resolveRunnerTarget(this.#state, specifier, importer, 'import'),
       true,
     )
     if (target.kind !== 'user') return this.#externalAsync(target)
@@ -604,7 +605,7 @@ export class Registry {
   /** The runner's `require(specifier)`: link and evaluate synchronously. */
   loadSync(specifier: string, importer: string, isTest: boolean): unknown {
     const target = this.#maybeInline(
-      resolveTarget(this.#state, specifier, importer, 'require'),
+      resolveRunnerTarget(this.#state, specifier, importer, 'require'),
       true,
     )
     if (target.kind !== 'user') return this.#requireExternal(target)
