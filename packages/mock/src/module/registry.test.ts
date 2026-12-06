@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { ModuleId } from '@provino/types'
 import { describe, test } from 'provino'
 import { MockError, MockTypeError } from '../errors.ts'
-import { neutral } from '../internal/test-support.ts'
+import { flipped, neutral } from '../internal/test-support.ts'
 import { createMockFn, isMockFunction } from '../mock-fn.ts'
 import { createMockRegistry } from '../registry.ts'
 import { build, deferredTree, jestLike, vitestLike } from './test-support.ts'
@@ -788,5 +788,36 @@ describe('materialize: a mock that is the module value has its methods as own ke
     assert.deepEqual(Object.keys(member), ['mock'])
     registry.materialize('/proj/node_modules/pkg/index.js')
     assert.equal(whole.mockClear, mine)
+  })
+
+  test('an accessor `mock` copied as a descriptor still reads and writes the mock', () => {
+    const { registry } = build({ policy: jestLike, files: FILES })
+    const made = createMockFn(flipped, createMockRegistry())
+    assert.equal(Object.getOwnPropertyDescriptor(made, 'mock')?.configurable, true)
+    registry.register('./dep', { kind: 'factory', factory: () => made }, { from: FROM })
+    const value = registry.materialize('/proj/src/dep.ts') as typeof made
+    const descriptor = Object.getOwnPropertyDescriptor(value, 'mock')
+    assert.equal(descriptor?.configurable, false)
+    assert.equal(typeof descriptor?.set, 'function')
+    assert.equal(Object.keys(value)[0], 'mock')
+    // What Babel's wildcard interop does with an accessor: copies its descriptor.
+    const copy = Object.defineProperties({}, Object.getOwnPropertyDescriptors(value)) as {
+      mock: { calls: unknown[][] }
+      _isMockFunction: unknown
+    }
+    value('a')
+    assert.deepEqual(copy.mock.calls, [['a']])
+    assert.equal(copy._isMockFunction, true)
+    const state = value.mock
+    copy.mock = { ...state, calls: [['b']] }
+    assert.deepEqual(value.mock.calls, [['b']])
+  })
+
+  test('a frozen mock is returned as it is, with no own methods added', () => {
+    const { registry } = build({ policy: jestLike, files: FILES })
+    const made = Object.freeze(createMockFn(neutral, createMockRegistry()))
+    registry.register('./dep', { kind: 'factory', factory: () => made }, { from: FROM })
+    assert.equal(registry.materialize('/proj/src/dep.ts'), made)
+    assert.deepEqual(Object.keys(made), ['mock'])
   })
 })

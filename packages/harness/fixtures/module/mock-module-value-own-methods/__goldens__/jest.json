@@ -18,7 +18,7 @@
           },
           "status": "passed",
           "errors": [],
-          "passingAssertions": 5,
+          "passingAssertions": 7,
           "location": {
             "line": 51,
             "column": 1
@@ -34,9 +34,9 @@
           },
           "status": "passed",
           "errors": [],
-          "passingAssertions": 4,
+          "passingAssertions": 5,
           "location": {
-            "line": 62,
+            "line": 65,
             "column": 1
           }
         },
@@ -52,7 +52,7 @@
           "errors": [],
           "passingAssertions": 1,
           "location": {
-            "line": 72,
+            "line": 76,
             "column": 1
           }
         },
@@ -68,7 +68,7 @@
           "errors": [],
           "passingAssertions": 1,
           "location": {
-            "line": 76,
+            "line": 80,
             "column": 1
           }
         }
@@ -141,7 +141,7 @@
                   "column": 1,
                   "line": 51
                 },
-                "numPassingAsserts": 5,
+                "numPassingAsserts": 7,
                 "retryMessages": [],
                 "retryReasons": [],
                 "status": "passed",
@@ -158,9 +158,9 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 62
+                  "line": 65
                 },
-                "numPassingAsserts": 4,
+                "numPassingAsserts": 5,
                 "retryMessages": [],
                 "retryReasons": [],
                 "status": "passed",
@@ -177,7 +177,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 72
+                  "line": 76
                 },
                 "numPassingAsserts": 1,
                 "retryMessages": [],
@@ -196,7 +196,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 76
+                  "line": 80
                 },
                 "numPassingAsserts": 1,
                 "retryMessages": [],

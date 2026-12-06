@@ -868,7 +868,8 @@ function buildLayout(policy: MockPolicy): Layout {
   const proto = Object.freeze(Object.create(Function.prototype, PROTOTYPE_DESCRIPTORS) as object)
   let accessor: PropertyDescriptor | null = null
   if (policy.clearReplacesStateObject || policy.mockPropertyWritable) {
-    accessor = { configurable: false, enumerable: true, get: readMock }
+    // Configurable, so `ownMethodsForModuleValue` can swap in a getter that closes over the slot.
+    accessor = { configurable: true, enumerable: true, get: readMock }
     if (policy.mockPropertyWritable) accessor.set = writeMock
     Object.freeze(accessor)
   }
@@ -1022,9 +1023,27 @@ export function createMockFn<T extends MockTarget = UnknownFunction>(
  * @internal
  */
 export function ownMethodsForModuleValue(value: unknown): void {
-  if (typeof value !== 'function') return
+  // A frozen or sealed mock can take no new key, and a factory may return one.
+  if (typeof value !== 'function' || !Object.isExtensible(value)) return
   const slot = peekSlot(value)
   if (slot === undefined || slot.fn !== value) return
+  // The shared accessor reads the receiver's slot, which a copy of its descriptor on another
+  // object doesn't have. jest-mock's getter and setter close over the mock, so these do too.
+  const mock = Object.getOwnPropertyDescriptor(value, 'mock')
+  if (mock?.get !== undefined && mock.configurable === true) {
+    const closed: PropertyDescriptor = {
+      configurable: false,
+      enumerable: true,
+      get: () => slot.readState(),
+    }
+    if (mock.set !== undefined) {
+      closed.set = (state: RawState): void => {
+        slot.state = state
+        slot.enterStateDirty()
+      }
+    }
+    Object.defineProperty(value, 'mock', closed)
+  }
   if (!Object.hasOwn(value, '_isMockFunction')) setOwn(value, '_isMockFunction', true)
   const methods = METHODS as unknown as Record<PropertyKey, Impl>
   for (const key of MODULE_VALUE_OWN_METHODS) {

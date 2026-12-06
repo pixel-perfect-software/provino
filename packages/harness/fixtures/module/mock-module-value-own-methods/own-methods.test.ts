@@ -54,6 +54,9 @@ test('an automocked module whose value is a function keeps its methods through t
   ;(ns.mockReturnValue as Configure)('mocked')
   expect((ns.default as Call)('a')).toBe('mocked')
   expect((ns.default as { mock: { calls: unknown[][] } }).mock.calls).toEqual([['a']])
+  // The copied `mock` accessor and `_isMockFunction` read the mock, not the copy.
+  expect((ns.mock as { calls: unknown[][] }).calls).toEqual([['a']])
+  expect(ns).toHaveBeenCalledWith('a')
   ;(ns.mockClear as Call)()
   expect((ns.default as { mock: { calls: unknown[][] } }).mock.calls).toEqual([])
   expect(ns._isMockFunction).toBe(true)
@@ -67,6 +70,7 @@ test('a factory that returns a mock function keeps its methods through the wildc
   expect((ns.default as Call)()).toBe('once')
   expect((ns.default as Call)()).toBe('always')
   expect((ns.getMockName as Call)()).toBe('jest.fn()')
+  expect((ns.mock as { calls: unknown[][] }).calls).toEqual([[], []])
 })
 
 test('the automocked module value has every method as an own key', () => {
