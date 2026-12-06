@@ -443,3 +443,46 @@ describe('createIdleDispatch', () => {
     })
   })
 })
+
+describe('tests added while a file runs', () => {
+  const later: SuiteTask = { ...suiteNode, id: id('s2'), name: 'later', children: [] }
+  const added: TestTask = {
+    ...testNode,
+    id: id('s2_0'),
+    parentId: id('s2'),
+    name: 'joined',
+    fullName: ['later', 'joined'],
+  }
+
+  it('places a tasks-added test in its suite, sends the whole tree and counts it', async () => {
+    const { bus, seen } = recordingBus()
+    const dispatch = createFileDispatch({ bus, file: info, onUnhandled: () => {} })
+    const fileWithLater = { ...fileNode, children: [id('s'), id('s2')] }
+    await dispatch.handle([
+      { ...collected, tasks: [fileWithLater, suiteNode, testNode, later] } as WorkerEvent,
+      { type: 'tasks-added', fileId: id('f'), tasks: [added], t: 2 },
+      { type: 'test-start', id: id('s2_0'), t: 3 },
+    ])
+    const event = seen.find((entry) => entry[0] === 'tasks:added')
+    assert.ok(event !== undefined)
+    const sent = event[3] as readonly { id: string; children?: readonly string[] }[]
+    assert.deepEqual(
+      sent.map((task) => task.id),
+      ['f', 's', 't', 's2', 's2_0'],
+    )
+    assert.deepEqual(sent.find((task) => task.id === 's2')?.children, ['s2_0'])
+    assert.equal(seen.at(-1)?.[0], 'task:start', 'the added test is known to the dispatch')
+    assert.equal(dispatch.tests, 2)
+  })
+
+  it('refuses an added task whose parent it never saw, or one it already knows', async () => {
+    for (const task of [{ ...added, parentId: id('nowhere') }, testNode]) {
+      const { bus } = recordingBus()
+      const dispatch = createFileDispatch({ bus, file: info, onUnhandled: () => {} })
+      await assert.rejects(
+        dispatch.handle([collected, { type: 'tasks-added', fileId: id('f'), tasks: [task], t: 2 }]),
+        { code: 'ORCH_BAD_EVENT' },
+      )
+    }
+  })
+})

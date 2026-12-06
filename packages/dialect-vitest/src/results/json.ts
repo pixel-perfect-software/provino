@@ -185,6 +185,11 @@ export function createVitestResults(options: VitestResultsOptions): VitestResult
       file.nodes = new Map(event.tasks.map((task) => [task.id, task]))
       file.order = event.tasks.map((task) => task.id)
     },
+    'tasks:added': (info, _event, tree) => {
+      const file = stateOf(info)
+      file.nodes = new Map(tree.map((task) => [task.id, task]))
+      file.order = tree.map((task) => task.id)
+    },
     'task:start': (task) => {
       // The coordinator's receipt time, not the worker's: an event's `t` is the worker's own
       // `performance.now()`, and no event carries that worker's time origin, so it can't be made a

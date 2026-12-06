@@ -101,6 +101,8 @@ function badEvent(event: WorkerEvent, why: string): OrchestratorError {
 export function createFileDispatch(options: FileDispatchOptions): FileDispatch {
   const { bus, file, onUnhandled, onTestFailed, onCoverage, depsTable } = options
   const nodes = new Map<TaskId, TaskNode>()
+  /** The file's tree as reporters have it: `file-collect-end`'s, with any added tasks merged in. */
+  let tree: readonly TaskNode[] = []
   let result: TaskResult | undefined
   let tests = 0
   const runnerErrors: SerializedError[] = []
@@ -159,8 +161,23 @@ export function createFileDispatch(options: FileDispatchOptions): FileDispatch {
         return
       case 'file-collect-end':
         for (const task of event.tasks) nodes.set(task.id, task)
+        tree = event.tasks
         tests = event.tasks.filter((task) => task.type === 'test').length
         return await bus.emit('file:collected', file, event)
+      case 'tasks-added':
+        for (const task of event.tasks) {
+          const parent = task.parentId === null ? undefined : nodes.get(task.parentId)
+          if (parent === undefined || parent.type === 'test' || nodes.has(task.id)) {
+            throw badEvent(event, `for a task it can't place (${task.id})`)
+          }
+          tree = withAddedTask(tree, task)
+          // The parent as the tree now has it, its `children` holding the new id.
+          for (const node of tree) {
+            if (node.id === parent.id || node.id === task.id) nodes.set(node.id, node)
+          }
+          if (task.type === 'test') tests++
+        }
+        return await bus.emit('tasks:added', file, event, tree)
       case 'suite-start':
       case 'test-start':
         return await bus.emit('task:start', suiteOrTest(event, event.id), event)
@@ -234,6 +251,29 @@ export function createFileDispatch(options: FileDispatchOptions): FileDispatch {
       return skipped
     },
   }
+}
+
+/**
+ * `tree` with `task` added: its parent replaced by a copy whose `children` end with the task's
+ * id, and the task placed after the last node of the parent's subtree, so the list stays file node
+ * first, parents before children, in tree order.
+ */
+function withAddedTask(tree: readonly TaskNode[], task: TaskNode): TaskNode[] {
+  const out = [...tree]
+  const at = out.findIndex((node) => node.id === task.parentId)
+  const parent = out[at]
+  if (parent === undefined || parent.type === 'test') return out
+  out[at] = { ...parent, children: [...parent.children, task.id] }
+  const below = new Set<TaskId>([parent.id])
+  let end = at + 1
+  while (end < out.length) {
+    const node = out[end] as TaskNode
+    if (node.parentId === null || !below.has(node.parentId)) break
+    below.add(node.id)
+    end++
+  }
+  out.splice(end, 0, task)
+  return out
 }
 
 /**

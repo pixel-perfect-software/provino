@@ -70,6 +70,10 @@ export function createVitestList(options: VitestListOptions): VitestListCollecto
     'file:collected': (info, event) => {
       files.set(info.fileId, { info, tasks: event.tasks, failed: [], states: new Map() })
     },
+    'tasks:added': (info, _event, tree) => {
+      const file = files.get(info.fileId)
+      if (file !== undefined) file.tasks = tree
+    },
     'task:end': (task, event) => {
       files.get(task.fileId)?.states.set(task.id, event.result.state)
     },

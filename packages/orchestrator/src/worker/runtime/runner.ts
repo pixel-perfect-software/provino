@@ -1393,6 +1393,9 @@ export function createRuntimeRunner(): WorkerRunner {
             signal: context.signal,
             ...filtersOf(job, worker.shuffleSeed),
             ...(listens ? { lifecycle: (event) => environment.onTestEvent?.(event) } : {}),
+            ...(environment.registrationTarget === undefined
+              ? {}
+              : { registrationTarget: () => environment.registrationTarget?.() }),
           }),
         )
         // A collect-only file ran no test: `finish` would save the file and report every stored
