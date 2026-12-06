@@ -141,6 +141,12 @@ export interface LoaderOptions {
    */
   readonly claimedNativeLoads?: boolean
   /**
+   * The directories a bare name is looked up in, walking up from the importer (Jest's
+   * `moduleDirectories`), as `require.resolve.paths` lists them under
+   * `ModulePolicy.requireResolvePaths` `importer-relative`. Default `['node_modules']`.
+   */
+  readonly moduleDirectories?: readonly string[]
+  /**
    * The project's custom resolver as the config names it, handed to `formatMapperMiss`. Default
    * none.
    */

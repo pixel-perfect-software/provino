@@ -107,6 +107,7 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest core.errors.processListeners': 'T11.16',
   'vitest module.nativeLoadPatches': 'T11.16',
   'vitest module.requireResolvePaths': 'T11.16',
+  'vitest module.moduleBuiltin': 'T11.16',
   'vitest core.errors.waitForUnhandledRejections': 'T11.16',
   'vitest core.boundaryTurns.hookStart': 'T11.16',
   'vitest core.boundaryTurns.hookEnd': 'T11.16',

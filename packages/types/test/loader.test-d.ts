@@ -171,6 +171,17 @@ expectTypeOf<ModulePolicy['moduleRequire']>().toEqualTypeOf<'own' | 'none'>()
 const sharedRequire: ModulePolicy['moduleRequire'] = 'shared'
 void sharedRequire
 
+// What `require('module')` gives: Node's object, or the registry's own class.
+expectTypeOf<ModulePolicy['moduleBuiltin']>().toEqualTypeOf<'node' | 'registry'>()
+// @ts-expect-error Node's object or the registry's class, nothing else
+const sharedModule: ModulePolicy['moduleBuiltin'] = 'shared'
+void sharedModule
+// The module directories `require.resolve.paths` lists.
+expectTypeOf(loaderOptions.moduleDirectories).toEqualTypeOf<readonly string[] | undefined>()
+// @ts-expect-error a list of directories, not one
+const oneDirectory: LoaderOptions = { ...loaderOptions, moduleDirectories: 'node_modules' }
+void oneDirectory
+
 // B23e: an edge resolves by its importer's format (`edgeResolveKind`), `module-sync` joins the
 // lookups `moduleSyncCondition` names, and a project's ES-module extensions reach the loader.
 expectTypeOf<ModulePolicy['edgeResolveKind']>().toEqualTypeOf<'as-written' | 'importer-format'>()

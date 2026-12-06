@@ -41,6 +41,9 @@ import {
   servedReach,
 } from './inline.ts'
 import { actualView, cjsNamespace, createInteropCache, esmExports } from './interop.ts'
+import { importerLookupPaths } from './lookup-paths.ts'
+import { loaderMessage } from './messages.ts'
+import { MODULE_BUILTIN_ID, registryModuleClass } from './module-builtin.ts'
 import { urlOf } from './module-id.ts'
 import { withNodeLoader } from './node-loader.ts'
 import {
@@ -325,6 +328,10 @@ export class Registry {
   readonly #interopsMocks: boolean
   /** `ModulePolicy.moduleRequire` is `own`: a CommonJS module's `module.require` is its own `require`, non-enumerable. */
   readonly #ownsModuleRequire: boolean
+  /** `ModulePolicy.moduleBuiltin` is `registry`: the `module` builtin is this registry's own class. */
+  readonly #ownsModuleBuiltin: boolean
+  /** That class, made on the first edge that asks for it. */
+  #moduleClass: object | undefined
 
   constructor(state: Records, sharedAcrossFiles = false) {
     this.#state = state
@@ -334,6 +341,7 @@ export class Registry {
     this.#importsValueFile = policy.factoryShape === 'namespace' && policy.syncMocks === 'settle'
     this.#interopsMocks = policy.factoryShape === 'module-value'
     this.#ownsModuleRequire = policy.moduleRequire === 'own'
+    this.#ownsModuleBuiltin = policy.moduleBuiltin === 'registry'
     this.#maps = [new Map()]
     this.#reevaluates = reevaluatesExternals(state.options.policy) && !sharedAcrossFiles
     this.#resetReaches = policy.resetReachesExternals && !sharedAcrossFiles
@@ -922,12 +930,29 @@ export class Registry {
   // ---- externals ----
 
   /**
-   * An external's natively required value, shared by the worker (`require`, or the builtin), but for
-   * the builtin `process` of a file the worker handed its own copy (`fileProcessOf`).
+   * A builtin this file has a value of its own for: its `process` (`fileProcessOf`), or under
+   * `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
    */
-  #requireExternal(target: Found): unknown {
+  #ownBuiltin(target: Found): object | undefined {
     const fileProcess = fileProcessOf(target, this.context)
     if (fileProcess !== undefined) return fileProcess
+    if (!this.#ownsModuleBuiltin || target.kind !== 'builtin' || target.id !== MODULE_BUILTIN_ID) {
+      return undefined
+    }
+    this.#moduleClass ??= registryModuleClass(
+      (filename) => this.#requireAt(filename, undefined),
+      (name) => loaderMessage(this.#state.options.policy, 'module-hooks-unsupported', { name }),
+    )
+    return this.#moduleClass
+  }
+
+  /**
+   * An external's natively required value, shared by the worker (`require`, or the builtin), but for
+   * a builtin the file has its own value of (`#ownBuiltin`).
+   */
+  #requireExternal(target: Found): unknown {
+    const own = this.#ownBuiltin(target)
+    if (own !== undefined) return own
     const key = externalKey(target)
     const state = this.#state
     if (state.required.has(key)) return state.required.get(key)
@@ -1034,8 +1059,8 @@ export class Registry {
    * namespace (`default` and each own key, as Node's has the worker's), one per copy.
    */
   #externalImport(target: Found): object {
-    const fileProcess = fileProcessOf(target, this.context)
-    if (fileProcess !== undefined) return cjsNamespace(fileProcess, this.#interop, this.#cache)
+    const own = this.#ownBuiltin(target)
+    if (own !== undefined) return cjsNamespace(own, this.#interop, this.#cache)
     if (this.#interop === 'node') {
       const native = this.#state.externals.get(externalKey(target))
       if (native !== undefined) return native
@@ -1357,12 +1382,20 @@ export class Registry {
   }
 
   #requireFor(record: ModuleRecord): NodeJS.Require {
-    const native = createRequire(record.path)
+    return this.#requireAt(record.path, record)
+  }
+
+  /**
+   * The `require` of a module at `path`: `record`'s own, or (with none) one that `createRequire` of
+   * the registry's `module` class made for a file the registry may hold no record of.
+   */
+  #requireAt(path: string, record: ModuleRecord | undefined): NodeJS.Require {
+    const native = createRequire(path)
     const require = ((specifier: string) =>
-      this.requireFrom(specifier, record.path, record)) as NodeJS.Require
+      this.requireFrom(specifier, path, record)) as NodeJS.Require
+    const fromImporter = this.#state.options.policy.requireResolvePaths === 'importer-relative'
     const resolve = ((specifier: string, options?: { readonly paths?: unknown }) => {
       const paths = options?.paths
-      const fromImporter = this.#state.options.policy.requireResolvePaths === 'importer-relative'
       if (!fromImporter && paths !== undefined) {
         // Node answers a builtin before `paths` is read, and then wants an array.
         if (isBuiltin(specifier)) return specifier
@@ -1384,24 +1417,43 @@ export class Registry {
             : undefined
       const target =
         listed !== undefined
-          ? resolveFromPaths(
-              this.#state,
-              specifier,
-              record.path,
-              listed.map(String),
-              Array.isArray(paths),
-            )
-          : resolveTarget(this.#state, specifier, record.path, 'require')
-      // A builtin found through `paths` answers with the name as written, as Jest's does.
-      if (listed !== undefined && target.kind === 'builtin') return specifier
+          ? resolveFromPaths(this.#state, specifier, path, listed.map(String), Array.isArray(paths))
+          : resolveTarget(this.#state, specifier, path, 'require')
+      // A builtin answers with the name as written (`fs` stays `fs`, `node:fs` stays `node:fs`), as
+      // Node's and Jest's do; one a name mapper sends a name to answers with its own id.
+      if (target.kind === 'builtin' && (listed !== undefined || isBuiltin(specifier))) {
+        return specifier
+      }
       return target.kind === 'external' ? target.path : target.id
     }) as NodeJS.RequireResolve
-    resolve.paths = native.resolve.paths
+    resolve.paths = fromImporter
+      ? (specifier: string) => this.#lookupPaths(path, specifier, native)
+      : native.resolve.paths
     require.resolve = resolve
     require.cache = native.cache
     require.extensions = native.extensions
     require.main = undefined
     return require
+  }
+
+  /**
+   * `require.resolve.paths(specifier)` from `path` under `requireResolvePaths: 'importer-relative'`
+   * (`importerLookupPaths`). A missing or empty name throws the dialect's text for it, else what
+   * Node's own `paths` throws.
+   */
+  #lookupPaths(path: string, specifier: unknown, native: NodeJS.Require): string[] | null {
+    const policy = this.#state.options.policy
+    if (specifier === null || specifier === undefined || specifier === '') {
+      const code = specifier === '' ? 'resolve-paths-name-empty' : 'resolve-paths-name-missing'
+      const message = loaderMessage(policy, code, {})
+      if (message === undefined) return native.resolve.paths(specifier as string)
+      throw new Error(message)
+    }
+    return importerLookupPaths(
+      path,
+      String(specifier),
+      this.#state.options.moduleDirectories ?? ['node_modules'],
+    )
   }
 
   #importMeta(record: ModuleRecord): object {

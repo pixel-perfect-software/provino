@@ -80,6 +80,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'module.moduleRequire': ['own', 'none'],
   'module.nativeLoadPatches': ['apply', 'skip'],
   'module.requireResolvePaths': ['node', 'importer-relative'],
+  'module.moduleBuiltin': ['node', 'registry'],
   'snapshot.ciUpdate': ['new', 'none'],
   'snapshot.throwErrorBody': ['message', 'error'],
   'snapshot.inline.indent': ['column0', 'call'],

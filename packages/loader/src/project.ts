@@ -333,6 +333,9 @@ export async function buildProjectLoader(
     resolver,
     transformer: pipeline,
     policy,
+    ...(config.moduleDirectories === undefined
+      ? {}
+      : { moduleDirectories: config.moduleDirectories }),
     ...(options.uncountedScripts === true ? { uncountedScripts: true } : {}),
     ...(moduleHost === undefined ? {} : { moduleHost }),
     ...(options.coverage === undefined
