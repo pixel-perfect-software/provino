@@ -9,6 +9,8 @@ export interface ModuleFacts {
   readonly imports: readonly ImportRecord[]
   readonly hasModuleSyntax: boolean
   readonly hasTopLevelAwait: boolean
+  /** Whether the module calls `import()`, whatever the argument (`imports` keeps only literal ones). */
+  readonly hasDynamicImport: boolean
   /**
    * Whether a file with no module syntax shows it is CommonJS: a `require(…)` call, or a member of
    * `module` or `exports`. Read only for such a file, so a file with `import` syntax pays nothing.
@@ -216,6 +218,7 @@ export function moduleFacts(
   return {
     imports,
     hasModuleSyntax: module.hasModuleSyntax,
+    hasDynamicImport: module.dynamicImports.length > 0,
     hasCommonJsSyntax:
       program !== null && mayBeCommonJs
         ? imports.some((entry) => entry.kind === 'require') || commonJsSignals(program)

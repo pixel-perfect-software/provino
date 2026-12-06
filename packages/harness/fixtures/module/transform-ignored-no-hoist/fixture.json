@@ -1,0 +1,17 @@
+{
+  "description": "`transformIgnorePatterns` that match the project's own files (every file in the root, the recorder's own setup directory left out because its setup has TypeScript syntax): Jest 30.5.2's `ScriptTransformer.shouldTransform` is false for them, so no transform runs there and `jest.mock` is neither hoisted nor checked. `factory-scope.test.ts` declares `const spy = jest.fn()` above `jest.mock('./dep.ts', () => ({ f: spy }))`, a factory reading a name the hoist plugin's out-of-scope check refuses, and requires `./dep.ts` inside the test: it passes. `mock-order.test.ts` requires `./dep.ts` above its `jest.mock` call and again below it: the first is the real module (the call stays where it is written), the second the mock. Read by `provino`'s `jest-transform-ignored.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "transformIgnorePatterns": ["<rootDir>/(?!\\.harness-out/)"]
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"],
+    "argv": {
+      "jest": ["-w", "1"]
+    }
+  }
+}

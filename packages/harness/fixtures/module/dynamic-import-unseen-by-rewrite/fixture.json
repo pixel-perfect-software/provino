@@ -1,0 +1,23 @@
+{
+  "description": "`import()` the source never shows the loader: a computed specifier, a call inside `eval` and a call inside `new Function`, from a CommonJS test file, and a computed specifier in a file with no CommonJS syntax. Node runs with `--experimental-vm-modules`, so jest-runtime compiles every module with an import callback, which the code `eval` and `new Function` compile inherits from the script that runs them: each call loads the ES module next to the test file (an absolute URL, or a path relative to the test file) and every test passes (exit 0). Read by `provino`'s `jest-dynamic-import-unseen.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "nodeFlags": ["--experimental-vm-modules"],
+  "config": {
+    "jest": {
+      "testEnvironment": "node"
+    }
+  },
+  "files": {
+    "jest": {
+      "dep.mjs": "export default 42\nexport const named = 'named'\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

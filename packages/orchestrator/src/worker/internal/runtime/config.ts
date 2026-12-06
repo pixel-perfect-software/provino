@@ -318,6 +318,17 @@ function loaderConfig(value: unknown): SerializedLoaderConfig {
     ...(loader.transformClaims === undefined
       ? {}
       : { transformClaims: transformClaims(loader.transformClaims) }),
+    ...(loader.untransformedPatterns === undefined
+      ? {}
+      : {
+          untransformedPatterns: texts(
+            loader.untransformedPatterns,
+            'loader.untransformedPatterns',
+          ),
+        }),
+    ...(loader.transformPatterns === undefined
+      ? {}
+      : { transformPatterns: texts(loader.transformPatterns, 'loader.transformPatterns') }),
     ...(loader.codeIdentity === undefined
       ? {}
       : { codeIdentity: text(loader.codeIdentity, 'loader.codeIdentity') }),

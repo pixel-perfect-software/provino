@@ -80,6 +80,7 @@ export type RunStateFold = Required<
     | 'file:queued'
     | 'file:start'
     | 'file:collected'
+    | 'tasks:added'
     | 'test:attempt-end'
     | 'task:end'
     | 'annotation'
@@ -141,6 +142,11 @@ export function createRunState(
       file.order = event.tasks.map((task) => task.id)
       file.collectErrors = event.errors
       file.loadFailed = event.loadFailed === true
+    },
+    'tasks:added': (info, _event, tree) => {
+      const file = stateOf(info)
+      file.nodes = new Map(tree.map((task) => [task.id, task]))
+      file.order = tree.map((task) => task.id)
     },
     'test:attempt-end': (task, event) => {
       if (!event.willRetry) return

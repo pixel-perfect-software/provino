@@ -13,9 +13,8 @@
 //   `module.messages` were too; B13b sets them. `timers.facadeReturns` and `timers.fakeTemporal`
 //   were; B17a records them as `mocking/timers-facade` and `policy/timers-temporal`.)
 // - The same as the neutral value, so there is nothing to override:
-//   core.orderHooks (`null`: `hookOrder` decides), snapshot.key (`${name} ${n}`, the neutral
-//   `snapshotKey` function), snapshot.resolvePath (`null`: the default layout; Jest's is the
-//   user's `snapshotResolver`), snapshot.serializers (`[]`: Jest's is the user's list),
+//   core.orderHooks (`null`: `hookOrder` decides), snapshot.resolvePath (`null`: the default
+//   layout; Jest's is the user's `snapshotResolver`), snapshot.serializers (`[]`: Jest's is the user's list),
 //   core.retry.functionConditionWarning (Jest has no `retry.condition` to warn about),
 //   orchestrator.isolationDefault.byEnvironment (see there).
 import { defineDialect, moduleRef } from '@provino/policy'
@@ -37,6 +36,8 @@ import type {
   PolicyOverrides,
   ShapeTestError,
   ShuffleFactory,
+  SnapshotKey,
+  SnapshotKeyToTestName,
   SnapshotPrinterFactory,
   SnapshotResolverFactory,
   SnapshotViewFactory,
@@ -395,6 +396,10 @@ export const jestPolicy: PolicyOverrides = {
     // Provino's own key (D249, DV242): Jest 29's guide link is read as the current header, where
     // Jest 30.5 calls it outdated (`@jest/snapshot-utils` 30.5.1 `build/index.js` L103-L106).
     legacyHeaders: ['// Jest Snapshot v1, https://goo.gl/fbAQLP'],
+    // Jest 30's keys escape a line break in the name, and its inverse reads one back (D264,
+    // compat): `snapshot/newline-names-*`. Native keys stay the neutral `${name} ${n}`.
+    key: moduleRef<SnapshotKey>(RUNTIME, 'jestSnapshotKey'),
+    keyToTestName: moduleRef<SnapshotKeyToTestName>(RUNTIME, 'jestSnapshotKeyToTestName'),
     // research: track-07 L469
     keyJoin: ' ',
     // research: track-07 L469

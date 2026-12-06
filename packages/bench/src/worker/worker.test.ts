@@ -21,6 +21,13 @@ const THROWING_ENVIRONMENT = {
   options: {},
 } as const
 
+/** The environment that makes its worker exit with code 9, as the absolute ref a worker imports it by. */
+const EXIT_CODE_ENVIRONMENT = {
+  module: import.meta.resolve('../internal/exit-code-environment.ts'),
+  export: 'exitCodeEnvironment',
+  options: {},
+} as const
+
 const cleanups: Array<() => Promise<void>> = []
 afterAll(async () => {
   await Promise.all(cleanups.map((cleanup) => cleanup()))
@@ -340,21 +347,16 @@ describe('an error on the file itself', () => {
 
 describe('how the worker exits', () => {
   it('a fork that exits with a non-zero code fails the bar, though every test passed', async () => {
-    const dir = await project({
-      'a.test.js': [
-        // The bootstrap exits on purpose with code 0; a handler for `exit` changes it. It goes on
-        // the worker's own `process` (which `require('node:process')` returns): the file's global
-        // `process` is its own copy (`orchestrator.processObject: 'per-file'`, as Jest gives it), and
-        // a listener on the copy never runs.
-        "const host = require('node:process')",
-        "host.on('exit', () => { host.exitCode = 9 })",
-        "test('passes', () => { expect(1).toBe(1) })",
-      ].join('\n'),
-    })
+    // The bootstrap exits on purpose with code 0; a listener for `exit` changes it. The file can't
+    // add one: its global `process` and the builtin `process` it requires are its own copy
+    // (`orchestrator.processObject: 'per-file'`, as Jest gives it), which the worker never emits
+    // `exit` on. The fixture environment, the worker's own code, adds it to the worker's `process`.
+    const dir = await project({ 'a.test.js': "test('passes', () => { expect(1).toBe(1) })" })
     const result = await runWorkerFiles({
       rootDir: dir,
       files: [join(dir, 'a.test.js')],
       pool: 'forks',
+      environment: EXIT_CODE_ENVIRONMENT,
       stderr: new Collect(),
     })
     assert.equal(result.passed, 1)

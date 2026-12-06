@@ -118,6 +118,7 @@ export function describeEvent(event: RuntimeEvent): string {
   switch (event.type) {
     case 'file-collect-start':
     case 'file-collect-end':
+    case 'tasks-added':
     case 'file-end':
       return event.fileId
     case 'suite-start':

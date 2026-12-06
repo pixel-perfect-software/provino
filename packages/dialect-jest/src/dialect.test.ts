@@ -324,7 +324,6 @@ test('the keys the dialect leaves to the neutral policy are the ones listed in d
     [
       'core.orderHooks',
       'core.retry.functionConditionWarning',
-      'snapshot.key',
       'snapshot.serializers',
       'snapshot.resolvePath',
       'orchestrator.isolationDefault.byEnvironment',

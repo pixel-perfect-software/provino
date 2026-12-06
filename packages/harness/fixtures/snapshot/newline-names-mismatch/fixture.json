@@ -1,0 +1,16 @@
+{
+  "description": "A `--ci` run where the stored snapshots of tests whose titles hold a line break differ from the received values: both tests fail, and the failure names the snapshot with the title and hint as written, line break included.",
+  "runners": ["jest"],
+  "files": {
+    "jest": {
+      "__snapshots__/newline-names.test.ts.snap": "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\nexports[`line one\\\\nline two 1`] = `\"old\"`;\n\nexports[`windows\\\\r\\\\nline: a hint\\\\nmore 1`] = `\"old\"`;\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["--ci"]
+    },
+    "capture": ["exitCode", "file:__snapshots__/newline-names.test.ts.snap", "stderr"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^ › |^ +• |^    [A-Za-z]"
+  }
+}

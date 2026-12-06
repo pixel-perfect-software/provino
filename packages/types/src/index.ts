@@ -91,6 +91,7 @@ export type {
   EnvironmentInstance,
   EnvironmentOptionsMap,
   EnvironmentPragmaRequest,
+  EnvironmentPrepareContext,
   EnvironmentRealm,
   EnvironmentRef,
   EnvironmentResolver,

@@ -395,6 +395,18 @@ export interface SerializedLoaderConfig {
    */
   readonly transformClaims?: TransformClaims
   /**
+   * The project files no transform takes (`LoaderOptions.untransformedPatterns`): Jest's
+   * `transformIgnorePatterns` when one can match a file outside `node_modules`, whether or not
+   * `transform` is set. Absent: none.
+   */
+  readonly untransformedPatterns?: readonly string[]
+  /**
+   * The patterns a project file must match for a transform to take it
+   * (`LoaderOptions.transformPatterns`): the transform rules' and the ones Provino's pipeline stands
+   * in for, when the dialect takes a file only by a pattern (Jest). Absent: every project file is.
+   */
+  readonly transformPatterns?: readonly string[]
+  /**
    * The transform cache's directory (T3.6), an absolute path; absent for no cache (`--no-cache`).
    * The coordinator makes it ready before any worker starts, so a worker only reads and writes
    * entries.

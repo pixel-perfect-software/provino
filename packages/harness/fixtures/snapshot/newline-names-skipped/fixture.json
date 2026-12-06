@@ -1,0 +1,21 @@
+{
+  "description": "How each runner reads a stored key back to a test's name, through the snapshots of skipped tests, which count as checked when the name matches: one title holds a line break, the other a backslash and an `n`. Jest's key escapes the break and its reading turns every backslash-`n` back into a break, so the second test's snapshot reads as another name and is obsolete; Vitest's key holds the break as it is and its reading changes nothing, so neither is obsolete. Write mode, each runner's own .snap.",
+  "runners": ["jest", "vitest"],
+  "env": {
+    "CI": ""
+  },
+  "files": {
+    "jest": {
+      "__snapshots__/newline-names.test.ts.snap": "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\nexports[`runs 1`] = `\"ran\"`;\n\nexports[`skipped \\\\n backslash 1`] = `\"backslash\"`;\n\nexports[`skipped\\\\nline 1`] = `\"break\"`;\n"
+    },
+    "vitest": {
+      "__snapshots__/newline-names.test.ts.snap": "// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\nexports[`runs 1`] = `\"ran\"`;\n\nexports[`skipped\nline 1`] = `\"break\"`;\n\nexports[`skipped \\\\n backslash 1`] = `\"backslash\"`;\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["--ci=false"]
+    },
+    "capture": ["exitCode", "file:__snapshots__/newline-names.test.ts.snap"]
+  }
+}

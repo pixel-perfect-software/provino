@@ -3,13 +3,15 @@
 // project, that nothing in it is a `RegExp` or a function and every path is absolute, that keys read
 // but not applied yet warn naming their task, and that the project resolves to a worker config.
 import assert from 'node:assert/strict'
+import { mkdirSync, symlinkSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { resolveNeutralProject } from '@provino/config'
 import { resolvePolicy } from '@provino/policy'
 import { afterAll, test } from 'provino'
 import { createJestConfigReader, jestNodeDialect } from './index.ts'
 import { oracleRequireResolve, removeTree, type Tree, writeTree } from './internal/test-support.ts'
-import { neutralEnvironmentName } from './to-neutral.ts'
+import { jestProjectToNeutral, neutralEnvironmentName } from './to-neutral.ts'
+import type { JestProjectConfig } from './types.ts'
 
 /** The built-in `node` environment, as the tests' `env.js` supplies it. */
 const nodeEnvironments = (root: string) => ({
@@ -657,6 +659,92 @@ test("haste: the default platform, then native, become the loader config's platf
   }
 })
 
+/**
+ * A monorepo that holds Jest's own packages as workspace packages: `node_modules/<name>` is a
+ * symlink to `packages/<name>`, and jest-resolve realpaths it, so a resolved path is
+ * `<root>/packages/<name>/build/index.js`. `names` maps each directory to its package.json name.
+ */
+function workspaceTree(names: Readonly<Record<string, string>>): string {
+  const files: Record<string, string> = { 'jest.config.js': 'module.exports = {}\n' }
+  for (const [dir, name] of Object.entries(names)) {
+    files[`packages/${dir}/package.json`] = `{ "name": "${name}" }\n`
+    files[`packages/${dir}/build/index.js`] = ''
+  }
+  const root = tree(files)
+  for (const dir of Object.keys(names)) {
+    mkdirSync(join(root, 'node_modules'), { recursive: true })
+    symlinkSync(join('..', 'packages', dir), join(root, 'node_modules', dir))
+  }
+  return root
+}
+
+/** The neutral project of a root's config with some resolved keys replaced. */
+async function readNeutralWith(root: string, over: Partial<JestProjectConfig>) {
+  const reader = createJestConfigReader({
+    cwd: root,
+    requireResolve: oracleRequireResolve,
+    seed: 0,
+  })
+  const source = await reader.find(root)
+  assert.ok(source !== undefined)
+  const resolved = await reader.resolve(await reader.load(source), source)
+  const [config] = resolved.value.configs
+  assert.ok(config !== undefined)
+  const { project, diagnostics } = jestProjectToNeutral(
+    { ...config, ...over },
+    resolved.value.globalConfig,
+    { requireResolve: oracleRequireResolve },
+  )
+  return { value: [project], diagnostics }
+}
+
+test("Jest's own packages are recognised when they are workspace packages", async () => {
+  const root = workspaceTree({
+    'jest-runner': 'jest-runner',
+    'jest-circus': 'jest-circus',
+    'jest-environment-node': 'jest-environment-node',
+    'babel-jest': 'babel-jest',
+  })
+  const at = (dir: string) => join(root, 'packages', dir, 'build', 'index.js')
+  assert.equal(neutralEnvironmentName(at('jest-environment-node')), 'node')
+  const neutral = await readNeutralWith(root, {
+    runner: at('jest-runner'),
+    testRunner: at('jest-circus'),
+    testEnvironment: at('jest-environment-node'),
+    transform: [['\\.[jt]sx?$', at('babel-jest'), {}]],
+  })
+  assert.deepEqual(neutral.diagnostics, [])
+  const [project] = neutral.value
+  assert.equal(project?.environment.name, 'node')
+  // The default entry is recognised: the Oxc path runs, so no transform entry is left.
+  assert.deepEqual(project?.transforms, [])
+  assert.deepEqual(project?.standInTransformPatterns, ['\\.[jt]sx?$'])
+  const named = await readNeutralWith(root, {
+    transform: [['\\.[jt]sx?$', at('babel-jest'), { rootMode: 'upward' }]],
+  })
+  assert.equal(named.value[0]?.transforms[0]?.checksMockFactories, true)
+})
+
+test('a package at the same place with another name is not Jest’s own', async () => {
+  const root = workspaceTree({ 'jest-runner': 'jest-runner-groups', 'babel-jest': 'swc-jest' })
+  const at = (dir: string) => join(root, 'packages', dir, 'build', 'index.js')
+  const neutral = await readNeutralWith(root, {
+    runner: at('jest-runner'),
+    testRunner: at('jest-runner'),
+    testEnvironment: at('jest-runner'),
+    transform: [['\\.[jt]sx?$', at('babel-jest'), { rootMode: 'upward' }]],
+  })
+  assert.deepEqual(
+    neutral.diagnostics.map((d) => [d.level, d.key]),
+    [
+      ['warning', 'testRunner'],
+      ['error', 'runner'],
+    ].sort(),
+  )
+  assert.equal(neutral.value[0]?.environment.name, at('jest-runner'))
+  assert.equal(neutral.value[0]?.transforms[0]?.checksMockFactories, undefined)
+})
+
 test('neutralEnvironmentName', () => {
   assert.equal(
     neutralEnvironmentName('/x/node_modules/jest-environment-node/build/index.js'),
@@ -701,6 +789,14 @@ test('the default babel-jest transform stays on the Oxc path: no entries, no con
   assert.deepEqual(project?.transformIgnorePatterns, ['/node_modules/', '\\.pnp\\.[^\\/]+$'])
 })
 
+test('transform: {} takes no file: no entries and no stand-ins, present so the loader knows', async () => {
+  const root = tree({ 'jest.config.js': 'module.exports = { transform: {} }\n' })
+  const { neutral } = await readNeutral(root)
+  const [project] = neutral.value
+  assert.deepEqual(project?.transforms, [])
+  assert.deepEqual(project?.standInTransformPatterns, [])
+})
+
 test('a named transform carries the project config as JSON and the hoisted marker', async () => {
   const root = tree({
     'jest.config.js': `module.exports = { transform: { '\\\\.ts$': ['<rootDir>/t.js', { a: 1 }] } }\n`,
@@ -709,7 +805,8 @@ test('a named transform carries the project config as JSON and the hoisted marke
   const { neutral } = await readNeutral(root)
   const [project] = neutral.value
   assert.equal(project?.transforms.length, 1)
-  assert.equal(project?.standInTransformPatterns, undefined)
+  // None stood in for, and still present: a file the rule doesn't match is taken by no transform.
+  assert.deepEqual(project?.standInTransformPatterns, [])
   assert.equal(project?.transformConfig?.rootDir, project?.rootDir)
   assert.equal(project?.transformConfig?.cwd, project?.rootDir)
   assert.deepEqual(project?.transformHoistedMarkers, ['_getJestObj'])

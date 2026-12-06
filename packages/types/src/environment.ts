@@ -4,7 +4,7 @@
 // Track 5 owns the real type.
 import type { Context } from 'node:vm'
 import type { JsonValue } from './clone-safe.ts'
-import type { LifecycleEvent } from './runtime/lifecycle.ts'
+import type { LifecycleEvent, LifecycleRef } from './runtime/lifecycle.ts'
 
 /**
  * Which realm an environment's globals live in: the worker's own (`registry` and `none` tiers)
@@ -40,6 +40,22 @@ export type ProcessObject = 'per-file' | 'shared'
  * @public
  */
 export type WindowIntrinsics = 'worker' | 'window'
+
+/**
+ * What an environment's `prepare` receives beside its options.
+ * @public
+ */
+export interface EnvironmentPrepareContext {
+  /**
+   * Imports the module at `path` (an absolute path) through the project's transform, resolver and
+   * module mappers, with no module mocks, and resolves with its exports as an `import` sees them.
+   * The files it requires from the project go through the transform too; a file under
+   * `node_modules`, and an `.mjs` file with what it imports, are imported by Node as they are, at
+   * no extra cost. What it loads counts for no test under V8 coverage. For a module of the project's
+   * own that an environment loads, such as a custom environment class written in TypeScript.
+   */
+  importProjectModule(path: string): Promise<unknown>
+}
 
 /**
  * What an environment's `setup` receives.
@@ -126,6 +142,13 @@ export interface EnvironmentInstance<G extends object = typeof globalThis> {
   /** Jest's `handleTestEvent`: sees every lifecycle event of the file (worker-local; see `LifecycleEvent`). */
   onTestEvent?(event: LifecycleEvent): void | PromiseLike<void>
   /**
+   * Where a test or hook registered while another test or hook of the file runs goes, as this
+   * environment's own state says: a suite of the file (as the lifecycle events named it) that has
+   * not started yet, which the registration then joins, or `undefined` to leave it to the runtime,
+   * which refuses it. Asked only for a registration the runtime would otherwise refuse.
+   */
+  registrationTarget?(): LifecycleRef | undefined
+  /**
    * Puts the global back. Returning nothing means a clean teardown; returning a report means it
    * restored everything it could and names the keys it could not. Throw only for an unexpected
    * failure, which fails the file.
@@ -148,8 +171,11 @@ export interface Environment<
   readonly realms: readonly EnvironmentRealm[]
   /** Export conditions it implies. */
   readonly conditions?: readonly string[]
-  /** Runs once per worker (import jsdom, …); the result goes to every `setup`. */
-  prepare?(options: Options): unknown
+  /**
+   * Runs once per worker (import jsdom, …); the result goes to every `setup`. `context` loads a
+   * module of the project the way the project's tests load theirs; the worker always passes it.
+   */
+  prepare?(options: Options, context?: EnvironmentPrepareContext): unknown
   setup(
     context: EnvironmentSetupContext<Options>,
     prepared: unknown,
