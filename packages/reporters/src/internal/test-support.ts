@@ -225,6 +225,8 @@ export function buildFile(spec: FileSpec): BuiltFile {
     tasks.push(task)
     tests.push({ task, spec: testSpec })
   }
+  // A skipped describe that holds no test is still a suite of the tree.
+  for (const path of spec.skippedSuites ?? []) suiteFor(path)
 
   // Tasks hold their children by id and are read-only, so rebuild each parent with its list.
   const withChildren = tasks.map((task): TaskNode => {

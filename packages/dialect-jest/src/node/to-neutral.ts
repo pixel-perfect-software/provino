@@ -97,6 +97,8 @@ const LIGHT_RUNNER_POLICY = {
   core: {
     timeouts: { test: 0, hook: 0, perCall: 'ignore' },
     collect: { todo: 'empty-test' },
+    // A skipped describe is one pending result, never walked into: a `.only` below it never runs.
+    focus: { insideSkip: 'skipped' },
   },
   orchestrator: {
     isolationDefault: { default: 'none', byEnvironment: {} },

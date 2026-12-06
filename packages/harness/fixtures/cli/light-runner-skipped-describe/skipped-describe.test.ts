@@ -16,3 +16,6 @@ xdescribe('a top-level skipped describe', () => {
 })
 
 test.skip('a skipped test', () => {})
+
+// An empty skipped describe is still one pending result.
+describe.skip('an empty skipped describe', () => {})

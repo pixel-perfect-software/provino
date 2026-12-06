@@ -491,6 +491,42 @@ describe('toTestResult', () => {
     ])
   })
 
+  it('under skippedSuite one-result, a describe holding a test that ran is not folded: a ran test is never hidden', () => {
+    const skipped = {
+      type: 'suite',
+      id: id('skipped'),
+      parentId: id('file'),
+      fileId: id('file'),
+      name: 'skipped',
+      mode: 'skip',
+      location: null,
+      tags: [],
+      meta: {},
+      children: [id('ran'), id('idle')],
+      each: false,
+      concurrent: false,
+      shuffle: false,
+    } satisfies TaskNode
+    const ran = test('ran', 'skipped', { mode: 'run' }, ['skipped', 'ran'])
+    const idle = test('idle', 'skipped', {}, ['skipped', 'idle'])
+    const base = events([
+      { task: ran, result: result('fail', { errors: [failure('boom')] }) },
+      { task: idle, result: result('skip') },
+    ])
+    const file = base.tree?.find((node) => node.type === 'file')
+    assert.ok(file?.type === 'file')
+    const tree: TaskNode[] = [{ ...file, children: [id('skipped')] }, skipped, ran, idle]
+    const built = toTestResult({ ...base, tree }, { ...OPTIONS, skippedSuite: 'one-result' })
+    assert.deepEqual(
+      built.testResults.map((entry) => [entry.title, entry.status]),
+      [
+        ['ran', 'failed'],
+        ['idle', 'pending'],
+      ],
+    )
+    assert.equal(built.numFailingTests, 1)
+  })
+
   it('a file that never collected is a runtime error with no tests', () => {
     const built = toTestResult(
       events([], { tree: undefined }, { state: 'fail', errors: [failure('cannot load')] }),

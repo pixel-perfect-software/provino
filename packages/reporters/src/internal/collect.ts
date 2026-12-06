@@ -11,6 +11,7 @@ import type {
   TaskId,
   TaskNode,
   TaskResult,
+  TaskState,
   TestTask,
 } from '@provino/types'
 
@@ -76,6 +77,41 @@ export function foldedSuiteOf(tasks: readonly TaskNode[], test: TestTask): Suite
     parentId = parent.parentId
   }
   return folded
+}
+
+/**
+ * Under `report.skippedSuite: 'one-result'`: each outermost suite its own modifier skipped, with
+ * the tests below it and whether any of them ran (ended in a state other than skip). A suite none
+ * of whose tests ran counts as one skipped result, empty ones too; one with a test that ran is
+ * never folded, so its tests are counted as they ended.
+ */
+export function skippedSuiteGroups(
+  tasks: readonly TaskNode[],
+  results: ReadonlyMap<TaskId, { readonly state: TaskState }>,
+): { readonly suite: SuiteTask; readonly tests: readonly TestTask[]; readonly ran: boolean }[] {
+  const tests = testsInOrder(tasks)
+  const byId = new Map(tasks.map((task) => [task.id, task]))
+  const outermost = (suite: SuiteTask): boolean => {
+    let parentId = suite.parentId
+    while (parentId !== null) {
+      const parent = byId.get(parentId)
+      if (parent?.type !== 'suite') break
+      if (parent.mode === 'skip') return false
+      parentId = parent.parentId
+    }
+    return true
+  }
+  const groups: { suite: SuiteTask; tests: TestTask[]; ran: boolean }[] = []
+  for (const task of tasks) {
+    if (task.type !== 'suite' || task.mode !== 'skip' || !outermost(task)) continue
+    const below = tests.filter((test) => foldedSuiteOf(tasks, test)?.id === task.id)
+    const ran = below.some((test) => {
+      const state = results.get(test.id)?.state
+      return state !== undefined && state !== 'skip' && state !== 'queued'
+    })
+    groups.push({ suite: task, tests: below, ran })
+  }
+  return groups
 }
 
 /** Files the order a randomized run gave the file's top-level tasks under the file node's id. */

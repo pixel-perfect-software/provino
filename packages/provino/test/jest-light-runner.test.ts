@@ -231,9 +231,43 @@ describe('a Jest config with runner: jest-light-runner, against the light runner
         { numPassingAsserts: 0, fullName: 'outer runs' },
         { numPassingAsserts: 0, fullName: 'a top-level skipped describe' },
         { numPassingAsserts: 0, fullName: 'a skipped test' },
+        { numPassingAsserts: 0, fullName: 'an empty skipped describe' },
       ],
       "the light runner's fullName is the title alone; Provino's joins the describe names, as Jest's does",
     )
+  })
+
+  it('cli/light-runner-only-in-skipped-describe: a test.only inside a skipped describe never runs, so it fails nothing', async () => {
+    const id = 'cli/light-runner-only-in-skipped-describe'
+    const run = await provinoOn(id, { parent: PARENT })
+    const golden = run.fixture.golden.observed?.json?.['.harness-out/jest.json']
+    assert.deepEqual(
+      testsOf(run.json['.harness-out/jest.json']),
+      [
+        { file: String(testsOf(golden)[0]?.file), title: 'a skipped describe', status: 'pending' },
+        { file: String(testsOf(golden)[0]?.file), title: 'a test outside it', status: 'passed' },
+      ],
+      `${id}: the focused test inside the skipped describe never ran`,
+    )
+    assertMatchesGolden(id, run, {
+      declared: {
+        [RESULTS]: {
+          view: ASSERTION_KEYS,
+          golden: ASSERTION_KEYS(golden),
+          provino: [ASSERTION_RESULT_KEYS, ASSERTION_RESULT_KEYS],
+          reason:
+            "the light runner writes seven fields of an assertion (none of a duration for a pending one); Provino writes Jest's whole AssertionResult",
+        },
+      },
+    })
+  })
+
+  it('cli/light-runner-skipped-describe: the totals line counts what --json counts, an empty skipped describe included', async () => {
+    const id = 'cli/light-runner-skipped-describe'
+    const run = await provinoOn(id, { parent: PARENT })
+    const golden = run.fixture.golden.observed
+    assert.match(String(golden?.stderr), /Tests: {7}4 skipped, 1 passed, 5 total/)
+    assert.match(run.stderr, /Tests: {7}4 skipped, 1 passed, 5 total/)
   })
 
   it('cli/light-runner-console: console output goes straight to the streams, with no console block', async () => {

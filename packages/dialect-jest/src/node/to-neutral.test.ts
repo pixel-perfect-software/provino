@@ -361,6 +361,8 @@ test('runner: jest-light-runner and its child-process entry import natively, in 
     assert.equal(policy.orchestrator.console, 'pass-through', runner)
     assert.equal(policy.core.collect.todo, 'empty-test', runner)
     assert.equal(policy.report.skippedSuite, 'one-result', runner)
+    // The light runner never walks into a skipped describe, so a focused child of one never runs.
+    assert.equal(neutral.value[0]?.policy?.core?.focus?.insideSkip, 'skipped', runner)
   }
 })
 
@@ -376,6 +378,7 @@ test("Jest's default runner keeps the module runner and the config's timeout", a
   assert.equal(policy.orchestrator.console, 'capture')
   assert.equal(policy.core.collect.todo, 'todo')
   assert.equal(policy.report.skippedSuite, 'each-test')
+  assert.equal(neutral.value[0]?.policy?.core?.focus, undefined)
 })
 
 test('any other runner is an error that names it and points at the compatibility page', async () => {

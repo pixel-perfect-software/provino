@@ -210,6 +210,17 @@ export function testsInOrder(
 ): TestRecord[] {
   const byId = new Map(tree.map((node) => [node.id, node]))
   const out: TestRecord[] = []
+  /** Whether a test below `node` ended in a state other than skip: a test that ran is never folded away. */
+  const anyRan = (node: TaskNode): boolean => {
+    if (node.type === 'test') {
+      const state = records.get(node.id)?.result?.state
+      return state !== undefined && state !== 'skip' && state !== 'queued'
+    }
+    return node.children.some((child) => {
+      const below = byId.get(child)
+      return below !== undefined && anyRan(below)
+    })
+  }
   const visit = (node: TaskNode | undefined, titles: readonly string[]): void => {
     if (node === undefined) return
     if (node.type === 'test') {
@@ -217,7 +228,12 @@ export function testsInOrder(
       out.push(record ?? { task: node, result: undefined, startedAt: null })
       return
     }
-    if (node.type === 'suite' && node.mode === 'skip' && skippedSuite === 'one-result') {
+    if (
+      node.type === 'suite' &&
+      node.mode === 'skip' &&
+      skippedSuite === 'one-result' &&
+      !anyRan(node)
+    ) {
       out.push(skippedSuiteRecord(node, [...titles, node.name]))
       return
     }
