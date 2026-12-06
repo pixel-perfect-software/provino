@@ -392,6 +392,27 @@ export const moduleClaims: Claims = {
     }),
     pending('T11.16', 'no Vitest fixture calls require.resolve with paths'),
   ),
+  // In both files on one worker, `vm.runInThisContext('typeof it')` gave `undefined`, the context's
+  // `Array`, `process` and `globalThis` were not the test's, and the value the earlier file wrote
+  // there was still there (a runner that runs the call in the test's realm fails all three).
+  'module.vmThisContext': each(
+    golden('module/vm-outer-context', {
+      read: (g) => {
+        const passed = (file: string, title: string) => testIn(g, file, title).status === 'passed'
+        const outer = ['imported.test.ts', 'required.test.ts'].every(
+          (file) =>
+            passed(file, 'typeof it there is undefined, typeof expect undefined') &&
+            passed(
+              file,
+              "its Array is the test's: false, its process: false, its globalThis: false",
+            ) &&
+            passed(file, 'a value an earlier file on the worker wrote there is still there'),
+        )
+        return outer ? 'outer' : 'current'
+      },
+    }),
+    pending('T11.16', 'no Vitest fixture runs code with vm in this context'),
+  ),
   // Jest's texts. The corpus compares a crash's first paragraph; the golden shows the whole text.
   'module.messages.module-missing': [
     mod('mod-missing'),
