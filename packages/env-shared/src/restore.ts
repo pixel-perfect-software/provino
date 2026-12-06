@@ -116,10 +116,12 @@ function deleted(target: object, key: string | symbol): boolean {
  * The symbols a package loaded by a test defines on the global once per process and never removes,
  * by description. Each is process-wide by design: graceful-fs keeps one patched-fs queue, undici one
  * pair of dispatchers, and signal-exit (a `Symbol.for` key, so every copy of the package finds one
- * emitter) one signal emitter. The next file's baseline holds them. A key a project's own module
+ * emitter) one signal emitter, and temp-dir (also a `Symbol.for` key, defined with the default
+ * non-configurable descriptor) one resolved temp directory. The next file's baseline holds them. A key a project's own module
  * defines is not on the list and is still a leak, as is any string key.
  */
-const PROCESS_SINGLETONS = /^(graceful-fs\.queue|undici\.|signal-exit emitter$)/
+const PROCESS_SINGLETONS =
+  /^(graceful-fs\.queue|undici\.|signal-exit emitter$|__RESOLVED_TEMP_DIRECTORY__$)/
 
 function isProcessSingleton(key: string | symbol): boolean {
   return typeof key === 'symbol' && PROCESS_SINGLETONS.test(key.description ?? '')
