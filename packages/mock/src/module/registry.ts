@@ -284,9 +284,15 @@ class Registry implements ModuleMockRegistry {
     this.#live()
     const sync = options?.sync === true
     const id = this.#canonical.get(requested) ?? requested
-    // Asked for from inside its own factory, which is still building it: the answer would be the
-    // factory's own result. Real Jest overflows the stack here; the error is the clear form of that.
-    if (this.#building.has(id) && this.#inside?.getStore()?.has(id) === true) {
+    // Asked for from inside its own factory, which is still building it. Under `re-enter` a
+    // synchronous factory runs again for the inner request, as a require cycle loads the module
+    // again (jest-runtime has no guard; one that never stops overflows the stack). Otherwise, and
+    // always for an awaited factory, which would wait on itself, the clear error.
+    if (
+      this.#building.has(id) &&
+      this.#inside?.getStore()?.has(id) === true &&
+      (this.#policy.mockFactoryReentry === 'throw' || this.#policy.awaitFactory)
+    ) {
       const error = new MockError(
         'circular-mock',
         this.#text('circular-mock', { raw: this.#entries.get(id)?.specifier ?? id }),

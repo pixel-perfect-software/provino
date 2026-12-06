@@ -81,6 +81,7 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest module.edgeResolveKind': 'T11.16',
   'vitest module.moduleSyncCondition': 'T11.16',
   'vitest module.mappersReachShared': 'T11.16',
+  'vitest module.mockFactoryReentry': 'T11.16',
   'vitest module.stackFrameNames': 'T11.16',
   'vitest module.stackRunnerFrames': 'T11.16',
   'vitest module.resetReachesExternals': 'T11.16',

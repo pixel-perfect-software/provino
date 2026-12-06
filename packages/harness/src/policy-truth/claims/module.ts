@@ -185,6 +185,30 @@ export const moduleClaims: Claims = {
   'module.requireVirtualFlag': mod('mod-missing', 'mod-virtual'),
   'module.virtualRelative': mod('mod-virtual', 'mod-missing', 'mod-virtual-static'),
   'module.mockValueOwner': mod('mod-reregister', 'mod-reset-modules'),
+  // The factory ran twice and the inner require got the partly loaded actual module (a runner that
+  // throws the circular error fails the first two tests); one that never stops overflowed the stack.
+  'module.mockFactoryReentry': each(
+    golden('module/mock-factory-reentry', {
+      read: (g) =>
+        oneOf<'throw' | 're-enter'>(
+          g.files[0]?.tests.map((test) => test.status),
+          [
+            [
+              're-enter',
+              g.files.every((file) => file.tests.every((test) => test.status === 'passed')),
+            ],
+            [
+              'throw',
+              statusOf(
+                g,
+                'a factory whose actual module requires the mocked one runs again inside',
+              ) === 'failed',
+            ],
+          ],
+        ),
+    }),
+    pending('T11.16', 'no Vitest fixture records a factory that imports its own module'),
+  ),
   'module.mockResolveKind': mod('mod-conditions'),
   'module.mocksReachShared': mod(
     'mod-shared-dep',

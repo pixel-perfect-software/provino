@@ -133,6 +133,24 @@ export interface ModulePolicy {
    * `mod-reset-modules` (Jest 30.5.2, Vitest 5.0.5).
    */
   readonly mockValueOwner: 'module-registry' | 'registration'
+  /**
+   * What a synchronous mock factory that asks for its own module (directly, or through a module it
+   * loads, such as the actual module that requires the mocked one) gets:
+   * - `throw`: a `MockError` `circular-mock` naming the module.
+   * - `re-enter`: the factory runs again for the inner request, as a require cycle would load the
+   *   module again. The value is stored after each run returns, so the outer run's value is the one
+   *   later loads get, and the inner run sees whatever the cycle gives (an actual module still
+   *   loading is its partly filled exports). A factory that asks for itself with no end overflows
+   *   the stack.
+   *
+   * Read only for a factory that is not awaited: under `awaitFactory` a factory that asks for its
+   * own module always gets the `circular-mock` error (awaiting itself would never settle).
+   *
+   * Jest: `re-enter`, as jest-runtime's `requireMock` runs the factory with no guard and sets
+   * the mock registry after it returns; recorded by `module/mock-factory-reentry` (Jest 30.5.2).
+   * Vitest and neutral: `throw`.
+   */
+  readonly mockFactoryReentry: 'throw' | 're-enter'
   // research: track-04 L314
   /**
    * How an automock is built: from module metadata (`metadata`), or by walking the exports deeply

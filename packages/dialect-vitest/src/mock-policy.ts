@@ -80,6 +80,9 @@ export const vitestModulePolicy: ModulePolicy = {
   virtualRelative: false,
   // `mod-reregister` and `mod-reset-modules`: the value is on the registered mock.
   mockValueOwner: 'registration',
+  // Not recorded yet (T11.16): Vitest's factories are awaited, so one that imports its own module
+  // gets the circular error, as with `awaitFactory` every policy does.
+  mockFactoryReentry: 'throw',
   // Recorded, Vitest 5.0.5: `mod-conditions` (an `import`-only package mocks, a `require`-only one is not exported).
   mockResolveKind: 'import',
   // Not recorded yet (T11.16): an edge resolves as it is written.
