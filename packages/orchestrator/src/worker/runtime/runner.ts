@@ -1378,6 +1378,11 @@ export function createRuntimeRunner(): WorkerRunner {
       const errors: unknown[] = []
       let snapshotReport: SnapshotFileReport | null = null
       try {
+        // A shared external that raised the limit as it loaded (a compiler that sets it to
+        // Infinity) must not carry it into this file: each file starts at the policy's value, before
+        // the environment's setup and the setup files (`OrchestratorPolicy.stackTraceLimit`).
+        const traceLimit = worker.modules.policy.orchestrator.stackTraceLimit
+        if (traceLimit !== null) Error.stackTraceLimit = traceLimit
         const set = await setUpEnvironment(worker, context, pragmas)
         instance = set.instance
         if (fileProcess !== undefined) fileProcess.value = installedProcess()
