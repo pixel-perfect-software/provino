@@ -80,6 +80,8 @@ interface Setup {
   inTest<T>(titlePath: string[], fn: () => T, id?: string): T
   /** Runs `fn` as the test with this title path and nothing else: held errors stay held. */
   inRawTest<T>(titlePath: string[], fn: () => T, id?: string): T
+  /** As `inRawTest`, for a test that is expected to fail. */
+  inFailingTest<T>(titlePath: string[], fn: () => T, id?: string): T
 }
 
 const isThenable = (value: unknown): value is Promise<unknown> =>
@@ -144,6 +146,14 @@ function setup(options: Options = {}): Setup {
       current.enter(null)
     }
   }
+  function inFailingTest<T>(titlePath: string[], fn: () => T, id = titlePath.join('/')): T {
+    current.enter({ ...testTask(id, titlePath), expectFail: true })
+    try {
+      return fn()
+    } finally {
+      current.enter(null)
+    }
+  }
   return {
     expect,
     source,
@@ -152,6 +162,7 @@ function setup(options: Options = {}): Setup {
     matcherSnapshotState,
     snapPath,
     inRawTest,
+    inFailingTest,
     inTest(titlePath, fn, id = titlePath.join('/')) {
       const endOfTest = createEndOfTest({
         source,
@@ -462,6 +473,20 @@ describe('the snapshot matchers call dontThrow, as Jest`s do (T7.8)', () => {
       )
       assert.equal(source.current().suppressedErrors.length, 0)
     })
+  })
+})
+
+describe('the snapshot matchers in a test that is expected to fail', () => {
+  const STORED = `${HEADER}\n\nexports[\`t 1\`] = \`1\`;\n`
+
+  test('a mismatch throws at the call, so a test that catches it is not failed by it', () => {
+    const { expect, inFailingTest, source, state } = setup({ update: 'none', stored: STORED })
+    inFailingTest(['t'], () => {
+      assert.throws(() => expect(9).toMatchSnapshot(), { message: 'mismatch t 1|t||1|9' })
+      assert.throws(() => expect(9).toMatchInlineSnapshot('1'), /mismatch/)
+      assert.equal(source.current().suppressedErrors.length, 0)
+    })
+    assert.equal(state.unmatched, 0)
   })
 })
 

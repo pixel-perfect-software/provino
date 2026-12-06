@@ -1,0 +1,30 @@
+{
+  "description": "A snapshot mismatch inside a test marked as failing, in write mode: whether the matcher throws at the call (a caught mismatch leaves the test passing, so the failing test fails) and the .snap left as it was.",
+  "runners": [
+    "jest",
+    "vitest"
+  ],
+  "env": {
+    "CI": ""
+  },
+  "files": {
+    "jest": {
+      "__snapshots__/failing.test.ts.snap": "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\nexports[`mismatch then a missing snapshot 1`] = `\"stored\"`;\n\nexports[`swallowed mismatch 1`] = `\"old value\"`;\n"
+    },
+    "vitest": {
+      "__snapshots__/failing.test.ts.snap": "// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\nexports[`mismatch then a missing snapshot 1`] = `\"stored\"`;\n\nexports[`swallowed mismatch 1`] = `\"old value\"`;\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": [
+        "--ci=false"
+      ]
+    },
+    "capture": [
+      "exitCode",
+      "file:__snapshots__/failing.test.ts.snap",
+      "file:failing.test.ts"
+    ]
+  }
+}
