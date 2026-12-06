@@ -210,6 +210,8 @@ export const neutralPolicy: Policy = deepFreeze({
     requireVirtualFlag: false,
     virtualRelative: true,
     mockValueOwner: 'registration',
+    // Ours: a factory that asks for its own module is told so, where re-entering would hide it.
+    mockFactoryReentry: 'throw',
     mockResolveKind: 'import',
     // Ours (speed): an edge resolves as it is written, with no format lookup per importer.
     edgeResolveKind: 'as-written',

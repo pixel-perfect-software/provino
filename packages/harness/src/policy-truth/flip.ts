@@ -68,6 +68,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'module.interopDefault': ['babel', 'node'],
   'module.missingFactoryExport': ['undefined', 'throw'],
   'module.mockValueOwner': ['module-registry', 'registration'],
+  'module.mockFactoryReentry': ['throw', 're-enter'],
   'module.mockResolveKind': ['require', 'import'],
   'module.edgeResolveKind': ['as-written', 'importer-format'],
   'module.moduleSyncCondition': ['never', 'import-and-sync-require'],

@@ -197,7 +197,10 @@ describe('factory failures and re-entry', () => {
   })
 
   test('a factory that materializes its own module throws a coded error, and nothing is cached', () => {
-    const { registry } = build({ policy: jestLike, files: FILES })
+    const { registry } = build({
+      policy: { ...jestLike, mockFactoryReentry: 'throw' },
+      files: FILES,
+    })
     registry.register(
       './dep',
       { kind: 'factory', factory: () => registry.materialize('/proj/src/dep.ts') },
@@ -210,6 +213,40 @@ describe('factory failures and re-entry', () => {
         error.code === 'circular-mock' &&
         /\.\/dep/.test(error.message),
     )
+    registry.register('./dep', { kind: 'factory', factory: () => ({ ok: 1 }) }, { from: FROM })
+    assert.deepEqual(registry.materialize('/proj/src/dep.ts'), { ok: 1 })
+  })
+
+  test('under re-enter the factory runs again for its own module, and the outer value is cached', () => {
+    const { registry } = build({ policy: jestLike, files: FILES })
+    const runs: unknown[] = []
+    registry.register(
+      './dep',
+      {
+        kind: 'factory',
+        factory: () => {
+          const depth = runs.length
+          runs.push(depth)
+          const inner = depth === 0 ? registry.materialize('/proj/src/dep.ts') : undefined
+          return { depth, inner }
+        },
+      },
+      { from: FROM },
+    )
+    const value = registry.materialize('/proj/src/dep.ts')
+    assert.deepEqual(runs, [0, 1])
+    assert.deepEqual(value, { depth: 0, inner: { depth: 1, inner: undefined } })
+    assert.equal(registry.materialize('/proj/src/dep.ts'), value, 'no third run')
+  })
+
+  test('under re-enter a factory that asks for itself with no end overflows the stack', () => {
+    const { registry } = build({ policy: jestLike, files: FILES })
+    registry.register(
+      './dep',
+      { kind: 'factory', factory: () => registry.materialize('/proj/src/dep.ts') },
+      { from: FROM },
+    )
+    assert.throws(() => registry.materialize('/proj/src/dep.ts'), RangeError)
     registry.register('./dep', { kind: 'factory', factory: () => ({ ok: 1 }) }, { from: FROM })
     assert.deepEqual(registry.materialize('/proj/src/dep.ts'), { ok: 1 })
   })
@@ -228,6 +265,27 @@ describe('factory failures and re-entry', () => {
       { from: FROM },
     )
     // A hang fails by the test's own timeout.
+    await assert.rejects(Promise.resolve(registry.materialize('/proj/src/dep.ts')), {
+      code: 'circular-mock',
+    })
+  })
+
+  test('an awaited factory that asks for its own module is refused even under re-enter', async () => {
+    const { registry } = build({
+      policy: { ...vitestLike, mockFactoryReentry: 're-enter' },
+      files: FILES,
+    })
+    registry.register(
+      './dep',
+      {
+        kind: 'factory',
+        factory: async () => {
+          await Promise.resolve()
+          return await (registry.materialize('/proj/src/dep.ts') as Promise<unknown>)
+        },
+      },
+      { from: FROM },
+    )
     await assert.rejects(Promise.resolve(registry.materialize('/proj/src/dep.ts')), {
       code: 'circular-mock',
     })

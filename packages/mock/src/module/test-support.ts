@@ -28,6 +28,7 @@ export const jestLike: ModulePolicy = {
   missingFactoryExport: 'undefined',
   requireVirtualFlag: true,
   mockValueOwner: 'module-registry',
+  mockFactoryReentry: 're-enter',
   mockResolveKind: 'require',
   edgeResolveKind: 'as-written',
   moduleSyncCondition: 'never',

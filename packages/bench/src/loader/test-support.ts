@@ -78,6 +78,7 @@ export const JESTISH: ModulePolicy = {
   requireVirtualFlag: true,
   missingFactoryExport: 'undefined',
   mockValueOwner: 'module-registry',
+  mockFactoryReentry: 're-enter',
   mockResolveKind: 'require',
   mocksReachShared: true,
   reevaluateHookingExternals: false,
