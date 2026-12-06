@@ -802,6 +802,8 @@ export function createRuntimeRunner(): WorkerRunner {
       // A project's own stack walk meets none of Provino's frames below its code
       // (`ModulePolicy.stackRunnerFrames`).
       ...(policy.module.stackRunnerFrames === 'hide' ? { runnerFile: isRunnerFile } : {}),
+      // The line above the frames (`ModulePolicy.stackHeader`).
+      header: policy.module.stackHeader,
     })
     // The depth V8 captures each error's stack to (`OrchestratorPolicy.stackTraceLimit`).
     const traceLimit = policy.orchestrator.stackTraceLimit

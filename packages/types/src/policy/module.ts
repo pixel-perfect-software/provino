@@ -344,6 +344,17 @@ export interface ModulePolicy {
   readonly stackRunnerFrames: 'hide' | 'keep'
   // T11.16 records the Vitest value.
   /**
+   * The first line of a stack the project reads (`error.stack`), above its frames. `name-message`:
+   * `<name>: <message>` from the error's `name` (`Error` when it is missing or empty) and its
+   * `message` (empty when missing) as they are when the stack is first read, so an empty message
+   * keeps its `: ` (`Error: `), an empty name reads `Error`, and Node's own coded error has no
+   * `[ERR_X]` after its name, as Jest's source-map support writes it. `engine`: the header Node's
+   * formatter writes (V8's `Error` for an empty message, `TypeError [ERR_X]: …` for Node's coded
+   * errors). Jest: `name-message` (recorded: `cli/stack-header`). Vitest: `engine`, not recorded
+   * yet. Neutral: `engine`.
+   */
+  readonly stackHeader: 'name-message' | 'engine'
+  /**
    * What a shared external's native load sees of the patches the process's own code made to
    * Node's CommonJS loader (`Module.prototype.require`, `Module._load`, `Module._resolveFilename`;
    * Next.js's require hook, which next/jest's config and transformer install, patches two). `apply`:

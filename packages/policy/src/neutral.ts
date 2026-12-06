@@ -240,6 +240,8 @@ export const neutralPolicy: Policy = deepFreeze({
     stackFrameNames: 'engine',
     // Ours: a stack keeps every frame, Provino's own included.
     stackRunnerFrames: 'keep',
+    // Ours: a stack's header is Node's own.
+    stackHeader: 'engine',
     // Ours: a shared package loads through Node's loader as the process has it.
     nativeLoadPatches: 'apply',
     // Node's own `require.resolve` (speed: no mapper lookup first, one directory per path).

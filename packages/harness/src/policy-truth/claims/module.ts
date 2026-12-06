@@ -339,6 +339,19 @@ export const moduleClaims: Claims = {
     }),
     pending('T11.16', 'no Vitest fixture reads a stack below a test'),
   ),
+  // The first line of each error's stack: `Error: ` for an empty message (Jest's formatter writes
+  // `<name>: <message>`), `Error` for Node's own.
+  'module.stackHeader': each(
+    golden('cli/stack-header', {
+      read: (g) =>
+        (JSON.parse(capturedFile(g, 'headers.json')) as Readonly<Record<string, unknown>>)[
+          'an empty message'
+        ] === 'Error: '
+          ? 'name-message'
+          : 'engine',
+    }),
+    pending('T11.16', 'no Vitest fixture reads a stack’s header'),
+  ),
   // A `globalSetup` patches Node's loader in the process the tests run in; each test's title holds
   // what an installed package's own `require`s got: the files on disk (the patches reached none of
   // them) or what the patches gave.

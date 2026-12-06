@@ -73,6 +73,13 @@ export interface StackOptions {
    * per file name, and only when a stack is formatted.
    */
   readonly runnerFile?: (file: string) => boolean
+  /**
+   * The line above the frames (`ModulePolicy.stackHeader`). `name-message`: `<name>: <message>`
+   * from the error's `name` (`Error` when missing or empty) and `message` (empty when missing), as
+   * Jest's source-map support writes it. `engine` (the default): the header the formatter found
+   * writes (Node's: `Error` for an empty message, `[ERR_X]` after a Node error's name).
+   */
+  readonly header?: 'name-message' | 'engine'
 }
 
 /**
@@ -300,11 +307,17 @@ export function installSourceMappedStacks(
     return shown
   }
 
+  /** The stack as the formatter found writes it. */
+  const formatted = (error: Error, frames: NodeJS.CallSite[]): unknown =>
+    typeof format === 'function'
+      ? (format as PrepareStackTrace)(error, frames)
+      : defaultFormat(error, frames)
+  const nameMessage = options.header === 'name-message'
+
   const prepareStackTrace = Object.assign(
     (error: Error, sites: NodeJS.CallSite[]): unknown => {
-      const frames = shownSites(sites)
-      if (typeof format === 'function') return (format as PrepareStackTrace)(error, frames)
-      return defaultFormat(error, frames)
+      const text = formatted(error, shownSites(sites))
+      return nameMessage ? withNameMessageHeader(error, text, formatted) : text
     },
     { [MAP_CALL_SITES]: mapSites },
   )
@@ -427,6 +440,31 @@ function readOwnMap(file: string): OwnMap | null {
     return { map, source: (source) => pathOfUrl(new URL(source, root).href) }
   } catch {
     return null
+  }
+}
+
+/**
+ * `text` with its header, the formatter's own (what it writes for no frames), replaced by
+ * `<name>: <message>` as Jest's source-map support writes it: `error.name` unless missing or
+ * empty, else `Error`, and `error.message`, empty when missing. A formatter whose header is not
+ * the start of `text` (one that writes something else), or a throw while reading the header,
+ * leaves `text` as it is.
+ */
+function withNameMessageHeader(
+  error: Error,
+  text: unknown,
+  formatted: (error: Error, frames: NodeJS.CallSite[]) => unknown,
+): unknown {
+  if (typeof text !== 'string') return text
+  try {
+    const own = formatted(error, [])
+    if (typeof own !== 'string' || !text.startsWith(own)) return text
+    const name: unknown = error.name
+    const message: unknown = error.message
+    const header = `${name === undefined || name === null || name === '' ? 'Error' : name}: ${message ?? ''}`
+    return header + text.slice(own.length)
+  } catch {
+    return text
   }
 }
 

@@ -77,6 +77,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'module.automockShape': ['metadata', 'deep'],
   'module.stackFrameNames': ['mapped-name', 'engine'],
   'module.stackRunnerFrames': ['hide', 'keep'],
+  'module.stackHeader': ['name-message', 'engine'],
   'module.moduleRequire': ['own', 'none'],
   'module.nativeLoadPatches': ['apply', 'skip'],
   'module.requireResolvePaths': ['node', 'importer-relative'],
