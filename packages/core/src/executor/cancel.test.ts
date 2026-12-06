@@ -433,4 +433,35 @@ describe('a file signal under an environment that replaces the global AbortSigna
       if (own !== undefined) Object.defineProperty(globalThis, 'AbortSignal', own)
     }
   })
+
+  // The Jest adapter's jsdom puts the window's own `AbortController` on the global as well.
+  test("makes the file's and each attempt's signal with Node's AbortController, not the global's", async () => {
+    const NodeAbortSignal = globalThis.AbortSignal
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'AbortController')
+    Object.defineProperty(globalThis, 'AbortController', {
+      configurable: true,
+      writable: true,
+      value: class WindowAbortController {
+        readonly signal = { aborted: false, addEventListener() {}, removeEventListener() {} }
+        abort(): void {}
+      },
+    })
+    const seen: unknown[] = []
+    try {
+      const run = await runScript(({ test }) => {
+        test(
+          'a',
+          ctxFn((ctx) => {
+            seen.push(ctx.signal)
+          }),
+        )
+      })
+      expect(run.file.errors).toEqual([])
+      expect(run.states.a).toBe('pass')
+    } finally {
+      if (own !== undefined) Object.defineProperty(globalThis, 'AbortController', own)
+    }
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toBeInstanceOf(NodeAbortSignal)
+  })
 })

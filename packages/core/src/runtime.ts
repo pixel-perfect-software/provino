@@ -64,6 +64,9 @@ import { createLazyHost } from './lazy-host.ts'
  */
 const CapturedAbortSignal: typeof AbortSignal = globalThis.AbortSignal
 
+/** The `AbortController` that was global when core loaded, for the same reason. */
+const CapturedAbortController: typeof AbortController = globalThis.AbortController
+
 /** The store `discardingRegistrations` runs in: no file, test or hook, and nothing kept. */
 const DISCARDING: Store = {
   frame: undefined,
@@ -519,7 +522,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     // Read as given only once it is known to be one (`finalizeOptionsFor` refuses anything else).
     const signal =
       fileOptions.signal instanceof CapturedAbortSignal ? fileOptions.signal : undefined
-    const file = newFileState(path, relativePath, signal ?? new AbortController().signal)
+    const file = newFileState(path, relativePath, signal ?? new CapturedAbortController().signal)
     const cancel = (): void => executor.cancel(signal?.reason)
     const fileId = isFileId(fileOptions.fileId)
       ? fileOptions.fileId

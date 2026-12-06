@@ -1,0 +1,17 @@
+{
+  "description": "What a jsdom file reads from `window.event` after a test assigns it and then defines the descriptor it saved before the assignment again, as React's development build does around each event it dispatches. jsdom's `event` is a getter of the event being dispatched with a setter that replaces the property by the value (`[Replaceable]`, `browser/Window.js`). Under Jest 30.5.2 the global is the window, so putting the saved accessor back reads the live getter again: no event outside a dispatch, in that test and in the next.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "jsdom"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
