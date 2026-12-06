@@ -4,7 +4,8 @@ import type { ModuleId } from '@provino/types'
 import { describe, test } from 'provino'
 import { MockError, MockTypeError } from '../errors.ts'
 import { neutral } from '../internal/test-support.ts'
-import { isMockFunction } from '../mock-fn.ts'
+import { createMockFn, isMockFunction } from '../mock-fn.ts'
+import { createMockRegistry } from '../registry.ts'
 import { build, deferredTree, jestLike, vitestLike } from './test-support.ts'
 
 const FROM = '/proj/test/a.test.ts'
@@ -704,5 +705,88 @@ describe('materialize: the sync path', () => {
     registry.register('./dep', { kind: 'factory', factory: () => ({ a: 1 }) }, { from: FROM })
     assert.ok(registry.materialize('/proj/src/dep.ts') instanceof Promise)
     assert.deepEqual(loadOptions, [])
+  })
+})
+
+// What Babel's wildcard interop copies: own enumerable string keys.
+function ownCopy(value: object): Record<string, unknown> {
+  return { ...value }
+}
+
+const MODULE_VALUE_KEYS = [
+  'mock',
+  '_isMockFunction',
+  'getMockImplementation',
+  'mockClear',
+  'mockReset',
+  'mockRestore',
+  'mockReturnValueOnce',
+  'mockResolvedValueOnce',
+  'mockRejectedValueOnce',
+  'mockReturnValue',
+  'mockResolvedValue',
+  'mockRejectedValue',
+  'mockImplementationOnce',
+  'withImplementation',
+  'mockImplementation',
+  'whenCalledWith',
+  'mockReturnThis',
+  'mockName',
+  'getMockName',
+]
+
+describe('materialize: a mock that is the module value has its methods as own keys', () => {
+  test("a factory's mock function: own methods that act on it, and a plain mock keeps only mock", () => {
+    const { registry } = build({ policy: jestLike, files: FILES })
+    const mocks = createMockRegistry()
+    const made = createMockFn(neutral, mocks)
+    registry.register('./dep', { kind: 'factory', factory: () => made }, { from: FROM })
+    const value = registry.materialize('/proj/src/dep.ts') as typeof made
+    assert.equal(value, made)
+    assert.deepEqual(Object.keys(value), MODULE_VALUE_KEYS)
+    assert.equal(Object.hasOwn(value, Symbol.dispose), true)
+    const copy = ownCopy(value)
+    ;(copy.mockReturnValue as (v: unknown) => unknown)('mocked')
+    assert.equal(value(), 'mocked')
+    assert.equal(copy.mockReturnValue, value.mockReturnValue, 'the bound method the accessor gives')
+    ;(copy.mockClear as () => unknown)()
+    assert.deepEqual(value.mock.calls, [])
+    assert.equal(copy._isMockFunction, true)
+    assert.deepEqual(Object.keys(createMockFn(neutral, mocks)), ['mock'])
+  })
+
+  test('an automocked module whose value is a function: the root mock has own methods', () => {
+    const { registry } = build({
+      policy: jestLike,
+      files: FILES,
+      actuals: {
+        '/proj/src/dep.ts': function real(): string {
+          return 'real'
+        },
+      },
+    })
+    registry.register('./dep', { kind: 'automock', spy: false }, { from: FROM })
+    const value = registry.materialize('/proj/src/dep.ts') as (() => unknown) &
+      Record<string, unknown>
+    assert.equal(isMockFunction(neutral, value), true)
+    assert.deepEqual(Object.keys(value), MODULE_VALUE_KEYS)
+    ;(ownCopy(value).mockReturnValueOnce as (v: unknown) => unknown)('once')
+    assert.equal(value(), 'once')
+    assert.equal(value(), undefined)
+  })
+
+  test("a mock inside the module's object keeps the prototype layout, and an assigned method stays", () => {
+    const { registry } = build({ policy: jestLike, files: FILES })
+    const mocks = createMockRegistry()
+    const member = createMockFn(neutral, mocks)
+    const whole = createMockFn(neutral, mocks)
+    const mine = (): string => 'mine'
+    ;(whole as unknown as Record<string, unknown>).mockClear = mine
+    registry.register('./dep', { kind: 'factory', factory: () => ({ member }) }, { from: FROM })
+    registry.register('pkg', { kind: 'factory', factory: () => whole }, { from: FROM })
+    registry.materialize('/proj/src/dep.ts')
+    assert.deepEqual(Object.keys(member), ['mock'])
+    registry.materialize('/proj/node_modules/pkg/index.js')
+    assert.equal(whole.mockClear, mine)
   })
 })

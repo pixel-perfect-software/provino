@@ -696,6 +696,33 @@ function prototypeDescriptors(): PropertyDescriptorMap {
 const PROTOTYPE_DESCRIPTORS: PropertyDescriptorMap = prototypeDescriptors()
 
 /**
+ * The methods a mock that is a module's whole value gets as its own properties, in the order
+ * jest-mock assigns them (index.ts L847-L1008), then its `Symbol.dispose`. @vitest/spy puts its
+ * methods on the mock too; its module values are namespace objects, never a mock function. The
+ * superset (`mockThrow`, `mockThrowOnce`) and the explicit-name key stay inherited only.
+ */
+const MODULE_VALUE_OWN_METHODS: readonly PropertyKey[] = [
+  'getMockImplementation',
+  'mockClear',
+  'mockReset',
+  'mockRestore',
+  'mockReturnValueOnce',
+  'mockResolvedValueOnce',
+  'mockRejectedValueOnce',
+  'mockReturnValue',
+  'mockResolvedValue',
+  'mockRejectedValue',
+  'mockImplementationOnce',
+  'withImplementation',
+  'mockImplementation',
+  'whenCalledWith',
+  'mockReturnThis',
+  'mockName',
+  'getMockName',
+  Symbol.dispose,
+]
+
+/**
  * Copies `arguments` with no global or prototype lookup on the call path. The common short lists are
  * exact literals: storing into `[]` by index would keep a 17-slot store for even one argument, and
  * `state.calls` holds each list until a clear.
@@ -983,6 +1010,27 @@ export function createMockFn<T extends MockTarget = UnknownFunction>(
     }
   }
   return fn as unknown as Mock<T>
+}
+
+// D267: Babel's `_interopRequireWildcard` copies own keys only, so a mock that is a module's
+// whole value (an automocked function module, a factory's mock) needs its methods as its own.
+/**
+ * Gives a mock its methods as own enumerable properties, each the same bound method a read of the
+ * inherited accessor returns, plus an own `_isMockFunction: true`. A key the mock already has as
+ * its own (an assignment) is left alone. Anything that is not a mock is left as it is. Creation
+ * never does this: a plain mock keeps its methods on the shared prototype.
+ * @internal
+ */
+export function ownMethodsForModuleValue(value: unknown): void {
+  if (typeof value !== 'function') return
+  const slot = peekSlot(value)
+  if (slot === undefined || slot.fn !== value) return
+  if (!Object.hasOwn(value, '_isMockFunction')) setOwn(value, '_isMockFunction', true)
+  const methods = METHODS as unknown as Record<PropertyKey, Impl>
+  for (const key of MODULE_VALUE_OWN_METHODS) {
+    if (Object.hasOwn(value, key)) continue
+    setOwn(value, key, slot.boundMethod(key, methods[key] as Impl))
+  }
 }
 
 /**
