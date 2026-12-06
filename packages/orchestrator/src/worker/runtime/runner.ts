@@ -1127,13 +1127,18 @@ export function createRuntimeRunner(): WorkerRunner {
       }
     }
 
-    // Jest's `roots` default to the root; a project's own `roots` arrive with B14c.
+    // Jest's `roots` default to the root; a project's own `roots` arrive with B14c. A dialect that
+    // lists the root mocks itself (`loader.manualMocks`, D266) replaces the roots' `__mocks__`.
     const roots = [config.rootDir]
     parts.modules = {
       policy,
       roots,
       extensions: config.loader.extensions,
-      rootMocks: createRootMockIndex({ roots, extensions: config.loader.extensions }),
+      rootMocks: createRootMockIndex({
+        roots,
+        extensions: config.loader.extensions,
+        mocks: config.loader.manualMocks,
+      }),
     }
 
     const host: RuntimeGlobalsHost = {

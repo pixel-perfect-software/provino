@@ -299,6 +299,10 @@ describe('parseProjectConfig', () => {
         () => with_('loader.fallbackPackages', { foo: 'packages/foo' }),
       ],
       [
+        'loader.manualMocks["pkg/entry"]',
+        () => with_('loader.manualMocks', { 'pkg/entry': 'src/__mocks__/pkg/entry.ts' }),
+      ],
+      [
         'loader.mappers[0].factory.module',
         () => with_('loader.mappers', [{ factory: moduleRef('./mapper.ts', 'm'), options: null }]),
       ],
@@ -356,6 +360,12 @@ describe('parseProjectConfig', () => {
       assert.throws(() => parseProjectConfig(with_('loader.fallbackPackages', ['/abs'])), {
         code: 'ORCH_BAD_CONFIG',
       })
+      const mocks = { 'pkg/entry': '/abs/src/__mocks__/pkg/entry.ts' }
+      assert.deepEqual(
+        parseProjectConfig(with_('loader.manualMocks', mocks)).loader.manualMocks,
+        mocks,
+      )
+      assert.deepEqual(parseProjectConfig(with_('loader.manualMocks', {})).loader.manualMocks, {})
     })
   })
 

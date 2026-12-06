@@ -283,6 +283,14 @@ function resolverKeys(loader: Record<string, unknown>): Partial<SerializedLoader
     }
     keys.fallbackPackages = checked
   }
+  if (loader.manualMocks !== undefined) {
+    const mocks = record(loader.manualMocks, 'loader.manualMocks')
+    const checked: Record<string, string> = {}
+    for (const [name, path] of Object.entries(mocks)) {
+      checked[name] = absolutePath(path, `loader.manualMocks[${JSON.stringify(name)}]`)
+    }
+    keys.manualMocks = checked
+  }
   if (loader.esmExtensions !== undefined) {
     keys.esmExtensions = texts(loader.esmExtensions, 'loader.esmExtensions')
   }

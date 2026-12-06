@@ -92,6 +92,26 @@ test('the root __mocks__ index lists each tree once, first root then first exten
   )
 })
 
+test('a root mock list given to the index is the whole index: the roots are not listed', () => {
+  const tree = tempTree('provino-index-list-')
+  tree.write('__mocks__/listed-on-disk.ts')
+  const deep = tree.write('src/__mocks__/deep/entry.ts')
+  const index = createRootMockIndex({
+    roots: [tree.dir],
+    extensions: ['.ts'],
+    mocks: { 'deep/entry': deep, fs: deep },
+  })
+  assert.equal(index.isEmpty(), false)
+  assert.deepEqual(index.find('deep/entry'), { path: deep, kind: 'root' })
+  assert.equal(index.find('node:fs')?.path, deep, 'node: is the core name')
+  assert.equal(index.find('listed-on-disk'), null)
+  assert.equal(index.find('./deep/entry'), null, 'a relative specifier has no root mock')
+  assert.equal(
+    createRootMockIndex({ roots: [tree.dir], extensions: ['.ts'], mocks: {} }).isEmpty(),
+    true,
+  )
+})
+
 test('mockFor serves the registered mock, else the manual mock, else an automock, from the caller', () => {
   const tree = tempTree('provino-mockfor-')
   const real = tree.write('src/real.ts')

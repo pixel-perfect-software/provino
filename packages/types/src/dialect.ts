@@ -108,6 +108,11 @@ export interface NeutralResolution {
    * package's `exports`. Absent or empty: none.
    */
   readonly fallbackPackages?: Readonly<Record<string, string>>
+  /**
+   * The root manual mocks, name to absolute file, when the dialect lists them itself (Jest's haste
+   * map takes every `__mocks__` directory under the roots). Absent: each root's own `__mocks__`.
+   */
+  readonly manualMocks?: Readonly<Record<string, string>>
   /** Extensions whose files run as ES modules beyond `.mjs` and a module package's `.js` (Jest's `extensionsToTreatAsEsm`). */
   readonly esmExtensions?: readonly string[]
   /** An absolute path to a custom resolver module (Jest's `resolver`). */

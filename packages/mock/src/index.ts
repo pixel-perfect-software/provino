@@ -13,6 +13,7 @@ export {
   findManualMock,
   type ManualMock,
   type RootMockIndex,
+  type RootMockIndexOptions,
 } from './module/manual-mocks.ts'
 export type { ModuleMessageCode } from './module/messages.ts'
 export {
