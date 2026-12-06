@@ -489,6 +489,11 @@ export interface SerializedProjectConfig {
    * `globals`: jest-environment-node's `installCommonGlobals`). Absent means none.
    */
   readonly globalValues?: Readonly<Record<string, JsonValue>>
+  /**
+   * Values defined on the environment's global for each file under the registered symbol
+   * `Symbol.for(key)`, with `globalValues` (`NeutralProject.globalSymbolValues`). Absent means none.
+   */
+  readonly globalSymbolValues?: Readonly<Record<string, JsonValue>>
   /** The project's fake-timer defaults (`NeutralProject.fakeTimers`). Absent means none. */
   readonly fakeTimers?: Readonly<Record<string, JsonValue>>
   /** The run's random seed (`jest.getSeed()`): the coordinator draws one per run, or takes the project's own (`NeutralProject.seed`). */

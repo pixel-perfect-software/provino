@@ -116,7 +116,7 @@ import {
   installFileWorkTracking,
   settleFileWork,
 } from '../internal/runtime/file-work.ts'
-import { installGlobals, splitGlobals } from '../internal/runtime/globals.ts'
+import { installGlobals, installSymbolGlobals, splitGlobals } from '../internal/runtime/globals.ts'
 import { lazyReportSink } from '../internal/runtime/lazy-sink.ts'
 import {
   createLeakCheck,
@@ -171,6 +171,8 @@ interface Booted {
     | undefined
   /** The project's `globals` values (Jest), copied onto each file's global before anything runs. */
   globalValues: Readonly<Record<string, JsonValue>> | undefined
+  /** The project's values under registered symbols (`Symbol.for(key)`), defined beside `globalValues`. */
+  globalSymbolValues: Readonly<Record<string, JsonValue>> | undefined
   /** The project's fake-timer defaults (Jest's `fakeTimers`), what every clock install is layered over. */
   fakeTimers: Readonly<Record<string, JsonValue>> | undefined
   /**
@@ -856,6 +858,7 @@ export function createRuntimeRunner(): WorkerRunner {
       })
     }
     parts.globalValues = config.globalValues
+    parts.globalSymbolValues = config.globalSymbolValues
     parts.fakeTimers = config.fakeTimers
     parts.shuffleSeed = config.randomize === true ? config.seed : undefined
 
@@ -1407,6 +1410,9 @@ export function createRuntimeRunner(): WorkerRunner {
         // environment constructor's `installCommonGlobals`), so `setupFiles` see them.
         if (worker.globalValues !== undefined) {
           installGlobals(instance.global, structuredClone(worker.globalValues))
+        }
+        if (worker.globalSymbolValues !== undefined) {
+          installSymbolGlobals(instance.global, structuredClone(worker.globalSymbolValues))
         }
         if (globals !== undefined) installGlobals(instance.global, globals.before)
         worker.source.startFile(job.file)

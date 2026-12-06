@@ -1,0 +1,20 @@
+{
+  "description": "What a test on the project's Node environment (`testEnvironment: 'node'`, with `testEnvironmentOptions.globalsCleanup: 'on'`) reads of `Symbol.for('$$jest-deletion-mode')` on its global, and what jest-util's `initializeGarbageCollectionUtils` (which every jest-environment-node constructor calls with the configured mode) then returns and warns when the test calls it. Under Jest 30.5.2 jest-environment-node's constructor puts the configured mode on the test's global (jest-util's `installCommonGlobals`), so a later initialization with the same mode warns nothing and one with another mode keeps `'on'` and warns. Each title holds what the test saw.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "node",
+      "testEnvironmentOptions": {
+        "globalsCleanup": "on"
+      }
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

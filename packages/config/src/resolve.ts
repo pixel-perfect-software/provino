@@ -509,6 +509,7 @@ export async function resolveNeutralProject(
       aliases: neutral.aliases,
       mappers: neutral.mappers,
       globalValues: neutral.globalValues,
+      globalSymbolValues: neutral.globalSymbolValues,
       fakeTimers: neutral.fakeTimers,
       snapshotResolver: neutral.snapshotResolver,
       seed: neutral.seed,
@@ -601,6 +602,7 @@ interface ProjectInput {
   readonly mappers?: readonly SerializedModuleMapper[] | undefined
   readonly resolution?: NeutralResolution | undefined
   readonly globalValues?: Readonly<Record<string, JsonValue>> | undefined
+  readonly globalSymbolValues?: Readonly<Record<string, JsonValue>> | undefined
   readonly fakeTimers?: Readonly<Record<string, JsonValue>> | undefined
   readonly seed?: number | undefined
   /** The project's own snapshot resolver module, absolute (Jest's `snapshotResolver`). */
@@ -743,6 +745,7 @@ async function finishProject(
     loaderConditions(policy, environment, environmentOptions),
   )
   const globalValues = nonEmpty(input.globalValues)
+  const globalSymbolValues = nonEmpty(input.globalSymbolValues)
   const fakeTimers = nonEmpty(input.fakeTimers)
   const config: UnseededProjectConfig = {
     name: input.name,
@@ -764,6 +767,7 @@ async function finishProject(
       ? {}
       : { environmentResolver: dialect.environmentResolver }),
     ...(globalValues === undefined ? {} : { globalValues }),
+    ...(globalSymbolValues === undefined ? {} : { globalSymbolValues }),
     ...(fakeTimers === undefined ? {} : { fakeTimers }),
     ...(input.seed === undefined ? {} : { seed: input.seed }),
     ...(input.snapshotResolver === undefined ? {} : { snapshotResolver: input.snapshotResolver }),
