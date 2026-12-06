@@ -1,0 +1,53 @@
+// A package that defines a registered `Symbol.for` key non-configurably on the global (signal-exit
+// 4's shared emitter) leaves a key the restore can never delete. It is process-wide by design, so
+// the worker prints no "left a global behind" warning and is reused for the next file; a
+// non-configurable string key is still a leak, which warns and recycles the worker.
+import assert from 'node:assert/strict'
+import { describe, it } from 'provino'
+import { notedPids, noting, spawnCli, trackedProjects } from './support.ts'
+
+const makeProject = trackedProjects()
+
+const defining = (name: string, pidFile: string, define: string): string =>
+  noting(name, pidFile, [define])
+
+async function runTwoFiles(
+  first: string,
+  second: string,
+): Promise<{ readonly output: string; readonly pids: readonly number[] }> {
+  const project = await makeProject((dir) => ({
+    'tests/a.test.js': defining('a', `${dir}/pids.txt`, first),
+    'tests/b.test.js': defining('b', `${dir}/pids.txt`, second),
+  }))
+  const ended = await spawnCli(
+    ['run', '--config', project.config, '--pool', 'forks', '--maxWorkers', '1'],
+    {
+      cwd: project.dir,
+    },
+  )
+  assert.equal(ended.code, 0, `${ended.stdout}\n${ended.stderr}`)
+  return {
+    output: `${ended.stdout}${ended.stderr}`,
+    pids: await notedPids(project.path('pids.txt')),
+  }
+}
+
+describe('a non-configurable global a file defines', () => {
+  it('is no leak when its key is a registered symbol: no warning, the worker is reused', async () => {
+    const define =
+      "  Object.defineProperty(globalThis, Symbol.for('signal-exit emitter'), { value: {}, configurable: false })"
+    const { output, pids } = await runTwoFiles(define, '')
+    assert.doesNotMatch(output, /left \d+ global/)
+    assert.equal(pids.length, 2)
+    assert.equal(pids[0], pids[1], 'both files ran in one worker')
+  })
+
+  it('is a leak when its key is a string: warns and recycles the worker', async () => {
+    const define =
+      "  Object.defineProperty(globalThis, 'provinoStuckGlobal', { value: 1, configurable: false })"
+    const { output, pids } = await runTwoFiles(define, '')
+    assert.match(output, /left 1 global behind/)
+    assert.equal(pids.length, 2)
+    assert.notEqual(pids[0], pids[1], 'the second file got a new worker')
+  })
+})

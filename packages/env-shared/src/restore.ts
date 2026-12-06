@@ -113,11 +113,17 @@ function deleted(target: object, key: string | symbol): boolean {
 }
 
 /**
- * Symbols a package loaded by a test defines on the global once per process and never removes
- * (graceful-fs's queue, undici's dispatchers). The next file's baseline holds them.
+ * Symbols a package loaded by a test defines on the global once per process and never removes:
+ * graceful-fs's queue, undici's dispatchers, and any registered `Symbol.for` key (signal-exit's
+ * shared emitter), which exists so every copy of a package finds one value. The next file's
+ * baseline holds them. An unregistered symbol or a string key is still a leak.
  */
 function isProcessSingleton(key: string | symbol): boolean {
-  return typeof key === 'symbol' && /^(graceful-fs\.queue|undici\.)/.test(key.description ?? '')
+  return (
+    typeof key === 'symbol' &&
+    (Symbol.keyFor(key) !== undefined ||
+      /^(graceful-fs\.queue|undici\.)/.test(key.description ?? ''))
+  )
 }
 
 /** Wraps the setter of every configurable accessor in `originals` that has both a getter and a setter. */
