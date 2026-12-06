@@ -2,6 +2,7 @@
 import {
   callerFileName,
   leakReport,
+  linkWindowImpl,
   linkWindowRoots,
   type Populated,
   type PopulateOptions,
@@ -31,6 +32,7 @@ expectTypeOf<PopulateOptions>().toEqualTypeOf<{
   readonly selfReferences?: boolean
   readonly selfReferenceAccessors?: boolean
   readonly nodeInternalKeys?: readonly string[]
+  readonly replaceableAccessors?: boolean
 }>()
 
 // @ts-expect-error: the window must be an object
@@ -41,6 +43,8 @@ populateGlobal(globalThis, {}, ['window'])
 populateGlobal(globalThis, {}, { additionalKeys: [1] })
 // @ts-expect-error: Node's keys are a list of names, not one name
 populateGlobal(globalThis, {}, { nodeInternalKeys: 'File' })
+// @ts-expect-error: replaceableAccessors is on or off, not a list of keys
+populateGlobal(globalThis, {}, { replaceableAccessors: ['event'] })
 
 expectTypeOf(snapshotProperties).parameter(0).toEqualTypeOf<object>()
 expectTypeOf(snapshotProperties).returns.toEqualTypeOf<PropertySnapshot>()
@@ -63,3 +67,11 @@ expectTypeOf(linkWindowRoots).returns.toEqualTypeOf<readonly string[]>()
 linkWindowRoots(globalThis, 'window')
 // @ts-expect-error: both the global and the window are needed
 linkWindowRoots(globalThis)
+
+expectTypeOf(linkWindowImpl).parameters.toEqualTypeOf<[global: object, win: object]>()
+expectTypeOf(linkWindowImpl).returns.toEqualTypeOf<boolean>()
+
+// @ts-expect-error: the window must be an object
+linkWindowImpl(globalThis, 'window')
+// @ts-expect-error: both the global and the window are needed
+linkWindowImpl(globalThis)

@@ -210,7 +210,11 @@ export const moduleClaims: Claims = {
     pending('T11.16', 'no Vitest fixture records a factory that imports its own module'),
   ),
   'module.mockResolveKind': mod('mod-conditions'),
-  'module.mocksReachShared': mod('mod-shared-dep', 'mod-shared-dep-root'),
+  'module.mocksReachShared': mod(
+    'mod-shared-dep',
+    'mod-shared-dep-root',
+    'mod-shared-dep-no-reset',
+  ),
   // Every package that requires the mapped name, directly, two packages away or by a subpath, got
   // the mapped copy in both files (a runner that left them on Node's resolution fails them); and the
   // package a rule maps to, its own files and a dependency only it imports were fresh in the second
@@ -270,6 +274,23 @@ export const moduleClaims: Claims = {
           'the patching package was evaluated once for this file',
         ].every((title) => testIn(g, 'b.vitest.test.ts', title).status === 'passed'),
     }),
+  ),
+  // A package in node_modules after `jest.resetModules()` and inside `jest.isolateModules`: Jest's
+  // registry holds it too, so it is evaluated again with fresh state.
+  'module.resetReachesExternals': each(
+    golden('module/reset-modules-externals', {
+      read: reevaluatedIn(
+        'after jest.resetModules a package is evaluated again, with fresh state',
+        'a dependency the package requires is evaluated again too',
+        'jest.isolateModules gives a package a fresh instance and leaves the outer one',
+        'jest.isolateModulesAsync gives a package a fresh instance too',
+        'a module that registers a flag on a shared registry as it loads loads again after a reset',
+      ),
+    }),
+    pending(
+      'T11.16',
+      'no Vitest fixture records a module reset reaching an externalized dependency',
+    ),
   ),
   'module.reevaluateHookingExternals': each(
     [

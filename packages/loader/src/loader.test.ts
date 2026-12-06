@@ -3210,6 +3210,169 @@ test('sharedModules: a window around each external’s first require by the shar
   stop()
 })
 
+// D262: under `resetReachesExternals` a reset, or an isolated layer, reaches node_modules packages.
+const RESET_TREE = {
+  'node_modules/singleton/package.json': JSON.stringify({ name: 'singleton', main: 'index.js' }),
+  'node_modules/singleton/index.js':
+    "const dep = require('singleton-dep')\nlet count = 0\nexports.dep = dep\nexports.bump = () => { dep.hits++; return ++count }\n",
+  'node_modules/singleton-dep/package.json': JSON.stringify({
+    name: 'singleton-dep',
+    main: 'index.js',
+  }),
+  'node_modules/singleton-dep/index.js': 'exports.hits = 0\n',
+  'get.js': "module.exports = { singleton: require('singleton'), path: require('node:path') }\n",
+  'a.test.js': '',
+  'b.test.js': '',
+}
+
+interface ResetSingleton {
+  readonly dep: { readonly hits: number }
+  bump(): number
+}
+interface ResetGot {
+  readonly singleton: ResetSingleton
+  readonly path: object
+}
+
+test('resetReachesExternals: after a reset, and inside an isolated layer, a package and its dependency are the file’s own; before, and in the next file, the worker’s', async () => {
+  const root = writeTree(RESET_TREE)
+  const loader = loaderFor(root, { resetReachesExternals: true })
+  const get = join(root, 'get.js')
+  const registry = loader.createFileRegistry(join(root, 'a.test.js'), { tier: 'registry' })
+  const shared = registry.require<ResetGot>(get)
+  shared.singleton.bump()
+  assert.equal(registry.require<ResetGot>(get), shared, 'before a reset nothing changes')
+
+  const isolated = registry.isolateModules(() => registry.require<ResetGot>(get))
+  assert.notEqual(isolated.singleton, shared.singleton, 'an isolated layer has its own package')
+  assert.equal(isolated.singleton.bump(), 1)
+  assert.equal(isolated.path, shared.path, 'a builtin stays shared')
+  assert.equal(
+    registry.require<ResetGot>(get).singleton,
+    shared.singleton,
+    'the outer layer is kept',
+  )
+
+  registry.resetModules()
+  const fresh = registry.require<ResetGot>(get)
+  assert.notEqual(fresh.singleton, shared.singleton, 'after a reset the package is evaluated again')
+  assert.notEqual(fresh.singleton.dep, shared.singleton.dep, 'and so is its dependency')
+  assert.equal(fresh.singleton.dep.hits, 0)
+  assert.equal(fresh.singleton.bump(), 1)
+  assert.equal(fresh.path, shared.path, 'a builtin stays shared')
+  assert.equal(
+    registry.require<ResetGot>(get).singleton,
+    fresh.singleton,
+    'one copy until the next reset',
+  )
+  registry.resetModules()
+  assert.notEqual(
+    registry.require<ResetGot>(get).singleton,
+    fresh.singleton,
+    'each reset gives another',
+  )
+
+  const next = loader.createFileRegistry(join(root, 'b.test.js'), { tier: 'registry' })
+  assert.equal(
+    next.require<ResetGot>(get).singleton,
+    shared.singleton,
+    'a file that never resets gets the worker’s instance',
+  )
+})
+
+test('resetReachesExternals off: a reset and an isolated layer keep the worker’s package', () => {
+  const root = writeTree(RESET_TREE)
+  const registry = loaderFor(root, { resetReachesExternals: false }).createFileRegistry(
+    join(root, 'a.test.js'),
+    { tier: 'registry' },
+  )
+  const get = join(root, 'get.js')
+  const shared = registry.require<ResetGot>(get).singleton
+  assert.equal(
+    registry.isolateModules(() => registry.require<ResetGot>(get).singleton),
+    shared,
+  )
+  registry.resetModules()
+  const after = registry.require<ResetGot>(get)
+  assert.equal(after.singleton, shared)
+  assert.notEqual(
+    after,
+    registry.isolateModules(() => registry.require<ResetGot>(get)),
+    'the user module is fresh',
+  )
+})
+
+test('resetReachesExternals under none: the shared registry keeps the worker’s package after a reset', () => {
+  const root = writeTree(RESET_TREE)
+  const loader = loaderFor(root, { resetReachesExternals: true })
+  const get = join(root, 'get.js')
+  const first = loader.createFileRegistry(join(root, 'a.test.js'), { tier: 'none' })
+  const shared = first.require<ResetGot>(get).singleton
+  first.resetModules()
+  assert.equal(first.require<ResetGot>(get).singleton, shared)
+  assert.equal(
+    first.isolateModules(() => first.require<ResetGot>(get).singleton),
+    shared,
+  )
+  const second = loader.createFileRegistry(join(root, 'b.test.js'), { tier: 'none' })
+  assert.equal(second.require<ResetGot>(get).singleton, shared, 'the next file is untouched')
+})
+
+test('resetReachesExternals with a package already evaluated per file: a reset gives it a fresh copy too', () => {
+  const root = writeTree(RESET_TREE)
+  const loader = loaderFor(root, { resetReachesExternals: true, reevaluateHookingExternals: true })
+  loader.reevaluateExternals([join(root, 'node_modules/singleton/index.js')])
+  const get = join(root, 'get.js')
+  const registry = loader.createFileRegistry(join(root, 'a.test.js'), { tier: 'registry' })
+  const perFile = registry.require<ResetGot>(get).singleton
+  assert.equal(perFile.bump(), 1)
+  registry.resetModules()
+  const fresh = registry.require<ResetGot>(get).singleton
+  assert.notEqual(fresh, perFile)
+  assert.equal(fresh.bump(), 1)
+  const next = loader.createFileRegistry(join(root, 'b.test.js'), { tier: 'registry' })
+  const nextCopy = next.require<ResetGot>(get).singleton
+  assert.notEqual(nextCopy, perFile, 'still evaluated per file in the next file')
+  assert.equal(nextCopy.bump(), 1)
+})
+
+test('resetReachesExternals under interopDefault node: a package an ES module first imports after a reset is evaluated once, in the file’s registry, never natively first', async () => {
+  const root = writeTree({
+    ...pkg('counts-reset', counted('__rrCount', 'module.exports = { token: {} }\n')),
+    'uses.mjs': "import counted from 'counts-reset'\nexport default counted\n",
+    'isolated.mjs': "import counted from 'counts-reset'\nexport default counted\n",
+    'a.test.js': '',
+  })
+  const loader = loaderFor(root, { resetReachesExternals: true, interopDefault: 'node' })
+  const registry = loader.createFileRegistry(join(root, 'a.test.js'), { tier: 'registry' })
+  try {
+    registry.resetModules()
+    await registry.import(join(root, 'uses.mjs'))
+    assert.equal(Reflect.get(globalThis, '__rrCount'), 1, 'evaluated once after the reset')
+    await registry.isolateModulesAsync(() => registry.import(join(root, 'isolated.mjs')))
+    assert.equal(Reflect.get(globalThis, '__rrCount'), 2, 'and once in the isolated layer')
+  } finally {
+    Reflect.deleteProperty(globalThis, '__rrCount')
+  }
+})
+
+test('resetReachesExternals under interopDefault node: a package whose ES module has top-level await loads after a reset, fresh', async () => {
+  const root = writeTree({
+    ...esmPackage('tla-reset', 'await Promise.resolve()\nexport const token = {}\n'),
+    'uses.mjs': "import * as tla from 'tla-reset'\nexport { tla }\n",
+    'later.mjs': "import * as tla from 'tla-reset'\nexport { tla }\n",
+    'a.test.js': '',
+  })
+  const loader = loaderFor(root, { resetReachesExternals: true, interopDefault: 'node' })
+  const registry = loader.createFileRegistry(join(root, 'a.test.js'), { tier: 'registry' })
+  const before = await registry.import<Tla>(join(root, 'uses.mjs'))
+  registry.resetModules()
+  const linkedBefore = await registry.import<Tla>(join(root, 'uses.mjs'))
+  assert.notEqual(linkedBefore.tla.token, before.tla.token, 'an importer linked before the reset')
+  const linkedAfter = await registry.import<Tla>(join(root, 'later.mjs'))
+  assert.equal(linkedAfter.tla.token, linkedBefore.tla.token, 'one copy until the next reset')
+})
+
 test('untransformedPatterns: a project file they match is transformed as a dependency, so nothing in it is hoisted; the rest keep their role', async () => {
   const root = writeTree({
     'a.test.ts': "export { value } from './ignored.ts'\nexport { kept } from './src/kept.ts'\n",

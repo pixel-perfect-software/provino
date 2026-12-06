@@ -49,6 +49,7 @@ import {
   externalKey,
   type FirstLoad,
   type Found,
+  type InlinedHere,
   importServedByHooks,
   linkAsync,
   linkSync,
@@ -296,6 +297,16 @@ export class Registry {
    * neither is an external.
    */
   readonly #reevaluates: boolean
+  /**
+   * Whether a module reset reaches the externals too (`resetReachesExternals`, D262): never in a
+   * registry that outlives its files (isolation `none`), where every file shares what it holds.
+   */
+  readonly #resetReaches: boolean
+  /**
+   * Whether this file has reset its modules under `#resetReaches`: from then on every evaluable
+   * external the file loads is evaluated in its registry, never served from the worker's cache.
+   */
+  #wasReset = false
   readonly #firstLoad: FirstLoad | undefined
   /**
    * Whether each evaluation runs a fresh wrapper function (`compile`'s `fresh`): in a registry of
@@ -325,6 +336,7 @@ export class Registry {
     this.#ownsModuleRequire = policy.moduleRequire === 'own'
     this.#maps = [new Map()]
     this.#reevaluates = reevaluatesExternals(state.options.policy) && !sharedAcrossFiles
+    this.#resetReaches = policy.resetReachesExternals && !sharedAcrossFiles
     this.#freshWrappers = !sharedAcrossFiles
     this.#firstLoad = this.#reevaluates ? (path) => this.#watchedFirstLoad(path) : undefined
   }
@@ -452,6 +464,7 @@ export class Registry {
    * still running removes its own (now empty) map when it finishes.
    */
   reset(): void {
+    if (this.#resetReaches) this.#wasReset = true
     for (const map of this.#maps) {
       map.clear()
       this.#memory.delete(map)
@@ -764,7 +777,9 @@ export class Registry {
 
   /**
    * An external as the edge should load it: the same external, or a user module (inlined) for one
-   * of six reasons. It is in the per-file set (`reevaluateHookingExternals`, `evaluatedPerFile`:
+   * of seven reasons. The file has reset its modules, or runs inside an isolated layer, under
+   * `resetReachesExternals` (D262: every evaluable external is then the file's own, as Jest's
+   * registry holds node_modules packages too). It is in the per-file set (`reevaluateHookingExternals`, `evaluatedPerFile`:
    * its first load in this worker read a per-file global, D127, or the transforms make it a user
    * module, D130; it imports such a file through any chain, so it shares the file's copy and never
    * Node's cached one; or it is a dependency of the set that only files evaluated per file import,
@@ -834,7 +849,9 @@ export class Registry {
     const served = state.options.moduleScope?.modules ?? NO_MODULES
     const mocks = runner || !policy.mocksReachShared ? null : this.context.mocks
     const diverging = state.diverging
+    const fresh = this.#freshExternals()
     if (
+      !fresh &&
       !seeded &&
       served.length === 0 &&
       claims === null &&
@@ -856,6 +873,7 @@ export class Registry {
       if (!path.endsWith('.node')) {
         const userEdges = state.userEdges
         if (
+          (fresh && state.evaluable(path)) ||
           (seeded &&
             evaluatedPerFile(
               state.inline,
@@ -994,7 +1012,20 @@ export class Registry {
   }
 
   #link(record: ModuleRecord): Promise<void> {
-    return linkAsync(this.#state, record, this.#firstLoad)
+    return linkAsync(this.#state, record, this.#firstLoad, this.#inlinedHere())
+  }
+
+  /** Whether an external is the file's own now: after a reset, and inside an isolated layer (D262). */
+  #freshExternals(): boolean {
+    return this.#resetReaches && (this.#wasReset || this.#maps.length > 1)
+  }
+
+  /**
+   * The externals `#decideInline` inlines for a reset (`#freshExternals`), for the preload, which
+   * must not load them natively first; `undefined` when there are none.
+   */
+  #inlinedHere(): InlinedHere | undefined {
+    return this.#freshExternals() ? this.#state.evaluable : undefined
   }
 
   /**
@@ -1013,7 +1044,7 @@ export class Registry {
   }
 
   async #externalAsync(target: Found): Promise<object> {
-    await preloadAsync(this.#state, target, this.#firstLoad)
+    await preloadAsync(this.#state, target, this.#firstLoad, this.#inlinedHere())
     return this.#externalImport(target)
   }
 

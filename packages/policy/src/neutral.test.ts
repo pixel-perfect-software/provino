@@ -52,6 +52,8 @@ const pinned: Readonly<Record<string, unknown>> = {
   'expect.lateAssertionCounts': 'drop',
   'expect.assertionCalls': 'per-matcher-call',
   'module.reevaluatePatchingExternals': false,
+  // D262 (speed): a module reset evaluates only the project's own modules again.
+  'module.resetReachesExternals': false,
   'core.boundaryTurns': {
     hookStart: 0,
     hookEnd: 0,

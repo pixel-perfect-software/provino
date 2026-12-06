@@ -159,7 +159,7 @@ test('a preload of an external evaluated per file marks every member of a cycle 
   )
   const path = (name: string): string => join(cycleRoot, 'node_modules', name, 'index.js')
   activate(state.reevaluate, ['a', 'b', 'c'].map(path))
-  await preloadAsync(state, { kind: 'external', path: path('a') }, () => {})
+  await preloadAsync(state, { kind: 'external', path: path('a') }, () => {}, undefined)
   for (const name of ['a', 'b']) {
     assert.equal(
       recordFor(state, toModuleId(path(name)), false).asyncGraph,

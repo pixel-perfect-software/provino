@@ -105,6 +105,9 @@ export const vitestModulePolicy: ModulePolicy = {
   // Recorded, Vitest 5.0.5: `module/vitest-externals-two-files` (a package that writes the global
   // as it loads has written it again in the second file: D151). Compat, as above.
   reevaluatePatchingExternals: true,
+  // Not recorded yet (T11.16): `vi.resetModules` is believed to leave an externalized dependency
+  // loaded, so a reset reaches no package in node_modules.
+  resetReachesExternals: false,
   // Not recorded yet (T11.16): a frame keeps the name V8 gave it.
   stackFrameNames: 'engine',
   // Not recorded yet (T11.16): a stack keeps every frame, the runner's own included.
