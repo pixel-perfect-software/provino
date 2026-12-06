@@ -73,6 +73,8 @@ const API_CALLS: Readonly<Record<string, Omit<CollectErrorInfo, 'message'>>> = {
   "test('test6', 'test6b')": { kind: 'invalid-fn', subject: 'test', received: 'test6b' },
   "describe('block')": { kind: 'missing-fn', subject: 'describe', received: undefined },
   "describe('block', 'body')": { kind: 'invalid-fn', subject: 'describe', received: 'body' },
+  'describe(null)': { kind: 'missing-fn', subject: 'describe', received: undefined },
+  'describe(anonymous function)': { kind: 'missing-fn', subject: 'describe', received: undefined },
   'describe(anonymous function, fn)': {
     kind: 'invalid-name',
     subject: 'describe',
