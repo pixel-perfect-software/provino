@@ -66,6 +66,36 @@ export function linkWindowRoots(global: object, win: object): readonly string[] 
   return linked
 }
 
+/**
+ * The window's own implementation symbol: the one own symbol of the window whose description is
+ * `impl` (webidl2js's `Symbol("impl")`, one per jsdom copy, never registered). `undefined` when
+ * the window has none or several.
+ */
+function implSymbolOf(win: object): symbol | undefined {
+  const found = Object.getOwnPropertySymbols(win).filter((key) => key.description === 'impl')
+  return found.length === 1 ? found[0] : undefined
+}
+
+/**
+ * Gives `global` the window's own implementation symbol, as a non-enumerable, configurable getter
+ * that reads the window's, so jsdom takes the global for the window where it checks a value is
+ * one: a UI event's `view` (`new MouseEvent('click', { view: window })` in a test whose `window`
+ * is the global; jsdom's `isWindow` in `living/events/UIEvent-impl.js` follows the symbol to the
+ * window's implementation and back). In Jest the test's global is the window, so the check passes
+ * there. A window with no such symbol, or a global that has it already, changes nothing. Undone by
+ * the caller's restore of the global, which deletes the key. Returns whether it was defined.
+ * @public
+ */
+export function linkWindowImpl(global: object, win: object): boolean {
+  const symbol = implSymbolOf(win)
+  if (symbol === undefined || Object.hasOwn(global, symbol)) return false
+  return Reflect.defineProperty(global, symbol, {
+    get: (): unknown => Reflect.get(win, symbol),
+    enumerable: false,
+    configurable: true,
+  })
+}
+
 const WRAPPED = Symbol.for('provino.toJSONLinked')
 
 /** Whether `value` is a plain object or array of the window's realm, which the worker's code isn't. */

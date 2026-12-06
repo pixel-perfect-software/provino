@@ -5,7 +5,8 @@ import { createContext, runInContext } from 'node:vm'
 import { GlobalWindow } from 'happy-dom'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it } from 'provino'
-import { linkWindowRoots, linkWindowToJSON } from './realm-bridge.ts'
+import { linkWindowImpl, linkWindowRoots, linkWindowToJSON } from './realm-bridge.ts'
+import { snapshotProperties } from './restore.ts'
 
 type Loose = Record<string, unknown>
 
@@ -171,5 +172,54 @@ describe('linkWindowToJSON', () => {
     registry.Rect = Rect
     linkWindowToJSON(globalThis, win)
     expect(new Rect().toJSON()).toBe(own)
+  })
+})
+
+describe('linkWindowImpl', () => {
+  const freshGlobal = (): object => runInContext('globalThis', createContext({})) as object
+  /** A window as jsdom 26 builds one: its implementation behind an own, unregistered symbol. */
+  const implWindow = (): { win: object; impl: object; symbol: symbol } => {
+    const symbol = Symbol('impl')
+    const impl = { kind: 'window impl' }
+    const win = { [symbol]: impl, [Symbol.for('[webidl2js] constructor registry')]: {} }
+    return { win, impl, symbol }
+  }
+
+  it("defines one non-enumerable, configurable getter for the window's own impl symbol, once", () => {
+    const { win, impl, symbol } = implWindow()
+    const global = freshGlobal()
+    expect(linkWindowImpl(global, win)).toBe(true)
+    const descriptor = Object.getOwnPropertyDescriptor(global, symbol)
+    expect(descriptor?.enumerable).toBe(false)
+    expect(descriptor?.configurable).toBe(true)
+    expect(typeof descriptor?.get).toBe('function')
+    expect(Reflect.get(global, symbol)).toBe(impl)
+    expect(linkWindowImpl(global, win)).toBe(false)
+  })
+
+  it("is undone by the snapshot's restore, which leaves nothing behind", () => {
+    const { win } = implWindow()
+    const global = freshGlobal()
+    const keys = Reflect.ownKeys(global)
+    const snapshot = snapshotProperties(global)
+    expect(linkWindowImpl(global, win)).toBe(true)
+    expect(snapshot.restore()).toEqual([])
+    expect(Reflect.ownKeys(global)).toEqual(keys)
+  })
+
+  it('changes nothing for a window with no impl symbol, or with two', () => {
+    // jsdom 30 keeps no impl symbol on its window, happy-dom has none either.
+    const dom = new JSDOM('<!DOCTYPE html>')
+    const happy = new GlobalWindow()
+    const twice = { [Symbol('impl')]: {}, [Symbol('impl')]: {} }
+    const global = freshGlobal()
+    try {
+      const keys = Reflect.ownKeys(global)
+      for (const win of [dom.window, happy, twice]) expect(linkWindowImpl(global, win)).toBe(false)
+      expect(Reflect.ownKeys(global)).toEqual(keys)
+    } finally {
+      dom.window.close()
+      void happy.happyDOM.close()
+    }
   })
 })

@@ -375,6 +375,96 @@ describe('selfReferenceAccessors', () => {
   })
 })
 
+describe('replaceableAccessors', () => {
+  type EventWindow = JSDOM['window']
+  const withWindow = (run: (win: EventWindow, global: Loose) => void): void => {
+    const dom = new JSDOM('<!DOCTYPE html><button>go</button>', { url: 'http://localhost:3000' })
+    const global = freshGlobal()
+    try {
+      run(dom.window, global)
+    } finally {
+      dom.window.close()
+    }
+  }
+
+  it("reads the window's live getter again once a test puts back the descriptor it saved", () => {
+    withWindow((win, global) => {
+      const before = snapshot(global)
+      const populated = populateGlobal(global, win, { replaceableAccessors: true })
+      const saved = Object.getOwnPropertyDescriptor(global, 'event')
+      expect(typeof saved?.get).toBe('function')
+      global.event = 'stale'
+      expect(global.event).toBe('stale')
+      Object.defineProperty(global, 'event', saved as PropertyDescriptor)
+      expect(global.event).toBeUndefined()
+      // During a dispatch the global reads the event being dispatched, and none after it.
+      let seen: unknown
+      const button = win.document.querySelector('button') as HTMLButtonElement
+      button.addEventListener('click', () => {
+        seen = global.event
+      })
+      const event = new win.MouseEvent('click')
+      button.dispatchEvent(event)
+      expect(seen).toBe(event)
+      expect(global.event).toBeUndefined()
+      populated.restore()
+      const after = snapshot(global)
+      expect(new Set(after.names)).toEqual(new Set(before.names))
+      expect(after.symbols).toEqual(before.symbols)
+      expect(after.descriptors).toEqual(before.descriptors)
+    })
+  })
+
+  it('makes a write left in place a plain data property, as the window has it', () => {
+    withWindow((win, global) => {
+      const populated = populateGlobal(global, win, { replaceableAccessors: true })
+      global.event = 'kept'
+      expect(Object.getOwnPropertyDescriptor(global, 'event')).toEqual({
+        value: 'kept',
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      })
+      populated.restore()
+      expect(Object.hasOwn(global, 'event')).toBe(false)
+    })
+  })
+
+  it("keeps the override without the option, which is Vitest's rule", () => {
+    withWindow((win, global) => {
+      const populated = populateGlobal(global, win)
+      const saved = Object.getOwnPropertyDescriptor(global, 'event')
+      global.event = 'stale'
+      Object.defineProperty(global, 'event', saved as PropertyDescriptor)
+      expect(global.event).toBe('stale')
+      populated.restore()
+    })
+  })
+
+  it('keeps an override for a setter that leaves the window an accessor', () => {
+    let held: unknown = 'first'
+    const win = {
+      get handler(): unknown {
+        return held
+      },
+      set handler(value: unknown) {
+        held = value
+      },
+    }
+    const global = freshGlobal()
+    const populated = populateGlobal(global, win, {
+      replaceableAccessors: true,
+      selfReferences: false,
+    })
+    global.handler = 'second'
+    expect(held).toBe('second')
+    expect(typeof Object.getOwnPropertyDescriptor(global, 'handler')?.get).toBe('function')
+    expect(global.handler).toBe('second')
+    populated.restore()
+    expect(Object.hasOwn(global, 'handler')).toBe(false)
+  })
+})
+
 describe('nodeInternalKeys', () => {
   /** A window's own `File`, of another class than Node's (jsdom's extends jsdom's own `Blob`). */
   class WindowFile {

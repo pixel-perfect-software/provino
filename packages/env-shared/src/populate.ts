@@ -65,6 +65,25 @@ export interface PopulateOptions {
    * Default none.
    */
   readonly nodeInternalKeys?: readonly string[]
+  /**
+   * For a key the window holds as a replaceable accessor (an own getter whose setter replaces the
+   * property with the value written, as jsdom's `event`, `innerWidth` and `screen` are), read the
+   * window's own getter rather than its current value, and let a write that replaced the window's
+   * property make the global's property the same plain value, with no override kept. A test that
+   * saves the global's descriptor, assigns, and defines the saved descriptor again (React's
+   * development build does this with `event` around every event it dispatches) then reads the
+   * window's live value again, as it does in Jest, where the test's global is the window. A
+   * setter that keeps the property an accessor (an event handler such as `onclick`) works as
+   * without the option. Default `false`, which is Vitest's rule: a write is an override the
+   * getter returns from then on.
+   */
+  readonly replaceableAccessors?: boolean
+}
+
+/** The window's own getter of a key that has both a getter and a setter, or `undefined`. */
+function ownAccessorGetter(win: object, key: string): (() => unknown) | undefined {
+  const descriptor = Object.getOwnPropertyDescriptor(win, key)
+  return descriptor?.get !== undefined && descriptor.set !== undefined ? descriptor.get : undefined
 }
 
 /** Whether the code that called `getter` is a Node built-in. */
@@ -217,6 +236,7 @@ export function populateGlobal(
     selfReferences = true,
     selfReferenceAccessors = false,
     nodeInternalKeys,
+    replaceableAccessors = false,
   } = options
   const internalKeys: ReadonlySet<string> | undefined =
     nodeInternalKeys === undefined || nodeInternalKeys.length === 0
@@ -271,11 +291,14 @@ export function populateGlobal(
     capture(key)
     const node =
       internalKeys?.has(key) === true ? nodeValueOf(originals.get(key), target, member) : undefined
+    // The window's own getter, read live, for a key whose setter may replace the property.
+    const windowGet = replaceableAccessors ? ownAccessorGetter(win, key) : undefined
     const get = (): unknown => {
       if (onRead !== null) onRead()
       if (node !== undefined && readByNodeInternals(get)) return node.value
       if (overrides.has(key)) return overrides.get(key)
       if (bound !== undefined) return bound
+      if (windowGet !== undefined) return Reflect.apply(windowGet, win, [])
       return source[key]
     }
     defined.push(get)
@@ -283,10 +306,20 @@ export function populateGlobal(
       get,
       set(value: unknown) {
         if (onRead !== null) onRead()
-        overrides.set(key, value)
         // Propagate to the window, which can change how its other APIs behave
         // (`innerWidth` and `matchMedia`).
         source[key] = value
+        if (windowGet !== undefined) {
+          // A setter that replaced the window's property with the value: the global's becomes
+          // the same plain value, and the getter above, if a test defines it again, reads the
+          // window's own getter, live.
+          const after = Object.getOwnPropertyDescriptor(win, key)
+          if (after !== undefined && 'value' in after) {
+            Object.defineProperty(target, key, { ...after, configurable: true })
+            return
+          }
+        }
+        overrides.set(key, value)
       },
       configurable: true,
     })
