@@ -8,6 +8,7 @@ import type {
   FileResult,
   SerializedError,
   SnapshotRunSummary,
+  SuiteTask,
   TaskId,
   TaskNode,
   TaskResult,
@@ -81,6 +82,11 @@ export interface BuildOptions {
    * start or invocation, and `makeCollectedTestResult` builds the file's result.
    */
   readonly collectOnly?: boolean
+  /**
+   * The policy's `report.skippedSuite`: `one-result` reports a suite skipped by its own modifier
+   * as one pending result under its own name, never its tests (jest-light-runner's results).
+   */
+  readonly skippedSuite?: 'each-test' | 'one-result'
 }
 
 /**
@@ -200,20 +206,84 @@ export function testsInOrder(
   tree: readonly TaskNode[],
   records: ReadonlyMap<TaskId, TestRecord>,
   orders: ReadonlyMap<TaskId, readonly TaskId[]> = new Map(),
+  skippedSuite: BuildOptions['skippedSuite'] = 'each-test',
 ): TestRecord[] {
   const byId = new Map(tree.map((node) => [node.id, node]))
   const out: TestRecord[] = []
-  const visit = (node: TaskNode | undefined): void => {
+  /** Whether a test below `node` ended in a state other than skip: a test that ran is never folded away. */
+  const anyRan = (node: TaskNode): boolean => {
+    if (node.type === 'test') {
+      const state = records.get(node.id)?.result?.state
+      return state !== undefined && state !== 'skip' && state !== 'queued'
+    }
+    return node.children.some((child) => {
+      const below = byId.get(child)
+      return below !== undefined && anyRan(below)
+    })
+  }
+  const visit = (node: TaskNode | undefined, titles: readonly string[]): void => {
     if (node === undefined) return
     if (node.type === 'test') {
       const record = records.get(node.id)
       out.push(record ?? { task: node, result: undefined, startedAt: null })
       return
     }
-    for (const child of orders.get(node.id) ?? node.children) visit(byId.get(child))
+    if (
+      node.type === 'suite' &&
+      node.mode === 'skip' &&
+      skippedSuite === 'one-result' &&
+      !anyRan(node)
+    ) {
+      out.push(skippedSuiteRecord(node, [...titles, node.name]))
+      return
+    }
+    const below = node.type === 'suite' ? [...titles, node.name] : titles
+    for (const child of orders.get(node.id) ?? node.children) visit(byId.get(child), below)
   }
-  for (const node of tree) if (node.type === 'file') visit(node)
+  for (const node of tree) if (node.type === 'file') visit(node, [])
   return out
+}
+
+/**
+ * A suite skipped by its own modifier as one pending result titled with its name, as
+ * jest-light-runner reports a skipped child without walking into it (`worker-runner.js`
+ * `runTestBlock`).
+ */
+function skippedSuiteRecord(suite: SuiteTask, fullName: readonly string[]): TestRecord {
+  return {
+    task: {
+      type: 'test',
+      id: suite.id,
+      parentId: suite.parentId,
+      fileId: suite.fileId,
+      name: suite.name,
+      mode: 'skip',
+      location: suite.location,
+      tags: suite.tags,
+      meta: suite.meta,
+      fullName,
+      dupIndex: 0,
+      each: suite.each,
+      concurrent: false,
+      expectFail: false,
+      timeoutMs: 0,
+      retry: 0,
+      repeats: 0,
+    },
+    result: {
+      state: 'skip',
+      durationMs: 0,
+      startTime: 0,
+      errors: [],
+      retryErrors: [],
+      attempts: 1,
+      repeatIndex: 0,
+      assertions: 0,
+      passingAssertions: 0,
+      skipReason: 'modifier',
+    },
+    startedAt: null,
+  }
 }
 
 /** The shuffled child orders of a file: its suites' and its own. */
@@ -322,7 +392,10 @@ function withPerfStats(result: TestResult, file: FileEvents, options: BuildOptio
  */
 export function toTestResult(file: FileEvents, options: BuildOptions): TestResult {
   if (file.result.workerExit !== undefined) return discardedResult(file)
-  const tests = file.tree === undefined ? [] : testsInOrder(file.tree, file.records, ordersOf(file))
+  const tests =
+    file.tree === undefined
+      ? []
+      : testsInOrder(file.tree, file.records, ordersOf(file), options.skippedSuite)
   const assertionResults = tests.map((record) => toAssertionResult(record, options))
   const count = (status: Status): number =>
     assertionResults.filter((result) => result.status === status).length

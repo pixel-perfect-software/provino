@@ -252,6 +252,38 @@ describe('startWorker', () => {
     assert.deepEqual(texts, ['suite\n', '  hits: 1\n', 'two\n', 'hits: 1\n'])
   })
 
+  it('under orchestrator.console pass-through installs no capture and hands the file the console it found', async () => {
+    const original = (): boolean => true
+    const stream = { write: original }
+    const seen: { patched?: boolean; found?: boolean } = {}
+    const h = harness(
+      {
+        runFile: async ({ console }) => {
+          seen.patched = stream.write !== original
+          seen.found = console === globalThis.console
+          return undefined
+        },
+      },
+      { console: { streams: { stdout: stream, stderr: { write: original } } } },
+    )
+    onTestFinished(() => h.coordinator.close())
+    const passThrough = serializePolicy({
+      ...neutralPolicy,
+      orchestrator: { ...neutralPolicy.orchestrator, console: 'pass-through' },
+    })
+    h.coordinator.send({
+      t: 'start',
+      init: { ...init, config: { ...config, policy: passThrough } },
+    })
+    h.coordinator.send({ t: 'run', seq: 0, job: job('a') })
+    await h.until(h.fileDone(0))
+    assert.deepEqual(seen, { patched: false, found: true })
+    assert.deepEqual(
+      h.events().filter((event) => event.type === 'console'),
+      [],
+    )
+  })
+
   describe('fileDone.memoryBytes', () => {
     /** 160 MB of heap: garbage once the caller drops it. */
     function make160MB(): unknown[] {

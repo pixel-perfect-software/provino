@@ -73,6 +73,11 @@ export interface JestResultsOptions<Config extends ProjectConfigLike> {
   readonly projectConfigs: readonly Config[]
   /** The run only collects (`--collectTests`): each file's result is `makeCollectedTestResult`'s. */
   readonly collectOnly?: boolean
+  /**
+   * Each project's `report.skippedSuite`, in the order of `projectConfigs`: `one-result` reports a
+   * suite skipped by its own modifier as one pending result. Default: `each-test` for every project.
+   */
+  readonly skippedSuites?: readonly ('each-test' | 'one-result')[]
   /** The clock (`Date.now`), injected so a test can fix it. */
   readonly now?: () => number
 }
@@ -167,6 +172,8 @@ export function createJestResults<Config extends ProjectConfigLike>(
   const failureBlocks = new Map<TaskId, readonly JestFailureBlock[]>()
   const contexts = new Map<Config, TestContext<Config>>()
 
+  const skippedSuiteOf = (info: FileInfo): 'each-test' | 'one-result' =>
+    options.skippedSuites?.[info.projectIndex ?? 0] ?? 'each-test'
   const configOf = (info: FileInfo): Config => {
     const config = projectConfigs[info.projectIndex ?? 0] ?? projectConfigs[0]
     if (config === undefined) throw new Error('createJestResults needs a project config')
@@ -330,6 +337,7 @@ export function createJestResults<Config extends ProjectConfigLike>(
         ...(config.slowTestThreshold === undefined
           ? {}
           : { slowTestThreshold: config.slowTestThreshold }),
+        skippedSuite: skippedSuiteOf(info),
       }
       const events: FileEvents = {
         info,
@@ -349,7 +357,9 @@ export function createJestResults<Config extends ProjectConfigLike>(
       const stack = { noStackTrace: globalConfig.noStackTrace }
       // The messages go with the assertions by position: two tests can share a full name.
       const ordered =
-        file.tree === undefined ? [] : testsInOrder(file.tree, file.records, ordersOf(events))
+        file.tree === undefined
+          ? []
+          : testsInOrder(file.tree, file.records, ordersOf(events), build.skippedSuite)
       for (const [index, assertion] of testResult.testResults.entries()) {
         const errors = ordered[index]?.result?.retryErrors ?? []
         if (errors.length === 0) continue

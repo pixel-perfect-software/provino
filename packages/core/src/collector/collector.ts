@@ -183,11 +183,17 @@ export class Collector {
     const parent = this.#target('test')
     if (parent === undefined) return
     const { policy } = this.#config
-    const fn = spec.fn
+    let fn = spec.fn
     const inherited = parent.options
-    const declared = this.#declare(spec.flags, spec.options, inherited, fn)
+    let declared = this.#declare(spec.flags, spec.options, inherited, fn)
     if (declared === 'todo' && fn !== undefined && policy.collect.todoWithFn === 'throw') {
       throw new CoreError('CORE_TODO_WITH_FN', 'Todo must be called with only a description.')
+    }
+    // `collect.todo: 'empty-test'`: a todo is a test whose body is an empty function, so it runs
+    // between the hooks and passes.
+    if (declared === 'todo' && policy.collect.todo === 'empty-test') {
+      declared = undefined
+      fn = emptyTodoBody
     }
     if (fn !== undefined && typeof fn !== 'function') {
       throw new CoreError(
@@ -720,3 +726,6 @@ export function formatName(name: unknown): string {
   if (typeof name === 'function') return name.name
   return String(name)
 }
+
+/** The body a todo runs under `collect.todo: 'empty-test'` (jest-circus gives a todo `() => {}`). */
+function emptyTodoBody(): void {}

@@ -189,6 +189,8 @@ export const jestPolicy: PolicyOverrides = {
       nestedInTest: 'fail-test',
       // research: track-05 L57 (runtime corpus `collection-todo-with-fn` agrees)
       todoWithFn: 'throw',
+      // jest-circus reports a todo as `todo` and never calls it (`cli/report-todo-only`).
+      todo: 'todo',
       // research: jest-each 30.5 registers one failing test for a bad table (B07 review)
       eachTableError: 'failing-test',
     },
@@ -489,6 +491,8 @@ export const jestPolicy: PolicyOverrides = {
     noTestsFile: 'fail',
     // Jest's BufferedConsole keeps the call site of every entry (`cli/report-default`).
     consoleOrigin: 'stack',
+    // jest-runner buffers every console call for the reporters (`cli/report-default`).
+    console: 'capture',
     // jest-util's `installCommonGlobals` gives every file its own copy of `process`: a later file
     // in the worker sees none of an earlier one's listeners or `env` changes
     // (`env/process-per-file-listeners`, `env/process-per-file-env`).
@@ -564,6 +568,8 @@ export const jestPolicy: PolicyOverrides = {
     failureTitleBullet: '  ● ',
     // research: track-11 L522
     resultStatusSkipped: 'pending',
+    // jest-circus reports each test of a skipped describe (`policy/core-outcomes`).
+    skippedSuite: 'each-test',
   },
   coverage: {
     // research: track-08 L517

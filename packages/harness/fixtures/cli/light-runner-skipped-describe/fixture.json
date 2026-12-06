@@ -1,0 +1,17 @@
+{
+  "description": "A project whose Jest config names `runner: 'jest-light-runner'` and a file with a `describe.skip` inside a `describe`, an `xdescribe` at the top and a `test.skip`. The light runner reports a skipped child as one `pending` result titled with its own name and never walks into it, so each skipped describe is one pending result, whatever it holds (two tests and a nested describe, or one test), under its parent's titles. Read by `provino`'s `jest-light-runner.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "runner": "jest-light-runner"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

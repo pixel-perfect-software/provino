@@ -108,6 +108,7 @@ export const vitestPolicy: PolicyOverrides = {
       emptyDescribe: 'fail-suite',
       nestedInTest: 'throw',
       todoWithFn: 'todo',
+      todo: 'todo',
       // Vitest drops an incomplete trailing row.
       eachTableError: 'lenient',
     },
@@ -253,6 +254,8 @@ export const vitestPolicy: PolicyOverrides = {
     noTestsFile: 'fail-unless-pass-with-no-tests',
     // Not recorded yet (T11.16): no call site is kept.
     consoleOrigin: 'none',
+    // Vitest reports every console call to its reporters (`onUserConsoleLog`).
+    console: 'capture',
     // Vitest 5.0.5's node environment (`integrations/env/node.ts`) builds no global, so a test sees
     // its worker's own `process`; not recorded yet (T11.16).
     processObject: 'shared',
@@ -308,6 +311,8 @@ export const vitestPolicy: PolicyOverrides = {
     // Not recorded for Vitest yet (T11.16); the neutral reporters list a file's tests on request only.
     listTestsForSingleFile: false,
     resultStatusSkipped: 'skipped',
+    // Vitest reports each test of a skipped suite (`policy/core-outcomes`).
+    skippedSuite: 'each-test',
   },
   coverage: {
     thresholdGrouping: 'all-files',

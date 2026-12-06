@@ -82,11 +82,30 @@ const COMPATIBILITY_GAPS =
  * (`timeouts.perCall: 'ignore'`). Node loads every module, so no mock or name-mapping rule reaches
  * a shared package: both reach keys are off, which keeps the loader from walking the package graph
  * for them. Speed and compat agree: the native load skips the transform and the registry.
+ *
+ * It imports the files into its worker as they are, so a file's `process` is the worker's own
+ * (`orchestrator.processObject: 'shared'`: an env variable a test sets reaches Node's own colour
+ * detection), and it installs no console capture, so what a file writes goes straight to the
+ * worker's streams and no reporter hears of it (`orchestrator.console: 'pass-through'`). It skips
+ * only a child whose mode is `skip`: a todo runs as jest-circus's empty function between the hooks
+ * and passes (`core.collect.todo: 'empty-test'`), and a skipped describe is one pending result under
+ * its own name, never walked into (`report.skippedSuite: 'one-result'`). Speed and compat agree
+ * again: no copy of `process` and no capture to make.
  */
 const LIGHT_RUNNER_POLICY = {
   module: { engine: 'native', mocksReachShared: false, mappersReachShared: false },
-  core: { timeouts: { test: 0, hook: 0, perCall: 'ignore' } },
-  orchestrator: { isolationDefault: { default: 'none', byEnvironment: {} } },
+  core: {
+    timeouts: { test: 0, hook: 0, perCall: 'ignore' },
+    collect: { todo: 'empty-test' },
+    // A skipped describe is one pending result, never walked into: a `.only` below it never runs.
+    focus: { insideSkip: 'skipped' },
+  },
+  orchestrator: {
+    isolationDefault: { default: 'none', byEnvironment: {} },
+    processObject: 'shared',
+    console: 'pass-through',
+  },
+  report: { skippedSuite: 'one-result' },
 } as const satisfies PolicyOverrides
 
 /** The keys a project may set that nothing applies yet, each with whether this project set it. */
@@ -343,7 +362,7 @@ export function jestProjectToNeutral(
       // `globalConfig.testTimeout`: the one value is the default of tests and of hooks. The light
       // runner reads neither.
       ...(profile === 'light'
-        ? { timeouts: LIGHT_RUNNER_POLICY.core.timeouts }
+        ? LIGHT_RUNNER_POLICY.core
         : project.testTimeout === undefined
           ? {}
           : {
@@ -370,10 +389,9 @@ export function jestProjectToNeutral(
         failure: globalConfig.testFailureExitCode,
         unhandled: globalConfig.testFailureExitCode,
       },
-      ...(profile === 'light'
-        ? { isolationDefault: LIGHT_RUNNER_POLICY.orchestrator.isolationDefault }
-        : {}),
+      ...(profile === 'light' ? LIGHT_RUNNER_POLICY.orchestrator : {}),
     },
+    ...(profile === 'light' ? { report: LIGHT_RUNNER_POLICY.report } : {}),
     snapshot: {
       serializers: [...project.snapshotSerializers],
       // `prettierPath` as jest-config resolved it (a path, or `null`: Jest's default is optional,

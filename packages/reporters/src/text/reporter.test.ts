@@ -872,3 +872,58 @@ describe('colour', () => {
     )
   })
 })
+
+describe('report.skippedSuite', () => {
+  const FILE: FileSpec = {
+    path: 'skipped.test.ts',
+    skippedSuites: [['outer', 'skipped']],
+    tests: [
+      { path: ['outer', 'skipped', 'first'], state: 'skip' },
+      { path: ['outer', 'skipped', 'nested', 'second'], state: 'skip' },
+      { path: ['outer', 'runs'] },
+      { path: ['a skipped test'], state: 'skip' },
+    ],
+  }
+  const totals = (text: string): string | undefined =>
+    text.split('\n').find((line) => line.startsWith('Tests:'))
+
+  test('each-test counts every test under a skipped describe', async () => {
+    const text = await written(defaultReporter, [FILE])
+    assert.equal(totals(text), 'Tests:       3 skipped, 1 passed, 4 total')
+  })
+
+  test('one-result counts a skipped describe once, whatever it holds', async () => {
+    const text = await written(defaultReporter, [FILE], {
+      report: { ...REPORT, skippedSuite: 'one-result' },
+    })
+    assert.equal(totals(text), 'Tests:       2 skipped, 1 passed, 3 total')
+  })
+
+  test('one-result counts an empty skipped describe as one pending test, as --json does', async () => {
+    const text = await written(
+      defaultReporter,
+      [{ path: 'empty.test.ts', skippedSuites: [['later']], tests: [{ path: ['runs'] }] }],
+      { report: { ...REPORT, skippedSuite: 'one-result' } },
+    )
+    assert.equal(totals(text), 'Tests:       1 skipped, 1 passed, 2 total')
+  })
+
+  test('one-result never folds a skipped describe whose test ran: each test is counted as it ended', async () => {
+    const text = await written(
+      defaultReporter,
+      [
+        {
+          path: 'ran.test.ts',
+          skippedSuites: [['outer', 'skipped']],
+          tests: [
+            { path: ['outer', 'skipped', 'ran and failed'], state: 'fail' },
+            { path: ['outer', 'skipped', 'not run'], state: 'skip' },
+            { path: ['outer', 'runs'] },
+          ],
+        },
+      ],
+      { report: { ...REPORT, skippedSuite: 'one-result' } },
+    )
+    assert.equal(totals(text), 'Tests:       1 failed, 1 skipped, 1 passed, 3 total')
+  })
+})

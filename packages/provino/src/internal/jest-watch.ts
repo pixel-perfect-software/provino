@@ -235,6 +235,7 @@ export async function runJestWatch(command: JestWatchCommand): Promise<number> {
       ...(collecting ? { collectOnly: true } : {}),
       globalConfig: config,
       projectConfigs: configs,
+      skippedSuites: projects.map((resolved) => resolved.policy.report.skippedSuite),
     })
     const none = perProject.every((files) => files.length === 0)
     if (collecting && none) {

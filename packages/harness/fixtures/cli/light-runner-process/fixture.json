@@ -1,0 +1,17 @@
+{
+  "description": "A project whose Jest config names `runner: 'jest-light-runner'`. The light runner imports each test file into its worker as it is, so the file's `process` is the worker's own: `globalThis.process` is `node:process`, a variable set through it is the worker's, and `FORCE_COLOR` set to an empty string reaches Node's own colour detection (`util.styleText` paints). Each test's title says what the file saw as it loaded. Read by `provino`'s `jest-light-runner.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "runner": "jest-light-runner"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

@@ -855,6 +855,7 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
         ...(collecting ? { collectOnly: true } : {}),
         globalConfig: read.globalConfig,
         projectConfigs: selectedConfigs,
+        skippedSuites: projects.map((resolved) => resolved.policy.report.skippedSuite),
       })
     const results =
       collecting || read.globalConfig.json || read.globalConfig.testResultsProcessor !== undefined

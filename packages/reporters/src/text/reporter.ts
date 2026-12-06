@@ -9,14 +9,17 @@ import type {
   TaskId,
   TaskNode,
   TaskState,
+  TestTask,
   TextStyle,
 } from '@provino/types'
 import { DEFAULT_COLUMNS } from '../environment.ts'
 import {
   createCollector,
   type FileRecord,
+  foldedSuiteOf,
   outcomeOf,
   recordRootOrder,
+  skippedSuiteGroups,
 } from '../internal/collect.ts'
 import type { TextSink } from '../sink.ts'
 import { createStyle } from '../style.ts'
@@ -225,6 +228,15 @@ export function createTextReporter(mode: TextMode, options: HostTextReporterOpti
   let listing = lists(0)
   const files = zeroCounts()
   const tests = zeroCounts()
+  /**
+   * Whether a test sits below a suite its own modifier skipped under `report.skippedSuite:
+   * 'one-result'`: such tests are tallied at `file:end`, from the collected tree (one skip a suite
+   * none of whose tests ran, else each test as it ended).
+   */
+  const underSkippedSuite = (fileId: TaskId, test: TestTask | undefined): boolean =>
+    report.skippedSuite === 'one-result' &&
+    test !== undefined &&
+    foldedSuiteOf(record.files.get(fileId)?.tasks ?? [], test) !== undefined
   /** How many files `run:start` announced; more than `files.total` when the run ended early (bail). */
   let queued = 0
   // Whether the last thing printed ended in a blank line, so the totals don't add a second.
@@ -387,7 +399,7 @@ export function createTextReporter(mode: TextMode, options: HostTextReporterOpti
       collect['task:end'](task, event)
       if (task.type !== 'test' || event.type !== 'test-end') return undefined
       const { state } = event.result
-      tally(tests, state)
+      if (!underSkippedSuite(task.fileId, task)) tally(tests, state)
       if (state === 'queued' || state === 'running') return undefined
       return dots?.mark(state)
     },
@@ -400,7 +412,12 @@ export function createTextReporter(mode: TextMode, options: HostTextReporterOpti
       // Only the first late error moves the test between the counts: it is the failure itself.
       if (entry?.late.get(event.ownerId)?.length !== 1) return
       // Only a test that passed moves from the passed count to the failed one.
-      if (entry.results.get(event.ownerId)?.state === 'pass') passedToFailed(tests)
+      if (
+        entry.results.get(event.ownerId)?.state === 'pass' &&
+        !underSkippedSuite(file.fileId, entry.tests.get(event.ownerId))
+      ) {
+        passedToFailed(tests)
+      }
     },
 
     async 'file:end'(result) {
@@ -410,8 +427,25 @@ export function createTextReporter(mode: TextMode, options: HostTextReporterOpti
       // A file failed whole after its tests ended (its inline snapshots could not be written):
       // none of its tests count, as Jest's summary has it.
       if (result.resultsDiscarded === true) {
-        for (const ended of entry?.results.values() ?? []) {
-          untally(tests, ended.state)
+        for (const [id, ended] of entry?.results ?? []) {
+          if (!underSkippedSuite(fileId, entry?.tests.get(id))) untally(tests, ended.state)
+        }
+      } else if (entry !== undefined && report.skippedSuite === 'one-result') {
+        // Each outermost skipped suite is one skipped result, empty ones too, unless a test below
+        // it ran: then each of its tests is counted as it ended.
+        for (const group of skippedSuiteGroups(entry.tasks, entry.results)) {
+          if (!group.ran) {
+            tally(tests, 'skip')
+            continue
+          }
+          for (const test of group.tests) {
+            const state = entry.results.get(test.id)?.state
+            if (state === undefined) continue
+            tally(
+              tests,
+              state === 'pass' && (entry.late.get(test.id)?.length ?? 0) > 0 ? 'fail' : state,
+            )
+          }
         }
       }
       if (entry !== undefined) recordRootOrder(entry, result)
