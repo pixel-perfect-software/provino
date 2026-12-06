@@ -231,6 +231,9 @@ export const neutralPolicy: Policy = deepFreeze({
     // Ours (speed): a shared package that patches a global or builtin export stays shared too; a
     // native project turns it on (`nativeModulePolicy`, D221).
     reevaluatePatchingExternals: false,
+    // Ours (speed): a module reset evaluates only the project's own modules again; a package in
+    // node_modules keeps the instance the worker loaded.
+    resetReachesExternals: false,
     // Ours: a frame keeps the name V8 gave it.
     stackFrameNames: 'engine',
     // Ours: a stack keeps every frame, Provino's own included.

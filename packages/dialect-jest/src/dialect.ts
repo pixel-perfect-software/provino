@@ -334,6 +334,10 @@ export const jestPolicy: PolicyOverrides = {
     // `ecosystem/msw-node` (jest-runtime evaluates a package again on every file's fresh global, so
     // a key its load added or replaced is there in each file; B23f, D149 as amended, DV151).
     reevaluatePatchingExternals: true,
+    // Recorded, Jest 30.5.2: `module/reset-modules-externals` (jest-runtime's registry holds
+    // node_modules packages, and `resetModules` and `isolateModules` reach them: a package is
+    // evaluated again with fresh state; D262). Compat; the faster option keeps them shared.
+    resetReachesExternals: true,
     // jest-source-map names a frame after the map's name at its own position (`cli/failure-frames`).
     stackFrameNames: 'mapped-name',
     // A project's stack walk meets none of the runner's frames below its code (`cli/stack-runner-frames`).
