@@ -202,8 +202,23 @@ export interface FileState {
   registrationTarget?: (() => LifecycleRef | undefined) | undefined
   /** Under `focus.scope: 'file'`: whether a `.only` narrowed the file, as `finalize` found. */
   focused?: boolean
+  /**
+   * What a registration made while the file runs looks up, built on the first one: the file's
+   * suites (no suite is added after collection) and how many of its tests have each full name
+   * (`\0`-joined), which every joined test adds itself to. Each lookup is then one step, not a
+   * walk of the whole tree.
+   */
+  joinIndex?: JoinIndex
   /** This file's suites by handle (`LazyHost.addHook` finds its suite here). */
   readonly suites: WeakMap<SuiteHandle, SuiteNode>
+}
+
+/** `FileState.joinIndex`. */
+export interface JoinIndex {
+  /** Each suite of the file, keyed by itself, so a ref an environment hands back finds its node. */
+  readonly suites: ReadonlyMap<unknown, SuiteNode>
+  /** How many of the file's tests have each full name, `\0`-joined. */
+  readonly names: Map<string, number>
 }
 
 /**

@@ -37,7 +37,7 @@ import {
   type StackMarker,
   TEST_FILE_FRAMES,
 } from './location.ts'
-import { isOpen, newSuiteNode, walk } from './nodes.ts'
+import { isOpen, joinIndexOf, newSuiteNode } from './nodes.ts'
 import { type RetryOption, retryOf } from './retry.ts'
 
 /**
@@ -489,9 +489,7 @@ export class Collector {
     if (file === undefined || !file.collected) return undefined
     const ref = file.registrationTarget?.()
     if (ref === undefined || ref.type !== 'suite') return undefined
-    const suite = walk(file.root).find(
-      (node): node is SuiteNode => node.type === 'suite' && node === ref,
-    )
+    const suite = joinIndexOf(file).suites.get(ref)
     if (suite === undefined || suite.started === true || suite.task === undefined) return undefined
     return suite
   }
