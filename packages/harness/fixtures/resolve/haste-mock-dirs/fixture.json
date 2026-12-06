@@ -1,0 +1,19 @@
+{
+  "description": "A file under any `__mocks__` directory below the roots, not only `<rootDir>/__mocks__`, is the manual mock of its path under `__mocks__`: Jest serves it for a bare require of that name with no mock call (a deep path, a name an installed package has, a name beside a user module, a directory's `index`), a relative require of the user module stays real, and `jest.unmock` of the name gives the real package.",
+  "runners": ["jest"],
+  "packages": {
+    "installed-pkg": {
+      "package.json": "{ \"name\": \"installed-pkg\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n",
+      "index.js": "exports.who = 'real-installed'\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "sortStdout": true,
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|Expected|Received|duplicate|  \\* ",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

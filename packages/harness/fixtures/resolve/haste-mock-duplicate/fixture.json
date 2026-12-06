@@ -1,0 +1,13 @@
+{
+  "description": "Two files under different `__mocks__` directories with one path under `__mocks__` are a duplicate manual mock: Jest warns with both paths, and a bare require still gets one of them.",
+  "runners": ["jest"],
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "sortStdout": true,
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|Expected|Received|duplicate|share their name|  \\* ",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
