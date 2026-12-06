@@ -580,7 +580,7 @@ export class Registry {
     evaluated?: () => void,
   ): Promise<object> {
     const host = this.#state.host
-    if (host !== null) await prepareHosted(this.#state, host, specifier, importer)
+    if (host !== null) await prepareHosted(this.#state, host, specifier, importer, true)
     const target = this.#maybeInline(
       resolveRunnerTarget(this.#state, specifier, importer, 'import'),
       true,

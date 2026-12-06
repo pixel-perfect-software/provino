@@ -360,13 +360,15 @@ export function hostAwareResolver(host: HostState, resolver: Resolver): Resolver
  * virtual or `\0` id is a user module the host owns), then, for the user module the edge leads to,
  * its `load` (else the file) through its `transform`. `resolveOrMissing` and `recordFor` read the
  * answers. Only called with a host: a caller checks `state.host` first, so a run without one pays
- * no `await` for it.
+ * no `await` for it. `runner` is the runner's own load (a test or setup file): a specifier the host
+ * declines then prepares the file `resolveRunnerTarget` loads, not the resolver's alias of it.
  */
 export async function prepareHosted(
   state: Records,
   hosted: HostState,
   specifier: string,
   importer: string,
+  runner = false,
 ): Promise<void> {
   if (specifier.startsWith(DATA)) return
   let byImporter = hosted.targets.get(importer)
@@ -393,7 +395,15 @@ export async function prepareHosted(
     }
     byImporter.set(specifier, target)
   }
-  const found = target ?? resolveOrMissing(state, specifier, importer, 'import')
+  let found: Target
+  if (target !== null) found = target
+  else if (runner) {
+    try {
+      found = resolveRunnerTarget(state, specifier, importer, 'import')
+    } catch {
+      found = resolveOrMissing(state, specifier, importer, 'import')
+    }
+  } else found = resolveOrMissing(state, specifier, importer, 'import')
   if (found.kind === 'user') await prepareSource(state, hosted, found.id, importer)
 }
 
@@ -822,7 +832,7 @@ export function resolveRunnerTarget(
 ): Found {
   if (isAbsolute(specifier) && state.host?.targets.get(importer)?.get(specifier) == null) {
     try {
-      if (statSync(specifier).isFile()) {
+      if (statSync(specifier, { throwIfNoEntry: false })?.isFile() === true) {
         const path = realpathSync(specifier)
         return specifier.endsWith('.node') || isExternal(state, path)
           ? { kind: 'external', path }
