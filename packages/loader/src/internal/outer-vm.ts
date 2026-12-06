@@ -6,6 +6,12 @@
 // imports `node:vm` itself and never meets this object.
 import * as nodeVm from 'node:vm'
 
+/**
+ * The registered key under which an installed console capture's front console holds the console it
+ * replaced (`packages/orchestrator/src/worker/console.ts`).
+ */
+const REPLACED_CONSOLE: unique symbol = Symbol.for('provino.console.replaced')
+
 /** The worker global's own string-keyed properties, read when the loader is made. */
 export type GlobalSeed = ReadonlyMap<string, PropertyDescriptor>
 
@@ -15,11 +21,23 @@ export type GlobalSeed = ReadonlyMap<string, PropertyDescriptor>
  */
 const READ_ON_USE: ReadonlySet<string> = new Set(['localStorage', 'sessionStorage'])
 
+/** An accessor descriptor whose getter and setter run on the worker's global. */
+function bindToWorker(descriptor: PropertyDescriptor): PropertyDescriptor {
+  const { get, set } = descriptor
+  if (get === undefined && set === undefined) return descriptor
+  const bound: PropertyDescriptor = { ...descriptor }
+  if (get !== undefined) bound.get = () => get.call(globalThis)
+  if (set !== undefined) bound.set = (value: unknown) => set.call(globalThis, value)
+  return bound
+}
+
 /**
  * Reads the worker's global as it is now. A plain getter is kept as it is (Node's lazy globals load
- * on first read). One with a setter is read now: Node's `process`, `Buffer` and `performance` keep
+ * on first read), bound to the worker's global, since the outer context's own global is not the
+ * `this` Node's getter accepts (`crypto`). One with a setter is read now: Node's `process`, `Buffer` and `performance` keep
  * their value in a closure the setter writes, so an environment that assigns its own `process`
- * would change what the copied getter answers.
+ * would change what the copied getter answers. `console` is the one the console capture replaced,
+ * so the outer context's output goes to the terminal and not into a test's console entries.
  */
 export function readGlobalSeed(): GlobalSeed {
   const seed = new Map<string, PropertyDescriptor>()
@@ -27,10 +45,15 @@ export function readGlobalSeed(): GlobalSeed {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
     if (descriptor === undefined) continue
     const { get, set } = descriptor
+    if (key === 'console' && 'value' in descriptor) {
+      const replaced: unknown = Reflect.get(Object(descriptor.value), REPLACED_CONSOLE)
+      seed.set(key, replaced === undefined ? descriptor : { ...descriptor, value: replaced })
+      continue
+    }
     seed.set(
       key,
       get === undefined || set === undefined || READ_ON_USE.has(key)
-        ? descriptor
+        ? bindToWorker(descriptor)
         : {
             value: get.call(globalThis),
             writable: true,
@@ -93,5 +116,7 @@ export function createOuterVm(seed: GlobalSeed): typeof nodeVm {
       params,
       options?.parsingContext === undefined ? { ...options, parsingContext: outer() } : options,
     )
-  return { ...nodeVm, Script, runInThisContext, compileFunction } as typeof nodeVm
+  // `import *` carries a `default` key naming Node's real `vm`, which `require('vm')` doesn't have.
+  const { default: _default, ...members } = nodeVm as typeof nodeVm & { default?: unknown }
+  return { ...members, Script, runInThisContext, compileFunction } as typeof nodeVm
 }

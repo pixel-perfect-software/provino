@@ -20,7 +20,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 26,
+            "line": 29,
             "column": 1
           }
         },
@@ -36,7 +36,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 27,
+            "line": 30,
             "column": 1
           }
         },
@@ -52,7 +52,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 28,
+            "line": 31,
             "column": 1
           }
         },
@@ -68,7 +68,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 29,
+            "line": 32,
             "column": 1
           }
         },
@@ -84,7 +84,23 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 30,
+            "line": 33,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "crypto there is object, its console is the test's: false, vm has a default key: true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 34,
             "column": 1
           }
         },
@@ -100,7 +116,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 31,
+            "line": 35,
             "column": 1
           }
         },
@@ -116,7 +132,7 @@
           "errors": [],
           "passingAssertions": 2,
           "location": {
-            "line": 33,
+            "line": 37,
             "column": 1
           }
         },
@@ -132,7 +148,7 @@
           "errors": [],
           "passingAssertions": 1,
           "location": {
-            "line": 47,
+            "line": 51,
             "column": 1
           }
         }
@@ -154,7 +170,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 28,
+            "line": 31,
             "column": 1
           }
         },
@@ -170,7 +186,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 29,
+            "line": 32,
             "column": 1
           }
         },
@@ -186,7 +202,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 30,
+            "line": 33,
             "column": 1
           }
         },
@@ -202,7 +218,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 31,
+            "line": 34,
             "column": 1
           }
         },
@@ -218,7 +234,23 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 32,
+            "line": 35,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "crypto there is object, its console is the test's: false, vm has a default key: false"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 36,
             "column": 1
           }
         },
@@ -234,7 +266,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 33,
+            "line": 37,
             "column": 1
           }
         },
@@ -250,7 +282,7 @@
           "errors": [],
           "passingAssertions": 2,
           "location": {
-            "line": 35,
+            "line": 39,
             "column": 1
           }
         },
@@ -266,7 +298,7 @@
           "errors": [],
           "passingAssertions": 1,
           "location": {
-            "line": 49,
+            "line": 53,
             "column": 1
           }
         }
@@ -292,19 +324,19 @@
   "success": true,
   "observed": {
     "exitCode": 0,
-    "stderr": "Test Suites: 2 passed, 2 total\nTests:       16 passed, 16 total",
+    "stderr": "Test Suites: 2 passed, 2 total\nTests:       18 passed, 18 total",
     "json": {
       ".harness-out/jest.json": {
         "numFailedTestSuites": 0,
         "numFailedTests": 0,
         "numPassedTestSuites": 2,
-        "numPassedTests": 16,
+        "numPassedTests": 18,
         "numPendingTestSuites": 0,
         "numPendingTests": 0,
         "numRuntimeErrorTestSuites": 0,
         "numTodoTests": 0,
         "numTotalTestSuites": 2,
-        "numTotalTests": 16,
+        "numTotalTests": 18,
         "openHandles": [],
         "snapshot": {
           "added": 0,
@@ -337,7 +369,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 26
+                  "line": 29
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -356,7 +388,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 27
+                  "line": 30
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -375,7 +407,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 28
+                  "line": 31
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -394,7 +426,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 29
+                  "line": 32
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -413,7 +445,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 30
+                  "line": 33
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -428,11 +460,30 @@
                 "failing": false,
                 "failureDetails": [],
                 "failureMessages": [],
+                "fullName": "crypto there is object, its console is the test's: false, vm has a default key: true",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 34
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "crypto there is object, its console is the test's: false, vm has a default key: true",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
                 "fullName": "compileFunction compiles there: undefined, globalThis is the test's: false; with a parsingContext: number",
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 31
+                  "line": 35
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -451,7 +502,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 33
+                  "line": 37
                 },
                 "numPassingAsserts": 2,
                 "retryMessages": [],
@@ -470,7 +521,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 47
+                  "line": 51
                 },
                 "numPassingAsserts": 1,
                 "retryMessages": [],
@@ -499,7 +550,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 28
+                  "line": 31
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -518,7 +569,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 29
+                  "line": 32
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -537,7 +588,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 30
+                  "line": 33
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -556,7 +607,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 31
+                  "line": 34
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -575,7 +626,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 32
+                  "line": 35
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -590,11 +641,30 @@
                 "failing": false,
                 "failureDetails": [],
                 "failureMessages": [],
+                "fullName": "crypto there is object, its console is the test's: false, vm has a default key: false",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 36
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "crypto there is object, its console is the test's: false, vm has a default key: false",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
                 "fullName": "compileFunction compiles there: undefined, globalThis is the test's: false; with a parsingContext: number",
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 33
+                  "line": 37
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -613,7 +683,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 35
+                  "line": 39
                 },
                 "numPassingAsserts": 2,
                 "retryMessages": [],
@@ -632,7 +702,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 49
+                  "line": 53
                 },
                 "numPassingAsserts": 1,
                 "retryMessages": [],

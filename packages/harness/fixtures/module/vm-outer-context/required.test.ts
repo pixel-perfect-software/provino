@@ -20,6 +20,9 @@ const globalIsItsGlobal = vm.runInThisContext('global === globalThis')
 const script = new vm.Script('typeof it')
 const scriptResult = script.runInThisContext()
 const scriptIsScript = script instanceof vm.Script
+const typeOfCrypto = vm.runInThisContext('typeof crypto')
+const sameConsole = vm.runInThisContext('console') === console
+const hasDefault = Object.keys(vm).includes('default')
 const compiled = vm.compileFunction('return [typeof it, globalThis]')() as [string, unknown]
 const inParsingContext = vm.compileFunction('return typeof marker', [], {
   parsingContext: vm.createContext({ marker: 1 }),
@@ -30,6 +33,7 @@ test(`typeof process there is ${typeOfProcess}, Buffer ${typeOfBuffer}, setTimeo
 test(`its Array is the test's: ${sameArray}, its process: ${sameProcess}, its globalThis: ${sameGlobal}`, () => {})
 test(`global there is its own globalThis: ${globalIsItsGlobal}`, () => {})
 test(`a vm.Script runs there: ${scriptResult}, and is a vm.Script: ${scriptIsScript}`, () => {})
+test(`crypto there is ${typeOfCrypto}, its console is the test's: ${sameConsole}, vm has a default key: ${hasDefault}`, () => {})
 test(`compileFunction compiles there: ${compiled[0]}, globalThis is the test's: ${compiled[1] === globalThis}; with a parsingContext: ${inParsingContext}`, () => {})
 
 test("Object.assign onto global there leaves the test's it alone", () => {
