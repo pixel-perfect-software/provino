@@ -6,6 +6,7 @@ export type * from '@provino/env-shared'
 export {
   callerFileName,
   leakReport,
+  linkWindowImpl,
   linkWindowRoots,
   linkWindowToJSON,
   populateGlobal,
