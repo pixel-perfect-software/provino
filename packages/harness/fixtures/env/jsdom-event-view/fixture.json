@@ -1,0 +1,17 @@
+{
+  "description": "Whether a jsdom file can make a UI event with the window as its `view` (`new MouseEvent('click', { view: window })`, as a test that simulates a link click does), and what the window is: each title holds what the test saw, or the error's class when it threw. jsdom's `UIEvent` checks the view through the window's own implementation symbol (`living/events/UIEvent-impl.js`). Under Jest 30.5.2 the global is the window.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "jsdom"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

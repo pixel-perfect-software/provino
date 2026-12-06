@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   callerFileName,
   leakReport,
+  linkWindowImpl,
   linkWindowRoots,
   linkWindowToJSON,
   type Populated,
@@ -148,6 +149,16 @@ const NODE_FETCH_GLOBALS: readonly string[] = ['fetch', 'Request', 'Response', '
  * by anyone while a window replaces it.
  */
 const NODE_INTERNAL_GLOBALS: readonly string[] = ['File']
+
+/**
+ * Globals the worker has that a window file takes from the window. The window's own names a global
+ * already holds are not copied unless listed, and Node's `AbortController` and `AbortSignal` keep
+ * their listeners under enumerable symbol keys, so `toEqual` tells a request's signal with a
+ * listener from a fresh one where jsdom's are equal (`env/jsdom-abort-signal`). In Jest the window
+ * is the test's global and these are its own. The window's `URL`, `URLSearchParams` and `Headers`
+ * are its own in Jest too (the same recording) and are not listed until a test needs them.
+ */
+const WINDOW_OWN_GLOBALS: readonly string[] = ['AbortController', 'AbortSignal']
 
 /** Takes each of Node's fetch globals the window lacks off the worker's global, for the file. */
 function hideNodeFetch(window: object): void {
@@ -296,6 +307,12 @@ async function setUpJest(
       // `Response.formData()` make their files with the global `File`, Node's there
       // (`env/jsdom-node-blob-form-data`).
       nodeInternalKeys: NODE_INTERNAL_GLOBALS,
+      ...(isWindow
+        ? { additionalKeys: WINDOW_OWN_GLOBALS.filter((key) => key in environment.global) }
+        : {}),
+      // jsdom's `event` and the window's other replaceable getters stay live once a test puts back
+      // a descriptor it saved before assigning (`env/jsdom-window-event-restore`).
+      replaceableAccessors: isWindow,
     })
     if (isWindow) {
       hideNodeFetch(environment.global)
@@ -307,6 +324,8 @@ async function setUpJest(
     if (isWindow && context.windowIntrinsics === 'worker') {
       linkWindowRoots(globalThis, environment.global)
       linkWindowToJSON(globalThis, environment.global)
+      // jsdom takes the global for its window as a UI event's `view` (`env/jsdom-event-view`).
+      linkWindowImpl(globalThis, environment.global)
     }
     // Jest's environments give each file a copy of `process` (jest-util's `installCommonGlobals`),
     // which `populateGlobal` doesn't carry over: the worker already has a `process`. Through the
