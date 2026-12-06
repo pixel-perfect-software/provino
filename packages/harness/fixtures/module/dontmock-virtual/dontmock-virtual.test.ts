@@ -21,6 +21,21 @@ test('dontMock of a virtual relative name is read against this file', () => {
   expect(() => require('./not-on-disk')).toThrow(MISSING)
 })
 
+test('doMock of a virtual name after a virtual mock replaces the factory', () => {
+  jest.mock('virtual-domock-name', () => ({ who: 'first' }), { virtual: true })
+  expect(() => jest.doMock('virtual-domock-name', () => ({ who: 'second' }))).not.toThrow()
+  jest.resetModules()
+  expect((require('virtual-domock-name') as { who: string }).who).toBe('second')
+})
+
+test('doMock after dontMock of a virtual name is accepted too', () => {
+  jest.mock('virtual-redo-name', () => ({ who: 'first' }), { virtual: true })
+  jest.dontMock('virtual-redo-name')
+  expect(() => jest.doMock('virtual-redo-name', () => ({ who: 'again' }))).not.toThrow()
+  jest.resetModules()
+  expect((require('virtual-redo-name') as { who: string }).who).toBe('again')
+})
+
 test('dontMock of a name nothing registered still fails', () => {
   expect(() => jest.dontMock('never-registered-name')).toThrow(MISSING)
 })

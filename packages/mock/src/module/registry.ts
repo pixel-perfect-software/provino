@@ -450,11 +450,11 @@ class Registry implements ModuleMockRegistry {
       case 'not-found': {
         // A root mock stands in for a package that isn't installed; anything else, an unmock
         // included (`mod-unmock-missing`), needs the flag when the dialect asks for it.
-        // A virtual registration of that name counts first, as jest-resolve's module id lookup
-        // checks the virtual mocks before it resolves.
+        // A virtual registration of that name counts first, for every kind of registration, as
+        // jest-resolve's module id lookup checks the virtual mocks before it resolves.
         const allowed =
           virtual ||
-          (spec.kind === 'unmock' && this.#entries.has(this.#virtualId(specifier, from))) ||
+          this.#entries.has(this.#virtualId(specifier, from)) ||
           !this.#policy.requireVirtualFlag ||
           (this.#policy.rootMocksAutoApply &&
             isBareSpecifier(specifier) &&
