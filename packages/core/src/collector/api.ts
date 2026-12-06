@@ -7,14 +7,7 @@ import { builderEntry, DefinitionSet, type FixtureOptions } from '../definitions
 import { CoreError } from '../errors.ts'
 import { addCallback } from '../executor/context.ts'
 import type { DeclaredHookKind, SuiteNode } from '../internal/model.ts'
-import {
-  type Collector,
-  type EachTable,
-  type Flags,
-  formatName,
-  type SuiteOptions,
-  type TestOptions,
-} from './collector.ts'
+import type { Collector, EachTable, Flags, SuiteOptions, TestOptions } from './collector.ts'
 import type { StackMarker } from './location.ts'
 
 /**
@@ -322,7 +315,8 @@ interface SharedParts {
 /** Builds the global API over a collector. */
 export function createApi(collector: Collector): RuntimeApi {
   const expose = collector.policy.definitions.extendApi === 'expose'
-  const describe = makeSuite(collector, {})
+  const shape = shapeOf(collector.policy.apiShape)
+  const describe = makeSuite(collector, {}, shape, 'describe')
   const shared: SharedParts = {
     describe,
     suite: describe,
@@ -336,6 +330,8 @@ export function createApi(collector: Collector): RuntimeApi {
     {},
     expose ? new DefinitionSet(collector.definitions) : undefined,
     shared,
+    shape,
+    'test',
   )
   return {
     ...shared,
@@ -357,6 +353,27 @@ const SUITE_MODIFIERS = ['only', 'skip', 'todo', 'concurrent'] as const
 
 type Modifier = (typeof TEST_MODIFIERS)[number]
 
+/**
+ * The members of each node of the API under `CorePolicy.apiShape`, by the node's path (`test`,
+ * `test.only`, `describe.skip`), in the order the list gives them; `undefined` for core's own
+ * chain, where every node has every member.
+ */
+type Shape = ReadonlyMap<string, readonly string[]> | undefined
+
+function shapeOf(paths: readonly string[] | null): Shape {
+  if (paths === null) return undefined
+  const members = new Map<string, string[]>()
+  for (const path of paths) {
+    const dot = path.lastIndexOf('.')
+    if (dot < 0) continue
+    const parent = path.slice(0, dot)
+    const list = members.get(parent)
+    if (list === undefined) members.set(parent, [path.slice(dot + 1)])
+    else list.push(path.slice(dot + 1))
+  }
+  return members
+}
+
 function flagFor(modifier: Modifier): Flags {
   return modifier === 'failing' ? { fails: true } : { [modifier]: true }
 }
@@ -366,11 +383,14 @@ function makeTest(
   flags: Flags,
   definitions: DefinitionSet | undefined,
   shared: SharedParts,
+  shape: Shape,
+  path: string,
 ): TestApi {
   const spec = (name: unknown, second: unknown, third: unknown, entry: StackMarker) => {
+    const title = collector.name(name, 'test', flags.todo === true)
     const { options, fn, timeout } = parseArguments(second, third)
     return {
-      name: formatName(name),
+      name: title,
       fn,
       options: options as TestOptions,
       flags,
@@ -386,7 +406,9 @@ function makeTest(
     register,
     TEST_MODIFIERS,
     flags,
-    (next) => makeTest(collector, next, definitions, shared),
+    shape,
+    path,
+    (next, at) => makeTest(collector, next, definitions, shared, shape, at),
     (table, name, second, third, entry) =>
       collector.addTestTable(spec(name, second, third, entry), table),
   )
@@ -400,6 +422,8 @@ function makeTest(
         flags,
         definitions.extend(entries, collecting(collector, 'extend')),
         shared,
+        shape,
+        path,
       )
     },
   })
@@ -446,10 +470,11 @@ function collecting(collector: Collector, what: string): SuiteNode {
   return suite
 }
 
-function makeSuite(collector: Collector, flags: Flags): SuiteApi {
+function makeSuite(collector: Collector, flags: Flags, shape: Shape, path: string): SuiteApi {
   const spec = (name: unknown, second: unknown, third: unknown, entry: StackMarker) => {
+    const title = collector.name(name, 'describe', false)
     const { options, body } = suiteArguments(second, third)
-    return { name: formatName(name), body, options, flags, entry }
+    return { name: title, body, options, flags, entry }
   }
   const register = function describe(name: unknown, second?: unknown, third?: unknown): void {
     collector.addSuite(spec(name, second, third, register))
@@ -458,7 +483,9 @@ function makeSuite(collector: Collector, flags: Flags): SuiteApi {
     register,
     SUITE_MODIFIERS,
     flags,
-    (next) => makeSuite(collector, next),
+    shape,
+    path,
+    (next, at) => makeSuite(collector, next, shape, at),
     (table, name, second, third, entry) =>
       collector.addSuiteTable(spec(name, second, third, entry), table),
   )
@@ -468,12 +495,15 @@ function makeSuite(collector: Collector, flags: Flags): SuiteApi {
  * Makes `register` the chainable API: each modifier is a lazy getter returning the API with that
  * flag added (built on first use, then cached); `skipIf`/`runIf` add `conditionSkip` when the
  * condition says so; `each`/`for` return a function that registers one table (`addTable`).
+ * Under a `shape` the node at `path` has only the members the shape names for it, in its order.
  */
 function chainable<Api>(
   register: StackMarker,
   modifiers: readonly Modifier[],
   flags: Flags,
-  make: (flags: Flags) => Api,
+  shape: Shape,
+  path: string,
+  make: (flags: Flags, path: string) => Api,
   addTable: (
     table: EachTable,
     name: unknown,
@@ -482,21 +512,23 @@ function chainable<Api>(
     entry: StackMarker,
   ) => void,
 ): Api {
-  for (const modifier of modifiers) {
+  const child = (name: string): string => `${path}.${name}`
+  const modifierGetter = (modifier: Modifier): void => {
     let cached: Api | undefined
     Object.defineProperty(register, modifier, {
       enumerable: true,
       get(): Api {
-        cached ??= make({ ...flags, ...flagFor(modifier) })
+        cached ??= make({ ...flags, ...flagFor(modifier) }, child(modifier))
         return cached
       },
     })
   }
-  // A condition that doesn't skip is this API itself; the skipping one is built once.
+  // A condition that doesn't skip is this API itself; the skipping one is built once, with this
+  // node's members.
   let skipped: Api | undefined
   const skipIf = (condition: unknown): Api => {
     if (!condition) return api
-    skipped ??= make({ ...flags, conditionSkip: true })
+    skipped ??= make({ ...flags, conditionSkip: true }, path)
     return skipped
   }
   const rows = (mode: 'each' | 'for') =>
@@ -506,11 +538,28 @@ function chainable<Api>(
       }
       return perRow
     }
-  const api = Object.assign(register, {
+  const values: Readonly<Record<string, unknown>> = {
     skipIf,
     runIf: (condition: unknown): Api => skipIf(!condition),
     each: rows('each'),
     for: rows('for'),
-  }) as Api
+  }
+  const api = register as Api
+  if (shape === undefined) {
+    for (const modifier of modifiers) modifierGetter(modifier)
+    Object.assign(register, values)
+    return api
+  }
+  for (const name of shape.get(path) ?? []) {
+    const modifier = modifiers.find((known) => known === name)
+    if (modifier !== undefined) modifierGetter(modifier)
+    else if (Object.hasOwn(values, name)) Object.assign(register, { [name]: values[name] })
+    else {
+      throw new CoreError(
+        'CORE_INVALID_ARGUMENT',
+        `The policy's apiShape names "${child(name)}", which is no member of the API`,
+      )
+    }
+  }
   return api
 }

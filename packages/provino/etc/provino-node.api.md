@@ -89,6 +89,17 @@ interface CliDialect<Argv = unknown> {
 }
 
 // @public
+interface CollectErrorInfo {
+    readonly kind: CollectErrorKind;
+    readonly message: string;
+    readonly received: unknown;
+    readonly subject: "test" | "describe" | "hook";
+}
+
+// @public
+type CollectErrorKind = "missing-fn" | "invalid-fn" | "invalid-name" | "todo-arguments";
+
+// @public
 interface ConfigReader<Raw = unknown, Resolved = unknown> {
     readonly candidates: readonly string[];
     find(cwd: string, explicit?: string): Promise<ConfigSource | undefined>;
@@ -117,6 +128,7 @@ type ConfigSource = {
 interface CorePolicy {
     readonly allowGeneratorFns: boolean;
     readonly allowOnly: "always" | "not-in-ci";
+    readonly apiShape: readonly string[] | null;
     readonly asyncDescribe: "throw" | "await";
     readonly boundaryTurns: BoundaryTurns;
     readonly collect: {
@@ -126,6 +138,8 @@ interface CorePolicy {
         readonly emptyDescribe: "fail-file-if-hooks" | "fail-suite" | "allow";
         readonly nestedInTest: "fail-test" | "throw";
         readonly todoWithFn: "throw" | "todo";
+        readonly names: "any" | "descriptor";
+        readonly messages: Behaviour<FormatCollectError> | null;
         readonly todo: "todo" | "empty-test";
         readonly eachTableError: "failing-test" | "lenient";
     };
@@ -510,6 +524,9 @@ interface FlagSpec {
     readonly short?: string;
     readonly takesValue: boolean;
 }
+
+// @public
+type FormatCollectError = (error: CollectErrorInfo) => string;
 
 // @public
 type FormatDefinitionError = (error: DefinitionErrorInfo) => {
