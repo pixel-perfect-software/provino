@@ -633,6 +633,7 @@ export class Executor {
   // ---- suites -------------------------------------------------------------------------------
 
   async #runSuite(run: FileRun, suite: SuiteNode, scope: Scope): Promise<Outcome> {
+    suite.started = true
     const isRoot = suite.parent === null
     const start = this.#now()
     if (!isRoot) this.#start(scope.hold, 'suite-start', suite.id, start)

@@ -10,7 +10,14 @@ import type { PoolKind } from './policy/orchestrator.ts'
 import type { InlineSnapshotEdit } from './policy/snapshot.ts'
 import type { SnapshotCounters } from './result.ts'
 import type { RuntimeEvent, RuntimeEventOf } from './runtime/events.ts'
-import type { FileTask, SerializedError, SuiteTask, TaskId, TestTask } from './runtime/tree.ts'
+import type {
+  FileTask,
+  SerializedError,
+  SuiteTask,
+  TaskId,
+  TaskNode,
+  TestTask,
+} from './runtime/tree.ts'
 
 /**
  * Everything that must match for a warm worker to take the next file.
@@ -792,6 +799,12 @@ export interface ReporterEvents {
   'file:start': [file: FileInfo, workerId: number]
   /** A file's tests were collected, or collecting failed. */
   'file:collected': [file: FileInfo, event: RuntimeEventOf<'file-collect-end'>]
+  /**
+   * Tests were added to the file's tree while it ran, each to a suite that had not started.
+   * `tree` is the file's whole tree after the addition, as `file:collected` gives it: file node
+   * first, parents before children, each new task's parent with its id at the end of `children`.
+   */
+  'tasks:added': [file: FileInfo, event: RuntimeEventOf<'tasks-added'>, tree: readonly TaskNode[]]
   /** A suite or test starts. */
   'task:start': [task: SuiteTask | TestTask, event: RuntimeEventOf<'suite-start' | 'test-start'>]
   /** An attempt of a test starts; a retried or repeated test has several. */

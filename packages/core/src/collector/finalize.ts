@@ -22,6 +22,7 @@ import { CoreError } from '../errors.ts'
 import type {
   DeclaredHookKind,
   FileState,
+  HookNode,
   NodeSkipReason,
   SuiteNode,
   TestNode,
@@ -61,6 +62,75 @@ export function finalize(file: FileState, options: FinalizeOptions): TaskNode[] 
   blockOnly(nodes, options)
   checkEmpty(file, nodes, options.policy)
   return toTasks(file, nodes, options.projectName, options.policy.timeouts.test)
+}
+
+/**
+ * Finishes a test registered into an unstarted suite while its file ran (`FileState.registrationTarget`):
+ * its id (its place in its suite), full name, `dupIndex` among the file's tests, location and mode,
+ * then its task, which it returns. Its mode is what the run would give a test registered there now:
+ * jest-circus decides a test's run from its own mode, its block's, the file's focus and the name
+ * filter as it reaches it, so a declared mode is not inherited from the suite (`focus.scope: 'file'`);
+ * under `suite` the suite's own skip or todo carries down, as at collection.
+ */
+export function finalizeJoinedTest(
+  file: FileState,
+  test: TestNode,
+  options: FinalizeOptions,
+): TestTask {
+  const parent = test.parent
+  test.id = `${parent.id}_${parent.children.indexOf(test)}` as TaskId
+  const names: string[] = []
+  for (let suite: SuiteNode | null = parent; suite?.parent != null; suite = suite.parent) {
+    names.unshift(suite.name)
+  }
+  test.fullName = [...names, test.name]
+  const key = test.fullName.join('\0')
+  test.dupIndex = walk(file.root).filter(
+    (node) => node.type === 'test' && node !== test && node.fullName.join('\0') === key,
+  ).length
+  const inFile = options.policy.locationFrame === 'test-file' ? toPath(file.path) : undefined
+  test.location = parseSite(test.site, inFile)
+  const declared = test.declared
+  let reason: NodeSkipReason | undefined
+  if (parent.mode === 'skip') reason = skipReasonFor(test, parent.skipReason)
+  else if (declared === 'skip') reason = skipReasonFor(test, undefined)
+  else if (options.policy.focus.scope === 'file' && file.focused === true && declared !== 'only') {
+    reason = declared === 'todo' ? undefined : 'only-filter'
+  } else if (declared !== 'todo') reason = matchesFilters(test, options)
+  if (reason !== undefined) {
+    test.mode = 'skip'
+    test.skipReason = reason
+  } else {
+    test.mode = declared === 'todo' || parent.mode === 'todo' ? 'todo' : 'run'
+  }
+  const task: TestTask = {
+    id: test.id,
+    parentId: parent.id,
+    fileId: file.root.id,
+    name: test.name,
+    mode: declared ?? 'run',
+    location: test.location ?? null,
+    type: 'test',
+    tags: test.tags,
+    meta: test.meta,
+    fullName: test.fullName,
+    dupIndex: test.dupIndex,
+    each: test.each,
+    concurrent: test.concurrent,
+    expectFail: test.expectFail,
+    timeoutMs: test.timeoutMs ?? options.policy.timeouts.test,
+    retry: test.retry?.count ?? 0,
+    repeats: test.repeats,
+  }
+  test.task = task
+  return task
+}
+
+/** Finishes a hook registered into an unstarted suite while its file ran: its location, as `finalize` parses one. */
+export function finalizeJoinedHook(file: FileState, hook: HookNode, policy: CorePolicy): void {
+  const inFile = policy.locationFrame === 'test-file' ? toPath(file.path) : undefined
+  hook.location = parseSite(hook.site, inFile)
+  hook.site = null
 }
 
 /** A file's task id: a hash of the project name and its relative path (stable across runs). */
@@ -170,6 +240,7 @@ function interpretFileScope(root: SuiteNode, options: FinalizeOptions): void {
     }
   }
   define(root, undefined)
+  root.file.focused = focused
 
   /** `ancestorReason`: why the nearest skipped ancestor is skipped, when one is. */
   const run = (suite: SuiteNode, ancestorReason: NodeSkipReason | undefined): void => {

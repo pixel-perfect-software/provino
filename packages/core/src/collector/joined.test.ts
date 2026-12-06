@@ -1,0 +1,307 @@
+// A test or hook registered while the file runs, into a suite the file's environment names
+// (`RunFileOptions.registrationTarget`): the suite must be the running file's and not started; it
+// is asked only where a registration is refused today, and the new test is finished as `finalize`
+// finishes one (id, `dupIndex`, location, focus, the name filter) and reported with `tasks-added`.
+import assert from 'node:assert/strict'
+import type { LifecycleListener, LifecycleRef } from '@provino/types'
+import { describe, test } from 'provino'
+import { eventsOf, runScript, type Script } from '../internal/test-support.ts'
+
+/**
+ * A lifecycle listener that keeps each suite's ref by name, and a `registrationTarget` that names
+ * the suite `aim` points at while it is set (as a helper that edits its runner's state does).
+ */
+function environment(): {
+  readonly lifecycle: LifecycleListener
+  readonly registrationTarget: () => LifecycleRef | undefined
+  readonly refs: Map<string, LifecycleRef>
+  aim: LifecycleRef | undefined
+  asked: number
+} {
+  const refs = new Map<string, LifecycleRef>()
+  const env = {
+    refs,
+    aim: undefined as LifecycleRef | undefined,
+    asked: 0,
+    lifecycle: (event: Parameters<LifecycleListener>[0]) => {
+      if (event.type === 'file-setup') refs.set('file', event.root)
+      if (event.type === 'define-suite-start') refs.set(event.ref.name, event.ref)
+    },
+    registrationTarget: () => {
+      env.asked++
+      return env.aim
+    },
+  }
+  return env
+}
+
+describe("a registration a running file's environment places", () => {
+  test('a test and hooks registered inside a running test join an unstarted suite and run there', async () => {
+    const env = environment()
+    const trace: string[] = []
+    const run = await runScript(
+      (api, step) => {
+        api.describe('outer', () => {
+          api.test('registers', () => {
+            step('registers')
+            env.aim = env.refs.get('later')
+            try {
+              api.beforeEach(() => step('beforeEach joined'))
+              api.test('joined', () => step('joined'))
+              api.afterEach(() => step('afterEach joined'))
+            } finally {
+              env.aim = undefined
+            }
+          })
+          api.describe('later', () => {
+            api.test('placeholder', () => step('placeholder'))
+          })
+        })
+      },
+      {},
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    trace.push(...run.trace)
+    assert.deepEqual(trace, [
+      'registers',
+      'beforeEach joined',
+      'placeholder',
+      'afterEach joined',
+      'beforeEach joined',
+      'joined',
+      'afterEach joined',
+    ])
+    assert.deepEqual(run.states, {
+      'outer > registers': 'pass',
+      'outer > later > placeholder': 'pass',
+      'outer > later > joined': 'pass',
+    })
+    const added = eventsOf(run.events, 'tasks-added')
+    assert.equal(added.length, 1, 'one event for the one test; hooks have no task')
+    const [task] = added[0]?.tasks ?? []
+    const later = run.tasks.find((node) => node.type === 'suite' && node.name === 'later')
+    assert.ok(task !== undefined && later !== undefined)
+    assert.equal(task.type, 'test')
+    assert.equal(task.parentId, later.id)
+    assert.equal(task.id, `${later.id}_1`)
+    assert.equal(task.type === 'test' ? task.fullName.join(' > ') : '', 'outer > later > joined')
+    // The event comes while the registering test runs, before any event of the suite it joined.
+    const at = run.events.indexOf(added[0] as (typeof run.events)[number])
+    const laterStart = run.events.findIndex(
+      (event) => event.type === 'suite-start' && event.id === later.id,
+    )
+    assert.ok(at >= 0 && at < laterStart)
+  })
+
+  test('registration during collection never asks the environment', async () => {
+    const env = environment()
+    await runScript(
+      (api) => {
+        api.describe('a', () => {
+          api.test('t', () => {})
+        })
+      },
+      {},
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    assert.equal(env.asked, 0)
+  })
+
+  test('with no suite named, a test inside a running test is refused as before', async () => {
+    const env = environment()
+    const run = await runScript(
+      (api) => {
+        api.describe('outer', () => {
+          api.test('registers', () => {
+            api.test('nested', () => {})
+          })
+        })
+      },
+      {},
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    assert.equal(env.asked, 1)
+    assert.equal(run.states['outer > registers'], 'fail')
+    assert.match(
+      run.errors['outer > registers']?.[0] ?? '',
+      /cannot be called inside a running test/,
+    )
+    assert.equal(eventsOf(run.events, 'tasks-added').length, 0)
+  })
+
+  for (const [name, aim] of [
+    ["a suite that has started (the running test's own)", 'outer'],
+    ['the file root', 'file'],
+  ] as const) {
+    test(`${name} is refused`, async () => {
+      const env = environment()
+      const run = await runScript(
+        (api) => {
+          api.describe('outer', () => {
+            api.test('registers', () => {
+              env.aim = env.refs.get(aim)
+              try {
+                api.test('nested', () => {})
+              } finally {
+                env.aim = undefined
+              }
+            })
+            api.describe('later', () => {
+              api.test('placeholder', () => {})
+            })
+          })
+        },
+        {},
+        { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+      )
+      assert.ok(env.refs.has(aim))
+      assert.equal(run.states['outer > registers'], 'fail')
+      assert.equal(eventsOf(run.events, 'tasks-added').length, 0)
+    })
+  }
+
+  test("a ref that is not one of the file's suites is refused", async () => {
+    const env = environment()
+    const run = await runScript(
+      (api) => {
+        api.describe('outer', () => {
+          api.test('registers', () => {
+            env.aim = { type: 'suite', name: 'later' }
+            try {
+              api.test('nested', () => {})
+            } finally {
+              env.aim = undefined
+            }
+          })
+          api.describe('later', () => {
+            api.test('placeholder', () => {})
+          })
+        })
+      },
+      {},
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    assert.equal(run.states['outer > registers'], 'fail')
+    assert.equal(eventsOf(run.events, 'tasks-added').length, 0)
+  })
+
+  test('a registration after collection outside a test (a beforeAll) joins too', async () => {
+    const env = environment()
+    const run = await runScript(
+      (api, step) => {
+        api.describe('outer', () => {
+          api.beforeAll(() => {
+            env.aim = env.refs.get('later')
+            try {
+              api.test('joined', () => step('joined'))
+            } finally {
+              env.aim = undefined
+            }
+          })
+          api.describe('later', () => {
+            api.test('placeholder', () => step('placeholder'))
+          })
+        })
+      },
+      {},
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    assert.deepEqual(run.trace, ['placeholder', 'joined'])
+    assert.equal(run.states['outer > later > joined'], 'pass')
+    assert.equal(run.file.errors.length, 0)
+  })
+
+  test('a joined test with the name of one before it takes the next dupIndex', async () => {
+    const env = environment()
+    const run = await runScript(
+      (api) => {
+        api.describe('outer', () => {
+          api.test('registers', () => {
+            env.aim = env.refs.get('later')
+            try {
+              api.test('placeholder', () => {})
+            } finally {
+              env.aim = undefined
+            }
+          })
+          api.describe('later', () => {
+            api.test('placeholder', () => {})
+          })
+        })
+      },
+      {},
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    const [task] = eventsOf(run.events, 'tasks-added')[0]?.tasks ?? []
+    assert.equal(task?.type === 'test' ? task.dupIndex : -1, 1)
+  })
+
+  test('the name filter and file-wide focus apply to a joined test', async () => {
+    const register: Script = (api) => {
+      api.describe('outer', () => {
+        api.test('registers', () => {
+          env.aim = env.refs.get('later')
+          try {
+            api.test('joined', () => {})
+            api.test.only('joined only', () => {})
+          } finally {
+            env.aim = undefined
+          }
+        })
+        api.describe('later', () => {
+          api.test('placeholder', () => {})
+        })
+      })
+    }
+    let env = environment()
+    const filtered = await runScript(
+      register,
+      {},
+      {
+        lifecycle: env.lifecycle,
+        registrationTarget: env.registrationTarget,
+        testNamePattern: /registers|placeholder/,
+      },
+    )
+    assert.equal(filtered.states['outer > later > joined'], 'skip')
+    assert.equal(filtered.results['outer > later > joined']?.skipReason, 'name-filter')
+
+    env = environment()
+    const focused = await runScript(
+      (api) => {
+        api.test.only('focused', () => {})
+        api.describe('outer', () => {
+          api.test.only('registers', () => {
+            env.aim = env.refs.get('later')
+            try {
+              api.test('joined', () => {})
+              api.test.only('joined only', () => {})
+            } finally {
+              env.aim = undefined
+            }
+          })
+          api.describe('later', () => {
+            api.test('placeholder', () => {})
+          })
+        })
+      },
+      { focus: { scope: 'file' } },
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    assert.equal(focused.states['outer > later > joined'], 'skip')
+    assert.equal(focused.results['outer > later > joined']?.skipReason, 'only-filter')
+    assert.equal(focused.states['outer > later > joined only'], 'pass')
+  })
+
+  test('anything but a function as registrationTarget fails the file before it loads', async () => {
+    const run = await runScript(
+      () => {},
+      {},
+      {
+        registrationTarget: 'later' as unknown as () => undefined,
+      },
+    )
+    assert.equal(run.file.state, 'fail')
+    assert.match(run.file.errors[0]?.message ?? '', /registrationTarget/)
+  })
+})
