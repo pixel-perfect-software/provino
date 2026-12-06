@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "snapshot/newline-names-skipped",
+  "files": [
+    {
+      "file": "newline-names.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "runs"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 1,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "skipped\nline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 5,
+            "column": 6
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "skipped \\n backslash"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 9,
+            "column": 6
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 1,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 1,
+      "total": 1,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": [
+      {
+        "file": "__snapshots__/newline-names.test.ts.snap",
+        "sha256": "cdedd9621a842d2d709d250be54a9a452e1b2a1f45c799d5270e682b22470cd4"
+      }
+    ]
+  },
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "files": {
+      "__snapshots__/newline-names.test.ts.snap": "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\nexports[`runs 1`] = `\"ran\"`;\n\nexports[`skipped \\\\n backslash 1`] = `\"backslash\"`;\n\nexports[`skipped\\\\nline 1`] = `\"break\"`;\n"
+    }
+  }
+}
