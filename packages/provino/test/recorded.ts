@@ -179,13 +179,14 @@ export interface Materialized {
  * Writes the fixture as the recorder does: its directory (without the manifest and the goldens),
  * then the `files` tree, and a `jest.config.json` with the recorder's base and the overlay. A key
  * in the overlay replaces the base's, which is what the recorder's overlay does for these
- * fixtures (arrays replace; none has a nested object). `parent` is where the project goes (default
+ * fixtures (arrays replace; none has a nested object), then `config`'s keys, for a test that runs the
+ * same project under a key the recorder owns (a `transform`). `parent` is where the project goes (default
  * the temp directory); a fixture that names packages in its config needs one under a package
  * that installs them.
  */
 export async function materialize(
   fixture: RecordedFixture,
-  options: { readonly parent?: string } = {},
+  options: { readonly parent?: string; readonly config?: Readonly<Record<string, unknown>> } = {},
 ): Promise<Materialized> {
   const parent = options.parent ?? tmpdir()
   await mkdir(parent, { recursive: true })
@@ -211,6 +212,7 @@ export async function materialize(
     ...RECORDER_BASE,
     ...mockCleanupOptions(fixture.manifest.mockCleanup),
     ...fixture.manifest.config?.jest,
+    ...options.config,
   }
   await writeFile(join(root, 'jest.config.json'), JSON.stringify(config, null, 2))
   return { root, dispose: () => rm(root, { recursive: true, force: true }) }

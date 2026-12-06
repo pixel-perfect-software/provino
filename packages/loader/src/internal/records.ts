@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
+  ignoreRegExp,
   isPipelineFile,
   LATE_IMPORT,
   type ModuleRunnerOutput,
@@ -207,6 +208,16 @@ export interface Records {
   readonly assetRoot: string | null
   /** The files the transforms take (`LoaderOptions.transformClaims`); `null` for none. */
   readonly claims: ClaimsState | null
+  /**
+   * The project files no transform takes (`LoaderOptions.untransformedPatterns`, joined with `|`):
+   * transformed as a dependency, so no mock call in them is hoisted; `null` for none.
+   */
+  readonly untransformed: RegExp | null
+  /**
+   * Whether a transform takes a project file by its path (`LoaderOptions.transformPatterns`,
+   * joined with `|`; none matches nothing); `null` when every project file is taken.
+   */
+  readonly transformed: ((path: string) => boolean) | null
   /**
    * The conditions that tell the loader's resolution from a native load's (`divergingConditions`),
    * where the policy evaluates externals as Jest's registry does (`reevaluatesExternals`): an
@@ -482,6 +493,8 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     inlineRules,
     assetRoot: options.policy.assetImports === 'built-in' ? assetRootOf(options.root) : null,
     claims,
+    untransformed: ignoreRegExp(options.untransformedPatterns ?? []),
+    transformed: transformedBy(options.transformPatterns),
     diverging,
     mapped,
     evaluable,
@@ -874,6 +887,28 @@ function takeEntrySource(state: Records, id: ModuleId, path: string): string | u
   return text
 }
 
+/** `LoaderOptions.transformPatterns` as a test of a path; `null` when every project file is taken. */
+function transformedBy(
+  patterns: readonly string[] | undefined,
+): ((path: string) => boolean) | null {
+  if (patterns === undefined) return null
+  // Each pattern on its own, as Jest tests them: joined, a numbered backreference would count the
+  // groups of the patterns before it.
+  const each = patterns.map((pattern) => new RegExp(pattern))
+  return (path) => each.some((pattern) => pattern.test(path))
+}
+
+/**
+ * A project file no transform takes: one `transformIgnorePatterns` match, or one no `transform`
+ * pattern matches (Jest's `ScriptTransformer` runs nothing on either).
+ */
+function takenByNoTransform(state: Records, path: string): boolean {
+  return (
+    state.untransformed?.test(path) === true ||
+    (state.transformed !== null && !state.transformed(path))
+  )
+}
+
 /** Transforms a user module once per worker. */
 export function recordFor(state: Records, id: ModuleId, isTest: boolean): ModuleRecord {
   const existing = state.records.get(id)
@@ -952,7 +987,11 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
     const transformed = state.options.transformer.transform({
       filename,
       source: text,
-      role: thirdParty ? 'dependency' : isTest ? 'test' : 'source',
+      // A file no transform takes (Jest's `transformIgnorePatterns` matching a project file, or no
+      // `transform` pattern matching it) runs as written there: Provino still strips it, but hoists
+      // and checks nothing, as a dependency.
+      role:
+        thirdParty || takenByNoTransform(state, path) ? 'dependency' : isTest ? 'test' : 'source',
       consumer: 'import',
       instrument: state.options.shouldInstrument?.(path) === true,
     })

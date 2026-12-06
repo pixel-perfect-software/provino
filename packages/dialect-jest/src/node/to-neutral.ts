@@ -530,7 +530,9 @@ export function jestProjectToNeutral(
     // The default entry the Oxc path stands in for still takes what it matches (`\.[jt]sx?$`), as
     // `ScriptTransformer.shouldTransform` asks of every module, `node_modules` ones included: a
     // package `transformIgnorePatterns` lets through is transformed (B23e, D115).
-    ...(skipImplicit ? { standInTransformPatterns } : {}),
+    // Present whenever Jest's ScriptTransformer runs, so a project file no pattern matches is
+    // taken by no transform (`_getTransformPatternAndPath`), `transform: {}` included.
+    ...(transformed ? { standInTransformPatterns } : {}),
     transformIgnorePatterns: [...project.transformIgnorePatterns],
     // What a transformer reads as `config`: the project config as JSON (ts-jest reads `rootDir`,
     // `cwd`, `globals` and `testMatch` from it). Nothing in a normalized config fails to clone.
