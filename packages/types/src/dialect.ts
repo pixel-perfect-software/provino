@@ -480,8 +480,8 @@ export interface ModuleScope {
   /** The names each module gets its own value of. */
   readonly names: readonly string[]
   /**
-   * Module specifiers the runner itself serves (Jest's `@jest/globals`, `expect`,
-   * `@jest/expect` and `jest-mock`). An import of one never reaches the resolver, the mapper
+   * Module specifiers the runner itself serves (Jest's `@jest/globals`, `expect`
+   * and `@jest/expect`). An import of one never reaches the resolver, the mapper
    * rules or a mock: the value is the factory's result under that key, for the importing module.
    */
   readonly modules?: readonly string[]

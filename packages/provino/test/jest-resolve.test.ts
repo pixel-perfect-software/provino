@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, it } from 'provino'
-import { provinoRun, sorted } from './live-jest.ts'
+import { holdsJestStatuses, provinoRun } from './live-jest.ts'
 import { FIXTURES, loadFixture, materialize } from './recorded.ts'
 
 interface Trace {
@@ -19,25 +19,6 @@ async function observed(id: string): Promise<ReadonlyMap<string, unknown>> {
     await readFile(join(FIXTURES, id, '__goldens__', 'jest.json'), 'utf8'),
   ) as { trace: string[] }
   return new Map(golden.trace.map((line) => JSON.parse(line) as Trace).map((t) => [t.id, t.value]))
-}
-
-/** Runs the fixture through the bin and holds each test's status to the one Jest recorded. */
-async function holdsJestStatuses(id: string): Promise<void> {
-  const fixture = await loadFixture(id)
-  const project = await materialize(fixture)
-  try {
-    const recorded = new Map<string, string>()
-    for (const file of fixture.golden.files) {
-      for (const test of file.tests ?? []) {
-        recorded.set(`${file.file}::${test.id.path.join(' ')}`, test.status)
-      }
-    }
-    assert.ok(recorded.size > 0)
-    const ended = await provinoRun(project.root)
-    assert.deepEqual(sorted(ended.statuses), sorted(recorded), ended.stderr)
-  } finally {
-    await project.dispose()
-  }
 }
 
 describe('moduleNameMapper against Jest 30.5.2', () => {
