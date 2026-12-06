@@ -270,6 +270,27 @@ describe('factory failures and re-entry', () => {
     })
   })
 
+  test('an awaited factory that asks for its own module is refused even under re-enter', async () => {
+    const { registry } = build({
+      policy: { ...vitestLike, mockFactoryReentry: 're-enter' },
+      files: FILES,
+    })
+    registry.register(
+      './dep',
+      {
+        kind: 'factory',
+        factory: async () => {
+          await Promise.resolve()
+          return await (registry.materialize('/proj/src/dep.ts') as Promise<unknown>)
+        },
+      },
+      { from: FROM },
+    )
+    await assert.rejects(Promise.resolve(registry.materialize('/proj/src/dep.ts')), {
+      code: 'circular-mock',
+    })
+  })
+
   test('two unrelated async importers of one pending mock both get the value', async () => {
     const { registry } = build({ policy: vitestLike, files: FILES })
     registry.register(
