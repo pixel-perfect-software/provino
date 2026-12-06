@@ -13,6 +13,7 @@ import type {
   ImportFile,
   LazyHost,
   LifecycleListener,
+  LifecycleRef,
   ShuffleFactory,
   TaskId,
   TaskNode,
@@ -20,7 +21,13 @@ import type {
 } from '@provino/types'
 import { createApi, type RuntimeApi } from './collector/api.ts'
 import { Collector } from './collector/collector.ts'
-import { type FinalizeOptions, fileIdOf, finalize } from './collector/finalize.ts'
+import {
+  type FinalizeOptions,
+  fileIdOf,
+  finalize,
+  finalizeJoinedHook,
+  finalizeJoinedTest,
+} from './collector/finalize.ts'
 import { newFileState } from './collector/nodes.ts'
 import {
   type CurrentTestService,
@@ -46,7 +53,7 @@ import {
   type TryTaskListeners,
   taskResult,
 } from './executor/executor.ts'
-import type { FileState, Store } from './internal/model.ts'
+import type { FileState, HookNode, Store, TestNode } from './internal/model.ts'
 import { createRunRegistry } from './internal/run-registry.ts'
 import { createLazyHost } from './lazy-host.ts'
 
@@ -149,6 +156,15 @@ export interface RunFileOptions {
    * function: anything else fails the file (`CORE_INVALID_ARGUMENT`) before it is imported.
    */
   readonly lifecycle?: LifecycleListener
+  /**
+   * Asked when a test or hook is registered while the file runs, where it would be refused
+   * (inside a running test, or after collection): a suite of this file (as the lifecycle events
+   * named it) that has not started joins the registration, which runs when the suite does and is
+   * reported with a `tasks-added` event; `undefined` refuses it as before. An environment's
+   * `registrationTarget`. Anything but a function fails the file (`CORE_INVALID_ARGUMENT`) before
+   * it is imported.
+   */
+  readonly registrationTarget?: () => LifecycleRef | undefined
   /**
    * Cancels the file when it aborts (T5.12, a test-level `bail` or the coordinator going away),
    * from the moment `runFile` is called, collection included: the running tests' pending bodies
@@ -284,11 +300,23 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     injectValue: options.injectValue,
     addWorkerTeardown: (fn) => workerTeardowns.push(fn),
   }
+  /** The running file's filters, once it is finalized: what a test it joins later is finished with. */
+  let joinFilters: FinalizeOptions | undefined
   const collector = new Collector({
     policy,
     formatEachTitle,
     definitions,
     locations: options.locations ?? true,
+    onJoined(file: FileState, node: TestNode | HookNode) {
+      const filters = joinFilters
+      if (filters === undefined) return
+      if (!('type' in node)) {
+        finalizeJoinedHook(file, node, policy)
+        return
+      }
+      const task = finalizeJoinedTest(file, node, filters)
+      sink.emit({ type: 'tasks-added', fileId: file.root.id, tasks: [task], t: now() })
+    },
     onLateRegistration(error: CoreError, chargedTo: FileState | undefined) {
       sink.emit({
         type: 'unhandled-error',
@@ -386,6 +414,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     }
     if (fileOptions.lifecycle !== undefined && typeof fileOptions.lifecycle !== 'function') {
       throw invalid('lifecycle', `expected a function, got ${describeType(fileOptions.lifecycle)}`)
+    }
+    if (
+      fileOptions.registrationTarget !== undefined &&
+      typeof fileOptions.registrationTarget !== 'function'
+    ) {
+      throw invalid(
+        'registrationTarget',
+        `expected a function, got ${describeType(fileOptions.registrationTarget)}`,
+      )
     }
     if (fileOptions.signal !== undefined && !(fileOptions.signal instanceof CapturedAbortSignal)) {
       throw invalid('signal', `expected an AbortSignal, got ${describeType(fileOptions.signal)}`)
@@ -507,6 +544,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
         else signal?.addEventListener('abort', cancel, { once: true })
         shuffle = shuffleFor(relativePath, fileOptions)
         file.lifecycle = fileOptions.lifecycle
+        file.registrationTarget = fileOptions.registrationTarget
         if (file.lifecycle !== undefined) {
           const namePattern = fileOptions.testNamePattern ?? pattern
           await file.lifecycle({
@@ -517,6 +555,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
         }
         collected = await collect(file)
         tasks = finalize(file, filters)
+        joinFilters = filters
       } catch (error) {
         collected = false
         file.errors.push(error)
@@ -548,6 +587,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       // listener, a root `aroundAll` that never ran the suite.
       file.errors.push(...(await deadlines.drain(file.handle.teardowns)))
       collector.release(file)
+      joinFilters = undefined
       signal?.removeEventListener('abort', cancel)
       executor.endCancel()
       defaults.ms = undefined

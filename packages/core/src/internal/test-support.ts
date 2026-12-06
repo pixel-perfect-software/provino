@@ -79,7 +79,16 @@ export async function runScript(
   overrides: CoreOverrides = {},
   options: Partial<RuntimeOptions> & RunFileOptions = {},
 ): Promise<ScriptRun> {
-  const { lines, fileId, collectOnly, shuffleSeed, lifecycle, signal, ...runtimeOptions } = options
+  const {
+    lines,
+    fileId,
+    collectOnly,
+    shuffleSeed,
+    lifecycle,
+    registrationTarget,
+    signal,
+    ...runtimeOptions
+  } = options
   const events: RuntimeEvent[] = []
   const trace: string[] = []
   const step = (name: string): void => {
@@ -111,6 +120,7 @@ export async function runScript(
       ...(collectOnly === undefined ? {} : { collectOnly }),
       ...(shuffleSeed === undefined ? {} : { shuffleSeed }),
       ...(lifecycle === undefined ? {} : { lifecycle }),
+      ...(registrationTarget === undefined ? {} : { registrationTarget }),
       ...(signal === undefined ? {} : { signal }),
     })
   } finally {
@@ -118,14 +128,16 @@ export async function runScript(
   }
   const collected = events.find((event) => event.type === 'file-collect-end')
   const tasks = collected?.type === 'file-collect-end' ? collected.tasks : []
+  // With the tests a `tasks-added` event joined to the tree while the file ran.
+  const all = [...tasks, ...eventsOf(events, 'tasks-added').flatMap((event) => event.tasks)]
   const byId = new Map(
-    tasks.filter((task): task is TestTask => task.type === 'test').map((task) => [task.id, task]),
+    all.filter((task): task is TestTask => task.type === 'test').map((task) => [task.id, task]),
   )
   const states: Record<string, string> = {}
   const errors: Record<string, string[]> = {}
   const results: Record<string, TaskResult> = {}
   const suites: Record<string, TaskResult> = {}
-  const paths = taskPaths(tasks)
+  const paths = taskPaths(all)
   for (const event of events) {
     if (event.type === 'suite-end') {
       const path = paths.get(event.id)

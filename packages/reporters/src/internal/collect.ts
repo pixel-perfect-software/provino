@@ -239,6 +239,7 @@ export type CollectHandlers = Required<
     Reporter,
     | 'run:start'
     | 'file:collected'
+    | 'tasks:added'
     | 'test:attempt-end'
     | 'task:end'
     | 'console'
@@ -316,6 +317,17 @@ export function createCollector(options: CollectorOptions = {}): Collector {
       if (entry === undefined) return
       entry.tasks = event.tasks
       for (const test of testsInOrder(event.tasks)) entry.tests.set(test.id, test)
+    },
+
+    'tasks:added'(file, _event, tree) {
+      const entry = fileRecord(file.fileId)
+      if (entry === undefined) return
+      entry.tasks = tree
+      // In tree order again: an added test sits in its suite, not after the file's last test.
+      const known = [...entry.tests.values()]
+      entry.tests.clear()
+      for (const test of testsInOrder(tree)) entry.tests.set(test.id, test)
+      for (const test of known) if (!entry.tests.has(test.id)) entry.tests.set(test.id, test)
     },
 
     'test:attempt-end'(task, event) {

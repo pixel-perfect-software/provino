@@ -633,6 +633,7 @@ export class Executor {
   // ---- suites -------------------------------------------------------------------------------
 
   async #runSuite(run: FileRun, suite: SuiteNode, scope: Scope): Promise<Outcome> {
+    suite.started = true
     const isRoot = suite.parent === null
     const start = this.#now()
     if (!isRoot) this.#start(scope.hold, 'suite-start', suite.id, start)
@@ -1030,6 +1031,8 @@ export class Executor {
       // A task is blocked only by `.only` on CI (a `CoreError`), which no dialect shapes.
       const errors = child.blocked === undefined ? NO_ERRORS : [serializeError(child.blocked)]
       if (child.type !== 'test') {
+        // Skipped without running: nothing joins it from now on, as for one `#runSuite` started.
+        child.started = true
         this.#start(hold, 'suite-start', child.id, t)
         this.#skipBelow(child, hold, reason)
         this.#endTask(hold, 'suite-end', child.id, 'skip', t, errors)

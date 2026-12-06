@@ -486,6 +486,10 @@ test('rule 1 with --tree: one store call per event, however long the run', async
         count++
         real.suiteFailed(...args)
       },
+      added: (...args) => {
+        count++
+        real.added(...args)
+      },
       compact: (finished) => real.compact(finished),
       held: () => real.held(),
       clear: () => real.clear(),

@@ -256,6 +256,60 @@ function hideNodeScheduling(window: object, domRoot: string | undefined): void {
   }
 }
 
+/**
+ * The circus events after which a key the handler gave the class's global is looked for: each comes
+ * just before code of the file runs (a describe body, a hook, a test), so the code finds any key a
+ * handler call before it added. Listing every key of a window costs about 50 µs, so not after
+ * every event.
+ */
+const CARRY_EVENTS: ReadonlySet<string> = new Set([
+  'setup',
+  'start_describe_definition',
+  'hook_start',
+  'test_fn_start',
+])
+
+/**
+ * Forwards to `from` each own key it gained since this was called, on `to` as an accessor that
+ * reads and writes `from`'s, unless `to` has the key already: in Jest the two globals are one, so
+ * a value the handler changes later is the one the test reads. Keys are told apart by identity, so a
+ * key deleted and another added in one call are both seen; a carried key `from` loses is deleted
+ * from `to`. The snapshot's restore deletes the accessors with the file's other additions.
+ */
+function carryNewKeys(from: object, to: object): () => void {
+  if (from === to) return () => undefined
+  const known = new Set<PropertyKey>(Reflect.ownKeys(from))
+  const carried = new Map<PropertyKey, () => unknown>()
+  return () => {
+    const keys = Reflect.ownKeys(from)
+    if (carried.size > 0) {
+      const present = new Set<PropertyKey>(keys)
+      for (const [key, get] of carried) {
+        if (present.has(key)) continue
+        carried.delete(key)
+        known.delete(key)
+        if (Reflect.getOwnPropertyDescriptor(to, key)?.get === get) Reflect.deleteProperty(to, key)
+      }
+    }
+    for (const key of keys) {
+      if (known.has(key)) continue
+      known.add(key)
+      if (Object.hasOwn(to, key)) continue
+      const get = (): unknown => Reflect.get(from, key)
+      const descriptor = Reflect.getOwnPropertyDescriptor(from, key)
+      const defined = Reflect.defineProperty(to, key, {
+        configurable: true,
+        enumerable: descriptor?.enumerable ?? true,
+        get,
+        set(value: unknown) {
+          Reflect.set(from, key, value)
+        },
+      })
+      if (defined) carried.set(key, get)
+    }
+  }
+}
+
 async function setUpJest(
   context: EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>,
   EnvironmentClass: JestEnvironmentClass,
@@ -331,19 +385,25 @@ async function setUpJest(
     snapshot.restore()
     throw error
   }
-  // jest-circus adds the handler once the environment is set up, if the class has one.
+  // jest-circus adds the handler once the environment is set up, if the class has one. A key the
+  // handler adds to the class's global (its `state`, kept for the file's helpers) is on the test's
+  // global in Jest, where the two are one: before the file's code runs, any such key is forwarded.
+  const carryKeys = carryNewKeys(environment.global, globalThis)
   const listener =
     typeof environment.handleTestEvent === 'function'
-      ? createCircusMirror(
-          (event, state) => environment.handleTestEvent?.(event, state),
-          circusConfigOf(globalConfig),
-        )
+      ? createCircusMirror((event, state) => {
+          const result = environment.handleTestEvent?.(event, state)
+          if (CARRY_EVENTS.has((event as { readonly name: string }).name)) carryKeys()
+          return result
+        }, circusConfigOf(globalConfig))
       : undefined
   return {
     global: globalThis,
     // The populated accessors say when they are read, so the worker's probe redefines none (D127).
     ...(populated === undefined ? {} : { globalReads: populated }),
-    ...(listener === undefined ? {} : { onTestEvent: listener }),
+    ...(listener === undefined
+      ? {}
+      : { onTestEvent: listener, registrationTarget: listener.registrationTarget }),
     async teardown(): Promise<EnvironmentTeardownReport | undefined> {
       let failure: { readonly error: unknown } | undefined
       // First, as `window.close()` stops the window's timers first in Jest (`window-timers.ts`).

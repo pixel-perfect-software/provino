@@ -10,6 +10,7 @@ import type {
   JsonValue,
   LazyFrame,
   LifecycleListener,
+  LifecycleRef,
   RunMode,
   RuntimeHookKind,
   SkipReason,
@@ -148,6 +149,8 @@ export interface SuiteNode extends NodeBase {
   emptyError?: unknown
   /** The clone-safe task (the `FileTask` for the root), set when the tree is built. */
   task: SuiteTask | FileTask | undefined
+  /** Set when the executor starts running the suite: from then on nothing joins it. */
+  started?: true
 }
 
 /** A test. */
@@ -192,6 +195,13 @@ export interface FileState {
   readonly onCollected: Array<(file: FileHandle) => void>
   /** The file's lifecycle listener (an environment's `onTestEvent`), if it has one. */
   lifecycle: LifecycleListener | undefined
+  /**
+   * Where a registration made while the file runs may go, as its environment says
+   * (`RunFileOptions.registrationTarget`), if it says.
+   */
+  registrationTarget?: (() => LifecycleRef | undefined) | undefined
+  /** Under `focus.scope: 'file'`: whether a `.only` narrowed the file, as `finalize` found. */
+  focused?: boolean
   /** This file's suites by handle (`LazyHost.addHook` finds its suite here). */
   readonly suites: WeakMap<SuiteHandle, SuiteNode>
 }
