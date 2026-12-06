@@ -566,8 +566,9 @@ export function jestProjectToNeutral(
 }
 
 /**
- * The project with Jest's haste packages (D260) as `resolution.fallbackPackages`, and the collision
- * warnings jest-haste-map prints. Jest builds a project's haste map only for a run or a listing,
+ * The project with Jest's haste packages (D260) as `resolution.fallbackPackages` and its manual
+ * mocks, every `__mocks__` file under the roots (D266), as `resolution.manualMocks`, and the
+ * collision and duplicate-mock warnings jest-haste-map prints. Jest builds a project's haste map only for a run or a listing,
  * after `--showConfig`, `--clearCache` and the project selection (`jest-core` `cli/index.ts`),
  * so `provino jest` calls this for the projects that run, never `toNeutral`. jest-light-runner
  * resolves with Node's own `import()`, which has no such fallback, so its projects crawl nothing.
@@ -578,10 +579,11 @@ export function jestHastePackages(
   project: JestProjectConfig,
 ): { readonly project: NeutralProject; readonly diagnostics: readonly Diagnostic[] } {
   if (LIGHT_RUNNER_ENTRY.test(project.runner)) return { project: neutral, diagnostics: [] }
-  const { packages, diagnostics } = hastePackages(project)
-  if (Object.keys(packages).length === 0) return { project: neutral, diagnostics }
-  return {
-    project: { ...neutral, resolution: { ...neutral.resolution, fallbackPackages: packages } },
-    diagnostics,
+  const { packages, mocks, diagnostics } = hastePackages(project)
+  const resolution = {
+    ...neutral.resolution,
+    ...(Object.keys(packages).length === 0 ? {} : { fallbackPackages: packages }),
+    manualMocks: mocks,
   }
+  return { project: { ...neutral, resolution }, diagnostics }
 }

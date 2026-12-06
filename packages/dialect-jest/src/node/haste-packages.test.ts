@@ -161,6 +161,72 @@ test('an ignored directory, a VCS directory and node_modules are pruned, not wal
   )
 })
 
+test('every file under any __mocks__ directory is a manual mock, by its path under __mocks__', async () => {
+  const root = tree({
+    'jest.config.js': "module.exports = { modulePathIgnorePatterns: ['<rootDir>/ignored/'] }\n",
+    '__mocks__/top.js': '',
+    'src/__mocks__/not-installed/entry.js': '',
+    'src/__mocks__/@scope/pkg.ts': '',
+    'lib/deep/__mocks__/dir-pkg/index.js': '',
+    'lib/deep/__mocks__/own/index.js': '',
+    'lib/deep/__mocks__/own.js': '',
+    'src/__mocks__/notes.md': '',
+    'src/helper.js': '',
+    'ignored/__mocks__/hidden.js': '',
+    'node_modules/pkg/__mocks__/installed.js': '',
+    '.git/__mocks__/in-git.js': '',
+  })
+  const { project, diagnostics } = await readNeutral(root)
+  expect(project.resolution?.manualMocks).toEqual({
+    top: join(root, '__mocks__/top.js'),
+    'not-installed/entry': join(root, 'src/__mocks__/not-installed/entry.js'),
+    '@scope/pkg': join(root, 'src/__mocks__/@scope/pkg.ts'),
+    'dir-pkg/index': join(root, 'lib/deep/__mocks__/dir-pkg/index.js'),
+    // `name/index` answers `name` too, as jest-haste-map's `getMockModule` does, unless `name` has a file.
+    'dir-pkg': join(root, 'lib/deep/__mocks__/dir-pkg/index.js'),
+    'own/index': join(root, 'lib/deep/__mocks__/own/index.js'),
+    own: join(root, 'lib/deep/__mocks__/own.js'),
+  })
+  expect(diagnostics).toEqual([])
+})
+
+test("a mock name two files share keeps the later file, with jest-haste-map's warning", async () => {
+  const root = tree({
+    'jest.config.js': 'module.exports = {}\n',
+    'one/__mocks__/dup.js': '',
+    'two/__mocks__/dup.js': '',
+  })
+  const { project, diagnostics } = await readNeutral(root)
+  expect(project.resolution?.manualMocks).toEqual({ dup: join(root, 'two/__mocks__/dup.js') })
+  expect(diagnostics).toEqual([
+    {
+      level: 'warning',
+      code: 'JEST_HASTE_DUPLICATE_MOCK',
+      message: [
+        'jest-haste-map: duplicate manual mock found: dup',
+        '  The following files share their name; please delete one of them:',
+        '    * <rootDir>/one/__mocks__/dup.js',
+        '    * <rootDir>/two/__mocks__/dup.js',
+        '',
+      ].join('\n'),
+    },
+  ])
+})
+
+test('mocks are crawled without json among the extensions, and only under the roots', async () => {
+  const root = tree({
+    'jest.config.js':
+      "module.exports = { roots: ['<rootDir>/src'], moduleFileExtensions: ['js'] }\n",
+    '__mocks__/outside.js': '',
+    'src/__mocks__/inside.js': '',
+    'src/__mocks__/typed.ts': '',
+    'src/a/package.json': pkg('a'),
+  })
+  const { project } = await readNeutral(root)
+  expect(project.resolution?.manualMocks).toEqual({ inside: join(root, 'src/__mocks__/inside.js') })
+  expect(project.resolution?.fallbackPackages).toBeUndefined()
+})
+
 test('a pattern that a longer path can stop matching prunes nothing, and filters as before', async () => {
   // `ignored$` matches the directory `.../ignored` and none of its files, so they all count.
   const root = tree({
