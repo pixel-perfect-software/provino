@@ -103,6 +103,17 @@ describe('the jest corpus rules', () => {
     ])
   })
 
+  it('keep another collectHandles test that fails in Provino only', async () => {
+    const file = (status: 'passed' | 'failed') =>
+      makeFile(
+        HANDLES,
+        [makeTest(HANDLES, ['collectHandles', 'should collect nothing else'], { status })],
+        status,
+      )
+    const report = diff(makeRun([file('passed')]), makeRun([file('failed')]), await rules())
+    expect(report.diffs.map((d) => d.kind)).toContain('status')
+  })
+
   it('keep another core test that fails in Provino only', async () => {
     const file = (status: 'passed' | 'failed') =>
       makeFile('packages/jest-core/src/__tests__/other.test.js', [
