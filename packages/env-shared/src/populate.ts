@@ -67,7 +67,7 @@ export interface PopulateOptions {
   readonly nodeInternalKeys?: readonly string[]
   /**
    * For a key the window holds as a replaceable accessor (an own getter whose setter replaces the
-   * property with the value written, as jsdom's `event`, `innerWidth` and `screen` are), read the
+   * property with the value written, as jsdom's `event`, `screen` and `origin` are), read the
    * window's own getter rather than its current value, and let a write that replaced the window's
    * property make the global's property the same plain value, with no override kept. A test that
    * saves the global's descriptor, assigns, and defines the saved descriptor again (React's

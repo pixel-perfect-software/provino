@@ -1,0 +1,23 @@
+{
+  "description": "A window environment that hands the window Node's fetch family (`fetch`, `Request`, `Response`, `Headers`) in its constructor and leaves the window's own `AbortController` and `AbortSignal`. Node's `Request` makes its signal with the global `AbortController` Node's own code reads, so whether a `Request`'s signal is an instance of the test's `AbortSignal`, whether another `Request` takes it, whether a `Request` takes a signal the test made, and whether a signal the test makes is the window's; all of it again with an `Error.prepareStackTrace` that returns the frames. No request is sent. Each title holds what it found.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "<rootDir>/node-fetch-env.cjs",
+      "maxWorkers": 1
+    }
+  },
+  "files": {
+    "jest": {
+      "node-fetch-env.cjs": "const JSDOMEnvironment = require('jest-environment-jsdom').default\n\n// Hands the window Node's fetch family in the constructor. `AbortController` and `AbortSignal` are\n// not assigned: the window keeps jsdom's own.\nclass NodeFetchEnvironment extends JSDOMEnvironment {\n  constructor(...args) {\n    super(...args)\n    this.global.Headers = Headers\n    this.global.Request = Request\n    this.global.Response = Response\n    this.global.fetch = fetch\n  }\n}\n\nmodule.exports = NodeFetchEnvironment\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

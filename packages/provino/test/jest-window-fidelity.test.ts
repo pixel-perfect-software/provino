@@ -1,7 +1,8 @@
 // What a Jest window file (jest-environment-jsdom through the Jest adapter) sees where the window is
 // populated onto the worker's global and Jest's test runs inside the window itself: `window.event`
 // read again through a descriptor put back after an assignment, a UI event with the window as its
-// `view`, and the window's own `AbortController` and `AbortSignal`. Each fixture is held to the
+// `view`, and the window's own `AbortController` and `AbortSignal`, which Node's own `Request` does not
+// read. Each fixture is held to the
 // run Jest 30.5.2 recorded for it, through `provino jest` with one worker.
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -97,5 +98,10 @@ describe("a Jest window file's global, against Jest 30.5.2", () => {
         },
       },
     })
+  })
+
+  it("env/jsdom-node-fetch-abort-signal: Node's Request makes Node's signal while the test's AbortController is the window's", async () => {
+    const id = 'env/jsdom-node-fetch-abort-signal'
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 })

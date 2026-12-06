@@ -143,12 +143,16 @@ const NODE_FETCH_GLOBALS: readonly string[] = ['fetch', 'Request', 'Response', '
  * `makeEntry` and the multipart parser of `Response.formData()` construct one), and an environment
  * that hands the window Node's `Blob` and `FormData` but keeps jsdom's `File` (one that respects
  * Node's globals) made those entries jsdom's `File`, no instance of Node's `Blob`, and the multipart
- * parser's own check threw (`env/jsdom-node-blob-form-data`). undici reads other names the same way
- * (`DOMException`, `Event`, `URL`, `Blob`, `AbortController`, `ReadableStream`); they are not
- * listed until a recording shows one going wrong, since each listed key costs a stack frame per read
- * by anyone while a window replaces it.
+ * parser's own check threw (`env/jsdom-node-blob-form-data`). A window file takes the window's
+ * `AbortController` and `AbortSignal` (`WINDOW_OWN_GLOBALS`), and undici makes a `Request`'s
+ * signal with the global `AbortController` and checks a signal against Node's `AbortSignal`: with
+ * Node's `Request` on the window, its signal was jsdom's, and another `Request` or `fetch` given it
+ * threw (`env/jsdom-node-fetch-abort-signal`). undici reads other names the same way
+ * (`DOMException`, `Event`, `URL`, `Blob`, `ReadableStream`); they are not listed until a
+ * recording shows one going wrong, since each listed key costs a stack frame per read by anyone
+ * while a window replaces it.
  */
-const NODE_INTERNAL_GLOBALS: readonly string[] = ['File']
+const NODE_INTERNAL_GLOBALS: readonly string[] = ['File', 'AbortController', 'AbortSignal']
 
 /**
  * Globals the worker has that a window file takes from the window. The window's own names a global
@@ -304,8 +308,9 @@ async function setUpJest(
       // can spy on one (`env/window-self-references`).
       selfReferenceAccessors: true,
       // In Jest a Node built-in reads the real global, not the window: Node's `FormData` and
-      // `Response.formData()` make their files with the global `File`, Node's there
-      // (`env/jsdom-node-blob-form-data`).
+      // `Response.formData()` make their files with the global `File`, and Node's `Request` its
+      // signal with the global `AbortController`, Node's there (`env/jsdom-node-blob-form-data`,
+      // `env/jsdom-node-fetch-abort-signal`).
       nodeInternalKeys: NODE_INTERNAL_GLOBALS,
       ...(isWindow
         ? { additionalKeys: WINDOW_OWN_GLOBALS.filter((key) => key in environment.global) }
