@@ -42,6 +42,21 @@ export type ProcessObject = 'per-file' | 'shared'
 export type WindowIntrinsics = 'worker' | 'window'
 
 /**
+ * What an environment's `prepare` receives beside its options.
+ * @public
+ */
+export interface EnvironmentPrepareContext {
+  /**
+   * Imports the module at `path` (an absolute path) through the project's transform, resolver and
+   * module mappers, with no module mocks, and resolves with its exports as an `import` sees them.
+   * The files it requires from the project go through the transform too; a file under
+   * `node_modules` is imported by Node as it is, at no extra cost. For a module of the project's
+   * own that an environment loads, such as a custom environment class written in TypeScript.
+   */
+  importProjectModule(path: string): Promise<unknown>
+}
+
+/**
  * What an environment's `setup` receives.
  * @public
  */
@@ -148,8 +163,11 @@ export interface Environment<
   readonly realms: readonly EnvironmentRealm[]
   /** Export conditions it implies. */
   readonly conditions?: readonly string[]
-  /** Runs once per worker (import jsdom, …); the result goes to every `setup`. */
-  prepare?(options: Options): unknown
+  /**
+   * Runs once per worker (import jsdom, …); the result goes to every `setup`. `context` loads a
+   * module of the project the way the project's tests load theirs; the worker always passes it.
+   */
+  prepare?(options: Options, context?: EnvironmentPrepareContext): unknown
   setup(
     context: EnvironmentSetupContext<Options>,
     prepared: unknown,

@@ -369,17 +369,24 @@ async function setUpJest(
 
 /**
  * Runs the Jest environment class a project names (by path, in `options`): `prepare` imports the
- * class once per worker; `setup` builds one instance per file.
+ * class once per worker, through the project's transform as Jest loads it (a class from a package
+ * loads as it is); `setup` builds one instance per file.
  * @public
  */
 export const jestEnvironment: Environment<'jest-environment', JestEnvironmentOptions> = {
   name: 'jest-environment',
   realms: ['worker'],
-  async prepare(options) {
+  async prepare(options, context) {
     const { module } = optionsOf(options)
     // The timer wrappers, for a worker the Jest dialect did not boot (`window-timers.ts`).
     installWindowTimers()
-    return classOf(await import(pathToFileURL(module).href), module)
+    // jest-runtime's `requireAndTranspileModule` (runTest.ts): the class and the project files it
+    // requires go through the project's transform. Without a worker's context, a plain import.
+    const namespace =
+      context === undefined
+        ? await import(pathToFileURL(module).href)
+        : await context.importProjectModule(module)
+    return classOf(namespace, module)
   },
   setup(context, prepared) {
     const options = optionsOf(context.options)

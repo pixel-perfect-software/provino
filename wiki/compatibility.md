@@ -30,7 +30,7 @@ Provino's tests compare almost everything here with Jest 30.5, either against re
 - `moduleNameMapper`, `moduleDirectories`, `modulePaths` and a custom `resolver`.
 - **Environments:**
   - the `node` test environment;
-  - `jsdom` or a custom environment, through the project's own environment class. For `jsdom` that's the project's `jest-environment-jsdom`, which must be installed, as with Jest.
+  - `jsdom` or a custom environment, through the project's own environment class. For `jsdom` that's the project's `jest-environment-jsdom`, which must be installed, as with Jest. A custom environment from the project (a path under the root, in the config or a `@jest-environment` docblock) is loaded through the project's transform, as Jest loads it, so it and the project files it requires may be TypeScript or anything else the transform handles; a package from `node_modules` loads as it is.
   - The `@jest-environment` docblock works.
   - A custom environment's `handleTestEvent` is called with jest-circus's events, in its order (the objects are copies with circus's fields, not circus's own). A handler that throws fails what circus would fail: the hook or test at `hook_success` or `test_fn_success`, the whole file anywhere else. Not yet: `setup`'s `runtimeGlobals` is empty, `error` and `error_handled` are not sent, and a file a handler stopped still reports the tests that finished first.
 

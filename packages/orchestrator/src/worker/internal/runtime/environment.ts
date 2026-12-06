@@ -1,10 +1,12 @@
 // Loading the test environment by ref (the worker may not import an environment package), and
 // checking what comes back before anything is set up with it.
-import { isAbsolute } from 'node:path'
+import { isAbsolute, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { CoordinatorLoader } from '@provino/loader'
 import type {
   Environment,
   EnvironmentInstance,
+  EnvironmentPrepareContext,
   EnvironmentRef,
   EnvironmentSetupContext,
 } from '@provino/types'
@@ -79,10 +81,56 @@ export async function importEnvironment(
  * prepares to `undefined`).
  * @internal
  */
-export async function prepareEnvironment(ref: EnvironmentRef): Promise<PreparedEnvironment> {
+export async function prepareEnvironment(
+  ref: EnvironmentRef,
+  context: EnvironmentPrepareContext,
+): Promise<PreparedEnvironment> {
   const environment = await importEnvironment(ref)
-  const prepared: unknown = await environment.prepare?.(ref.options)
+  const prepared: unknown = await environment.prepare?.(ref.options, context)
   return { environment, options: ref.options, prepared }
+}
+
+/**
+ * The `EnvironmentPrepareContext` of a worker, and its end.
+ * @internal
+ */
+export interface ProjectModules extends EnvironmentPrepareContext {
+  /** Forgets every module it loaded (the loader is disposed if one was made). */
+  dispose(): Promise<void>
+}
+
+/**
+ * Loads the project modules an environment asks for, as jest-runtime's `requireAndTranspileModule`
+ * loads a custom environment: through the project's transform, with no mocks (`open` makes the
+ * loader, the coordinator-mode one a global setup uses), and a file under `node_modules` by Node
+ * itself. The loader is made on the first project module, so a worker whose environments are all
+ * packages (`jest-environment-jsdom`) makes none.
+ * @internal
+ */
+export function projectModules(open: () => Promise<CoordinatorLoader>): ProjectModules {
+  let loader: Promise<CoordinatorLoader> | undefined
+  return {
+    async importProjectModule(path) {
+      if (!isAbsolute(path)) {
+        throw new WorkerError(
+          'ORCH_BAD_ENVIRONMENT',
+          `An environment asked for the project module ${path}, which is not an absolute path`,
+        )
+      }
+      if (path.split(sep).includes('node_modules')) return import(pathToFileURL(path).href)
+      loader ??= open()
+      return (await loader).import(path)
+    },
+    async dispose() {
+      const pending = loader
+      loader = undefined
+      // A loader that failed to open has nothing to dispose; its error went to the environment.
+      await pending?.then(
+        (made) => made.dispose(),
+        () => undefined,
+      )
+    },
+  }
 }
 
 function isInstance(value: unknown): value is EnvironmentInstance {
