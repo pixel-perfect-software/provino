@@ -196,6 +196,14 @@ export interface LoaderOptions {
    * restored from a code cache, T3.7).
    */
   readonly codeCache?: string | null
+  /**
+   * Whether V8's coverage leaves the loader's scripts out (a project module an environment loads,
+   * B31): each wrapper script then opens with an empty function named `UNCOUNTED_SCRIPT_MARKER`
+   * (`@provino/loader`), never called, which the V8 collector drops a script for. The file's own
+   * script is compiled under the same name by the worker's loader when a test loads it, so only
+   * the marker tells the two apart. Default `false`.
+   */
+  readonly uncountedScripts?: boolean
   /** Where the loader's warnings go. Default `process.emitWarning` with the warning's code. */
   readonly onWarning?: (warning: LoaderWarning) => void
   readonly leaks?: LeakOptions

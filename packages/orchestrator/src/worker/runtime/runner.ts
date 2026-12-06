@@ -45,6 +45,7 @@ import {
   installSourceMappedStacks,
   type ProjectCoverage,
   reevaluatesExternals,
+  UNCOUNTED_SCRIPT_MARKER,
 } from '@provino/loader'
 import {
   createMockRegistry,
@@ -301,6 +302,9 @@ async function startCoverage(
       include,
       callCount: policy.coverage.v8HitCounts,
       known: new Set(known),
+      // An environment's own load of a project file (a second script under the same URL) counts
+      // for no test, as Jest counts nothing its environment runs.
+      uncountedMarker: UNCOUNTED_SCRIPT_MARKER,
     })
     await collector.start()
     return { provider: 'v8', collector, project: undefined }

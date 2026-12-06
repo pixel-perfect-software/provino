@@ -1,0 +1,35 @@
+{
+  "description": "Jest 30.5.2's v8 provider on a project whose own test environment (`testEnvironment`, a path in the project) requires a source file the tests also load and calls a function of it no test calls. Jest loads the environment outside the test's module registry and counts V8 coverage only around the test file, so `src/shared.js` reads `shout` as never called: the environment's run counts for no test, and the `functions` threshold of 100 fails the run. Only `greet` is called by the test. The JavaScript files are text in `files` (no `.js` is committed, D13). The `json`, `json-summary` and `text` reports are recorded as Jest wrote them (the work directory as `<root>`). Read by `provino`'s `jest-coverage-v8.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "jestTypeScript": "babel",
+  "config": {
+    "jest": {
+      "collectCoverage": true,
+      "coverageProvider": "v8",
+      "collectCoverageFrom": ["src/**/*.js"],
+      "coverageReporters": ["json", "json-summary", "text"],
+      "coverageThreshold": {
+        "global": {
+          "functions": 100
+        }
+      },
+      "testEnvironment": "<rootDir>/env/shared-env.js"
+    }
+  },
+  "files": {
+    "jest": {
+      "src/shared.js": "'use strict'\n\nfunction greet(name) {\n  return `hello ${name}`\n}\n\nfunction shout(name) {\n  const loud = name.toUpperCase()\n  return `${loud}!`\n}\n\nmodule.exports = { greet, shout }\n",
+      "env/shared-env.js": "const { TestEnvironment } = require('jest-environment-node')\nconst { shout } = require('../src/shared.js')\n\nmodule.exports = class SharedEnvironment extends TestEnvironment {\n  async setup() {\n    await super.setup()\n    this.global.LOUD = shout('env')\n  }\n}\n"
+    }
+  },
+  "run": {
+    "raw": true,
+    "capture": [
+      "exitCode",
+      "stdout",
+      "json:coverage/coverage-final.json",
+      "json:coverage/coverage-summary.json"
+    ]
+  }
+}

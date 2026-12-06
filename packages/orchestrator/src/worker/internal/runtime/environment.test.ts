@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CoordinatorLoader } from '@provino/loader'
 import type { Environment, EnvironmentPrepareContext, EnvironmentRef } from '@provino/types'
-import { describe, it } from 'provino'
+import { describe, expect, it } from 'provino'
 import { WorkerError } from '../../errors.ts'
 import {
   importEnvironment,
@@ -207,6 +207,30 @@ describe('projectModules', () => {
       const modules = projectModules(() => Promise.reject(new Error('no loader expected')))
       const namespace = (await modules.importProjectModule(file)) as { default: unknown }
       assert.equal(namespace.default, 'native')
+      await modules.dispose()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('imports an .mjs file with Node and makes no loader, so its stack frames are its own lines', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'provino-env-modules-'))
+    try {
+      const file = join(dir, 'env.mjs')
+      // The throw is on line 5: a module-runner rewrite would move it below the hoisted import.
+      await writeFile(
+        file,
+        "import { sep } from 'node:path'\n\nexport const separator = sep\nexport function fail() {\n  throw new Error('env failed')\n}\n",
+      )
+      const modules = projectModules(() => Promise.reject(new Error('no loader expected')))
+      const namespace = (await modules.importProjectModule(file)) as { fail: () => void }
+      let stack = ''
+      try {
+        namespace.fail()
+      } catch (error) {
+        stack = (error as Error).stack ?? ''
+      }
+      expect(stack).toContain(`${file}:5:9`)
       await modules.dispose()
     } finally {
       await rm(dir, { recursive: true, force: true })

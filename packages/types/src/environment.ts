@@ -50,7 +50,8 @@ export interface EnvironmentPrepareContext {
    * Imports the module at `path` (an absolute path) through the project's transform, resolver and
    * module mappers, with no module mocks, and resolves with its exports as an `import` sees them.
    * The files it requires from the project go through the transform too; a file under
-   * `node_modules` is imported by Node as it is, at no extra cost. For a module of the project's
+   * `node_modules`, and an `.mjs` file with what it imports, are imported by Node as they are, at
+   * no extra cost. What it loads counts for no test under V8 coverage. For a module of the project's
    * own that an environment loads, such as a custom environment class written in TypeScript.
    */
   importProjectModule(path: string): Promise<unknown>

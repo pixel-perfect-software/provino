@@ -28,6 +28,11 @@ export interface V8CollectorOptions {
   readonly callCount: boolean
   /** The `transformKey`s whose code and map the coordinator holds (`WorkerInit.coverageModules`). */
   readonly known?: ReadonlySet<string>
+  /**
+   * A script with a function of this name is left out (the loader's `UNCOUNTED_SCRIPT_MARKER`):
+   * the same file compiled by a loader whose runs are no test's, such as an environment's.
+   */
+  readonly uncountedMarker?: string
 }
 
 /**
@@ -59,6 +64,13 @@ export function createV8Collector(options: V8CollectorOptions): CoverageCollecto
         if (!url.startsWith('file:')) continue
         const compiled = options.loader.compiledModule?.(url)
         if (compiled === null || compiled === undefined || !options.include(compiled.path)) continue
+        const { uncountedMarker } = options
+        if (
+          uncountedMarker !== undefined &&
+          script.functions.some((fn) => fn.functionName === uncountedMarker)
+        ) {
+          continue
+        }
         scripts.push(script)
         const ref: ExecutedModuleRef = {
           url,

@@ -102,8 +102,8 @@ export interface ProjectModules extends EnvironmentPrepareContext {
 /**
  * Loads the project modules an environment asks for, as jest-runtime's `requireAndTranspileModule`
  * loads a custom environment: through the project's transform, with no mocks (`open` makes the
- * loader, the coordinator-mode one a global setup uses), and a file under `node_modules` by Node
- * itself. The loader is made on the first project module, so a worker whose environments are all
+ * loader, the coordinator-mode one a global setup uses), and a file under `node_modules` or an
+ * `.mjs` file by Node itself. V8's coverage leaves the loader's scripts out (`uncountedScripts`). The loader is made on the first project module, so a worker whose environments are all
  * packages (`jest-environment-jsdom`) makes none.
  * @internal
  */
@@ -117,7 +117,12 @@ export function projectModules(open: () => Promise<CoordinatorLoader>): ProjectM
           `An environment asked for the project module ${path}, which is not an absolute path`,
         )
       }
-      if (path.split(sep).includes('node_modules')) return import(pathToFileURL(path).href)
+      // A package's file, and an ES module file (`.mjs`), are Node's: jest-runtime's
+      // `requireAndTranspileModule` hooks `require` only, so an `.mjs` environment and what it
+      // imports load untransformed, and its stack frames are the file's own.
+      if (path.endsWith('.mjs') || path.split(sep).includes('node_modules')) {
+        return import(pathToFileURL(path).href)
+      }
       loader ??= open()
       return (await loader).import(path)
     },
