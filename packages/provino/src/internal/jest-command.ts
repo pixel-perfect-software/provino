@@ -168,6 +168,8 @@ function stackText(error: unknown): string {
 /** A diagnostic as a line (or lines) for the user. Jest's own texts keep their form. */
 function describeDiagnostic(diagnostic: Diagnostic): string {
   if (diagnostic.message.trimStart().startsWith('●')) return diagnostic.message
+  // jest-haste-map's collision warning, printed as its console prints it.
+  if (diagnostic.code === 'JEST_HASTE_COLLISION') return diagnostic.message
   return `Provino: ${diagnostic.level === 'warning' ? 'warning: ' : ''}${diagnostic.message}`
 }
 

@@ -17,6 +17,7 @@ import type {
 import { hasBabelConfig } from './babel-config.ts'
 import { jestCoverageFilter } from './coverage.ts'
 import { jestHookArgs, jestRunGlobalHooks, list } from './global-hooks.ts'
+import { hastePackages } from './haste-packages.ts'
 import { type JestRequireResolve, projectJestRequireResolve } from './resolution.ts'
 import type { JestGlobalConfig, JestProjectConfig } from './types.ts'
 
@@ -411,6 +412,10 @@ export function jestProjectToNeutral(
     globalTeardown.length > 0 ||
     jestRunGlobalHooks(globalConfig) !== undefined
   const platforms = hastePlatforms(project.haste)
+  // Jest's haste packages, which jest-resolve falls back to after a miss (D260). jest-light-runner
+  // resolves with Node's own `import()`, which has no such fallback, so it crawls nothing.
+  const haste = profile === 'jest' ? hastePackages(project) : undefined
+  if (haste !== undefined) diagnostics.push(...haste.diagnostics)
   const neutral: NeutralProject = {
     name: project.displayName?.name ?? '',
     rootDir: project.rootDir,
@@ -484,6 +489,9 @@ export function jestProjectToNeutral(
         ...(project.modulePaths ?? []),
       ],
       ...(project.resolver === undefined ? {} : { resolver: project.resolver }),
+      ...(haste === undefined || Object.keys(haste.packages).length === 0
+        ? {}
+        : { fallbackPackages: haste.packages }),
       ...(project.extensionsToTreatAsEsm.length === 0
         ? {}
         : { esmExtensions: [...project.extensionsToTreatAsEsm] }),

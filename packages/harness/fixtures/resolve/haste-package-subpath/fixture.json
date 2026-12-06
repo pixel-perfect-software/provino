@@ -1,0 +1,24 @@
+{
+  "description": "Jest's haste map registers every named package.json under `roots` outside node_modules, and jest-resolve falls back to `<that package's directory>/<rest>` when normal resolution misses `name/rest`, ignoring the package's `exports`. A workspace package `foo` (packages/foo, `exports` naming only `.`) is also installed in node_modules (a copy standing in for a workspace link): `foo` resolves to the installed copy, while `foo/extra` and `foo/lib/deep`, which its `exports` leaves out, come from the workspace directory, from a test file and from a setup file. `bar` is installed nowhere: `bar` alone is its directory's `main`, `bar/missing` stays missing. A scoped workspace package (`@scope/baz`) gets no fallback (jest-resolve looks up only the first segment), and a package under a `modulePathIgnorePatterns` directory is never registered.",
+  "runners": ["jest"],
+  "packages": {
+    "foo": {
+      "package.json": "{\"name\":\"foo\",\"version\":\"1.0.0\",\"exports\":{\".\":\"./index.js\"}}\n",
+      "index.js": "exports.which = 'installed'\n"
+    }
+  },
+  "config": {
+    "jest": {
+      "setupFiles": ["<rootDir>/setup.js"],
+      "modulePathIgnorePatterns": ["<rootDir>/ignored/"]
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
