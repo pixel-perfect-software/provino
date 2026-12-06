@@ -282,8 +282,8 @@ export interface OrchestratorPolicy {
   readonly windowFileWork: 'drain-then-cancel' | 'outlives-file'
   // T11.16 records the Vitest value.
   /**
-   * The `Error.stackTraceLimit` a worker sets as it boots, before any file loads, and puts back
-   * when it stops; `null` leaves the process's own. Jest: `100` (recorded:
+   * The `Error.stackTraceLimit` a worker sets as it boots, before any file loads, and again as each
+   * file starts, before the environment's setup, and puts back when it stops; `null` leaves the process's own. Jest: `100` (recorded:
    * `cli/stack-runner-frames`). Vitest: `null`, not recorded yet. Neutral: `null` (speed: V8
    * captures 10 frames for each error).
    */
