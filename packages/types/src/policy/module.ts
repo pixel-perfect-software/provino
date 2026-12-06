@@ -354,6 +354,7 @@ export interface ModulePolicy {
    * yet. Neutral: `engine`.
    */
   readonly stackHeader: 'name-message' | 'engine'
+  // T11.16 records the Vitest value.
   /**
    * What a shared external's native load sees of the patches the process's own code made to
    * Node's CommonJS loader (`Module.prototype.require`, `Module._load`, `Module._resolveFilename`;

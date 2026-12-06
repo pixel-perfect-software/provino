@@ -968,6 +968,7 @@ interface ModulePolicy {
     readonly resetReachesExternals: boolean;
     readonly rootMocksAutoApply: boolean;
     readonly stackFrameNames: "mapped-name" | "engine";
+    readonly stackHeader: "name-message" | "engine";
     readonly stackRunnerFrames: "hide" | "keep";
     readonly syncMocks: "settle" | "refuse";
     readonly unmockedPathPatterns: readonly RegExp[];

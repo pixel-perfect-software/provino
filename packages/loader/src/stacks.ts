@@ -85,7 +85,8 @@ export interface StackOptions {
 /**
  * Installs an `Error.prepareStackTrace` that maps each frame in a module `loader` compiled through
  * that module's source map, then formats the stack with the formatter it found (Node's own, which
- * keeps Node's header for its coded errors). A frame keeps its file and its function name; only
+ * keeps Node's header for its coded errors; with `header: 'name-message'` the header is
+ * `name: message` instead, as Jest's formatter writes it). A frame keeps its file and its function name; only
  * its line and column change, and only when the map has a segment on the frame's own line at or
  * before its column (the lookup `source-map-support` and `@jridgewell/trace-mapping` make). A
  * frame the map can't place, or one in a file the loader didn't compile, stays as V8 gave it.
