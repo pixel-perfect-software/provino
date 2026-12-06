@@ -17,7 +17,16 @@
 //   tests are counted into their suite's `rest`, which the view prints as one row.
 // - A suite whose own hook threw is a failure for every suite above it, so the tree opens down to it.
 
-import type { FileResult, SerializedError, TaskId, TaskNode, TestTask } from '@provino/types'
+import type {
+  FileResult,
+  FileTask,
+  SerializedError,
+  SuiteTask,
+  TaskId,
+  TaskNode,
+  TestTask,
+} from '@provino/types'
+import { addToTree, type GrowingTree, growingTree } from '../../internal/added-tasks.ts'
 import { type FileKind, type FolderFile, outcomeOf } from '../../internal/views/folders.ts'
 import { header } from '../../text/format.ts'
 import { copyFlat } from './bound.ts'
@@ -102,8 +111,12 @@ export interface TreeFile extends FolderFile {
 export interface TreeStore {
   /** `file:collected`: the file's tasks. */
   collected(fileId: TaskId, tasks: readonly TaskNode[]): void
-  /** `tasks:added`: the file's whole tree after tests were added while it ran. */
-  added(fileId: TaskId, tasks: readonly TaskNode[]): void
+  /** `tasks:added`: tests added while the file ran, and their parents as they are now. */
+  added(
+    fileId: TaskId,
+    tasks: readonly TaskNode[],
+    parents: readonly (FileTask | SuiteTask)[],
+  ): void
   /** A test ended. A file with no record (never collected, or already compacted) is ignored. */
   testEnd(
     fileId: TaskId,
@@ -126,7 +139,9 @@ const NO_NODES: readonly TreeNode[] = []
 
 /** A file's record while it runs. */
 interface Running {
-  readonly tasks: readonly TaskNode[]
+  tasks: readonly TaskNode[]
+  /** The tree, owned here, once a test was added while the file ran: no addition copies it. */
+  grown: GrowingTree | undefined
   readonly ids: TaskId[]
   readonly states: FileKind[]
   readonly times: number[]
@@ -352,6 +367,7 @@ export function createTreeStore(): TreeStore {
     collected(fileId, tasks) {
       records.set(fileId, {
         tasks,
+        grown: undefined,
         ids: [],
         states: [],
         times: [],
@@ -359,9 +375,14 @@ export function createTreeStore(): TreeStore {
         suiteErrors: undefined,
       })
     },
-    added(fileId, tasks) {
+    added(fileId, tasks, parents) {
       const record = records.get(fileId)
-      if (record !== undefined) records.set(fileId, { ...record, tasks })
+      if (record === undefined) return
+      if (record.grown === undefined) {
+        record.grown = growingTree(record.tasks)
+        record.tasks = record.grown.tasks
+      }
+      addToTree(record.grown, tasks, parents)
     },
     testEnd(fileId, testId, state, durationMs, error) {
       const record = records.get(fileId)
