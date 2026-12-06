@@ -533,6 +533,32 @@ describe('nodeInternalKeys', () => {
     return reads > 0
   }
 
+  it("puts Node's AbortController and AbortSignal back after a window that held its own", () => {
+    // The Jest adapter's populate for a window file: the window's pair over Node's, listed for
+    // Node's own code too. Isolation `none` swaps environments by restoring it.
+    const NodeAbortController = globalThis.AbortController
+    const NodeAbortSignal = globalThis.AbortSignal
+    class WindowAbortSignal {}
+    class WindowAbortController {
+      readonly signal = new WindowAbortSignal()
+    }
+    const keys = ['AbortController', 'AbortSignal']
+    const populated = populateGlobal(
+      globalThis,
+      { AbortController: WindowAbortController, AbortSignal: WindowAbortSignal },
+      { selfReferences: false, additionalKeys: keys, nodeInternalKeys: keys },
+    )
+    try {
+      expect(globalThis.AbortController).toBe(WindowAbortController)
+      expect(globalThis.AbortSignal).toBe(WindowAbortSignal)
+    } finally {
+      populated.restore()
+    }
+    expect(globalThis.AbortController).toBe(NodeAbortController)
+    expect(globalThis.AbortSignal).toBe(NodeAbortSignal)
+    expect(new AbortController().signal).toBeInstanceOf(NodeAbortSignal)
+  })
+
   it("gives Node's code the window's value without the option", () => {
     const byName = readsFileByName()
     withWindowFile(() => {
