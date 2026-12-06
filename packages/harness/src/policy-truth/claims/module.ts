@@ -247,6 +247,23 @@ export const moduleClaims: Claims = {
         ].every((title) => testIn(g, 'b.vitest.test.ts', title).status === 'passed'),
     }),
   ),
+  // A package in node_modules after `jest.resetModules()` and inside `jest.isolateModules`: Jest's
+  // registry holds it too, so it is evaluated again with fresh state.
+  'module.resetReachesExternals': each(
+    golden('module/reset-modules-externals', {
+      read: reevaluatedIn(
+        'after jest.resetModules a package is evaluated again, with fresh state',
+        'a dependency the package requires is evaluated again too',
+        'jest.isolateModules gives a package a fresh instance and leaves the outer one',
+        'jest.isolateModulesAsync gives a package a fresh instance too',
+        'a module that registers a flag on a shared registry as it loads loads again after a reset',
+      ),
+    }),
+    pending(
+      'T11.16',
+      'no Vitest fixture records a module reset reaching an externalized dependency',
+    ),
+  ),
   'module.reevaluateHookingExternals': each(
     [
       golden('ecosystem/rtl-cleanup', {
