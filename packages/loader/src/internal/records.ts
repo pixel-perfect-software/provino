@@ -155,6 +155,14 @@ export interface ModuleRecord {
 
 /** The wrapper parameters, in order. ESM gets Vite's linkers and the late import; CJS gets Node's wrapper. */
 const DYNAMIC_IMPORT = '__vite_ssr_dynamic_import__'
+/**
+ * The name of the never-called function a wrapper script opens with under
+ * `LoaderOptions.uncountedScripts`: V8's coverage of a script that has a function of this name is
+ * left out of a take.
+ * @public
+ */
+export const UNCOUNTED_SCRIPT_MARKER = '__provino_uncounted__'
+
 const ESM_PARAMS = `__vite_ssr_exports__, __vite_ssr_import_meta__, __vite_ssr_import__, ${DYNAMIC_IMPORT}, __vite_ssr_exportAll__, ${LATE_IMPORT}`
 /** What an ES module gets under `ModulePolicy.injectCjsGlobals`, when its source names them. */
 const CJS_GLOBALS: readonly string[] = CJS_WRAPPER.filter((name) => name !== 'exports')
@@ -1497,10 +1505,13 @@ function wrapperScript(
   } else {
     inner = `function (${CJS_PARAMS}${record.dynamicImport ? `, ${DYNAMIC_IMPORT}` : ''}) {`
   }
+  // A script V8's coverage leaves out opens with the marker, a function expression the comma drops.
+  const marker =
+    state.options.uncountedScripts === true ? `function ${UNCOUNTED_SCRIPT_MARKER}() {}, ` : ''
   const prefix =
     scope.length === 0
-      ? `${head}(${inner}`
-      : `${head}(function (${scope.join(', ')}) { return ${inner}`
+      ? `${head}(${marker}${inner}`
+      : `${head}(${marker}function (${scope.join(', ')}) { return ${inner}`
   const suffix = scope.length === 0 ? '\n})' : '\n}})'
   // The wrapper opens on the body's first line; the offset takes it back out of that line's
   // columns, so every frame is a position in the body, which is what the record's map reads.

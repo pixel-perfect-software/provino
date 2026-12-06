@@ -5,6 +5,7 @@ import type {
   Environment,
   EnvironmentHelper,
   EnvironmentInstance,
+  EnvironmentPrepareContext,
   EnvironmentTeardownReport,
   LifecycleEvent,
   LifecycleHookKind,
@@ -188,3 +189,30 @@ const namedHook: LifecycleEvent = {
   test: undefined,
 }
 void [listener, retryEvent, badRetry, badRef, badHook, unnamedHook, namedHook]
+
+// A prepare context: an environment may load a project module through the project's transform.
+expectTypeOf<EnvironmentPrepareContext['importProjectModule']>().toEqualTypeOf<
+  (path: string) => Promise<unknown>
+>()
+type Prepare = NonNullable<Environment['prepare']>
+// One that ignores the context, or has no options at all, still fits.
+expectTypeOf<(options: Record<string, never>) => unknown>().toExtend<Prepare>()
+expectTypeOf<() => void>().toExtend<Prepare>()
+const loadsAModule: Environment<'loads', { module: string }> = {
+  name: 'loads',
+  realms: ['worker'],
+  prepare: async (options, context) => context?.importProjectModule(options.module),
+  setup: () => ({ global: globalThis, teardown() {} }),
+}
+void loadsAModule
+declare const prepareContext: EnvironmentPrepareContext
+// @ts-expect-error a module is named by its path, a string
+void prepareContext.importProjectModule(42)
+const wrongContext: Environment<'wrong', { module: string }> = {
+  name: 'wrong',
+  realms: ['worker'],
+  // @ts-expect-error the context's loader takes a path, not the options object
+  prepare: async (options, context) => context?.importProjectModule(options),
+  setup: () => ({ global: globalThis, teardown() {} }),
+}
+void wrongContext

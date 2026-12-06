@@ -210,6 +210,8 @@ export interface ProjectLoaderOptions {
    * (`--no-cache`).
    */
   readonly codeCache?: CacheMode
+  /** `LoaderOptions.uncountedScripts`: V8's coverage leaves the loader's scripts out. Default `false`. */
+  readonly uncountedScripts?: boolean
 }
 
 /**
@@ -330,6 +332,7 @@ export async function buildProjectLoader(
     resolver,
     transformer: pipeline,
     policy,
+    ...(options.uncountedScripts === true ? { uncountedScripts: true } : {}),
     ...(moduleHost === undefined ? {} : { moduleHost }),
     ...(options.coverage === undefined
       ? {}
