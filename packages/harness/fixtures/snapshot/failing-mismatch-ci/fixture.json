@@ -1,9 +1,6 @@
 {
   "description": "A snapshot mismatch inside a test marked as failing, in CI mode: whether the matcher throws at the call (a caught mismatch leaves the test passing, so the failing test fails) and the .snap left as it was.",
-  "runners": [
-    "jest",
-    "vitest"
-  ],
+  "runners": ["jest", "vitest"],
   "env": {
     "CI": ""
   },
@@ -17,14 +14,8 @@
   },
   "run": {
     "argv": {
-      "jest": [
-        "--ci"
-      ]
+      "jest": ["--ci"]
     },
-    "capture": [
-      "exitCode",
-      "file:__snapshots__/failing.test.ts.snap",
-      "file:failing.test.ts"
-    ]
+    "capture": ["exitCode", "file:__snapshots__/failing.test.ts.snap", "file:failing.test.ts"]
   }
 }

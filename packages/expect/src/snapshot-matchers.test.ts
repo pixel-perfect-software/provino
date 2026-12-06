@@ -479,6 +479,16 @@ describe('the snapshot matchers call dontThrow, as Jest`s do (T7.8)', () => {
 describe('the snapshot matchers in a test that is expected to fail', () => {
   const STORED = `${HEADER}\n\nexports[\`t 1\`] = \`1\`;\n`
 
+  test('toThrowErrorMatchingSnapshot still holds its mismatch, as jest-snapshot calls dontThrow for it always', () => {
+    const { expect, inFailingTest, source } = setup({ update: 'none', stored: STORED })
+    inFailingTest(['t'], () => {
+      expect(() => {
+        throw new Error('boom')
+      }).toThrowErrorMatchingSnapshot()
+      assert.equal(source.current().suppressedErrors.length, 1)
+    })
+  })
+
   test('a mismatch throws at the call, so a test that catches it is not failed by it', () => {
     const { expect, inFailingTest, source, state } = setup({ update: 'none', stored: STORED })
     inFailingTest(['t'], () => {
