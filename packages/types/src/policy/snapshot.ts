@@ -9,6 +9,13 @@ import type { Behaviour } from './behaviour.ts'
 export type SnapshotKey = (fullName: string, count: number) => string
 
 /**
+ * Reads a snapshot's key back to the name of the test it belongs to: the inverse of
+ * `SnapshotKey`. The key always ends with a space and its count.
+ * @public
+ */
+export type SnapshotKeyToTestName = (key: string) => string
+
+/**
  * Resolves a test file's snapshot file path.
  * @public
  */
@@ -303,8 +310,17 @@ export interface SnapshotPolicy {
    */
   readonly legacyHeaders: readonly string[]
   // research: track-01 L216
-  /** Builds snapshot keys. Jest: `` `${name} ${n}` ``. Vitest: the same. */
+  /**
+   * Builds snapshot keys. Jest: `` `${name} ${n}` `` with each line break in the name (`\r\n`,
+   * `\r`, `\n`) written escaped. Vitest: `` `${name} ${n}` ``.
+   */
   readonly key: Behaviour<SnapshotKey>
+  /**
+   * Reads a key back to its test's name, which decides whether a stored snapshot of a test that
+   * did not run to its end is obsolete. Jest: the count goes and every escaped line break is a
+   * line break again. Vitest: the count goes.
+   */
+  readonly keyToTestName: Behaviour<SnapshotKeyToTestName>
   // research: track-07 L469
   /** Joins name parts inside a snapshot key. Jest: `' '`. Vitest: `' > '`. */
   readonly keyJoin: string

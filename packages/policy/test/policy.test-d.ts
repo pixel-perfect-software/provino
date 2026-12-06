@@ -17,7 +17,12 @@ import {
   resolvePolicy,
   serializePolicy,
 } from '@provino/policy'
-import { environmentConditions, formatEachTitle, snapshotKey } from '@provino/policy/behaviours'
+import {
+  environmentConditions,
+  formatEachTitle,
+  snapshotKey,
+  snapshotKeyToTestName,
+} from '@provino/policy/behaviours'
 import type {
   Dialect,
   EnvironmentConditions,
@@ -28,6 +33,7 @@ import type {
   Policy,
   SerializedPolicy,
   SnapshotKey,
+  SnapshotKeyToTestName,
 } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 
@@ -142,6 +148,9 @@ new PolicyError('POLICY_TYPO', 'x')
 // The behaviours subpath exports the neutral behaviour keys' implementations.
 expectTypeOf(formatEachTitle).toEqualTypeOf<FormatEachTitle>()
 expectTypeOf(snapshotKey).toEqualTypeOf<SnapshotKey>()
+expectTypeOf(snapshotKeyToTestName).toEqualTypeOf<SnapshotKeyToTestName>()
+// @ts-expect-error a key is a string
+snapshotKeyToTestName(1)
 expectTypeOf(environmentConditions).toEqualTypeOf<EnvironmentConditions>()
 
 // defineHoistPolicy (Track 3 L563) keeps the literal names of hoisted calls and values.

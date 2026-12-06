@@ -10,6 +10,7 @@ import { jsonPrinter, policy, tempDir } from './test-support.ts'
 
 const snapshotPolicy = { ...neutralPolicy.snapshot, ...policy }
 const key = (name: string, count: number): string => `${name} ${count}`
+const keyToTestName = (stored: string): string => stored.replace(/ \d+$/, '')
 
 describe('openFileSnapshots', () => {
   test('puts the .snap beside the test file, in the policy`s directory and extension', () => {
@@ -20,6 +21,7 @@ describe('openFileSnapshots', () => {
       expand: false,
       policy: { ...snapshotPolicy, dirName: '__snaps__', extension: '.out' },
       key,
+      keyToTestName,
       printer: jsonPrinter,
       resolvePath: null,
       contextView: null,
@@ -35,6 +37,7 @@ describe('openFileSnapshots', () => {
       expand: false,
       policy: snapshotPolicy,
       key,
+      keyToTestName,
       printer: jsonPrinter,
       resolvePath: (testPath, extension) => {
         calls.push([testPath, extension])
@@ -53,6 +56,7 @@ describe('openFileSnapshots', () => {
       expand: false,
       policy: snapshotPolicy,
       key,
+      keyToTestName,
       printer: null,
       resolvePath: null,
       contextView: null,
@@ -70,6 +74,7 @@ describe('openFileSnapshots', () => {
       expand: false,
       policy: snapshotPolicy,
       key,
+      keyToTestName,
       printer: jsonPrinter,
       resolvePath: null,
       contextView: null,
@@ -86,6 +91,7 @@ describe('a matcher`s snapshotState (B23e, D128)', () => {
       expand: false,
       policy: snapshotPolicy,
       key,
+      keyToTestName,
       printer: jsonPrinter,
       resolvePath: null,
       contextView,
@@ -147,6 +153,7 @@ describe('SnapshotState.testName', () => {
       expand: false,
       policy: { ...snapshotPolicy, keyJoin, hintJoin },
       key,
+      keyToTestName,
       printer: jsonPrinter,
       resolvePath: null,
       contextView: null,

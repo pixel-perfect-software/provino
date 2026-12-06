@@ -1,6 +1,6 @@
 # @provino/snapshot
 
-The snapshot engine (Track 7 R4; B17b: T7.9 and T7.10). Neutral: it never names `jest` or `vitest`. A dialect gives it three things through the `snapshot` policy slice: the values (header, key and hint joins, update and obsolete rules, error body, pretty-format options), a **printer** (`SnapshotPrinter`: the dialect's pretty-format with its built-in plugins, and the words of its failed matchers; `snapshot.printer`, a `ModuleRef`), and the key function (`snapshot.key`). The matchers that use it are `@provino/expect`'s (`src/snapshot-matchers.ts`).
+The snapshot engine (Track 7 R4; B17b: T7.9 and T7.10). Neutral: it never names `jest` or `vitest`. A dialect gives it three things through the `snapshot` policy slice: the values (header, key and hint joins, update and obsolete rules, error body, pretty-format options), a **printer** (`SnapshotPrinter`: the dialect's pretty-format with its built-in plugins, and the words of its failed matchers; `snapshot.printer`, a `ModuleRef`), and the key function with its inverse (`snapshot.key`, and `snapshot.keyToTestName`, which `markCheckedForTest` reads a stored key back to a test's name with: Jest 30's escapes a line break in a name, D264, while the neutral pair, which native and Vitest keep, leaves it as it is). The matchers that use it are `@provino/expect`'s (`src/snapshot-matchers.ts`).
 
 ## Map (three entries, as the manifest has them)
 
@@ -40,7 +40,7 @@ The snapshot engine (Track 7 R4; B17b: T7.9 and T7.10). Neutral: it never names 
 
 - `src/**/*.test.ts`: natural-compare against the original package (a seeded set of keys), the `.snap` format, `SnapshotState` in temp directories (writing, `none`, `all`, obsolete, retry rollback, headers, inline, `test.failing`, file snapshots), the lifecycle over synthetic events, the update mode, the aggregate and the failure rule. They use a JSON printer, never a dialect's.
 - The dialects' printers are tested in their packages (`snapshot-printer.test.ts`); the matchers in `@provino/expect`.
-- **The corpus is `@provino/harness`'s `snapshot-corpus.test.ts`**: 39 fixtures (`fixtures/snapshot/`, recorded from Jest 30.5.2 and Vitest 5.0.5) run through `run()` and a forked worker, and the `.snap` bytes, test statuses and exit codes held to the goldens, under the Jest dialect and under the Jest dialect with Vitest's snapshot slice. `pnpm record:expect --check` is the recorder's check.
+- **The corpus is `@provino/harness`'s `snapshot-corpus.test.ts`**: 46 fixtures (`fixtures/snapshot/`, recorded from Jest 30.5.2 and Vitest 5.0.5) run through `run()` and a forked worker, and the `.snap` bytes, test statuses and exit codes held to the goldens, under the Jest dialect and under the Jest dialect with Vitest's snapshot slice. `pnpm record:expect --check` is the recorder's check.
 
 ## Not built yet
 
