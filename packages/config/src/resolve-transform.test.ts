@@ -275,3 +275,35 @@ test("Jest's default ignore patterns take no node_modules file: no claims, and t
   )
   assert.match(joined.message, /joined with "\|"/)
 })
+
+test('the ignore patterns reach the loader as the project files no transform takes, unless they can only match node_modules', async () => {
+  const none = await resolveNeutralProject(neutral(), options)
+  assert.equal(none.config.loader.untransformedPatterns, undefined)
+  for (const ignore of [['/node_modules/'], ['node_modules', '/node_modules']]) {
+    const resolved = await resolveNeutralProject(
+      neutral({ standInTransformPatterns: ['\\.[jt]sx?$'], transformIgnorePatterns: ignore }),
+      options,
+    )
+    assert.equal(resolved.config.loader.untransformedPatterns, undefined, ignore.join(' '))
+  }
+  // No transform named (Jest's default entry stood in for), and the patterns take the root's files.
+  const standIn = await resolveNeutralProject(
+    neutral({
+      standInTransformPatterns: ['\\.[jt]sx?$'],
+      transformIgnorePatterns: ['/node_modules/', `${temp.dir}/`],
+    }),
+    options,
+  )
+  assert.deepEqual(standIn.config.loader.untransformedPatterns, ['/node_modules/', `${temp.dir}/`])
+  // A transform the project names keeps the same list for the files its own ignore takes out.
+  const transformer = await temp.write('t-untransformed.cjs', 'module.exports = {}')
+  const named = await resolveNeutralProject(
+    neutral({
+      transforms: [{ pattern: '\\.js$', module: transformer, options: {} }],
+      transformIgnorePatterns: ['\\.test\\.js$'],
+    }),
+    options,
+  )
+  assert.deepEqual(named.config.loader.untransformedPatterns, ['\\.test\\.js$'])
+  assert.deepEqual(structuredClone(named.config), named.config)
+})

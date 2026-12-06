@@ -338,6 +338,9 @@ export async function buildProjectLoader(
     ...(unmappedResolver === undefined ? {} : { unmappedResolver }),
     ...(config.esmExtensions === undefined ? {} : { esmExtensions: config.esmExtensions }),
     ...(config.transformClaims === undefined ? {} : { transformClaims: config.transformClaims }),
+    ...(config.untransformedPatterns === undefined
+      ? {}
+      : { untransformedPatterns: config.untransformedPatterns }),
     // Node's `require` knows no platform extensions, so a claimed file whose own requires must find
     // `x.ios.js` before `x.js` goes through the resolver; a project without platforms keeps Node's
     // load of a claimed CommonJS file.

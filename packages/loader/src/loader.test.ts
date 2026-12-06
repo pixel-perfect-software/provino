@@ -3209,3 +3209,32 @@ test('sharedModules: a window around each external’s first require by the shar
   assert.deepEqual(loader.takeLearnedExternals(), [])
   stop()
 })
+
+test('untransformedPatterns: a project file they match is transformed as a dependency, so nothing in it is hoisted; the rest keep their role', async () => {
+  const root = writeTree({
+    'a.test.ts': "export { value } from './ignored.ts'\nexport { kept } from './src/kept.ts'\n",
+    'ignored.ts': 'export const value: number = 1\n',
+    'src/kept.ts': 'export const kept: number = 2\n',
+  })
+  const options = loaderOptionsFor(root, { hoist: HOIST })
+  const roles = new Map<string, string>()
+  const loader = createLoader({
+    ...options,
+    // Jest's `transformIgnorePatterns` for the root's own files, not `src/`.
+    untransformedPatterns: [`^${root}/[^/]+$`],
+    transformer: {
+      ...options.transformer,
+      transform(request) {
+        roles.set(request.filename.slice(root.length), request.role)
+        return options.transformer.transform(request)
+      },
+    },
+  })
+  const loaded = await importFrom<{ value: number; kept: number }>(loader, root, 'a.test.ts')
+  assert.deepEqual([loaded.value, loaded.kept], [1, 2], 'still stripped of its types and run')
+  assert.deepEqual(Object.fromEntries(roles), {
+    '/a.test.ts': 'dependency',
+    '/ignored.ts': 'dependency',
+    '/src/kept.ts': 'source',
+  })
+})

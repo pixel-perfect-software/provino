@@ -99,6 +99,21 @@ export function resolveTransforms(neutral: NeutralProject): SerializedTransformC
 }
 
 /**
+ * The project's `transformIgnorePatterns` as `loader.untransformedPatterns`: a file outside
+ * `node_modules` they match is one no transform takes (Jest's `ScriptTransformer.shouldTransform`),
+ * so the loader hoists no mock call in it, whether `transform` names a transformer or Provino's
+ * pipeline stands in for the default. `undefined` when there are none, or when every pattern is a
+ * spelling of "every `node_modules` path" (Jest's default), which matches no project file. The
+ * patterns are checked by `resolveTransforms`, which runs first.
+ * @internal
+ */
+export function resolveUntransformedPatterns(neutral: NeutralProject): string[] | undefined {
+  const patterns = neutral.transformIgnorePatterns
+  if (patterns.every((pattern) => IGNORES_EVERY_PACKAGE.has(pattern))) return undefined
+  return [...patterns]
+}
+
+/**
  * The files the project's transforms take (`SerializedLoaderConfig.transformClaims`): the rules'
  * patterns and the ones Provino's pipeline stands in for (`standInTransformPatterns`), with
  * `transformIgnorePatterns`. `undefined` for a project with no transform, whose `node_modules`

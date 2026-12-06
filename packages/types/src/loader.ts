@@ -172,6 +172,13 @@ export interface LoaderOptions {
    */
   readonly transformClaims?: TransformClaims
   /**
+   * Regular expressions' sources (joined with `|`, as Jest joins `transformIgnorePatterns`) for
+   * the files outside `node_modules` that no transform takes: the pipeline still makes them
+   * runnable, but hoists no mock call in them and checks no mock factory, as for a `node_modules`
+   * file. Each must compile; the config checks them. Absent: every project file is transformed.
+   */
+  readonly untransformedPatterns?: readonly string[]
+  /**
    * How many modules inlined for one mocked module before the loader warns (`PROVINO_INLINE_BUDGET`,
    * once per mocked id per worker); it still inlines. Default 400.
    */

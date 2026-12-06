@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
+  ignoreRegExp,
   isPipelineFile,
   LATE_IMPORT,
   type ModuleRunnerOutput,
@@ -198,6 +199,11 @@ export interface Records {
   readonly assetRoot: string | null
   /** The files the transforms take (`LoaderOptions.transformClaims`); `null` for none. */
   readonly claims: ClaimsState | null
+  /**
+   * The project files no transform takes (`LoaderOptions.untransformedPatterns`, joined with `|`):
+   * transformed as a dependency, so no mock call in them is hoisted; `null` for none.
+   */
+  readonly untransformed: RegExp | null
   /**
    * The conditions that tell the loader's resolution from a native load's (`divergingConditions`),
    * where the policy evaluates externals as Jest's registry does (`reevaluatesExternals`): an
@@ -468,6 +474,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     inlineRules,
     assetRoot: options.policy.assetImports === 'built-in' ? assetRootOf(options.root) : null,
     claims,
+    untransformed: ignoreRegExp(options.untransformedPatterns ?? []),
     diverging,
     mapped,
     evaluable,
@@ -937,7 +944,14 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
     const transformed = state.options.transformer.transform({
       filename,
       source: text,
-      role: thirdParty ? 'dependency' : isTest ? 'test' : 'source',
+      // A file no transform takes (Jest's `transformIgnorePatterns` matching a project file) runs
+      // as written there: Provino still strips it, but hoists and checks nothing, as a dependency.
+      role:
+        thirdParty || state.untransformed?.test(path) === true
+          ? 'dependency'
+          : isTest
+            ? 'test'
+            : 'source',
       consumer: 'import',
       instrument: state.options.shouldInstrument?.(path) === true,
     })
