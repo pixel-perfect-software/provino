@@ -3281,3 +3281,26 @@ test('transformPatterns: a project file none of them matches is transformed as a
     '/src/kept.ts': 'source',
   })
 })
+
+test('transformPatterns: each pattern is tested on its own, so a numbered backreference counts its own groups', async () => {
+  const root = writeTree({
+    'a.test.ts': "export { value } from './yy.js'\n",
+    'yy.js': 'export const value = 1\n',
+  })
+  const options = loaderOptionsFor(root, { hoist: HOIST })
+  const roles = new Map<string, string>()
+  const loader = createLoader({
+    ...options,
+    // Joined with `|`, the second \1 would name the first pattern's group, which never set.
+    transformPatterns: ['^.*/(x)\\1\\.ts$', '^.*/(y)\\1\\.js$'],
+    transformer: {
+      ...options.transformer,
+      transform(request) {
+        roles.set(request.filename.slice(root.length), request.role)
+        return options.transformer.transform(request)
+      },
+    },
+  })
+  await importFrom<{ value: number }>(loader, root, 'a.test.ts')
+  assert.equal(roles.get('/yy.js'), 'source')
+})

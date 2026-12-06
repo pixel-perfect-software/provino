@@ -877,8 +877,10 @@ function transformedBy(
   patterns: readonly string[] | undefined,
 ): ((path: string) => boolean) | null {
   if (patterns === undefined) return null
-  const pattern = ignoreRegExp(patterns)
-  return pattern === null ? () => false : (path) => pattern.test(path)
+  // Each pattern on its own, as Jest tests them: joined, a numbered backreference would count the
+  // groups of the patterns before it.
+  const each = patterns.map((pattern) => new RegExp(pattern))
+  return (path) => each.some((pattern) => pattern.test(path))
 }
 
 /**
