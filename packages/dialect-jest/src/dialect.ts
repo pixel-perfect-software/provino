@@ -618,13 +618,15 @@ export const jestPolicy: PolicyOverrides = {
 
 /**
  * The served specifiers a `moduleNameMapper` rule takes over. `@jest/globals` is answered before
- * the mapper (jest-runtime `requireModuleOrMock`), but `expect`, `@jest/expect` and `jest-mock` go
- * through it as any bare specifier does. Recorded: `resolve/alias-order`, `resolve/alias-jest-mock`.
+ * the mapper (jest-runtime `requireModuleOrMock`), but `expect` and `@jest/expect` go through it as
+ * any bare specifier does. Recorded: `resolve/alias-order`. `jest-mock` is not served at all: it
+ * loads from the project like any package (`module/own-jest-mock`, `module/no-jest-mock`), so a
+ * mapper rule for it is the resolver's (`resolve/alias-jest-mock`).
  * Jest's own runner takes a mapped `expect` too, which crashes every file (`resolve/alias-expect`,
  * `resolve/alias-jest-expect`); Provino's runner keeps its own and only the project's requires see
  * the mapped module (a proposed DIVERGENCE).
  */
-const JEST_MAPPABLE_MODULES: readonly string[] = ['@jest/expect', 'expect', 'jest-mock']
+const JEST_MAPPABLE_MODULES: readonly string[] = ['@jest/expect', 'expect']
 
 /** The specifiers the Jest dialect serves from its facades (U9). */
 const JEST_SERVED_MODULES: readonly string[] = ['@jest/globals', ...JEST_MAPPABLE_MODULES]
@@ -677,8 +679,9 @@ export const jestDialect: Dialect<'jest'> = defineDialect({
   moduleScope: {
     names: ['jest'],
     // jest-runtime answers `@jest/globals` itself (`requireModuleOrMock`), and `@jest/expect` and
-    // `expect` from the framework's own registry (`FRAMEWORK_SINGLETON_MODULES`); U9 also serves
-    // `jest-mock` from Provino's facade. `@jest/globals` never goes through `moduleNameMapper` or the resolver; the others yield to a rule.
+    // `expect` from the framework's own registry (`FRAMEWORK_SINGLETON_MODULES`). `jest-mock` is an
+    // ordinary module that loads from the project. `@jest/globals` never goes through
+    // `moduleNameMapper` or the resolver; the others yield to a rule.
     modules: JEST_SERVED_MODULES,
     mappable: JEST_MAPPABLE_MODULES,
     factory: moduleRef<ModuleScopeFactory>(RUNTIME, 'jestModuleScope'),

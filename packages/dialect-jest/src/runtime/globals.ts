@@ -691,11 +691,6 @@ export function jestModuleScope(
     // U9: `expect` and `@jest/expect` are the runner's own, never a second copy from the project.
     served('expect', () => expectModule(jestGlobals(host).expect))
     served('@jest/expect', () => ({ jestExpect: jestGlobals(host).expect }))
-    served('jest-mock', () => ({
-      fn: jest.fn,
-      spyOn: jest.spyOn,
-      replaceProperty: jest.replaceProperty,
-    }))
     return scope
   }
 }
