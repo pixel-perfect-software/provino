@@ -14,10 +14,12 @@ const defining = (name: string, pidFile: string, define: string): string =>
 async function runTwoFiles(
   first: string,
   second: string,
+  extra: Readonly<Record<string, string>> = {},
 ): Promise<{ readonly output: string; readonly pids: readonly number[] }> {
   const project = await makeProject((dir) => ({
     'tests/a.test.js': defining('a', `${dir}/pids.txt`, first),
     'tests/b.test.js': defining('b', `${dir}/pids.txt`, second),
+    ...extra,
   }))
   const ended = await spawnCli(
     ['run', '--config', project.config, '--pool', 'forks', '--maxWorkers', '1'],
@@ -40,6 +42,30 @@ describe('a non-configurable global a file defines', () => {
     assert.doesNotMatch(output, /left \d+ global/)
     assert.equal(pids.length, 2)
     assert.equal(pids[0], pids[1], 'both files ran in one worker')
+  })
+
+  it('is still reported when a project module defines its own registered key, unguarded: the next file defines it again', async () => {
+    const load = "  require('../lib/registry.js')"
+    const { output, pids } = await runTwoFiles(load, load, {
+      'lib/registry.js':
+        "Object.defineProperty(globalThis, Symbol.for('app.registry'), { value: {}, configurable: false })\n",
+    })
+    assert.match(output, /left 1 global behind/)
+    assert.notEqual(pids[0], pids[1], 'the second file got a new worker')
+  })
+
+  it('is still reported when a project module defines its own registered key, guarded: the next file sees none of the first', async () => {
+    const load = "  expect(require('../lib/guarded.js')).toBe(1)"
+    const { output, pids } = await runTwoFiles(load, load, {
+      'lib/guarded.js': [
+        "const key = Symbol.for('app.registry')",
+        'if (!globalThis[key]) Object.defineProperty(globalThis, key, { value: { loads: 0 }, configurable: false })',
+        'module.exports = ++globalThis[key].loads',
+        '',
+      ].join('\n'),
+    })
+    assert.match(output, /left 1 global behind/)
+    assert.notEqual(pids[0], pids[1], 'the second file got a new worker')
   })
 
   it('is a leak when its key is a string: warns and recycles the worker', async () => {

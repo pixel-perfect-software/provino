@@ -70,11 +70,11 @@ test('a non-configurable property added since is reported, and the rest is still
   assert.equal('extra' in target, false)
 })
 
-test('a non-configurable registered symbol is a process-wide key, not a leak', () => {
+test("signal-exit's non-configurable emitter key is process-wide, not a leak", () => {
   const { target } = sample()
   const snapshot = snapshotProperties(target)
   // The way signal-exit defines its shared emitter: registered, so every copy finds the same key.
-  const shared = Symbol.for('restore-test shared emitter')
+  const shared = Symbol.for('signal-exit emitter')
   Object.defineProperty(target, shared, { value: {}, configurable: false })
   const unregistered = Symbol('restore-test unregistered')
   Object.defineProperty(target, unregistered, { value: 1, configurable: false })
@@ -83,6 +83,14 @@ test('a non-configurable registered symbol is a process-wide key, not a leak', (
   assert.equal(Reflect.has(target, shared), true, 'it cannot be deleted, and is not reported')
   // The next file's baseline holds it, so a second restore has nothing to report for it.
   assert.deepEqual(snapshotProperties(target).restore(), [])
+})
+
+test('a registered key a project defines is still a leak', () => {
+  const { target } = sample()
+  const snapshot = snapshotProperties(target)
+  const own = Symbol.for('app.registry')
+  Object.defineProperty(target, own, { value: {}, configurable: false })
+  assert.deepEqual(snapshot.restore(), [own])
 })
 
 test('a changed property that can no longer be redefined is reported', () => {
