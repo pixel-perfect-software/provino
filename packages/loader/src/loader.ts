@@ -89,7 +89,11 @@ export const createLoader: CreateLoader = (options) => {
     }
     const mocks: ModuleMockRegistry | null =
       registryOptions.moduleMocks?.({ loadActual, resolver: mockResolver, conditions }) ?? null
-    const context: FileContext = { mocks, scope: registryOptions.moduleScope ?? null }
+    const context: FileContext = {
+      mocks,
+      scope: registryOptions.moduleScope ?? null,
+      process: registryOptions.fileProcess ?? null,
+    }
     registry.context = context
     // An `import()` no rewrite saw (in `eval` or `new Function`) loads through this file's
     // registry when the file's async context makes it, even after the file ended
