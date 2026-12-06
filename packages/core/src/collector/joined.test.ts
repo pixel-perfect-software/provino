@@ -293,6 +293,68 @@ describe("a registration a running file's environment places", () => {
     assert.equal(focused.states['outer > later > joined only'], 'pass')
   })
 
+  test('the name filter skips a joined todo it does not match', async () => {
+    const env = environment()
+    const run = await runScript(
+      (api) => {
+        api.describe('outer', () => {
+          api.test('registers', () => {
+            env.aim = env.refs.get('later')
+            try {
+              api.test.todo('joined todo')
+            } finally {
+              env.aim = undefined
+            }
+          })
+          api.describe('later', () => {
+            api.test('placeholder', () => {})
+          })
+        })
+      },
+      {},
+      {
+        lifecycle: env.lifecycle,
+        registrationTarget: env.registrationTarget,
+        testNamePattern: /registers|placeholder/,
+      },
+    )
+    assert.equal(run.states['outer > later > joined todo'], 'skip')
+    assert.equal(run.results['outer > later > joined todo']?.skipReason, 'name-filter')
+  })
+
+  test('a suite skipped without running (a failed beforeAll above it) takes no registration', async () => {
+    const env = environment()
+    const run = await runScript(
+      (api, step) => {
+        api.describe('outer', () => {
+          api.beforeAll(() => {
+            throw new Error('setup fails')
+          })
+          api.afterAll(() => {
+            env.aim = env.refs.get('later')
+            try {
+              api.test('joined', () => step('joined'))
+            } finally {
+              env.aim = undefined
+            }
+          })
+          api.describe('later', () => {
+            api.test('placeholder', () => step('placeholder'))
+          })
+        })
+      },
+      { hooks: { beforeAllError: 'skip-subtree' } },
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    assert.deepEqual(run.trace, [])
+    assert.equal(
+      eventsOf(run.events, 'tasks-added').length,
+      0,
+      'nothing joins a suite already skipped',
+    )
+    assert.equal(run.states['outer > later > joined'], undefined)
+  })
+
   test('anything but a function as registrationTarget fails the file before it loads', async () => {
     const run = await runScript(
       () => {},

@@ -70,7 +70,8 @@ export function finalize(file: FileState, options: FinalizeOptions): TaskNode[] 
  * then its task, which it returns. Its mode is what the run would give a test registered there now:
  * jest-circus decides a test's run from its own mode, its block's, the file's focus and the name
  * filter as it reaches it, so a declared mode is not inherited from the suite (`focus.scope: 'file'`);
- * under `suite` the suite's own skip or todo carries down, as at collection.
+ * under `suite` the suite's own skip or todo carries down, as at collection. The name and id filters
+ * apply to a todo too: circus skips a todo `-t` does not match (`run.ts` L409-L421).
  */
 export function finalizeJoinedTest(
   file: FileState,
@@ -94,9 +95,14 @@ export function finalizeJoinedTest(
   let reason: NodeSkipReason | undefined
   if (parent.mode === 'skip') reason = skipReasonFor(test, parent.skipReason)
   else if (declared === 'skip') reason = skipReasonFor(test, undefined)
-  else if (options.policy.focus.scope === 'file' && file.focused === true && declared !== 'only') {
-    reason = declared === 'todo' ? undefined : 'only-filter'
-  } else if (declared !== 'todo') reason = matchesFilters(test, options)
+  else if (
+    options.policy.focus.scope === 'file' &&
+    file.focused === true &&
+    declared !== 'only' &&
+    declared !== 'todo'
+  ) {
+    reason = 'only-filter'
+  } else reason = matchesFilters(test, options)
   if (reason !== undefined) {
     test.mode = 'skip'
     test.skipReason = reason
