@@ -62,7 +62,7 @@
   "success": true,
   "observed": {
     "exitCode": 0,
-    "stderr": "jest-haste-map: Haste module naming collision: dup\n  The following files share their name; please adjust your hasteImpl:\n    * <rootDir>/one/dup/package.json\n    * <rootDir>/two/dup/package.json\nTest Suites: 1 passed, 1 total\nTests:       2 passed, 2 total\nSnapshots:   0 total",
+    "stderr": "    * <rootDir>/one/dup/package.json\n    * <rootDir>/two/dup/package.json\n  The following files share their name; please adjust your hasteImpl:\nSnapshots:   0 total\nTest Suites: 1 passed, 1 total\nTests:       2 passed, 2 total\njest-haste-map: Haste module naming collision: dup",
     "json": {
       ".harness-out/jest.json": {
         "numFailedTestSuites": 0,

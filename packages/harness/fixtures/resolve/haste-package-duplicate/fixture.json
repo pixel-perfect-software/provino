@@ -13,6 +13,7 @@
       "jest": ["-w", "1"]
     },
     "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "sortStdout": true,
     "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|haste|collision|  \\* ",
     "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
   }
