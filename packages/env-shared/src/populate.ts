@@ -79,12 +79,13 @@ export interface PopulateOptions {
    */
   readonly replaceableAccessors?: boolean
   /**
-   * Copy the source's own names (and `additionalKeys`) only, without the built-in list of window
-   * keys, and copy `window`, `self`, `top` and `parent` as any other own name. For a global that
-   * is not a window but stands for the test's global, such as a Node environment's that holds a
-   * DOM window as a property: the test sees the names that global has, a `window` among them that
-   * stays the value it holds, and none of the window names it lacks. Use it with `selfReferences`
-   * off. Default `false`, which is Vitest's rule.
+   * Copy the source's own names (and `additionalKeys`) only, and copy `window`, `self`, `top` and
+   * `parent` as any other own name. A name on the built-in list of window keys is copied over the
+   * global's own when the source has it (a Node environment's `navigator` or `Event` of its own);
+   * a listed name the source lacks is left as the global holds it. For a global that is not a
+   * window but stands for the test's global, such as a Node environment's: the test sees the names
+   * that global has, a `window` it holds as a property among them, and none of the window names it
+   * lacks. Use it with `selfReferences` off. Default `false`, which is Vitest's rule.
    */
   readonly ownKeysOnly?: boolean
 }
@@ -199,7 +200,9 @@ function computeCandidates(
     if ((!own && SKIP_KEYS.includes(key)) || seen.has(key)) continue
     seen.add(key)
     keys.push(key)
-    listed.push(additional.has(key) || (!own && VENDORED_KEYS.has(key)))
+    // Under `own` a listed name the source has is still copied over the global's; only the listed
+    // names it lacks are dropped (they are not candidates).
+    listed.push(additional.has(key) || VENDORED_KEYS.has(key))
   }
   return { names, additional: [...additionalKeys], own, keys, listed }
 }

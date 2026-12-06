@@ -180,6 +180,28 @@ describe('ownKeysOnly', () => {
     assert.deepEqual(snapshot(global), before)
   })
 
+  it("copies a listed name the source has over the global's own", () => {
+    const global = freshGlobal()
+    const before = snapshot(global)
+    class FakeEvent {}
+    const navigator = { userAgent: 'from-source' }
+    const populated = populateGlobal(
+      global,
+      { Event: FakeEvent, navigator },
+      { selfReferences: false, ownKeysOnly: true },
+    )
+    try {
+      expect(global.Event).toBe(FakeEvent)
+      expect(global.navigator).toBe(navigator)
+    } finally {
+      populated.restore()
+    }
+    // Key order aside: a key deleted and redefined moves to the end (`Populated.restore`).
+    const after = snapshot(global)
+    assert.deepEqual(new Set(after.names), new Set(before.names))
+    assert.deepStrictEqual(after.descriptors, before.descriptors)
+  })
+
   it('without the option copies the listed window keys and leaves the window out', () => {
     const global = freshGlobal()
     const { source, win } = nodeGlobalWithWindow()

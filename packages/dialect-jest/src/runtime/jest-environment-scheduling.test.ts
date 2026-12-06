@@ -55,7 +55,11 @@ function domPackage(dir: string): DomPackage {
 function windowClass(dom: DomPackage): JestEnvironmentClass {
   class Window {
     readonly dom = new dom.JSDOM()
-    readonly global = { document: { title: 'window' } }
+    // Its `window` is itself, as on jsdom's (the adapter's window test).
+    readonly global: Record<string, unknown> = { document: { title: 'window' } }
+    constructor() {
+      this.global.window = this.global
+    }
     async setup(): Promise<void> {}
     async teardown(): Promise<void> {}
   }

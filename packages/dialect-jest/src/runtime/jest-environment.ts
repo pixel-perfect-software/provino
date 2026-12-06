@@ -326,14 +326,14 @@ function carryNewKeys(from: object, to: object): () => void {
 }
 
 /**
- * Whether a class's global is a window itself: it has a `document`, and a `window` only when that
- * is the global, as jest-environment-jsdom's (29 and 30: the global is jsdom's window) and
- * happy-dom's are. A Node global that holds a window as a property (`this.global.window =
+ * Whether a class's global is a window itself: its `window` is the global, as on
+ * jest-environment-jsdom's (29 and 30: the global is jsdom's window) and happy-dom's. A Node
+ * global that holds a window or only a `document` as a property (`this.global.window =
  * dom.window`) is not one: in Jest the test runs inside that Node global, so its `window` stays
  * jsdom's own (`env/node-global-window-property`).
  */
 function isOwnWindow(global: object): boolean {
-  return 'document' in global && (!('window' in global) || Reflect.get(global, 'window') === global)
+  return Reflect.get(global, 'window') === global
 }
 
 async function setUpJest(
@@ -384,8 +384,9 @@ async function setUpJest(
       // a descriptor it saved before assigning (`env/jsdom-window-event-restore`).
       replaceableAccessors: isWindow,
       // In Jest the test runs inside a Node class's own global, so it sees that global's names and
-      // nothing more: no window key the vendored list names, and a `window` the class holds as a
-      // property is that value, not the global (`env/node-global-window-property`).
+      // nothing more: its own value of a name on the vendored window list (`navigator`, `Event`),
+      // none of the listed names it lacks, and a `window` it holds as a property is that value, not
+      // the global (`env/node-global-window-property`, `env/node-class-own-globals`).
       ownKeysOnly: !isWindow,
     })
     if (isWindow) {

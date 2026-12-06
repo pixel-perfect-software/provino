@@ -1226,7 +1226,11 @@ export function createRuntimeRunner(): WorkerRunner {
     worker: Booted,
     context: FileContext,
     pragmas: Pragmas,
-  ): Promise<{ readonly instance: EnvironmentInstance; readonly name: string }> {
+  ): Promise<{
+    readonly instance: EnvironmentInstance
+    readonly name: string
+    readonly prepared: PreparedEnvironment
+  }> {
     const { scope } = worker
     // A pragma picks the environment for this file.
     const environment = await environmentFor(worker, pragmas, context.job.file)
@@ -1411,7 +1415,9 @@ export function createRuntimeRunner(): WorkerRunner {
         if (worker.globalValues !== undefined) {
           installGlobals(instance.global, structuredClone(worker.globalValues))
         }
-        if (worker.globalSymbolValues !== undefined) {
+        // Only on the project's own environment: one a docblock picks runs through the dialect's
+        // adapter, whose class sets its own (Jest's jsdom environment sets none).
+        if (worker.globalSymbolValues !== undefined && set.prepared === worker.environment) {
           installSymbolGlobals(instance.global, structuredClone(worker.globalSymbolValues))
         }
         if (globals !== undefined) installGlobals(instance.global, globals.before)

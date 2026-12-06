@@ -21,7 +21,12 @@ describe('a Jest Node environment whose global holds a window, against Jest 30.5
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 
-  it("env/node-deletion-mode: the project's Node environment puts the configured deletion mode on the test's global", async () => {
+  it("env/node-class-own-globals: a Node class's own navigator and Event reach the test, and no window name it lacks", async () => {
+    const id = 'env/node-class-own-globals'
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
+  })
+
+  it("env/node-deletion-mode: the project's Node environment puts the configured deletion mode on the test's global, and a jsdom docblock file's has none", async () => {
     const id = 'env/node-deletion-mode'
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
