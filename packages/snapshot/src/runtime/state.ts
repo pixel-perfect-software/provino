@@ -9,7 +9,6 @@ import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import {
   addExtraLineBreaks,
   inlineSourceHash,
-  keyToTestName,
   normalizeNewlines,
   removeExtraLineBreaks,
   type SnapshotData,
@@ -21,6 +20,7 @@ import type {
   InlineSnapshotEdit,
   SnapshotFileReport,
   SnapshotKey,
+  SnapshotKeyToTestName,
   SnapshotPlugin,
   SnapshotPolicy,
   SnapshotPrinter,
@@ -51,6 +51,8 @@ export interface SnapshotStateOptions {
   >
   /** The key of the n-th snapshot of a test (`SnapshotPolicy.key`, loaded). */
   readonly key: SnapshotKey
+  /** A key back to its test's name (`SnapshotPolicy.keyToTestName`, loaded): `key`'s inverse. */
+  readonly keyToTestName: SnapshotKeyToTestName
   readonly printer: SnapshotPrinter
   /** The project's serializers, the first one tried first. */
   readonly serializers?: readonly SnapshotPlugin[]
@@ -256,7 +258,13 @@ export class SnapshotState implements SnapshotViewSource {
   markCheckedForTest(testName: string): void {
     const { hintJoin } = this.options.policy
     for (const uncheckedKey of this.uncheckedKeys) {
-      const keyTestName = keyToTestName(uncheckedKey)
+      if (!/ \d+$/.test(uncheckedKey)) {
+        throw new SnapshotError(
+          'SNAPSHOT_BAD_KEY',
+          `Snapshot keys must end with a number: "${uncheckedKey}"`,
+        )
+      }
+      const keyTestName = this.options.keyToTestName(uncheckedKey)
       if (keyTestName === testName || keyTestName.startsWith(`${testName}${hintJoin}`)) {
         this.uncheckedKeys.delete(uncheckedKey)
       }

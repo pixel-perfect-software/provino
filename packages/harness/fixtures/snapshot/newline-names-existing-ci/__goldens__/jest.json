@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "snapshot/newline-names-existing-ci",
+  "files": [
+    {
+      "file": "newline-names.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "line one\nline two"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 5,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "windows\r\nline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 9,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "old mac\rline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 14,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "a hint with a break"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 18,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "printed: const first = 1\nconst second = 2\r\nconst third = 3\rconst four"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 22,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "block\nname",
+              "inside"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "each a\nb"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 32,
+            "column": 44
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "each c\r\nd"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 32,
+            "column": 44
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "each e\rf"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 32,
+            "column": 44
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "a backslash and an n, \\n, is not a break"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 36,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "skipped\nline"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 40,
+            "column": 6
+          }
+        },
+        {
+          "id": {
+            "file": "newline-names.test.ts",
+            "path": [
+              "skipped\r\nwith hint"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 44,
+            "column": 6
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 11,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 11,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": [
+      {
+        "file": "__snapshots__/newline-names.test.ts.snap",
+        "sha256": "80425ce276265a382b330843571259dd97b18f57007c50156eca01d9b9554459"
+      }
+    ]
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "files": {
+      "__snapshots__/newline-names.test.ts.snap": "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\nexports[`a backslash and an n, \\\\n, is not a break 1`] = `\"literal\"`;\n\nexports[`a hint with a break: hint\\\\nline 1`] = `\"hinted\"`;\n\nexports[`block\\\\nname inside 1`] = `\n{\n  \"nested\": true,\n}\n`;\n\nexports[`each a\\\\nb 1`] = `\n\"a\nb\"\n`;\n\nexports[`each c\\\\r\\\\nd 1`] = `\n\"c\nd\"\n`;\n\nexports[`each e\\\\rf 1`] = `\n\"e\nf\"\n`;\n\nexports[`line one\\\\nline two 1`] = `\"lf\"`;\n\nexports[`old mac\\\\rline 1`] = `\"cr\"`;\n\nexports[`printed: const first = 1\\\\nconst second = 2\\\\r\\\\nconst third = 3\\\\rconst four 1`] = `66`;\n\nexports[`skipped\\\\nline 1`] = `\"skipped\"`;\n\nexports[`skipped\\\\r\\\\nwith hint: h 1`] = `\"skipped\"`;\n\nexports[`windows\\\\r\\\\nline 1`] = `\"crlf\"`;\n\nexports[`windows\\\\r\\\\nline: a hint 1`] = `\"crlf again\"`;\n"
+    }
+  }
+}

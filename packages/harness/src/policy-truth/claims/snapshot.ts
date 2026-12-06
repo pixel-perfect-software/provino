@@ -27,6 +27,9 @@ const entry = (g: Golden, key: RegExp): string => {
   return match[1]
 }
 const exitCode = (g: Golden): unknown => observedOf(g).exitCode
+/** The .snap a `snapshot/newline-names-*` run left. */
+const newlineNamesSnap = (g: Golden): string =>
+  capturedFile(g, '__snapshots__/newline-names.test.ts.snap')
 
 /** A run's snapshot counts, as its results file holds them. */
 const counters = (g: Golden) => g.snapshots?.counters
@@ -235,12 +238,66 @@ export const snapshotClaims: Claims = {
       'no other header is read as Vitest’s',
     ),
   ),
-  // The entries are `${name} ${n}`: the neutral `snapshotKey` both runners' keys follow.
-  'snapshot.key': golden('snapshot-written', {
-    matches: (g, value) =>
-      refTo('@provino/policy/behaviours', 'snapshotKey')(value) &&
-      /exports\[`outer.*inner 1`\]/.test(snap(g)),
-  }),
+  // The entries are `${name} ${n}` in both runners for a name with no line break; a break is where
+  // they part (D264): Jest 30 writes it escaped (its `testNameToKey`), Vitest as it is (the neutral
+  // `snapshotKey`): `snapshot/newline-names-written` and `-skipped`.
+  'snapshot.key': each(
+    [
+      golden('snapshot-written', {
+        matches: (g, value) =>
+          isJestRuntimeRef(value, 'jestSnapshotKey') && /exports\[`outer.*inner 1`\]/.test(snap(g)),
+      }),
+      golden('snapshot/newline-names-written', {
+        matches: (g, value) =>
+          isJestRuntimeRef(value, 'jestSnapshotKey') &&
+          newlineNamesSnap(g).includes('exports[`line one\\\\nline two 1`]') &&
+          newlineNamesSnap(g).includes('exports[`windows\\\\r\\\\nline: a hint 1`]'),
+      }),
+    ],
+    [
+      golden('snapshot-written', {
+        matches: (g, value) =>
+          refTo('@provino/policy/behaviours', 'snapshotKey')(value) &&
+          /exports\[`outer.*inner 1`\]/.test(snap(g)),
+      }),
+      // The key a skipped test's stored snapshot has must be the one its name gives, or it would
+      // be obsolete: Vitest keeps the break as it is.
+      golden('snapshot/newline-names-skipped', {
+        matches: (g, value) =>
+          refTo('@provino/policy/behaviours', 'snapshotKey')(value) &&
+          counters(g)?.unchecked === 0 &&
+          newlineNamesSnap(g).includes('exports[`skipped\nline 1`]'),
+      }),
+    ],
+  ),
+  // A skipped test's stored snapshots count as checked when the key reads back to its name. Jest's
+  // reading turns every escaped break back into a break, so a name holding a backslash and an `n`
+  // reads as another name and its snapshot is obsolete (one unchecked, exit 1); Vitest's only drops
+  // the count (none unchecked, exit 0).
+  // Under `--ci` over a .snap that holds every key (`newline-names-existing-ci`), Jest finds the
+  // skipped tests' snapshots checked and exits 0; the neutral reading leaves two obsolete and exits 1.
+  'snapshot.keyToTestName': each(
+    [
+      golden('snapshot/newline-names-skipped', {
+        matches: (g, value) =>
+          isJestRuntimeRef(value, 'jestSnapshotKeyToTestName') &&
+          counters(g)?.unchecked === 1 &&
+          exitCode(g) === 1,
+      }),
+      golden('snapshot/newline-names-existing-ci', {
+        matches: (g, value) =>
+          isJestRuntimeRef(value, 'jestSnapshotKeyToTestName') &&
+          counters(g)?.unchecked === 0 &&
+          exitCode(g) === 0,
+      }),
+    ],
+    golden('snapshot/newline-names-skipped', {
+      matches: (g, value) =>
+        refTo('@provino/policy/behaviours', 'snapshotKeyToTestName')(value) &&
+        counters(g)?.unchecked === 0 &&
+        exitCode(g) === 0,
+    }),
+  ),
   'snapshot.keyJoin': golden('snapshot-written', {
     read: (g) => /exports\[`outer(.*?)inner 1`\]/.exec(snap(g))?.[1],
   }),

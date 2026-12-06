@@ -38,7 +38,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { Script } from 'node:vm'
+import { Script, type ScriptOptions } from 'node:vm'
 import { crc32 } from 'node:zlib'
 import { WRITTEN_NAME } from '../cache/store.ts'
 import { v8CacheTag } from './cache.ts'
@@ -98,6 +98,11 @@ export interface V8PackScriptOptions {
   readonly filename: string
   readonly lineOffset?: number
   readonly columnOffset?: number
+  /**
+   * Node's import callback for the script (`ScriptOptions.importModuleDynamically`). It is not part
+   * of the key: V8's data for the same text is the same with or without it.
+   */
+  readonly importModuleDynamically?: ScriptOptions['importModuleDynamically']
 }
 
 /**
@@ -362,10 +367,13 @@ export function openV8Pack(options: V8PackOptions): V8Pack {
 
   return {
     compile(code, scriptOptions) {
-      const compileOptions = {
+      const compileOptions: ScriptOptions = {
         filename: scriptOptions.filename,
         lineOffset: scriptOptions.lineOffset ?? 0,
         columnOffset: scriptOptions.columnOffset ?? 0,
+        ...(scriptOptions.importModuleDynamically === undefined
+          ? {}
+          : { importModuleDynamically: scriptOptions.importModuleDynamically }),
       }
       if (!on || code.length < minLength) {
         counts.skipped++

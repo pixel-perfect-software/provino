@@ -2,6 +2,7 @@ import { defaultSnapshotPath, SnapshotError, type SnapshotUpdateMode } from '@pr
 import type {
   ResolveSnapshotPath,
   SnapshotKey,
+  SnapshotKeyToTestName,
   SnapshotPolicy,
   SnapshotPrinter,
   SnapshotViewFactory,
@@ -11,8 +12,8 @@ import { matcherSnapshotStateOf } from './matcher-state.ts'
 import { SnapshotState } from './state.ts'
 
 /**
- * What a worker needs to open one test file's snapshots. The behaviours (`key`, `printer`,
- * `resolvePath`, `contextView`) are the policy's refs, loaded once per worker.
+ * What a worker needs to open one test file's snapshots. The behaviours (`key`,
+ * `keyToTestName`, `printer`, `resolvePath`, `contextView`) are the policy's refs, loaded once per worker.
  * @public
  */
 export interface OpenSnapshotsOptions {
@@ -21,6 +22,7 @@ export interface OpenSnapshotsOptions {
   readonly expand: boolean
   readonly policy: SnapshotPolicy
   readonly key: SnapshotKey
+  readonly keyToTestName: SnapshotKeyToTestName
   /** `null`: the policy names no printer, and a snapshot assertion fails with `SNAPSHOT_NO_PRINTER`. */
   readonly printer: SnapshotPrinter | null
   /** `null`: the default layout beside the test file. */
@@ -76,6 +78,7 @@ export function openFileSnapshots(options: OpenSnapshotsOptions): {
     expand: options.expand,
     policy,
     key: options.key,
+    keyToTestName: options.keyToTestName,
     printer: options.printer ?? missingPrinter(),
     inlineWrites: policy.inline.writer !== null,
     currentTestId: options.currentTestId,

@@ -4,8 +4,9 @@
 // that can't cross to a worker is dropped with a warning naming it). Keys Provino reads but doesn't
 // apply yet warn (gap 9 of `bundles/B14.md`: nothing is ignored silently).
 
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { delimiter, isAbsolute, join, resolve } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type {
   Diagnostic,
   JsonValue,
@@ -43,8 +44,43 @@ function prettierPathOf(
 /** The default transform `normalize` injects: `babel-jest` for `\.[jt]sx?$`. */
 const DEFAULT_JS_PATTERN = '\\.[jt]sx?$'
 
+/** The `name` of the `package.json` in a directory: `undefined` when it has none or can't be read. */
+const manifestNames = new Map<string, string | undefined>()
+
+function manifestName(dir: string): string | undefined {
+  if (manifestNames.has(dir)) return manifestNames.get(dir)
+  let name: string | undefined
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    if (typeof manifest === 'object' && manifest !== null && 'name' in manifest) {
+      if (typeof manifest.name === 'string') name = manifest.name
+    }
+  } catch {
+    // No readable package.json here: the caller looks in the parent.
+    manifestNames.set(dir, undefined)
+    return undefined
+  }
+  manifestNames.set(dir, name)
+  return name
+}
+
+/**
+ * Whether a resolved path is in the package `name`: by its text (the bare name, `name/…`, or an
+ * install's `/node_modules/name/`), else, for an absolute path, by the `name` of the nearest
+ * `package.json` above it. The second is for Jest's own packages as workspace packages
+ * (`packages/jest-runner`), where jest-resolve's real path has no `node_modules` in it. A package
+ * with another name at that place (a fork) is not it.
+ */
 function packageOf(path: string, name: string): boolean {
-  return path === name || path.startsWith(`${name}/`) || path.includes(`/node_modules/${name}/`)
+  if (path === name || path.startsWith(`${name}/`) || path.includes(`/node_modules/${name}/`)) {
+    return true
+  }
+  if (!isAbsolute(path)) return false
+  for (let dir = dirname(path); ; dir = dirname(dir)) {
+    const found = manifestName(dir)
+    if (found !== undefined) return found === name
+    if (dirname(dir) === dir) return false
+  }
 }
 
 /** The two runner modules jest-light-runner 0.8 exports: `.` and `./child-process`. */
@@ -494,7 +530,9 @@ export function jestProjectToNeutral(
     // The default entry the Oxc path stands in for still takes what it matches (`\.[jt]sx?$`), as
     // `ScriptTransformer.shouldTransform` asks of every module, `node_modules` ones included: a
     // package `transformIgnorePatterns` lets through is transformed (B23e, D115).
-    ...(skipImplicit ? { standInTransformPatterns } : {}),
+    // Present whenever Jest's ScriptTransformer runs, so a project file no pattern matches is
+    // taken by no transform (`_getTransformPatternAndPath`), `transform: {}` included.
+    ...(transformed ? { standInTransformPatterns } : {}),
     transformIgnorePatterns: [...project.transformIgnorePatterns],
     // What a transformer reads as `config`: the project config as JSON (ts-jest reads `rootDir`,
     // `cwd`, `globals` and `testMatch` from it). Nothing in a normalized config fails to clone.

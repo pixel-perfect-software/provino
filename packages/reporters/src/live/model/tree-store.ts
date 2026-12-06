@@ -102,6 +102,8 @@ export interface TreeFile extends FolderFile {
 export interface TreeStore {
   /** `file:collected`: the file's tasks. */
   collected(fileId: TaskId, tasks: readonly TaskNode[]): void
+  /** `tasks:added`: the file's whole tree after tests were added while it ran. */
+  added(fileId: TaskId, tasks: readonly TaskNode[]): void
   /** A test ended. A file with no record (never collected, or already compacted) is ignored. */
   testEnd(
     fileId: TaskId,
@@ -356,6 +358,10 @@ export function createTreeStore(): TreeStore {
         errors: undefined,
         suiteErrors: undefined,
       })
+    },
+    added(fileId, tasks) {
+      const record = records.get(fileId)
+      if (record !== undefined) records.set(fileId, { ...record, tasks })
     },
     testEnd(fileId, testId, state, durationMs, error) {
       const record = records.get(fileId)

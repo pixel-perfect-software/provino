@@ -29,6 +29,7 @@ import type {
   StopProgress,
   SuiteTask,
   TaskId,
+  TaskNode,
   TaskState,
   TestTask,
   Transport,
@@ -250,6 +251,9 @@ expectTypeOf<ReporterEvents['task:end'][1]>().toEqualTypeOf<
 >()
 expectTypeOf<ReporterEvents['console'][1]>().toEqualTypeOf<RuntimeEventOf<'console'>>()
 expectTypeOf<ReporterEvents['unhandled'][1]>().toEqualTypeOf<RuntimeEventOf<'unhandled-error'>>()
+// Tests added while a file ran come with the event and the file's whole tree after it.
+expectTypeOf<ReporterEvents['tasks:added'][1]>().toEqualTypeOf<RuntimeEventOf<'tasks-added'>>()
+expectTypeOf<ReporterEvents['tasks:added'][2]>().toEqualTypeOf<readonly TaskNode[]>()
 
 /** Every worker event reaches the bus or is folded in by the coordinator; none is dropped. */
 export function busEventFor(event: WorkerEvent): keyof ReporterEvents | null {
@@ -284,6 +288,8 @@ export function busEventFor(event: WorkerEvent): keyof ReporterEvents | null {
       return null // merged, then reported once as `coverage`
     case 'deps':
       return null // feeds the watch-mode graph
+    case 'tasks-added':
+      return 'tasks:added'
     default:
       return assertNever(event)
   }

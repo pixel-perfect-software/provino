@@ -37,7 +37,7 @@ import {
   type StackMarker,
   TEST_FILE_FRAMES,
 } from './location.ts'
-import { isOpen, newSuiteNode } from './nodes.ts'
+import { isOpen, newSuiteNode, walk } from './nodes.ts'
 import { type RetryOption, retryOf } from './retry.ts'
 
 /**
@@ -108,6 +108,11 @@ export interface CollectorConfig {
    * It may run inside a user's timer, so it must not throw.
    */
   readonly onLateRegistration: (error: CoreError, chargedTo: FileState | undefined) => void
+  /**
+   * A test or hook registered while its file ran, into a suite its environment named
+   * (`FileState.registrationTarget`), already in the tree: for the runtime to finish and report.
+   */
+  readonly onJoined?: (file: FileState, node: TestNode | HookNode) => void
   /** What fixtures share across the runtime (T5.9): `NO_DEFINITIONS` for core's words alone. */
   readonly definitions: DefinitionEnv
 }
@@ -180,7 +185,7 @@ export class Collector {
 
   /** Registers a test (or one `.each`/`.for` row's test). */
   addTest(spec: TestSpec): void {
-    const parent = this.#target('test')
+    const parent = this.#target('test', true)
     if (parent === undefined) return
     const { policy } = this.#config
     let fn = spec.fn
@@ -251,6 +256,7 @@ export class Collector {
         timeoutMs: test.timeoutMs,
       })
     }
+    if (parent.file.collected) this.#config.onJoined?.(parent.file, test)
   }
 
   /** Registers one test per row of a `.each`/`.for` table, or the test an invalid table fails. */
@@ -330,7 +336,7 @@ export class Collector {
     if (typeof fn !== 'function') {
       throw new CoreError('CORE_INVALID_ARGUMENT', `"${kind}" expects a function, got ${typeof fn}`)
     }
-    const owner = this.#target(kind)
+    const owner = this.#target(kind, true)
     if (owner === undefined) return
     const hooks = owner.hooks[kind]
     const hook: HookNode = {
@@ -363,6 +369,7 @@ export class Collector {
         timeoutMs: hook.timeoutMs,
       })
     }
+    if (owner.file.collected) this.#config.onJoined?.(owner.file, hook)
   }
 
   /**
@@ -434,12 +441,15 @@ export class Collector {
   /**
    * Where a registration goes: the collecting suite, or `undefined` after a late registration
    * was charged (`collect.lateRegistration`) and reported. Throws for a registration inside a
-   * running test.
+   * running test. A test or hook (`joins`) that would be refused asks the running file's
+   * environment first (`#joined`), so a registration made during collection costs nothing more.
    */
-  #target(what: string): SuiteNode | undefined {
+  #target(what: string, joins = false): SuiteNode | undefined {
     const store = currentStore()
     if (store?.discarding === true) return undefined
     if (store?.attempt !== undefined) {
+      const joined = joins ? this.#joined() : undefined
+      if (joined !== undefined) return joined
       const error = new CoreError(
         'CORE_NESTED_REGISTRATION',
         `"${what}" cannot be called inside a running test ("${store.attempt.test.name}")`,
@@ -450,6 +460,8 @@ export class Collector {
     }
     const suite = this.#scope(store)
     if (suite !== undefined && isOpen(suite.file)) return suite
+    const joined = joins ? this.#joined() : undefined
+    if (joined !== undefined) return joined
     // An async describe continuation or a timer in a describe body belongs to its suite's file,
     // which may not be the file running now. Never thrown: this may run in a user's timer.
     const file = suite?.file ?? this.#file
@@ -464,6 +476,24 @@ export class Collector {
     chargedTo?.errors.push(error)
     this.#config.onLateRegistration(error, chargedTo)
     return undefined
+  }
+
+  /**
+   * The suite a registration made while the file runs joins, when the file's environment names one
+   * (`FileState.registrationTarget`): a suite of the running file, collected, that has not started.
+   * Anything else (no answer, the file root, another file's node, a suite already running or done)
+   * is `undefined`, and the registration is refused as before.
+   */
+  #joined(): SuiteNode | undefined {
+    const file = this.#file
+    if (file === undefined || !file.collected) return undefined
+    const ref = file.registrationTarget?.()
+    if (ref === undefined || ref.type !== 'suite') return undefined
+    const suite = walk(file.root).find(
+      (node): node is SuiteNode => node.type === 'suite' && node === ref,
+    )
+    if (suite === undefined || suite.started === true || suite.task === undefined) return undefined
+    return suite
   }
 
   /**

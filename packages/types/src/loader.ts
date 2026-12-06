@@ -172,6 +172,20 @@ export interface LoaderOptions {
    */
   readonly transformClaims?: TransformClaims
   /**
+   * Regular expressions' sources (joined with `|`, as Jest joins `transformIgnorePatterns`) for
+   * the files outside `node_modules` that no transform takes: the pipeline still makes them
+   * runnable, but hoists no mock call in them and checks no mock factory, as for a `node_modules`
+   * file. Each must compile; the config checks them. Absent: every project file is transformed.
+   */
+  readonly untransformedPatterns?: readonly string[]
+  /**
+   * Regular expressions' sources for the files outside `node_modules` a transform takes (Jest's
+   * `transform` patterns, the default entry Provino stands in for included): a project file none
+   * of them matches is handled as one `untransformedPatterns` matches. Empty (Jest's
+   * `transform: {}`): no project file is taken. Absent: every project file is.
+   */
+  readonly transformPatterns?: readonly string[]
+  /**
    * How many modules inlined for one mocked module before the loader warns (`PROVINO_INLINE_BUDGET`,
    * once per mocked id per worker); it still inlines. Default 400.
    */
@@ -196,6 +210,14 @@ export interface LoaderOptions {
    * restored from a code cache, T3.7).
    */
   readonly codeCache?: string | null
+  /**
+   * Whether V8's coverage leaves the loader's scripts out (a project module an environment loads,
+   * B31): each wrapper script then opens with an empty function named `UNCOUNTED_SCRIPT_MARKER`
+   * (`@provino/loader`), never called, which the V8 collector drops a script for. The file's own
+   * script is compiled under the same name by the worker's loader when a test loads it, so only
+   * the marker tells the two apart. Default `false`.
+   */
+  readonly uncountedScripts?: boolean
   /** Where the loader's warnings go. Default `process.emitWarning` with the warning's code. */
   readonly onWarning?: (warning: LoaderWarning) => void
   readonly leaks?: LeakOptions
@@ -442,6 +464,14 @@ export interface FileRegistryOptions {
   readonly entrySource?: string
   /** The per-module bindings' values. Without it, a module that names a binding sees the global of that name. */
   readonly moduleScope?: ModuleScopeValues
+  /**
+   * The file's own `process`, which a module's `require('process')`, `require('node:process')` and
+   * `import … from 'node:process'` get in place of the worker's: asked at each such edge, since
+   * the file's environment makes the copy after its registry exists. Without it, or while it
+   * answers `undefined`, the builtin is the worker's own object, whatever the global `process`
+   * holds.
+   */
+  readonly fileProcess?: () => object | undefined
 }
 
 /**

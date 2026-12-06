@@ -243,7 +243,7 @@ function depcruiseConfig(manifest: Manifest, roots: readonly string[]): unknown 
         severity: 'error',
         from: {
           pathNot:
-            '^packages/harness/(?:fixtures/mocking/mod-[^/]+/|fixtures/env/conditions-import-[^/]+/|fixtures/env/jsdom-(?:shared-timer-flag|shared-timer-flag-nested|timer-captured-early|shared-hook-timer|no-fetch)/|fixtures/snapshot/inline-no-frame/|fixtures/cli/transform-node-modules-[^/]+/|fixtures/cli/module-patch-outer-realm/|fixtures/cli/light-runner-modules/|fixtures/module/(?:mapper-reach-[^/]+|mock-factory-reentry)/|fixtures/cli/vitest-vite-plugin/app/(?:plugin|mock)\\.test\\.ts$|fixtures/ecosystem/(?:per-file-registry[^/]*|load-time-global)/|fixtures/coverage/v8-commonjs/tests/|sample/crash\\.test\\.ts$)',
+            '^packages/harness/(?:fixtures/mocking/mod-[^/]+/|fixtures/env/conditions-import-[^/]+/|fixtures/env/jsdom-(?:shared-timer-flag|shared-timer-flag-nested|timer-captured-early|shared-hook-timer|no-fetch)/|fixtures/snapshot/inline-no-frame/|fixtures/cli/transform-node-modules-[^/]+/|fixtures/cli/module-patch-outer-realm/|fixtures/cli/light-runner-modules/|fixtures/module/(?:mapper-reach-[^/]+|mock-factory-reentry)/|fixtures/cli/vitest-vite-plugin/app/(?:plugin|mock)\\.test\\.ts$|fixtures/ecosystem/(?:per-file-registry[^/]*|load-time-global)/|fixtures/coverage/(?:v8-commonjs|v8-environment-shared)/tests/|sample/crash\\.test\\.ts$)',
         },
         to: { couldNotResolve: true },
       },

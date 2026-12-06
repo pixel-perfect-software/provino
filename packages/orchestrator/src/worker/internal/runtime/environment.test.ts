@@ -1,8 +1,22 @@
 import assert from 'node:assert/strict'
-import type { Environment, EnvironmentRef } from '@provino/types'
-import { describe, it } from 'provino'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { CoordinatorLoader } from '@provino/loader'
+import type { Environment, EnvironmentPrepareContext, EnvironmentRef } from '@provino/types'
+import { describe, expect, it } from 'provino'
 import { WorkerError } from '../../errors.ts'
-import { importEnvironment, prepareEnvironment, setupEnvironment } from './environment.ts'
+import {
+  importEnvironment,
+  prepareEnvironment,
+  projectModules,
+  setupEnvironment,
+} from './environment.ts'
+
+/** A prepare context whose loads fail: the environments here load nothing of a project. */
+const noModules: EnvironmentPrepareContext = {
+  importProjectModule: (path) => Promise.reject(new Error(`unexpected load of ${path}`)),
+}
 
 /** A `data:` module exporting `source`'s declarations, so a test needs no file for an environment. */
 const ref = (
@@ -100,10 +114,24 @@ describe('prepareEnvironment and setupEnvironment', () => {
         'env',
         { n: 7 },
       ),
+      noModules,
     )
     assert.equal(withPrepare.prepared, 7)
     assert.deepEqual(withPrepare.options, { n: 7 })
-    assert.equal((await prepareEnvironment(ref(good))).prepared, undefined)
+    assert.equal((await prepareEnvironment(ref(good), noModules)).prepared, undefined)
+  })
+
+  it('hands prepare the context to load project modules with', async () => {
+    const context: EnvironmentPrepareContext = {
+      importProjectModule: async (path) => `loaded ${path}`,
+    }
+    const prepared = await prepareEnvironment(
+      ref(
+        'export const env = { name: "e", realms: ["worker"], setup() {}, prepare: (o, c) => c.importProjectModule("/p/env.js") }',
+      ),
+      context,
+    )
+    assert.equal(prepared.prepared, 'loaded /p/env.js')
   })
 
   it('refuses an instance without a global object or a teardown', async () => {
@@ -132,5 +160,91 @@ describe('prepareEnvironment and setupEnvironment', () => {
       }
       await rejects(setupEnvironment(loaded, context))
     }
+  })
+})
+
+describe('projectModules', () => {
+  /** A coordinator loader that records what it is asked for. */
+  function fakeLoader(calls: string[]): CoordinatorLoader {
+    const loader: CoordinatorLoader = {
+      import: async <T>(path: string) => {
+        calls.push(`import ${path}`)
+        return { default: path } as T
+      },
+      transformForCoverage: () => ({ code: '', map: null }),
+      resolveDependency: () => undefined,
+      invalidateResolution: () => undefined,
+      dispose: () => {
+        calls.push('dispose')
+      },
+      [Symbol.dispose]: () => {
+        loader.dispose()
+      },
+    }
+    return loader
+  }
+
+  it('makes the loader on the first project module, once, and disposes it', async () => {
+    const calls: string[] = []
+    let opened = 0
+    const modules = projectModules(async () => {
+      opened += 1
+      return fakeLoader(calls)
+    })
+    assert.deepEqual(await modules.importProjectModule('/p/env.js'), { default: '/p/env.js' })
+    await modules.importProjectModule('/p/other-env.js')
+    await modules.dispose()
+    assert.equal(opened, 1)
+    assert.deepEqual(calls, ['import /p/env.js', 'import /p/other-env.js', 'dispose'])
+  })
+
+  it('imports a file under node_modules with Node and makes no loader', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'provino-env-modules-'))
+    try {
+      const file = join(dir, 'node_modules', 'pkg', 'env.mjs')
+      await mkdir(join(dir, 'node_modules', 'pkg'), { recursive: true })
+      await writeFile(file, 'export default "native"\n')
+      const modules = projectModules(() => Promise.reject(new Error('no loader expected')))
+      const namespace = (await modules.importProjectModule(file)) as { default: unknown }
+      assert.equal(namespace.default, 'native')
+      await modules.dispose()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('imports an .mjs file with Node and makes no loader, so its stack frames are its own lines', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'provino-env-modules-'))
+    try {
+      const file = join(dir, 'env.mjs')
+      // The throw is on line 5: a module-runner rewrite would move it below the hoisted import.
+      await writeFile(
+        file,
+        "import { sep } from 'node:path'\n\nexport const separator = sep\nexport function fail() {\n  throw new Error('env failed')\n}\n",
+      )
+      const modules = projectModules(() => Promise.reject(new Error('no loader expected')))
+      const namespace = (await modules.importProjectModule(file)) as { fail: () => void }
+      let stack = ''
+      try {
+        namespace.fail()
+      } catch (error) {
+        stack = (error as Error).stack ?? ''
+      }
+      expect(stack).toContain(`${file}:5:9`)
+      await modules.dispose()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses a path that is not absolute', async () => {
+    const modules = projectModules(() => Promise.reject(new Error('no loader expected')))
+    await rejects(modules.importProjectModule('./env.js'))
+  })
+
+  it('rejects the load when the loader fails to open, and disposes without throwing', async () => {
+    const modules = projectModules(() => Promise.reject(new Error('no transform')))
+    await assert.rejects(modules.importProjectModule('/p/env.js'), /no transform/)
+    await modules.dispose()
   })
 })

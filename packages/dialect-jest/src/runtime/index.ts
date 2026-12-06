@@ -28,6 +28,7 @@ export {
 export { jestLegacyTimers } from './legacy-timers.ts'
 export { shapeTestError } from './node-assert-errors.ts'
 export { jestShuffle } from './shuffle.ts'
+export { jestSnapshotKey, jestSnapshotKeyToTestName } from './snapshot-key.ts'
 export { jestSnapshotPrinter } from './snapshot-printer.ts'
 export { jestSnapshotResolver } from './snapshot-resolver.ts'
 export {

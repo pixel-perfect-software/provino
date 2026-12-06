@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'provino'
-import { environmentConditions, formatEachTitle, snapshotKey } from './behaviours.ts'
+import {
+  environmentConditions,
+  formatEachTitle,
+  snapshotKey,
+  snapshotKeyToTestName,
+} from './behaviours.ts'
 
 describe('formatEachTitle', () => {
   const cases: readonly [
@@ -44,6 +49,11 @@ test('formatEachTitle prints a circular %j value as [Circular] instead of throwi
 
 test('snapshotKey joins the name and the count', () => {
   assert.equal(snapshotKey('suite > adds', 2), 'suite > adds 2')
+})
+
+test('snapshotKeyToTestName drops the count and keeps every other character, a line break too', () => {
+  assert.equal(snapshotKeyToTestName('suite > adds 12'), 'suite > adds')
+  assert.equal(snapshotKeyToTestName(snapshotKey('a\nb \\n c', 1)), 'a\nb \\n c')
 })
 
 test('environmentConditions: options.customExportConditions replaces the default list', () => {

@@ -1253,6 +1253,7 @@ interface ReporterEvents {
     "run:start": [info: RunInfo, files: readonly FileInfo[]];
     "task:end": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-end" | "test-end">];
     "task:start": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-start" | "test-start">];
+    "tasks:added": [file: FileInfo, event: RuntimeEventOf<"tasks-added">, tree: readonly TaskNode[]];
     "test:attempt-end": [test: TestTask, event: RuntimeEventOf<"test-attempt-end">];
     "test:attempt-start": [test: TestTask, event: RuntimeEventOf<"test-attempt-start">];
     "watch:rerun": [changed: readonly string[], trigger: "change" | "key" | "restart"];
@@ -1401,6 +1402,11 @@ type RuntimeEvent = {
     readonly tasks: readonly TaskNode[];
     readonly errors: readonly SerializedError[];
     readonly loadFailed?: true;
+    readonly t: number;
+} | {
+    readonly type: "tasks-added";
+    readonly fileId: TaskId;
+    readonly tasks: readonly TaskNode[];
     readonly t: number;
 } | {
     readonly type: "suite-start";
@@ -1598,6 +1604,9 @@ interface SnapshotFileReport {
 type SnapshotKey = (fullName: string, count: number) => string;
 
 // @public
+type SnapshotKeyToTestName = (key: string) => string;
+
+// @public
 interface SnapshotMessageInfo {
     readonly actual: string;
     readonly count: number;
@@ -1645,6 +1654,7 @@ interface SnapshotPolicy {
     };
     readonly key: Behaviour<SnapshotKey>;
     readonly keyJoin: string;
+    readonly keyToTestName: Behaviour<SnapshotKeyToTestName>;
     readonly legacyHeaders: readonly string[];
     readonly mismatch: "end-of-test" | "throw";
     readonly obsolete: {

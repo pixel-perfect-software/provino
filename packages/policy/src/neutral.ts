@@ -5,6 +5,7 @@ import type {
   GlobalSetupFailure,
   Policy,
   SnapshotKey,
+  SnapshotKeyToTestName,
 } from '@provino/types'
 import { deepFreeze } from './internal/objects.ts'
 import { moduleRef } from './module-ref.ts'
@@ -251,6 +252,7 @@ export const neutralPolicy: Policy = deepFreeze({
     header: '// Provino Snapshot v1',
     legacyHeaders: [],
     key: moduleRef<SnapshotKey>(BEHAVIOURS, 'snapshotKey'),
+    keyToTestName: moduleRef<SnapshotKeyToTestName>(BEHAVIOURS, 'snapshotKeyToTestName'),
     keyJoin: ' > ',
     hintJoin: ': ',
     dirName: '__snapshots__',

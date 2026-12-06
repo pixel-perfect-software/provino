@@ -350,9 +350,10 @@ function restorable(previous: PropertyDescriptor, now: PropertyDescriptor): bool
 }
 
 /**
- * `@provino/env-shared`'s `isProcessSingleton` (`restore.ts`), copied: the worker node may not
- * import an environment package. Symbols a package defines once per process, which the restore
- * leaves in place.
+ * A copy of `@provino/env-shared`'s `isProcessSingleton` (`restore.ts`) as it was for graceful-fs and
+ * undici only: the worker node may not import an environment package. It does not follow the
+ * restore's list, which has since gained signal-exit's emitter; this probe's own rule is the one
+ * here, and a key outside it is treated as the load's own.
  */
 function isProcessSingleton(key: string | symbol): boolean {
   return typeof key === 'symbol' && /^(graceful-fs\.queue|undici\.)/.test(key.description ?? '')

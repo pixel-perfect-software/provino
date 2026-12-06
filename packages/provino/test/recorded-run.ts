@@ -68,6 +68,11 @@ export interface ProvinoOnOptions {
    * project under another flag (`-i` in place of `-w 1`) held to the same golden.
    */
   readonly argv?: readonly string[]
+  /**
+   * Keys written over the project's Jest config, for the same project under a key the recorder
+   * owns (a `transform` of the project's own) held to the same golden.
+   */
+  readonly config?: Readonly<Record<string, unknown>>
 }
 
 /** One `provino jest` run of a fixture, read as the recorder reads its own. */
@@ -285,7 +290,10 @@ export async function runFixture(
       `${id}: the fixture has "scm", which provinoOn does not build yet (the recorder runs its steps in the work directory); lift jest-changed.test.ts's runner when a phase needs it`,
     )
   }
-  const project = await materialize(fixture, { parent: options.parent ?? WORK })
+  const project = await materialize(fixture, {
+    parent: options.parent ?? WORK,
+    ...(options.config === undefined ? {} : { config: options.config }),
+  })
   const exact = spec?.exact === true
   const { root } = project
   try {

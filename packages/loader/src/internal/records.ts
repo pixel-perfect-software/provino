@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
+  ignoreRegExp,
   isPipelineFile,
   LATE_IMPORT,
   type ModuleRunnerOutput,
@@ -32,6 +33,7 @@ import { type GraphEdge, inGraph } from '../graph/index.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
 import { assetKindOf, assetQueryOf, assetRootOf, assetRunnerSource } from './assets.ts'
 import { type ClaimsState, compileClaims, isClaimedExternal } from './claims.ts'
+import { compilesImport, createDynamicImports, type DynamicImports } from './dynamic-import.ts'
 import {
   createEdgeKindState,
   type EdgeKindState,
@@ -154,6 +156,14 @@ export interface ModuleRecord {
 
 /** The wrapper parameters, in order. ESM gets Vite's linkers and the late import; CJS gets Node's wrapper. */
 const DYNAMIC_IMPORT = '__vite_ssr_dynamic_import__'
+/**
+ * The name of the never-called function a wrapper script opens with under
+ * `LoaderOptions.uncountedScripts`: V8's coverage of a script that has a function of this name is
+ * left out of a take.
+ * @public
+ */
+export const UNCOUNTED_SCRIPT_MARKER = '__provino_uncounted__'
+
 const ESM_PARAMS = `__vite_ssr_exports__, __vite_ssr_import_meta__, __vite_ssr_import__, ${DYNAMIC_IMPORT}, __vite_ssr_exportAll__, ${LATE_IMPORT}`
 /** What an ES module gets under `ModulePolicy.injectCjsGlobals`, when its source names them. */
 const CJS_GLOBALS: readonly string[] = CJS_WRAPPER.filter((name) => name !== 'exports')
@@ -199,6 +209,16 @@ export interface Records {
   /** The files the transforms take (`LoaderOptions.transformClaims`); `null` for none. */
   readonly claims: ClaimsState | null
   /**
+   * The project files no transform takes (`LoaderOptions.untransformedPatterns`, joined with `|`):
+   * transformed as a dependency, so no mock call in them is hoisted; `null` for none.
+   */
+  readonly untransformed: RegExp | null
+  /**
+   * Whether a transform takes a project file by its path (`LoaderOptions.transformPatterns`,
+   * joined with `|`; none matches nothing); `null` when every project file is taken.
+   */
+  readonly transformed: ((path: string) => boolean) | null
+  /**
    * The conditions that tell the loader's resolution from a native load's (`divergingConditions`),
    * where the policy evaluates externals as Jest's registry does (`reevaluatesExternals`): an
    * external whose closure Node would resolve otherwise is inlined (`conditionalReach`). `null`:
@@ -241,6 +261,11 @@ export interface Records {
    * (`CODE_CACHE_WRITE_BATCH`) and when it is disposed.
    */
   readonly codeCache: V8Pack | null
+  /**
+   * The import callback every wrapper script is compiled with where Node runs `vm` modules, for
+   * an `import()` the rewrite never sees (in `eval` or `new Function`); `null` without the flag.
+   */
+  readonly dynamicImports: DynamicImports | null
   /** The project's module host and what it answered (`LoaderOptions.moduleHost`), or `null` for none. */
   readonly host: HostState | null
 }
@@ -468,6 +493,8 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     inlineRules,
     assetRoot: options.policy.assetImports === 'built-in' ? assetRootOf(options.root) : null,
     claims,
+    untransformed: ignoreRegExp(options.untransformedPatterns ?? []),
+    transformed: transformedBy(options.transformPatterns),
     diverging,
     mapped,
     evaluable,
@@ -497,6 +524,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     importers: new Map(),
     graphsDirty: new Set(),
     codeCache: options.codeCache == null ? null : openV8Pack({ dir: options.codeCache }),
+    dynamicImports: createDynamicImports(),
     host:
       options.moduleHost === undefined
         ? null
@@ -859,6 +887,28 @@ function takeEntrySource(state: Records, id: ModuleId, path: string): string | u
   return text
 }
 
+/** `LoaderOptions.transformPatterns` as a test of a path; `null` when every project file is taken. */
+function transformedBy(
+  patterns: readonly string[] | undefined,
+): ((path: string) => boolean) | null {
+  if (patterns === undefined) return null
+  // Each pattern on its own, as Jest tests them: joined, a numbered backreference would count the
+  // groups of the patterns before it.
+  const each = patterns.map((pattern) => new RegExp(pattern))
+  return (path) => each.some((pattern) => pattern.test(path))
+}
+
+/**
+ * A project file no transform takes: one `transformIgnorePatterns` match, or one no `transform`
+ * pattern matches (Jest's `ScriptTransformer` runs nothing on either).
+ */
+function takenByNoTransform(state: Records, path: string): boolean {
+  return (
+    state.untransformed?.test(path) === true ||
+    (state.transformed !== null && !state.transformed(path))
+  )
+}
+
 /** Transforms a user module once per worker. */
 export function recordFor(state: Records, id: ModuleId, isTest: boolean): ModuleRecord {
   const existing = state.records.get(id)
@@ -937,7 +987,11 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
     const transformed = state.options.transformer.transform({
       filename,
       source: text,
-      role: thirdParty ? 'dependency' : isTest ? 'test' : 'source',
+      // A file no transform takes (Jest's `transformIgnorePatterns` matching a project file, or no
+      // `transform` pattern matching it) runs as written there: Provino still strips it, but hoists
+      // and checks nothing, as a dependency.
+      role:
+        thirdParty || takenByNoTransform(state, path) ? 'dependency' : isTest ? 'test' : 'source',
       consumer: 'import',
       instrument: state.options.shouldInstrument?.(path) === true,
     })
@@ -993,7 +1047,8 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
       // A CommonJS file that calls `import()` keeps its CommonJS form with the call rewritten to a
       // binding the wrapper takes (`ModuleRecord.dynamicImport`); the runner form of a CommonJS
       // file is that rewrite and nothing else.
-      const dynamicImport = transformed.imports.some((entry) => entry.kind === 'dynamic')
+      // Any `import()`, a computed one too: the rewrite takes every call.
+      const dynamicImport = transformed.hasDynamicImport
       const source = dynamicImport
         ? runnerFormOf(filename, path, transformed, { commonjs: true })
         : transformed
@@ -1489,23 +1544,33 @@ function wrapperScript(
   } else {
     inner = `function (${CJS_PARAMS}${record.dynamicImport ? `, ${DYNAMIC_IMPORT}` : ''}) {`
   }
+  // A script V8's coverage leaves out opens with the marker, a function expression the comma drops.
+  const marker =
+    state.options.uncountedScripts === true ? `function ${UNCOUNTED_SCRIPT_MARKER}() {}, ` : ''
   const prefix =
     scope.length === 0
-      ? `${head}(${inner}`
-      : `${head}(function (${scope.join(', ')}) { return ${inner}`
+      ? `${head}(${marker}${inner}`
+      : `${head}(${marker}function (${scope.join(', ')}) { return ${inner}`
   const suffix = scope.length === 0 ? '\n})' : '\n}})'
   // The wrapper opens on the body's first line; the offset takes it back out of that line's
   // columns, so every frame is a position in the body, which is what the record's map reads.
   const code = `${prefix}${body}${suffix}`
   // The id, not the file: two URLs of one file are two scripts, each with its own coverage and map.
-  const options = { filename: record.id, columnOffset: -prefix.length }
-  const wrapper: WrapperScript = {
-    // With a code cache, from V8's data for exactly this text when an earlier worker left it
-    // (the key is a hash of the text, the filename and the offset).
-    script:
-      state.codeCache === null ? new Script(code, options) : state.codeCache.compile(code, options),
-    shared: null,
+  // Only a module that may compile an `import()` at run time gets the import callback: a script
+  // compiled with one loses V8's in-process compilation cache, which the loader bench showed.
+  const dynamicImports =
+    state.dynamicImports !== null && compilesImport(record.source) ? state.dynamicImports : null
+  const options = {
+    filename: record.id,
+    columnOffset: -prefix.length,
+    ...(dynamicImports === null ? {} : { importModuleDynamically: dynamicImports.callback }),
   }
+  // With a code cache, from V8's data for exactly this text when an earlier worker left it (the
+  // key is a hash of the text, the filename and the offset; the callback is no part of the data).
+  const script =
+    state.codeCache === null ? new Script(code, options) : state.codeCache.compile(code, options)
+  dynamicImports?.scripts.set(script, record.path)
+  const wrapper: WrapperScript = { script, shared: null }
   if (mode === 'sync') record.compiledSync = wrapper
   else record.compiledAsync = wrapper
   record.wrapperLength = prefix.length
