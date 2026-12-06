@@ -26,6 +26,7 @@ import {
   jestCoverageOptions,
   jestCoverageTexts,
   jestDebugText,
+  jestHastePackages,
   jestNodeDialect,
   jestRunGlobalHooks,
   loadJestFilter,
@@ -168,6 +169,8 @@ function stackText(error: unknown): string {
 /** A diagnostic as a line (or lines) for the user. Jest's own texts keep their form. */
 function describeDiagnostic(diagnostic: Diagnostic): string {
   if (diagnostic.message.trimStart().startsWith('●')) return diagnostic.message
+  // jest-haste-map's collision warning, printed as its console prints it.
+  if (diagnostic.code === 'JEST_HASTE_COLLISION') return diagnostic.message
   return `Provino: ${diagnostic.level === 'warning' ? 'warning: ' : ''}${diagnostic.message}`
 }
 
@@ -585,8 +588,24 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
       return usage
     }
 
-    const projects: ResolvedProject[] = []
+    // Jest's haste packages (D260): Jest builds a project's haste map only after `--showConfig`,
+    // `--clearCache` and the selection (`jest-core` `cli/index.ts`), so only the projects that
+    // list or run are crawled, and only theirs print a collision warning.
+    const crawled: NeutralProject[] = []
+    const hasteDiagnostics: Diagnostic[] = []
     for (const neutral of neutrals) {
+      const config = read.configs[read.neutral.indexOf(neutral)]
+      if (request.mode === 'clear-cache' || config === undefined) {
+        crawled.push(neutral)
+        continue
+      }
+      const haste = jestHastePackages(neutral, config)
+      crawled.push(haste.project)
+      hasteDiagnostics.push(...haste.diagnostics)
+    }
+    report(hasteDiagnostics, stderr)
+    const projects: ResolvedProject[] = []
+    for (const neutral of crawled) {
       projects.push(
         await resolveNeutralProject(neutral, {
           dialect: jestNodeDialect,

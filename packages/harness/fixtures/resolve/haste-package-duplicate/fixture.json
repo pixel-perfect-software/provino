@@ -1,0 +1,20 @@
+{
+  "description": "Two package.json files under `roots` with one `name` are a haste-map collision: Jest warns, and the name gets no package fallback, so `dup/extra` stays missing. A name registered once next to them still falls back.",
+  "runners": ["jest"],
+  "files": {
+    "jest": {
+      "one/dup/extra.js": "exports.which = 'one'\n",
+      "one/single/extra.js": "exports.which = 'single'\n",
+      "two/dup/extra.js": "exports.which = 'two'\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "sortStdout": true,
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|haste|collision|  \\* ",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

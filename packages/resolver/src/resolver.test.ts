@@ -362,3 +362,79 @@ test('lookupPaths: a clone is made only after the walk up misses, and only the l
     ResolverFactory.prototype.cloneWithOptions = original
   }
 })
+
+test('fallbackPackages: name/rest misses, then resolves from the package directory, ignoring its exports', () => {
+  const root = writeTree({
+    'node_modules/foo/package.json': JSON.stringify({
+      name: 'foo',
+      exports: { '.': './index.js' },
+    }),
+    'node_modules/foo/index.js': '',
+    'packages/foo/package.json': JSON.stringify({ name: 'foo', exports: { '.': './index.js' } }),
+    'packages/foo/index.js': '',
+    'packages/foo/extra.js': '',
+    'packages/foo/lib/deep.js': '',
+    'packages/bar/package.json': JSON.stringify({ name: 'bar', main: './lib/main.js' }),
+    'packages/bar/lib/main.js': '',
+    'packages/baz/extra.js': '',
+    'src/a.js': '',
+  })
+  const importer = join(root, 'src/a.js')
+  const fallbackPackages = {
+    foo: join(root, 'packages/foo'),
+    bar: join(root, 'packages/bar'),
+    '@scope/baz': join(root, 'packages/baz'),
+  }
+  const plain = createResolver({ root, mappers: [], extensions: EXTENSIONS })
+  const resolver = createResolver({ root, mappers: [], extensions: EXTENSIONS, fallbackPackages })
+  const path = (specifier: string, at = resolver) => {
+    const result = at.resolve(specifier, context(importer, 'require'))
+    return result.type === 'file' ? result.path : result.type
+  }
+  // Without the map the subpath the exports leave out is a miss.
+  assert.equal(path('foo/extra', plain), 'not-found')
+  // A hit keeps normal resolution's answer: the installed copy.
+  assert.equal(path('foo'), join(root, 'node_modules/foo/index.js'))
+  assert.equal(path('foo/extra'), join(root, 'packages/foo/extra.js'))
+  assert.equal(path('foo/lib/deep'), join(root, 'packages/foo/lib/deep.js'))
+  // A name installed nowhere: the directory itself, through its main.
+  assert.equal(path('bar'), join(root, 'packages/bar/lib/main.js'))
+  assert.equal(path('bar/missing'), 'not-found')
+  // Only the first segment is looked up, so a scoped name never falls back.
+  assert.equal(path('@scope/baz/extra'), 'not-found')
+  // A relative miss is left alone.
+  assert.equal(path('./foo/extra'), 'not-found')
+  // The miss reported is the specifier's own.
+  const missed = resolver.resolve('bar/missing', context(importer))
+  assert.equal(missed.type === 'not-found' && missed.specifier, 'bar/missing')
+  assert.notEqual(plain.fingerprint, resolver.fingerprint)
+})
+
+test('fallbackPackages: a mapper rule that takes the specifier wins, and a lookup from a directory falls back too', () => {
+  const root = writeTree({
+    'packages/foo/package.json': JSON.stringify({ name: 'foo' }),
+    'packages/foo/extra.js': '',
+    'mapped.js': '',
+    'src/a.js': '',
+  })
+  const mapper: ModuleMapper = {
+    id: 'm',
+    map: (specifier) =>
+      specifier === 'foo/mapped'
+        ? { rule: 'm', candidates: [join(root, 'mapped.js')], onMiss: 'error' }
+        : null,
+  }
+  const resolver = createResolver({
+    root,
+    mappers: [mapper],
+    extensions: EXTENSIONS,
+    fallbackPackages: { foo: join(root, 'packages/foo') },
+  })
+  const mapped = resolver.resolve('foo/mapped', context(join(root, 'src/a.js')))
+  assert.equal(mapped.type === 'file' && mapped.path, join(root, 'mapped.js'))
+  const fromDir = resolver.resolve('foo/extra', {
+    ...context(join(root, 'src/a.js'), 'require'),
+    fromDirectory: join(root, 'src'),
+  })
+  assert.equal(fromDir.type === 'file' && fromDir.path, join(root, 'packages/foo/extra.js'))
+})

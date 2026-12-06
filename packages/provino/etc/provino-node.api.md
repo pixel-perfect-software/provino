@@ -1060,6 +1060,7 @@ interface NeutralProject {
 // @public
 interface NeutralResolution {
     readonly esmExtensions?: readonly string[];
+    readonly fallbackPackages?: Readonly<Record<string, string>>;
     readonly moduleDirectories?: readonly string[];
     readonly modulePaths?: readonly string[];
     readonly platforms?: readonly string[];

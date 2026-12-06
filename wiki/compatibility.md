@@ -28,6 +28,7 @@ Provino's tests compare almost everything here with Jest 30.5, either against re
 - TypeScript, TSX, JSX and JavaScript, compiled with Oxc. Types are stripped, not checked.
 - The project's own transformers (`babel-jest` when the project has a Babel config, `ts-jest`, `@swc/jest`, …), as Jest runs them.
 - `moduleNameMapper`, `moduleDirectories`, `modulePaths` and a custom `resolver`.
+- A workspace package's own files by name: as Jest's haste map does, every `package.json` with a `name` under `roots` (outside `node_modules`) is registered, so `require('my-pkg/internal/file')` that normal resolution misses (the file is not in the package's `exports`, or the package is not installed) is read from that package's directory. A name two `package.json` files share prints Jest's collision warning and gets no fallback. Under `--watch` the packages are read once, when the run starts: a `package.json` added or renamed later is seen only after a restart, where Jest's watch picks it up.
 - **Environments:**
   - the `node` test environment;
   - `jsdom` or a custom environment, through the project's own environment class. For `jsdom` that's the project's `jest-environment-jsdom`, which must be installed, as with Jest. A custom environment from the project (a path under the root, in the config or a `@jest-environment` docblock) is loaded through the project's transform, as Jest loads it, so it and the project files it requires may be TypeScript or anything else the transform handles; a package from `node_modules` loads as it is.

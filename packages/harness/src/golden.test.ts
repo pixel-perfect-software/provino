@@ -284,6 +284,24 @@ test('sortStdout "json" records the JSON array of paths in a stream or a file as
   )
 })
 
+test('sortStdout true records a stream the same whichever order the crawl listed the lines in', () => {
+  const head = 'jest-haste-map: Haste module naming collision: dup'
+  const one = '    * <rootDir>/one/dup/package.json'
+  const two = '    * <rootDir>/two/dup/package.json'
+  const observe = (stderr: string) =>
+    observedOf(
+      { capture: ['stderr'], keepLines: 'haste|collision|  \\* ', sortStdout: true },
+      { exitCode: 0, stdout: '', stderr },
+      {},
+      (text) => text,
+      'fixture.json',
+    )
+  const forward = observe([head, one, two].join('\n')).stderr
+  const reversed = observe([head, two, one].join('\n')).stderr
+  assert.equal(forward, reversed)
+  assert.ok(forward?.includes(one) && forward.includes(two), 'both files stay in the golden')
+})
+
 test('sortStdout "project" groups lines by their [project] tag and keeps each project’s own order', () => {
   const observe = (stdout: string) =>
     observedOf(

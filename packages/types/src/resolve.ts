@@ -163,6 +163,13 @@ export interface ResolverOptions {
   readonly moduleDirectories?: readonly string[]
   /** Jest `modulePaths`: retried after a miss. */
   readonly modulePaths?: readonly string[]
+  /**
+   * Package directories by package name (absolute), tried only after a specifier no mapper took
+   * misses: `name/rest` resolves `<directory>/rest` through the same resolution (and `name` the
+   * directory itself), ignoring the package's `exports`. A scoped name never matches: only the
+   * specifier's first segment is looked up. Absent or empty: none, at no cost.
+   */
+  readonly fallbackPackages?: Readonly<Record<string, string>>
   readonly roots?: readonly string[]
   readonly tsconfig?: 'auto' | false | { readonly configFile: string; readonly references?: 'auto' }
   readonly browserField?: boolean

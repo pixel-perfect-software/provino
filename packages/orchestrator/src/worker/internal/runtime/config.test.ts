@@ -295,6 +295,10 @@ describe('parseProjectConfig', () => {
       ['loader.tsconfig', () => with_('loader.tsconfig', './tsconfig.json')],
       ['loader.tsconfig', () => with_('loader.tsconfig', 'tsconfig.json')],
       [
+        'loader.fallbackPackages["foo"]',
+        () => with_('loader.fallbackPackages', { foo: 'packages/foo' }),
+      ],
+      [
         'loader.mappers[0].factory.module',
         () => with_('loader.mappers', [{ factory: moduleRef('./mapper.ts', 'm'), options: null }]),
       ],
@@ -344,6 +348,14 @@ describe('parseProjectConfig', () => {
       assert.deepEqual(absolute.setupFilesAfterEnv, ['/abs/c.ts'])
       assert.equal(absolute.loader.tsconfig, '/abs/tsconfig.json')
       assert.equal(parseProjectConfig(with_('loader.tsconfig', 'auto')).loader.tsconfig, 'auto')
+      const packages = { foo: '/abs/packages/foo', '@scope/bar': '/abs/packages/bar' }
+      assert.deepEqual(
+        parseProjectConfig(with_('loader.fallbackPackages', packages)).loader.fallbackPackages,
+        packages,
+      )
+      assert.throws(() => parseProjectConfig(with_('loader.fallbackPackages', ['/abs'])), {
+        code: 'ORCH_BAD_CONFIG',
+      })
     })
   })
 
