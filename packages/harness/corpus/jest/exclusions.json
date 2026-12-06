@@ -1,0 +1,45 @@
+{
+  "rules": [
+    {
+      "id": "concurrent-assertion-counts-each",
+      "reason": "Jest gives every passing-assertion count of a concurrent group to the group's first test; Provino counts per test (DV1). A declared divergence, not a defect to fix.",
+      "kinds": [
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-each/src/__tests__/index.test.ts::concurrent › *",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "concurrent-assertion-counts-jasmine2",
+      "reason": "Jest gives every passing-assertion count of a concurrent group to the group's first test; Provino counts per test (DV1). A declared divergence, not a defect to fix.",
+      "kinds": [
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-jasmine2/src/__tests__/concurrent.test.ts::concurrent › *",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "collect-handles-circus-function-names",
+      "reason": "collectHandles looks for jest-circus's own function names in a stack to find where a handle was opened, which no other runner's stack holds. A declared divergence (as D244), not a defect to fix.",
+      "kinds": [
+        "status",
+        "file-status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-core/src/__tests__/collectHandles.test.js*",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    }
+  ]
+}
