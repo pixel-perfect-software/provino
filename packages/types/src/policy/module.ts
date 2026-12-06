@@ -286,6 +286,23 @@ export interface ModulePolicy {
    * (`nativeModulePolicy`).
    */
   readonly reevaluatePatchingExternals: boolean
+  // D262.
+  /**
+   * Whether a module reset reaches packages in `node_modules` too. When `true`, once a test file
+   * has reset its modules (`resetModules`), and inside an isolated registry (`isolateModules`,
+   * `isolateModulesAsync`), every package the file loads is evaluated again in the file's own
+   * registry, with its dependencies, so its module state is fresh (a command-line package that
+   * registers its flags on a shared default program can be loaded again). Before the file's first
+   * reset nothing changes. Builtins and native addons stay shared. When `false`, a reset empties
+   * only the project's own modules and a package keeps the instance the worker loaded. A no-op
+   * under isolation `none`, where one registry serves every file of the worker.
+   *
+   * Jest: `true`, as jest-runtime's registry holds every module and a reset empties all of it;
+   * recorded by `module/reset-modules-externals` (Jest 30.5.2). Vitest: `false`, not recorded
+   * yet (an externalized dependency is believed to stay loaded). Neutral: `false` (speed: a reset
+   * evaluates only the project's own modules again).
+   */
+  readonly resetReachesExternals: boolean
   // research: track-04 L316
   /** Paths `automock` leaves real (Jest `unmockedModulePathPatterns`). Jest: `[]`. Vitest: `[]`. */
   readonly unmockedPathPatterns: readonly RegExp[]

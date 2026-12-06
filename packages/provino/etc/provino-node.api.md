@@ -964,6 +964,7 @@ interface ModulePolicy {
     readonly requireVirtualFlag: boolean;
     readonly resetModulesBetween: boolean;
     readonly resetModulesClearsMocks: boolean;
+    readonly resetReachesExternals: boolean;
     readonly rootMocksAutoApply: boolean;
     readonly stackFrameNames: "mapped-name" | "engine";
     readonly stackRunnerFrames: "hide" | "keep";

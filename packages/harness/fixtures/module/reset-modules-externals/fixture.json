@@ -1,0 +1,26 @@
+{
+  "description": "A package in node_modules keeps module state (a counter, and a dependency with a counter of its own), and another holds a shared option registry that refuses a flag registered twice. One test file requires them, calls jest.resetModules() and requires them again, and does the same inside jest.isolateModules and jest.isolateModulesAsync: Jest's module registry holds node_modules packages too, so a reset or an isolated registry evaluates them again with fresh state, while a builtin stays the same object. A project module that registers a flag on the shared registry as it loads can be loaded again after a reset.",
+  "runners": ["jest"],
+  "packages": {
+    "singleton": {
+      "package.json": "{\"name\":\"singleton\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// Module state: a counter here and one in a dependency.\nconst dep = require('singleton-dep')\nlet count = 0\nexports.dep = dep\nexports.count = () => count\nexports.bump = () => {\n  dep.hits++\n  return ++count\n}\n"
+    },
+    "singleton-dep": {
+      "package.json": "{\"name\":\"singleton-dep\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "exports.hits = 0\n"
+    },
+    "flag-registry": {
+      "package.json": "{\"name\":\"flag-registry\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// One option registry for the process, as a command-line library's default program.\nclass Program {\n  constructor() {\n    this.flags = []\n  }\n  option(flag) {\n    if (this.flags.includes(flag)) {\n      throw new Error(`Cannot add option '${flag}' due to conflicting flag`)\n    }\n    this.flags.push(flag)\n    return this\n  }\n}\nexports.program = new Program()\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

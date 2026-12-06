@@ -202,6 +202,11 @@ void patchingUndefined
 // @ts-expect-error the key is a boolean, not a mode name
 const patchingNamed: ModulePolicy = { ...modulePolicy, reevaluatePatchingExternals: 'per-file' }
 void patchingNamed
+// D262: whether a module reset reaches packages in node_modules is a boolean key.
+expectTypeOf<ModulePolicy['resetReachesExternals']>().toEqualTypeOf<boolean>()
+// @ts-expect-error the key is a boolean, not a scope name
+const resetNamed: ModulePolicy = { ...modulePolicy, resetReachesExternals: 'externals' }
+void resetNamed
 // @ts-expect-error extensions are a list, not one string
 const oneExtension: LoaderOptions = { ...loaderOptions, esmExtensions: '.ts' }
 void oneExtension
