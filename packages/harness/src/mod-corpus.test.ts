@@ -66,7 +66,8 @@ const EXPECTED_COUNTED: Readonly<Partial<Record<FixtureProfile, number>>> = {
   // B17c's `mod-automock-no-metadata` 1 under Jest (`mod-factory-not-function` is a crash), and
   // `mod-conditions` 2 under each.
   // B13d's `mod-shared-dep` 7 under Jest and 8 under Vitest, and `mod-shared-dep-root` 3 under each.
-  jest: 140,
+  // `mod-shared-dep-no-reset` 2 under Jest.
+  jest: 142,
   vitest: 117,
 }
 
@@ -86,8 +87,9 @@ const EXPECTED_DISAGREEING: Readonly<
   // B13d's `mod-shared-dep` and `mod-shared-dep-root` add 9 to each Jest count (6 + 3: every case
   // whose golden shows a mock, which the broken engines don't serve) and 2 to each Vitest count
   // (the two direct imports of a mocked package; every importer sees the real one in both goldens).
-  inert: { jest: 104, vitest: 75 },
-  'wrong-values': { jest: 90, vitest: 74 },
+  // `mod-shared-dep-no-reset` adds 2 to each Jest count (both its cases show the mock).
+  inert: { jest: 106, vitest: 75 },
+  'wrong-values': { jest: 92, vitest: 74 },
 }
 
 /** Per-file deadline: a hang is a real flaw, not something to retry. */

@@ -186,7 +186,11 @@ export const moduleClaims: Claims = {
   'module.virtualRelative': mod('mod-virtual', 'mod-missing', 'mod-virtual-static'),
   'module.mockValueOwner': mod('mod-reregister', 'mod-reset-modules'),
   'module.mockResolveKind': mod('mod-conditions'),
-  'module.mocksReachShared': mod('mod-shared-dep', 'mod-shared-dep-root'),
+  'module.mocksReachShared': mod(
+    'mod-shared-dep',
+    'mod-shared-dep-root',
+    'mod-shared-dep-no-reset',
+  ),
   // Every package that requires the mapped name, directly, two packages away or by a subpath, got
   // the mapped copy in both files (a runner that left them on Node's resolution fails them); and the
   // package a rule maps to, its own files and a dependency only it imports were fresh in the second

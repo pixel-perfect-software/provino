@@ -224,7 +224,8 @@ export interface ModulePolicy {
    *
    * Jest: `true`, as jest-runtime's registry loads every module, node_modules included, through
    * `requireModuleOrMock`. Vitest: `false`, as externalized dependencies load natively. Recorded
-   * by `mod-shared-dep` and `mod-shared-dep-root` (Jest 30.5.2, Vitest 5.0.5). Neutral: `true`.
+   * by `mod-shared-dep` and `mod-shared-dep-root` (Jest 30.5.2, Vitest 5.0.5), and with no module
+   * reset by `mod-shared-dep-no-reset` (Jest 30.5.2). Neutral: `true`.
    */
   readonly mocksReachShared: boolean
   // T11.16 records the Vitest value.
