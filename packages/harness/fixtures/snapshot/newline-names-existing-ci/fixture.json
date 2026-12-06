@@ -1,0 +1,15 @@
+{
+  "description": "A `--ci` run over a .snap that already holds every snapshot of tests whose titles hold a line break (the .snap `newline-names-written` recorded), plus two skipped tests with a break in the title whose snapshots are stored: every key is found, nothing is written, the skipped tests' snapshots are not obsolete, and the run passes with the file as it was.",
+  "runners": ["jest"],
+  "files": {
+    "jest": {
+      "__snapshots__/newline-names.test.ts.snap": "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\nexports[`a backslash and an n, \\\\n, is not a break 1`] = `\"literal\"`;\n\nexports[`a hint with a break: hint\\\\nline 1`] = `\"hinted\"`;\n\nexports[`block\\\\nname inside 1`] = `\n{\n  \"nested\": true,\n}\n`;\n\nexports[`each a\\\\nb 1`] = `\n\"a\nb\"\n`;\n\nexports[`each c\\\\r\\\\nd 1`] = `\n\"c\nd\"\n`;\n\nexports[`each e\\\\rf 1`] = `\n\"e\nf\"\n`;\n\nexports[`line one\\\\nline two 1`] = `\"lf\"`;\n\nexports[`old mac\\\\rline 1`] = `\"cr\"`;\n\nexports[`printed: const first = 1\\\\nconst second = 2\\\\r\\\\nconst third = 3\\\\rconst four 1`] = `66`;\n\nexports[`skipped\\\\nline 1`] = `\"skipped\"`;\n\nexports[`skipped\\\\r\\\\nwith hint: h 1`] = `\"skipped\"`;\n\nexports[`windows\\\\r\\\\nline 1`] = `\"crlf\"`;\n\nexports[`windows\\\\r\\\\nline: a hint 1`] = `\"crlf again\"`;\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["--ci"]
+    },
+    "capture": ["exitCode", "file:__snapshots__/newline-names.test.ts.snap"]
+  }
+}

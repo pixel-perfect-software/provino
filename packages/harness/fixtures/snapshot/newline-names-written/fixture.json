@@ -1,0 +1,13 @@
+{
+  "description": "Snapshot keys of tests whose titles hold a line break (`\\n`, `\\r\\n`, `\\r`): template literals, a title built from a slice of source text, a describe name, a hint with a break, and `test.each` rows, plus a title with a backslash and an `n`. A black-box run in write mode capturing the .snap Jest writes, each break escaped in the key.",
+  "runners": ["jest"],
+  "env": {
+    "CI": ""
+  },
+  "run": {
+    "argv": {
+      "jest": ["--ci=false"]
+    },
+    "capture": ["exitCode", "file:__snapshots__/newline-names.test.ts.snap"]
+  }
+}

@@ -15,7 +15,7 @@ export interface PropertySnapshot {
    * reset. Everything else is restored whatever the leaks, and nothing here throws for them
    * (decision D22: the caller reports the keys, it does not fail the file). A non-configurable
    * symbol that a package loaded mid-file defines once per process and never removes (graceful-fs's
-   * queue, undici's dispatchers) is not a leak and is not returned.
+   * queue, undici's dispatchers, signal-exit's emitter) is not a leak and is not returned.
    *
    * Property order is not part of the contract. A key that was deleted and restored is re-added
    * after every key that was never deleted (a property cannot be inserted in the middle), so it
@@ -113,11 +113,16 @@ function deleted(target: object, key: string | symbol): boolean {
 }
 
 /**
- * Symbols a package loaded by a test defines on the global once per process and never removes
- * (graceful-fs's queue, undici's dispatchers). The next file's baseline holds them.
+ * The symbols a package loaded by a test defines on the global once per process and never removes,
+ * by description. Each is process-wide by design: graceful-fs keeps one patched-fs queue, undici one
+ * pair of dispatchers, and signal-exit (a `Symbol.for` key, so every copy of the package finds one
+ * emitter) one signal emitter. The next file's baseline holds them. A key a project's own module
+ * defines is not on the list and is still a leak, as is any string key.
  */
+const PROCESS_SINGLETONS = /^(graceful-fs\.queue|undici\.|signal-exit emitter$)/
+
 function isProcessSingleton(key: string | symbol): boolean {
-  return typeof key === 'symbol' && /^(graceful-fs\.queue|undici\.)/.test(key.description ?? '')
+  return typeof key === 'symbol' && PROCESS_SINGLETONS.test(key.description ?? '')
 }
 
 /** Wraps the setter of every configurable accessor in `originals` that has both a getter and a setter. */

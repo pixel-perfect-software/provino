@@ -3372,3 +3372,98 @@ test('resetReachesExternals under interopDefault node: a package whose ES module
   const linkedAfter = await registry.import<Tla>(join(root, 'later.mjs'))
   assert.equal(linkedAfter.tla.token, linkedBefore.tla.token, 'one copy until the next reset')
 })
+
+test('untransformedPatterns: a project file they match is transformed as a dependency, so nothing in it is hoisted; the rest keep their role', async () => {
+  const root = writeTree({
+    'a.test.ts': "export { value } from './ignored.ts'\nexport { kept } from './src/kept.ts'\n",
+    'ignored.ts': 'export const value: number = 1\n',
+    'src/kept.ts': 'export const kept: number = 2\n',
+  })
+  const options = loaderOptionsFor(root, { hoist: HOIST })
+  const roles = new Map<string, string>()
+  const loader = createLoader({
+    ...options,
+    // Jest's `transformIgnorePatterns` for the root's own files, not `src/`.
+    untransformedPatterns: [`^${root}/[^/]+$`],
+    transformer: {
+      ...options.transformer,
+      transform(request) {
+        roles.set(request.filename.slice(root.length), request.role)
+        return options.transformer.transform(request)
+      },
+    },
+  })
+  const loaded = await importFrom<{ value: number; kept: number }>(loader, root, 'a.test.ts')
+  assert.deepEqual([loaded.value, loaded.kept], [1, 2], 'still stripped of its types and run')
+  assert.deepEqual(Object.fromEntries(roles), {
+    '/a.test.ts': 'dependency',
+    '/ignored.ts': 'dependency',
+    '/src/kept.ts': 'source',
+  })
+})
+
+test('transformPatterns: a project file none of them matches is transformed as a dependency; an empty list takes none, absent takes every file', async () => {
+  const root = writeTree({
+    'a.test.ts': "export { value } from './unmatched.js'\nexport { kept } from './src/kept.ts'\n",
+    'unmatched.js': 'export const value = 1\n',
+    'src/kept.ts': 'export const kept: number = 2\n',
+  })
+  const rolesUnder = async (transformPatterns: readonly string[] | undefined) => {
+    const options = loaderOptionsFor(root, { hoist: HOIST })
+    const roles = new Map<string, string>()
+    const loader = createLoader({
+      ...options,
+      ...(transformPatterns === undefined ? {} : { transformPatterns }),
+      transformer: {
+        ...options.transformer,
+        transform(request) {
+          roles.set(request.filename.slice(root.length), request.role)
+          return options.transformer.transform(request)
+        },
+      },
+    })
+    const loaded = await importFrom<{ value: number; kept: number }>(loader, root, 'a.test.ts')
+    assert.deepEqual([loaded.value, loaded.kept], [1, 2], 'still stripped of its types and run')
+    return Object.fromEntries(roles)
+  }
+  // A transform for `.ts` files only (Jest's `transform: { '\\.ts$': … }`).
+  assert.deepEqual(await rolesUnder(['\\.ts$']), {
+    '/a.test.ts': 'test',
+    '/unmatched.js': 'dependency',
+    '/src/kept.ts': 'source',
+  })
+  // `transform: {}`.
+  assert.deepEqual(await rolesUnder([]), {
+    '/a.test.ts': 'dependency',
+    '/unmatched.js': 'dependency',
+    '/src/kept.ts': 'dependency',
+  })
+  assert.deepEqual(await rolesUnder(undefined), {
+    '/a.test.ts': 'test',
+    '/unmatched.js': 'source',
+    '/src/kept.ts': 'source',
+  })
+})
+
+test('transformPatterns: each pattern is tested on its own, so a numbered backreference counts its own groups', async () => {
+  const root = writeTree({
+    'a.test.ts': "export { value } from './yy.js'\n",
+    'yy.js': 'export const value = 1\n',
+  })
+  const options = loaderOptionsFor(root, { hoist: HOIST })
+  const roles = new Map<string, string>()
+  const loader = createLoader({
+    ...options,
+    // Joined with `|`, the second \1 would name the first pattern's group, which never set.
+    transformPatterns: ['^.*/(x)\\1\\.ts$', '^.*/(y)\\1\\.js$'],
+    transformer: {
+      ...options.transformer,
+      transform(request) {
+        roles.set(request.filename.slice(root.length), request.role)
+        return options.transformer.transform(request)
+      },
+    },
+  })
+  await importFrom<{ value: number }>(loader, root, 'a.test.ts')
+  assert.equal(roles.get('/yy.js'), 'source')
+})

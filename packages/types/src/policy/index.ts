@@ -101,6 +101,7 @@ export type {
   LegacySnapshotSerializer,
   ResolveSnapshotPath,
   SnapshotKey,
+  SnapshotKeyToTestName,
   SnapshotMessageInfo,
   SnapshotMessages,
   SnapshotPlugin,

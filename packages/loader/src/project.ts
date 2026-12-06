@@ -210,6 +210,8 @@ export interface ProjectLoaderOptions {
    * (`--no-cache`).
    */
   readonly codeCache?: CacheMode
+  /** `LoaderOptions.uncountedScripts`: V8's coverage leaves the loader's scripts out. Default `false`. */
+  readonly uncountedScripts?: boolean
 }
 
 /**
@@ -330,6 +332,7 @@ export async function buildProjectLoader(
     resolver,
     transformer: pipeline,
     policy,
+    ...(options.uncountedScripts === true ? { uncountedScripts: true } : {}),
     ...(moduleHost === undefined ? {} : { moduleHost }),
     ...(options.coverage === undefined
       ? {}
@@ -338,6 +341,12 @@ export async function buildProjectLoader(
     ...(unmappedResolver === undefined ? {} : { unmappedResolver }),
     ...(config.esmExtensions === undefined ? {} : { esmExtensions: config.esmExtensions }),
     ...(config.transformClaims === undefined ? {} : { transformClaims: config.transformClaims }),
+    ...(config.untransformedPatterns === undefined
+      ? {}
+      : { untransformedPatterns: config.untransformedPatterns }),
+    ...(config.transformPatterns === undefined
+      ? {}
+      : { transformPatterns: config.transformPatterns }),
     // Node's `require` knows no platform extensions, so a claimed file whose own requires must find
     // `x.ios.js` before `x.js` goes through the resolver; a project without platforms keeps Node's
     // load of a claimed CommonJS file.

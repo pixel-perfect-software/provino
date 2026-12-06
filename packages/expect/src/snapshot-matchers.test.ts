@@ -130,6 +130,7 @@ function setup(options: Options = {}): Setup {
       inline: { ...neutralPolicy.snapshot.inline, writer: options.inlineWrites ? writer : null },
     },
     key: (name, count) => `${name} ${count}`,
+    keyToTestName: (key) => key.replace(/ \d+$/, ''),
     printer,
     resolvePath: () => snapPath,
     contextView: options.contextView ?? null,

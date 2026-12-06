@@ -22,6 +22,7 @@ import type {
   ShuffleFactory,
   ShuffleItem,
   SnapshotKey,
+  SnapshotKeyToTestName,
   SnapshotPolicy,
 } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
@@ -51,6 +52,9 @@ expectTypeOf(runTest).parameter(0).toEqualTypeOf<CorePolicy>()
 
 // Behaviour keys serialize only as ModuleRefs: closures are stripped from the type.
 expectTypeOf<DataOnly<SnapshotPolicy>['key']>().toEqualTypeOf<ModuleRef<SnapshotKey>>()
+expectTypeOf<DataOnly<SnapshotPolicy>['keyToTestName']>().toEqualTypeOf<
+  ModuleRef<SnapshotKeyToTestName>
+>()
 expectTypeOf<SerializedPolicy['core']['formatEachTitle']>().toEqualTypeOf<
   ModuleRef<FormatEachTitle>
 >()

@@ -39,11 +39,13 @@ import {
 } from '@provino/expect'
 import { createLazyRuntime, installLazyRuntime } from '@provino/lazy'
 import {
+  createCoordinatorLoader,
   createProjectLoader,
   installLegacySubpathFallback,
   installSourceMappedStacks,
   type ProjectCoverage,
   reevaluatesExternals,
+  UNCOUNTED_SCRIPT_MARKER,
 } from '@provino/loader'
 import {
   createMockRegistry,
@@ -85,6 +87,7 @@ import type {
   SerializedCoverageConfig,
   SnapshotFileReport,
   SnapshotKey,
+  SnapshotKeyToTestName,
   SnapshotPlugin,
   SnapshotPrinter,
   SnapshotResolverFactory,
@@ -96,7 +99,9 @@ import { WorkerError } from '../errors.ts'
 import { parseProjectConfig } from '../internal/runtime/config.ts'
 import {
   type PreparedEnvironment,
+  type ProjectModules,
   prepareEnvironment,
+  projectModules,
   setupEnvironment,
 } from '../internal/runtime/environment.ts'
 import {
@@ -148,6 +153,11 @@ interface Booted {
   snapshot: RegistrySnapshot
   /** The environment, loaded and prepared. */
   environment: PreparedEnvironment
+  /**
+   * What every environment's `prepare` is given to load a project module (a custom environment
+   * class) through the project's transform; its loader is made on first use.
+   */
+  environmentModules: ProjectModules
   /**
    * The dialect's globals, built once and split by `core.globalsBeforeSetupFiles`: `before` is
    * installed before the file's `setupFiles`, `after` once they ran. `undefined` when none are
@@ -293,6 +303,9 @@ async function startCoverage(
       include,
       callCount: policy.coverage.v8HitCounts,
       known: new Set(known),
+      // An environment's own load of a project file (a second script under the same URL) counts
+      // for no test, as Jest counts nothing its environment runs.
+      uncountedMarker: UNCOUNTED_SCRIPT_MARKER,
     })
     await collector.start()
     return { provider: 'v8', collector, project: undefined }
@@ -329,6 +342,7 @@ async function sendCoverage(
 /** The snapshot slice's behaviours, loaded by ref when the worker starts (B17b). */
 interface SnapshotBehaviours {
   readonly key: SnapshotKey
+  readonly keyToTestName: SnapshotKeyToTestName
   /** `null`: the policy names no printer. */
   readonly printer: SnapshotPrinter | null
   /** `null`: the default layout beside the test file. */
@@ -1071,6 +1085,7 @@ export function createRuntimeRunner(): WorkerRunner {
       snapshot.printer === null ? null : await behaviours.load(snapshot.printer)
     parts.snapshots = {
       key: await behaviours.load(snapshot.key),
+      keyToTestName: await behaviours.load(snapshot.keyToTestName),
       printer: printerFactory === null ? null : printerFactory(),
       resolvePath:
         snapshot.resolvePath === null ? null : await behaviours.load(snapshot.resolvePath),
@@ -1092,8 +1107,15 @@ export function createRuntimeRunner(): WorkerRunner {
           }),
     }
 
+    // A project module an environment loads (a custom Jest environment and what it requires) goes
+    // through the project's transform with no mocks, as jest-runtime's `requireAndTranspileModule`
+    // loads it: the coordinator-mode loader a global setup uses, made only when one is asked for.
+    const environmentModules = projectModules(() =>
+      createCoordinatorLoader(config.rootDir, config.loader, policy.module),
+    )
+    parts.environmentModules = environmentModules
     parts.environment = await adoptingGlobals(globalBaseline, () =>
-      prepareEnvironment(config.environment),
+      prepareEnvironment(config.environment, environmentModules),
     )
     if (config.environmentResolver !== undefined) {
       parts.pragmaEnvironments = {
@@ -1279,7 +1301,9 @@ export function createRuntimeRunner(): WorkerRunner {
     const key = JSON.stringify([ref.module, ref.export, ref.options])
     let prepared = known.prepared.get(key)
     if (prepared === undefined) {
-      prepared = await adoptingGlobals(globalBaseline, () => prepareEnvironment(ref))
+      prepared = await adoptingGlobals(globalBaseline, () =>
+        prepareEnvironment(ref, worker.environmentModules),
+      )
       known.prepared.set(key, prepared)
     }
     known.requested.set(requestKey, prepared)
@@ -1389,7 +1413,7 @@ export function createRuntimeRunner(): WorkerRunner {
         // The file's snapshots: the state, or the dialect's view of it (`snapshot.contextView`),
         // is where the matchers find it (Jest's `setState({ snapshotState, testPath })`), and the
         // lifecycle follows the file's events.
-        const { key, printer, contextView, currentTestId } = worker.snapshots
+        const { key, keyToTestName, printer, contextView, currentTestId } = worker.snapshots
         const open = async (): Promise<OpenSnapshots> => {
           const snapshots = openFileSnapshots({
             testPath: job.file,
@@ -1397,6 +1421,7 @@ export function createRuntimeRunner(): WorkerRunner {
             expand: worker.modules.policy.expect.expand,
             policy: worker.modules.policy.snapshot,
             key,
+            keyToTestName,
             printer,
             resolvePath: await snapshotPaths(
               worker.snapshots,
@@ -1587,6 +1612,8 @@ export function createRuntimeRunner(): WorkerRunner {
           }
         },
         () => torn.loader?.[Symbol.dispose](),
+        // After the worker environment's teardown, which may still run the class it loaded.
+        () => torn.environmentModules?.dispose(),
         () => {
           coverageLoader = undefined
         },

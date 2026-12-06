@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
+  ignoreRegExp,
   isPipelineFile,
   LATE_IMPORT,
   type ModuleRunnerOutput,
@@ -155,6 +156,14 @@ export interface ModuleRecord {
 
 /** The wrapper parameters, in order. ESM gets Vite's linkers and the late import; CJS gets Node's wrapper. */
 const DYNAMIC_IMPORT = '__vite_ssr_dynamic_import__'
+/**
+ * The name of the never-called function a wrapper script opens with under
+ * `LoaderOptions.uncountedScripts`: V8's coverage of a script that has a function of this name is
+ * left out of a take.
+ * @public
+ */
+export const UNCOUNTED_SCRIPT_MARKER = '__provino_uncounted__'
+
 const ESM_PARAMS = `__vite_ssr_exports__, __vite_ssr_import_meta__, __vite_ssr_import__, ${DYNAMIC_IMPORT}, __vite_ssr_exportAll__, ${LATE_IMPORT}`
 /** What an ES module gets under `ModulePolicy.injectCjsGlobals`, when its source names them. */
 const CJS_GLOBALS: readonly string[] = CJS_WRAPPER.filter((name) => name !== 'exports')
@@ -199,6 +208,16 @@ export interface Records {
   readonly assetRoot: string | null
   /** The files the transforms take (`LoaderOptions.transformClaims`); `null` for none. */
   readonly claims: ClaimsState | null
+  /**
+   * The project files no transform takes (`LoaderOptions.untransformedPatterns`, joined with `|`):
+   * transformed as a dependency, so no mock call in them is hoisted; `null` for none.
+   */
+  readonly untransformed: RegExp | null
+  /**
+   * Whether a transform takes a project file by its path (`LoaderOptions.transformPatterns`,
+   * joined with `|`; none matches nothing); `null` when every project file is taken.
+   */
+  readonly transformed: ((path: string) => boolean) | null
   /**
    * The conditions that tell the loader's resolution from a native load's (`divergingConditions`),
    * where the policy evaluates externals as Jest's registry does (`reevaluatesExternals`): an
@@ -474,6 +493,8 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     inlineRules,
     assetRoot: options.policy.assetImports === 'built-in' ? assetRootOf(options.root) : null,
     claims,
+    untransformed: ignoreRegExp(options.untransformedPatterns ?? []),
+    transformed: transformedBy(options.transformPatterns),
     diverging,
     mapped,
     evaluable,
@@ -866,6 +887,28 @@ function takeEntrySource(state: Records, id: ModuleId, path: string): string | u
   return text
 }
 
+/** `LoaderOptions.transformPatterns` as a test of a path; `null` when every project file is taken. */
+function transformedBy(
+  patterns: readonly string[] | undefined,
+): ((path: string) => boolean) | null {
+  if (patterns === undefined) return null
+  // Each pattern on its own, as Jest tests them: joined, a numbered backreference would count the
+  // groups of the patterns before it.
+  const each = patterns.map((pattern) => new RegExp(pattern))
+  return (path) => each.some((pattern) => pattern.test(path))
+}
+
+/**
+ * A project file no transform takes: one `transformIgnorePatterns` match, or one no `transform`
+ * pattern matches (Jest's `ScriptTransformer` runs nothing on either).
+ */
+function takenByNoTransform(state: Records, path: string): boolean {
+  return (
+    state.untransformed?.test(path) === true ||
+    (state.transformed !== null && !state.transformed(path))
+  )
+}
+
 /** Transforms a user module once per worker. */
 export function recordFor(state: Records, id: ModuleId, isTest: boolean): ModuleRecord {
   const existing = state.records.get(id)
@@ -944,7 +987,11 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
     const transformed = state.options.transformer.transform({
       filename,
       source: text,
-      role: thirdParty ? 'dependency' : isTest ? 'test' : 'source',
+      // A file no transform takes (Jest's `transformIgnorePatterns` matching a project file, or no
+      // `transform` pattern matching it) runs as written there: Provino still strips it, but hoists
+      // and checks nothing, as a dependency.
+      role:
+        thirdParty || takenByNoTransform(state, path) ? 'dependency' : isTest ? 'test' : 'source',
       consumer: 'import',
       instrument: state.options.shouldInstrument?.(path) === true,
     })
@@ -1548,10 +1595,13 @@ function wrapperScript(
   } else {
     inner = `function (${CJS_PARAMS}${record.dynamicImport ? `, ${DYNAMIC_IMPORT}` : ''}) {`
   }
+  // A script V8's coverage leaves out opens with the marker, a function expression the comma drops.
+  const marker =
+    state.options.uncountedScripts === true ? `function ${UNCOUNTED_SCRIPT_MARKER}() {}, ` : ''
   const prefix =
     scope.length === 0
-      ? `${head}(${inner}`
-      : `${head}(function (${scope.join(', ')}) { return ${inner}`
+      ? `${head}(${marker}${inner}`
+      : `${head}(${marker}function (${scope.join(', ')}) { return ${inner}`
   const suffix = scope.length === 0 ? '\n})' : '\n}})'
   // The wrapper opens on the body's first line; the offset takes it back out of that line's
   // columns, so every frame is a position in the body, which is what the record's map reads.

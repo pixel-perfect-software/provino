@@ -12,10 +12,17 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterAll, describe, it } from 'provino'
 import { type Json, normalizedJson, observedText } from './mask.ts'
 import { loadFixture, materialize, type RecordedFixture } from './recorded.ts'
 import { spawnCli } from './support.ts'
+
+/**
+ * Where the projects are made: under this package, so a project's own environment finds
+ * `jest-environment-node` in its `node_modules` as the recorder's did.
+ */
+const PARENT = fileURLToPath(new URL('../.work/jest-coverage-v8/', import.meta.url))
 
 /** The recorder's environment for the reports (see `jest-coverage.test.ts`). */
 const RECORDER_ENV = { CI: '1', NO_COLOR: '1', COLUMNS: '', GITHUB_ACTIONS: '' }
@@ -118,7 +125,7 @@ afterAll(async () => {
 
 async function provinoOn(id: string, args: readonly string[] = []): Promise<Ran> {
   const fixture = await loadFixture(id)
-  const project = await materialize(fixture)
+  const project = await materialize(fixture, { parent: PARENT })
   disposers.push(project.dispose)
   const { root } = project
   await mkdir(join(root, '.harness-out'), { recursive: true })
@@ -261,12 +268,14 @@ function asRecorded(ran: Ran, text: string): string {
 
 describe("provino jest under coverageProvider: 'v8' writes what Jest 30.5.2's v8 provider wrote", () => {
   // A CommonJS module is run in a wrapper inside a vm script: neither may count, at any worker
-  // count (each worker's script runs once, the module once per load).
+  // count (each worker's script runs once, the module once per load). A project's own environment
+  // loads a file the test loads too, and what it runs of it counts for no test.
   const cases: readonly (readonly [string, readonly string[]])[] = [
     ['coverage/v8-providers-sample', []],
     ['coverage/v8-untested', []],
     ['coverage/v8-commonjs', ['-w', '1']],
     ['coverage/v8-commonjs', ['-w', '2']],
+    ['coverage/v8-environment-shared', []],
   ]
   for (const [id, args] of cases) {
     it(`${id}${args.length === 0 ? '' : ` (${args.join(' ')})`}: the text report and json-summary, every file's counters and statements, its ranges but the pinned ones`, async () => {

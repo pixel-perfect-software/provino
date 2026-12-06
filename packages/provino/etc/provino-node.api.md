@@ -1604,6 +1604,9 @@ interface SnapshotFileReport {
 type SnapshotKey = (fullName: string, count: number) => string;
 
 // @public
+type SnapshotKeyToTestName = (key: string) => string;
+
+// @public
 interface SnapshotMessageInfo {
     readonly actual: string;
     readonly count: number;
@@ -1651,6 +1654,7 @@ interface SnapshotPolicy {
     };
     readonly key: Behaviour<SnapshotKey>;
     readonly keyJoin: string;
+    readonly keyToTestName: Behaviour<SnapshotKeyToTestName>;
     readonly legacyHeaders: readonly string[];
     readonly mismatch: "end-of-test" | "throw";
     readonly obsolete: {
