@@ -274,13 +274,23 @@ export const snapshotClaims: Claims = {
   // reading turns every escaped break back into a break, so a name holding a backslash and an `n`
   // reads as another name and its snapshot is obsolete (one unchecked, exit 1); Vitest's only drops
   // the count (none unchecked, exit 0).
+  // Under `--ci` over a .snap that holds every key (`newline-names-existing-ci`), Jest finds the
+  // skipped tests' snapshots checked and exits 0; the neutral reading leaves two obsolete and exits 1.
   'snapshot.keyToTestName': each(
-    golden('snapshot/newline-names-skipped', {
-      matches: (g, value) =>
-        isJestRuntimeRef(value, 'jestSnapshotKeyToTestName') &&
-        counters(g)?.unchecked === 1 &&
-        exitCode(g) === 1,
-    }),
+    [
+      golden('snapshot/newline-names-skipped', {
+        matches: (g, value) =>
+          isJestRuntimeRef(value, 'jestSnapshotKeyToTestName') &&
+          counters(g)?.unchecked === 1 &&
+          exitCode(g) === 1,
+      }),
+      golden('snapshot/newline-names-existing-ci', {
+        matches: (g, value) =>
+          isJestRuntimeRef(value, 'jestSnapshotKeyToTestName') &&
+          counters(g)?.unchecked === 0 &&
+          exitCode(g) === 0,
+      }),
+    ],
     golden('snapshot/newline-names-skipped', {
       matches: (g, value) =>
         refTo('@provino/policy/behaviours', 'snapshotKeyToTestName')(value) &&
