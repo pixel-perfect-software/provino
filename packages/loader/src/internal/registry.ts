@@ -29,6 +29,7 @@ import type {
 import { LoaderError, ModuleNotFoundError } from '../errors.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
 import { claimedLoad, demoteOnParseFailure, isClaimedUserModule } from './claims.ts'
+import { edgeConditions } from './edge-kind.ts'
 import {
   claimedReach,
   conditionalReach,
@@ -646,11 +647,15 @@ export class Registry {
     return this.#evaluateForImport(record)
   }
 
-  /** A `require` from `importer` (from `record`, whose linked targets it reuses), through the mock decision. */
-  requireFrom(specifier: string, importer: string, record?: ModuleRecord): unknown {
+  /**
+   * A `require` from `importer` (from `record`, whose linked targets it reuses), through the mock
+   * decision. `exact`: resolved as written, a `require`, whatever the importer runs as (a
+   * `createRequire` of a file, as jest-runtime resolves one as CommonJS).
+   */
+  requireFrom(specifier: string, importer: string, record?: ModuleRecord, exact = false): unknown {
     const target =
       record === undefined
-        ? resolveOrMissing(this.#state, specifier, importer, 'require')
+        ? resolveOrMissing(this.#state, specifier, importer, 'require', exact)
         : this.#targetOf(record, specifier, 'require')
     const mocked = this.#mockOf(target, specifier, importer, 'cjs', true)
     if (mocked !== REAL) {
@@ -1387,12 +1392,15 @@ export class Registry {
 
   /**
    * The `require` of a module at `path`: `record`'s own, or (with none) one that `createRequire` of
-   * the registry's `module` class made for a file the registry may hold no record of.
+   * the registry's `module` class made for a file the registry may hold no record of. That one
+   * resolves every name as a `require` whatever `path` runs as (jest-runtime's `resolveCjs`), so
+   * an ES module's `createRequire(import.meta.url)` gets a package's CommonJS build.
    */
   #requireAt(path: string, record: ModuleRecord | undefined): NodeJS.Require {
     const native = createRequire(path)
+    const exact = record === undefined
     const require = ((specifier: string) =>
-      this.requireFrom(specifier, path, record)) as NodeJS.Require
+      this.requireFrom(specifier, path, record, exact)) as NodeJS.Require
     const fromImporter = this.#state.options.policy.requireResolvePaths === 'importer-relative'
     const resolve = ((specifier: string, options?: { readonly paths?: unknown }) => {
       const paths = options?.paths
@@ -1417,8 +1425,15 @@ export class Registry {
             : undefined
       const target =
         listed !== undefined
-          ? resolveFromPaths(this.#state, specifier, path, listed.map(String), Array.isArray(paths))
-          : resolveTarget(this.#state, specifier, path, 'require')
+          ? resolveFromPaths(
+              this.#state,
+              specifier,
+              path,
+              listed.map(String),
+              Array.isArray(paths),
+              exact,
+            )
+          : resolveTarget(this.#state, specifier, path, 'require', exact)
       // A builtin answers with the name as written (`fs` stays `fs`, `node:fs` stays `node:fs`), as
       // Node's and Jest's do; one a name mapper sends a name to answers with its own id.
       if (target.kind === 'builtin' && (listed !== undefined || isBuiltin(specifier))) {
@@ -1453,7 +1468,18 @@ export class Registry {
       path,
       String(specifier),
       this.#state.options.moduleDirectories ?? ['node_modules'],
+      (name) => this.#mapperMatches(name, path),
     )
+  }
+
+  /** Whether a name-mapper rule takes `name` from `path` (it matched, whether or not it resolved). */
+  #mapperMatches(name: string, path: string): boolean {
+    const result = this.#state.options.resolver.resolve(name, {
+      importer: path,
+      kind: 'require',
+      conditions: edgeConditions(this.#state.edgeKinds, 'require'),
+    })
+    return (result.type === 'file' || result.type === 'not-found') && result.mappedBy !== null
   }
 
   #importMeta(record: ModuleRecord): object {

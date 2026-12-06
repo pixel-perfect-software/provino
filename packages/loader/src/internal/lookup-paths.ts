@@ -6,7 +6,9 @@ import { isBuiltin } from 'node:module'
 import { isAbsolute, join, parse, resolve } from 'node:path'
 
 /**
- * The lookup list for `name` from the file `importer`: `null` for a builtin (any `node:` name), the
+ * The lookup list for `name` from the file `importer`: `null` for a builtin no name-mapper rule takes
+ * (`mapped`; jest-runtime's `isCoreModule`, `isBuiltin(name) && !_isAliasModule(name)`, so a
+ * `node:` name Node has no module for is looked up like any other), the
  * importer's directory alone for a name that starts with `.`, else every directory from the
  * importer's real directory up to the root, each joined with every one of `moduleDirectories` in
  * turn (an absolute one only once, for the importer's directory as written). Jest appends its global
@@ -17,10 +19,11 @@ export function importerLookupPaths(
   importer: string,
   name: string,
   moduleDirectories: readonly string[],
+  mapped: (name: string) => boolean = () => false,
 ): string[] | null {
   const fromDir = resolve(importer, '..')
   if (name.startsWith('.')) return [fromDir]
-  if (isBuiltin(name) || name.startsWith('node:')) return null
+  if (isBuiltin(name) && !mapped(name)) return null
   let physical: string
   try {
     physical = realpathSync.native(fromDir)

@@ -734,6 +734,7 @@ function ownPackageTarget(
  * `ModulePolicy.requireResolvePaths` says, else throws `MODULE_NOT_FOUND`. A specifier that is an
  * absolute path ignores `paths` (the caller resolves it as usual). `listable` is false when
  * `paths` was no array but something iterable (a string): its miss cannot be listed, as in Jest.
+ * `exact`: resolved as a `require` whatever the importer runs as (`resolveOrMissing`'s).
  */
 export function resolveFromPaths(
   state: Records,
@@ -741,8 +742,9 @@ export function resolveFromPaths(
   importer: string,
   paths: readonly string[],
   listable = true,
+  exact = false,
 ): Found {
-  const kind = edgeKind(state.edgeKinds, importer, 'require')
+  const kind = exact ? 'require' : edgeKind(state.edgeKinds, importer, 'require')
   const conditions = edgeConditions(state.edgeKinds, kind)
   const { resolver, policy } = state.options
   const fromImporter = policy.requireResolvePaths === 'importer-relative'
@@ -797,14 +799,18 @@ export function resolveFromPaths(
   throw new ModuleNotFoundError('MODULE_NOT_FOUND', message)
 }
 
-/** Resolves `specifier` from `importer` to a target, or throws `ERR_MODULE_NOT_FOUND` (`MODULE_NOT_FOUND` for `require`). */
+/**
+ * Resolves `specifier` from `importer` to a target, or throws `ERR_MODULE_NOT_FOUND`
+ * (`MODULE_NOT_FOUND` for `require`). `exact`: as `kind` itself (`resolveOrMissing`'s).
+ */
 export function resolveTarget(
   state: Records,
   specifier: string,
   importer: string,
   kind: ResolveKind,
+  exact = false,
 ): Found {
-  const target = resolveOrMissing(state, specifier, importer, kind)
+  const target = resolveOrMissing(state, specifier, importer, kind, exact)
   if (target.kind === 'missing' || target.kind === 'served') throw target.error
   return target
 }
