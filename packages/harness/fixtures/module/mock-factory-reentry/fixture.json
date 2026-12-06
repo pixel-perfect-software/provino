@@ -1,6 +1,13 @@
 {
   "description": "A jest.mock factory that, through jest.requireActual, loads a module requiring the mocked module itself. Jest has no guard against a factory asking for its own module: the inner require runs the factory again, and that second run's requireActual gets the partly loaded module, as a CommonJS cycle does. The factory runs twice, the value is stored after each run returns (the outer run's last), and later requires reuse it. A factory that requires its own module with no end overflows the stack, a RangeError the test catches.",
   "runners": ["jest"],
+  "files": {
+    "jest": {
+      "config.cjs": "// The real module the test mocks; its factory never returns this.\nmodule.exports = { name: 'real config' }\n",
+      "impl.cjs": "// Requires the mocked module while it loads: the require cycle the factory starts.\nconst seen = require('./config.cjs')\nconst keysWhenSeen = Object.keys(seen)\nexports.seenConfig = seen\nexports.seenKeys = keysWhenSeen\nexports.name = 'impl'\n",
+      "loop.cjs": "module.exports = { name: 'real loop' }\n"
+    }
+  },
   "run": {
     "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
     "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
