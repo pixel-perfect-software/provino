@@ -144,6 +144,11 @@ export interface TransformRecord {
    */
   readonly hasTopLevelAwait: boolean
   /**
+   * Whether the module's own code calls `import()` anywhere, whatever the argument: `imports` lists
+   * only the calls whose specifier is a literal, so a computed one (`import(url)`) shows only here.
+   */
+  readonly hasDynamicImport: boolean
+  /**
    * The specifiers of the static imports the hoister rewrote to `await __provino_import__(…)`, in
    * source order (D38). The loader never links them early, so mocks register first; it loads each
    * one when its call runs, synchronously when the module is, through the mock decision.

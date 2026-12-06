@@ -51,6 +51,7 @@ test('a stored record comes back whole, with staticMocks and lateDeps, from anot
     ],
     lateDeps: ['./a', './b'],
     hasTopLevelAwait: true,
+    hasDynamicImport: true,
     format: 'cjs',
   })
   createTransformCache(dir).set(full.cacheKey, full)

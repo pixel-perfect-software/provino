@@ -23,6 +23,7 @@ export function entryFor(n: number): Omit<TransformRecord, 'cacheKey' | 'fromCac
     })),
     staticMocks: [],
     hasTopLevelAwait: false,
+    hasDynamicImport: false,
     lateDeps: [],
     diagnostics: [],
   }

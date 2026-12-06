@@ -25,15 +25,14 @@ export interface ModuleRunnerOutput {
 
 /**
  * Whether the loader runs a record in module-runner form (`toModuleRunner`): an ES module, or a
- * file whose only module syntax is `import()` (format `unknown`), which fails in a CommonJS `vm`
- * script and so runs as a module.
+ * file whose only module syntax is `import()` (format `unknown`, whatever the call's argument),
+ * which fails in a CommonJS `vm` script and so runs as a module.
  * @beta
  */
-export function usesModuleRunnerForm(record: Pick<TransformRecord, 'format' | 'imports'>): boolean {
-  return (
-    record.format === 'esm' ||
-    (record.format === 'unknown' && record.imports.some((entry) => entry.kind === 'dynamic'))
-  )
+export function usesModuleRunnerForm(
+  record: Pick<TransformRecord, 'format' | 'hasDynamicImport'>,
+): boolean {
+  return record.format === 'esm' || (record.format === 'unknown' && record.hasDynamicImport)
 }
 
 /**

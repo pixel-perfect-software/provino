@@ -72,6 +72,8 @@ expectTypeOf<ModuleTransformer['handles']>().toEqualTypeOf<
   ((filename: string) => boolean) | undefined
 >()
 expectTypeOf<TransformRecord['hasTopLevelAwait']>().toEqualTypeOf<boolean>()
+// Any import(), a computed one too, which has no import record.
+expectTypeOf<TransformRecord['hasDynamicImport']>().toEqualTypeOf<boolean>()
 // D38: the hoister's rewritten imports, as specifiers.
 expectTypeOf<TransformRecord['lateDeps']>().toEqualTypeOf<readonly string[]>()
 
