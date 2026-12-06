@@ -1,0 +1,29 @@
+{
+  "description": "An ES module Jest runs natively (`probe.mjs`, which no transform takes, under `--experimental-vm-modules`) imports two installed packages, one with a deep manual mock (`src/__mocks__/installed-pkg.ts`) and one with a root one (`__mocks__/root-pkg.ts`): jest-runtime applies a `__mocks__` file without a mock call only in its CommonJS loader, so both of the ES module's imports get the real package. The test file, which Jest runs as CommonJS (its `import`s turned into `require`s by Babel), gets both mocks for the same names.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "nodeFlags": ["--experimental-vm-modules"],
+  "packages": {
+    "installed-pkg": {
+      "package.json": "{ \"name\": \"installed-pkg\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n",
+      "index.js": "exports.who = 'real-installed'\n"
+    },
+    "root-pkg": {
+      "package.json": "{ \"name\": \"root-pkg\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n",
+      "index.js": "exports.who = 'real-root'\n"
+    }
+  },
+  "files": {
+    "jest": {
+      "probe.mjs": "// An ES module Jest runs natively: its imports get no `__mocks__` file without a mock call.\nimport installed from 'installed-pkg'\nimport root from 'root-pkg'\n\nexport const installedWho = installed.who\nexport const rootWho = root.who\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|Expected|Received",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

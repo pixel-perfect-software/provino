@@ -29,6 +29,7 @@ import type {
 import { LoaderError, ModuleNotFoundError } from '../errors.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
 import { claimedLoad, demoteOnParseFailure, isClaimedUserModule } from './claims.ts'
+import { runsAsEsm } from './edge-kind.ts'
 import {
   claimedReach,
   conditionalReach,
@@ -710,7 +711,7 @@ export class Registry {
     if (target.kind === 'missing' || target.kind === 'served') {
       const served = target.kind === 'served' ? this.#served(specifier, importer, style) : REAL
       if (served !== REAL) return served
-      const found = mocks?.decideUnresolved(specifier, importer)
+      const found = mocks?.decideUnresolved(specifier, importer, this.#importerFormat(importer))
       if (mocks !== null && found?.mocked === true) {
         return this.#mocked(mocks, found.id, style, sync)
       }
@@ -726,10 +727,16 @@ export class Registry {
       importer,
       target.kind === 'builtin' ? 'builtin' : style,
       specifier,
+      this.#importerFormat(importer),
     )
     if (decision.mocked) return this.#mocked(mocks, decision.id, style, sync)
     if (target.kind === 'failed') throw target.error
     return REAL
+  }
+
+  /** How `importer` runs (`ModulePolicy.rootMocksImporters` reads it): an ES module or CommonJS. */
+  #importerFormat(importer: string): 'esm' | 'cjs' {
+    return runsAsEsm(this.#state.edgeKinds, importer) ? 'esm' : 'cjs'
   }
 
   /**

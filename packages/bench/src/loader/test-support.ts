@@ -79,6 +79,7 @@ export const JESTISH: ModulePolicy = {
   missingFactoryExport: 'undefined',
   mockValueOwner: 'module-registry',
   mockFactoryReentry: 're-enter',
+  rootMocksImporters: 'commonjs',
   mockResolveKind: 'require',
   mocksReachShared: true,
   reevaluateHookingExternals: false,

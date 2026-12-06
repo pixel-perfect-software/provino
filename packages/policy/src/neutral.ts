@@ -191,6 +191,8 @@ export const neutralPolicy: Policy = deepFreeze({
   module: {
     factoryShape: 'namespace',
     rootMocksAutoApply: false,
+    // Ours: read only under `rootMocksAutoApply`, which is off.
+    rootMocksImporters: 'any',
     automock: false,
     actual: 'async-import',
     resetModulesBetween: false,

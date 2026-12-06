@@ -337,3 +337,58 @@ test('generation changes with what decide can answer: a registration, automock-a
   clearing.onResetModules()
   assert.notEqual(clearing.generation(), before)
 })
+
+test('a root mock applies to an ES module importer only when rootMocksImporters is any', () => {
+  const tree = tempTree('provino-importer-format-')
+  tree.write('__mocks__/pkg.ts')
+  const make = (rootMocksImporters: 'any' | 'commonjs') =>
+    createModuleMockRegistry({
+      policy: { ...jestLike, rootMocksImporters },
+      mockPolicy: neutral,
+      mocks: createMockRegistry(),
+      resolver: fakeResolver({}),
+      roots: [tree.dir],
+      extensions: ['.ts'],
+      loadActual: () => ({}),
+    })
+  const pkg = join(tree.dir, 'node_modules/pkg/index.js')
+  const importer = join(tree.dir, 't.mjs')
+  const jest = make('commonjs')
+  assert.equal(jest.decide(pkg, importer, 'esm', 'pkg', 'esm').mocked, false)
+  assert.equal(jest.decide(pkg, importer, 'esm', 'pkg', 'cjs').mocked, true)
+  assert.equal(jest.decide(pkg, importer, 'cjs', 'pkg').mocked, true, 'no format is CommonJS')
+  assert.equal(jest.decideUnresolved('pkg', importer, 'esm').mocked, false)
+  assert.equal(jest.decideUnresolved('pkg', importer, 'cjs').mocked, true)
+  assert.equal(jest.decideUnresolved('pkg', importer, 'esm').mocked, false, 'a seeded mock too')
+  assert.equal(make('any').decide(pkg, importer, 'esm', 'pkg', 'esm').mocked, true)
+})
+
+test("a root mock's own request for its name is not given the mock", () => {
+  const tree = tempTree('provino-self-mock-')
+  const pkgMock = tree.write('__mocks__/pkg.ts')
+  const absentMock = tree.write('__mocks__/absent.ts')
+  const registry = build(tree.dir)
+  const pkg = join(tree.dir, 'node_modules/pkg/index.js')
+  const importer = join(tree.dir, 't.ts')
+  assert.equal(registry.decide(pkg, importer, 'cjs', 'pkg').mocked, true)
+  assert.equal(registry.decide(pkg, pkgMock, 'cjs', 'pkg').mocked, false)
+  assert.equal(registry.decideUnresolved('absent', importer).mocked, true)
+  assert.equal(registry.decideUnresolved('absent', absentMock).mocked, false)
+  assert.equal(
+    registry.decideUnresolved('absent', pkgMock).mocked,
+    true,
+    'another mock still gets it',
+  )
+
+  function build(dir: string): ReturnType<typeof createModuleMockRegistry> {
+    return createModuleMockRegistry({
+      policy: jestLike,
+      mockPolicy: neutral,
+      mocks: createMockRegistry(),
+      resolver: fakeResolver({}),
+      roots: [dir],
+      extensions: ['.ts'],
+      loadActual: () => ({}),
+    })
+  }
+})

@@ -62,6 +62,8 @@ export const vitestMockPolicy: MockPolicy = {
 export const vitestModulePolicy: ModulePolicy = {
   factoryShape: 'namespace',
   rootMocksAutoApply: false,
+  // Not read: `rootMocksAutoApply` is off.
+  rootMocksImporters: 'any',
   automock: false,
   actual: 'async-import',
   resetModulesBetween: false,

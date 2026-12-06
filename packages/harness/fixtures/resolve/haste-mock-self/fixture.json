@@ -1,0 +1,18 @@
+{
+  "description": "A manual mock that requires its own name, with no mock call: jest-runtime skips the implicit manual mock while that mock's file is executing (`getCurrentlyExecutingManualMock`), so `src/__mocks__/installed-pkg.ts` gets the real installed package it wraps, and `src/__mocks__/absent-pkg.ts`, whose package isn't installed, gets `Cannot find module`.",
+  "runners": ["jest"],
+  "packages": {
+    "installed-pkg": {
+      "package.json": "{ \"name\": \"installed-pkg\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n",
+      "index.js": "exports.who = 'real-installed'\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|Expected|Received",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

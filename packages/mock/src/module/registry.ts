@@ -196,6 +196,7 @@ class Registry implements ModuleMockRegistry {
     importer: string,
     kind: 'esm' | 'cjs' | 'builtin',
     specifier?: string,
+    importerFormat?: 'esm' | 'cjs',
   ): MockDecision {
     this.#live()
     // The fast path (B13c Gap 8): nothing registered, automock off and no root mock to apply, so
@@ -221,7 +222,7 @@ class Registry implements ModuleMockRegistry {
       this.#noteSpecifier(resolvedId, specifier)
       return { mocked: true, id: resolvedId }
     }
-    if (this.#policy.rootMocksAutoApply) {
+    if (this.#rootMocksApplyTo(importerFormat)) {
       // A specifier as written names the root mock (`pkg/sub` is `__mocks__/pkg/sub`, a relative
       // import has none); without one the package in the path stands in.
       const name =
@@ -230,7 +231,8 @@ class Registry implements ModuleMockRegistry {
           : isBareSpecifier(specifier)
             ? specifier
             : null
-      if (name !== null && this.#rootMocks.find(name) !== null) {
+      const found = name === null ? null : this.#rootMocks.find(name)
+      if (found !== null && found.path !== importer) {
         this.#noteSpecifier(resolvedId, specifier)
         return { mocked: true, id: resolvedId }
       }
@@ -252,7 +254,11 @@ class Registry implements ModuleMockRegistry {
     return this.#generation
   }
 
-  decideUnresolved(specifier: string, importer: string): MockDecision {
+  decideUnresolved(
+    specifier: string,
+    importer: string,
+    importerFormat?: 'esm' | 'cjs',
+  ): MockDecision {
     this.#live()
     if (isCoreSpecifier(specifier))
       return this.decide(`node:${coreName(specifier)}`, importer, 'builtin')
@@ -269,15 +275,13 @@ class Registry implements ModuleMockRegistry {
       }
       return { mocked: true, id }
     }
-    if (this.#manual.get(id) != null) return { mocked: true, id }
-    if (this.#policy.rootMocksAutoApply && isBareSpecifier(specifier)) {
-      const found = this.#rootMocks.find(specifier)
-      if (found !== null) {
-        this.#manual.set(id, found)
-        return { mocked: true, id }
-      }
-    }
-    return NOT_MOCKED
+    // With no entry, only a root mock stands in: one seeded by an earlier edge, or found now.
+    if (!this.#rootMocksApplyTo(importerFormat)) return NOT_MOCKED
+    const seeded = this.#manual.get(id)
+    const found = seeded ?? (isBareSpecifier(specifier) ? this.#rootMocks.find(specifier) : null)
+    if (found == null || found.path === importer) return NOT_MOCKED
+    this.#manual.set(id, found)
+    return { mocked: true, id }
   }
 
   materialize(requested: string, options?: MaterializeOptions): unknown {
@@ -475,6 +479,19 @@ class Registry implements ModuleMockRegistry {
     const root = this.#options.roots[0]
     const shown = root === undefined ? from : relative(root, from)
     return shown === '' ? '.' : shown.split(sep).join('/')
+  }
+
+  /**
+   * Whether a root mock applies, with no mock call, to an edge from an importer run as
+   * `importerFormat` (absent: CommonJS). A manual mock that asks for its own name is never given
+   * itself: the caller compares the mock's file with the importer, as jest-runtime skips the
+   * manual mock that is executing (`CjsLoader.requireModule`, `getCurrentlyExecutingManualMock`).
+   */
+  #rootMocksApplyTo(importerFormat: 'esm' | 'cjs' | undefined): boolean {
+    return (
+      this.#policy.rootMocksAutoApply &&
+      (importerFormat !== 'esm' || this.#policy.rootMocksImporters === 'any')
+    )
   }
 
   #unmockedByPattern(path: string): boolean {

@@ -921,8 +921,8 @@ interface ModuleMockRegisterOptions {
 interface ModuleMockRegistry {
     active(): boolean;
     createMockFromModule(specifier: string, from: string): unknown;
-    decide(resolvedId: string, importer: string, kind: "esm" | "cjs" | "builtin", specifier?: string): MockDecision;
-    decideUnresolved(specifier: string, importer: string): MockDecision;
+    decide(resolvedId: string, importer: string, kind: "esm" | "cjs" | "builtin", specifier?: string, importerFormat?: "esm" | "cjs"): MockDecision;
+    decideUnresolved(specifier: string, importer: string, importerFormat?: "esm" | "cjs"): MockDecision;
     dispose(): void;
     enterIsolation(caller?: string, other?: string): void;
     exitIsolation(): void;
@@ -967,6 +967,7 @@ interface ModulePolicy {
     readonly resetModulesClearsMocks: boolean;
     readonly resetReachesExternals: boolean;
     readonly rootMocksAutoApply: boolean;
+    readonly rootMocksImporters: "any" | "commonjs";
     readonly stackFrameNames: "mapped-name" | "engine";
     readonly stackRunnerFrames: "hide" | "keep";
     readonly syncMocks: "settle" | "refuse";
