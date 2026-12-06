@@ -275,6 +275,14 @@ function resolverKeys(loader: Record<string, unknown>): Partial<SerializedLoader
   if (loader.modulePaths !== undefined) {
     keys.modulePaths = absolutePaths(loader.modulePaths, 'loader.modulePaths')
   }
+  if (loader.fallbackPackages !== undefined) {
+    const packages = record(loader.fallbackPackages, 'loader.fallbackPackages')
+    const checked: Record<string, string> = {}
+    for (const [name, directory] of Object.entries(packages)) {
+      checked[name] = absolutePath(directory, `loader.fallbackPackages[${JSON.stringify(name)}]`)
+    }
+    keys.fallbackPackages = checked
+  }
   if (loader.esmExtensions !== undefined) {
     keys.esmExtensions = texts(loader.esmExtensions, 'loader.esmExtensions')
   }

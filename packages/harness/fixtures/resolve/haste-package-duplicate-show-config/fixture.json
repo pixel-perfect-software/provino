@@ -1,0 +1,18 @@
+{
+  "description": "`--showConfig` prints the config and ends before Jest builds a haste map (jest-core `cli/index.ts`), so two package.json files under `roots` that share a `name` print no collision warning: stderr is empty.",
+  "runners": ["jest"],
+  "files": {
+    "jest": {
+      "one/dup/package.json": "{\"name\":\"dup\",\"version\":\"1.0.0\"}\n",
+      "two/dup/package.json": "{\"name\":\"dup\",\"version\":\"1.0.0\"}\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["--showConfig"]
+    },
+    "capture": ["exitCode", "stderr"],
+    "keepLines": "haste|collision|  \\* ",
+    "emptyStreams": ["stderr"]
+  }
+}

@@ -637,6 +637,10 @@ function resolverKeys(input: ProjectInput): Partial<SerializedLoaderConfig> {
     ...(resolution?.modulePaths === undefined || resolution.modulePaths.length === 0
       ? {}
       : { modulePaths: resolution.modulePaths }),
+    ...(resolution?.fallbackPackages === undefined ||
+    Object.keys(resolution.fallbackPackages).length === 0
+      ? {}
+      : { fallbackPackages: resolution.fallbackPackages }),
     ...(resolution?.esmExtensions === undefined || resolution.esmExtensions.length === 0
       ? {}
       : { esmExtensions: resolution.esmExtensions }),
