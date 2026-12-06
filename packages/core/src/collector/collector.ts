@@ -270,6 +270,11 @@ export class Collector {
     }
   }
 
+  /** A describe's body argument, checked as `addSuite` checks it: jest-circus looks at the body before the name. */
+  checkSuiteBody(flags: Flags, own: ModeOptions, body: unknown): void {
+    this.#checkFn('describe', flags, own, body)
+  }
+
   /** Registers a describe block and runs (or defers) its body. */
   addSuite(spec: SuiteSpec): void {
     this.#checkFn('describe', spec.flags, spec.options, spec.body)
@@ -540,20 +545,22 @@ export class Collector {
    */
   #checkFn(subject: 'test' | 'describe', flags: Flags, own: ModeOptions, fn: unknown): void {
     const { policy } = this.#config
-    const store = currentStore()
-    const inherited: ModeOptions =
-      store?.attempt === undefined ? (this.#scope(store)?.options ?? {}) : {}
-    const declared = declaredMode(flags, own, inherited)
-    if (declared === 'todo' && fn !== undefined && policy.collect.todoWithFn === 'throw') {
-      throw this.#todoError(fn)
-    }
-    if (fn === undefined && declared !== 'todo' && policy.missingTestFn === 'throw') {
-      throw this.#argumentError('CORE_MISSING_TEST_FN', {
-        kind: 'missing-fn',
-        subject,
-        received: fn,
-        message: 'Missing second argument. It must be a callback function.',
-      })
+    const checksTodo = fn !== undefined && policy.collect.todoWithFn === 'throw'
+    const checksMissing = fn === undefined && policy.missingTestFn === 'throw'
+    if (checksTodo || checksMissing) {
+      const store = currentStore()
+      const inherited: ModeOptions =
+        store?.attempt === undefined ? (this.#scope(store)?.options ?? {}) : {}
+      const declared = declaredMode(flags, own, inherited)
+      if (checksTodo && declared === 'todo') throw this.#todoError(fn)
+      if (checksMissing && declared !== 'todo') {
+        throw this.#argumentError('CORE_MISSING_TEST_FN', {
+          kind: 'missing-fn',
+          subject,
+          received: fn,
+          message: 'Missing second argument. It must be a callback function.',
+        })
+      }
     }
     if (fn !== undefined && typeof fn !== 'function') {
       throw this.#argumentError('CORE_INVALID_ARGUMENT', {

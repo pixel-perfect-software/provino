@@ -472,8 +472,9 @@ function collecting(collector: Collector, what: string): SuiteNode {
 
 function makeSuite(collector: Collector, flags: Flags, shape: Shape, path: string): SuiteApi {
   const spec = (name: unknown, second: unknown, third: unknown, entry: StackMarker) => {
-    const title = collector.name(name, 'describe', false)
     const { options, body } = suiteArguments(second, third)
+    collector.checkSuiteBody(flags, options, body)
+    const title = collector.name(name, 'describe', false)
     return { name: title, body, options, flags, entry }
   }
   const register = function describe(name: unknown, second?: unknown, third?: unknown): void {

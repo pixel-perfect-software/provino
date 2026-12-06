@@ -69,6 +69,8 @@ const CASES: ReadonlyArray<readonly [string, () => unknown]> = [
   ["test('test6', 'test6b')", () => g.test('test6', 'test6b')],
   ["describe('block')", () => g.describe('block')],
   ["describe('block', 'body')", () => g.describe('block', 'body')],
+  ['describe(null)', () => g.describe(null)],
+  ['describe(anonymous function)', () => g.describe(anonymous)],
   ['describe(anonymous function, fn)', () => g.describe(anonymous, () => {})],
   ['it.todo()', () => g.it.todo()],
   ["it.todo('test1', fn)", () => g.it.todo('test1', () => {})],
