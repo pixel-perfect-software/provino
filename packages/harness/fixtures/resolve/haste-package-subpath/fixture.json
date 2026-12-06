@@ -1,6 +1,17 @@
 {
   "description": "Jest's haste map registers every named package.json under `roots` outside node_modules, and jest-resolve falls back to `<that package's directory>/<rest>` when normal resolution misses `name/rest`, ignoring the package's `exports`. A workspace package `foo` (packages/foo, `exports` naming only `.`) is also installed in node_modules (a copy standing in for a workspace link): `foo` resolves to the installed copy, while `foo/extra` and `foo/lib/deep`, which its `exports` leaves out, come from the workspace directory, from a test file and from a setup file. `bar` is installed nowhere: `bar` alone is its directory's `main`, `bar/missing` stays missing. A scoped workspace package (`@scope/baz`) gets no fallback (jest-resolve looks up only the first segment), and a package under a `modulePathIgnorePatterns` directory is never registered.",
   "runners": ["jest"],
+  "files": {
+    "jest": {
+      "ignored/qux/extra.js": "exports.which = 'qux extra'\n",
+      "packages/bar/lib/main.js": "exports.which = 'bar main'\n",
+      "packages/baz/extra.js": "exports.which = 'baz extra'\n",
+      "packages/foo/extra.js": "exports.which = 'workspace extra'\n",
+      "packages/foo/index.js": "exports.which = 'workspace'\n",
+      "packages/foo/lib/deep.js": "exports.which = 'workspace deep'\n",
+      "setup.js": "// A setup file reaches a subpath the package's exports leave out too.\nglobalThis.fromSetup = require('foo/extra').which\n"
+    }
+  },
   "packages": {
     "foo": {
       "package.json": "{\"name\":\"foo\",\"version\":\"1.0.0\",\"exports\":{\".\":\"./index.js\"}}\n",
