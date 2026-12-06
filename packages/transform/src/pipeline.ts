@@ -419,22 +419,33 @@ export const createPipeline: CreatePipeline = (options) => {
    * `.conf` file), runs as written, as CommonJS: Jest's ScriptTransformer passes such a file
    * through unchanged and wraps it as a CommonJS module, and Node loads an unknown extension as
    * `.js`. A project file a transform would take keeps `TRANSFORM_UNSUPPORTED_FILE`. Nothing is
-   * instrumented, hoisted or cached; its `require` calls are still read for the graph.
+   * hoisted or cached; its `require` calls are still read for the graph. With `instrument` set it
+   * is instrumented, as Jest's ScriptTransformer does for a file it leaves untransformed.
    */
   function asWritten(request: TransformRequest): TransformRecord {
     const { filename, source } = request
-    const facts = moduleFacts(filename, source, 'js', 'commonjs')
+    if (request.instrument && options.instrumenter === undefined) throw instrumenterMissing()
+    const maps: (SourceMapV3 | null)[] = []
+    const diagnostics: TransformDiagnostic[] = []
+    const code = applyInstrument(source, request, maps, diagnostics)
+    const facts = moduleFacts(filename, code, 'js', 'commonjs')
     return {
-      code: source,
-      map: null,
+      code,
+      map: maps.length === 0 ? null : composeMaps(maps),
       format: 'cjs',
       imports: facts.imports,
       staticMocks: [],
       hasTopLevelAwait: false,
       hasDynamicImport: facts.hasDynamicImport,
       lateDeps: [],
-      diagnostics: [],
-      cacheKey: hashParts([fingerprint, filename, 'as-written', source]),
+      diagnostics,
+      cacheKey: hashParts([
+        fingerprint,
+        filename,
+        'as-written',
+        request.instrument ? 'instrument' : 'plain',
+        source,
+      ]),
       fromCache: false,
     }
   }
