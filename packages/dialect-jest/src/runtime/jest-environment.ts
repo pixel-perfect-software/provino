@@ -325,6 +325,17 @@ function carryNewKeys(from: object, to: object): () => void {
   }
 }
 
+/**
+ * Whether a class's global is a window itself: it has a `document`, and a `window` only when that
+ * is the global, as jest-environment-jsdom's (29 and 30: the global is jsdom's window) and
+ * happy-dom's are. A Node global that holds a window as a property (`this.global.window =
+ * dom.window`) is not one: in Jest the test runs inside that Node global, so its `window` stays
+ * jsdom's own (`env/node-global-window-property`).
+ */
+function isOwnWindow(global: object): boolean {
+  return 'document' in global && (!('window' in global) || Reflect.get(global, 'window') === global)
+}
+
 async function setUpJest(
   context: EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>,
   EnvironmentClass: JestEnvironmentClass,
@@ -349,7 +360,7 @@ async function setUpJest(
     await environment.setup()
     // Only a window stands in for the global: a Node or edge environment's code must not see one.
     // Read after `setup()`, which may be where a class puts its `document`.
-    const isWindow = 'document' in environment.global
+    const isWindow = isOwnWindow(environment.global)
     if (isWindow) closeTimers = timers.track()
     // A window's methods (`dispatchEvent`, `addEventListener` and the rest of `EventTarget`'s) check
     // their receiver: read off the worker's global they would run with the wrong `this`, so they
@@ -372,6 +383,10 @@ async function setUpJest(
       // jsdom's `event` and the window's other replaceable getters stay live once a test puts back
       // a descriptor it saved before assigning (`env/jsdom-window-event-restore`).
       replaceableAccessors: isWindow,
+      // In Jest the test runs inside a Node class's own global, so it sees that global's names and
+      // nothing more: no window key the vendored list names, and a `window` the class holds as a
+      // property is that value, not the global (`env/node-global-window-property`).
+      ownKeysOnly: !isWindow,
     })
     if (isWindow) {
       hideNodeFetch(environment.global)

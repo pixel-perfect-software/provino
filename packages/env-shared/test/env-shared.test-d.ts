@@ -33,6 +33,7 @@ expectTypeOf<PopulateOptions>().toEqualTypeOf<{
   readonly selfReferenceAccessors?: boolean
   readonly nodeInternalKeys?: readonly string[]
   readonly replaceableAccessors?: boolean
+  readonly ownKeysOnly?: boolean
 }>()
 
 // @ts-expect-error: the window must be an object
@@ -43,6 +44,8 @@ populateGlobal(globalThis, {}, ['window'])
 populateGlobal(globalThis, {}, { additionalKeys: [1] })
 // @ts-expect-error: Node's keys are a list of names, not one name
 populateGlobal(globalThis, {}, { nodeInternalKeys: 'File' })
+// @ts-expect-error: ownKeysOnly is a flag, not a list of keys
+populateGlobal(globalThis, {}, { ownKeysOnly: ['window'] })
 // @ts-expect-error: replaceableAccessors is on or off, not a list of keys
 populateGlobal(globalThis, {}, { replaceableAccessors: ['event'] })
 

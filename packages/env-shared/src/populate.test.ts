@@ -151,6 +151,49 @@ it('reports reads and writes of its accessors to one listener, and covers only k
   close()
 })
 
+describe('ownKeysOnly', () => {
+  /** A Node-like global that holds a jsdom window and its document as plain properties. */
+  function nodeGlobalWithWindow(): { source: Loose; win: Loose } {
+    const win = new JSDOM('<!doctype html>').window as unknown as Loose
+    const source: Loose = { window: win, document: win.document, setImmediate, fetch }
+    return { source, win }
+  }
+
+  it("copies the source's own names, its window as the value it holds, and no listed window key", () => {
+    const global = freshGlobal()
+    const before = snapshot(global)
+    const { source, win } = nodeGlobalWithWindow()
+    const populated = populateGlobal(global, source, { selfReferences: false, ownKeysOnly: true })
+    try {
+      expect(global.window).toBe(win)
+      expect(global.window).not.toBe(global)
+      expect((global.document as { defaultView: unknown }).defaultView).toBe(win)
+      expect(typeof global.setImmediate).toBe('function')
+      expect(Object.hasOwn(global, 'HTMLElement')).toBe(false)
+      expect(Object.hasOwn(global, 'self')).toBe(false)
+      // A name the list would take that the source lacks is left as the global holds it.
+      expect((global.Event as { original?: boolean }).original).toBe(true)
+    } finally {
+      populated.restore()
+      ;(win as unknown as { close(): void }).close()
+    }
+    assert.deepEqual(snapshot(global), before)
+  })
+
+  it('without the option copies the listed window keys and leaves the window out', () => {
+    const global = freshGlobal()
+    const { source, win } = nodeGlobalWithWindow()
+    const populated = populateGlobal(global, source, { selfReferences: false })
+    try {
+      expect(Object.hasOwn(global, 'HTMLElement')).toBe(true)
+      expect(Object.hasOwn(global, 'window')).toBe(false)
+    } finally {
+      populated.restore()
+      ;(win as unknown as { close(): void }).close()
+    }
+  })
+})
+
 describe('keepStatics', () => {
   /** A window-like object: a plain function, and a lower-case key holding one with statics. */
   function staticWindow(): Loose {
