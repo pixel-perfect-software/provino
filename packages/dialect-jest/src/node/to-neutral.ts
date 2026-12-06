@@ -19,7 +19,11 @@ import { hasBabelConfig } from './babel-config.ts'
 import { jestCoverageFilter } from './coverage.ts'
 import { jestHookArgs, jestRunGlobalHooks, list } from './global-hooks.ts'
 import { hastePackages } from './haste-packages.ts'
-import { type JestRequireResolve, projectJestRequireResolve } from './resolution.ts'
+import {
+  type JestRequireResolve,
+  NO_EXTENSION_ALIAS,
+  projectJestRequireResolve,
+} from './resolution.ts'
 import type { JestGlobalConfig, JestProjectConfig } from './types.ts'
 
 /**
@@ -525,6 +529,8 @@ export function jestProjectToNeutral(
         ? {}
         : { esmExtensions: [...project.extensionsToTreatAsEsm] }),
       ...(project.skipNodeResolution === true ? { skipNodeResolution: true } : {}),
+      // jest-resolve has no extension alias: `./x.js` is the file `x.js`, never `x.ts`.
+      extensionAlias: NO_EXTENSION_ALIAS,
       ...(platforms.length === 0 ? {} : { platforms }),
     },
     transforms,
