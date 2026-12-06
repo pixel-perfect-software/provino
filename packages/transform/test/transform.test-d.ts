@@ -80,6 +80,8 @@ expectTypeOf(toModuleRunner).returns.toEqualTypeOf<ModuleRunnerOutput>()
 expectTypeOf(usesModuleRunnerForm).returns.toEqualTypeOf<boolean>()
 declare const record: TransformRecord
 usesModuleRunnerForm(record)
+usesModuleRunnerForm({ format: 'unknown', hasDynamicImport: true })
+// @ts-expect-error a computed import() is no import record: it reads `hasDynamicImport`
 usesModuleRunnerForm({ format: 'unknown', imports: [] })
 // @ts-expect-error it reads the record's format and imports, not its code
 usesModuleRunnerForm('export {}')

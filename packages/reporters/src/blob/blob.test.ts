@@ -15,7 +15,7 @@ import {
 } from '../internal/test-support.ts'
 import { normalizedJsonReporter } from '../normalized-json/reporter.ts'
 import type { TextSink } from '../sink.ts'
-import { BlobError, type BlobErrorCode, type BlobHeader } from './format.ts'
+import { BLOB_FORMAT, BlobError, type BlobErrorCode, type BlobHeader } from './format.ts'
 import { mergeBlobs } from './merge.ts'
 import { type LoadedBlob, readBlob, readBlobDirectory } from './read.ts'
 import { blobReporter } from './reporter.ts'
@@ -173,7 +173,7 @@ describe('the blob reporter and its merge', () => {
     const blob = (index: number, startTime: number, path: string): LoadedBlob => ({
       file: `blob-${index}-of-2.jsonl`,
       header: {
-        format: 1,
+        format: BLOB_FORMAT,
         provino: '1',
         coverage: true,
         run: {},
@@ -221,7 +221,7 @@ describe('the blob reporter and its merge', () => {
     const HEADER = JSON.stringify([
       'h',
       {
-        format: 1,
+        format: BLOB_FORMAT,
         provino: '1',
         coverage: false,
         run: {},
@@ -230,7 +230,11 @@ describe('the blob reporter and its merge', () => {
       },
     ])
     const cases: readonly (readonly [string, string, BlobErrorCode])[] = [
-      ['a header with no info or files', `["h",{"format":1}]\n${SUMMARY}\n`, 'BLOB_UNREADABLE'],
+      [
+        'a header with no info or files',
+        `["h",{"format":${BLOB_FORMAT}}]\n${SUMMARY}\n`,
+        'BLOB_UNREADABLE',
+      ],
       [
         'a header with no run',
         `${HEADER.replace(',"run":{}', '')}\n${SUMMARY}\n`,

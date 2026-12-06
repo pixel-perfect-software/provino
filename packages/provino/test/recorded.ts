@@ -103,6 +103,7 @@ export interface RecordedGolden {
     readonly tests?: readonly {
       readonly id: { readonly path: readonly string[] }
       readonly status: string
+      readonly location?: { readonly line: number; readonly column: number }
     }[]
   }[]
   readonly observed?: {

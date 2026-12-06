@@ -456,6 +456,14 @@ export interface FileRegistryOptions {
   readonly entrySource?: string
   /** The per-module bindings' values. Without it, a module that names a binding sees the global of that name. */
   readonly moduleScope?: ModuleScopeValues
+  /**
+   * The file's own `process`, which a module's `require('process')`, `require('node:process')` and
+   * `import … from 'node:process'` get in place of the worker's: asked at each such edge, since
+   * the file's environment makes the copy after its registry exists. Without it, or while it
+   * answers `undefined`, the builtin is the worker's own object, whatever the global `process`
+   * holds.
+   */
+  readonly fileProcess?: () => object | undefined
 }
 
 /**

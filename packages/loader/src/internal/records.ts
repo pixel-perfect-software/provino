@@ -33,6 +33,7 @@ import { type GraphEdge, inGraph } from '../graph/index.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
 import { assetKindOf, assetQueryOf, assetRootOf, assetRunnerSource } from './assets.ts'
 import { type ClaimsState, compileClaims, isClaimedExternal } from './claims.ts'
+import { compilesImport, createDynamicImports, type DynamicImports } from './dynamic-import.ts'
 import {
   createEdgeKindState,
   type EdgeKindState,
@@ -252,6 +253,11 @@ export interface Records {
    * (`CODE_CACHE_WRITE_BATCH`) and when it is disposed.
    */
   readonly codeCache: V8Pack | null
+  /**
+   * The import callback every wrapper script is compiled with where Node runs `vm` modules, for
+   * an `import()` the rewrite never sees (in `eval` or `new Function`); `null` without the flag.
+   */
+  readonly dynamicImports: DynamicImports | null
   /** The project's module host and what it answered (`LoaderOptions.moduleHost`), or `null` for none. */
   readonly host: HostState | null
 }
@@ -510,6 +516,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     importers: new Map(),
     graphsDirty: new Set(),
     codeCache: options.codeCache == null ? null : openV8Pack({ dir: options.codeCache }),
+    dynamicImports: createDynamicImports(),
     host:
       options.moduleHost === undefined
         ? null
@@ -1032,7 +1039,8 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
       // A CommonJS file that calls `import()` keeps its CommonJS form with the call rewritten to a
       // binding the wrapper takes (`ModuleRecord.dynamicImport`); the runner form of a CommonJS
       // file is that rewrite and nothing else.
-      const dynamicImport = transformed.imports.some((entry) => entry.kind === 'dynamic')
+      // Any `import()`, a computed one too: the rewrite takes every call.
+      const dynamicImport = transformed.hasDynamicImport
       const source = dynamicImport
         ? runnerFormOf(filename, path, transformed, { commonjs: true })
         : transformed
@@ -1537,14 +1545,21 @@ function wrapperScript(
   // columns, so every frame is a position in the body, which is what the record's map reads.
   const code = `${prefix}${body}${suffix}`
   // The id, not the file: two URLs of one file are two scripts, each with its own coverage and map.
-  const options = { filename: record.id, columnOffset: -prefix.length }
-  const wrapper: WrapperScript = {
-    // With a code cache, from V8's data for exactly this text when an earlier worker left it
-    // (the key is a hash of the text, the filename and the offset).
-    script:
-      state.codeCache === null ? new Script(code, options) : state.codeCache.compile(code, options),
-    shared: null,
+  // Only a module that may compile an `import()` at run time gets the import callback: a script
+  // compiled with one loses V8's in-process compilation cache, which the loader bench showed.
+  const dynamicImports =
+    state.dynamicImports !== null && compilesImport(record.source) ? state.dynamicImports : null
+  const options = {
+    filename: record.id,
+    columnOffset: -prefix.length,
+    ...(dynamicImports === null ? {} : { importModuleDynamically: dynamicImports.callback }),
   }
+  // With a code cache, from V8's data for exactly this text when an earlier worker left it (the
+  // key is a hash of the text, the filename and the offset; the callback is no part of the data).
+  const script =
+    state.codeCache === null ? new Script(code, options) : state.codeCache.compile(code, options)
+  dynamicImports?.scripts.set(script, record.path)
+  const wrapper: WrapperScript = { script, shared: null }
   if (mode === 'sync') record.compiledSync = wrapper
   else record.compiledAsync = wrapper
   record.wrapperLength = prefix.length

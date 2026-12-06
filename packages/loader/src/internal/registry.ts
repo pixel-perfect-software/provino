@@ -82,6 +82,21 @@ type Inlined = false | 'mocks' | 'kept'
 /** The served modules of a dialect that serves none. */
 const NO_MODULES: readonly string[] = []
 
+/** The builtin `process`, as both of its specifiers (`process`, `node:process`) resolve. */
+const PROCESS_ID = 'node:process'
+
+/**
+ * The running file's own `process` when `target` is the builtin and the worker handed the file one
+ * (`FileContext.process`); `undefined` otherwise, and the builtin is served as any other, once per
+ * worker. Asked at each edge, so a module evaluated in a file gets that file's copy; under isolation
+ * `none` a module is evaluated once for the worker, so it keeps the copy of the file that evaluated
+ * it, and only a later edge (a `require` in a function a later file calls) gets the later file's.
+ */
+function fileProcessOf(target: Found, context: FileContext): object | undefined {
+  if (target.kind !== 'builtin' || target.id !== PROCESS_ID) return undefined
+  return context.process?.()
+}
+
 interface Instance {
   status: 'evaluating' | 'done' | 'errored'
   /** ESM: the exports object (`interop.ts`); JSON: its namespace. `null` for CJS. */
@@ -121,10 +136,12 @@ export interface FileContext {
   /** `null`: nothing is mocked. */
   readonly mocks: ModuleMockRegistry | null
   readonly scope: ModuleScopeValues | null
+  /** The file's own `process` (`FileRegistryOptions.fileProcess`); `null`: the worker's serves. */
+  readonly process: (() => object | undefined) | null
 }
 
 /** No file's context: nothing is mocked, and a module that names a binding sees the global. */
-export const NO_FILE: FileContext = Object.freeze({ mocks: null, scope: null })
+export const NO_FILE: FileContext = Object.freeze({ mocks: null, scope: null, process: null })
 
 /** A specifier that names a file or a URL, not a package or a builtin. */
 const FILE_SPECIFIER = /^(?:\.{1,2}\/|\/|file:)/
@@ -886,8 +903,13 @@ export class Registry {
 
   // ---- externals ----
 
-  /** An external's natively required value, shared by the worker (`require`, or the builtin). */
+  /**
+   * An external's natively required value, shared by the worker (`require`, or the builtin), but for
+   * the builtin `process` of a file the worker handed its own copy (`fileProcessOf`).
+   */
   #requireExternal(target: Found): unknown {
+    const fileProcess = fileProcessOf(target, this.context)
+    if (fileProcess !== undefined) return fileProcess
     const key = externalKey(target)
     const state = this.#state
     if (state.required.has(key)) return state.required.get(key)
@@ -975,8 +997,14 @@ export class Registry {
     return linkAsync(this.#state, record, this.#firstLoad)
   }
 
-  /** What an `import` of an external sees, synchronously: Node's namespace when preloaded, else the interop over `require`. */
+  /**
+   * What an `import` of an external sees, synchronously: Node's namespace when preloaded, else the
+   * interop over `require`. The builtin `process` of a file with its own copy is that copy's
+   * namespace (`default` and each own key, as Node's has the worker's), one per copy.
+   */
   #externalImport(target: Found): object {
+    const fileProcess = fileProcessOf(target, this.context)
+    if (fileProcess !== undefined) return cjsNamespace(fileProcess, this.#interop, this.#cache)
     if (this.#interop === 'node') {
       const native = this.#state.externals.get(externalKey(target))
       if (native !== undefined) return native

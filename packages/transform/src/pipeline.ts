@@ -426,6 +426,7 @@ export const createPipeline: CreatePipeline = (options) => {
       imports: facts.imports,
       staticMocks,
       hasTopLevelAwait: facts.hasTopLevelAwait,
+      hasDynamicImport: facts.hasDynamicImport,
       lateDeps,
       diagnostics,
       cacheKey,
@@ -456,6 +457,7 @@ export const createPipeline: CreatePipeline = (options) => {
       imports: [],
       staticMocks: [],
       hasTopLevelAwait: false,
+      hasDynamicImport: false,
       lateDeps: [],
       diagnostics: [
         {
@@ -584,6 +586,7 @@ export const createPipeline: CreatePipeline = (options) => {
       // `moduleFacts` reads the original source. The `await`s of rewritten imports are not the
       // module's own top-level await: they are late dependencies the loader can load either way (D38).
       hasTopLevelAwait: facts.hasTopLevelAwait,
+      hasDynamicImport: facts.hasDynamicImport,
       lateDeps,
       diagnostics,
       cacheKey,

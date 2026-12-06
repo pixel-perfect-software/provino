@@ -72,6 +72,8 @@ expectTypeOf<ModuleTransformer['handles']>().toEqualTypeOf<
   ((filename: string) => boolean) | undefined
 >()
 expectTypeOf<TransformRecord['hasTopLevelAwait']>().toEqualTypeOf<boolean>()
+// Any import(), a computed one too, which has no import record.
+expectTypeOf<TransformRecord['hasDynamicImport']>().toEqualTypeOf<boolean>()
 // D38: the hoister's rewritten imports, as specifiers.
 expectTypeOf<TransformRecord['lateDeps']>().toEqualTypeOf<readonly string[]>()
 
@@ -109,6 +111,12 @@ loader.createFileRegistry('/f.test.ts', { tier: 'none', moduleMocks: () => ({}) 
 loader.createFileRegistry('/f.test.ts', { tier: 'none', moduleScope: () => [1] })
 expectTypeOf<FileRegistryOptions['moduleMocks']>().toEqualTypeOf<ModuleMocksFactory | undefined>()
 expectTypeOf<FileRegistryOptions['entrySource']>().toEqualTypeOf<string | undefined>()
+// The file's own `process` is asked for at each edge, so it is a reader, not the object.
+expectTypeOf<FileRegistryOptions['fileProcess']>().toEqualTypeOf<
+  (() => object | undefined) | undefined
+>()
+// @ts-expect-error the copy is handed as a reader the loader calls, not as the object
+loader.createFileRegistry('/f.test.ts', { tier: 'registry', fileProcess: process })
 // @ts-expect-error entrySource is text, not a buffer
 const bufferSource: FileRegistryOptions = { tier: 'registry', entrySource: Buffer.alloc(0) }
 void bufferSource
