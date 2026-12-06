@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterAll, test } from 'provino'
+import { afterAll, expect, test } from 'provino'
 
 const roots: string[] = []
 afterAll(() => {
@@ -67,7 +67,11 @@ const TREE = {
   'b.test.ts': '',
 }
 
-function run(nodeFlags: readonly string[]): unknown {
+function run(
+  nodeFlags: readonly string[],
+  script: string = CHILD,
+  tree: Readonly<Record<string, string>> = TREE,
+): unknown {
   const env = { ...process.env }
   delete env.NODE_TEST_CONTEXT
   const child = spawnSync(
@@ -78,8 +82,8 @@ function run(nodeFlags: readonly string[]): unknown {
       '--conditions=provino-source',
       '--input-type=module',
       '-e',
-      CHILD,
-      writeTree(TREE),
+      script,
+      writeTree(tree),
     ],
     { cwd: join(here, '..'), encoding: 'utf8', timeout: 60_000, env },
   )
@@ -112,4 +116,75 @@ test('without the flag, Node refuses such an import(), as it does with no loader
   const [first] = run([]) as readonly Record<string, unknown>[]
   assert.deepEqual(first?.viaEval, refused)
   assert.deepEqual(first?.viaFunction, refused)
+})
+
+/**
+ * File A leaves an eval'd `import()` waiting on a promise, ends, and file B starts before it runs;
+ * then a module's namespace read after one of its functions changed a binding, and on a second
+ * `import()`.
+ */
+const LATE_CHILD = `
+const { createLoader } = await import(${JSON.stringify(join(here, 'loader.ts'))})
+const { neutralPolicy } = await import('@provino/policy')
+const { createResolver } = await import('@provino/resolver')
+const { createPipeline } = await import('@provino/transform')
+const [root] = process.argv.slice(1)
+const loader = createLoader({
+  root,
+  engine: 'runner',
+  resolver: createResolver({ root, mappers: [], extensions: ['.ts', '.mjs', '.cjs'], tsconfig: false }),
+  transformer: createPipeline({ root, typescript: 'oxc', tsconfig: false, hoist: null, cache: false }),
+  policy: neutralPolicy.module,
+})
+const a = loader.createFileRegistry(root + '/a.test.ts', { tier: 'registry' })
+const leaves = a.require(root + '/leaves.cjs')
+const late = leaves.later()
+a.dispose()
+const b = loader.createFileRegistry(root + '/b.test.ts', { tier: 'registry' })
+globalThis.fireLate()
+const lateSide = await late
+const own = b.require(root + '/side.cjs')
+const counter = await b.require(root + '/leaves.cjs').counter()
+b.dispose()
+process.stdout.write(JSON.stringify({ sameInstance: lateSide.token === own.token, evaluations: globalThis.sideEvaluations, counter }))
+`
+
+const LATE_TREE = {
+  'side.cjs':
+    'globalThis.sideEvaluations = (globalThis.sideEvaluations ?? 0) + 1\nexports.token = {}\n',
+  'counter.mjs': 'export let count = 0\nexport function bump() { return ++count }\n',
+  'leaves.cjs': [
+    // The reaction keeps the async context of the call that registered it: file A's.
+    'exports.later = () => new Promise((resolve) => { globalThis.fireLate = resolve }).then(() => eval("import(\'./side.cjs\')"))',
+    'exports.counter = async () => {',
+    '  const m = await eval("import(\'./counter.mjs\')")',
+    '  m.bump()',
+    '  const afterBump = m.count',
+    '  const again = (await eval("import(\'./counter.mjs\')")).count',
+    '  return { afterBump, again }',
+    '}',
+    '',
+  ].join('\n'),
+  'a.test.ts': '',
+  'b.test.ts': '',
+}
+
+test('an import() file A leaves behind loads through A’s own registry, never the next file’s', () => {
+  const result = run(['--experimental-vm-modules'], LATE_CHILD, LATE_TREE) as Record<
+    string,
+    unknown
+  >
+  // A's (by then reset) registry evaluates side.cjs; B's own require evaluates it again.
+  expect(result.sameInstance).toBe(false)
+  expect(result.evaluations).toBe(2)
+})
+
+test('a namespace is read again on each import(), not between (Jest’s is live)', () => {
+  const result = run(['--experimental-vm-modules'], LATE_CHILD, LATE_TREE) as Record<
+    string,
+    unknown
+  >
+  // Jest gives `afterBump: 1`: its namespace is a real module's. A synthetic module's bindings change
+  // only when they are set, which the loader does at each import().
+  expect(result.counter).toEqual({ afterBump: 0, again: 1 })
 })

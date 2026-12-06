@@ -47,16 +47,22 @@ function writeTree(files: Readonly<Record<string, string>>): string {
   return root
 }
 
-/** `count` CommonJS modules behind one index, each with a function the index calls. */
-function graph(count: number): Record<string, string> {
+/**
+ * `count` CommonJS modules behind one index, each with a function the index calls. With `evalText`
+ * each names `import` and `eval`, so under --experimental-vm-modules each wrapper is compiled with
+ * the worker's import callback (`compilesImport` in `internal/dynamic-import.ts`).
+ */
+function graph(count: number, evalText = false): Record<string, string> {
   const files: Record<string, string> = {}
   const lines: string[] = []
   for (let index = 0; index < count; index++) {
     files[`lib/m${index}.cjs`] =
-      `exports.value = function value(n) {\n  if (n > ${index}) return n * 2\n  return n + ${index}\n}\n`
+      `exports.value = function value(n) {\n  if (n > ${index}) return n * 2\n  return n + ${index}\n}\n` +
+      (evalText ? "exports.note = 'import eval'\n" : '')
     lines.push(`total += require('./lib/m${index}.cjs').value(${index + 1})`)
   }
-  files['index.cjs'] = `let total = 0\n${lines.join('\n')}\nmodule.exports = total\n`
+  const note = evalText ? "exports.note = 'import eval'\n" : ''
+  files['index.cjs'] = `let total = 0\n${lines.join('\n')}\nmodule.exports = total\n${note}`
   return files
 }
 
@@ -99,9 +105,11 @@ const registry = new Registry(state)
 const value = registry.loadSync(root + '/index.cjs', root + '/index.cjs', true)
 const pending = state.codeCache.pending
 state.codeCache.write()
-const rejected = [...state.records.values()].map((record) => record.compiledSync?.script.cachedDataRejected ?? null)
+const scripts = [...state.records.values()].map((record) => record.compiledSync?.script)
+const rejected = scripts.map((script) => script?.cachedDataRejected ?? null)
+const withCallback = scripts.filter((script) => script !== undefined && state.dynamicImports?.scripts.has(script) === true).length
 state.codeCache.close()
-process.stdout.write(JSON.stringify({ value, pending, stats: state.codeCache.stats, rejected }))
+process.stdout.write(JSON.stringify({ value, pending, stats: state.codeCache.stats, rejected, withCallback }))
 `
 
 interface Loaded {
@@ -115,6 +123,8 @@ interface Loaded {
     readonly writeFailures: number
   }
   readonly rejected: readonly (boolean | null)[]
+  /** How many of the scripts were compiled with the import callback. */
+  readonly withCallback: number
 }
 
 function load(root: string, dir: string, nodeFlags: readonly string[] = []): Loaded {
@@ -156,17 +166,22 @@ test('a warm worker compiles every wrapper from the code cache, and V8 accepts e
 })
 
 test('an entry written without an import callback is taken by a script compiled with one, and back', () => {
-  // Under --experimental-vm-modules every wrapper is compiled with the worker's import callback
-  // (`internal/dynamic-import.ts`); V8's data is the same text's either way.
+  // Every module names `import` and `eval`, so under --experimental-vm-modules every wrapper is
+  // compiled with the worker's import callback (`internal/dynamic-import.ts`), and without the flag
+  // none is; V8's data is the same text's either way.
   const VM_MODULES = ['--experimental-vm-modules', '--no-warnings']
+  const callbacks = (flags: readonly string[]): number => (flags.length === 0 ? 0 : SCRIPTS)
   for (const [writer, reader] of [
     [[], VM_MODULES],
     [VM_MODULES, []],
   ] as const) {
-    const root = writeTree(graph(MODULES))
+    const root = writeTree(graph(MODULES, true))
     const dir = tempDir('provino-code-cache-dir-')
-    assert.equal(load(root, dir, writer).stats.written, SCRIPTS)
+    const cold = load(root, dir, writer)
+    assert.equal(cold.withCallback, callbacks(writer))
+    assert.equal(cold.stats.written, SCRIPTS)
     const warm = load(root, dir, reader)
+    assert.equal(warm.withCallback, callbacks(reader))
     assert.equal(warm.value, graphValue(MODULES))
     assert.equal(warm.stats.hits, SCRIPTS)
     assert.deepEqual(warm.rejected, Array(SCRIPTS).fill(false))

@@ -5,9 +5,21 @@
 // Node runs `vm` modules at all (`--experimental-vm-modules`, which jest-runtime reads the same
 // way, by `vm.SourceTextModule`), every wrapper script is compiled with one worker-wide callback:
 // it finds the record the calling script was compiled for and imports through the registry of the
-// file running now, as the binding does for its own registry. Without the flag Node refuses any
-// callback (`ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG`), so none is given and only the rewrite
-// works, as before.
+// file the call belongs to, as the binding does for its own registry. Without the flag Node refuses
+// any callback (`ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING_FLAG`), so none is given and only the
+// rewrite works, as before.
+//
+// Which file a call belongs to is read from the async context, as the worker reads a callback's
+// file (`fileScope` in the orchestrator's runner): one script serves every registry, so the script
+// can't say. A file's registry enters its importer for the rest of the async context that made it,
+// so the file's code and everything it schedules carry it, and a call file A left behind (a timer,
+// a promise reaction) loads through A's own registry, by then reset, as a `require` A left behind
+// does, never through the registry of the file running then. Jest stops such a call instead
+// ("You are trying to `import` a file after the Jest environment has been torn down.", and exit
+// code 1); Provino prints that for no late load, a `require` included. A call that lost its async
+// context (a native addon's callback) falls back to the file running now, as the runner's
+// `fallback` does, and to none once that file is disposed.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import * as vm from 'node:vm'
 
 /** What `import()` loads through: a registry's `importFrom`, from the importing module's path. */
@@ -18,11 +30,11 @@ export interface DynamicImports {
   /** The path of the module each wrapper script was compiled for. */
   readonly scripts: WeakMap<vm.Script, string>
   /**
-   * The registry of the file that ran last (set as each file's registry is made, never cleared):
-   * eval'd code that runs after its file ended imports through the next file's registry, or through
-   * its own file's when none has started, as the binding a module took keeps its own registry.
+   * Makes `importer` the one for the rest of the calling async context (a file's code and what it
+   * schedules) and the fallback for a call with no context; the function returned ends the
+   * fallback, if it is still this one (call it as the file is disposed).
    */
-  importer: DynamicImporter | null
+  readonly enterFile: (importer: DynamicImporter) => () => void
   /** For `ScriptOptions.importModuleDynamically`. */
   readonly callback: vm.DynamicModuleLoader<vm.Script>
 }
@@ -48,13 +60,21 @@ function vmModulesEnabled(): boolean {
 export function createDynamicImports(enabled: boolean = vmModulesEnabled()): DynamicImports | null {
   if (!enabled) return null
   // One module per exports object, so two `import()`s of one module get one namespace.
-  const modules = new WeakMap<object, Promise<vm.Module>>()
+  const modules = new WeakMap<object, NamespaceModule>()
+  const files = new AsyncLocalStorage<DynamicImporter>()
+  let current: DynamicImporter | null = null
   const state: DynamicImports = {
     scripts: new WeakMap(),
-    importer: null,
+    enterFile: (importer) => {
+      files.enterWith(importer)
+      current = importer
+      return () => {
+        if (current === importer) current = null
+      }
+    },
     callback: async (specifier, referrer) => {
       const from = state.scripts.get(referrer)
-      const importer = state.importer
+      const importer = files.getStore() ?? current
       if (from === undefined || importer === null) {
         throw new Error(`import('${specifier}') ran in a script the loader did not compile`)
       }
@@ -63,25 +83,46 @@ export function createDynamicImports(enabled: boolean = vmModulesEnabled()): Dyn
       if (module === undefined) {
         module = namespaceModule(exports)
         modules.set(exports, module)
+      } else {
+        module.refresh()
       }
-      return module
+      return module.ready
     },
   }
   return state
 }
 
+/** A synthetic module over an exports object, and how to read its values into it again. */
+interface NamespaceModule {
+  readonly ready: Promise<vm.Module>
+  /** Sets every binding to the exports' value now (once the module has evaluated). */
+  readonly refresh: () => void
+}
+
 /**
- * A module whose namespace holds `exports`' enumerable keys as they are now (Node takes only a
- * `vm.Module` or a real namespace from the callback, and the loader's exports object is neither).
+ * A module whose namespace holds `exports`' enumerable keys (Node takes only a `vm.Module` or a
+ * real namespace from the callback, and the loader's exports object is neither). Its bindings are
+ * the values as they are at each `import()`, not live between: a synthetic module's binding
+ * changes only when it is set, so `m.bump(); m.count` reads the count from before the call, where
+ * Jest's namespace (a real module's) reads the new one.
  */
-async function namespaceModule(exports: object): Promise<vm.Module> {
+function namespaceModule(exports: object): NamespaceModule {
   const names = Object.keys(exports)
   const module = new vm.SyntheticModule(names, function setExports() {
     for (const name of names) this.setExport(name, Reflect.get(exports, name))
   })
-  await module.link(() => {
-    throw new Error('a synthetic module links nothing')
-  })
-  await module.evaluate()
-  return module
+  const ready = (async () => {
+    await module.link(() => {
+      throw new Error('a synthetic module links nothing')
+    })
+    await module.evaluate()
+    return module
+  })()
+  return {
+    ready,
+    refresh: () => {
+      if (module.status !== 'evaluated') return
+      for (const name of names) module.setExport(name, Reflect.get(exports, name))
+    },
+  }
 }
