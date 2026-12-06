@@ -412,10 +412,6 @@ export function jestProjectToNeutral(
     globalTeardown.length > 0 ||
     jestRunGlobalHooks(globalConfig) !== undefined
   const platforms = hastePlatforms(project.haste)
-  // Jest's haste packages, which jest-resolve falls back to after a miss (D260). jest-light-runner
-  // resolves with Node's own `import()`, which has no such fallback, so it crawls nothing.
-  const haste = profile === 'jest' ? hastePackages(project) : undefined
-  if (haste !== undefined) diagnostics.push(...haste.diagnostics)
   const neutral: NeutralProject = {
     name: project.displayName?.name ?? '',
     rootDir: project.rootDir,
@@ -489,9 +485,6 @@ export function jestProjectToNeutral(
         ...(project.modulePaths ?? []),
       ],
       ...(project.resolver === undefined ? {} : { resolver: project.resolver }),
-      ...(haste === undefined || Object.keys(haste.packages).length === 0
-        ? {}
-        : { fallbackPackages: haste.packages }),
       ...(project.extensionsToTreatAsEsm.length === 0
         ? {}
         : { esmExtensions: [...project.extensionsToTreatAsEsm] }),
@@ -532,4 +525,25 @@ export function jestProjectToNeutral(
     policy,
   }
   return { project: neutral, diagnostics }
+}
+
+/**
+ * The project with Jest's haste packages (D260) as `resolution.fallbackPackages`, and the collision
+ * warnings jest-haste-map prints. Jest builds a project's haste map only for a run or a listing,
+ * after `--showConfig`, `--clearCache` and the project selection (`jest-core` `cli/index.ts`),
+ * so `provino jest` calls this for the projects that run, never `toNeutral`. jest-light-runner
+ * resolves with Node's own `import()`, which has no such fallback, so its projects crawl nothing.
+ * @public
+ */
+export function jestHastePackages(
+  neutral: NeutralProject,
+  project: JestProjectConfig,
+): { readonly project: NeutralProject; readonly diagnostics: readonly Diagnostic[] } {
+  if (LIGHT_RUNNER_ENTRY.test(project.runner)) return { project: neutral, diagnostics: [] }
+  const { packages, diagnostics } = hastePackages(project)
+  if (Object.keys(packages).length === 0) return { project: neutral, diagnostics }
+  return {
+    project: { ...neutral, resolution: { ...neutral.resolution, fallbackPackages: packages } },
+    diagnostics,
+  }
 }

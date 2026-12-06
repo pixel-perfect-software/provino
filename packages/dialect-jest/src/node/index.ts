@@ -128,7 +128,11 @@ export {
   type JestResolution,
   projectJestRequireResolve,
 } from './resolution.ts'
-export { jestProjectToNeutral, neutralEnvironmentName } from './to-neutral.ts'
+export {
+  jestHastePackages,
+  jestProjectToNeutral,
+  neutralEnvironmentName,
+} from './to-neutral.ts'
 export type {
   JestArgv,
   JestDisplayName,
