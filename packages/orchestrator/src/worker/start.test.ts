@@ -198,6 +198,40 @@ describe('startWorker', () => {
     assert.deepEqual(aborted, ['queued:true', 'after:false'])
   })
 
+  it("makes a file's signal with Node's AbortController while a window's is on the global", async () => {
+    // Under isolation `none` a window file's environment (the Jest adapter's jsdom) is still on the
+    // global when the next file's `run` arrives; core refuses a signal of the window's class.
+    const NodeAbortSignal = globalThis.AbortSignal
+    const signals: unknown[] = []
+    const h = harness({
+      runFile: async ({ signal }) => {
+        signals.push(signal)
+        return undefined
+      },
+    })
+    onTestFinished(() => h.coordinator.close())
+    h.coordinator.send({ t: 'start', init })
+    await h.barrier()
+    const own = Object.getOwnPropertyDescriptor(globalThis, 'AbortController')
+    Object.defineProperty(globalThis, 'AbortController', {
+      configurable: true,
+      writable: true,
+      value: class WindowAbortController {
+        readonly signal = {}
+        abort(): void {}
+      },
+    })
+    try {
+      h.coordinator.send({ t: 'run', seq: 0, job: job('a') })
+      await h.barrier()
+    } finally {
+      if (own !== undefined) Object.defineProperty(globalThis, 'AbortController', own)
+    }
+    await h.until(h.fileDone(0))
+    assert.equal(signals.length, 1)
+    assert.ok(signals[0] instanceof NodeAbortSignal)
+  })
+
   it('never starts files still queued when the coordinator goes away', async () => {
     const first = Promise.withResolvers<void>()
     const running = Promise.withResolvers<void>()

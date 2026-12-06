@@ -184,6 +184,12 @@ interface RetryDecision {
 const RETRY: RetryDecision = Object.freeze({ willRetry: true, conditionFailure: undefined })
 const STOP: RetryDecision = Object.freeze({ willRetry: false, conditionFailure: undefined })
 
+/**
+ * The `AbortController` that was global when core loaded: a window environment puts its own on the
+ * global, and an attempt's signal stays Node's under it, as the file's does.
+ */
+const CapturedAbortController: typeof AbortController = globalThis.AbortController
+
 /** No arguments: shared by every call that passes none, since `invoke` only reads them. */
 const NO_ARGS: readonly unknown[] = Object.freeze([])
 
@@ -1370,7 +1376,7 @@ export class Executor {
   ): Promise<{ readonly errors: unknown[]; readonly skipped: AttemptState['skipped'] }> {
     // Set by `finalize` for every node of a collected file.
     const task = test.task as TestTask
-    const controller = new AbortController()
+    const controller = new CapturedAbortController()
     const teardowns: Array<() => unknown> = []
     // The handle and the context read the attempt through getters, so they can be part of it.
     const handle = new RunHandle(

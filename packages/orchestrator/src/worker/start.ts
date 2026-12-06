@@ -27,7 +27,7 @@ import {
 import { memoryAfterFile, usedHeapBytes } from './internal/memory.ts'
 import { createPacker, type Packer, type PackerOptions } from './packer.ts'
 import { flushStdio } from './stdio.ts'
-import { nextMacrotask } from './timers.ts'
+import { NativeAbortController, nextMacrotask } from './timers.ts'
 
 /**
  * What a worker's runner sees once the worker has started.
@@ -414,7 +414,7 @@ export function startWorker(
         return
       }
       case 'run':
-        controllers.set(message.seq, new AbortController())
+        controllers.set(message.seq, new NativeAbortController())
         enqueue(() => runOne(message.seq, message.job))
         return
       case 'ack':

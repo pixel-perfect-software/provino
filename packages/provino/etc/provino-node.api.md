@@ -952,6 +952,7 @@ interface ModulePolicy {
     readonly mappersReachShared: boolean;
     readonly messages: ModuleMessages;
     readonly missingFactoryExport: "undefined" | "throw";
+    readonly mockFactoryReentry: "throw" | "re-enter";
     readonly mockResolveKind: "require" | "import";
     readonly mocksReachShared: boolean;
     readonly mockValueOwner: "module-registry" | "registration";
@@ -964,6 +965,7 @@ interface ModulePolicy {
     readonly requireVirtualFlag: boolean;
     readonly resetModulesBetween: boolean;
     readonly resetModulesClearsMocks: boolean;
+    readonly resetReachesExternals: boolean;
     readonly rootMocksAutoApply: boolean;
     readonly stackFrameNames: "mapped-name" | "engine";
     readonly stackRunnerFrames: "hide" | "keep";

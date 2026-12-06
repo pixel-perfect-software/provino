@@ -185,8 +185,36 @@ export const moduleClaims: Claims = {
   'module.requireVirtualFlag': mod('mod-missing', 'mod-virtual'),
   'module.virtualRelative': mod('mod-virtual', 'mod-missing', 'mod-virtual-static'),
   'module.mockValueOwner': mod('mod-reregister', 'mod-reset-modules'),
+  // The factory ran twice and the inner require got the partly loaded actual module (a runner that
+  // throws the circular error fails the first two tests); one that never stops overflowed the stack.
+  'module.mockFactoryReentry': each(
+    golden('module/mock-factory-reentry', {
+      read: (g) =>
+        oneOf<'throw' | 're-enter'>(
+          g.files[0]?.tests.map((test) => test.status),
+          [
+            [
+              're-enter',
+              g.files.every((file) => file.tests.every((test) => test.status === 'passed')),
+            ],
+            [
+              'throw',
+              statusOf(
+                g,
+                'a factory whose actual module requires the mocked one runs again inside',
+              ) === 'failed',
+            ],
+          ],
+        ),
+    }),
+    pending('T11.16', 'no Vitest fixture records a factory that imports its own module'),
+  ),
   'module.mockResolveKind': mod('mod-conditions'),
-  'module.mocksReachShared': mod('mod-shared-dep', 'mod-shared-dep-root'),
+  'module.mocksReachShared': mod(
+    'mod-shared-dep',
+    'mod-shared-dep-root',
+    'mod-shared-dep-no-reset',
+  ),
   // Every package that requires the mapped name, directly, two packages away or by a subpath, got
   // the mapped copy in both files (a runner that left them on Node's resolution fails them); and the
   // package a rule maps to, its own files and a dependency only it imports were fresh in the second
@@ -246,6 +274,23 @@ export const moduleClaims: Claims = {
           'the patching package was evaluated once for this file',
         ].every((title) => testIn(g, 'b.vitest.test.ts', title).status === 'passed'),
     }),
+  ),
+  // A package in node_modules after `jest.resetModules()` and inside `jest.isolateModules`: Jest's
+  // registry holds it too, so it is evaluated again with fresh state.
+  'module.resetReachesExternals': each(
+    golden('module/reset-modules-externals', {
+      read: reevaluatedIn(
+        'after jest.resetModules a package is evaluated again, with fresh state',
+        'a dependency the package requires is evaluated again too',
+        'jest.isolateModules gives a package a fresh instance and leaves the outer one',
+        'jest.isolateModulesAsync gives a package a fresh instance too',
+        'a module that registers a flag on a shared registry as it loads loads again after a reset',
+      ),
+    }),
+    pending(
+      'T11.16',
+      'no Vitest fixture records a module reset reaching an externalized dependency',
+    ),
   ),
   'module.reevaluateHookingExternals': each(
     [

@@ -60,7 +60,7 @@ Reference sections moved verbatim out of a package's `CLAUDE.md` to keep it unde
 
 - `packages/bench/NOTES.md`: `provino-bench profile`: what it writes, how the phase and structural rows read, and why its numbers are never a result. Read when running or changing it.
 - `packages/harness/NOTES.md`: the fixture format. Read when recording, converting or editing a golden fixture.
-- `packages/loader/NOTES.md`: Node's loader as found, mock-aware auto-inlining, externals evaluated per file, `node_modules` files a transform takes, V8's code cache of the wrapper scripts. Read when changing one of those.
+- `packages/loader/NOTES.md`: Node's loader as found, mock-aware auto-inlining, externals evaluated per file, `node_modules` files a transform takes, V8's code cache of the wrapper scripts, `Loader.sharedModules()`. Read when changing one of those.
 - `packages/orchestrator/NOTES.md`: the module map, sharding and the timings file, the watch session, the isolation tier of a file, global setup, the transform cache, several projects. Read when moving or adding a file in the package or changing one of those.
 
 ## Reference (read when named)
