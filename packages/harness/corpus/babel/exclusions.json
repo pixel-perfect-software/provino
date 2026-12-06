@@ -1,0 +1,18 @@
+{
+  "rules": [
+    {
+      "id": "errors-stacks-runner-frames",
+      "reason": "The project's stack normalizer folds only frames from the runner's own file paths (it matches the paths of Jest's packages and its worker pools), so no other runner's frames can match and the file's error-stack tests fail under any runner but Jest. A declared divergence (D258), not a defect to fix.",
+      "kinds": [
+        "status",
+        "file-status"
+      ],
+      "keyGlob": "packages/babel-core/test/errors-stacks.js*",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    }
+  ]
+}
