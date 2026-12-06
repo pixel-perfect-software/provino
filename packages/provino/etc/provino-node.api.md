@@ -952,6 +952,7 @@ interface ModulePolicy {
     readonly mappersReachShared: boolean;
     readonly messages: ModuleMessages;
     readonly missingFactoryExport: "undefined" | "throw";
+    readonly mockFactoryReentry: "throw" | "re-enter";
     readonly mockResolveKind: "require" | "import";
     readonly mocksReachShared: boolean;
     readonly mockValueOwner: "module-registry" | "registration";

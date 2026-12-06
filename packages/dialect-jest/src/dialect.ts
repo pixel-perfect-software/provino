@@ -300,6 +300,10 @@ export const jestPolicy: PolicyOverrides = {
     // the first factory's value) and `mod-reset-modules` (`resetModules()` runs the factory again).
     // The value lives in `ModuleRegistries.mockRegistry`.
     mockValueOwner: 'module-registry',
+    // Recorded, Jest 30.5.2: `module/mock-factory-reentry` (a factory whose actual module requires
+    // the mocked one runs twice, the inner require gets the partly loaded actual module, and one
+    // that never stops overflows the stack). jest-runtime's `requireMock` has no guard. Compat.
+    mockFactoryReentry: 're-enter',
     // Recorded, Jest 30.5.2: `mod-conditions` (a `require`-only package mocks, an `import`-only one is not found).
     mockResolveKind: 'require',
     // Recorded, Jest 30.5.2: `env/conditions-import-node`, `-jsdom`, `-custom` (an `import` in a file
