@@ -256,6 +256,30 @@ function hideNodeScheduling(window: object, domRoot: string | undefined): void {
   }
 }
 
+/**
+ * Defines on `to` each own key `from` gained since this was called, with its descriptor, unless
+ * `to` has the key already: one key count per call, a walk only when the count moved. The
+ * snapshot's restore deletes them with the file's other additions.
+ */
+function carryNewKeys(from: object, to: object): () => void {
+  if (from === to) return () => undefined
+  const known = new Set<PropertyKey>(Reflect.ownKeys(from))
+  let count = known.size
+  return () => {
+    const keys = Reflect.ownKeys(from)
+    if (keys.length === count) return
+    count = keys.length
+    for (const key of keys) {
+      if (known.has(key)) continue
+      known.add(key)
+      const descriptor = Reflect.getOwnPropertyDescriptor(from, key)
+      if (descriptor !== undefined && !Object.hasOwn(to, key)) {
+        Reflect.defineProperty(to, key, descriptor)
+      }
+    }
+  }
+}
+
 async function setUpJest(
   context: EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>,
   EnvironmentClass: JestEnvironmentClass,
@@ -331,19 +355,25 @@ async function setUpJest(
     snapshot.restore()
     throw error
   }
-  // jest-circus adds the handler once the environment is set up, if the class has one.
+  // jest-circus adds the handler once the environment is set up, if the class has one. A key the
+  // handler adds to the class's global (its `state`, kept for the file's helpers) is on the test's
+  // global in Jest, where the two are one: each call carries any such key across.
+  const carryKeys = carryNewKeys(environment.global, globalThis)
   const listener =
     typeof environment.handleTestEvent === 'function'
-      ? createCircusMirror(
-          (event, state) => environment.handleTestEvent?.(event, state),
-          circusConfigOf(globalConfig),
-        )
+      ? createCircusMirror((event, state) => {
+          const result = environment.handleTestEvent?.(event, state)
+          carryKeys()
+          return result
+        }, circusConfigOf(globalConfig))
       : undefined
   return {
     global: globalThis,
     // The populated accessors say when they are read, so the worker's probe redefines none (D127).
     ...(populated === undefined ? {} : { globalReads: populated }),
-    ...(listener === undefined ? {} : { onTestEvent: listener }),
+    ...(listener === undefined
+      ? {}
+      : { onTestEvent: listener, registrationTarget: listener.registrationTarget }),
     async teardown(): Promise<EnvironmentTeardownReport | undefined> {
       let failure: { readonly error: unknown } | undefined
       // First, as `window.close()` stops the window's timers first in Jest (`window-timers.ts`).

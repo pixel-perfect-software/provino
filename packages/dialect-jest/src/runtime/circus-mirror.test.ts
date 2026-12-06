@@ -460,3 +460,119 @@ describe('the circus mirror', () => {
     assert.deepEqual(order, ['fn_start done', 'body'])
   })
 })
+
+// A project's helper that keeps the handler's `state` and edits it to register into a block it
+// kept at collection (`env/handle-test-event-late-registration`, held end to end by `provino`'s
+// `jest-late-registration.test.ts`): the mirror answers where circus would put the registration,
+// and its own block shows the new entries, as circus's does.
+describe('the circus mirror places a registration as circus would', () => {
+  interface Block {
+    name: string
+    tests: Array<{ name: string }>
+    hooks: Array<{ type: string }>
+    children: Array<{ type: string; name: string }>
+  }
+  interface State {
+    currentDescribeBlock: Block
+    currentlyRunningTest: unknown
+    hasStarted: boolean
+  }
+
+  async function run(
+    register: (api: RuntimeApi, state: () => State, answers: unknown[]) => void,
+  ): Promise<{ readonly answers: unknown[]; readonly ran: string[] }> {
+    let kept: State | undefined
+    const answers: unknown[] = []
+    const ran: string[] = []
+    const mirror = createCircusMirror(
+      ((_event: unknown, state: State) => {
+        kept ??= state
+      }) as unknown as HandleTestEvent,
+      {},
+    )
+    const state = (): State => {
+      if (kept === undefined) throw new Error('no state yet')
+      return kept
+    }
+    const runtime = await createRuntime({
+      policy: resolvePolicy(jestPolicy).core,
+      behaviours: createBehaviourLoader(),
+      sink: {
+        emit: (event) => {
+          if (event.type === 'test-end') ran.push(event.id)
+        },
+      },
+      importFile: async () => register(runtime.api, state, answers),
+      rootDir: '/mirror',
+    })
+    try {
+      await runtime.runFile('/mirror/a.test.ts', {
+        lifecycle: mirror,
+        registrationTarget: () => {
+          const answer = mirror.registrationTarget()
+          answers.push(answer?.name)
+          return answer
+        },
+      })
+    } finally {
+      await runtime.dispose()
+    }
+    return { answers, ran }
+  }
+
+  test('a helper that points the state at a kept block registers there, and reads the new entries', async () => {
+    const read: string[] = []
+    const { answers, ran } = await run(({ describe, it, beforeEach }, state) => {
+      let kept: Block | undefined
+      describe('compiles', () => {
+        it('registers', () => {
+          const current = state()
+          const saved = [
+            current.currentDescribeBlock,
+            current.currentlyRunningTest,
+            current.hasStarted,
+          ] as const
+          current.currentDescribeBlock = kept as Block
+          current.currentlyRunningTest = null
+          current.hasStarted = false
+          try {
+            it('added', () => undefined)
+            beforeEach(() => undefined)
+            const block = kept as Block
+            read.push(`test ${block.tests[block.tests.length - 1]?.name}`)
+            read.push(`hook ${block.hooks[block.hooks.length - 1]?.type}`)
+            read.push(block.children.map((child) => `${child.type}:${child.name}`).join(','))
+          } finally {
+            ;[current.currentDescribeBlock, current.currentlyRunningTest, current.hasStarted] =
+              saved
+          }
+        })
+        describe('exported', () => {
+          it('placeholder', () => undefined)
+          kept = state().currentDescribeBlock
+        })
+      })
+    })
+    assert.deepEqual(answers, ['exported', 'exported'])
+    assert.deepEqual(read, ['test added', 'hook beforeEach', 'test:placeholder,test:added'])
+    assert.equal(ran.length, 3, 'the registering test, the placeholder and the added test ran')
+  })
+
+  test('with the state as the run left it (a test running), it answers nothing', async () => {
+    const { answers } = await run(({ describe, it }) => {
+      describe('compiles', () => {
+        it('registers', () => {
+          try {
+            it('nested', () => undefined)
+          } catch {
+            // The Jest dialect refuses it with circus's error (`nestedInTest`).
+          }
+        })
+        describe('exported', () => {
+          it('placeholder', () => undefined)
+        })
+      })
+    })
+    assert.deepEqual(answers, [undefined])
+  })
+})
