@@ -701,6 +701,14 @@ test('the default babel-jest transform stays on the Oxc path: no entries, no con
   assert.deepEqual(project?.transformIgnorePatterns, ['/node_modules/', '\\.pnp\\.[^\\/]+$'])
 })
 
+test('transform: {} takes no file: no entries and no stand-ins, present so the loader knows', async () => {
+  const root = tree({ 'jest.config.js': 'module.exports = { transform: {} }\n' })
+  const { neutral } = await readNeutral(root)
+  const [project] = neutral.value
+  assert.deepEqual(project?.transforms, [])
+  assert.deepEqual(project?.standInTransformPatterns, [])
+})
+
 test('a named transform carries the project config as JSON and the hoisted marker', async () => {
   const root = tree({
     'jest.config.js': `module.exports = { transform: { '\\\\.ts$': ['<rootDir>/t.js', { a: 1 }] } }\n`,
@@ -709,7 +717,8 @@ test('a named transform carries the project config as JSON and the hoisted marke
   const { neutral } = await readNeutral(root)
   const [project] = neutral.value
   assert.equal(project?.transforms.length, 1)
-  assert.equal(project?.standInTransformPatterns, undefined)
+  // None stood in for, and still present: a file the rule doesn't match is taken by no transform.
+  assert.deepEqual(project?.standInTransformPatterns, [])
   assert.equal(project?.transformConfig?.rootDir, project?.rootDir)
   assert.equal(project?.transformConfig?.cwd, project?.rootDir)
   assert.deepEqual(project?.transformHoistedMarkers, ['_getJestObj'])

@@ -45,6 +45,7 @@ import { assertNativeRefs, assertWorkerConfig } from './internal/refs.ts'
 import { resolveSetupFiles } from './internal/setup-files.ts'
 import {
   resolveTransformClaims,
+  resolveTransformPatterns,
   resolveTransforms,
   resolveUntransformedPatterns,
 } from './internal/transform.ts'
@@ -500,6 +501,7 @@ export async function resolveNeutralProject(
       transform: resolveTransforms(neutral),
       transformClaims: resolveTransformClaims(neutral),
       untransformedPatterns: resolveUntransformedPatterns(neutral),
+      transformPatterns: resolveTransformPatterns(neutral),
       cacheDirectory: neutral.cacheDirectory,
       globalSetup: globalSetupOf(neutral),
       provide: neutral.provide,
@@ -578,6 +580,8 @@ interface ProjectInput {
   readonly transformClaims?: TransformClaims | undefined
   /** The project files no transform takes; a neutral project's only. */
   readonly untransformedPatterns?: readonly string[] | undefined
+  /** The patterns a project file must match for a transform to take it; a neutral project's only. */
+  readonly transformPatterns?: readonly string[] | undefined
   /** The cache directory the config sets itself (D70); a neutral project's only. */
   readonly cacheDirectory?: string | undefined
   /** Global setup and teardown (T9.15); a neutral project's only. */
@@ -786,6 +790,9 @@ async function finishProject(
       ...(input.untransformedPatterns === undefined
         ? {}
         : { untransformedPatterns: input.untransformedPatterns }),
+      ...(input.transformPatterns === undefined
+        ? {}
+        : { transformPatterns: input.transformPatterns }),
       ...(input.moduleHost === undefined ? {} : { moduleHost: input.moduleHost }),
       ...resolverKeys(input),
     },

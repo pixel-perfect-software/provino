@@ -1,0 +1,23 @@
+{
+  "description": "A `.cjs` test file, which no transform pattern takes: neither the recorder's (`\\\\.[cm]?ts$`) nor Jest's default `babel-jest` entry (`\\\\.[jt]sx?$`), while Jest's default `testMatch` finds it. Jest 30.5.2's `ScriptTransformer` runs no transform on it, so `jest.mock` is neither hoisted nor checked: `unmatched.test.cjs` requires `./dep.cjs` above its `jest.mock` call (the real module) and again below it (the mock), and the factory reads `spy`, a `const` declared above the call. Read by `provino`'s `jest-transform-ignored.test.ts` with Jest's default `transform`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testMatch": ["<rootDir>/**/*.test.cjs"]
+    }
+  },
+  "files": {
+    "jest": {
+      "dep.cjs": "module.exports = { f: () => 'real' }\n",
+      "unmatched.test.cjs": "// No transform takes this file, so the jest.mock call stays where it is written: the require\n// above it gets the real module, and its factory may read `spy`, a name that does not start with\n// `mock`, declared above it.\nconst before = require('./dep.cjs')\nconst spy = jest.fn(() => 'mocked')\njest.mock('./dep.cjs', () => ({ f: spy }))\nconst after = require('./dep.cjs')\n\ntest('a require above the jest.mock call gets the real module', () => {\n  expect(before.f()).toBe('real')\n})\n\ntest('a require below it gets the mock, whose factory reads a variable declared above the call', () => {\n  expect(after.f()).toBe('mocked')\n  expect(spy).toHaveBeenCalledTimes(1)\n})\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"],
+    "argv": {
+      "jest": ["-w", "1"]
+    }
+  }
+}

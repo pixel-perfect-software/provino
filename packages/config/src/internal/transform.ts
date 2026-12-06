@@ -102,15 +102,33 @@ export function resolveTransforms(neutral: NeutralProject): SerializedTransformC
  * The project's `transformIgnorePatterns` as `loader.untransformedPatterns`: a file outside
  * `node_modules` they match is one no transform takes (Jest's `ScriptTransformer.shouldTransform`),
  * so the loader hoists no mock call in it, whether `transform` names a transformer or Provino's
- * pipeline stands in for the default. `undefined` when there are none, or when every pattern is a
- * spelling of "every `node_modules` path" (Jest's default), which matches no project file. The
- * patterns are checked by `resolveTransforms`, which runs first.
+ * pipeline stands in for the default. `undefined` when there are none, or when every pattern is
+ * `/node_modules/`, which can match no project file (a `node_modules` file is never one). Any
+ * other spelling is sent: `node_modules` alone matches `src/node_modules_fixtures/a.test.js` in
+ * Jest too, and Jest's default list also holds `\.pnp\.[^/]+$`. The patterns are checked by
+ * `resolveTransforms`, which runs first.
  * @internal
  */
 export function resolveUntransformedPatterns(neutral: NeutralProject): string[] | undefined {
   const patterns = neutral.transformIgnorePatterns
-  if (patterns.every((pattern) => IGNORES_EVERY_PACKAGE.has(pattern))) return undefined
+  if (patterns.every((pattern) => pattern === '/node_modules/')) return undefined
   return [...patterns]
+}
+
+/**
+ * The patterns a project file must match for a transform to take it, as
+ * `loader.transformPatterns`: the rules' and the stand-ins' (`standInTransformPatterns`), when the
+ * dialect says it takes a file only by a pattern (it gives the stand-ins, even none, or names a
+ * transform). Jest's `ScriptTransformer` runs no transform on a file no `transform` pattern
+ * matches (`_getTransformPatternAndPath`), `transform: {}` included, so the loader hoists no mock
+ * call in it. `undefined` for a dialect that says neither: every project file stays taken. The rule
+ * patterns are checked by `resolveTransforms` and the stand-ins by `resolveTransformClaims`.
+ * @internal
+ */
+export function resolveTransformPatterns(neutral: NeutralProject): string[] | undefined {
+  const standIns = neutral.standInTransformPatterns
+  if (standIns === undefined && neutral.transforms.length === 0) return undefined
+  return [...neutral.transforms.map((rule) => rule.pattern), ...(standIns ?? [])]
 }
 
 /**

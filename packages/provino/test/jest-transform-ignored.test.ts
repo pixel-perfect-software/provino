@@ -11,6 +11,8 @@ import { assertMatchesGolden, provinoOn, WORK } from './recorded-run.ts'
 
 const PARENT = join(WORK, 'jest-transform-ignored')
 const ID = 'module/transform-ignored-no-hoist'
+const UNMATCHED = 'module/transform-unmatched-no-hoist'
+const UNMATCHED_CJS = 'module/transform-unmatched-cjs-no-hoist'
 
 afterAll(async () => {
   await rm(PARENT, { recursive: true, force: true })
@@ -23,4 +25,20 @@ it(`${ID}: no transform named, the default entry's patterns ignore the project's
 it(`${ID}: a transform the project names, whose ignore patterns take the project's files out: nothing is hoisted or checked`, async () => {
   const config = { transform: { '\\.[cm]?[jt]s$': 'babel-jest' } }
   assertMatchesGolden(ID, await provinoOn(ID, { parent: PARENT, config }))
+})
+
+it(`${UNMATCHED}: a .js file under a transform the project names for .ts files only: nothing is hoisted or checked`, async () => {
+  const config = { transform: { '\\.[cm]?ts$': 'babel-jest' } }
+  assertMatchesGolden(UNMATCHED, await provinoOn(UNMATCHED, { parent: PARENT, config }))
+})
+
+it(`${UNMATCHED}: transform: {} takes no file: nothing is hoisted or checked`, async () => {
+  assertMatchesGolden(
+    UNMATCHED,
+    await provinoOn(UNMATCHED, { parent: PARENT, config: { transform: {} } }),
+  )
+})
+
+it(`${UNMATCHED_CJS}: Jest's default transform, whose pattern takes no .cjs file: nothing is hoisted or checked`, async () => {
+  assertMatchesGolden(UNMATCHED_CJS, await provinoOn(UNMATCHED_CJS, { parent: PARENT }))
 })

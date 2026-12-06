@@ -239,8 +239,10 @@ export interface NeutralProject {
   /**
    * The patterns of the transform entries the dialect left out of `transforms` because Provino's
    * own pipeline stands in for them (Jest's default `babel-jest` with no Babel config): a file one
-   * matches is still taken by a transform, which `transformIgnorePatterns` can opt out of. Absent
-   * means none.
+   * matches is still taken by a transform, which `transformIgnorePatterns` can opt out of. Present,
+   * even empty, it also says the dialect takes a project file only by a pattern (Jest's
+   * `ScriptTransformer`): one that neither these nor a `transforms` pattern matches is taken by none.
+   * Absent means none, and every project file is taken.
    */
   readonly standInTransformPatterns?: readonly string[]
   /** Regular expressions' sources: files they match are not transformed. */

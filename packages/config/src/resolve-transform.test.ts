@@ -276,15 +276,24 @@ test("Jest's default ignore patterns take no node_modules file: no claims, and t
   assert.match(joined.message, /joined with "\|"/)
 })
 
-test('the ignore patterns reach the loader as the project files no transform takes, unless they can only match node_modules', async () => {
+test('the ignore patterns reach the loader as the project files no transform takes, unless they are only /node_modules/', async () => {
   const none = await resolveNeutralProject(neutral(), options)
   assert.equal(none.config.loader.untransformedPatterns, undefined)
-  for (const ignore of [['/node_modules/'], ['node_modules', '/node_modules']]) {
+  for (const ignore of [['/node_modules/'], ['/node_modules/', '/node_modules/']]) {
     const resolved = await resolveNeutralProject(
       neutral({ standInTransformPatterns: ['\\.[jt]sx?$'], transformIgnorePatterns: ignore }),
       options,
     )
     assert.equal(resolved.config.loader.untransformedPatterns, undefined, ignore.join(' '))
+  }
+  // A bare `node_modules` matches a project path that holds it (`src/node_modules_fixtures/`), as
+  // in Jest, and so does any other spelling but `/node_modules/`.
+  for (const ignore of [['node_modules'], ['/node_modules']]) {
+    const resolved = await resolveNeutralProject(
+      neutral({ standInTransformPatterns: ['\\.[jt]sx?$'], transformIgnorePatterns: ignore }),
+      options,
+    )
+    assert.deepEqual(resolved.config.loader.untransformedPatterns, ignore)
   }
   // No transform named (Jest's default entry stood in for), and the patterns take the root's files.
   const standIn = await resolveNeutralProject(
@@ -305,5 +314,31 @@ test('the ignore patterns reach the loader as the project files no transform tak
     options,
   )
   assert.deepEqual(named.config.loader.untransformedPatterns, ['\\.test\\.js$'])
+  assert.deepEqual(structuredClone(named.config), named.config)
+})
+
+test('the transform patterns reach the loader when the dialect takes a project file only by one', async () => {
+  // A dialect that gives no stand-ins and names no transform: every project file stays taken.
+  const none = await resolveNeutralProject(neutral(), options)
+  assert.equal(none.config.loader.transformPatterns, undefined)
+  // Jest's default entry stood in for.
+  const standIn = await resolveNeutralProject(
+    neutral({ standInTransformPatterns: ['\\.[jt]sx?$'] }),
+    options,
+  )
+  assert.deepEqual(standIn.config.loader.transformPatterns, ['\\.[jt]sx?$'])
+  // `transform: {}`: the reader gives no stand-ins, present, so no project file is taken.
+  const empty = await resolveNeutralProject(neutral({ standInTransformPatterns: [] }), options)
+  assert.deepEqual(empty.config.loader.transformPatterns, [])
+  // A transform the project names, for `.ts` files only.
+  const transformer = await temp.write('t-patterns.cjs', 'module.exports = {}')
+  const named = await resolveNeutralProject(
+    neutral({
+      transforms: [{ pattern: '\\.ts$', module: transformer, options: {} }],
+      standInTransformPatterns: [],
+    }),
+    options,
+  )
+  assert.deepEqual(named.config.loader.transformPatterns, ['\\.ts$'])
   assert.deepEqual(structuredClone(named.config), named.config)
 })

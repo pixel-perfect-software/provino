@@ -205,6 +205,11 @@ export interface Records {
    */
   readonly untransformed: RegExp | null
   /**
+   * Whether a transform takes a project file by its path (`LoaderOptions.transformPatterns`,
+   * joined with `|`; none matches nothing); `null` when every project file is taken.
+   */
+  readonly transformed: ((path: string) => boolean) | null
+  /**
    * The conditions that tell the loader's resolution from a native load's (`divergingConditions`),
    * where the policy evaluates externals as Jest's registry does (`reevaluatesExternals`): an
    * external whose closure Node would resolve otherwise is inlined (`conditionalReach`). `null`:
@@ -475,6 +480,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     assetRoot: options.policy.assetImports === 'built-in' ? assetRootOf(options.root) : null,
     claims,
     untransformed: ignoreRegExp(options.untransformedPatterns ?? []),
+    transformed: transformedBy(options.transformPatterns),
     diverging,
     mapped,
     evaluable,
@@ -866,6 +872,26 @@ function takeEntrySource(state: Records, id: ModuleId, path: string): string | u
   return text
 }
 
+/** `LoaderOptions.transformPatterns` as a test of a path; `null` when every project file is taken. */
+function transformedBy(
+  patterns: readonly string[] | undefined,
+): ((path: string) => boolean) | null {
+  if (patterns === undefined) return null
+  const pattern = ignoreRegExp(patterns)
+  return pattern === null ? () => false : (path) => pattern.test(path)
+}
+
+/**
+ * A project file no transform takes: one `transformIgnorePatterns` match, or one no `transform`
+ * pattern matches (Jest's `ScriptTransformer` runs nothing on either).
+ */
+function takenByNoTransform(state: Records, path: string): boolean {
+  return (
+    state.untransformed?.test(path) === true ||
+    (state.transformed !== null && !state.transformed(path))
+  )
+}
+
 /** Transforms a user module once per worker. */
 export function recordFor(state: Records, id: ModuleId, isTest: boolean): ModuleRecord {
   const existing = state.records.get(id)
@@ -944,14 +970,11 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
     const transformed = state.options.transformer.transform({
       filename,
       source: text,
-      // A file no transform takes (Jest's `transformIgnorePatterns` matching a project file) runs
-      // as written there: Provino still strips it, but hoists and checks nothing, as a dependency.
+      // A file no transform takes (Jest's `transformIgnorePatterns` matching a project file, or no
+      // `transform` pattern matching it) runs as written there: Provino still strips it, but hoists
+      // and checks nothing, as a dependency.
       role:
-        thirdParty || state.untransformed?.test(path) === true
-          ? 'dependency'
-          : isTest
-            ? 'test'
-            : 'source',
+        thirdParty || takenByNoTransform(state, path) ? 'dependency' : isTest ? 'test' : 'source',
       consumer: 'import',
       instrument: state.options.shouldInstrument?.(path) === true,
     })

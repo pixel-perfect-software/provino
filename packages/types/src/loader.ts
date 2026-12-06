@@ -179,6 +179,13 @@ export interface LoaderOptions {
    */
   readonly untransformedPatterns?: readonly string[]
   /**
+   * Regular expressions' sources for the files outside `node_modules` a transform takes (Jest's
+   * `transform` patterns, the default entry Provino stands in for included): a project file none
+   * of them matches is handled as one `untransformedPatterns` matches. Empty (Jest's
+   * `transform: {}`): no project file is taken. Absent: every project file is.
+   */
+  readonly transformPatterns?: readonly string[]
+  /**
    * How many modules inlined for one mocked module before the loader warns (`PROVINO_INLINE_BUDGET`,
    * once per mocked id per worker); it still inlines. Default 400.
    */

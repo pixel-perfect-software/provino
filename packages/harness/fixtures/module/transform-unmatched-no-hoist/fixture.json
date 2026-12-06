@@ -1,0 +1,24 @@
+{
+  "description": "A `.js` test file under a `transform` whose one pattern takes `.ts` files only (the recorder's `\\\\.[cm]?ts$`): Jest 30.5.2's `ScriptTransformer` runs a transform only on a file one of the `transform` patterns matches (`_getTransformPatternAndPath`), so none runs here and `jest.mock` is neither hoisted nor checked. `unmatched.test.js` requires `./dep.js` above its `jest.mock` call (the real module) and again below it (the mock), and the factory reads `spy`, a `const` declared above the call, which the hoist plugin's out-of-scope check refuses. The `package.json` makes the work directory CommonJS. Read by `provino`'s `jest-transform-ignored.test.ts`, also with `transform: {}`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testMatch": ["<rootDir>/**/*.test.js"]
+    }
+  },
+  "files": {
+    "jest": {
+      "package.json": "{ \"type\": \"commonjs\" }\n",
+      "dep.js": "module.exports = { f: () => 'real' }\n",
+      "unmatched.test.js": "// No transform takes this file, so the jest.mock call stays where it is written: the require\n// above it gets the real module, and its factory may read `spy`, a name that does not start with\n// `mock`, declared above it.\nconst before = require('./dep.js')\nconst spy = jest.fn(() => 'mocked')\njest.mock('./dep.js', () => ({ f: spy }))\nconst after = require('./dep.js')\n\ntest('a require above the jest.mock call gets the real module', () => {\n  expect(before.f()).toBe('real')\n})\n\ntest('a require below it gets the mock, whose factory reads a variable declared above the call', () => {\n  expect(after.f()).toBe('mocked')\n  expect(spy).toHaveBeenCalledTimes(1)\n})\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"],
+    "argv": {
+      "jest": ["-w", "1"]
+    }
+  }
+}

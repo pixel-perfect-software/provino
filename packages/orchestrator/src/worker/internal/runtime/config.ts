@@ -318,6 +318,9 @@ function loaderConfig(value: unknown): SerializedLoaderConfig {
             'loader.untransformedPatterns',
           ),
         }),
+    ...(loader.transformPatterns === undefined
+      ? {}
+      : { transformPatterns: texts(loader.transformPatterns, 'loader.transformPatterns') }),
     ...(loader.codeIdentity === undefined
       ? {}
       : { codeIdentity: text(loader.codeIdentity, 'loader.codeIdentity') }),

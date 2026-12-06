@@ -341,6 +341,9 @@ export async function buildProjectLoader(
     ...(config.untransformedPatterns === undefined
       ? {}
       : { untransformedPatterns: config.untransformedPatterns }),
+    ...(config.transformPatterns === undefined
+      ? {}
+      : { transformPatterns: config.transformPatterns }),
     // Node's `require` knows no platform extensions, so a claimed file whose own requires must find
     // `x.ios.js` before `x.js` goes through the resolver; a project without platforms keeps Node's
     // load of a claimed CommonJS file.
