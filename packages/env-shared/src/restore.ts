@@ -15,7 +15,8 @@ export interface PropertySnapshot {
    * reset. Everything else is restored whatever the leaks, and nothing here throws for them
    * (decision D22: the caller reports the keys, it does not fail the file). A non-configurable
    * symbol that a package loaded mid-file defines once per process and never removes (graceful-fs's
-   * queue, undici's dispatchers, signal-exit's emitter) is not a leak and is not returned.
+   * queue, undici's dispatchers, signal-exit's emitter, temp-dir's resolved directory) is not a leak and is
+   * not returned.
    *
    * Property order is not part of the contract. A key that was deleted and restored is re-added
    * after every key that was never deleted (a property cannot be inserted in the middle), so it
