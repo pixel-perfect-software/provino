@@ -2,7 +2,8 @@
 // trees (`env/process-*`): every file gets its own copy (`orchestrator.processObject:
 // 'per-file'`), so a listener or an `env` change one file makes never reaches the next file in the
 // worker, an `exit` listener never runs, and a setup file that adds an `exit` listener per file
-// never passes Node's limit of 10. Each recorded test's title holds what its file saw, so equal
+// never passes Node's limit of 10, and a module that asks for the builtin `process` (`require`
+// or `import`, with or without `node:`) gets that file's copy. Each recorded test's title holds what its file saw, so equal
 // titles and statuses are equal observations.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -18,16 +19,11 @@ async function captured(root: string, path: string): Promise<string | null> {
 
 /**
  * What Provino does not reproduce yet in `env/process-identity`, each the recorded title and the
- * one Provino gives (follow-ups, not built here): jest-runtime serves the file's `process` for
- * `require('process')`, where the loader serves the worker's; and jest-util's copy reads
+ * one Provino gives (a follow-up, not built here): jest-util's copy reads
  * `features.require_module` as `false`, where Provino's keeps the worker's value.
  */
 const DECLARED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'env/process-identity': {
-    "identity.test.ts::require('process') is process: true":
-      "identity.test.ts::require('process') is process: false",
-    "identity.test.ts::require('node:process') is process: true":
-      "identity.test.ts::require('node:process') is process: false",
     'identity.test.ts::process.features.require_module: false': `identity.test.ts::process.features.require_module: ${String(
       (process.features as { require_module?: boolean }).require_module,
     )}`,
@@ -89,6 +85,10 @@ describe("a test file's process under provino jest, against Jest 30.5.2", () => 
       'a file’s uncaughtException listener is not called; the runner charges the test',
     ],
     ['env/process-identity', 'the global, getBuiltinModule and send are the file’s copy'],
+    [
+      'env/process-builtin-per-file',
+      'a module that requires or imports the builtin process gets its file’s copy, in each file of the worker',
+    ],
   ] as const) {
     it(`${id}: ${title}`, async () => {
       const run = await runRecorded(id)

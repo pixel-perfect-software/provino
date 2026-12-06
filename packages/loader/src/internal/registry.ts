@@ -16,6 +16,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createRequire, isBuiltin } from 'node:module'
 import { dirname, isAbsolute } from 'node:path'
+import workerProcess from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { inspect } from 'node:util'
 import type {
@@ -81,6 +82,23 @@ type Inlined = false | 'mocks' | 'kept'
 
 /** The served modules of a dialect that serves none. */
 const NO_MODULES: readonly string[] = []
+
+/** The builtin `process`, as both of its specifiers (`process`, `node:process`) resolve. */
+const PROCESS_ID = 'node:process'
+
+/**
+ * The running file's own `process`, when `target` is the builtin and the file's global holds a
+ * `process` that is not the worker's (an environment installs a copy there for each file under
+ * `orchestrator.processObject: 'per-file'`); `undefined` otherwise, and the builtin is served as
+ * any other, once per worker. Read at each edge, as a module's scope bindings read the global, so a
+ * module evaluated in a file gets that file's copy and no file's copy is kept for the next.
+ */
+function fileProcessOf(target: Found): object | undefined {
+  if (target.kind !== 'builtin' || target.id !== PROCESS_ID) return undefined
+  const global: unknown = Reflect.get(globalThis, 'process')
+  if (global === workerProcess || typeof global !== 'object' || global === null) return undefined
+  return global
+}
 
 interface Instance {
   status: 'evaluating' | 'done' | 'errored'
@@ -886,8 +904,13 @@ export class Registry {
 
   // ---- externals ----
 
-  /** An external's natively required value, shared by the worker (`require`, or the builtin). */
+  /**
+   * An external's natively required value, shared by the worker (`require`, or the builtin), but for
+   * the builtin `process` of a file whose global holds its own copy (`fileProcessOf`).
+   */
   #requireExternal(target: Found): unknown {
+    const fileProcess = fileProcessOf(target)
+    if (fileProcess !== undefined) return fileProcess
     const key = externalKey(target)
     const state = this.#state
     if (state.required.has(key)) return state.required.get(key)
@@ -975,8 +998,14 @@ export class Registry {
     return linkAsync(this.#state, record, this.#firstLoad)
   }
 
-  /** What an `import` of an external sees, synchronously: Node's namespace when preloaded, else the interop over `require`. */
+  /**
+   * What an `import` of an external sees, synchronously: Node's namespace when preloaded, else the
+   * interop over `require`. The builtin `process` of a file with its own copy is that copy's
+   * namespace (`default` and each own key, as Node's has the worker's), one per copy.
+   */
   #externalImport(target: Found): object {
+    const fileProcess = fileProcessOf(target)
+    if (fileProcess !== undefined) return cjsNamespace(fileProcess, this.#interop, this.#cache)
     if (this.#interop === 'node') {
       const native = this.#state.externals.get(externalKey(target))
       if (native !== undefined) return native
