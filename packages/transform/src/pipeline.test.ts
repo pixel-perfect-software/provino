@@ -8,7 +8,7 @@ import type { HoistPolicy, TransformRequest } from '@provino/types'
 import { afterAll, test } from 'provino'
 import { composeMaps } from './internal/maps.ts'
 import type { HostedSource, JestHost } from './jest-host/index.ts'
-import { toModuleRunner } from './module-runner.ts'
+import { toModuleRunner, usesModuleRunnerForm } from './module-runner.ts'
 import { createPipeline, type PipelineOptions } from './pipeline.ts'
 
 const roots: string[] = []
@@ -172,6 +172,26 @@ test('a file with no module syntax is cjs when it uses require, module or export
   )
   assert.equal(format("import('./x.js')\n"), 'unknown')
   assert.equal(format('export const a = 1\nmodule.exports = 2\n'), 'esm')
+})
+
+test('import() with a computed specifier counts as a dynamic import, with no import record', () => {
+  const root = writeTree({})
+  const pipeline = createPipeline(options(root))
+  const record = (source: string) => pipeline.transform(request(join(root, 'dyn.js'), source))
+  const computed = record("const name = 'x'\nglobalThis.p = import(`./${name}.js`)\n")
+  assert.equal(computed.hasDynamicImport, true)
+  assert.deepEqual(computed.imports, [])
+  // A file whose only module syntax is a computed import() runs in module form, as a literal one does.
+  assert.equal(computed.format, 'unknown')
+  assert.equal(usesModuleRunnerForm(computed), true)
+  const commonJs = record(
+    "const { join } = require('node:path')\nexports.load = (u) => import(u)\n",
+  )
+  assert.equal(commonJs.format, 'cjs')
+  assert.equal(commonJs.hasDynamicImport, true)
+  assert.equal(usesModuleRunnerForm(commonJs), false)
+  const none = record("exports.a = 'import(x)'\n// import(y)\n")
+  assert.equal(none.hasDynamicImport, false)
 })
 
 test('top-level await is found at the top level only', () => {

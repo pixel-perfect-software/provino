@@ -1,6 +1,6 @@
 // The public API of @provino/transform/v8cache (T3.7).
 
-import type { Script } from 'node:vm'
+import type { Script, ScriptOptions } from 'node:vm'
 import {
   type CacheMode,
   cacheModeFor,
@@ -84,7 +84,16 @@ expectTypeOf<V8PackScriptOptions>().toEqualTypeOf<{
   readonly filename: string
   readonly lineOffset?: number
   readonly columnOffset?: number
+  readonly importModuleDynamically?: ScriptOptions['importModuleDynamically']
 }>()
+pack.compile('1', {
+  filename: 'a.js',
+  importModuleDynamically: async () => {
+    throw new Error('no module')
+  },
+})
+// @ts-expect-error: the callback is Node's, not a specifier
+pack.compile('1', { filename: 'a.js', importModuleDynamically: './x.js' })
 // @ts-expect-error: the filename is required (the key is the code, the filename and the offsets)
 pack.compile('1', {})
 expectTypeOf(pack.pending).toBeNumber()

@@ -20,7 +20,7 @@ import type {
 } from '@provino/types'
 
 /** The entry format. Another version reads as a miss. */
-const VERSION = 2
+const VERSION = 3
 
 /** What a part an entry lacks (no map, no runner form) writes. */
 const EMPTY = Buffer.alloc(0)
@@ -78,6 +78,7 @@ interface Header {
   readonly imports: readonly ImportRecord[]
   readonly staticMocks: readonly StaticMockCall[]
   readonly hasTopLevelAwait: boolean
+  readonly hasDynamicImport: boolean
   readonly lateDeps: readonly string[]
   readonly diagnostics: readonly TransformDiagnostic[]
   /** The runner form (B20, Q3), after the map: its code's length, its edits' JSON length, its deps. */
@@ -122,6 +123,7 @@ function isHeader(value: unknown): value is Header {
     typeof header.codeBytes === 'number' &&
     typeof header.mapBytes === 'number' &&
     typeof header.hasTopLevelAwait === 'boolean' &&
+    typeof header.hasDynamicImport === 'boolean' &&
     typeof header.format === 'string' &&
     Array.isArray(header.imports) &&
     Array.isArray(header.staticMocks) &&
@@ -217,6 +219,7 @@ export function createTransformCache(dir: string): TransformCache {
           imports: header.imports,
           staticMocks: header.staticMocks,
           hasTopLevelAwait: header.hasTopLevelAwait,
+          hasDynamicImport: header.hasDynamicImport,
           lateDeps: header.lateDeps,
           diagnostics: header.diagnostics,
           cacheKey: key,
@@ -255,6 +258,7 @@ export function createTransformCache(dir: string): TransformCache {
           imports: record.imports,
           staticMocks: record.staticMocks,
           hasTopLevelAwait: record.hasTopLevelAwait,
+          hasDynamicImport: record.hasDynamicImport,
           lateDeps: record.lateDeps,
           diagnostics: record.diagnostics,
           runner:

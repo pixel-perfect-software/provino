@@ -91,6 +91,12 @@ export const createLoader: CreateLoader = (options) => {
       registryOptions.moduleMocks?.({ loadActual, resolver: mockResolver, conditions }) ?? null
     const context: FileContext = { mocks, scope: registryOptions.moduleScope ?? null }
     registry.context = context
+    // An `import()` no rewrite saw (in `eval` or `new Function`) loads through this file's
+    // registry when the file's async context makes it, even after the file ended
+    // (`internal/dynamic-import.ts`).
+    const leaveDynamicImports =
+      state.dynamicImports?.enterFile((specifier, from) => registry.importFrom(specifier, from)) ??
+      null
     // The shared registry outlives the file: it counts what this file asks for (`loadedModules`).
     if (registryOptions.tier === 'none') registry.beginFile()
     /**
@@ -193,6 +199,7 @@ export const createLoader: CreateLoader = (options) => {
       dispose: () => {
         // A record that already existed never took it.
         state.entrySources.delete(testFile)
+        leaveDynamicImports?.()
         mocks?.dispose()
         // What the file inlined, for its report; under `none` the instances go too, so the next
         // file sees the shared module.
