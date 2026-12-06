@@ -117,13 +117,13 @@ interface Loaded {
   readonly rejected: readonly (boolean | null)[]
 }
 
-function load(root: string, dir: string): Loaded {
+function load(root: string, dir: string, nodeFlags: readonly string[] = []): Loaded {
   const env = { ...process.env }
   // `node --test` marks its children; this one is not a test.
   delete env.NODE_TEST_CONTEXT
   const run = spawnSync(
     process.execPath,
-    ['--conditions=provino-source', '--input-type=module', '-e', CHILD, root, dir],
+    [...nodeFlags, '--conditions=provino-source', '--input-type=module', '-e', CHILD, root, dir],
     { cwd: join(here, '..'), encoding: 'utf8', timeout: 60_000, env },
   )
   assert.equal(run.status, 0, `the child failed (${run.status}): ${run.stderr}`)
@@ -153,6 +153,24 @@ test('a warm worker compiles every wrapper from the code cache, and V8 accepts e
   // `false`, not `null`: V8 was given each script's data and took it.
   assert.deepEqual(warm.rejected, Array(SCRIPTS).fill(false))
   assert.equal(packs(dir).length, 1)
+})
+
+test('an entry written without an import callback is taken by a script compiled with one, and back', () => {
+  // Under --experimental-vm-modules every wrapper is compiled with the worker's import callback
+  // (`internal/dynamic-import.ts`); V8's data is the same text's either way.
+  const VM_MODULES = ['--experimental-vm-modules', '--no-warnings']
+  for (const [writer, reader] of [
+    [[], VM_MODULES],
+    [VM_MODULES, []],
+  ] as const) {
+    const root = writeTree(graph(MODULES))
+    const dir = tempDir('provino-code-cache-dir-')
+    assert.equal(load(root, dir, writer).stats.written, SCRIPTS)
+    const warm = load(root, dir, reader)
+    assert.equal(warm.value, graphValue(MODULES))
+    assert.equal(warm.stats.hits, SCRIPTS)
+    assert.deepEqual(warm.rejected, Array(SCRIPTS).fill(false))
+  }
 })
 
 test('an edited module misses alone, even at the same length; the others still hit', () => {

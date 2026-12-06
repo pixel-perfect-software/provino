@@ -91,6 +91,11 @@ export const createLoader: CreateLoader = (options) => {
       registryOptions.moduleMocks?.({ loadActual, resolver: mockResolver, conditions }) ?? null
     const context: FileContext = { mocks, scope: registryOptions.moduleScope ?? null }
     registry.context = context
+    // An `import()` no rewrite saw (in `eval` or `new Function`) loads through this file's
+    // registry from now on (`internal/dynamic-import.ts`).
+    if (state.dynamicImports !== null) {
+      state.dynamicImports.importer = (specifier, from) => registry.importFrom(specifier, from)
+    }
     // The shared registry outlives the file: it counts what this file asks for (`loadedModules`).
     if (registryOptions.tier === 'none') registry.beginFile()
     /**
