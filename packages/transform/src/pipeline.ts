@@ -301,16 +301,6 @@ export const createPipeline: CreatePipeline = (options) => {
   })
   const cache = options.cache === false ? undefined : createTransformCache(options.cache.dir)
   /**
-   * The hoist policy for a hosted rule that doesn't check its mock factories (its `checksMockFactories`
-   * is false): the same rules, with every factory reference allowed. Made once, so the prefilter's
-   * per-policy cache keeps one entry for it.
-   */
-  const uncheckedHoist: HoistPolicy | null =
-    options.hoist === null || options.hoist.factoryReferences === 'allow'
-      ? options.hoist
-      : { ...options.hoist, factoryReferences: 'allow' }
-
-  /**
    * The entry key of a hosted file: the pipeline, the file, its role and the transformer's own key
    * (without one, as in Jest, the content).
    */
@@ -380,12 +370,12 @@ export const createPipeline: CreatePipeline = (options) => {
 
   /**
    * The record for a file a user transformer produced (T3.8). The output is what Jest would run
-   * (CommonJS: `supportsStaticESM` is false), so the format comes from its own syntax. Our hoister
-   * runs on it unless the output carries one of the host's markers: a transformer that hoisted
-   * leaves nothing to move, so the calls stay once, in the order it wrote them. It checks the
-   * factories only when the rule says its transformer does (`checksMockFactories`): Jest raises
-   * the out-of-scope error from babel-plugin-jest-hoist alone, so a transformer that hoists without
-   * it (`@swc/jest`, ts-jest) runs a factory that reads `window` or any other outside name.
+   * (CommonJS: `supportsStaticESM` is false), so the format comes from its own syntax. It runs as
+   * written: Jest's ScriptTransformer moves no mock call after a transformer (babel-jest hoists
+   * inside its own transform, as do ts-jest and `@swc/jest`, and a transformer that doesn't hoist
+   * leaves every call where it wrote it), so our hoister never runs here. The output has no static
+   * mocks and no late imports, and a factory is checked only by a transformer that checks it
+   * (babel-plugin-jest-hoist's out-of-scope error, raised inside babel-jest).
    */
   function hostedRecord(
     request: TransformRequest,
@@ -404,17 +394,7 @@ export const createPipeline: CreatePipeline = (options) => {
     const instrumented = source.canInstrument
       ? source.code
       : applyInstrument(source.code, request, maps, diagnostics)
-    const alreadyHoisted = host.hoistedMarkers.some((marker) => instrumented.includes(marker))
-    const { code, staticMocks, lateDeps } = alreadyHoisted
-      ? { code: instrumented, staticMocks: [], lateDeps: [] }
-      : applyHoist(
-          instrumented,
-          request,
-          request.source,
-          maps,
-          diagnostics,
-          source.checksMockFactories ? options.hoist : uncheckedHoist,
-        )
+    const code = instrumented
     const lang = /\.[cm]?[jt]sx$/.test(filename) ? 'jsx' : 'js'
     const facts = moduleFacts(filename, code, lang, 'unambiguous')
     const format = formatOf(facts, false)
@@ -424,14 +404,39 @@ export const createPipeline: CreatePipeline = (options) => {
       map: source.map === null ? null : composeMaps(maps),
       format,
       imports: facts.imports,
-      staticMocks,
+      staticMocks: [],
       hasTopLevelAwait: facts.hasTopLevelAwait,
       hasDynamicImport: facts.hasDynamicImport,
-      lateDeps,
+      lateDeps: [],
       diagnostics,
       cacheKey,
       fromCache: false,
     } satisfies TransformRecord
+  }
+
+  /**
+   * A file no transform takes, with an extension no route knows (a required `.snap` file, a
+   * `.conf` file), runs as written, as CommonJS: Jest's ScriptTransformer passes such a file
+   * through unchanged and wraps it as a CommonJS module, and Node loads an unknown extension as
+   * `.js`. A project file a transform would take keeps `TRANSFORM_UNSUPPORTED_FILE`. Nothing is
+   * instrumented, hoisted or cached; its `require` calls are still read for the graph.
+   */
+  function asWritten(request: TransformRequest): TransformRecord {
+    const { filename, source } = request
+    const facts = moduleFacts(filename, source, 'js', 'commonjs')
+    return {
+      code: source,
+      map: null,
+      format: 'cjs',
+      imports: facts.imports,
+      staticMocks: [],
+      hasTopLevelAwait: false,
+      hasDynamicImport: facts.hasDynamicImport,
+      lateDeps: [],
+      diagnostics: [],
+      cacheKey: hashParts([fingerprint, filename, 'as-written', source]),
+      fromCache: false,
+    }
   }
 
   function instrumenterMissing(): TransformError {
@@ -512,6 +517,7 @@ export const createPipeline: CreatePipeline = (options) => {
 
   function transformOxc(request: TransformRequest): TransformRecord {
     const found = route(request.filename)
+    if (found === null && request.role === 'dependency') return asWritten(request)
     if (found === null) {
       throw new TransformError(
         'TRANSFORM_UNSUPPORTED_FILE',

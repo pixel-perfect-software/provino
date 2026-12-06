@@ -474,26 +474,72 @@ const OUT_OF_SCOPE_SOURCE = [
   '',
 ].join('\n')
 
-test("a hosted rule that doesn't check factories hoists, and allows any reference in them", () => {
+for (const checksMockFactories of [false, true]) {
+  test(`a hosted transformer's output runs as written: nothing moves or is checked (checksMockFactories ${checksMockFactories})`, () => {
+    const root = writeTree({})
+    const host = hoistingHost(checksMockFactories)
+    const record = createPipeline(options(root, { hoist: HOIST, transformers: host })).transform(
+      request(join(root, 'a.test.tsx'), OUT_OF_SCOPE_SOURCE, { role: 'test' }),
+    )
+    assert.equal(record.code, host.transform(request(join(root, 'a.test.tsx'), ''), null).code)
+    assert.deepEqual(record.diagnostics, [])
+    assert.deepEqual(record.staticMocks, [])
+    assert.deepEqual(record.lateDeps, [])
+    assert.equal(record.format, 'cjs')
+  })
+}
+
+test('a hosted transformer that does not hoist keeps a require above jest.mock where it is', () => {
   const root = writeTree({})
-  const record = createPipeline(
-    options(root, { hoist: HOIST, transformers: hoistingHost(false) }),
-  ).transform(request(join(root, 'a.test.tsx'), OUT_OF_SCOPE_SOURCE, { role: 'test' }))
-  assert.deepEqual(record.diagnostics, [])
+  const code = [
+    "const early = require('./dep')",
+    "jest.mock('./dep', () => ({ mocked: true }))",
+    "const late = require('./dep')",
+    '',
+  ].join('\n')
+  const hosted: HostedSource = {
+    code,
+    map: null,
+    transformerCacheKey: null,
+    canInstrument: false,
+    checksMockFactories: false,
+  }
+  const host: JestHost = {
+    handles: (filename) => filename.endsWith('.tsx'),
+    cacheKey: () => null,
+    cacheKeyAsync: () => Promise.resolve(null),
+    transform: () => hosted,
+    transformAsync: () => Promise.resolve(hosted),
+    fingerprint: 'fp-identity',
+    hoistedMarkers: [],
+  }
+  const record = createPipeline(options(root, { hoist: HOIST, transformers: host })).transform(
+    request(join(root, 'a.test.tsx'), code, { role: 'test' }),
+  )
+  assert.equal(record.code, code)
   assert.deepEqual(
-    record.staticMocks.map((mock) => mock.specifier),
-    ['./location'],
+    record.imports.map((entry) => entry.specifier),
+    ['./dep', './dep'],
   )
 })
 
-test('a hosted rule that checks factories reports a reference the policy refuses', () => {
+test('a dependency with an extension no route knows runs as written, as CommonJS', () => {
   const root = writeTree({})
-  const record = createPipeline(
-    options(root, { hoist: HOIST, transformers: hoistingHost(true) }),
-  ).transform(request(join(root, 'a.test.tsx'), OUT_OF_SCOPE_SOURCE, { role: 'test' }))
+  const source = 'exports[`a 1`] = `"one"`;\nmodule.exports.helper = require(\'./helper\')\n'
+  const pipeline = createPipeline(options(root))
+  const record = pipeline.transform(
+    request(join(root, 'stored.snap'), source, { role: 'dependency' }),
+  )
+  assert.equal(record.code, source)
+  assert.equal(record.format, 'cjs')
+  assert.deepEqual(record.diagnostics, [])
   assert.deepEqual(
-    record.diagnostics.map(({ code, message }) => ({ code, message })),
-    [{ code: 'HOIST_FACTORY_OUT_OF_SCOPE', message: 'jest.mock factory references window' }],
+    record.imports.map((entry) => entry.specifier),
+    ['./helper'],
+  )
+  assert.throws(
+    () => pipeline.transform(request(join(root, 'stored.snap'), source, { role: 'test' })),
+    { code: 'TRANSFORM_UNSUPPORTED_FILE' },
   )
 })
 
