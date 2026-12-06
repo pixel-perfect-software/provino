@@ -6,6 +6,8 @@ The module resolver (Track 3, T3.2): `createResolver` over `oxc-resolver`, the J
 
 **Core modules and a custom `resolver` (B31 P3).** With `custom` set, a specifier that is a Node builtin (`isBuiltin`: `fs`, `node:fs`, `node:test`) and that no mapper rule matched resolves to `builtin` without calling the resolver, as jest-runtime's `requireModule` (`build/index.js` L290) does through jest-resolve's `isCoreModule` (L1048-L1055: `isBuiltin` and no `moduleNameMapper` regex matches). A rule that matches the name keeps it going through the resolver. Held by `jest-resolve.test.ts` and the `resolve/core-before-resolver` golden. Speed and compat coincide: it skips a call.
 
+**Package fallback (B31 P3, D260).** `ResolverOptions.fallbackPackages` (name → absolute directory; the Jest reader's haste packages) is tried only when a specifier that no mapper took resolves to `not-found` (after `modulePaths` and a custom `resolver`): the first `/`-segment is looked up, and `<directory>/<rest>` goes through the same resolution as a path, so the package's `exports` play no part and `name` alone is the directory's `main`/`index`. A scoped name never matches (jest-resolve's `_getHasteModulePath` splits the same way). A miss returns the original `not-found`. No map, no cost; the map is in the fingerprint. `resolver.test.ts` holds it.
+
 ## The corpus bench (`pnpm bench:resolve`)
 
 `bench/resolve-corpus.ts` asks Node's own ESM resolution and Provino's resolver the same requests and compares the answers. The bar is at least 531 compared requests and an agreement of at least 529/531; `--max-warm-us 15` adds the warm timing bar. Its pieces are in `bench/requests.ts` (tests: `bench/requests.test.ts`, run by `pnpm test --filter @provino/resolver`).

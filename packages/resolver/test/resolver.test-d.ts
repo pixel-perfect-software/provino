@@ -15,5 +15,8 @@ expectTypeOf<ResolverError['code']>().toEqualTypeOf<ResolverErrorCode>()
 createResolver({ root: '/', mappers: [] })
 // @ts-expect-error not a call kind
 resolver.resolve('x', { importer: '/a.ts', kind: 'load', conditions: [] })
+createResolver({ root: '/', mappers: [], extensions: [], fallbackPackages: { foo: '/foo' } })
+// @ts-expect-error a package's directory is a string
+createResolver({ root: '/', mappers: [], extensions: [], fallbackPackages: { foo: 1 } })
 // @ts-expect-error exactOptionalPropertyTypes: tsconfig is omitted, not undefined
 createResolver({ root: '/', mappers: [], extensions: [], tsconfig: undefined })

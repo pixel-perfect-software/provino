@@ -102,6 +102,12 @@ export interface NeutralResolution {
   readonly moduleDirectories?: readonly string[]
   /** Absolute directories. */
   readonly modulePaths?: readonly string[]
+  /**
+   * Package directories by package name (absolute), tried only after a bare specifier misses:
+   * `name/rest` resolves `<directory>/rest` (and `name` the directory itself), ignoring the
+   * package's `exports`. Absent or empty: none.
+   */
+  readonly fallbackPackages?: Readonly<Record<string, string>>
   /** Extensions whose files run as ES modules beyond `.mjs` and a module package's `.js` (Jest's `extensionsToTreatAsEsm`). */
   readonly esmExtensions?: readonly string[]
   /** An absolute path to a custom resolver module (Jest's `resolver`). */

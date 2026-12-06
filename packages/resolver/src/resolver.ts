@@ -1,7 +1,8 @@
 // T3.2: the resolver core over oxc-resolver (Track 3 R3). Dialect mappers run first, then one
 // shared-cache `ResolverFactory` clone per condition list. T3.3 adds Jest's `modulePaths` retry
 // (absolute directories searched after the `node_modules` walk-up misses) and the custom
-// `resolver` module, called with Jest's `(path, { basedir, ... })` shape.
+// `resolver` module, called with Jest's `(path, { basedir, ... })` shape, and the fallback to named
+// package directories after a miss (Jest's haste packages).
 import { createHash } from 'node:crypto'
 import { builtinModules, isBuiltin } from 'node:module'
 import { dirname, extname, join } from 'node:path'
@@ -276,6 +277,7 @@ export const createResolver: CreateResolver = (options) => {
         base,
         mappers: options.mappers.map((mapper) => mapper.id),
         modulePaths,
+        fallbackPackages: options.fallbackPackages ?? null,
         custom: customSync === null ? null : String(customSync),
       }),
     )
@@ -287,6 +289,26 @@ export const createResolver: CreateResolver = (options) => {
       ? resolveDirect
       : (specifier: string, context: ResolveContext): ResolveResult =>
           resolveCustom(customSync, specifier, context)
+
+  /**
+   * The package directories a miss falls back to (Jest's haste packages): `name/rest` is
+   * `<directory>/rest`, resolved as a path, so the package's `exports` play no part. Only the
+   * first segment is looked up, so a scoped name never matches (jest-resolve 30.5's
+   * `_getHasteModulePath` splits on `/` the same way).
+   */
+  const fallbackPackages = new Map(Object.entries(options.fallbackPackages ?? {}))
+  function resolveFallback(
+    specifier: string,
+    context: ResolveContext,
+    missed: ResolveResult,
+  ): ResolveResult {
+    const parts = specifier.split('/')
+    const first = parts.shift()
+    const directory = first === undefined ? undefined : fallbackPackages.get(first)
+    if (directory === undefined) return missed
+    const result = resolveFinal(join(directory, ...parts), context)
+    return result.type === 'file' ? result : missed
+  }
 
   const resolver: Resolver = {
     resolve(specifier, context) {
@@ -323,7 +345,10 @@ export const createResolver: CreateResolver = (options) => {
           id: `node:${specifier.startsWith('node:') ? specifier.slice(5) : specifier}`,
         }
       }
-      return resolveFinal(specifier, context)
+      const result = resolveFinal(specifier, context)
+      return result.type === 'not-found' && fallbackPackages.size > 0
+        ? resolveFallback(specifier, context, result)
+        : result
     },
     invalidate() {
       // oxc-resolver can only clear its whole cache, which every clone shares.
