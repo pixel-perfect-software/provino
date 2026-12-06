@@ -403,6 +403,7 @@ function openRegistries(
   worker: Booted,
   job: FileJob,
   forMocks: MockRegistry,
+  fileProcess?: FileProcess,
 ): { registry: FileRegistry; moduleMocks: ModuleMockRegistry; pragmas: Pragmas } {
   // The file's bytes are read once: its docblock here, and the loader evaluates this text.
   const { pragmas, source } = readFilePragmas(job.file)
@@ -427,6 +428,7 @@ function openRegistries(
     moduleMocks: buildModuleMocks,
     ...(source === undefined ? {} : { entrySource: source }),
     ...(worker.moduleScope === undefined ? {} : { moduleScope: worker.moduleScope }),
+    ...(fileProcess === undefined ? {} : { fileProcess: readFileProcess(fileProcess) }),
   })
   if (built.moduleMocks === undefined) {
     opened.dispose()
@@ -436,6 +438,31 @@ function openRegistries(
 }
 
 const noop = (): void => {}
+
+/**
+ * The file's own `process` under `orchestrator.processObject: 'per-file'`: empty until its
+ * environment has installed the copy on the global, which the runner then notes here for the
+ * loader to serve as the builtin `process` (`FileRegistryOptions.fileProcess`).
+ */
+interface FileProcess {
+  value: object | undefined
+}
+
+/**
+ * The `process` the file's environment installed on the global, when it is not the worker's own
+ * (an environment that installs no copy leaves the builtin the worker's).
+ */
+function installedProcess(): object | undefined {
+  const installed: unknown = Reflect.get(globalThis, 'process')
+  return installed !== process && typeof installed === 'object' && installed !== null
+    ? installed
+    : undefined
+}
+
+/** The loader's reader of `holder`. Module-level, as `openRegistries` is, so it keeps only the holder. */
+function readFileProcess(holder: FileProcess): () => object | undefined {
+  return () => holder.value
+}
 
 /** The slot values installed since `found` was taken (none when boot never began). */
 function ownSlotValues(found: readonly unknown[] | undefined): readonly unknown[] {
@@ -1297,7 +1324,13 @@ export function createRuntimeRunner(): WorkerRunner {
       // everything is kept) the worker's own, made for the first file and disposed in `stop`.
       const mocks = worker.workerMocks ?? createMockRegistry()
       // Throws for the tier `realm` (the loader's LOADER_NOT_IMPLEMENTED), with nothing set up yet.
-      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks)
+      // Under `per-file` the loader serves the copy the environment installs as the builtin `process`;
+      // under `shared` it hands none, so a stub of the global never reaches `import 'node:process'`.
+      const fileProcess: FileProcess | undefined =
+        worker.modules.policy.orchestrator.processObject === 'per-file'
+          ? { value: undefined }
+          : undefined
+      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks, fileProcess)
       if (worker.scope === 'worker') worker.workerMocks = mocks
       let instance: EnvironmentInstance | undefined
       const { globals } = worker
@@ -1323,6 +1356,7 @@ export function createRuntimeRunner(): WorkerRunner {
       try {
         const set = await setUpEnvironment(worker, context, pragmas)
         instance = set.instance
+        if (fileProcess !== undefined) fileProcess.value = installedProcess()
         thisFile.environment = instance
         environmentName = set.name
         // A window (the wrappers are on the global once the worker's first window file, or its

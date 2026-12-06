@@ -89,7 +89,11 @@ export const createLoader: CreateLoader = (options) => {
     }
     const mocks: ModuleMockRegistry | null =
       registryOptions.moduleMocks?.({ loadActual, resolver: mockResolver, conditions }) ?? null
-    const context: FileContext = { mocks, scope: registryOptions.moduleScope ?? null }
+    const context: FileContext = {
+      mocks,
+      scope: registryOptions.moduleScope ?? null,
+      process: registryOptions.fileProcess ?? null,
+    }
     registry.context = context
     // The shared registry outlives the file: it counts what this file asks for (`loadedModules`).
     if (registryOptions.tier === 'none') registry.beginFile()
