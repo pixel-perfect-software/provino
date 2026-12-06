@@ -1,0 +1,17 @@
+{
+  "description": "Whose `AbortController` and `AbortSignal` a jsdom file has, and whether a signal that has a listener equals a fresh one under `toEqual` (a test that compares a request's signal with `new AbortController().signal`). Each title holds what the test saw. Node's signal keeps its listeners under enumerable symbol keys, which `equals` compares; jsdom's keeps its state behind one implementation symbol. Also records whether the window's `URL`, `URLSearchParams` and `Headers` are Node's. Under Jest 30.5.2 the global is the window.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "jsdom"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
