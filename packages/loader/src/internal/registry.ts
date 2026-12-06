@@ -49,6 +49,7 @@ import {
   externalKey,
   type FirstLoad,
   type Found,
+  type InlinedHere,
   importServedByHooks,
   linkAsync,
   linkSync,
@@ -848,8 +849,7 @@ export class Registry {
     const served = state.options.moduleScope?.modules ?? NO_MODULES
     const mocks = runner || !policy.mocksReachShared ? null : this.context.mocks
     const diverging = state.diverging
-    // After a reset, and inside an isolated layer, an external is the file's own (D262).
-    const fresh = this.#resetReaches && (this.#wasReset || this.#maps.length > 1)
+    const fresh = this.#freshExternals()
     if (
       !fresh &&
       !seeded &&
@@ -1012,7 +1012,20 @@ export class Registry {
   }
 
   #link(record: ModuleRecord): Promise<void> {
-    return linkAsync(this.#state, record, this.#firstLoad)
+    return linkAsync(this.#state, record, this.#firstLoad, this.#inlinedHere())
+  }
+
+  /** Whether an external is the file's own now: after a reset, and inside an isolated layer (D262). */
+  #freshExternals(): boolean {
+    return this.#resetReaches && (this.#wasReset || this.#maps.length > 1)
+  }
+
+  /**
+   * The externals `#decideInline` inlines for a reset (`#freshExternals`), for the preload, which
+   * must not load them natively first; `undefined` when there are none.
+   */
+  #inlinedHere(): InlinedHere | undefined {
+    return this.#freshExternals() ? this.#state.evaluable : undefined
   }
 
   /**
@@ -1031,7 +1044,7 @@ export class Registry {
   }
 
   async #externalAsync(target: Found): Promise<object> {
-    await preloadAsync(this.#state, target, this.#firstLoad)
+    await preloadAsync(this.#state, target, this.#firstLoad, this.#inlinedHere())
     return this.#externalImport(target)
   }
 

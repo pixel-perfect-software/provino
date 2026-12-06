@@ -3335,3 +3335,40 @@ test('resetReachesExternals with a package already evaluated per file: a reset g
   assert.notEqual(nextCopy, perFile, 'still evaluated per file in the next file')
   assert.equal(nextCopy.bump(), 1)
 })
+
+test('resetReachesExternals under interopDefault node: a package an ES module first imports after a reset is evaluated once, in the file’s registry, never natively first', async () => {
+  const root = writeTree({
+    ...pkg('counts-reset', counted('__rrCount', 'module.exports = { token: {} }\n')),
+    'uses.mjs': "import counted from 'counts-reset'\nexport default counted\n",
+    'isolated.mjs': "import counted from 'counts-reset'\nexport default counted\n",
+    'a.test.js': '',
+  })
+  const loader = loaderFor(root, { resetReachesExternals: true, interopDefault: 'node' })
+  const registry = loader.createFileRegistry(join(root, 'a.test.js'), { tier: 'registry' })
+  try {
+    registry.resetModules()
+    await registry.import(join(root, 'uses.mjs'))
+    assert.equal(Reflect.get(globalThis, '__rrCount'), 1, 'evaluated once after the reset')
+    await registry.isolateModulesAsync(() => registry.import(join(root, 'isolated.mjs')))
+    assert.equal(Reflect.get(globalThis, '__rrCount'), 2, 'and once in the isolated layer')
+  } finally {
+    Reflect.deleteProperty(globalThis, '__rrCount')
+  }
+})
+
+test('resetReachesExternals under interopDefault node: a package whose ES module has top-level await loads after a reset, fresh', async () => {
+  const root = writeTree({
+    ...esmPackage('tla-reset', 'await Promise.resolve()\nexport const token = {}\n'),
+    'uses.mjs': "import * as tla from 'tla-reset'\nexport { tla }\n",
+    'later.mjs': "import * as tla from 'tla-reset'\nexport { tla }\n",
+    'a.test.js': '',
+  })
+  const loader = loaderFor(root, { resetReachesExternals: true, interopDefault: 'node' })
+  const registry = loader.createFileRegistry(join(root, 'a.test.js'), { tier: 'registry' })
+  const before = await registry.import<Tla>(join(root, 'uses.mjs'))
+  registry.resetModules()
+  const linkedBefore = await registry.import<Tla>(join(root, 'uses.mjs'))
+  assert.notEqual(linkedBefore.tla.token, before.tla.token, 'an importer linked before the reset')
+  const linkedAfter = await registry.import<Tla>(join(root, 'later.mjs'))
+  assert.equal(linkedAfter.tla.token, linkedBefore.tla.token, 'one copy until the next reset')
+})

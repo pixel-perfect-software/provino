@@ -1121,9 +1121,15 @@ export async function preloadAsync(
   state: Records,
   target: Target,
   firstLoad: FirstLoad | undefined,
+  inlinedHere: InlinedHere | undefined,
 ): Promise<void> {
   if (target.kind !== 'external' && target.kind !== 'builtin') return
   if (state.options.policy.interopDefault !== 'node') return
+  // So is one the asking registry inlines after a reset (D262): its edge evaluates the file's own
+  // copy, so a native load here would evaluate it once more, or fail on a graph that awaits.
+  if (target.kind === 'external' && inlinedHere !== undefined && inlinedHere(target.path)) {
+    return linkInlinedExternal(state, target.path, firstLoad, inlinedHere)
+  }
   // An external evaluated per file is inlined at its edge, even one an earlier file preloaded (a
   // namespace kept for it is no longer read): a native load here is thrown away. Its records say
   // whether its graph awaits, once what it imports is preloaded.
@@ -1132,13 +1138,13 @@ export async function preloadAsync(
     target.kind === 'external' &&
     state.reevaluate.active.has(target.path)
   ) {
-    return linkInlinedExternal(state, target.path, firstLoad)
+    return linkInlinedExternal(state, target.path, firstLoad, inlinedHere)
   }
   // So is one inlined in every file (a served module, Node's other resolution or a mapping rule in
   // its closure): a native load here would evaluate the copy the edge never takes, or fail on a name
   // only a rule finds.
   if (target.kind === 'external' && inlinedEverywhere(state, target.path)) {
-    return linkInlinedExternal(state, target.path, firstLoad)
+    return linkInlinedExternal(state, target.path, firstLoad, inlinedHere)
   }
   const key = externalKey(target)
   if (state.externals.has(key)) return
@@ -1159,8 +1165,8 @@ function inlinedEverywhere(state: Records, path: string): boolean {
 }
 
 /**
- * Links `path`, an external inlined at its edge (evaluated per file, `active`, or inlined in every
- * file, `inlinedEverywhere`) and so never preloaded, as its edge will link it, with every such
+ * Links `path`, an external inlined at its edge (evaluated per file, `active`, inlined in every
+ * file, `inlinedEverywhere`, or by the asking registry, `inlinedHere`) and so never preloaded, as its edge will link it, with every such
  * external its ES modules import, and preloads the other externals they
  * import (`preloadAsync`), as a user module's link does: so an edge of it to a shared package finds
  * Node's namespace, and a shared package whose graph awaits, in this package or another, is found
@@ -1173,6 +1179,7 @@ async function linkInlinedExternal(
   state: Records,
   path: string,
   firstLoad: FirstLoad | undefined,
+  inlinedHere: InlinedHere | undefined,
 ): Promise<void> {
   const awaiting = state.reevaluate.awaitingExternals
   const walked: ModuleRecord[] = []
@@ -1192,11 +1199,12 @@ async function linkInlinedExternal(
       if (target.kind !== 'external') continue
       if (
         (firstLoad !== undefined && state.reevaluate.active.has(target.path)) ||
-        inlinedEverywhere(state, target.path)
+        inlinedEverywhere(state, target.path) ||
+        (inlinedHere !== undefined && inlinedHere(target.path))
       ) {
         stack.push(target.path)
       } else {
-        await preloadAsync(state, target, firstLoad)
+        await preloadAsync(state, target, firstLoad, inlinedHere)
       }
     }
   }
@@ -1244,6 +1252,14 @@ function dirtyIfAwaiting(state: Records, record: ModuleRecord, target: Target): 
 export type FirstLoad = (path: string) => void
 
 /**
+ * The externals the registry that links inlines at their edges for a reason of its own, which the
+ * worker-wide records can't see (`resetReachesExternals` after a reset or in an isolated layer,
+ * D262), passed to `linkAsync` and `preloadAsync`; `undefined` when there are none. Each is
+ * linked as its edge will take it (`linkInlinedExternal`), never preloaded natively.
+ */
+export type InlinedHere = (path: string) => boolean
+
+/**
  * One dep of `record` at link time: its target, with a user module transformed (and queued on
  * `stack`) or, when it doesn't transform, recorded `failed`. A mocked module is never evaluated,
  * so its transform error only matters if the edge decides on the real module.
@@ -1281,24 +1297,58 @@ export async function linkAsync(
   state: Records,
   root: ModuleRecord,
   firstLoad: FirstLoad | undefined,
+  inlinedHere: InlinedHere | undefined,
 ): Promise<void> {
   const host = state.host
   const stack = [root]
+  // Under `inlinedHere` a module linked before (by an earlier load, when its externals were
+  // shared) still has each edge to an external now inlined linked as the edge will take it.
+  const relinked = inlinedHere === undefined ? null : new Set<ModuleRecord>()
   while (stack.length > 0) {
     const record = stack.pop()
-    if (record === undefined || record.linked) continue
+    if (record === undefined) continue
+    if (record.linked) {
+      if (relinked !== null && inlinedHere !== undefined && !relinked.has(record)) {
+        relinked.add(record)
+        await relinkInlined(state, record, stack, firstLoad, inlinedHere)
+      }
+      continue
+    }
+    relinked?.add(record)
     record.linked = true
     if (host !== null) {
-      await linkHosted(state, host, record, stack, firstLoad)
+      await linkHosted(state, host, record, stack, firstLoad, inlinedHere)
       continue
     }
     for (const specifier of record.deps) {
       const target = linkDep(state, record, specifier, stack)
-      if (record.format === 'esm') await preloadAsync(state, target, firstLoad)
+      if (record.format === 'esm') await preloadAsync(state, target, firstLoad, inlinedHere)
       dirtyIfAwaiting(state, record, target)
     }
   }
   markAsyncGraphs(state)
+}
+
+/**
+ * `linkAsync`'s step for a record linked before: its user deps go on `stack`, and an ES module's
+ * edge to an external `inlinedHere` takes is linked as that edge will take it, so a graph that
+ * awaits behind it marks this module (`dirtyIfAwaiting`).
+ */
+async function relinkInlined(
+  state: Records,
+  record: ModuleRecord,
+  stack: ModuleRecord[],
+  firstLoad: FirstLoad | undefined,
+  inlinedHere: InlinedHere,
+): Promise<void> {
+  for (const target of record.resolved.values()) {
+    if (target.kind === 'user') {
+      stack.push(recordFor(state, target.id, false))
+    } else if (record.format === 'esm' && target.kind === 'external' && inlinedHere(target.path)) {
+      await linkInlinedExternal(state, target.path, firstLoad, inlinedHere)
+      dirtyIfAwaiting(state, record, target)
+    }
+  }
 }
 
 /**
@@ -1313,13 +1363,14 @@ async function linkHosted(
   record: ModuleRecord,
   stack: ModuleRecord[],
   firstLoad: FirstLoad | undefined,
+  inlinedHere: InlinedHere | undefined,
 ): Promise<void> {
   const esm = record.format === 'esm'
   try {
     for (const specifier of record.deps) {
       if (esm) await prepareHosted(state, host, specifier, record.path)
       const target = linkDep(state, record, specifier, stack)
-      if (esm) await preloadAsync(state, target, firstLoad)
+      if (esm) await preloadAsync(state, target, firstLoad, inlinedHere)
       dirtyIfAwaiting(state, record, target)
     }
     if (esm)
