@@ -127,6 +127,7 @@ export const EMPTY_RECORD: TransformRecord = {
   lateDeps: [],
   format: 'esm',
   hasTopLevelAwait: false,
+  hasDynamicImport: false,
   cacheKey: '',
   fromCache: false,
 }

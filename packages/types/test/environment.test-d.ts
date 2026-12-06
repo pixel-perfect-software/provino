@@ -104,6 +104,17 @@ report.leakedGlobals.push('y')
 expectTypeOf<
   Parameters<NonNullable<EnvironmentInstance['onTestEvent']>>[0]
 >().toEqualTypeOf<LifecycleEvent>()
+// An environment may name where a registration made while the file runs goes: a suite as the
+// lifecycle events named it, or nothing.
+expectTypeOf<ReturnType<NonNullable<EnvironmentInstance['registrationTarget']>>>().toEqualTypeOf<
+  LifecycleRef | undefined
+>()
+const naming: EnvironmentInstance = {
+  global: globalThis,
+  teardown() {},
+  // @ts-expect-error it names a suite by its ref, not by its name
+  registrationTarget: () => 'later',
+}
 
 const cov: CoverageOptions = {
   thresholds: {

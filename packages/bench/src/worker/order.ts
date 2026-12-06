@@ -72,7 +72,7 @@ const belongsTo = (id: string, fileId: string): boolean =>
 /** The events that name their file. */
 type FileEvent = Extract<
   WorkerEvent,
-  { readonly type: 'file-collect-start' | 'file-collect-end' | 'file-end' }
+  { readonly type: 'file-collect-start' | 'file-collect-end' | 'tasks-added' | 'file-end' }
 >
 
 const hookKey = (event: Extract<WorkerEvent, { readonly type: 'hook-start' | 'hook-end' }>) =>
@@ -166,6 +166,16 @@ export function createOrderChecker(): OrderChecker {
           )
         }
         current.phase = 'running'
+        for (const task of event.tasks) {
+          if (task.type === 'test') current.collected.add(task.id)
+        }
+        return
+      }
+      case 'tasks-added': {
+        const current = ownFile(event)
+        if (current === undefined) return
+        if (current.phase !== 'running')
+          return fail(`tasks-added while the file is ${current.phase}`)
         for (const task of event.tasks) {
           if (task.type === 'test') current.collected.add(task.id)
         }

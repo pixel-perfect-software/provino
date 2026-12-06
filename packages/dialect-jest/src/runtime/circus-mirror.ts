@@ -223,6 +223,18 @@ function isHookType(kind: string): kind is HookType {
   )
 }
 
+/** The mirror: the listener for a file's lifecycle events, and where circus would put a registration now. */
+export interface CircusMirror {
+  (event: LifecycleEvent): void | PromiseLike<void>
+  /**
+   * Where jest-circus would add a test or hook registered now, read from the state the handler
+   * was given (a project's helper may change it while a test runs): with no test running and the
+   * run not started (`eventHandler.ts` L96-L169 refuses otherwise), the suite of
+   * `state.currentDescribeBlock`; else `undefined`.
+   */
+  registrationTarget(): LifecycleRef | undefined
+}
+
 /**
  * The listener for a file's lifecycle events that feeds `handleTestEvent`. One per environment
  * instance; `file-setup` starts a new state, so a worker-scoped environment serves many files.
@@ -230,9 +242,11 @@ function isHookType(kind: string): kind is HookType {
 export function createCircusMirror(
   handleTestEvent: HandleTestEvent,
   config: CircusConfig,
-): (event: LifecycleEvent) => void | PromiseLike<void> {
+): CircusMirror {
   let state = createState(config)
   let nodes = new Map<LifecycleRef, DescribeBlock | TestEntry>()
+  /** Each block's suite, the other way round from `nodes`: what `registrationTarget` answers. */
+  let refs = new Map<DescribeBlock, LifecycleRef>()
   /** The hooks the file declared, by the runtime's hook: a hook the runtime added for itself never comes. */
   let declared = new Map<LifecycleHookRef, Hook>()
   /** Each running block's tests and how many errors each had when the block's attempt began (circus's `errorsBeforeAttempt`). */
@@ -364,11 +378,12 @@ export function createCircusMirror(
     })
   }
 
-  return (event) => {
+  const listener = (event: LifecycleEvent): void | PromiseLike<void> => {
     switch (event.type) {
       case 'file-setup': {
         state = createState(config)
         nodes = new Map([[event.root, state.rootDescribeBlock]])
+        refs = new Map([[state.rootDescribeBlock, event.root]])
         declared = new Map()
         attempts = new Map()
         standIns = new Set()
@@ -387,6 +402,7 @@ export function createCircusMirror(
         parent.children.push(made)
         state.currentDescribeBlock = made
         nodes.set(event.ref, made)
+        refs.set(made, event.ref)
         return call({
           name: 'start_describe_definition',
           blockName: made.name,
@@ -597,4 +613,9 @@ export function createCircusMirror(
         return hookEnd(event)
     }
   }
+  const registrationTarget = (): LifecycleRef | undefined => {
+    if (state.currentlyRunningTest !== null || state.hasStarted) return undefined
+    return refs.get(state.currentDescribeBlock)
+  }
+  return Object.assign(listener, { registrationTarget })
 }

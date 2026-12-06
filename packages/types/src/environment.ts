@@ -4,7 +4,7 @@
 // Track 5 owns the real type.
 import type { Context } from 'node:vm'
 import type { JsonValue } from './clone-safe.ts'
-import type { LifecycleEvent } from './runtime/lifecycle.ts'
+import type { LifecycleEvent, LifecycleRef } from './runtime/lifecycle.ts'
 
 /**
  * Which realm an environment's globals live in: the worker's own (`registry` and `none` tiers)
@@ -125,6 +125,13 @@ export interface EnvironmentInstance<G extends object = typeof globalThis> {
   readonly globalReads?: GlobalReadWatch
   /** Jest's `handleTestEvent`: sees every lifecycle event of the file (worker-local; see `LifecycleEvent`). */
   onTestEvent?(event: LifecycleEvent): void | PromiseLike<void>
+  /**
+   * Where a test or hook registered while another test or hook of the file runs goes, as this
+   * environment's own state says: a suite of the file (as the lifecycle events named it) that has
+   * not started yet, which the registration then joins, or `undefined` to leave it to the runtime,
+   * which refuses it. Asked only for a registration the runtime would otherwise refuse.
+   */
+  registrationTarget?(): LifecycleRef | undefined
   /**
    * Puts the global back. Returning nothing means a clean teardown; returning a report means it
    * restored everything it could and names the keys it could not. Throw only for an unexpected

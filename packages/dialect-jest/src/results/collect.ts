@@ -278,6 +278,12 @@ export function createJestResults<Config extends ProjectConfigLike>(
       file.nodes = new Map(event.tasks.map((task) => [task.id, task]))
       file.loadFailed = event.loadFailed === true
     },
+    // Tests added while the file ran: the tree as it is now, so they are listed in their suite.
+    'tasks:added': (info, _event, tree) => {
+      const file = stateOf(info)
+      file.tree = tree
+      file.nodes = new Map(tree.map((task) => [task.id, task]))
+    },
     'task:start': (task) => {
       if (task.type !== 'test') return
       const file = files.get(task.fileId)
