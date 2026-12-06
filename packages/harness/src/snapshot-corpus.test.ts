@@ -89,6 +89,16 @@ const NATIVE_EXCLUDED: Readonly<Record<string, string>> = {
     "DV: Babel reprint. Jest reprints the call with Babel's generator, so an object argument over several lines and the comment inside the call come out laid out again; the native writer puts the template in and leaves the call as written",
   'snapshot/inline-throw-error':
     "DV: Babel reprint. Jest reprints the call with Babel's generator, so the thrown callback's body comes out reindented with a semicolon; the native writer puts the template in and leaves the call as written",
+  'snapshot/newline-names-existing-ci':
+    "D264: Jest 30 escapes a line break in a snapshot key and a native `.snap` keeps it as it is, so the native bytes differ from Jest's by decision",
+  'snapshot/newline-names-mismatch':
+    "D264: Jest 30 escapes a line break in a snapshot key and a native `.snap` keeps it as it is, so the native bytes differ from Jest's by decision",
+  'snapshot/newline-names-skipped':
+    "D264: Jest 30 escapes a line break in a snapshot key and a native `.snap` keeps it as it is, so the native bytes differ from Jest's by decision",
+  'snapshot/newline-names-update':
+    "D264: Jest 30 escapes a line break in a snapshot key and a native `.snap` keeps it as it is, so the native bytes differ from Jest's by decision",
+  'snapshot/newline-names-written':
+    "D264: Jest 30 escapes a line break in a snapshot key and a native `.snap` keeps it as it is, so the native bytes differ from Jest's by decision",
   'snapshot/inline-update':
     "DV: Babel reprint. Jest reprints the call with Babel's generator, so the thrown callback's body comes out reindented with a semicolon; the native writer puts the template in and leaves the call as written",
 }
@@ -100,7 +110,7 @@ const UNTOUCHED: Readonly<Record<string, string>> = {
 }
 
 /** The pairs the check ran and the snapshot tests in them, pinned so it cannot pass by running nothing. */
-const EXPECTED = { pairs: 53, evidenceOnly: 11, tests: 154, native: 27, nativeTests: 86 } as const
+const EXPECTED = { pairs: 59, evidenceOnly: 11, tests: 194, native: 27, nativeTests: 86 } as const
 
 const fixtures: Fixture[] = await Promise.all(
   (await findFixtures(path.join(defaultFixturesRoot(), 'snapshot'))).map((dir) => readFixture(dir)),

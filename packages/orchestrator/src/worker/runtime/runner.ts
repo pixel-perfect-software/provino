@@ -85,6 +85,7 @@ import type {
   SerializedCoverageConfig,
   SnapshotFileReport,
   SnapshotKey,
+  SnapshotKeyToTestName,
   SnapshotPlugin,
   SnapshotPrinter,
   SnapshotResolverFactory,
@@ -329,6 +330,7 @@ async function sendCoverage(
 /** The snapshot slice's behaviours, loaded by ref when the worker starts (B17b). */
 interface SnapshotBehaviours {
   readonly key: SnapshotKey
+  readonly keyToTestName: SnapshotKeyToTestName
   /** `null`: the policy names no printer. */
   readonly printer: SnapshotPrinter | null
   /** `null`: the default layout beside the test file. */
@@ -1044,6 +1046,7 @@ export function createRuntimeRunner(): WorkerRunner {
       snapshot.printer === null ? null : await behaviours.load(snapshot.printer)
     parts.snapshots = {
       key: await behaviours.load(snapshot.key),
+      keyToTestName: await behaviours.load(snapshot.keyToTestName),
       printer: printerFactory === null ? null : printerFactory(),
       resolvePath:
         snapshot.resolvePath === null ? null : await behaviours.load(snapshot.resolvePath),
@@ -1355,7 +1358,7 @@ export function createRuntimeRunner(): WorkerRunner {
         // The file's snapshots: the state, or the dialect's view of it (`snapshot.contextView`),
         // is where the matchers find it (Jest's `setState({ snapshotState, testPath })`), and the
         // lifecycle follows the file's events.
-        const { key, printer, contextView, currentTestId } = worker.snapshots
+        const { key, keyToTestName, printer, contextView, currentTestId } = worker.snapshots
         const open = async (): Promise<OpenSnapshots> => {
           const snapshots = openFileSnapshots({
             testPath: job.file,
@@ -1363,6 +1366,7 @@ export function createRuntimeRunner(): WorkerRunner {
             expand: worker.modules.policy.expect.expand,
             policy: worker.modules.policy.snapshot,
             key,
+            keyToTestName,
             printer,
             resolvePath: await snapshotPaths(
               worker.snapshots,

@@ -76,6 +76,7 @@ export function stateIn(dir: string, options: Partial<SnapshotStateOptions> = {}
     expand: false,
     policy,
     key: (name, count) => `${name} ${count}`,
+    keyToTestName: (key) => key.replace(/ \d+$/, ''),
     printer: jsonPrinter,
     ...options,
   })

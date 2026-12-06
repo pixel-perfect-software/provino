@@ -8,6 +8,7 @@ import type {
   FormatValue,
   GlobalSetupFailure,
   SnapshotKey,
+  SnapshotKeyToTestName,
 } from '@provino/types'
 
 // `$name` or `$a.b`; a path never ends in a dot, so `$value.` keeps its period.
@@ -68,6 +69,12 @@ export const globalSetupFailure: GlobalSetupFailure = (thrown, { hook, path }) =
  * @public
  */
 export const snapshotKey: SnapshotKey = (fullName, count) => `${fullName} ${count}`
+
+/**
+ * Reads a key `snapshotKey` built back to the test's name: the count at the end goes.
+ * @public
+ */
+export const snapshotKeyToTestName: SnapshotKeyToTestName = (key) => key.replace(/ \d+$/, '')
 
 /**
  * Export conditions for an environment: the project's `customExportConditions` option when it is
