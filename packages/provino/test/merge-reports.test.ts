@@ -355,7 +355,7 @@ describe('--reporter blob and --merge-reports', () => {
       const dir = await fresh()
       const file = join(dir, 'blob-report', 'blob-4-of-4.jsonl')
       const text = await readFile(file, 'utf8')
-      await writeFile(file, text.replace('"format":1', '"format":9'))
+      await writeFile(file, text.replace(/"format":\d+/, '"format":9'))
       assert.match((await merge(dir)).stderr, /blob format 9/)
       await writeFile(file, text.slice(0, text.lastIndexOf('["x"')))
       const cut = await merge(dir)

@@ -1,0 +1,18 @@
+{
+  "description": "A custom environment that keeps jest-circus's `state` on the test's global (set in `handleTestEvent`), and a helper that adds tests and hooks to a describe block from inside another test: it declares the block while the file is collected and keeps `state.currentDescribeBlock`, then, while `registers the tests` runs, points `currentDescribeBlock` back at that block, sets `currentlyRunningTest` to `null` and `hasStarted` to `false`, calls `beforeEach`, `afterEach` and `it`, reads the new entry as the block's last test or hook and replaces its `asyncError` with a plain object, and puts the state back. Jest 30.5.2 decides from that state alone, so the tests join the block and run when it does, after the running test, with the added each-hooks around the block's own test too. `late.log` holds what ran, in order, and what the block held after registration.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "<rootDir>/custom-env.cjs",
+      "maxWorkers": 1
+    }
+  },
+  "files": {
+    "jest": {
+      "custom-env.cjs": "const { TestEnvironment } = require('jest-environment-node')\nconst fs = require('node:fs')\nconst path = require('node:path')\n\n// Keeps jest-circus's state object on the test's global at the first event, as a project's own\n// environment can, and gives the test file `__log`, which appends a line to `late.log`.\nclass StateEnvironment extends TestEnvironment {\n  constructor(config, context) {\n    super(config, context)\n    const file = path.join(config.projectConfig.rootDir, 'late.log')\n    this.global.__log = (line) => fs.appendFileSync(file, line + '\\n')\n  }\n\n  handleTestEvent(event, state) {\n    if (!this.global.CIRCUS_STATE) this.global.CIRCUS_STATE = state\n  }\n}\n\nmodule.exports = StateEnvironment\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "file:late.log"]
+  }
+}

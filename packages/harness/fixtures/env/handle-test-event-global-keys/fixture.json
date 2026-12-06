@@ -1,0 +1,18 @@
+{
+  "description": "A custom environment whose `handleTestEvent` changes keys of its own global: `currentTestName` set to the test's name at every `test_start`, `onlyFirst` added at the first test's `test_start` and deleted at the second's while `fromSecond` is added in the same call, and `fnStarts` counted at every `test_fn_start`. In Jest the environment's global is the test's, so each test reads the value its own events set, a deleted key is gone, and a value the third test assigns is the one `afterAll` reads. `keys.log` holds what each test and the `afterAll` read.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "<rootDir>/custom-env.cjs",
+      "maxWorkers": 1
+    }
+  },
+  "files": {
+    "jest": {
+      "custom-env.cjs": "const { TestEnvironment } = require('jest-environment-node')\nconst fs = require('node:fs')\nconst path = require('node:path')\n\n// Changes keys of its global in handleTestEvent: one on every test, one it adds at the first test\n// and deletes at the second while adding another in the same call, and a count at test_fn_start.\nclass KeysEnvironment extends TestEnvironment {\n  constructor(config, context) {\n    super(config, context)\n    const file = path.join(config.projectConfig.rootDir, 'keys.log')\n    this.global.__log = (line) => fs.appendFileSync(file, line + '\\n')\n  }\n\n  handleTestEvent(event) {\n    if (event.name === 'test_start') {\n      this.global.currentTestName = event.test.name\n      if (event.test.name === 'first') this.global.onlyFirst = 'set at first'\n      else if ('onlyFirst' in this.global) {\n        delete this.global.onlyFirst\n        this.global.fromSecond = 'set at second'\n      }\n    }\n    if (event.name === 'test_fn_start') this.global.fnStarts = (this.global.fnStarts || 0) + 1\n  }\n}\n\nmodule.exports = KeysEnvironment\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "file:keys.log"]
+  }
+}

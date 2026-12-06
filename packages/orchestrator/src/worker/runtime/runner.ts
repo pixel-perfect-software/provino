@@ -39,11 +39,13 @@ import {
 } from '@provino/expect'
 import { createLazyRuntime, installLazyRuntime } from '@provino/lazy'
 import {
+  createCoordinatorLoader,
   createProjectLoader,
   installLegacySubpathFallback,
   installSourceMappedStacks,
   type ProjectCoverage,
   reevaluatesExternals,
+  UNCOUNTED_SCRIPT_MARKER,
 } from '@provino/loader'
 import {
   createMockRegistry,
@@ -96,7 +98,9 @@ import { WorkerError } from '../errors.ts'
 import { parseProjectConfig } from '../internal/runtime/config.ts'
 import {
   type PreparedEnvironment,
+  type ProjectModules,
   prepareEnvironment,
+  projectModules,
   setupEnvironment,
 } from '../internal/runtime/environment.ts'
 import {
@@ -148,6 +152,11 @@ interface Booted {
   snapshot: RegistrySnapshot
   /** The environment, loaded and prepared. */
   environment: PreparedEnvironment
+  /**
+   * What every environment's `prepare` is given to load a project module (a custom environment
+   * class) through the project's transform; its loader is made on first use.
+   */
+  environmentModules: ProjectModules
   /**
    * The dialect's globals, built once and split by `core.globalsBeforeSetupFiles`: `before` is
    * installed before the file's `setupFiles`, `after` once they ran. `undefined` when none are
@@ -293,6 +302,9 @@ async function startCoverage(
       include,
       callCount: policy.coverage.v8HitCounts,
       known: new Set(known),
+      // An environment's own load of a project file (a second script under the same URL) counts
+      // for no test, as Jest counts nothing its environment runs.
+      uncountedMarker: UNCOUNTED_SCRIPT_MARKER,
     })
     await collector.start()
     return { provider: 'v8', collector, project: undefined }
@@ -403,6 +415,7 @@ function openRegistries(
   worker: Booted,
   job: FileJob,
   forMocks: MockRegistry,
+  fileProcess?: FileProcess,
 ): { registry: FileRegistry; moduleMocks: ModuleMockRegistry; pragmas: Pragmas } {
   // The file's bytes are read once: its docblock here, and the loader evaluates this text.
   const { pragmas, source } = readFilePragmas(job.file)
@@ -427,6 +440,7 @@ function openRegistries(
     moduleMocks: buildModuleMocks,
     ...(source === undefined ? {} : { entrySource: source }),
     ...(worker.moduleScope === undefined ? {} : { moduleScope: worker.moduleScope }),
+    ...(fileProcess === undefined ? {} : { fileProcess: readFileProcess(fileProcess) }),
   })
   if (built.moduleMocks === undefined) {
     opened.dispose()
@@ -436,6 +450,31 @@ function openRegistries(
 }
 
 const noop = (): void => {}
+
+/**
+ * The file's own `process` under `orchestrator.processObject: 'per-file'`: empty until its
+ * environment has installed the copy on the global, which the runner then notes here for the
+ * loader to serve as the builtin `process` (`FileRegistryOptions.fileProcess`).
+ */
+interface FileProcess {
+  value: object | undefined
+}
+
+/**
+ * The `process` the file's environment installed on the global, when it is not the worker's own
+ * (an environment that installs no copy leaves the builtin the worker's).
+ */
+function installedProcess(): object | undefined {
+  const installed: unknown = Reflect.get(globalThis, 'process')
+  return installed !== process && typeof installed === 'object' && installed !== null
+    ? installed
+    : undefined
+}
+
+/** The loader's reader of `holder`. Module-level, as `openRegistries` is, so it keeps only the holder. */
+function readFileProcess(holder: FileProcess): () => object | undefined {
+  return () => holder.value
+}
 
 /** The slot values installed since `found` was taken (none when boot never began). */
 function ownSlotValues(found: readonly unknown[] | undefined): readonly unknown[] {
@@ -1065,8 +1104,15 @@ export function createRuntimeRunner(): WorkerRunner {
           }),
     }
 
+    // A project module an environment loads (a custom Jest environment and what it requires) goes
+    // through the project's transform with no mocks, as jest-runtime's `requireAndTranspileModule`
+    // loads it: the coordinator-mode loader a global setup uses, made only when one is asked for.
+    const environmentModules = projectModules(() =>
+      createCoordinatorLoader(config.rootDir, config.loader, policy.module),
+    )
+    parts.environmentModules = environmentModules
     parts.environment = await adoptingGlobals(globalBaseline, () =>
-      prepareEnvironment(config.environment),
+      prepareEnvironment(config.environment, environmentModules),
     )
     if (config.environmentResolver !== undefined) {
       parts.pragmaEnvironments = {
@@ -1252,7 +1298,9 @@ export function createRuntimeRunner(): WorkerRunner {
     const key = JSON.stringify([ref.module, ref.export, ref.options])
     let prepared = known.prepared.get(key)
     if (prepared === undefined) {
-      prepared = await adoptingGlobals(globalBaseline, () => prepareEnvironment(ref))
+      prepared = await adoptingGlobals(globalBaseline, () =>
+        prepareEnvironment(ref, worker.environmentModules),
+      )
       known.prepared.set(key, prepared)
     }
     known.requested.set(requestKey, prepared)
@@ -1297,7 +1345,13 @@ export function createRuntimeRunner(): WorkerRunner {
       // everything is kept) the worker's own, made for the first file and disposed in `stop`.
       const mocks = worker.workerMocks ?? createMockRegistry()
       // Throws for the tier `realm` (the loader's LOADER_NOT_IMPLEMENTED), with nothing set up yet.
-      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks)
+      // Under `per-file` the loader serves the copy the environment installs as the builtin `process`;
+      // under `shared` it hands none, so a stub of the global never reaches `import 'node:process'`.
+      const fileProcess: FileProcess | undefined =
+        worker.modules.policy.orchestrator.processObject === 'per-file'
+          ? { value: undefined }
+          : undefined
+      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks, fileProcess)
       if (worker.scope === 'worker') worker.workerMocks = mocks
       let instance: EnvironmentInstance | undefined
       const { globals } = worker
@@ -1323,6 +1377,7 @@ export function createRuntimeRunner(): WorkerRunner {
       try {
         const set = await setUpEnvironment(worker, context, pragmas)
         instance = set.instance
+        if (fileProcess !== undefined) fileProcess.value = installedProcess()
         thisFile.environment = instance
         environmentName = set.name
         // A window (the wrappers are on the global once the worker's first window file, or its
@@ -1393,6 +1448,9 @@ export function createRuntimeRunner(): WorkerRunner {
             signal: context.signal,
             ...filtersOf(job, worker.shuffleSeed),
             ...(listens ? { lifecycle: (event) => environment.onTestEvent?.(event) } : {}),
+            ...(environment.registrationTarget === undefined
+              ? {}
+              : { registrationTarget: () => environment.registrationTarget?.() }),
           }),
         )
         // A collect-only file ran no test: `finish` would save the file and report every stored
@@ -1550,6 +1608,8 @@ export function createRuntimeRunner(): WorkerRunner {
           }
         },
         () => torn.loader?.[Symbol.dispose](),
+        // After the worker environment's teardown, which may still run the class it loaded.
+        () => torn.environmentModules?.dispose(),
         () => {
           coverageLoader = undefined
         },

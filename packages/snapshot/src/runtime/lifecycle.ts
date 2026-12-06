@@ -43,6 +43,11 @@ export function trackSnapshots(
             if (task.type === 'test') tests.set(task.id, task)
           }
           break
+        case 'tasks-added':
+          for (const task of event.tasks) {
+            if (task.type === 'test') tests.set(task.id, task)
+          }
+          break
         case 'test-attempt-start':
           // A later attempt or repeat starts from what the test's first one left.
           if (event.attempt > 0 || event.repeat > 0) state.clearTest(event.id)

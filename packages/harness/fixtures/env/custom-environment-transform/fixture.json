@@ -1,0 +1,29 @@
+{
+  "description": "A project-local testEnvironment (a path under the root) that requires a local helper written with a type annotation only the project's own transform strips (a small custom transformer the preset maps `.js` to). Jest loads the environment with the project's transform for the whole load (jest-runtime's requireAndTranspileModule): the environment and its helper go through the transformer, `jest-environment-node` loads from node_modules as it is. Three files on one worker: one runs in the project's environment and reads the global it set; one names `node` in its docblock and runs without it; one names another project-local environment in its docblock, which also requires the typed helper.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "maxWorkers": 1,
+      "preset": "<rootDir>/p/jest-preset.json",
+      "testEnvironment": "<rootDir>/env/typed-env.js"
+    }
+  },
+  "files": {
+    "jest": {
+      "p/jest-preset.json": "{\n  \"transform\": {\n    \"\\\\.js$\": \"<rootDir>/strip-types.cjs\"\n  }\n}\n",
+      "strip-types.cjs": "// The project's own transform: it strips the one kind of type annotation the helper uses.\nmodule.exports = {\n  process: (source) => ({ code: source.replace(/: number/g, '') }),\n}\n",
+      "env/double.js": "// Needs the project's transform: Node can't load a `.js` file with a type annotation.\nexports.double = (n: number) => n * 2\n",
+      "env/typed-env.js": "const { TestEnvironment } = require('jest-environment-node')\nconst { double } = require('./double')\n\nmodule.exports = class TypedEnvironment extends TestEnvironment {\n  async setup() {\n    await super.setup()\n    this.global.ANSWER = double(21)\n  }\n}\n",
+      "env/other-env.js": "const { TestEnvironment } = require('jest-environment-node')\nconst { double } = require('./double')\n\nmodule.exports = class OtherEnvironment extends TestEnvironment {\n  async setup() {\n    await super.setup()\n    this.global.OTHER = double(50)\n  }\n}\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests):|^  ● ",
+    "sortStdout": true,
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

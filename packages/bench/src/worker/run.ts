@@ -222,6 +222,11 @@ export async function runWorkerFiles(options: WorkerRunOptions): Promise<WorkerR
         }
         for (const error of event.errors) note(`${label}: collection failed: ${error.message}`)
         return
+      case 'tasks-added':
+        for (const task of event.tasks) {
+          if (task.type === 'test') current.names.set(task.id, task.name)
+        }
+        return
       case 'file-end': {
         // A failing `afterAll` fails the file, not a test: no `test-end` carries it.
         counts.fileErrors += event.result.errors.length

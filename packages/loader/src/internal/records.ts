@@ -32,6 +32,7 @@ import { type GraphEdge, inGraph } from '../graph/index.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
 import { assetKindOf, assetQueryOf, assetRootOf, assetRunnerSource } from './assets.ts'
 import { type ClaimsState, compileClaims, isClaimedExternal } from './claims.ts'
+import { compilesImport, createDynamicImports, type DynamicImports } from './dynamic-import.ts'
 import {
   createEdgeKindState,
   type EdgeKindState,
@@ -154,6 +155,14 @@ export interface ModuleRecord {
 
 /** The wrapper parameters, in order. ESM gets Vite's linkers and the late import; CJS gets Node's wrapper. */
 const DYNAMIC_IMPORT = '__vite_ssr_dynamic_import__'
+/**
+ * The name of the never-called function a wrapper script opens with under
+ * `LoaderOptions.uncountedScripts`: V8's coverage of a script that has a function of this name is
+ * left out of a take.
+ * @public
+ */
+export const UNCOUNTED_SCRIPT_MARKER = '__provino_uncounted__'
+
 const ESM_PARAMS = `__vite_ssr_exports__, __vite_ssr_import_meta__, __vite_ssr_import__, ${DYNAMIC_IMPORT}, __vite_ssr_exportAll__, ${LATE_IMPORT}`
 /** What an ES module gets under `ModulePolicy.injectCjsGlobals`, when its source names them. */
 const CJS_GLOBALS: readonly string[] = CJS_WRAPPER.filter((name) => name !== 'exports')
@@ -241,6 +250,11 @@ export interface Records {
    * (`CODE_CACHE_WRITE_BATCH`) and when it is disposed.
    */
   readonly codeCache: V8Pack | null
+  /**
+   * The import callback every wrapper script is compiled with where Node runs `vm` modules, for
+   * an `import()` the rewrite never sees (in `eval` or `new Function`); `null` without the flag.
+   */
+  readonly dynamicImports: DynamicImports | null
   /** The project's module host and what it answered (`LoaderOptions.moduleHost`), or `null` for none. */
   readonly host: HostState | null
 }
@@ -497,6 +511,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     importers: new Map(),
     graphsDirty: new Set(),
     codeCache: options.codeCache == null ? null : openV8Pack({ dir: options.codeCache }),
+    dynamicImports: createDynamicImports(),
     host:
       options.moduleHost === undefined
         ? null
@@ -993,7 +1008,8 @@ export function recordFor(state: Records, id: ModuleId, isTest: boolean): Module
       // A CommonJS file that calls `import()` keeps its CommonJS form with the call rewritten to a
       // binding the wrapper takes (`ModuleRecord.dynamicImport`); the runner form of a CommonJS
       // file is that rewrite and nothing else.
-      const dynamicImport = transformed.imports.some((entry) => entry.kind === 'dynamic')
+      // Any `import()`, a computed one too: the rewrite takes every call.
+      const dynamicImport = transformed.hasDynamicImport
       const source = dynamicImport
         ? runnerFormOf(filename, path, transformed, { commonjs: true })
         : transformed
@@ -1489,23 +1505,33 @@ function wrapperScript(
   } else {
     inner = `function (${CJS_PARAMS}${record.dynamicImport ? `, ${DYNAMIC_IMPORT}` : ''}) {`
   }
+  // A script V8's coverage leaves out opens with the marker, a function expression the comma drops.
+  const marker =
+    state.options.uncountedScripts === true ? `function ${UNCOUNTED_SCRIPT_MARKER}() {}, ` : ''
   const prefix =
     scope.length === 0
-      ? `${head}(${inner}`
-      : `${head}(function (${scope.join(', ')}) { return ${inner}`
+      ? `${head}(${marker}${inner}`
+      : `${head}(${marker}function (${scope.join(', ')}) { return ${inner}`
   const suffix = scope.length === 0 ? '\n})' : '\n}})'
   // The wrapper opens on the body's first line; the offset takes it back out of that line's
   // columns, so every frame is a position in the body, which is what the record's map reads.
   const code = `${prefix}${body}${suffix}`
   // The id, not the file: two URLs of one file are two scripts, each with its own coverage and map.
-  const options = { filename: record.id, columnOffset: -prefix.length }
-  const wrapper: WrapperScript = {
-    // With a code cache, from V8's data for exactly this text when an earlier worker left it
-    // (the key is a hash of the text, the filename and the offset).
-    script:
-      state.codeCache === null ? new Script(code, options) : state.codeCache.compile(code, options),
-    shared: null,
+  // Only a module that may compile an `import()` at run time gets the import callback: a script
+  // compiled with one loses V8's in-process compilation cache, which the loader bench showed.
+  const dynamicImports =
+    state.dynamicImports !== null && compilesImport(record.source) ? state.dynamicImports : null
+  const options = {
+    filename: record.id,
+    columnOffset: -prefix.length,
+    ...(dynamicImports === null ? {} : { importModuleDynamically: dynamicImports.callback }),
   }
+  // With a code cache, from V8's data for exactly this text when an earlier worker left it (the
+  // key is a hash of the text, the filename and the offset; the callback is no part of the data).
+  const script =
+    state.codeCache === null ? new Script(code, options) : state.codeCache.compile(code, options)
+  dynamicImports?.scripts.set(script, record.path)
+  const wrapper: WrapperScript = { script, shared: null }
   if (mode === 'sync') record.compiledSync = wrapper
   else record.compiledAsync = wrapper
   record.wrapperLength = prefix.length

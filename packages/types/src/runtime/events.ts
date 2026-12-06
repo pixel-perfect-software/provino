@@ -60,6 +60,18 @@ export type RuntimeEvent =
       readonly loadFailed?: true
       readonly t: number
     }
+  | {
+      /**
+       * Tests added to a suite of the file after `file-collect-end`, while another test ran (an
+       * environment's `registrationTarget`). Each is a test of a suite that has not started; its
+       * parent's `children` gains its id, in the order these come.
+       */
+      readonly type: 'tasks-added'
+      readonly fileId: TaskId
+      /** The new tasks, parents before children. */
+      readonly tasks: readonly TaskNode[]
+      readonly t: number
+    }
   | { readonly type: 'suite-start'; readonly id: TaskId; readonly t: number }
   | {
       readonly type: 'suite-end'

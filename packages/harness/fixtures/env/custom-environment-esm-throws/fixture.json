@@ -1,0 +1,25 @@
+{
+  "description": "A project-local testEnvironment written as an ES module (`.mjs`) whose `setup` throws on line 5. Jest 30.5.2 loads it with Node's own `import()` (its transform patterns never match `.mjs`, and `requireAndTranspileModule` hooks `require` only), so the frame reads the file's own line and column, `env/throwing-env.mjs:5:11`. The file fails to run with the environment's error.",
+  "runners": ["jest"],
+  "expectCrash": {
+    "jest": "the environment failed"
+  },
+  "config": {
+    "jest": {
+      "maxWorkers": 1,
+      "testEnvironment": "<rootDir>/env/throwing-env.mjs"
+    }
+  },
+  "files": {
+    "jest": {
+      "env/throwing-env.mjs": "import { TestEnvironment } from 'jest-environment-node'\n\nexport default class ThrowingEnvironment extends TestEnvironment {\n  async setup() {\n    throw new Error('the environment failed')\n  }\n}\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests):|^  ● |the environment failed|throwing-env\\.mjs"
+  }
+}

@@ -110,7 +110,14 @@ export async function createCoordinatorLoader(
     readonly loader: Loader
     readonly pipeline: Pipeline
     readonly resolver: Resolver
-  } = await buildProjectLoader(root, withoutMocks(config), coordinatorModulePolicy(policy), options)
+  } = await buildProjectLoader(
+    root,
+    withoutMocks(config),
+    coordinatorModulePolicy(policy),
+    // What it runs is never a test's: in a worker (an environment's modules) or an inline worker's
+    // process (a global setup), V8's coverage leaves its scripts out, as Jest counts neither.
+    { ...options, uncountedScripts: true },
+  )
   const { loader, pipeline, resolver } = built
   const registries: FileRegistry[] = []
   const coordinator: CoordinatorLoader = {
