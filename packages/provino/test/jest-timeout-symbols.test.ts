@@ -15,5 +15,9 @@ describeRecorded('the Jest timeout symbols, against Jest 30.5.2', 'facade/jest-t
     'facade/jest-timeout-symbols-config-timeout',
     "the config's testTimeout, a later call and a zero",
   ],
+  [
+    'facade/jest-timeout-symbols-hook-set',
+    'a call from a beforeAll comes after run_start: the symbol moves, the state does not',
+  ],
   ['facade/jest-timeout-symbols-library-reader', "a library's lookup: the symbol, then the state"],
 ])
