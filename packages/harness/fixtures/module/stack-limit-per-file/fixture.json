@@ -1,0 +1,23 @@
+{
+  "description": "A shared package raises `Error.stackTraceLimit` as it loads (a published compiler does, to Infinity). Two files on one worker (`-i`): the larger file runs first and loads it, so it sees Infinity; the other file does not load it and starts at Jest's 100, since jest-environment-node sets the limit on each file's own context.",
+  "runners": ["jest"],
+  "packages": {
+    "limiter": {
+      "package.json": "{\"name\":\"limiter\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "Error.stackTraceLimit = Infinity\nexports.raised = Error.stackTraceLimit\n"
+    }
+  },
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
