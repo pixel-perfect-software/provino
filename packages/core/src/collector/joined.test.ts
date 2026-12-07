@@ -3,7 +3,7 @@
 // is asked only where a registration is refused today, and the new test is finished as `finalize`
 // finishes one (id, `dupIndex`, location, focus, the name filter) and reported with `tasks-added`.
 import assert from 'node:assert/strict'
-import type { LifecycleListener, LifecycleRef } from '@provino/types'
+import type { LifecycleListener, LifecycleRef, ShuffleFactory } from '@provino/types'
 import { describe, test } from 'provino'
 import { eventsOf, runScript, type Script } from '../internal/test-support.ts'
 
@@ -380,6 +380,96 @@ describe("a registration a running file's environment places", () => {
       assert.equal(late.states[name], 'skip', name)
       assert.equal(late.results[name]?.skipReason, 'only-filter', name)
     }
+  })
+
+  test("a test takes its suite's each-hooks as it starts: one a running test or hook adds waits for the next test", async () => {
+    const env = environment()
+    let registered = false
+    const run = await runScript(
+      (api, step) => {
+        api.describe('block', () => {
+          api.afterEach(() => step('afterEach declared'))
+          api.beforeEach(() => {
+            step('beforeEach declared')
+            if (registered) return
+            registered = true
+            into(env, 'block', () => api.beforeEach(() => step('beforeEach added')))
+          })
+          api.test('registers', () => {
+            step('registers')
+            into(env, 'block', () => {
+              api.afterEach(() => step('afterEach added'))
+              api.test('joined', () => step('joined'))
+            })
+          })
+          api.test('later', () => step('later'))
+        })
+      },
+      {},
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    assert.deepEqual(run.trace, [
+      'beforeEach declared',
+      'registers',
+      'afterEach declared',
+      'beforeEach declared',
+      'beforeEach added',
+      'later',
+      'afterEach declared',
+      'afterEach added',
+      'beforeEach declared',
+      'beforeEach added',
+      'joined',
+      'afterEach declared',
+      'afterEach added',
+    ])
+  })
+
+  test("a shuffled suite's reported order holds a test that joined it while it ran, last", async () => {
+    const env = environment()
+    const reverse: ShuffleFactory = () => (items) => items.reverse()
+    const run = await runScript(
+      (api, step) => {
+        api.describe('shuffled', () => {
+          api.test('first', () => step('first'))
+          api.test('registers', () => {
+            step('registers')
+            into(env, 'shuffled', () => api.test('joined', () => step('joined')))
+          })
+        })
+      },
+      { shuffle: reverse },
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget, shuffleSeed: 1 },
+    )
+    assert.deepEqual(run.trace, ['registers', 'first', 'joined'])
+    const ids = new Map(run.tasks.map((task) => [task.id, task.name]))
+    const order = run.results.shuffled?.childOrder?.map((id) => ids.get(id) ?? id)
+    assert.deepEqual(order, ['registers', 'first', 'joined'])
+  })
+
+  test('a retry still waiting when a joined .only focuses the file is skipped', async () => {
+    const env = environment()
+    let attempts = 0
+    const run = await runScript(
+      (api, step, runtime) => {
+        runtime.setDefaultRetry({ count: 1, delay: 0, timing: 'deferred' })
+        api.describe('retried', () => {
+          api.test('fails once', () => {
+            attempts += 1
+            step(`fails once ${attempts}`)
+            if (attempts === 1) throw new Error('fails once')
+          })
+          api.test('registers', () => {
+            into(env, 'retried', () => api.test.only('joined only', () => step('joined only')))
+          })
+        })
+      },
+      { focus: { scope: 'file' } },
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    assert.deepEqual(run.trace, ['fails once 1', 'joined only'])
+    assert.equal(run.states['retried > fails once'], 'skip')
+    assert.equal(run.results['retried > fails once']?.skipReason, 'only-filter')
   })
 
   test("a ref that is not one of the file's suites is refused", async () => {
