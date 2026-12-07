@@ -132,6 +132,9 @@ export const jestPolicy: PolicyOverrides = {
     asyncDescribe: 'throw',
     // research: track-01 L189
     nonPromiseReturn: 'fail',
+    // jest-circus 30.5.2's `callAsyncCircusFn` calls each test and hook inside `new Promise`, and co
+    // runs a generator's first step inside its own (runtime corpus `promise-executor-frame`).
+    callFrame: 'promise-executor',
     // jest-each 30.5.2's `formatTitle` and `interpolateVariables` (`src/each/`), exported by `/runtime`.
     formatEachTitle: moduleRef<FormatEachTitle>(RUNTIME, 'formatEachTitle'),
     // jest-circus 30.5's `prettyFormat(value, { maxDepth: 3 })` (`src/runtime/format-value.ts`) in the

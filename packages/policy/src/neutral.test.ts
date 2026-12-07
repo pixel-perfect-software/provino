@@ -18,6 +18,7 @@ const pinned: Readonly<Record<string, unknown>> = {
   'core.missingTestFn': 'todo',
   'core.asyncDescribe': 'throw',
   'core.nonPromiseReturn': 'fail',
+  'core.callFrame': 'direct',
   'core.allowOnly': 'not-in-ci',
   'core.unawaitedAsyncAssertion': 'fail',
   'core.injectGlobals': false,

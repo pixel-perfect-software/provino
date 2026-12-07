@@ -57,6 +57,8 @@ export const neutralPolicy: Policy = deepFreeze({
     // Collection stays synchronous and deterministic.
     asyncDescribe: 'throw',
     nonPromiseReturn: 'fail',
+    // No promise and no frame of its own around each call.
+    callFrame: 'direct',
     formatEachTitle: moduleRef<FormatEachTitle>(BEHAVIOURS, 'formatEachTitle'),
     formatValue: moduleRef<FormatValue>(BEHAVIOURS, 'formatValue'),
     eachTitleTruncate: null,

@@ -63,6 +63,7 @@ export const vitestPolicy: PolicyOverrides = {
     missingTestFn: 'todo',
     asyncDescribe: 'await',
     nonPromiseReturn: 'ignore',
+    callFrame: 'direct',
     // Vitest's `formatTitle` and `format` (`src/each/`), exported by `/runtime`. It cuts each value to
     // `eachTitleTruncate` characters: the formatter reads no policy, so it holds that 40 itself.
     formatEachTitle: moduleRef<FormatEachTitle>(
