@@ -315,6 +315,21 @@ describe('draining Node’s immediates', () => {
     expect(ran).toEqual(['first', 'second', 'third'])
   })
 
+  test('a slow callback does not cut the drain short: what it queues runs too', async () => {
+    const ran: string[] = []
+    nodeTimers.setImmediate(() => {
+      // A render, a collection or a starved CPU: well past any wall-clock bound.
+      const until = performance.now() + 60
+      while (performance.now() < until) {
+        // Busy wait.
+      }
+      ran.push('slow')
+      nodeTimers.setImmediate(() => ran.push('queued by the slow one'))
+    })
+    await drainNodeImmediates()
+    expect(ran).toEqual(['slow', 'queued by the slow one'])
+  })
+
   test('stops at the bound for a loop that never ends, and leaves the loop pending', async () => {
     let live = true
     const again = (): void => {
