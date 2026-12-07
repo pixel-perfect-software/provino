@@ -154,6 +154,11 @@ export interface FakeClock {
    * asked for it, by the call or the clock's `defaults`), made on first use; `null` otherwise.
    */
   legacy(): FakeClock | null
+  /**
+   * The legacy implementation if one has been made, whether or not it is the one in use; never
+   * makes one. `null` before the first use of legacy timers and for a clock with no legacy option.
+   */
+  madeLegacy(): FakeClock | null
 }
 
 /**

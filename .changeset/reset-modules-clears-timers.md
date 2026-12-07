@@ -1,4 +1,5 @@
 ---
+"provino": patch
 "@provino/dialect-jest": patch
 ---
 

@@ -126,5 +126,8 @@ export function createJestLegacyClock(
     legacy() {
       return this
     },
+    madeLegacy() {
+      return this
+    },
   }
 }

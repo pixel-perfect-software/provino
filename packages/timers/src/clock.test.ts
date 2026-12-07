@@ -529,6 +529,7 @@ function fakeLegacy(env: Record<string, unknown>) {
     now: note('now', 42),
     setTickMode: note('setTickMode'),
     legacy: () => clock,
+    madeLegacy: () => clock,
   }
   return { clock, calls }
 }

@@ -92,6 +92,7 @@ expectTypeOf<TimersErrorCode>().toEqualTypeOf<
 // A dialect's legacy implementation: made on first use, itself a clock.
 const withLegacy = createFakeClock(globalThis, policy, { legacy: () => clock })
 expectTypeOf(withLegacy.legacy()).toEqualTypeOf<FakeClock | null>()
+expectTypeOf(withLegacy.madeLegacy()).toEqualTypeOf<FakeClock | null>()
 
 // Misuse.
 // @ts-expect-error the legacy option makes a clock, it is not one
