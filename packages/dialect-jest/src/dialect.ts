@@ -406,6 +406,10 @@ export const jestPolicy: PolicyOverrides = {
     // file's directory and searched itself (`internals/cjsRequire.ts` `resolve`, L120-150;
     // `resolve/require-resolve-paths`).
     requireResolvePaths: 'importer-relative',
+    // jest-runtime's `require('module')`: a class extending Node's `Module` whose `createRequire`
+    // loads through the test's registry (`internals/cjsRequire.ts` `CoreModuleProvider`,
+    // L203-L290; `module/module-builtin-class`). Compat; Node's object is the faster option.
+    moduleBuiltin: 'registry',
     // Each test file runs in a vm context of its own (jest-environment-node), and `require('vm')` is
     // Node's, so a this-context call runs in the worker's main context (`module/vm-outer-context`).
     // Compat; the faster option, `current`, makes no context.
@@ -444,6 +448,17 @@ export const jestPolicy: PolicyOverrides = {
       // `resolve/require-resolve-paths` (`miss-message.txt`).
       'resolve-paths-not-found':
         "Cannot resolve module '{specifier}' from paths [{paths}] from {importer}",
+      // jest-runtime's `require.resolve.paths` with no name or an empty one: `internals/cjsRequire.ts`
+      // L174-L182 (`resolvePaths`). Recorded: `resolve/require-resolve-paths` (`paths-lists.txt`).
+      'resolve-paths-name-missing':
+        'The first argument to require.resolve.paths must be a string. Received null or undefined.',
+      'resolve-paths-name-empty':
+        'The first argument to require.resolve.paths must not be the empty string.',
+      // jest-runtime's `module.register` and `module.registerHooks`: `internals/cjsRequire.ts`
+      // L278-L288 (`getMockedModuleClass`). Recorded: `module/module-builtin-class`
+      // (`observations.txt`).
+      'module-hooks-unsupported':
+        "module.{name}() is not supported in Jest: the hooks would attach to the module loader running Jest itself, not to the sandboxed require/import used by test code, and would stay registered for every later test file in this worker. Use Jest's own customization points (transform, resolver, moduleNameMapper) instead.",
       // The loader's text for a `node_modules` file with ES module syntax that
       // `transformIgnorePatterns` keep from the transform, when Node can't load it: jest-runtime
       // `internals/CjsLoader.ts` L336-L349 (`createRequireEsmError`), which Jest throws for every
@@ -675,13 +690,15 @@ export const jestPolicy: PolicyOverrides = {
 
 /**
  * The served specifiers a `moduleNameMapper` rule takes over. `@jest/globals` is answered before
- * the mapper (jest-runtime `requireModuleOrMock`), but `expect`, `@jest/expect` and `jest-mock` go
- * through it as any bare specifier does. Recorded: `resolve/alias-order`, `resolve/alias-jest-mock`.
+ * the mapper (jest-runtime `requireModuleOrMock`), but `expect` and `@jest/expect` go through it as
+ * any bare specifier does. Recorded: `resolve/alias-order`. `jest-mock` is not served at all: it
+ * loads from the project like any package (`module/own-jest-mock`, `module/no-jest-mock`), so a
+ * mapper rule for it is the resolver's (`resolve/alias-jest-mock`).
  * Jest's own runner takes a mapped `expect` too, which crashes every file (`resolve/alias-expect`,
  * `resolve/alias-jest-expect`); Provino's runner keeps its own and only the project's requires see
  * the mapped module (a proposed DIVERGENCE).
  */
-const JEST_MAPPABLE_MODULES: readonly string[] = ['@jest/expect', 'expect', 'jest-mock']
+const JEST_MAPPABLE_MODULES: readonly string[] = ['@jest/expect', 'expect']
 
 /** The specifiers the Jest dialect serves from its facades (U9). */
 const JEST_SERVED_MODULES: readonly string[] = ['@jest/globals', ...JEST_MAPPABLE_MODULES]
@@ -734,8 +751,9 @@ export const jestDialect: Dialect<'jest'> = defineDialect({
   moduleScope: {
     names: ['jest'],
     // jest-runtime answers `@jest/globals` itself (`requireModuleOrMock`), and `@jest/expect` and
-    // `expect` from the framework's own registry (`FRAMEWORK_SINGLETON_MODULES`); U9 also serves
-    // `jest-mock` from Provino's facade. `@jest/globals` never goes through `moduleNameMapper` or the resolver; the others yield to a rule.
+    // `expect` from the framework's own registry (`FRAMEWORK_SINGLETON_MODULES`). `jest-mock` is an
+    // ordinary module that loads from the project. `@jest/globals` never goes through
+    // `moduleNameMapper` or the resolver; the others yield to a rule.
     modules: JEST_SERVED_MODULES,
     mappable: JEST_MAPPABLE_MODULES,
     factory: moduleRef<ModuleScopeFactory>(RUNTIME, 'jestModuleScope'),

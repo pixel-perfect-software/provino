@@ -1,0 +1,14 @@
+{
+  "description": "What `require('module')` gives a test file: Jest 30.5.2 (jest-runtime `internals/cjsRequire.ts`, `CoreModuleProvider`) hands out its own class extending Node's `Module`, one per test file, with Node's enumerable statics copied onto it, `Module.Module` pointing at itself, and a `createRequire` whose `require` loads through the test's module registry: a module it loads is the instance the file's own `require` gives, and a `jest.mock` applies through it. A relative path is refused, a file URL is taken. `syncBuiltinESMExports` is its own, and `register` and `registerHooks` throw. Each observation is written to `observations.txt`; every test passes (exit 0). A black-box run, read by `provino`'s `jest-module-builtin.test.ts`.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "node"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr", "file:observations.txt", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

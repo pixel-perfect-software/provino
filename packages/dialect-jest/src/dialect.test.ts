@@ -194,6 +194,14 @@ test('the module slice: a missing export reads undefined, and the registry texts
     // The loader's: jest-runtime's require.resolve miss with paths (resolve/require-resolve-paths).
     'resolve-paths-not-found':
       "Cannot resolve module '{specifier}' from paths [{paths}] from {importer}",
+    // The loader's: jest-runtime's require.resolve.paths texts (resolve/require-resolve-paths).
+    'resolve-paths-name-missing':
+      'The first argument to require.resolve.paths must be a string. Received null or undefined.',
+    'resolve-paths-name-empty':
+      'The first argument to require.resolve.paths must not be the empty string.',
+    // The loader's: jest-runtime's module.register text (module/module-builtin-class).
+    'module-hooks-unsupported':
+      "module.{name}() is not supported in Jest: the hooks would attach to the module loader running Jest itself, not to the sandboxed require/import used by test code, and would stay registered for every later test file in this worker. Use Jest's own customization points (transform, resolver, moduleNameMapper) instead.",
     // The loader's: jest-runtime's untransformed ES module text (cli/transform-node-modules-ignored).
     'require-esm':
       'Must use import to load ES Module: {path}\n\nThe file contains ESM syntax (import/export) that could not be executed as CommonJS. Either:\n  - Configure a transform (e.g. babel-jest) that compiles this file to CommonJS (see https://jestjs.io/docs/code-transformation)\n  - If the file is in "node_modules", allow it to be transformed by adjusting "transformIgnorePatterns" (see https://jestjs.io/docs/configuration#transformignorepatterns-arraystring)\n  - Use Node v24.9+ where Jest supports require(esm) natively (see https://jestjs.io/docs/ecmascript-modules#require-of-esm)',

@@ -394,6 +394,21 @@ export interface ModulePolicy {
    */
   readonly requireResolvePaths: 'node' | 'importer-relative'
   /**
+   * What `require('module')` (and `node:module`, and an import of either) gives a module the
+   * loader runs. `node`: Node's own object, shared by the worker. `registry`: a class of its own
+   * per file registry that extends Node's `Module`, with Node's enumerable statics copied onto it
+   * and `Module` pointing at itself; its `createRequire(filename)` (a file URL taken, a relative
+   * path refused) returns a `require` that loads through the file's registry, so a module it loads
+   * is the instance the file's own `require` gives and a mock applies through it; its
+   * `syncBuiltinESMExports` does nothing, and its `register` and `registerHooks` throw the
+   * `module-hooks-unsupported` text (Node's own stay when there is none).
+   *
+   * Jest: `registry` (jest-runtime `internals/cjsRequire.ts`, `CoreModuleProvider`), recorded by
+   * `module/module-builtin-class` (Jest 30.5.2). Vitest: `node`, not recorded yet (a test file's
+   * `require` is Node's). Neutral: `node` (the faster: no class per file).
+   */
+  readonly moduleBuiltin: 'node' | 'registry'
+  /**
    * Where the calls of the builtin `vm` that default to the current context run, for a module the
    * loader evaluates (`require('vm')`, `require('node:vm')` and `import` of either):
    * `runInThisContext`, `Script#runInThisContext` and `compileFunction` without a

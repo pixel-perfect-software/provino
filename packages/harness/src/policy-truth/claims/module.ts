@@ -432,6 +432,25 @@ export const moduleClaims: Claims = {
     }),
     pending('T11.16', 'no Vitest fixture calls require.resolve with paths'),
   ),
+  // `require('module')` in a test file: whether its prototype is Node's `Module` (with its
+  // `createRequire`), and whether a module `createRequire` loads is the instance the file's own
+  // `require` gives.
+  'module.moduleBuiltin': each(
+    golden('module/module-builtin-class', {
+      read: (g) => {
+        const seen = capturedFile(g, 'observations.txt')
+        const classOwn =
+          seen.includes('prototype has createRequire: function') &&
+          seen.includes('createRequire gives the same instance: true')
+        const nodeOwn = seen.includes('prototype has createRequire: undefined')
+        return oneOf(seen, [
+          ['registry', classOwn],
+          ['node', nodeOwn],
+        ])
+      },
+    }),
+    pending('T11.16', 'no Vitest fixture requires the module builtin'),
+  ),
   // In both files on one worker, `vm.runInThisContext('typeof it')` gave `undefined`, the context's
   // `Array`, `process` and `globalThis` were not the test's, and the value the earlier file wrote
   // there was still there (a runner that runs the call in the test's realm fails all three).
@@ -495,6 +514,18 @@ export const moduleClaims: Claims = {
   // error's message to a file the run captures.
   'module.messages.resolve-paths-not-found': golden('resolve/require-resolve-paths', {
     matches: (g, value) => templateIn(value, capturedFile(g, 'miss-message.txt')),
+  }),
+  // `require.resolve.paths` with no name and with an empty one: the test writes each outcome to a
+  // file the run captures.
+  'module.messages.resolve-paths-name-missing': golden('resolve/require-resolve-paths', {
+    matches: (g, value) => templateIn(value, capturedFile(g, 'paths-lists.txt')),
+  }),
+  'module.messages.resolve-paths-name-empty': golden('resolve/require-resolve-paths', {
+    matches: (g, value) => templateIn(value, capturedFile(g, 'paths-lists.txt')),
+  }),
+  // `module.register` and `module.registerHooks` on the test file's `module` class.
+  'module.messages.module-hooks-unsupported': golden('module/module-builtin-class', {
+    matches: (g, value) => templateIn(value, capturedFile(g, 'observations.txt')),
   }),
   'module.messages.require-esm': golden('cli/transform-node-modules-ignored', {
     matches: (g, value) => templateIn(value, fileErrorOf(g)),

@@ -1,0 +1,15 @@
+{
+  "description": "A module whose whole value is a mock function, read through Babel's _interopRequireWildcard (what `import * as ns` compiles to in a CommonJS file). The helper copies own keys only, and jest-mock puts every method on the mock itself, so `ns.mockReturnValue` and the rest are there and act on the mock that is `ns.default`. Two such mocks: an automock (`jest.mock` with no factory) of a module whose value is a function, and a factory that returns `jest.fn()`. The test also pins each mock's own keys, sorted.",
+  "runners": ["jest"],
+  "files": {
+    "jest": {
+      "fn-module.cjs": "// The module's whole value is a function, so its automock is one mock function.\nmodule.exports = function realFn(value) {\n  return `real ${value}`\n}\n",
+      "other.cjs": "// The real module; the test's factory replaces it with a mock function.\nmodule.exports = { name: 'real other' }\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

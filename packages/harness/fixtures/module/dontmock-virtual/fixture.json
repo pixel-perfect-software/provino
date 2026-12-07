@@ -1,0 +1,12 @@
+{
+  "description": "A virtual mock (a factory for a name nothing on disk answers to, with { virtual: true }) followed by jest.dontMock or jest.unmock of the same name: the call is accepted, as jest-resolve's getModuleID looks at the virtual mocks first, and the name then stands for no module at all, so a require of it fails to find one. A relative virtual name is read against the importing file.",
+  "runners": ["jest"],
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

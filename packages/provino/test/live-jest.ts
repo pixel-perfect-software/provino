@@ -1,12 +1,14 @@
 // Helpers for the end-to-end tests that hold Provino to real Jest 30.5.2: the live Jest run on a
 // temp tree, Provino's own run (through `runJestCommand`, with the normalized-json reporter), and
 // each one's statuses as `<file>::<full name>` in Jest's words.
+import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join, relative } from 'node:path'
 import { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
+import { loadFixture, materialize } from './recorded.ts'
 import { spawnCli, viewOfNormalized } from './support.ts'
 
 /** Real Jest 30.5.2's bin, from the Jest the harness installs: the oracle. */
@@ -153,3 +155,22 @@ export async function provinoRun(
 
 export const sorted = (map: Statuses): [string, string][] =>
   [...map].sort(([a], [b]) => (a < b ? -1 : 1))
+
+/** Runs the fixture through the bin and holds each test's status to the one Jest recorded. */
+export async function holdsJestStatuses(id: string): Promise<void> {
+  const fixture = await loadFixture(id)
+  const project = await materialize(fixture)
+  try {
+    const recorded = new Map<string, string>()
+    for (const file of fixture.golden.files) {
+      for (const test of file.tests ?? []) {
+        recorded.set(`${file.file}::${test.id.path.join(' ')}`, test.status)
+      }
+    }
+    assert.ok(recorded.size > 0)
+    const ended = await provinoRun(project.root)
+    assert.deepEqual(sorted(ended.statuses), sorted(recorded), ended.stderr)
+  } finally {
+    await project.dispose()
+  }
+}

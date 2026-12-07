@@ -23,7 +23,7 @@ import type {
 } from '@provino/types'
 import { MockError, MockTypeError } from '../errors.ts'
 import { isObjectLike, isThenable } from '../internal/guards.ts'
-import { createMockFn } from '../mock-fn.ts'
+import { createMockFn, ownMethodsForModuleValue } from '../mock-fn.ts'
 import type { MockRegistry } from '../registry.ts'
 import { automock } from './automock.ts'
 import {
@@ -335,6 +335,9 @@ class Registry implements ModuleMockRegistry {
       )
     } else {
       this.#building.delete(id)
+      // A mock that is the module's whole value (an automocked function module, a factory's
+      // mock) gets its methods as own keys, so an interop that copies own keys keeps them.
+      ownMethodsForModuleValue(value)
     }
     return value
   }
@@ -454,8 +457,11 @@ class Registry implements ModuleMockRegistry {
       case 'not-found': {
         // A root mock stands in for a package that isn't installed; anything else, an unmock
         // included (`mod-unmock-missing`), needs the flag when the dialect asks for it.
+        // A virtual registration of that name counts first, for every kind of registration, as
+        // jest-resolve's module id lookup checks the virtual mocks before it resolves.
         const allowed =
           virtual ||
+          this.#entries.has(this.#virtualId(specifier, from)) ||
           !this.#policy.requireVirtualFlag ||
           (this.#policy.rootMocksAutoApply &&
             isBareSpecifier(specifier) &&
