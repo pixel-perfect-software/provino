@@ -61,6 +61,16 @@ async function many(): Promise<void> {
   await Promise.all([fail()])
 }
 
+const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
+  ...parameters: string[]
+) => (...args: unknown[]) => Promise<void>
+
+/** Code made at run time that awaits what it is given: Jest's source-map support has no source for it. */
+const made = new AsyncFunction('inner', 'await inner()')
+const evaluated = eval('(async function evald(inner) { await inner() })') as (
+  inner: () => Promise<never>,
+) => Promise<void>
+
 afterAll(() => {
   writeFileSync(join(__dirname, 'frames.json'), `${JSON.stringify(frames, null, 2)}\n`)
 })
@@ -72,6 +82,8 @@ test('the frames of each awaited error', async () => {
   frames['an instance method'] = await caught(() => new Box().load())
   frames['a static method'] = await caught(() => Box.make())
   frames['an await of Promise.all'] = await caught(many)
+  frames['an await in a new AsyncFunction'] = await caught(() => made(fail))
+  frames['an await in an evaluated async function'] = await caught(() => evaluated(fail))
 })
 
 describe('failures', () => {
