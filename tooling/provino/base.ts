@@ -13,9 +13,9 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, type ProvinoConfig } from 'provino-runner/config'
 import {
   bootstrapFiles,
-  CONDITIONS_FLAG,
   INCLUDE_GLOBS,
   SHARED_CONFIG_VALUES,
+  testWorkerExecArgv,
 } from '../packaging/src/dogfood.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -41,11 +41,13 @@ export function packageProject(directory: string): typeof SHARED_CONFIG_VALUES &
 /**
  * What only a run's top-level config holds. `execArgv` gives the workers `provino-source` for
  * Node's own resolver too (D206), as the tests' own process had: a test that resolves a package
- * (`createRequire(import.meta.url).resolve(…)`) and a nested fork both load source, not `dist`.
+ * (`createRequire(import.meta.url).resolve(…)`) and a nested fork both load source, not `dist`. On
+ * Node 24 it also turns V8's wasm code collection off (`testWorkerExecArgv`), whose fault crashed
+ * CI's workers.
  */
 export function runValues(): { execArgv: string[]; maxWorkers?: number } {
   return {
-    execArgv: [CONDITIONS_FLAG],
+    execArgv: testWorkerExecArgv(process.versions.node),
     // CI runs many packages at once through Turborepo; two workers each keeps the runner from being oversubscribed.
     ...(process.env.CI ? { maxWorkers: 2 } : {}),
   }

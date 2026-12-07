@@ -96,6 +96,29 @@ export const SHARED_CONFIG_VALUES: {
 /** The node flag that resolves `provino-source` (the workspace's TypeScript sources). */
 export const CONDITIONS_FLAG: string = `--conditions=${SHARED_CONFIG_VALUES.resolve.conditions[0]}`
 
+/**
+ * The V8 flag that keeps WebAssembly code from being collected. Node 24's V8 frees wasm code while
+ * worker threads that ran wasm are torn down and then dies on its own check (`Check failed:
+ * jit_page.has_value()`, SIGTRAP) or segfaults: nodejs/node#66366 and #67556, fixed upstream by V8
+ * 9b8ca54d5a, whose backport (nodejs/node#66376) no 24.x release has. Node's type stripper (amaro) is
+ * wasm, so every TypeScript worker thread our suites start and terminate runs it; Node 22 and 26
+ * don't crash. The cost is wasm code kept until its process ends: the stripper's, once per isolate.
+ * Node refuses the flag in `NODE_OPTIONS`, so it goes in the workers' `execArgv`.
+ */
+export const NODE_24_WASM_FLAG = '--no-wasm-code-gc'
+
+/**
+ * The `execArgv` of this repo's test workers on Node `nodeVersion`: `CONDITIONS_FLAG` (D206), and
+ * `NODE_24_WASM_FLAG` on Node 24. V8's flags are the process's, so the threads a worker starts, and
+ * a child it forks with its own `process.execArgv`, have it too. Drop it once a 24.x release
+ * carries the backport.
+ */
+export function testWorkerExecArgv(nodeVersion: string): string[] {
+  return nodeVersion.split('.')[0] === '24'
+    ? [CONDITIONS_FLAG, NODE_24_WASM_FLAG]
+    : [CONDITIONS_FLAG]
+}
+
 /** The file a migrated package's Provino config lives in. */
 export const PACKAGE_CONFIG = 'provino.config.ts'
 
