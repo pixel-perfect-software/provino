@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { type TestContext, test } from 'node:test'
 import { createMockRegistry, type MockRegistry } from '@provino/mock'
 import { createBehaviourLoader, resolvePolicy } from '@provino/policy'
+import type { FakeClock } from '@provino/timers'
 import type {
   DefaultRetry,
   FileRegistry,
@@ -12,13 +13,18 @@ import type {
 } from '@provino/types'
 import { jestDialect, jestPolicy } from '../dialect.ts'
 import { type JestGlobals, jestGlobals } from './globals.ts'
-import { runRegistered, setUpJestExpect, timerHost } from './internal/test-support.ts'
+import {
+  runRegistered,
+  setUpJestExpect,
+  standInGlobal,
+  timerHost,
+} from './internal/test-support.ts'
 
 const jestCore = resolvePolicy(jestPolicy).core
 const jestMock = resolvePolicy(jestPolicy).mock
 
 /** The two host members the mock functions read: a registry that can be swapped, and the policy. */
-function mockHost(mocks?: () => MockRegistry) {
+function mockHost(mocks?: () => MockRegistry, timers: ReturnType<typeof timerHost> = timerHost()) {
   const own = createMockRegistry()
   return {
     mocks: mocks ?? (() => own),
@@ -26,7 +32,7 @@ function mockHost(mocks?: () => MockRegistry) {
       throw new Error('this test does not use the module-mock registry')
     },
     mockPolicy: jestMock,
-    ...timerHost(),
+    ...timers,
   }
 }
 
@@ -82,11 +88,12 @@ async function globalsFor(
   t: TestContext,
   registry: () => FileRegistry = unusedRegistry,
   mocks?: () => MockRegistry,
+  timers?: ReturnType<typeof timerHost>,
 ): Promise<JestGlobals> {
   const { expect } = setUpJestExpect(t)
   let built: JestGlobals | undefined
   await runRegistered((api) => {
-    built = jestGlobals({ api, expect, registry, ...mockHost(mocks) })
+    built = jestGlobals({ api, expect, registry, ...mockHost(mocks, timers) })
   }, jestCore)
   assert.ok(built)
   return built
@@ -439,6 +446,59 @@ test('jest.isolateModules, isolateModulesAsync and resetModules act on the regis
     'second.isolateModulesAsync',
     'async body',
   ])
+})
+
+/** A legacy clock that only counts `clearAll`, standing in for the dialect's own. */
+function countingLegacy(counts: { cleared: number }): FakeClock {
+  const members = {
+    install: () => {},
+    uninstall: () => {},
+    dispose: () => {},
+    isInstalled: () => false,
+    clearAll: () => {
+      counts.cleared++
+    },
+    legacy: () => null,
+    madeLegacy: () => null,
+  }
+  return members as unknown as FakeClock
+}
+
+test('jest.resetModules clears the global mocks and the legacy clock, as jest-runtime does', async (t) => {
+  const calls: string[] = []
+  const registry = recordingRegistry('only', calls)
+  const counts = { cleared: 0, made: 0 }
+  const timers = timerHost(standInGlobal(), {
+    legacy: () => {
+      counts.made++
+      return countingLegacy(counts)
+    },
+  })
+  const { jest } = await globalsFor(t, () => registry, undefined, timers)
+  const own = jest.fn()
+  const nested = jest.fn()
+  own()
+  nested()
+  const scope = globalThis as Record<string, unknown>
+  scope.resetModulesProbe = own
+  scope.resetModulesProbeNested = { inner: nested }
+  try {
+    assert.equal(jest.resetModules(), jest)
+    assert.equal(own.mock.calls.length, 0, 'a mock that is an own value of the global is cleared')
+    assert.equal(nested.mock.calls.length, 1, 'a mock nested in an object is left alone')
+    assert.deepEqual(counts, { cleared: 0, made: 0 }, 'no legacy clock is made for the reset')
+
+    jest.useFakeTimers({ legacyFakeTimers: true })
+    assert.equal(counts.made, 1)
+    jest.useFakeTimers()
+    jest.resetModules()
+    assert.equal(counts.cleared, 1, 'the legacy clock made earlier is cleared under modern timers')
+    assert.equal(counts.made, 1)
+  } finally {
+    delete scope.resetModulesProbe
+    delete scope.resetModulesProbeNested
+    timers.timers().dispose()
+  }
 })
 
 // Jest 30.5 refuses to nest the two isolation calls, in either order, and to overlap them. Its

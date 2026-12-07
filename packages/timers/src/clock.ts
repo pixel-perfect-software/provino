@@ -375,6 +375,10 @@ export function createFakeClock(
     legacy() {
       return null
     },
+
+    madeLegacy() {
+      return null
+    },
   }
   const makeLegacy = options.legacy
   if (makeLegacy === undefined) return modern
@@ -426,5 +430,6 @@ export function createFakeClock(
     now: () => active().now(),
     setTickMode: (mode) => active().setTickMode(mode),
     legacy: () => (usingLegacy ? legacyClock() : null),
+    madeLegacy: () => made,
   }
 }

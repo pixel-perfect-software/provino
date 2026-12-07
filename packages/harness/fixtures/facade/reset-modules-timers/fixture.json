@@ -1,0 +1,5 @@
+{
+  "description": "`jest.resetModules()` and the fake timers: it drops the pending timers of the legacy fake timers (the timers, intervals and immediates; the timer globals' recorded calls too, as they are mocks on the global), leaves the modern fake timers' pending timers, does nothing with real timers, and `jest.isolateModules` clears nothing.",
+  "runners": ["jest"],
+  "jestEsm": true
+}

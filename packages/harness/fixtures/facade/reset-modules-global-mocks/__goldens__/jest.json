@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "facade/reset-modules-global-mocks",
+  "files": [
+    {
+      "file": "reset-mocks.jest.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "a jest.fn on a global key loses its calls and keeps its implementation"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 4,
+          "location": {
+            "line": 4,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "a spy on a global key loses its calls"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 15,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "a queued once-implementation survives the clear"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 23,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "a mock that is not on the global is left alone"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 30,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "a mock nested in an object on the global is left alone"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 36,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "a mock on a non-enumerable global key is left alone"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 43,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "a value that only carries the marker is left alone, and nothing throws"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 50,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "isolateModules clears no global mock"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 57,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-mocks.jest.test.ts",
+            "path": [
+              "a mock on the global is cleared again on every reset"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 64,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true
+}

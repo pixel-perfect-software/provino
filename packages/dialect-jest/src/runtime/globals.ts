@@ -137,7 +137,11 @@ export interface JestObject extends JestTimerMembers<JestObject> {
   isolateModules(fn: () => void): JestObject
   /** Runs `fn` in an isolated module registry; resolves with nothing when `fn` has settled. */
   isolateModulesAsync(fn: () => Promise<void>): Promise<void>
-  /** Forgets every module loaded so far in the file, then returns `jest`. */
+  /**
+   * Forgets every module loaded so far in the file, calls `mockClear` on each mock function that
+   * is an enumerable own value of the global, and drops the pending timers of the legacy fake
+   * timers (the modern ones keep theirs), then returns `jest`.
+   */
   resetModules(): JestObject
   /**
    * Sets the timeout a test or hook with none of its own gets, until this file ends: the tests
@@ -398,6 +402,28 @@ function timerMembers<J>(host: JestGlobalsHost, self: () => J): JestTimerMembers
   return members as unknown as JestTimerMembers<J>
 }
 
+/**
+ * jest-mock 30.5.2 `clearMocksOnScope`: `mockClear` on every mock function that is an enumerable own
+ * value of `scope` (a mock nested in an object, or on a non-enumerable key, is left alone). The
+ * `in` test comes first, as there; it only guards a Proxy, so an own throwing getter still throws,
+ * as in Jest. `typeof value.mockClear === 'function'` is needed because `isMockFunction` reads the
+ * flag alone, and a forged `Object.assign(() => 1, { _isMockFunction: true })` has no `mockClear`.
+ */
+function clearMocksOnScope(host: JestGlobalsHost, scope: object): void {
+  for (const key of Object.keys(scope)) {
+    const value = (scope as Record<string, unknown>)[key]
+    if (
+      value != null &&
+      (typeof value === 'object' || typeof value === 'function') &&
+      '_isMockFunction' in value &&
+      isMockFunction(host.mockPolicy, value) &&
+      typeof value.mockClear === 'function'
+    ) {
+      value.mockClear()
+    }
+  }
+}
+
 /** The shared members. `self` is the object a chained call returns: the global, or the module's. */
 function sharedMembers<J>(
   host: JestGlobalsHost,
@@ -429,6 +455,10 @@ function sharedMembers<J>(
     },
     resetModules() {
       host.registry().resetModules()
+      // jest-runtime 30.5.2 `index.js` `resetModules`: after the registries, `clearMocksOnScope(global)`,
+      // then the legacy fake timers' `clearAllTimers()` (recorded: `facade/reset-modules-*`).
+      clearMocksOnScope(host, globalThis)
+      host.timers().madeLegacy()?.clearAll()
       // jest-runtime 30.5.2 `JestGlobals.ts` L263-L266 returns `jestObject` (recorded: `policy/jest-object-returns`)
       return self()
     },
@@ -595,7 +625,9 @@ function withSortedKeys<T extends object>(value: T): T {
  * call returns new objects, and the worker installs them on the environment's global.
  *
  * The `jest` object has `isolateModules`, `isolateModulesAsync` and `resetModules` (each reads
- * `host.registry()` when it is called, because every file has its own registry), and the mock
+ * `host.registry()` when it is called, because every file has its own registry; `resetModules`
+ * also reads `host.mockPolicy` to recognise the mock functions it clears on the global, and
+ * `host.timers()` for the legacy clock), and the mock
  * functions `fn`, `spyOn`, `isMockFunction`, `replaceProperty`, `clearAllMocks`, `resetAllMocks`
  * and `restoreAllMocks` (each reads `host.mocks()` and `host.mockPolicy` when it is called).
  * Nothing else: the module-mock calls are on each module's own `jest` (`jestModuleScope`), which

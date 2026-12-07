@@ -15,8 +15,9 @@ import { type JestGlobalsHost, jestModuleScope } from '@provino/dialect-jest/int
 import { vitestModuleScope } from '@provino/dialect-vitest/runtime'
 import { createLoader } from '@provino/loader'
 import { createMockRegistry, createModuleMockRegistry } from '@provino/mock'
-import { createBehaviourLoader } from '@provino/policy'
+import { createBehaviourLoader, neutralPolicy } from '@provino/policy'
 import { createResolver } from '@provino/resolver'
+import { createFakeClock } from '@provino/timers'
 import { createPipeline } from '@provino/transform'
 import type {
   CorePolicy,
@@ -183,8 +184,13 @@ async function runIn(
     rootDir: root,
     ci: true,
   })
+  // A real clock, never installed: `jest.resetModules()` reads the file's clock, as the worker's does.
+  const clock = createFakeClock(globalThis, neutralPolicy.timers)
   const host: JestGlobalsHost = {
-    ...unusedJestHost(runtime.api, mocks, profile.mock, 'the mod corpus'),
+    ...unusedJestHost(runtime.api, mocks, profile.mock, 'the mod corpus', {
+      clock: () => clock,
+      policy: neutralPolicy.timers,
+    }),
     registry: currentFiles,
     moduleMocks: currentModuleMocks,
   }
