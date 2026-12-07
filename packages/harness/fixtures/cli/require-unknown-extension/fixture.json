@@ -1,0 +1,13 @@
+{
+  "description": "A test that requires a project file whose extension no transform takes: a stored `.snap` file (`exports[...] = ...`) and a `.conf` file (`module.exports = ...`). Jest's ScriptTransformer passes such a file through unchanged and runs it as CommonJS, so the test reads both. The `.snap` file is named so that Jest's default snapshot resolver maps it back to the test file (`data/<test file>.snap`), which keeps it from being reported as obsolete. Read by `provino`'s `transform-as-written.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "node"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests):|^  ● |Expected|Received|Cannot|no transform"
+  }
+}

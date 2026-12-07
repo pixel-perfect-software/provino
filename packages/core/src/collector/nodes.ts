@@ -1,7 +1,14 @@
 // Constructors for the collector's suite nodes and file state, with the handles `LazyHost`
 // exposes (Track 6: slots per suite, teardowns and a signal per file), and the tree helpers.
 import type { FileHandle, RunMode, SuiteHandle, TaskId } from '@provino/types'
-import type { FileState, InheritedOptions, SuiteNode, TestNode, UserFn } from '../internal/model.ts'
+import type {
+  FileState,
+  InheritedOptions,
+  JoinIndex,
+  SuiteNode,
+  TestNode,
+  UserFn,
+} from '../internal/model.ts'
 import type { Site } from './location.ts'
 
 interface SuiteInit {
@@ -124,4 +131,23 @@ export function walk(suite: SuiteNode): Array<SuiteNode | TestNode> {
   }
   visit(suite)
   return nodes
+}
+
+/**
+ * The file's `joinIndex`, made on the first registration it joins: one walk of the tree for its
+ * suites and the full names of its tests, `except` the test being joined (it adds itself).
+ */
+export function joinIndexOf(file: FileState, except?: TestNode): JoinIndex {
+  if (file.joinIndex !== undefined) return file.joinIndex
+  const suites = new Map<unknown, SuiteNode>()
+  const names = new Map<string, number>()
+  for (const node of walk(file.root)) {
+    if (node.type !== 'test') suites.set(node, node)
+    else if (node !== except) {
+      const key = node.fullName.join('\0')
+      names.set(key, (names.get(key) ?? 0) + 1)
+    }
+  }
+  file.joinIndex = { suites, names }
+  return file.joinIndex
 }

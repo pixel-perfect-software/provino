@@ -1,0 +1,727 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "module/vm-outer-context",
+  "files": [
+    {
+      "file": "imported.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "typeof it there is undefined, typeof expect undefined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 29,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "typeof process there is object, Buffer function, setTimeout function, require undefined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 30,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "its Array is the test's: false, its process: false, its globalThis: false"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "global there is its own globalThis: true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "a vm.Script runs there: undefined, and is a vm.Script: true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 33,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "crypto there is object, its console is the test's: false, vm has a default key: true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 34,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "compileFunction compiles there: undefined, globalThis is the test's: false; with a parsingContext: number"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 35,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "Object.assign onto global there leaves the test's it alone"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 37,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "imported.test.ts",
+            "path": [
+              "a value an earlier file on the worker wrote there is still there"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 51,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "required.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "typeof it there is undefined, typeof expect undefined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "typeof process there is object, Buffer function, setTimeout function, require undefined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "its Array is the test's: false, its process: false, its globalThis: false"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 33,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "global there is its own globalThis: true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 34,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "a vm.Script runs there: undefined, and is a vm.Script: true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 35,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "crypto there is object, its console is the test's: false, vm has a default key: false"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 36,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "compileFunction compiles there: undefined, globalThis is the test's: false; with a parsingContext: number"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 37,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "Object.assign onto global there leaves the test's it alone"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 39,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "required.test.ts",
+            "path": [
+              "a value an earlier file on the worker wrote there is still there"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "Test Suites: 2 passed, 2 total\nTests:       18 passed, 18 total",
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 0,
+        "numFailedTests": 0,
+        "numPassedTestSuites": 2,
+        "numPassedTests": 18,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 0,
+        "numRuntimeErrorTestSuites": 0,
+        "numTodoTests": 0,
+        "numTotalTestSuites": 2,
+        "numTotalTests": 18,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": true,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof it there is undefined, typeof expect undefined",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 29
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof it there is undefined, typeof expect undefined",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof process there is object, Buffer function, setTimeout function, require undefined",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 30
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof process there is object, Buffer function, setTimeout function, require undefined",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "its Array is the test's: false, its process: false, its globalThis: false",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 31
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "its Array is the test's: false, its process: false, its globalThis: false",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "global there is its own globalThis: true",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 32
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "global there is its own globalThis: true",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a vm.Script runs there: undefined, and is a vm.Script: true",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 33
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a vm.Script runs there: undefined, and is a vm.Script: true",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "crypto there is object, its console is the test's: false, vm has a default key: true",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 34
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "crypto there is object, its console is the test's: false, vm has a default key: true",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "compileFunction compiles there: undefined, globalThis is the test's: false; with a parsingContext: number",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 35
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "compileFunction compiles there: undefined, globalThis is the test's: false; with a parsingContext: number",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "Object.assign onto global there leaves the test's it alone",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 37
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "Object.assign onto global there leaves the test's it alone",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a value an earlier file on the worker wrote there is still there",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 51
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a value an earlier file on the worker wrote there is still there",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/imported.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof it there is undefined, typeof expect undefined",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 31
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof it there is undefined, typeof expect undefined",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof process there is object, Buffer function, setTimeout function, require undefined",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 32
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof process there is object, Buffer function, setTimeout function, require undefined",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "its Array is the test's: false, its process: false, its globalThis: false",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 33
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "its Array is the test's: false, its process: false, its globalThis: false",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "global there is its own globalThis: true",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 34
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "global there is its own globalThis: true",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a vm.Script runs there: undefined, and is a vm.Script: true",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 35
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a vm.Script runs there: undefined, and is a vm.Script: true",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "crypto there is object, its console is the test's: false, vm has a default key: false",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 36
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "crypto there is object, its console is the test's: false, vm has a default key: false",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "compileFunction compiles there: undefined, globalThis is the test's: false; with a parsingContext: number",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 37
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "compileFunction compiles there: undefined, globalThis is the test's: false; with a parsingContext: number",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "Object.assign onto global there leaves the test's it alone",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 39
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "Object.assign onto global there leaves the test's it alone",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a value an earlier file on the worker wrote there is still there",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 53
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a value an earlier file on the worker wrote there is still there",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/required.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}

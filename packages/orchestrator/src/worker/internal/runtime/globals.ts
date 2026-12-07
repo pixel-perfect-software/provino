@@ -13,6 +13,27 @@ export function installGlobals(target: object, values: Readonly<Record<string, u
 }
 
 /**
+ * Defines each value on `target` under the registered symbol `Symbol.for(key)`, as an assignment
+ * would (enumerable, writable, configurable), beside `installGlobals`' names: a project's value a
+ * package finds by a well-known symbol (Jest's Node environment keeps its `globalsCleanup` mode
+ * under `Symbol.for('$$jest-deletion-mode')`, which jest-util reads off the test's global).
+ * @internal
+ */
+export function installSymbolGlobals(
+  target: object,
+  values: Readonly<Record<string, unknown>>,
+): void {
+  for (const [key, value] of Object.entries(values)) {
+    Object.defineProperty(target, Symbol.for(key), {
+      value,
+      configurable: true,
+      writable: true,
+      enumerable: true,
+    })
+  }
+}
+
+/**
  * Splits a dialect's globals by `CorePolicy.globalsBeforeSetupFiles`: the ones installed before
  * `setupFiles` run, and the rest, installed after them and before `setupFilesAfterEnv` (Jest 30.5
  * has only `jest` before, B14a's `core-globals-at-setup`). A listed name the dialect doesn't build

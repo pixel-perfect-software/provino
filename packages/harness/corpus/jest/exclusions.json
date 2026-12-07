@@ -1,0 +1,85 @@
+{
+  "rules": [
+    {
+      "id": "concurrent-assertion-counts-each",
+      "reason": "Jest gives every passing-assertion count of a concurrent group to the group's first test; Provino counts per test (DV1). A declared divergence, not a defect to fix.",
+      "kinds": [
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-each/src/__tests__/index.test.ts::concurrent › *",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "concurrent-assertion-counts-jasmine2",
+      "reason": "Jest gives every passing-assertion count of a concurrent group to the group's first test; Provino counts per test (DV1). A declared divergence, not a defect to fix.",
+      "kinds": [
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-jasmine2/src/__tests__/concurrent.test.ts::concurrent › *",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "collect-handles-circus-function-names/file-status",
+      "reason": "collectHandles looks for jest-circus's own function names in a stack to find where a handle was opened, which no other runner's stack holds. A declared divergence (DV247), not a defect to fix.",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01",
+      "kinds": [
+        "file-status"
+      ],
+      "keyGlob": "packages/jest-core/src/__tests__/collectHandles.test.js"
+    },
+    {
+      "id": "collect-handles-circus-function-names/test-1",
+      "reason": "collectHandles looks for jest-circus's own function names in a stack to find where a handle was opened, which no other runner's stack holds. A declared divergence (DV247), not a defect to fix.",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-core/src/__tests__/collectHandles.test.js::collectHandles › should collect Timeout#0"
+    },
+    {
+      "id": "collect-handles-circus-function-names/test-2",
+      "reason": "collectHandles looks for jest-circus's own function names in a stack to find where a handle was opened, which no other runner's stack holds. A declared divergence (DV247), not a defect to fix.",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-core/src/__tests__/collectHandles.test.js::collectHandles › should collect handles opened in test functions with `done` callbacks#0"
+    },
+    {
+      "id": "collect-handles-circus-function-names/test-3",
+      "reason": "collectHandles looks for jest-circus's own function names in a stack to find where a handle was opened, which no other runner's stack holds. A declared divergence (DV247), not a defect to fix.",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-core/src/__tests__/collectHandles.test.js::collectHandles › should collect handles indirectly triggered by user code#0"
+    }
+  ]
+}

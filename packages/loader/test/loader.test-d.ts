@@ -164,3 +164,8 @@ expectTypeOf(installSourceMappedStacks).returns.toEqualTypeOf<() => void>()
 // @ts-expect-error a file's answer is a boolean
 const wordy: StackOptions = { runnerFile: (file: string) => file }
 void wordy
+// The header above the frames (`ModulePolicy.stackHeader`).
+expectTypeOf<StackOptions['header']>().toEqualTypeOf<'name-message' | 'engine' | undefined>()
+// @ts-expect-error the header is Jest's or the engine's
+const v8Header: StackOptions = { header: 'v8' }
+void v8Header
