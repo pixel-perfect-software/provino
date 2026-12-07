@@ -198,9 +198,17 @@ function shown(frame: Frame, root: string | undefined): string {
   return frame.text.replace(written, relative(root, file).split(sep).join('/'))
 }
 
-/** Whether a frame is worth showing: Node's own and Provino's are left out. */
+/**
+ * A frame with no file that a runner's own promise or generator call leaves below a test's code
+ * (`new Promise (<anonymous>)`, `Generator.next (<anonymous>)`), which jest-message-util drops too
+ * (`ANONYMOUS_PROMISE_IGNORE`, `ANONYMOUS_GENERATOR_IGNORE`).
+ */
+const RUNNER_CALL_FRAME = /^at (?:(?:new )?Promise|Generator\.next) \(<anonymous>\)$/
+
+/** Whether a frame is worth showing: Node's own, Provino's and a runner call's are left out. */
 function isShownFrame(frame: Frame): boolean {
-  return frame.file === undefined ? !frame.text.includes('node:') : !isOwnFile(frame.file)
+  if (frame.file !== undefined) return !isOwnFile(frame.file)
+  return !frame.text.includes('node:') && !RUNNER_CALL_FRAME.test(frame.text)
 }
 
 /**
