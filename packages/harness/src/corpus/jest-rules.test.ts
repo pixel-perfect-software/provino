@@ -1,6 +1,6 @@
 // The jest subject's committed rules: the three known differences against a Provino run that the
 // parity read counts as explained (concurrent passing-assertion counts, the collectHandles file,
-// a title that holds a generated date) and nothing else.
+// a title that holds a generated date or seed) and nothing else.
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'provino'
 import { diffRuns } from '../diff.ts'
@@ -148,10 +148,10 @@ describe('the jest corpus rules', () => {
     ]
     const run = (seed: string) =>
       makeRun(files.map((f) => makeFile(f, [makeTest(f, [`should hold (with seed=${seed})`])])))
-    const mask = await masks()
+    const mask = (await masks()).filter((m) => files.includes(m.file))
     const ref = applyTitleMasks(run('-1055882062'), mask)
     const cand = applyTitleMasks(run('1254539603'), mask)
-    expect(ref.unused.filter((m) => files.includes(m.file))).toEqual([])
+    expect(ref.unused).toEqual([])
     expect(ref.run.files.map((f) => f.tests[0]?.id.path[0])).toEqual(
       files.map(() => `should hold (with seed=${MASKED})`),
     )
