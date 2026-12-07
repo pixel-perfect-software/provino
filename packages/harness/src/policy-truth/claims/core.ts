@@ -803,6 +803,25 @@ export const coreClaims: Claims = {
       ),
     ]),
   ),
+  // Where an attempt's passing-assertion count closes, as turns into `testEnd`: Jest reads
+  // `numPassingAsserts` in its adapter's `test_done` handler, after the event's first two.
+  // `expect/policies/assertion-count-window` (the expect policy corpus, through core with the
+  // worker's wiring) and its `env/` twin hold it through the bin, in band and forked: a chain of 1 to
+  // 20 hops is counted in its test up to 14 hops after a sync body, one more after an async one.
+  'core.boundaryTurns.assertionCountRead': each(
+    own(
+      'packages/provino/test/jest-microtask-turns.test.ts',
+      'assertionCountRead',
+      2,
+      "the count closes 2 turns into test_done, where jest-circus's adapter reads it; the bin test holds the recordings",
+    ),
+    own(
+      'packages/dialect-vitest/src/dialect.test.ts',
+      'boundaryTurns',
+      0,
+      'Vitest counts per test context and paces no turns: the neutral 0 stands',
+    ),
+  ),
   // Whether `test` has `extend` and `override`: Jest 30.5.2's has neither, Vitest 5.0.5's both
   // (`runtime/fixture-extend-api` traces `typeof test.extend`); the other fixtures fail without them.
   'core.definitions.extendApi': corpus(

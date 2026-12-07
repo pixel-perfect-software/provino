@@ -89,7 +89,7 @@ expectTypeOf<ExpectPolicy['lateAssertionCounts']>().toEqualTypeOf<'drop' | 'runn
 // @ts-expect-error `next-test` is outsideTestCounts' value, not lateAssertionCounts'
 const lateNext: ExpectPolicy = { ...expectPolicy, lateAssertionCounts: 'next-test' }
 void lateNext
-// The thirteen boundaries, spelled out: every turn is a number a policy gives, and none may be left out.
+// The fourteen keys, spelled out: every turn is a number a policy gives, and none may be left out.
 expectTypeOf<keyof BoundaryTurns>().toEqualTypeOf<
   | 'hookStart'
   | 'hookEnd'
@@ -97,6 +97,7 @@ expectTypeOf<keyof BoundaryTurns>().toEqualTypeOf<
   | 'fnEnd'
   | 'testStart'
   | 'testEnd'
+  | 'assertionCountRead'
   | 'skippedTest'
   | 'suiteStart'
   | 'suiteEnd'

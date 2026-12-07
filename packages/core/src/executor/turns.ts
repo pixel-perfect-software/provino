@@ -54,6 +54,8 @@ export class TurnClock {
    * dropped: a new count or a reset lets it go at once, so no call can be left waiting.
    */
   #release: (() => void) | undefined = undefined
+  /** Whether the wait now pending is `reached`'s, which the count goes on past. */
+  #midway = false
   /** This count's turn, made once a count. */
   #turn: () => void = () => {}
 
@@ -63,6 +65,7 @@ export class TurnClock {
     this.#counted = -1
     this.#due = 0
     this.#ticking = false
+    this.#midway = false
     this.#letGo()
   }
 
@@ -138,6 +141,17 @@ export class TurnClock {
     })
   }
 
+  /**
+   * Like `wait`, for a point between two functions (where an attempt's count closes), not before
+   * one: the count goes on past it, so the turns core's own code takes after it still count toward
+   * the next function's wait.
+   */
+  reached(): Promise<void> | undefined {
+    const due = this.wait()
+    if (due !== undefined) this.#midway = true
+    return due
+  }
+
   /** A function ended, which costs `turns` before the next one: counts from now. */
   #ended(turns: number): void {
     this.#generation += 1
@@ -145,6 +159,7 @@ export class TurnClock {
     // The next function starts on the turn after the clock's last: that turn is the sum's last.
     this.#due = turns - 1
     this.#ticking = false
+    this.#midway = false
     this.#letGo()
     const generation = this.#generation
     this.#turn = () => {
@@ -158,8 +173,16 @@ export class TurnClock {
         SETTLED.then(this.#turn)
         return
       }
-      this.#ticking = false
       this.#letGo()
+      if (this.#midway) {
+        // Released between two functions: the count goes on, as it would with nothing waiting.
+        this.#midway = false
+        if (this.#counted < this.#due + SLACK) {
+          SETTLED.then(this.#turn)
+          return
+        }
+      }
+      this.#ticking = false
     }
     this.#tick()
   }

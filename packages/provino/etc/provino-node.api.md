@@ -43,6 +43,7 @@ export interface BlobChoiceOptions {
 
 // @public
 interface BoundaryTurns {
+    readonly assertionCountRead: number;
     readonly fnEnd: number;
     readonly fnStart: number;
     readonly hookEnd: number;

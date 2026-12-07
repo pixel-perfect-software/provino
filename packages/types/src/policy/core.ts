@@ -599,6 +599,14 @@ export interface BoundaryTurns {
   /** As a test's attempt ends, after its last `afterEach` (`test_done`, and its unwinding). */
   readonly testEnd: number
   /**
+   * How many of `testEnd`'s turns (or `retryEnd`'s, in a retry loop) pass before the attempt's
+   * passing-assertion count is read and closed: an assertion a chain makes later counts in a later
+   * test. Not a boundary of its own: it splits `testEnd`, so the sum to the next function is the
+   * same. Jest: 2 (`test_done` awaits its first two handlers before the adapter's reads
+   * `numPassingAsserts`; `expect/policies/assertion-count-window`). Neutral and Vitest: `0`.
+   */
+  readonly assertionCountRead: number
+  /**
    * As a skipped or todo test is passed over (`test_skip`, `test_todo`, and the events around
    * them). Jest: 18 (`runtime/microtask-turns-skipped`). Vitest: `0`, not recorded yet.
    */

@@ -101,7 +101,8 @@ async function countsIn(out: string): Promise<string[]> {
 
 // A chain a test's last function leaves running that ends in an assertion counts in that test only
 // if it lands before jest-circus reads the count, in the adapter's `test_done` handler: about 14
-// turns after a sync body, 3 more under an environment with an async `handleTestEvent`.
+// turns after a sync body, 3 more under an environment with an async `handleTestEvent`
+// (`core.boundaryTurns.assertionCountRead`).
 describe("a test's passing-assertion count closes where Jest 30.5.2's test_done reads it", () => {
   for (const id of [
     'expect/policies/assertion-count-window',

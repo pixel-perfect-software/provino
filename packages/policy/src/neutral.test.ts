@@ -62,6 +62,7 @@ const pinned: Readonly<Record<string, unknown>> = {
     fnEnd: 0,
     testStart: 0,
     testEnd: 0,
+    assertionCountRead: 0,
     skippedTest: 0,
     suiteStart: 0,
     suiteEnd: 0,
