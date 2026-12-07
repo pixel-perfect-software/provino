@@ -68,8 +68,11 @@ export function refusedFlags(error: unknown): readonly string[] | undefined {
 /**
  * `execArgv` without the flags a thread refused, when the coordinator runs with every one of them
  * (`own`, its `process.execArgv`): a V8 or process-wide flag already applies to every thread of the
- * process, and an explicit list only repeats it. `undefined` when any refused flag is not the
- * coordinator's own (a config's flag a thread can't take is the caller's error), or none was.
+ * process, and an explicit list only repeats it. A refused flag written without `=` takes the next
+ * token with it when that token is no flag (`--title provino`): Node names only the flag, and a
+ * dashless token left behind ends its parse, so the thread would lose every flag after it.
+ * `undefined` when any refused flag is not the coordinator's own (a config's flag a thread can't
+ * take is the caller's error), or none was.
  */
 export function ownFlagsDropped(
   execArgv: readonly string[],
@@ -77,7 +80,17 @@ export function ownFlagsDropped(
   own: readonly string[],
 ): readonly string[] | undefined {
   if (refused.length === 0 || !refused.every((flag) => own.includes(flag))) return undefined
-  return execArgv.filter((flag) => !refused.includes(flag))
+  const kept: string[] = []
+  for (let i = 0; i < execArgv.length; i++) {
+    const token = execArgv[i] as string
+    if (!refused.includes(token)) {
+      kept.push(token)
+      continue
+    }
+    const next = execArgv[i + 1]
+    if (!token.includes('=') && next !== undefined && !next.startsWith('-')) i++
+  }
+  return kept
 }
 
 /**
