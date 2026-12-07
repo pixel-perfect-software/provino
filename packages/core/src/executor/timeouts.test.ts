@@ -886,6 +886,45 @@ describe('setDefaultTimeout (jest.setTimeout)', () => {
   })
 })
 
+describe('runStarted (the run_start of jest-circus)', () => {
+  test('is false while the file collects, true in beforeAll, a test and afterAll, false after the file', async () => {
+    const run = await runScript(({ test, beforeAll, afterAll }, step, runtime) => {
+      step(`collect:${runtime.runStarted()}`)
+      beforeAll(() => step(`beforeAll:${runtime.runStarted()}`))
+      test('t', () => step(`test:${runtime.runStarted()}`))
+      afterAll(() => step(`afterAll:${runtime.runStarted()}`))
+    })
+    assert.deepEqual(run.trace, ['collect:false', 'beforeAll:true', 'test:true', 'afterAll:true'])
+    assert.equal(run.runtime.runStarted(), false)
+  })
+
+  test('is false after a collection that threw, and the run never started', async () => {
+    const run = await runScript(({ test }, step, runtime) => {
+      test('t', () => step('ran'))
+      step(`collect:${runtime.runStarted()}`)
+      throw new Error('collection failed')
+    })
+    assert.deepEqual(run.trace, ['collect:false'])
+    assert.equal(run.runtime.runStarted(), false)
+  })
+
+  test('is false after a file that was cancelled', async () => {
+    const controller = new AbortController()
+    const run = await runScript(
+      ({ test }, step, runtime) => {
+        test('t', () => {
+          step(`test:${runtime.runStarted()}`)
+          controller.abort(new Error('Cancelled: bail'))
+        })
+      },
+      {},
+      { signal: controller.signal },
+    )
+    assert.deepEqual(run.trace, ['test:true'])
+    assert.equal(run.runtime.runStarted(), false)
+  })
+})
+
 describe('the clock the deadlines read', () => {
   /**
    * The user's fake timers: they fake the global `performance` as `timers.useFakeTimers()` does, and

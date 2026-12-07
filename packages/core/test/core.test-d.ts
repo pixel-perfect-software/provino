@@ -53,6 +53,12 @@ declare const runtime: Runtime
 runtime.setDefaultRetry({ count: 2, delay: 0 })
 runtime.setDefaultRetry({ count: 2, delay: 0, timing: 'immediate', keepEarlierErrors: true })
 runtime.setDefaultRetry(undefined)
+// Whether the running file's run has begun (jest-circus's `run_start`): a plain boolean read.
+expectTypeOf(runtime.runStarted()).toEqualTypeOf<boolean>()
+// @ts-expect-error it takes no argument
+runtime.runStarted(true)
+// @ts-expect-error it is a method, not a flag
+const started: boolean = runtime.runStarted
 // @ts-expect-error the delay is required: a missing one is a decision the dialect must make
 runtime.setDefaultRetry({ count: 2 })
 // @ts-expect-error the count is a number

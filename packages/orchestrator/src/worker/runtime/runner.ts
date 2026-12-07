@@ -547,6 +547,10 @@ export interface RuntimeGlobalsHost extends GlobalsHost {
   mocks(): MockRegistry
   /** The fake clock of the file running now, on the environment's global. */
   timers(): FakeClock
+  /** The policy's `core.timeouts.test`: what the Jest dialect shows as circus's `testTimeout`. */
+  readonly testTimeoutMs: number
+  /** Core's `runStarted`: whether the running file's run has begun. */
+  runStarted(): boolean
 }
 
 /** What a file's code finds through the host: its own registries, whoever runs when it asks. */

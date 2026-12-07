@@ -348,7 +348,11 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const retryDefaults: RetryDefaults = { value: undefined }
   /** What `setDefaultTimeout` last asked for; `defaults.ms` takes it when the run starts. */
   let requestedTimeout: number | undefined
-  /** True from the run's start to the end of the file. */
+  /**
+   * circus's `run_start` happened for the file running: set as `defaults.ms` takes the request,
+   * after collection and before the first `beforeAll`, and cleared when the file ends. A dialect
+   * reads it through `Runtime.runStarted` to tell a call made while collecting from one made later.
+   */
   let started = false
   const processErrors: ProcessErrors = new ProcessErrors({
     lateErrors: policy.errors.lateErrors,

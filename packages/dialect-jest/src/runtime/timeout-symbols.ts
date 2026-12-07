@@ -7,6 +7,7 @@
 // call made after that, from a hook or a test, moves the symbol and not the state. The state is the
 // mirror's (`createState`), one per file, and only `testTimeout` is filled in beyond circus's
 // defaults. A native run pays nothing: only the Jest dialect's module scope calls `installJestState`.
+import type { GlobalsHost } from '@provino/types'
 import { type CircusState, createState } from './circus-mirror.ts'
 
 /** The registered symbol `jest.setTimeout` writes. */
@@ -15,26 +16,28 @@ export const TEST_TIMEOUT_SYMBOL: unique symbol = Symbol.for('TEST_TIMEOUT_SYMBO
 /** jest-circus's `STATE_SYM`: unregistered, as circus makes it. */
 export const JEST_STATE_SYMBOL: unique symbol = Symbol('JEST_STATE_SYMBOL')
 
-/** What the symbols need of the worker's host. */
-export interface TimeoutSymbolsHost {
-  /** The registry of the file running now: one per file, so its state is the file's. */
+/**
+ * What the symbols need of the worker's host. `runStarted` is optional: a host that cannot say (the
+ * harness's unused one) is read as never started. `registry` is the file's, one per file, so its
+ * state is the file's.
+ */
+export type TimeoutSymbolsHost = Pick<GlobalsHost, 'testTimeoutMs' | 'runStarted'> & {
   registry(): object
-  /** The policy's test timeout: Jest's `testTimeout`, circus's 5000 when 0 or absent. */
-  readonly testTimeoutMs?: number
-  /**
-   * Whether the file's run has begun (circus's `run_start`). Optional: a host that cannot say (the
-   * harness's unused one) is read as never started.
-   */
-  runStarted?(): boolean
 }
 
 interface Entry {
   readonly state: CircusState
-  /** What `run_start` copied from the symbol: set by the first call made once the run has started. */
+  /** What `run_start` copied from the symbol: set once the run has started, by a read or a call. */
   latched: number | undefined
+  /** The state's `testTimeout`: latches what the symbol holds the first time it is read after the run starts. */
+  read(): number
 }
 
-const trackers = new WeakMap<TimeoutSymbolsHost, WeakMap<object, Entry>>()
+/** Each file's entry, by what `keyOf` says. */
+const entries = new WeakMap<object, Entry>()
+
+/** The hosts `installJestState` was called for: only they note a call. */
+const installed = new WeakSet<object>()
 
 /** What says which file is running: its registry, or the host itself when there is none (outside a file). */
 function keyOf(host: TimeoutSymbolsHost): object {
@@ -53,14 +56,19 @@ function symbolValue(): number | undefined {
 function makeEntry(host: TimeoutSymbolsHost): Entry {
   const state = createState(host.testTimeoutMs ? { testTimeout: host.testTimeoutMs } : {})
   const base = state.testTimeout
-  const entry: Entry = { state, latched: undefined }
-  // circus's `run_start`: the symbol's value, when truthy, replaces the config's for the run.
-  const read = (): number => {
-    if (entry.latched !== undefined) return entry.latched
-    return host.runStarted?.() === true ? symbolValue() || base : base
+  // circus's `run_start`: the symbol's value, when truthy, replaces the config's for the run, once.
+  const entry: Entry = {
+    state,
+    latched: undefined,
+    read() {
+      if (entry.latched !== undefined) return entry.latched
+      if (host.runStarted?.() !== true) return base
+      entry.latched = symbolValue() || base
+      return entry.latched
+    },
   }
   Object.defineProperty(state, 'testTimeout', {
-    get: read,
+    get: () => entry.read(),
     set(value: number) {
       entry.latched = value
     },
@@ -70,12 +78,12 @@ function makeEntry(host: TimeoutSymbolsHost): Entry {
   return entry
 }
 
-function entryFor(host: TimeoutSymbolsHost, files: WeakMap<object, Entry>): Entry {
+function entryFor(host: TimeoutSymbolsHost): Entry {
   const key = keyOf(host)
-  let entry = files.get(key)
+  let entry = entries.get(key)
   if (entry === undefined) {
     entry = makeEntry(host)
-    files.set(key, entry)
+    entries.set(key, entry)
   }
   return entry
 }
@@ -86,12 +94,11 @@ function entryFor(host: TimeoutSymbolsHost, files: WeakMap<object, Entry>): Entr
  * the environment's restore keeps.
  */
 export function installJestState(host: TimeoutSymbolsHost): void {
-  const files = new WeakMap<object, Entry>()
-  trackers.set(host, files)
+  installed.add(host)
   Object.defineProperty(globalThis, JEST_STATE_SYMBOL, {
-    get: () => entryFor(host, files).state,
+    get: () => entryFor(host).state,
     set(value: CircusState) {
-      files.set(keyOf(host), { state: value, latched: undefined })
+      entries.set(keyOf(host), { state: value, latched: undefined, read: () => value.testTimeout })
     },
     enumerable: true,
     configurable: true,
@@ -101,13 +108,9 @@ export function installJestState(host: TimeoutSymbolsHost): void {
 /**
  * `jest.setTimeout(ms)`'s write: the value goes on the global's registered symbol as given. A call
  * after the run has started (from a hook or a test) comes after circus's `run_start`, so the state
- * keeps what it was given there.
+ * keeps what it was given there: it is read before the symbol moves.
  */
 export function noteTimeout(host: TimeoutSymbolsHost, timeout: number): void {
-  const files = trackers.get(host)
-  if (files !== undefined && host.runStarted?.() === true) {
-    const entry = entryFor(host, files)
-    if (entry.latched === undefined) entry.latched = entry.state.testTimeout
-  }
+  if (installed.has(host) && host.runStarted?.() === true) entryFor(host).read()
   Reflect.set(globalThis, TEST_TIMEOUT_SYMBOL, timeout)
 }
