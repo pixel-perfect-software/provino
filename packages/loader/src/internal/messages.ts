@@ -20,6 +20,11 @@ import type { ModulePolicy } from '@provino/types'
  *   none of the paths, under `requireResolvePaths: 'importer-relative'`. `{specifier}` as written,
  *   `{paths}` the paths as given, joined by `', '` inside one pair of single quotes (an empty list is one empty entry), `{importer}` the requiring
  *   file. No neutral text: the miss is then a `module-not-found`.
+ * - `resolve-paths-name-missing`, `resolve-paths-name-empty`: `require.resolve.paths` was given no name
+ *   (`null` or `undefined`) or an empty one, under `requireResolvePaths: 'importer-relative'`. No
+ *   placeholders. No neutral text: Node's own `require.resolve.paths` then answers.
+ * - `module-hooks-unsupported`: `register` or `registerHooks` called on the `module` class of
+ *   `moduleBuiltin: 'registry'`. `{name}` is the function's name. No neutral text: Node's own stays.
  * - `require-esm`: Node could not load a `node_modules` file with ES module syntax that no
  *   transform takes (its native load threw). `{path}` is the file. No neutral text: Node's own
  *   error stands unless the dialect gives one.
@@ -31,6 +36,9 @@ export type LoaderMessageCode =
   | 'unresolved-mock-import'
   | 'require-esm'
   | 'resolve-paths-not-found'
+  | 'resolve-paths-name-missing'
+  | 'resolve-paths-name-empty'
+  | 'module-hooks-unsupported'
 
 const NEUTRAL: Readonly<Partial<Record<LoaderMessageCode, string>>> = {
   'transform-failed': '{file}{where}: {message}',

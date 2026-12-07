@@ -402,3 +402,18 @@ exports.result = {
     },
   })
 })
+
+test('require-resolve-builtin: require.resolve answers a builtin with the name as written', async () => {
+  await expectSame({
+    entry: 'entry.cjs',
+    files: {
+      'entry.cjs': `exports.result = {
+  bare: require.resolve('fs'),
+  prefixed: require.resolve('node:fs'),
+  onlyPrefixed: require.resolve('node:test'),
+  paths: require.resolve.paths('fs'),
+}
+`,
+    },
+  })
+})

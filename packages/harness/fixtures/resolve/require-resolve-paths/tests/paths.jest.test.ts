@@ -1,5 +1,5 @@
-const { writeFileSync } = require('node:fs') as typeof import('node:fs')
-const { join, relative } = require('node:path') as typeof import('node:path')
+const { realpathSync, writeFileSync } = require('node:fs') as typeof import('node:fs')
+const { dirname, join, parse, relative } = require('node:path') as typeof import('node:path')
 
 const root = join(__dirname, '..')
 const fromRoot = (path: string): string => relative(root, path).split('\\').join('/')
@@ -110,4 +110,71 @@ test('the outcomes are written for the recording', () => {
     join(root, 'edge-cases.txt'),
     cases.map(([name, paths]) => outcome(resolveWith(name, paths))).join('\n'),
   )
+})
+
+test('a builtin resolves to the name as written', () => {
+  expect(require.resolve('fs')).toBe('fs')
+  expect(require.resolve('node:fs')).toBe('node:fs')
+  expect(require.resolve('fs', { paths: [root] })).toBe('fs')
+})
+
+// The lookup list for a name: the fixture's directories named from its root, then whether the
+// directories above the root follow (each with every module directory, in order), then what is left:
+// nothing, Node's global paths, or how many other entries.
+const describePaths = (list: readonly string[] | null): string => {
+  if (list === null) return 'null'
+  const realRoot = realpathSync(root)
+  const inside = list.filter((entry) => entry === realRoot || entry.startsWith(`${realRoot}/`))
+  const named = inside.map((entry) => `<root>/${relative(realRoot, entry).split('\\').join('/')}`)
+  const above: string[] = []
+  for (let dir = dirname(realRoot); ; dir = dirname(dir)) {
+    above.push(dir)
+    if (dir === parse(dir).root) break
+  }
+  const moduleDirs = [...new Set(inside.map((entry) => entry.slice(entry.lastIndexOf('/') + 1)))]
+  const expectedAbove = above.flatMap((dir) => moduleDirs.map((name) => join(dir, name)))
+  const rest = list.slice(inside.length)
+  const listedAbove = rest.filter((entry) => expectedAbove.includes(entry))
+  const left = rest.filter((entry) => !expectedAbove.includes(entry))
+  const globals = (require('node:module') as { globalPaths: string[] }).globalPaths
+  const aboveText =
+    listedAbove.length === 0
+      ? 'none'
+      : JSON.stringify(listedAbove) === JSON.stringify(expectedAbove)
+        ? 'each ancestor with each module directory'
+        : `${listedAbove.length} of ${expectedAbove.length}`
+  const leftText =
+    left.length === 0
+      ? 'nothing'
+      : JSON.stringify(left) === JSON.stringify(globals)
+        ? "Node's global paths"
+        : `${left.length} other entries`
+  return `[${named.join(', ')}]; above the root: ${aboveText}; then: ${leftText}`
+}
+
+const pathsOutcome = (name: unknown): string => {
+  try {
+    return describePaths(require.resolve.paths(name as string))
+  } catch (thrown) {
+    const error = thrown as Error & { code?: string }
+    return `${error.name} ${error.code ?? '-'}: ${error.message}`
+  }
+}
+
+test('require.resolve.paths answers from the requiring file and the module directories', () => {
+  const cases: unknown[] = [
+    'fs',
+    'node:fs',
+    './x',
+    '../x',
+    '.hidden',
+    'hidden-pkg',
+    '@scope/pkg',
+    '',
+    null,
+  ]
+  const lines = cases.map((name) => `${JSON.stringify(name)}: ${pathsOutcome(name)}`)
+  writeFileSync(join(root, 'paths-lists.txt'), lines.join('\n'))
+  expect(pathsOutcome('fs')).toBe('null')
+  expect(pathsOutcome('./x')).toBe('[<root>/tests]; above the root: none; then: nothing')
 })

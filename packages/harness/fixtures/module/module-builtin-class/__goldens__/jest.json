@@ -1,0 +1,504 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "module/module-builtin-class",
+  "files": [
+    {
+      "file": "module-class.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "require('module') and require('node:module') give one value"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 31,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "its prototype is Node's Module, with Node's createRequire"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 4,
+          "location": {
+            "line": 35,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "Module.Module is the class itself"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 42,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "its statics are Node's but for createRequire and syncBuiltinESMExports"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 8,
+          "location": {
+            "line": 46,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "a destructured createRequire is the same function"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 65,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "a module createRequire loads is the instance the file's require gives"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 70,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "a mock applies through createRequire"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 75,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "createRequire takes a file URL and a file URL string"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 80,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "its require resolves as the file does"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 88,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "a relative path is refused"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 93,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "another file's require('module') is the same class"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 101,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "module-class.test.ts",
+            "path": [
+              "customization hooks throw"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 106,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "PASS ./module-class.test.ts\nTest Suites: 1 passed, 1 total\nTests:       12 passed, 12 total\nSnapshots:   0 total",
+    "files": {
+      "observations.txt": "same for both specifiers: true\nprototype is a function: true\nprototype has createRequire: function\nprototype is its own Module: true\nan instance is one of the prototype: true\nModule.Module: true\nstatic _load is Node's: true\nstatic _resolveFilename is Node's: true\nstatic builtinModules is Node's: true\nstatic _extensions is Node's: true\nstatic globalPaths is Node's: true\ncreateRequire is Node's: false\nsyncBuiltinESMExports is Node's: false\nsyncBuiltinESMExports returns: returned undefined\ndestructured createRequire: true\ncreateRequire gives the same instance: true\nmocked through createRequire: mocked\nfrom a URL: true\nfrom a URL string: true\nresolve: true\nrelative path: TypeError ERR_INVALID_ARG_TYPE: The argument 'filename' must be a file URL object, file URL string, or absolute path string. Received 'relative.js'\nsame class in another file: true\nregister: Error -: module.register() is not supported in Jest: the hooks would attach to the module loader running Jest itself, not to the sandboxed require/import used by test code, and would stay registered for every later test file in this worker. Use Jest's own customization points (transform, resolver, moduleNameMapper) instead.\nregisterHooks: Error -: module.registerHooks() is not supported in Jest: the hooks would attach to the module loader running Jest itself, not to the sandboxed require/import used by test code, and would stay registered for every later test file in this worker. Use Jest's own customization points (transform, resolver, moduleNameMapper) instead.\n"
+    },
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 0,
+        "numFailedTests": 0,
+        "numPassedTestSuites": 1,
+        "numPassedTests": 12,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 0,
+        "numRuntimeErrorTestSuites": 0,
+        "numTodoTests": 0,
+        "numTotalTestSuites": 1,
+        "numTotalTests": 12,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": true,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "require('module') and require('node:module') give one value",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 31
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "require('module') and require('node:module') give one value",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "its prototype is Node's Module, with Node's createRequire",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 35
+                },
+                "numPassingAsserts": 4,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "its prototype is Node's Module, with Node's createRequire",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "Module.Module is the class itself",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 42
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "Module.Module is the class itself",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "its statics are Node's but for createRequire and syncBuiltinESMExports",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 46
+                },
+                "numPassingAsserts": 8,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "its statics are Node's but for createRequire and syncBuiltinESMExports",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a destructured createRequire is the same function",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 65
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a destructured createRequire is the same function",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a module createRequire loads is the instance the file's require gives",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 70
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a module createRequire loads is the instance the file's require gives",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a mock applies through createRequire",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 75
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a mock applies through createRequire",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "createRequire takes a file URL and a file URL string",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 80
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "createRequire takes a file URL and a file URL string",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "its require resolves as the file does",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 88
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "its require resolves as the file does",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a relative path is refused",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 93
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a relative path is refused",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "another file's require('module') is the same class",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 101
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "another file's require('module') is the same class",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "customization hooks throw",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 106
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "customization hooks throw",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/module-class.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}
