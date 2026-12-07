@@ -54,6 +54,7 @@ import {
 } from './inline.ts'
 import { loaderMessage } from './messages.ts'
 import { DATA, fileOf, HOOKED_URL } from './module-id.ts'
+import { createOuterVm, readGlobalSeed } from './outer-vm.ts'
 import { createReevaluateState, type ReevaluateState } from './reevaluate.ts'
 import { NEVER_SOURCE } from './require-esm.ts'
 import { blankHashbang, CJS_PARAMS, CJS_WRAPPER, dataSource } from './source.ts'
@@ -238,6 +239,11 @@ export interface Records {
   readonly userEdges: UserEdges
   /** What the per-file set (D132) reads besides its graph, built once. */
   readonly perFileSources: InlinePerFileSources
+  /**
+   * The builtin `vm` a module of this worker gets under `ModulePolicy.vmThisContext: 'outer'`
+   * (`internal/outer-vm.ts`), made on first use; `null` under `current`: Node's own serves.
+   */
+  readonly outerVm: (() => object) | null
   /** The scope names a module of each format can be given, in order. */
   readonly scopeNames: { readonly esm: readonly string[]; readonly cjs: readonly string[] }
   /** One word-scan pattern per scope name. */
@@ -490,6 +496,10 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
   const served = options.moduleScope?.modules ?? []
   const diverging = reevaluatesExternals(options.policy) ? divergingConditions(options) : null
   const mapped = options.policy.mappersReachShared && options.unmappedResolver !== undefined
+  // The worker's global as the loader finds it, before any file's environment sets it: what the
+  // outer context of the served `vm` holds.
+  const vmSeed = options.policy.vmThisContext === 'outer' ? readGlobalSeed() : null
+  let outerVm: object | undefined
   const state: Records = {
     options,
     inline,
@@ -529,6 +539,13 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
                   (inline.mappedTargets.has(path) ||
                     mappedReach(inline, options, path, userEdges)))),
     },
+    outerVm:
+      vmSeed === null
+        ? null
+        : () => {
+            outerVm ??= createOuterVm(vmSeed)
+            return outerVm
+          },
     scopeNames: { esm, cjs: dialect },
     scopePatterns,
     importers: new Map(),

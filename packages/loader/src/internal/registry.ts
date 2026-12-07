@@ -87,6 +87,9 @@ const NO_MODULES: readonly string[] = []
 /** The builtin `process`, as both of its specifiers (`process`, `node:process`) resolve. */
 const PROCESS_ID = 'node:process'
 
+/** The builtin `vm`, as both of its specifiers (`vm`, `node:vm`) resolve. */
+const VM_ID = 'node:vm'
+
 /**
  * The running file's own `process` when `target` is the builtin and the worker handed the file one
  * (`FileContext.process`); `undefined` otherwise, and the builtin is served as any other, once per
@@ -97,6 +100,15 @@ const PROCESS_ID = 'node:process'
 function fileProcessOf(target: Found, context: FileContext): object | undefined {
   if (target.kind !== 'builtin' || target.id !== PROCESS_ID) return undefined
   return context.process?.()
+}
+
+/**
+ * The served `vm` (`Records.outerVm`, `ModulePolicy.vmThisContext: 'outer'`) when `target` is the
+ * builtin; `undefined` otherwise, and Node's own serves. One object per worker.
+ */
+function outerVmOf(target: Found, state: Records): object | undefined {
+  if (target.kind !== 'builtin' || target.id !== VM_ID || state.outerVm === null) return undefined
+  return state.outerVm()
 }
 
 interface Instance {
@@ -929,6 +941,8 @@ export class Registry {
   #requireExternal(target: Found): unknown {
     const fileProcess = fileProcessOf(target, this.context)
     if (fileProcess !== undefined) return fileProcess
+    const outerVm = outerVmOf(target, this.#state)
+    if (outerVm !== undefined) return outerVm
     const key = externalKey(target)
     const state = this.#state
     if (state.required.has(key)) return state.required.get(key)
@@ -1037,6 +1051,8 @@ export class Registry {
   #externalImport(target: Found): object {
     const fileProcess = fileProcessOf(target, this.context)
     if (fileProcess !== undefined) return cjsNamespace(fileProcess, this.#interop, this.#cache)
+    const outerVm = outerVmOf(target, this.#state)
+    if (outerVm !== undefined) return cjsNamespace(outerVm, this.#interop, this.#cache)
     if (this.#interop === 'node') {
       const native = this.#state.externals.get(externalKey(target))
       if (native !== undefined) return native

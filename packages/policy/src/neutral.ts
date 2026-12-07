@@ -251,6 +251,7 @@ export const neutralPolicy: Policy = deepFreeze({
     nativeLoadPatches: 'apply',
     // Node's own `require.resolve` (speed: no mapper lookup first, one directory per path).
     requireResolvePaths: 'node',
+    vmThisContext: 'current',
     automockShape: 'deep',
     unmockedPathPatterns: [],
     // Empty: `@provino/mock` falls back to its own neutral text for every module message code.

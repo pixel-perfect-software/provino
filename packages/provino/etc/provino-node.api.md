@@ -990,6 +990,7 @@ interface ModulePolicy {
     readonly syncMocks: "settle" | "refuse";
     readonly unmockedPathPatterns: readonly RegExp[];
     readonly virtualRelative: boolean;
+    readonly vmThisContext: "current" | "outer";
 }
 
 // @public

@@ -403,6 +403,10 @@ export const jestPolicy: PolicyOverrides = {
     // file's directory and searched itself (`internals/cjsRequire.ts` `resolve`, L120-150;
     // `resolve/require-resolve-paths`).
     requireResolvePaths: 'importer-relative',
+    // Each test file runs in a vm context of its own (jest-environment-node), and `require('vm')` is
+    // Node's, so a this-context call runs in the worker's main context (`module/vm-outer-context`).
+    // Compat; the faster option, `current`, makes no context.
+    vmThisContext: 'outer',
     // research: track-04 L314
     automockShape: 'metadata',
     // research: track-04 L316
