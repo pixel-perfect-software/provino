@@ -242,8 +242,7 @@ function depcruiseConfig(manifest: Manifest, roots: readonly string[]): unknown 
           "Every import resolves. A deep import past a package's exports fails here. Every file under the harness's fixtures/ is exempt: a fixture's files are data the recorder runs in a temp tree (its JavaScript lives in fixture.json, D13), and recording against the real runner already fails on a bad import (D269). So is the self-test sample's crash.test.ts, whose missing import is the crash it records.",
         severity: 'error',
         from: {
-          pathNot:
-            '^packages/harness/(?:fixtures/|sample/crash\\.test\\.ts$)',
+          pathNot: '^packages/harness/(?:fixtures/|sample/crash\\.test\\.ts$)',
         },
         to: { couldNotResolve: true },
       },
