@@ -1,0 +1,5 @@
+{
+  "description": "`jest.resetModules()` calls `mockClear` on every mock function that is an enumerable own value of the global: a `jest.fn` or a spy on a global key loses its calls and keeps its implementation, while a local mock, a mock nested in an object on the global, a non-enumerable key and a value that only carries the `_isMockFunction` marker are left alone; `jest.isolateModules` clears none.",
+  "runners": ["jest"],
+  "jestEsm": true
+}
