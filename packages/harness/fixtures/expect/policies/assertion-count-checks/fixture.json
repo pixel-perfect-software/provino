@@ -1,0 +1,4 @@
+{
+  "description": "Whether `expect.assertions(1)` and `expect.hasAssertions()` see an assertion a chain of 1 to 20 promise hops makes after a sync body returned. jest-circus 30.5.2 checks both in the adapter's `test_done` handler, in the same step that reads `numPassingAsserts` (`_addExpectedAssertionErrors`), so the check passes exactly when the count includes the assertion. Jest only.",
+  "runners": ["jest"]
+}

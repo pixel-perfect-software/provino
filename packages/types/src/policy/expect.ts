@@ -45,6 +45,18 @@ export interface ExpectPolicy {
    */
   readonly lateAssertionCounts: 'drop' | 'running-test'
   /**
+   * When the checks a test's attempt owes run: `expect.assertions(n)`, `expect.hasAssertions()`,
+   * the failures `expect.soft` held back, a required assertion and async assertions nobody awaited.
+   * `after-teardowns`: after the attempt's `afterEach` hooks and teardowns, ahead of its
+   * `onTestFinished` callbacks. `count-close`: where the attempt's passing count closes, after its
+   * callbacks (under paced `boundaryTurns`, `assertionCountRead` turns into `testEnd`), so they
+   * see every assertion the count does.
+   * Jest: `count-close` (jest-circus checks them in its adapter's `test_done` handler, in the step
+   * that reads `numPassingAsserts`: `fixtures/expect/policies/assertion-count-checks`). Vitest:
+   * `after-teardowns`, not recorded yet. Neutral: `after-teardowns`, Provino's own.
+   */
+  readonly endOfTestChecks: 'after-teardowns' | 'count-close'
+  /**
    * What counts as an assertion call (`expect.assertions(n)`, `expect.hasAssertions()`).
    * `per-matcher-call`: each matcher call that returns a result (Jest's `makeThrowingMatcher`).
    * `per-expect-call`: each `expect()`, `expect.soft()` and `expect.poll()` call, whatever runs on

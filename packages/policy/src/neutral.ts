@@ -135,6 +135,7 @@ export const neutralPolicy: Policy = deepFreeze({
       fnEnd: 0,
       testStart: 0,
       testEnd: 0,
+      assertionCountRead: 0,
       skippedTest: 0,
       suiteStart: 0,
       suiteEnd: 0,
@@ -300,6 +301,8 @@ export const neutralPolicy: Policy = deepFreeze({
     outsideTestCounts: 'drop',
     // Ours: an assertion that lands after its test ended counts for no test.
     lateAssertionCounts: 'drop',
+    // Ours: the checks run after the last afterEach and the teardowns, before onTestFinished.
+    endOfTestChecks: 'after-teardowns',
     assertionCalls: 'per-matcher-call',
     errorShape: 'assertion-error',
     // Ours: `.resolves`/`.rejects` check their value where they are read, as the error shape's runner does.

@@ -43,6 +43,7 @@ export interface BlobChoiceOptions {
 
 // @public
 interface BoundaryTurns {
+    readonly assertionCountRead: number;
     readonly fnEnd: number;
     readonly fnStart: number;
     readonly hookEnd: number;
@@ -408,6 +409,7 @@ interface ExpectMessages {
 interface ExpectPolicy {
     readonly assertionCalls: "per-matcher-call" | "per-expect-call";
     readonly diffContextLines: number;
+    readonly endOfTestChecks: "after-teardowns" | "count-close";
     readonly equality: {
         readonly errors: "message" | "assert";
         readonly invalidDate: "unequal" | "equal";

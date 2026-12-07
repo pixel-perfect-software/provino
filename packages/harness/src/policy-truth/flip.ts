@@ -94,6 +94,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'expect.valueFormatter': ['pretty-format'],
   'expect.errorShape': ['matcher-result', 'assertion-error'],
   'expect.settlementCheck': ['at-call', 'at-read'],
+  'expect.endOfTestChecks': ['after-teardowns', 'count-close'],
   'expect.equality.errors': ['message', 'assert'],
   'expect.equality.invalidDate': ['unequal', 'equal'],
   'orchestrator.bail.checkAfter': ['file', 'test'],

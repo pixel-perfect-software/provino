@@ -108,6 +108,44 @@ describe('boundaryTurns', () => {
     assert.equal(run.states.b, 'fail')
   })
 
+  test('an attempt ends assertionCountRead turns into testEnd, and the next function still waits the sum', async () => {
+    const ended = async (read: number): Promise<readonly string[]> => {
+      const run = await runScript(
+        ({ test }, step, runtime) => {
+          const { mark, seen } = probe(step)
+          let hops = 0
+          let counting = true
+          runtime.onAttemptEnd(() => {
+            if (counting) step(`attempt end: ${hops}`)
+            counting = false
+          })
+          test('a', () => {
+            seen('a')
+            mark('a')
+            hops = 0
+            const hop = (): void => {
+              hops += 1
+              if (hops < 1000) Promise.resolve().then(hop)
+            }
+            Promise.resolve().then(hop)
+          })
+          test('b', () => {
+            seen('b')
+          })
+        },
+        { boundaryTurns: { ...TURNS.boundaryTurns, assertionCountRead: read } },
+      )
+      return run.trace
+    }
+    const none = await ended(0)
+    const three = await ended(3)
+    // fnEnd 6 + 3: a chain the body left gets that many turns before the attempt ends.
+    assert.deepEqual(three, ['attempt end: 9', 'a -> b: 28'])
+    // With none, the attempt ends as soon as core's own code gets there.
+    assert.equal(none[1], 'a -> b: 28')
+    assert.ok(Number(none[0]?.split(': ')[1]) < 9, none[0])
+  })
+
   test('all 0 counts nothing: each function starts as soon as core gets to it', async () => {
     const count = (line: string): number => Number(line.slice(line.lastIndexOf(' ') + 1))
     const zero = await runScript(withHooks)

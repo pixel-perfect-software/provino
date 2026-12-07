@@ -118,8 +118,10 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest core.boundaryTurns.fnEnd': 'T11.16',
   'vitest core.boundaryTurns.testStart': 'T11.16',
   'vitest core.boundaryTurns.testEnd': 'T11.16',
+  'vitest core.boundaryTurns.assertionCountRead': 'T11.16',
   // B23f Phase 1: research values nothing reads yet; each lane records its own and removes its entry.
   'vitest expect.outsideTestCounts': 'T11.16',
+  'vitest expect.endOfTestChecks': 'T11.16',
   'vitest core.boundaryTurns.skippedTest': 'T11.16',
   'vitest core.boundaryTurns.suiteStart': 'T11.16',
   'vitest core.boundaryTurns.suiteEnd': 'T11.16',

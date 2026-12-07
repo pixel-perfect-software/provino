@@ -173,6 +173,12 @@ export const jestPolicy: PolicyOverrides = {
     //    `runTestWithContext` (L792-L795) and the child loop's await (L806) add and `rerunTest`'s
     //    loop (L764-L775, L830-L831) does not have. `retryExit` 1 = the loop's return awaited by its
     //    caller. `microtask-turns-retry`: its six lines (66, 73, 73, 71, 81, 71) are sums of those values.
+    //  - `assertionCountRead` 2: `test_done` awaits `eventHandler` and `formatNodeAssertErrors` (one
+    //    turn each) before the adapter's handler reads `numPassingAsserts` (`jestAdapterInit.js`
+    //    L2380); an environment's `handleTestEvent` comes after it. Split from `testEnd` (and
+    //    `retryEnd`), not added: `expect/policies/assertion-count-window` and its
+    //    `env/...-handle-test-event` twin (a chain of 1 to 20 hops after a sync, async or failing body
+    //    or the last afterEach: counted up to 14, 15, 14, 15 hops, and 3 more with the environment).
     boundaryTurns: {
       hookStart: 7,
       hookEnd: 14,
@@ -180,6 +186,7 @@ export const jestPolicy: PolicyOverrides = {
       fnEnd: 13,
       testStart: 35,
       testEnd: 11,
+      assertionCountRead: 2,
       skippedTest: 18,
       suiteStart: 7,
       suiteEnd: 9,

@@ -52,6 +52,7 @@ const pinned: Readonly<Record<string, unknown>> = {
   // a global stays shared (speed); no extra microtask turns anywhere.
   'expect.outsideTestCounts': 'drop',
   'expect.lateAssertionCounts': 'drop',
+  'expect.endOfTestChecks': 'after-teardowns',
   'expect.assertionCalls': 'per-matcher-call',
   'module.reevaluatePatchingExternals': false,
   // D262 (speed): a module reset evaluates only the project's own modules again.
@@ -63,6 +64,7 @@ const pinned: Readonly<Record<string, unknown>> = {
     fnEnd: 0,
     testStart: 0,
     testEnd: 0,
+    assertionCountRead: 0,
     skippedTest: 0,
     suiteStart: 0,
     suiteEnd: 0,

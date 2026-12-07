@@ -1,0 +1,4 @@
+{
+  "description": "How many microtask turns after a test's last function ends its passing-assertion count stays open: a chain of 1 to 20 promise hops started as a sync body, an async body, a failing body or the last afterEach ends, whose last hop asserts once. jest-circus 30.5.2 reads `numPassingAsserts` in the adapter's `test_done` handler, after the event's first two handlers, so a short chain counts in its test and a longer one in the spacer test after it. Jest only: Vitest's count is per test context.",
+  "runners": ["jest"]
+}

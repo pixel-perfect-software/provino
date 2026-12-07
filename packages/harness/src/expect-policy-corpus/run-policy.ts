@@ -85,15 +85,26 @@ export async function runPolicyFile(
       policy: run.expect,
       hasAssertionsWhenFailed: run.core.errors.hasAssertionsWhenFailed,
     })
-    if (run.expect.lateAssertionCounts === 'running-test') {
-      runtime.onBeforeTryTask(source.begin)
+    const checkEndOfTest: Parameters<typeof runtime.onAttemptEnd>[0] = ({
+      test,
+      attempt,
+      repeat,
+      failed,
+      fail,
+    }) => {
+      for (const error of endOfTest({ test, attempt, repeat, failed })) fail(error)
+    }
+    // As the worker: one attempt-end listener, so the checks and the close read the same turn.
+    const lateCounts = run.expect.lateAssertionCounts === 'running-test'
+    const checksAtClose = run.expect.endOfTestChecks === 'count-close'
+    if (lateCounts) runtime.onBeforeTryTask(source.begin)
+    if (!checksAtClose) runtime.onAfterTryTask(checkEndOfTest)
+    if (lateCounts || checksAtClose) {
       runtime.onAttemptEnd((info) => {
-        for (const error of source.end(info)) info.fail(error)
+        if (checksAtClose) checkEndOfTest(info)
+        if (lateCounts) for (const error of source.end(info)) info.fail(error)
       })
     }
-    runtime.onAfterTryTask(({ test, attempt, repeat, failed, fail }) => {
-      for (const error of endOfTest({ test, attempt, repeat, failed })) fail(error)
-    })
     const restore = installGlobals({
       ...runtime.api,
       expect,

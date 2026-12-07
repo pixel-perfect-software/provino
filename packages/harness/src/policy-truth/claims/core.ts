@@ -5,6 +5,7 @@ import { equal as assertEqual } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util'
+import { jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import {
   formatCollectError,
   formatTimeout,
@@ -812,6 +813,32 @@ export const coreClaims: Claims = {
         pending('T11.16', "Vitest's turns aren't recorded: the neutral 0s stand"),
       ),
     ]),
+  ),
+  // Where an attempt's passing-assertion count closes, as turns into `testEnd`: Jest reads
+  // `numPassingAsserts` in its adapter's `test_done` handler, after the event's first two. In
+  // `expect/policies/assertion-count-window` a chain of n hops after a sync body asserts on the
+  // (n + 1)th turn after the body returned, and the count closes on turn `fnEnd` + this value, so
+  // the longest chain the golden counts in its own test gives it. The expect policy corpus runs the
+  // fixture through core with the worker's wiring and catches the value turned off
+  // (`count-unread`); `provino`'s `jest-microtask-turns.test.ts` holds it and its `env/` twin
+  // through the bin, in band and forked.
+  'core.boundaryTurns.assertionCountRead': each(
+    golden('expect/policies/assertion-count-window', {
+      read: (g) => {
+        const fnEnd = jestPolicy.core?.boundaryTurns?.fnEnd ?? 0
+        const counted = g.files
+          .flatMap((file) => file.tests)
+          .filter(
+            (test) =>
+              test.id.path[0] === 'sync body' &&
+              test.id.path.at(-1)?.startsWith('chain ') === true &&
+              test.passingAssertions === 1,
+          )
+          .map((test) => Number(test.id.path.at(-1)?.slice('chain '.length)))
+        return Math.max(...counted) + 1 - fnEnd
+      },
+    }),
+    pending('T11.16', "Vitest's turns aren't recorded: the neutral 0 stands"),
   ),
   // Whether `test` has `extend` and `override`: Jest 30.5.2's has neither, Vitest 5.0.5's both
   // (`runtime/fixture-extend-api` traces `typeof test.extend`); the other fixtures fail without them.

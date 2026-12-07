@@ -1,0 +1,15 @@
+{
+  "description": "`expect/policies/assertion-count-checks` under a custom environment whose `handleTestEvent` is an empty async function, registered after the adapter's handler that checks the counts. The environment extends `jest-environment-node`.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "<rootDir>/custom-env.cjs",
+      "maxWorkers": 1
+    }
+  },
+  "files": {
+    "jest": {
+      "custom-env.cjs": "const { TestEnvironment } = require('jest-environment-node')\n\n// An environment whose handleTestEvent is an empty async function: jest-circus awaits it at every event.\nclass EventEnvironment extends TestEnvironment {\n  async handleTestEvent() {}\n}\n\nmodule.exports = EventEnvironment\n"
+    }
+  }
+}

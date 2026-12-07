@@ -34,6 +34,8 @@ const fixtureNamed = (name: string): Fixture => {
 
 test('the policy corpus is there', () => {
   assert.deepEqual([...fixtures.keys()].sort(), [
+    'assertion-count-checks',
+    'assertion-count-window',
     'assertions-concurrent',
     'assertions-count',
     'assertions-outside-test',
@@ -50,6 +52,8 @@ test('the policy corpus is there', () => {
 describe('the Jest goldens', () => {
   const seen = new Set<string>()
   for (const name of [
+    'assertion-count-checks',
+    'assertion-count-window',
     'assertions-concurrent',
     'assertions-count',
     'assertions-outside-test',
@@ -138,6 +142,9 @@ describe('the corpus catches a wrong policy value', () => {
     ['late-assertion-effects', 'vitest', 'late-dropped'],
     ['assertions-per-expect', 'jest', 'calls-per-expect'],
     ['assertions-per-expect', 'vitest', 'calls-per-matcher'],
+    ['assertion-count-window', 'jest', 'count-unread'],
+    ['assertion-count-checks', 'jest', 'count-unread'],
+    ['assertion-count-checks', 'jest', 'checks-after-teardowns'],
   ] as const) {
     test(`${name} under ${profile} with ${flip}`, async () => {
       const fixture = fixtureNamed(name)
