@@ -10,6 +10,7 @@ import type {
   SnapshotKey,
   SnapshotKeyToTestName,
 } from '@provino/types'
+import { nativeConditions } from './node-conditions.ts'
 
 // `$name` or `$a.b`; a path never ends in a dot, so `$value.` keeps its period.
 const PLACEHOLDER = /%[%#$sdifjoOp]|\$([A-Za-z_]\w*(?:\.\w+)*)/g
@@ -79,7 +80,10 @@ export const snapshotKeyToTestName: SnapshotKeyToTestName = (key) => key.replace
 /**
  * Export conditions for an environment: the project's `customExportConditions` option when it is
  * a list of strings, else the environment's own list, `['browser']` for the DOM environments,
- * otherwise `['node']`.
+ * otherwise the conditions Node's own resolution uses in this process (`nativeConditions`:
+ * `node`, `node-addons` unless `--no-addons`, `module-sync` while `require(esm)` is on, and each
+ * `--conditions` flag's), so a package Node loads natively resolves its own imports as the loader
+ * resolves the test file's. The lookup's kind adds `import` or `require`.
  * @public
  */
 export const environmentConditions: EnvironmentConditions = (env) => {
@@ -87,7 +91,7 @@ export const environmentConditions: EnvironmentConditions = (env) => {
   if (Array.isArray(custom) && custom.every((item): item is string => typeof item === 'string')) {
     return custom
   }
-  return env.conditions ?? (DOM_ENVIRONMENTS.has(env.name) ? ['browser'] : ['node'])
+  return env.conditions ?? (DOM_ENVIRONMENTS.has(env.name) ? ['browser'] : nativeConditions())
 }
 
 function readPath(row: unknown, path: string): unknown {

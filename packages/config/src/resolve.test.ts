@@ -105,7 +105,7 @@ describe('resolveProject', () => {
         hoist: null,
         moduleScope: [],
         extensions: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx', '.json'],
-        conditions: ['node'],
+        conditions: nativeConditions(),
         tsconfig: 'auto',
         mappers: [],
         typescript: 'oxc',
@@ -1258,10 +1258,10 @@ describe('resolveProject', () => {
     test('conditions come after the environment’s own', async () => {
       const plain = await resolveWith({})
       const project = await resolveWith({ resolve: { conditions: ['provino-source', 'custom'] } })
+      // No repeats: a condition the environment's list already has (`provino-source` from this
+      // process's own flags) stays where it is.
       assert.deepEqual(project.config.loader.conditions, [
-        ...plain.config.loader.conditions,
-        'provino-source',
-        'custom',
+        ...new Set([...plain.config.loader.conditions, 'provino-source', 'custom']),
       ])
     })
 

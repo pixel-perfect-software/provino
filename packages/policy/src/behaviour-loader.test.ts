@@ -6,6 +6,7 @@ import { callBehaviour, createBehaviourLoader, type ModuleImporter } from './beh
 import { PolicyError } from './errors.ts'
 import { moduleRef } from './module-ref.ts'
 import { neutralPolicy } from './neutral.ts'
+import { nativeConditions } from './node-conditions.ts'
 
 function countingImporter(namespace: Readonly<Record<string, unknown>>): {
   readonly importModule: ModuleImporter
@@ -120,7 +121,7 @@ describe('the default importer', () => {
       fileURLToPath(url),
       'environmentConditions',
     )
-    assert.deepEqual(await callBehaviour(loader, byUrl, { name: 'node' }), ['node'])
-    assert.deepEqual(await callBehaviour(loader, byPath, { name: 'node' }), ['node'])
+    assert.deepEqual(await callBehaviour(loader, byUrl, { name: 'node' }), nativeConditions())
+    assert.deepEqual(await callBehaviour(loader, byPath, { name: 'node' }), nativeConditions())
   })
 })
