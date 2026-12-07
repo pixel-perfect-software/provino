@@ -15,7 +15,7 @@ import type {
   Resolver,
   TransformClaims,
 } from '@provino/types'
-import { afterAll, test } from 'provino'
+import { afterAll, expect, test } from 'provino'
 import { RequireEsmError } from './errors.ts'
 import { HOIST, type LoaderOptionsExtra, loaderOptionsFor } from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
@@ -1885,6 +1885,94 @@ test('reevaluateHookingExternals (D132): a dependency a shared package could loa
     ),
     'the refused join is reported',
   )
+})
+
+/**
+ * A package whose entry reaches a sibling of its own only through a computed specifier, as a
+ * loader's module helper that builds `name + '/src/Plugin.js'` does. The sibling caches whether
+ * the package has initialised; the entry initialises its resolver only when it has not.
+ */
+const DYNAMIC_SIBLING = {
+  'node_modules/split-pkg/package.json': JSON.stringify({ name: 'split-pkg', main: 'index.js' }),
+  'node_modules/split-pkg/index.js': [
+    "const { Plugin } = require('./src/Modules.js')",
+    "const Resolver = require('./src/Resolver.js')",
+    'if (!Plugin.cache.ready) {',
+    '  Resolver.init()',
+    '  Plugin.cache.ready = true',
+    '}',
+    'module.exports = { Plugin, Resolver, resolve: (name) => Resolver.resolveFile(name) }',
+    '',
+  ].join('\n'),
+  'node_modules/split-pkg/src/Modules.js':
+    "const name = 'split-pkg'\nmodule.exports = { Plugin: require(name + '/src/Plugin.js') }\n",
+  'node_modules/split-pkg/src/Plugin.js': 'module.exports = { cache: { ready: false } }\n',
+  'node_modules/split-pkg/src/Resolver.js':
+    "module.exports = { resolveFile: null, init() { this.resolveFile = (name) => 'resolved ' + name } }\n",
+}
+
+interface SplitPackage {
+  readonly Plugin: { readonly cache: { ready: boolean } }
+  readonly Resolver: object
+  readonly resolve: (name: string) => string
+}
+
+const SPLIT_TEST =
+  "const pkg = require('split-pkg')\nmodule.exports = { pkg, resolved: pkg.resolve('x') }\n"
+
+test('reevaluateHookingExternals: a per-file module’s computed require of its own package’s file evaluates that file per file too', () => {
+  const root = writeTree({
+    ...DYNAMIC_SIBLING,
+    'a.test.js': SPLIT_TEST,
+    'b.test.js': SPLIT_TEST,
+    'c.test.js': SPLIT_TEST,
+  })
+  const { load } = seededLoader(root, ['node_modules/split-pkg/index.js'])
+  type Loaded = { pkg: SplitPackage; resolved: string }
+  const files = ['a.test.js', 'b.test.js', 'c.test.js'].map((name) => load<Loaded>(name))
+  for (const [at, loaded] of files.entries()) {
+    expect(loaded.resolved, `file ${at + 1} initialised its own resolver`).toBe('resolved x')
+  }
+  const [, second, third] = files
+  expect(third?.pkg.Plugin).not.toBe(second?.pkg.Plugin)
+})
+
+test('reevaluateHookingExternals: a sibling the file already holds Node’s copy of stays that copy in the file, and is per file from the next', () => {
+  // The test file loads the sibling natively before the per-file entry asks for it by a computed
+  // name, so the file keeps one copy (Node's); from the next file on the sibling is per file.
+  const test =
+    "const plugin = require('split-pkg/src/Plugin.js')\nconst pkg = require('split-pkg')\nmodule.exports = { plugin, pkg }\n"
+  const root = writeTree({
+    ...DYNAMIC_SIBLING,
+    'a.test.js': test,
+    'b.test.js': test,
+    'c.test.js': test,
+  })
+  const { load } = seededLoader(root, ['node_modules/split-pkg/index.js'])
+  type Loaded = { plugin: object; pkg: SplitPackage }
+  const [first, second, third] = ['a.test.js', 'b.test.js', 'c.test.js'].map((name) =>
+    load<Loaded>(name),
+  )
+  for (const loaded of [first, second, third]) {
+    expect(loaded?.pkg.Plugin, 'one copy of the sibling in the file').toBe(loaded?.plugin)
+  }
+  expect(second?.plugin, 'the second file keeps Node’s copy').toBe(first?.plugin)
+  expect(third?.plugin, 'the third file has its own').not.toBe(second?.plugin)
+})
+
+test('reevaluateHookingExternals: a per-file module’s computed require of another package keeps that package shared', () => {
+  const root = writeTree({
+    ...pkg('other', 'module.exports = {}\n'),
+    ...pkg('loads-other', "const name = 'oth' + 'er'\nmodule.exports = { other: require(name) }\n"),
+    'a.test.js': "module.exports = require('loads-other')\n",
+    'b.test.js': "module.exports = require('loads-other')\n",
+  })
+  const { load } = seededLoader(root, ['node_modules/loads-other/index.js'])
+  type Loaded = { other: object }
+  const first = load<Loaded>('a.test.js')
+  const second = load<Loaded>('b.test.js')
+  expect(second).not.toBe(first)
+  expect(second.other, 'another package is no sibling: Node’s copy').toBe(first.other)
 })
 
 test('isolation none: an external inlined for a served module is evaluated once per worker, not again per file', () => {
