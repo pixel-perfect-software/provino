@@ -33,6 +33,7 @@ import type {
   ModuleId,
   TimersPolicy,
 } from '@provino/types'
+import { installExtractExpectedAssertionsErrors } from './expect-extract.ts'
 import { installWindowTimers } from './window-timers.ts'
 
 /**
@@ -650,6 +651,7 @@ const globalsByHost = new WeakMap<JestGlobalsHost, JestGlobals>()
 
 function buildGlobals(host: JestGlobalsHost): JestGlobals {
   const { api, expect } = host
+  installExtractExpectedAssertionsErrors(expect)
   // The registries with an isolation running now. Jest keeps this on each file's module registries
   // (one set per file's runtime); a `FileRegistry` is the same scope here, so a `WeakSet` keyed by
   // it is the same record without a module-level one: every `jestGlobals` call (one per worker)
@@ -700,6 +702,9 @@ export function jestModuleScope(
   // loads first captures them too; a window file's timers are then told apart by the modules its
   // registry evaluated (`window-timers.ts`).
   installWindowTimers(globalThis, { fileModules: () => host.registry().loadedModules() })
+  // `expect.extractExpectedAssertionsErrors` is on the `expect` the globals and `@jest/expect`
+  // share; set now, before the worker's registry snapshot, so a file's restore keeps it.
+  installExtractExpectedAssertionsErrors(host.expect)
   // One record of isolating registries for every module's `jest`, apart from the global's: the
   // file's module-mock registry refuses a nested isolation between the two (`nested-isolation`).
   const isolating: Isolating = new WeakSet()
