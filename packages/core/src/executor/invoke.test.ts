@@ -479,7 +479,7 @@ describe('callFrame', () => {
     const run = await deep(stacks, 'promise-executor')
     for (const entry of run.trace) {
       const [what = ''] = entry.split(' ', 1)
-      const frames = framesOf(entry.slice(what.length + 1))
+      const frames = framesOf(entry)
       const own = frames.findIndex((frame) => frame.startsWith(`${USER_CALL_FRAME} `))
       const executors = frames.filter((frame) => frame === EXECUTOR).length
       assert.ok(own >= 0, `${what}: ${frames.join(' | ')}`)

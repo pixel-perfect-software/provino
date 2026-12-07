@@ -260,8 +260,7 @@ export interface CorePolicy {
    * synchronous part captures has a `new Promise (<anonymous>)` frame below it, and a generator
    * test's first step has a second one, as a generator driver that makes its own promise gives.
    * Settling is unchanged: the call takes no extra microtask turn. A describe body is always called
-   * directly. Jest: `promise-executor`. Vitest: `direct` (Vitest 5.0 has executor frames of its own, which
-   * neither value gives).
+   * directly. Jest: `promise-executor`. Vitest: `direct`.
    */
   readonly callFrame: 'direct' | 'promise-executor'
   // research: track-01 L190, track-05 L441

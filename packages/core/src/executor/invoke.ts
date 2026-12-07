@@ -61,16 +61,11 @@ export function invoke(env: InvokeEnv, call: Invocation): unknown {
   const all =
     contextArgs.length === 0 ? args : args.length === 0 ? contextArgs : [...args, ...contextArgs]
   const inExecutor = policy.callFrame === 'promise-executor'
-  if (isGenerator(fn) && policy.allowGeneratorFns) {
+  if (policy.allowGeneratorFns && isGenerator(fn)) {
     const generator = Reflect.apply(fn, thisArg, all) as Generator
-    // co, which jest-circus drives a generator with, runs the first step inside its own executor.
-    return inExecutor
-      ? callInExecutor(() => callInExecutor(() => drive(generator)))
-      : drive(generator)
+    return inExecutor ? driveInExecutors(generator) : drive(generator)
   }
-  const result = inExecutor
-    ? callInExecutor(() => callUser(fn, thisArg, all))
-    : callUser(fn, thisArg, all)
+  const result = inExecutor ? callUserInExecutor(fn, thisArg, all) : callUser(fn, thisArg, all)
   if (
     call.isTest &&
     policy.nonPromiseReturn === 'fail' &&
@@ -158,6 +153,25 @@ function invokeWithDone(env: InvokeEnv, call: Invocation): Promise<void> {
   })
 }
 
+/** `callUser` inside a `new Promise` executor (`callFrame: 'promise-executor'`). */
+function callUserInExecutor(fn: UserFn, thisArg: unknown, args: readonly unknown[]): unknown {
+  return callInExecutor(() => callUser(fn, thisArg, args))
+}
+
+/**
+ * `drive` inside two `new Promise` executors: co, which jest-circus drives a generator with, runs
+ * the first step inside its own executor, below the one jest-circus calls the test in.
+ */
+function driveInExecutors(generator: Generator): unknown {
+  return callInExecutor(() => callInExecutor(() => drive(generator)))
+}
+
+/**
+ * The `Promise` the executors are made with, taken when core loads, so a setup file that replaces
+ * the global `Promise` doesn't change the frame a call runs under.
+ */
+const CapturedPromise: PromiseConstructor = Promise
+
 /**
  * Runs `call` synchronously inside the executor of a `new Promise`, so the stacks it captures have
  * that frame below it, and gives back what it returned or threw, as a direct call does. The promise
@@ -167,7 +181,7 @@ function callInExecutor(call: () => unknown): unknown {
   let threw = false
   let error: unknown
   let result: unknown
-  void new Promise<never>(() => {
+  void new CapturedPromise<never>(() => {
     try {
       result = call()
     } catch (thrown) {
