@@ -467,3 +467,30 @@ test('under the neutral value a dedupe rule keeps its target shared with the imp
     assert.deepEqual(loaded.same, name === 'a.test.cjs' ? [true, true] : [true], name)
   }
 })
+
+// A path the runner hands the loader (a test file, a setup file) names a file that exists: it loads
+// as itself, never through the extension alias that sends `.cjs` to a `.cts` beside it.
+test('a runner path loads as itself, not through the extension alias', async () => {
+  const root = writeTree({
+    'a.test.cjs': "exports.which = 'cjs'\n",
+    'a.test.cts': "exports.which = 'cts'\n",
+    'setup.mjs': "export const which = 'mjs'\n",
+    'setup.mts': "export const which = 'mts'\n",
+    'imports.test.cjs': "exports.which = require('./a.test.cjs').which\n",
+  })
+  const loader = await createProjectLoader(root, CONFIG, neutralPolicy.module)
+  const entry = join(root, 'a.test.cjs')
+  const registry = loader.createFileRegistry(entry, { tier: 'registry' })
+  assert.equal((await registry.import<{ which: string }>(entry)).which, 'cjs')
+  const sync = loader.createFileRegistry(entry, { tier: 'registry' })
+  assert.equal(sync.require<{ which: string }>(entry).which, 'cjs')
+  const setup = join(root, 'setup.mjs')
+  const withSetup = loader.createFileRegistry(entry, { tier: 'registry' })
+  assert.equal((await withSetup.import<{ which: string }>(setup)).which, 'mjs')
+  // An import inside a file keeps the alias, as before.
+  const importer = join(root, 'imports.test.cjs')
+  const nested = loader
+    .createFileRegistry(importer, { tier: 'registry' })
+    .require<{ which: string }>(importer)
+  assert.equal(nested.which, 'cts')
+})

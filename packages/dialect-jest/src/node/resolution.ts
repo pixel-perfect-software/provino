@@ -59,7 +59,7 @@ export interface JestResolution {
 
 const DEFAULT_EXTENSIONS: readonly string[] = ['.js', '.json', '.node']
 /** Neutralises `@provino/resolver`'s `.js` → `.ts` aliasing, which Jest's resolver doesn't do. */
-const NO_EXTENSION_ALIAS: Readonly<Record<string, readonly string[]>> = {
+export const NO_EXTENSION_ALIAS: Readonly<Record<string, readonly string[]>> = {
   '.js': ['.js'],
   '.mjs': ['.mjs'],
   '.cjs': ['.cjs'],

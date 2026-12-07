@@ -454,7 +454,7 @@ describe('tests added while a file runs', () => {
     fullName: ['later', 'joined'],
   }
 
-  it('places a tasks-added test in its suite, sends the whole tree and counts it', async () => {
+  it('places a tasks-added test in its suite, sends its parent as it is now and counts it', async () => {
     const { bus, seen } = recordingBus()
     const dispatch = createFileDispatch({ bus, file: info, onUnhandled: () => {} })
     const fileWithLater = { ...fileNode, children: [id('s'), id('s2')] }
@@ -462,17 +462,49 @@ describe('tests added while a file runs', () => {
       { ...collected, tasks: [fileWithLater, suiteNode, testNode, later] } as WorkerEvent,
       { type: 'tasks-added', fileId: id('f'), tasks: [added], t: 2 },
       { type: 'test-start', id: id('s2_0'), t: 3 },
+      { type: 'suite-start', id: id('s2'), t: 4 },
     ])
     const event = seen.find((entry) => entry[0] === 'tasks:added')
     assert.ok(event !== undefined)
-    const sent = event[3] as readonly { id: string; children?: readonly string[] }[]
+    const parents = event[3] as readonly { id: string; children: readonly string[] }[]
     assert.deepEqual(
-      sent.map((task) => task.id),
-      ['f', 's', 't', 's2', 's2_0'],
+      parents.map((parent) => [parent.id, parent.children]),
+      [['s2', ['s2_0']]],
     )
-    assert.deepEqual(sent.find((task) => task.id === 's2')?.children, ['s2_0'])
-    assert.equal(seen.at(-1)?.[0], 'task:start', 'the added test is known to the dispatch')
+    assert.equal(seen.at(-2)?.[0], 'task:start', 'the added test is known to the dispatch')
+    const suiteStart = seen.at(-1)?.[1] as SuiteTask
+    assert.deepEqual(suiteStart.children, ['s2_0'], 'the parent the dispatch pairs is the new one')
     assert.equal(dispatch.tests, 2)
+  })
+
+  it('hands reporters only what an addition changed, however large the tree', async () => {
+    // A file of 400 suites of one test each, and 400 events that add 5 tests to one suite each: the
+    // nodes reporters get are the added tests and each event's one parent, not the tree each time.
+    const suites = 400
+    const perEvent = 5
+    const suiteIds = Array.from({ length: suites }, (_, n) => id(`s${n}`))
+    const tree: (FileTask | SuiteTask | TestTask)[] = [{ ...fileNode, children: suiteIds }]
+    for (const suiteId of suiteIds) {
+      tree.push({ ...suiteNode, id: suiteId, children: [id(`${suiteId}_0`)] })
+      tree.push({ ...testNode, id: id(`${suiteId}_0`), parentId: suiteId })
+    }
+    const events: WorkerEvent[] = [{ ...collected, tasks: tree } as WorkerEvent]
+    for (const suiteId of suiteIds) {
+      const tasks = Array.from({ length: perEvent }, (_, n) => ({
+        ...testNode,
+        id: id(`${suiteId}_${n + 1}`),
+        parentId: suiteId,
+      }))
+      events.push({ type: 'tasks-added', fileId: id('f'), tasks, t: 2 })
+    }
+    const { bus, seen } = recordingBus()
+    const dispatch = createFileDispatch({ bus, file: info, onUnhandled: () => {} })
+    await dispatch.handle(events)
+    const handed = seen
+      .filter((entry) => entry[0] === 'tasks:added')
+      .reduce((sum, entry) => sum + (entry[3] as readonly unknown[]).length, 0)
+    assert.equal(handed, suites, 'one parent per event')
+    assert.equal(dispatch.tests, suites * (1 + perEvent))
   })
 
   it('refuses an added task whose parent it never saw, or one it already knows', async () => {

@@ -226,9 +226,9 @@ test('a hosted file is served from the cache, and getCacheKey runs once per file
   const cold = make({ transformers: first.host }).transform(request(file, 'export const a = 1\n'))
   assert.deepEqual(first.calls, { cacheKey: 1, process: 1 })
   assert.equal(cold.fromCache, false)
-  assert.deepEqual(
-    cold.staticMocks.map((mock) => mock.specifier),
-    ['./m'],
+  assert.equal(
+    cold.code,
+    `"use strict";\njest.mock('./m');\nconst x = require('./m');\nexports.n = 19;\n`,
   )
 
   const second = stubHost({ transformerKey: 'k1' })

@@ -1,8 +1,8 @@
 // The worker-wide half of the engine (Track 2 R1 steps 1–2): each user module is transformed and
 // compiled once per worker, its static deps are resolved once, and shared externals are loaded
 // natively. Records never hold per-file state; that lives in a registry's instances.
-import { readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
@@ -54,6 +54,7 @@ import {
 } from './inline.ts'
 import { loaderMessage } from './messages.ts'
 import { DATA, fileOf, HOOKED_URL } from './module-id.ts'
+import { createOuterVm, readGlobalSeed } from './outer-vm.ts'
 import { createReevaluateState, type ReevaluateState } from './reevaluate.ts'
 import { NEVER_SOURCE } from './require-esm.ts'
 import { blankHashbang, CJS_PARAMS, CJS_WRAPPER, dataSource } from './source.ts'
@@ -238,6 +239,11 @@ export interface Records {
   readonly userEdges: UserEdges
   /** What the per-file set (D132) reads besides its graph, built once. */
   readonly perFileSources: InlinePerFileSources
+  /**
+   * The builtin `vm` a module of this worker gets under `ModulePolicy.vmThisContext: 'outer'`
+   * (`internal/outer-vm.ts`), made on first use; `null` under `current`: Node's own serves.
+   */
+  readonly outerVm: (() => object) | null
   /** The scope names a module of each format can be given, in order. */
   readonly scopeNames: { readonly esm: readonly string[]; readonly cjs: readonly string[] }
   /** One word-scan pattern per scope name. */
@@ -360,13 +366,15 @@ export function hostAwareResolver(host: HostState, resolver: Resolver): Resolver
  * virtual or `\0` id is a user module the host owns), then, for the user module the edge leads to,
  * its `load` (else the file) through its `transform`. `resolveOrMissing` and `recordFor` read the
  * answers. Only called with a host: a caller checks `state.host` first, so a run without one pays
- * no `await` for it.
+ * no `await` for it. `runner` is the runner's own load (a test or setup file): a specifier the host
+ * declines then prepares the file `resolveRunnerTarget` loads, not the resolver's alias of it.
  */
 export async function prepareHosted(
   state: Records,
   hosted: HostState,
   specifier: string,
   importer: string,
+  runner = false,
 ): Promise<void> {
   if (specifier.startsWith(DATA)) return
   let byImporter = hosted.targets.get(importer)
@@ -393,7 +401,15 @@ export async function prepareHosted(
     }
     byImporter.set(specifier, target)
   }
-  const found = target ?? resolveOrMissing(state, specifier, importer, 'import')
+  let found: Target
+  if (target !== null) found = target
+  else if (runner) {
+    try {
+      found = resolveRunnerTarget(state, specifier, importer, 'import')
+    } catch {
+      found = resolveOrMissing(state, specifier, importer, 'import')
+    }
+  } else found = resolveOrMissing(state, specifier, importer, 'import')
   if (found.kind === 'user') await prepareSource(state, hosted, found.id, importer)
 }
 
@@ -480,6 +496,10 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
   const served = options.moduleScope?.modules ?? []
   const diverging = reevaluatesExternals(options.policy) ? divergingConditions(options) : null
   const mapped = options.policy.mappersReachShared && options.unmappedResolver !== undefined
+  // The worker's global as the loader finds it, before any file's environment sets it: what the
+  // outer context of the served `vm` holds.
+  const vmSeed = options.policy.vmThisContext === 'outer' ? readGlobalSeed() : null
+  let outerVm: object | undefined
   const state: Records = {
     options,
     inline,
@@ -519,6 +539,13 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
                   (inline.mappedTargets.has(path) ||
                     mappedReach(inline, options, path, userEdges)))),
     },
+    outerVm:
+      vmSeed === null
+        ? null
+        : () => {
+            outerVm ??= createOuterVm(vmSeed)
+            return outerVm
+          },
     scopeNames: { esm, cjs: dialect },
     scopePatterns,
     importers: new Map(),
@@ -813,6 +840,32 @@ export function resolveTarget(
   const target = resolveOrMissing(state, specifier, importer, kind, exact)
   if (target.kind === 'missing' || target.kind === 'served') throw target.error
   return target
+}
+
+/**
+ * The target of a path the runner itself loads (a test file, a setup file): when it names a file
+ * that exists it is loaded as itself, never through the resolver's extension alias (which would
+ * send `a.test.cjs` to a `a.test.cts` beside it). Anything else resolves as an edge does.
+ */
+export function resolveRunnerTarget(
+  state: Records,
+  specifier: string,
+  importer: string,
+  kind: ResolveKind,
+): Found {
+  if (isAbsolute(specifier) && state.host?.targets.get(importer)?.get(specifier) == null) {
+    try {
+      if (statSync(specifier, { throwIfNoEntry: false })?.isFile() === true) {
+        const path = realpathSync(specifier)
+        return specifier.endsWith('.node') || isExternal(state, path)
+          ? { kind: 'external', path }
+          : { kind: 'user', id: toModuleId(path) }
+      }
+    } catch {
+      // not a readable file: the resolver words the miss
+    }
+  }
+  return resolveTarget(state, specifier, importer, kind)
 }
 
 /**

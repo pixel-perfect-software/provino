@@ -3,6 +3,7 @@
 // `formatFilesAsJSON`), built from a collect-only run's events as a neutral reporter.
 import { join, relative } from 'node:path'
 import type { FileInfo, Reporter, SerializedError, TaskId, TaskNode } from '@provino/types'
+import { treeOrder } from './tree-order.ts'
 
 /**
  * One collected test, as `vitest list --json` has it (`TestCollectJSONResult`, L350-L356).
@@ -45,6 +46,8 @@ export interface VitestListCollector {
 interface Collected {
   readonly info: FileInfo
   tasks: readonly TaskNode[]
+  /** The file's nodes by id, made when a test is first added while it ran; `tasks` is read again from it as the file ends. */
+  grown: Map<TaskId, TaskNode> | undefined
   failed: readonly SerializedError[]
   /** What each task would do (`queued`, `skip`, `todo`): a collect-only run reports it as the result. */
   readonly states: Map<TaskId, string>
@@ -68,11 +71,21 @@ export function createVitestList(options: VitestListOptions): VitestListCollecto
     name: 'vitest-list',
     'run:start': () => files.clear(),
     'file:collected': (info, event) => {
-      files.set(info.fileId, { info, tasks: event.tasks, failed: [], states: new Map() })
+      files.set(info.fileId, {
+        info,
+        tasks: event.tasks,
+        grown: undefined,
+        failed: [],
+        states: new Map(),
+      })
     },
-    'tasks:added': (info, _event, tree) => {
+    // The added tests and their parents' new copies; `tasks` waits for the file's end.
+    'tasks:added': (info, event, parents) => {
       const file = files.get(info.fileId)
-      if (file !== undefined) file.tasks = tree
+      if (file === undefined) return
+      file.grown ??= new Map(file.tasks.map((task) => [task.id, task]))
+      for (const task of event.tasks) file.grown.set(task.id, task)
+      for (const parent of parents) file.grown.set(parent.id, parent)
     },
     'task:end': (task, event) => {
       files.get(task.fileId)?.states.set(task.id, event.result.state)
@@ -81,8 +94,13 @@ export function createVitestList(options: VitestListOptions): VitestListCollecto
       const file = files.get(result.file.fileId) ?? {
         info: result.file,
         tasks: [],
+        grown: undefined,
         failed: [],
         states: new Map(),
+      }
+      if (file.grown !== undefined) {
+        file.tasks = treeOrder(file.grown, result.file.fileId)
+        file.grown = undefined
       }
       file.failed = result.state === 'fail' ? result.errors : []
       files.set(result.file.fileId, file)

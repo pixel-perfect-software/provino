@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, it } from 'provino'
 import { observedText } from './mask.ts'
-import { loadFixture, materialize } from './recorded.ts'
+import { loadFixture, materialize, recordedStatuses } from './recorded.ts'
 import { spawnCli } from './support.ts'
 
 interface Case {
@@ -108,6 +108,53 @@ describe('provino jest: snapshotResolver and obsolete snapshot files against Jes
           keepLines: fixture.manifest.run?.keepLines,
         })
         assert.equal(kept, expected?.stderr, 'the kept stderr lines')
+      } finally {
+        await project.dispose()
+      }
+    })
+  }
+})
+
+// A snapshot mismatch inside a `.failing` test: jest-snapshot does not hold it back (`testFailing`),
+// so the matcher throws at the call and a test that catches it passes, which a failing test may
+// not. The statuses, the exit code and the .snap bytes equal the goldens, in write mode and in CI.
+describe('provino jest: a snapshot mismatch inside a failing test against Jest 30.5.2', () => {
+  for (const [id, flag] of [
+    ['snapshot/failing-mismatch', '--ci=false'],
+    ['snapshot/failing-mismatch-ci', '--ci'],
+  ] as const) {
+    it(id, async () => {
+      const fixture = await loadFixture(id)
+      const expected = fixture.golden.observed
+      const project = await materialize(fixture)
+      try {
+        const outputFile = join(project.root, 'results.json')
+        const ended = await spawnCli(
+          [
+            'jest',
+            `--config=${join(project.root, 'jest.config.json')}`,
+            flag,
+            '--json',
+            `--outputFile=${outputFile}`,
+          ],
+          { cwd: project.root },
+        )
+        assert.equal(ended.signal, null, 'it exited, it was not killed')
+        assert.equal(ended.code, expected?.exitCode, ended.stderr)
+        for (const [file, bytes] of Object.entries(expected?.files ?? {})) {
+          const left = await readFile(join(project.root, file), 'utf8').catch(() => null)
+          assert.equal(left, bytes, file)
+        }
+        const results = JSON.parse(await readFile(outputFile, 'utf8')) as {
+          testResults: { assertionResults: { title: string; status: string }[] }[]
+        }
+        const got = results.testResults.flatMap((r) =>
+          r.assertionResults.map((a) => `${a.title}: ${a.status}`),
+        )
+        const want = [...recordedStatuses(fixture.golden).entries()].map(
+          ([key, status]) => `${key.split('::').slice(1).join('::')}: ${status}`,
+        )
+        assert.deepEqual(got.sort(), want.sort())
       } finally {
         await project.dispose()
       }

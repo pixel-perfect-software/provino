@@ -1,0 +1,18 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), two files on one worker, one taking the builtin as `require('vm')` and the other as `import * as vm from 'node:vm'`. Each file runs on a context of its own, so `vm`'s calls that default to the current context (`runInThisContext`, `Script#runInThisContext`, `compileFunction` without a `parsingContext`) run in the worker's main context: a realm with Node's globals, apart from the test's, that lives for the worker's life. Each title holds what a call gave; an `Object.assign(global, …)` run there leaves the test's `it` alone, and the second file reads what the first wrote there (a marker file says which ran first). A black-box run, read by `provino`'s `jest-vm-outer-context.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● ",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

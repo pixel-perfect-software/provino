@@ -63,10 +63,13 @@ export type {
 } from './behaviour.ts'
 export type {
   BoundaryTurns,
+  CollectErrorInfo,
+  CollectErrorKind,
   CorePolicy,
   DefinitionErrorInfo,
   DefinitionErrorKind,
   EachTableKind,
+  FormatCollectError,
   FormatDefinitionError,
   FormatEachTitle,
   FormatTimeout,

@@ -65,6 +65,7 @@ import {
   requireRefused,
   resolveFromPaths,
   resolveOrMissing,
+  resolveRunnerTarget,
   resolveTarget,
   scopeOf,
   setResolved,
@@ -90,6 +91,9 @@ const NO_MODULES: readonly string[] = []
 /** The builtin `process`, as both of its specifiers (`process`, `node:process`) resolve. */
 const PROCESS_ID = 'node:process'
 
+/** The builtin `vm`, as both of its specifiers (`vm`, `node:vm`) resolve. */
+const VM_ID = 'node:vm'
+
 /**
  * The running file's own `process` when `target` is the builtin and the worker handed the file one
  * (`FileContext.process`); `undefined` otherwise, and the builtin is served as any other, once per
@@ -100,6 +104,15 @@ const PROCESS_ID = 'node:process'
 function fileProcessOf(target: Found, context: FileContext): object | undefined {
   if (target.kind !== 'builtin' || target.id !== PROCESS_ID) return undefined
   return context.process?.()
+}
+
+/**
+ * The served `vm` (`Records.outerVm`, `ModulePolicy.vmThisContext: 'outer'`) when `target` is the
+ * builtin; `undefined` otherwise, and Node's own serves. One object per worker.
+ */
+function outerVmOf(target: Found, state: Records): object | undefined {
+  if (target.kind !== 'builtin' || target.id !== VM_ID || state.outerVm === null) return undefined
+  return state.outerVm()
 }
 
 interface Instance {
@@ -588,9 +601,9 @@ export class Registry {
     evaluated?: () => void,
   ): Promise<object> {
     const host = this.#state.host
-    if (host !== null) await prepareHosted(this.#state, host, specifier, importer)
+    if (host !== null) await prepareHosted(this.#state, host, specifier, importer, true)
     const target = this.#maybeInline(
-      resolveTarget(this.#state, specifier, importer, 'import'),
+      resolveRunnerTarget(this.#state, specifier, importer, 'import'),
       true,
     )
     if (target.kind !== 'user') return this.#externalAsync(target)
@@ -613,7 +626,7 @@ export class Registry {
   /** The runner's `require(specifier)`: link and evaluate synchronously. */
   loadSync(specifier: string, importer: string, isTest: boolean): unknown {
     const target = this.#maybeInline(
-      resolveTarget(this.#state, specifier, importer, 'require'),
+      resolveRunnerTarget(this.#state, specifier, importer, 'require'),
       true,
     )
     if (target.kind !== 'user') return this.#requireExternal(target)
@@ -935,12 +948,14 @@ export class Registry {
   // ---- externals ----
 
   /**
-   * A builtin this file has a value of its own for: its `process` (`fileProcessOf`), or under
-   * `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
+   * A builtin this file has a value of its own for: its `process` (`fileProcessOf`), the worker's outer
+   * `vm` (`outerVmOf`), or under `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
    */
   #ownBuiltin(target: Found): object | undefined {
     const fileProcess = fileProcessOf(target, this.context)
     if (fileProcess !== undefined) return fileProcess
+    const outerVm = outerVmOf(target, this.#state)
+    if (outerVm !== undefined) return outerVm
     if (!this.#ownsModuleBuiltin || target.kind !== 'builtin' || target.id !== MODULE_BUILTIN_ID) {
       return undefined
     }

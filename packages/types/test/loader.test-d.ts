@@ -164,6 +164,10 @@ expectTypeOf<ModulePolicy['stackRunnerFrames']>().toEqualTypeOf<'hide' | 'keep'>
 // @ts-expect-error the runner's frames are hidden or kept, nothing else
 const dropFrames: ModulePolicy['stackRunnerFrames'] = 'drop'
 void dropFrames
+expectTypeOf<ModulePolicy['stackHeader']>().toEqualTypeOf<'name-message' | 'engine'>()
+// @ts-expect-error the header is Jest's or the engine's, nothing else
+const v8Header: ModulePolicy['stackHeader'] = 'v8'
+void v8Header
 
 // What a CommonJS module's `module.require` is.
 expectTypeOf<ModulePolicy['moduleRequire']>().toEqualTypeOf<'own' | 'none'>()

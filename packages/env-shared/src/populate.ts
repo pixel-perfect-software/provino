@@ -78,6 +78,16 @@ export interface PopulateOptions {
    * getter returns from then on.
    */
   readonly replaceableAccessors?: boolean
+  /**
+   * Copy the source's own names (and `additionalKeys`) only, and copy `window`, `self`, `top` and
+   * `parent` as any other own name. A name on the built-in list of window keys is copied over the
+   * global's own when the source has it (a Node environment's `navigator` or `Event` of its own);
+   * a listed name the source lacks is left as the global holds it. For a global that is not a
+   * window but stands for the test's global, such as a Node environment's: the test sees the names
+   * that global has, a `window` it holds as a property among them, and none of the window names it
+   * lacks. Use it with `selfReferences` off. Default `false`, which is Vitest's rule.
+   */
+  readonly ownKeysOnly?: boolean
 }
 
 /** The window's own getter of a key that has both a getter and a setter, or `undefined`. */
@@ -151,6 +161,8 @@ interface Candidates {
   /** The window's own names this was computed for: a window whose names differ never reuses it. */
   readonly names: readonly string[]
   readonly additional: readonly string[]
+  /** Computed for `ownKeysOnly`. */
+  readonly own: boolean
   readonly keys: readonly string[]
   readonly listed: readonly boolean[]
 }
@@ -177,19 +189,22 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
 function computeCandidates(
   names: readonly string[],
   additionalKeys: readonly string[],
+  own: boolean,
 ): Candidates {
   windowKeyComputations.count++
   const additional = new Set(additionalKeys)
   const seen = new Set<string>()
   const keys: string[] = []
   const listed: boolean[] = []
-  for (const key of [...additional, ...KEYS, ...names]) {
-    if (SKIP_KEYS.includes(key) || seen.has(key)) continue
+  for (const key of own ? [...additional, ...names] : [...additional, ...KEYS, ...names]) {
+    if ((!own && SKIP_KEYS.includes(key)) || seen.has(key)) continue
     seen.add(key)
     keys.push(key)
+    // Under `own` a listed name the source has is still copied over the global's; only the listed
+    // names it lacks are dropped (they are not candidates).
     listed.push(additional.has(key) || VENDORED_KEYS.has(key))
   }
-  return { names, additional: [...additionalKeys], keys, listed }
+  return { names, additional: [...additionalKeys], own, keys, listed }
 }
 
 /**
@@ -198,15 +213,21 @@ function computeCandidates(
  * same order) and the same additional keys, checked every time, so a different window never gets
  * another's list; only `key in global` is asked per window.
  */
-function windowKeys(global: Loose, win: Loose, additionalKeys: readonly string[]): Set<string> {
+function windowKeys(
+  global: Loose,
+  win: Loose,
+  additionalKeys: readonly string[],
+  own: boolean,
+): Set<string> {
   const names = Object.getOwnPropertyNames(win)
   let found = last
   if (
     found === undefined ||
+    found.own !== own ||
     !sameStrings(found.names, names) ||
     !sameStrings(found.additional, additionalKeys)
   ) {
-    found = computeCandidates(names, additionalKeys)
+    found = computeCandidates(names, additionalKeys, own)
     last = found
   }
   const { keys: candidates, listed } = found
@@ -242,7 +263,12 @@ export function populateGlobal(
     nodeInternalKeys === undefined || nodeInternalKeys.length === 0
       ? undefined
       : new Set(nodeInternalKeys)
-  const keys = windowKeys(target, source, options.additionalKeys ?? [])
+  const keys = windowKeys(
+    target,
+    source,
+    options.additionalKeys ?? [],
+    options.ownKeysOnly === true,
+  )
   const originals = new Map<string | symbol, PropertyDescriptor>()
   const overrides = new Map<string | symbol, unknown>()
   /**
