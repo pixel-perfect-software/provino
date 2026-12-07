@@ -16,4 +16,17 @@ describe('provino jest: vm run in this context', () => {
     const id = 'module/vm-outer-context'
     assertMatchesGolden(id, await provinoOn(id, { argv: ['-w', '1', '--useStderr'] }))
   })
+
+  // The outer context shares the worker's `Buffer`, `ArrayBuffer` and `Uint8Array`, as Jest's test
+  // context shares its main context's, and its error classes take the worker's errors (a failed
+  // `require`), which Jest makes in its main context.
+  it('module/vm-outer-context-intrinsics: a Uint8Array and a require error cross into it as in Jest', async () => {
+    const id = 'module/vm-outer-context-intrinsics'
+    assertMatchesGolden(id, await provinoOn(id))
+  })
+
+  it('module/vm-outer-context-intrinsics: the same in a forked worker (-w 1)', async () => {
+    const id = 'module/vm-outer-context-intrinsics'
+    assertMatchesGolden(id, await provinoOn(id, { argv: ['-w', '1', '--useStderr'] }))
+  })
 })
