@@ -233,7 +233,7 @@ export interface ReporterEvents {
     "run:start": [info: RunInfo, files: readonly FileInfo[]];
     "task:end": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-end" | "test-end">];
     "task:start": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-start" | "test-start">];
-    "tasks:added": [file: FileInfo, event: RuntimeEventOf<"tasks-added">, tree: readonly TaskNode[]];
+    "tasks:added": [file: FileInfo, event: RuntimeEventOf<"tasks-added">, parents: readonly (FileTask | SuiteTask)[]];
     "test:attempt-end": [test: TestTask, event: RuntimeEventOf<"test-attempt-end">];
     "test:attempt-start": [test: TestTask, event: RuntimeEventOf<"test-attempt-start">];
     "watch:rerun": [changed: readonly string[], trigger: "change" | "key" | "restart"];

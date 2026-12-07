@@ -15,6 +15,7 @@ import type {
   TaskResult,
   UnhandledErrorOrigin,
 } from '@provino/types'
+import { treeOrder } from './tree-order.ts'
 
 /** One console write, as Vitest keeps it on a task (`task.logs`). */
 export interface VitestLog {
@@ -39,6 +40,8 @@ export interface FileState {
   nodes: Map<TaskId, TaskNode>
   /** Every node of the file's tree, parents before children (the file node first). */
   order: TaskId[]
+  /** Tests were added while the file ran: `order` is read again from `nodes` when it ends. */
+  grown: boolean
   readonly results: Map<TaskId, TaskResult>
   /** Attempts that ended and were retried, by test (Vitest's `retryCount`). */
   readonly retries: Map<TaskId, number>
@@ -107,6 +110,7 @@ export function createRunState(
         info,
         nodes: new Map(),
         order: [],
+        grown: false,
         results: new Map(),
         retries: new Map(),
         logs: new Map(),
@@ -140,13 +144,16 @@ export function createRunState(
       file.started = true
       file.nodes = new Map(event.tasks.map((task) => [task.id, task]))
       file.order = event.tasks.map((task) => task.id)
+      file.grown = false
       file.collectErrors = event.errors
       file.loadFailed = event.loadFailed === true
     },
-    'tasks:added': (info, _event, tree) => {
+    // The added tests and their parents' new copies; `order` waits for the file's end.
+    'tasks:added': (info, event, parents) => {
       const file = stateOf(info)
-      file.nodes = new Map(tree.map((task) => [task.id, task]))
-      file.order = tree.map((task) => task.id)
+      for (const task of event.tasks) file.nodes.set(task.id, task)
+      for (const parent of parents) file.nodes.set(parent.id, parent)
+      file.grown = true
     },
     'test:attempt-end': (task, event) => {
       if (!event.willRetry) return
@@ -183,7 +190,12 @@ export function createRunState(
       })
     },
     'file:end': (result) => {
-      stateOf(result.file).result = result
+      const file = stateOf(result.file)
+      file.result = result
+      if (file.grown) {
+        file.order = treeOrder(file.nodes, result.file.fileId).map((task) => task.id)
+        file.grown = false
+      }
     },
     'run:end': (summary) => {
       state.summary = summary

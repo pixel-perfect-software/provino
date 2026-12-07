@@ -28,7 +28,7 @@ import type {
   TestNode,
 } from '../internal/model.ts'
 import { parseSite, toPath } from './location.ts'
-import { walk } from './nodes.ts'
+import { joinIndexOf, walk } from './nodes.ts'
 
 /** Every node below the file root, depth first, parents before children: what each pass walks. */
 type Nodes = ReadonlyArray<SuiteNode | TestNode>
@@ -79,16 +79,17 @@ export function finalizeJoinedTest(
   options: FinalizeOptions,
 ): TestTask {
   const parent = test.parent
-  test.id = `${parent.id}_${parent.children.indexOf(test)}` as TaskId
+  // The test was just pushed: searching from the end finds it at once.
+  test.id = `${parent.id}_${parent.children.lastIndexOf(test)}` as TaskId
   const names: string[] = []
   for (let suite: SuiteNode | null = parent; suite?.parent != null; suite = suite.parent) {
     names.unshift(suite.name)
   }
   test.fullName = [...names, test.name]
   const key = test.fullName.join('\0')
-  test.dupIndex = walk(file.root).filter(
-    (node) => node.type === 'test' && node !== test && node.fullName.join('\0') === key,
-  ).length
+  const counts = joinIndexOf(file, test).names
+  test.dupIndex = counts.get(key) ?? 0
+  counts.set(key, test.dupIndex + 1)
   const inFile = options.policy.locationFrame === 'test-file' ? toPath(file.path) : undefined
   test.location = parseSite(test.site, inFile)
   const declared = test.declared
