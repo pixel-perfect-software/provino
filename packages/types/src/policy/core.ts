@@ -126,6 +126,38 @@ export type FormatDefinitionError = (error: DefinitionErrorInfo) => {
   readonly message: string
 }
 
+/**
+ * Which of core's argument checks an error comes from (`CorePolicy.collect.messages`):
+ * `missing-fn`, a test or describe with no function (`missingTestFn: 'throw'`); `invalid-fn`, a
+ * function argument that isn't one (a test's, a describe's or a hook's); `invalid-name`, a name that
+ * isn't one (`collect.names: 'descriptor'`); `todo-arguments`, a todo given more than a
+ * description (`collect.todoWithFn: 'throw'`).
+ * @public
+ */
+export type CollectErrorKind = 'missing-fn' | 'invalid-fn' | 'invalid-name' | 'todo-arguments'
+
+/**
+ * One argument error as core finds it, before it is worded.
+ * @public
+ */
+export interface CollectErrorInfo {
+  /** Which check failed. */
+  readonly kind: CollectErrorKind
+  /** What was called: a test, a describe or a hook. */
+  readonly subject: 'test' | 'describe' | 'hook'
+  /** The argument the check refused: the name, or the function argument. */
+  readonly received: unknown
+  /** Core's own words for it, which a behaviour may keep. */
+  readonly message: string
+}
+
+/**
+ * Words an argument error of `test`, `describe` or a hook (`CorePolicy.collect.messages`): the
+ * message of the `Error` core throws for it.
+ * @public
+ */
+export type FormatCollectError = (error: CollectErrorInfo) => string
+
 // B14 records the ground truth.
 /**
  * The `core` slice, read by `@provino/core`: collection, hooks, timeouts, naming,
@@ -238,6 +270,16 @@ export interface CorePolicy {
   // research: track-01 L191
   /** Maximum length of an interpolated `.each` value, or `null` for none. Jest: `null`. Vitest: 40. */
   readonly eachTitleTruncate: number | null
+  /**
+   * The members of `test` (and `it`) and `describe`, or `null` for core's own chain, where every
+   * modifier (`only`, `skip`, `todo`, `concurrent`, `fails`, `failing`) gives the whole API again
+   * and every node has `each`, `for`, `skipIf` and `runIf`. A list is every member path, each
+   * `test.` or `describe.` and the members' names joined by dots, a member after its parent and in
+   * the order `Object.keys` gives them; a node has exactly the members the list names under it, so
+   * the tree is finite. Jest: the tree jest-circus 30.5.2 builds (`facade/test-api-shape`). Vitest
+   * and neutral: `null`. Provino's own key.
+   */
+  readonly apiShape: readonly string[] | null
   // research: track-01 L192, track-05 L319
   /**
    * When a failed test retries, and whether the errors of the attempts that were retried are kept
@@ -335,6 +377,21 @@ export interface CorePolicy {
      * (`throw`). Jest: `throw`. Vitest: `todo`.
      */
     readonly todoWithFn: 'throw' | 'todo'
+    /**
+     * What a test's or describe's name may be. `any`: anything, turned into a string (a function by
+     * its name). `descriptor`: a string, a number, `undefined` or a named function or class;
+     * anything else throws (jest-util's `convertDescriptorToString`). Every argument is checked
+     * before the call asks whether a test is running. Jest: `descriptor`. Vitest and neutral: `any`.
+     * Recorded: `facade/test-api-shape`.
+     */
+    readonly names: 'any' | 'descriptor'
+    /**
+     * How an argument error of `test`, `describe` or a hook is worded (`CollectErrorInfo`). `null`:
+     * core's own words, on a `CoreError`. Otherwise the behaviour's message, on a plain `Error`
+     * that keeps the code. Jest: a ref to `formatCollectError` (jest-circus 30.5.2's texts,
+     * `facade/test-api-shape`). Vitest and neutral: `null`. Provino's own key.
+     */
+    readonly messages: Behaviour<FormatCollectError> | null
     /**
      * What `test.todo(name)` registers: a todo that never runs and is reported `todo` (`todo`), or
      * a test whose body is an empty function, which runs between the hooks and passes

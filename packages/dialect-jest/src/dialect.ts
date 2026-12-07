@@ -24,6 +24,7 @@ import type {
   Dialect,
   EnvironmentConditions,
   EnvironmentResolver,
+  FormatCollectError,
   FormatEachTitle,
   FormatMapperMiss,
   FormatTimeout,
@@ -48,6 +49,42 @@ import { jestMockPolicy } from './mock-policy.ts'
 
 /** This package's worker entry, resolved once (`RESOLVE_CALL` reads the literal call). */
 const RUNTIME = import.meta.resolve('@provino/dialect-jest/internal/runtime')
+
+/**
+ * The members of jest-circus 30.5.2's `test` (`it` is the same object) and `describe`, as
+ * `facade/test-api-shape` recorded them: `core.apiShape`.
+ */
+const JEST_API_SHAPE: readonly string[] = [
+  'test.todo',
+  'test.each',
+  'test.failing',
+  'test.failing.each',
+  'test.only',
+  'test.only.each',
+  'test.only.failing',
+  'test.only.failing.each',
+  'test.skip',
+  'test.skip.each',
+  'test.skip.failing',
+  'test.skip.failing.each',
+  'test.concurrent',
+  'test.concurrent.each',
+  'test.concurrent.only',
+  'test.concurrent.only.each',
+  'test.concurrent.only.failing',
+  'test.concurrent.only.failing.each',
+  'test.concurrent.skip',
+  'test.concurrent.skip.each',
+  'test.concurrent.skip.failing',
+  'test.concurrent.skip.failing.each',
+  'test.concurrent.failing',
+  'test.concurrent.failing.each',
+  'describe.each',
+  'describe.only',
+  'describe.only.each',
+  'describe.skip',
+  'describe.skip.each',
+]
 
 /**
  * Jest 30.5's policy: every key the research gives a Jest value for, layered over the neutral
@@ -156,6 +193,10 @@ export const jestPolicy: PolicyOverrides = {
     doneDeprecatedMessage: null,
     // research: track-01 L191 (`none`)
     eachTitleTruncate: null,
+    // jest-circus 30.5.2's `test` and `describe` (`index.ts` L28-L45, L135-L250) as Jest's
+    // globals have them, in `Object.keys` order (`facade/test-api-shape`): a finite tree, so a
+    // package that walks the members ends.
+    apiShape: JEST_API_SHAPE,
     // research: track-05 L319. `functionCondition` is the neutral `call`: Jest's `jest.retryTimes`
     // has no `condition`, so nothing reads it, or `functionConditionWarning` (left at the neutral
     // text): their claims are `own`.
@@ -190,6 +231,12 @@ export const jestPolicy: PolicyOverrides = {
       nestedInTest: 'fail-test',
       // research: track-05 L57 (runtime corpus `collection-todo-with-fn` agrees)
       todoWithFn: 'throw',
+      // jest-util's `convertDescriptorToString`: a name that isn't a string, number, `undefined` or
+      // named function throws (`facade/test-api-shape`).
+      names: 'descriptor',
+      // jest-circus 30.5.2's argument errors (`index.ts` L53-L60, L102-L103, L173-L211), checked
+      // before the nesting check (`facade/test-api-shape`, at collection and inside a test).
+      messages: moduleRef<FormatCollectError>(RUNTIME, 'formatCollectError'),
       // jest-circus reports a todo as `todo` and never calls it (`cli/report-todo-only`).
       todo: 'todo',
       // research: jest-each 30.5 registers one failing test for a bad table (B07 review)

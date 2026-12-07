@@ -35,6 +35,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'core.collect.emptyDescribe': ['fail-file-if-hooks', 'fail-suite', 'allow'],
   'core.collect.nestedInTest': ['fail-test', 'throw'],
   'core.collect.todoWithFn': ['throw', 'todo'],
+  'core.collect.names': ['any', 'descriptor'],
   'core.collect.todo': ['todo', 'empty-test'],
   'core.collect.eachTableError': ['failing-test', 'lenient'],
   'core.hooks.afterError': ['continue', 'abort-chain'],
@@ -153,6 +154,8 @@ const REF_FLIPS: Readonly<Record<string, readonly unknown[]>> = {
   'core.shuffle': [neutralPolicy.core.shuffle],
   // Core's own words for a fixture error: `runtime/fixture-parse-error` holds Vitest's.
   'core.definitions.messages': [neutralPolicy.core.definitions.messages],
+  // Core's own words for an argument error: `facade/test-api-shape` holds jest-circus's.
+  'core.collect.messages': [neutralPolicy.core.collect.messages],
   // The four `cli/global-setup-throws*` recordings word a failing hook as Jest's behaviour does; the
   // neutral wording must fail them (the claim calls the ref it is given).
   'orchestrator.globalSetup.failure': [neutralPolicy.orchestrator.globalSetup.failure],

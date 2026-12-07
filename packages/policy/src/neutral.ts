@@ -60,6 +60,8 @@ export const neutralPolicy: Policy = deepFreeze({
     formatEachTitle: moduleRef<FormatEachTitle>(BEHAVIOURS, 'formatEachTitle'),
     formatValue: moduleRef<FormatValue>(BEHAVIOURS, 'formatValue'),
     eachTitleTruncate: null,
+    // Core's own chain: every modifier, `each`, `for`, `skipIf` and `runIf` on every node.
+    apiShape: null,
     // A function `retry.condition` is called: a condition the user wrote is never silently dropped.
     retry: {
       timing: 'immediate',
@@ -89,6 +91,9 @@ export const neutralPolicy: Policy = deepFreeze({
       // A todo's body is kept for later, as RSpec's pending examples are.
       todoWithFn: 'todo',
       todo: 'todo',
+      // Any value names a test; core's own words for an argument error.
+      names: 'any',
+      messages: null,
       // A broken table fails loudly, but only its own test.
       eachTableError: 'failing-test',
     },

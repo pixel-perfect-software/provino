@@ -2,7 +2,9 @@
 // run immediately or deferred, async bodies thrown or awaited, and late or nested registration.
 // `finalize.ts` turns the tree into clone-safe `TaskNode`s after focus and filters.
 import type {
+  CollectErrorInfo,
   CorePolicy,
+  FormatCollectError,
   FormatEachTitle,
   JsonValue,
   LifecycleEvent,
@@ -14,7 +16,7 @@ import { captureSite as captureDefinitionSite, type ErrorSite } from '../definit
 import { suiteHookAccess } from '../definitions/resolve.ts'
 import type { DefinitionEnv, DefinitionSet } from '../definitions/table.ts'
 import { usedProps } from '../definitions/used-props.ts'
-import { CoreError } from '../errors.ts'
+import { CoreError, type CoreErrorCode } from '../errors.ts'
 import { resolveTimeout } from '../executor/deadline.ts'
 import { callUser } from '../executor/user-call.ts'
 import {
@@ -100,6 +102,8 @@ export interface Flags {
 export interface CollectorConfig {
   readonly policy: CorePolicy
   readonly formatEachTitle: FormatEachTitle
+  /** Words an argument error (`collect.messages`); core's own words when absent. */
+  readonly formatCollectError?: FormatCollectError | undefined
   readonly locations: boolean
   /**
    * A registration after collection, for the runtime to report. `chargedTo` is the file that
@@ -185,26 +189,20 @@ export class Collector {
 
   /** Registers a test (or one `.each`/`.for` row's test). */
   addTest(spec: TestSpec): void {
+    // The arguments are checked before the call asks whether a test is running (jest-circus checks
+    // them synchronously, the nesting later), so a bad call throws inside a running test too.
+    this.#checkFn('test', spec.flags, spec.options, spec.fn)
     const parent = this.#target('test', true)
     if (parent === undefined) return
     const { policy } = this.#config
     let fn = spec.fn
     const inherited = parent.options
     let declared = this.#declare(spec.flags, spec.options, inherited, fn)
-    if (declared === 'todo' && fn !== undefined && policy.collect.todoWithFn === 'throw') {
-      throw new CoreError('CORE_TODO_WITH_FN', 'Todo must be called with only a description.')
-    }
     // `collect.todo: 'empty-test'`: a todo is a test whose body is an empty function, so it runs
     // between the hooks and passes.
     if (declared === 'todo' && policy.collect.todo === 'empty-test') {
       declared = undefined
       fn = emptyTodoBody
-    }
-    if (fn !== undefined && typeof fn !== 'function') {
-      throw new CoreError(
-        'CORE_INVALID_ARGUMENT',
-        `A test function must be a function, got ${typeof fn}`,
-      )
     }
     const timeout = resolveTimeout(
       policy.timeouts,
@@ -272,18 +270,18 @@ export class Collector {
     }
   }
 
+  /** A describe's body argument, checked as `addSuite` checks it: jest-circus looks at the body before the name. */
+  checkSuiteBody(flags: Flags, own: ModeOptions, body: unknown): void {
+    this.#checkFn('describe', flags, own, body)
+  }
+
   /** Registers a describe block and runs (or defers) its body. */
   addSuite(spec: SuiteSpec): void {
+    this.#checkFn('describe', spec.flags, spec.options, spec.body)
     const parent = this.#target('describe')
     if (parent === undefined) return
     const inherited = parent.options
     const declared = this.#declare(spec.flags, spec.options, inherited, spec.body)
-    if (spec.body !== undefined && typeof spec.body !== 'function') {
-      throw new CoreError(
-        'CORE_INVALID_ARGUMENT',
-        `A describe body must be a function, got ${typeof spec.body}`,
-      )
-    }
     const options = inheritOptions(
       inherited,
       spec.options,
@@ -334,7 +332,12 @@ export class Collector {
     definitions?: DefinitionSet,
   ): void {
     if (typeof fn !== 'function') {
-      throw new CoreError('CORE_INVALID_ARGUMENT', `"${kind}" expects a function, got ${typeof fn}`)
+      throw this.#argumentError('CORE_INVALID_ARGUMENT', {
+        kind: 'invalid-fn',
+        subject: 'hook',
+        received: fn,
+        message: `"${kind}" expects a function, got ${typeof fn}`,
+      })
     }
     const owner = this.#target(kind, true)
     if (owner === undefined) return
@@ -509,13 +512,83 @@ export class Collector {
   ): RunMode | undefined {
     const declared = declaredMode(flags, own, inherited)
     if (fn !== undefined || declared === 'todo') return declared
-    if (this.#config.policy.missingTestFn === 'throw') {
-      throw new CoreError(
-        'CORE_MISSING_TEST_FN',
-        'Missing second argument. It must be a callback function.',
-      )
-    }
+    // `missingTestFn: 'throw'` threw in `#checkFn` already, unless the suite made it a todo.
     return declared ?? 'todo'
+  }
+
+  /**
+   * A test's or describe's name as a string. Under `collect.names: 'descriptor'` a name that isn't
+   * a string, number, `undefined` or named function throws, and under `collect.todoWithFn: 'throw'`
+   * a todo's name must be a string (jest-circus's `test.todo` checks that first).
+   */
+  name(name: unknown, subject: 'test' | 'describe', todo: boolean): string {
+    const { collect } = this.#config.policy
+    if (todo && collect.todoWithFn === 'throw' && typeof name !== 'string') {
+      throw this.#todoError(name)
+    }
+    if (collect.names === 'descriptor' && !isDescriptor(name)) {
+      throw this.#argumentError('CORE_INVALID_ARGUMENT', {
+        kind: 'invalid-name',
+        subject,
+        received: name,
+        message: `A ${subject} name must be a string, a number or a named function, got ${typeof name}`,
+      })
+    }
+    return formatName(name)
+  }
+
+  /**
+   * A test's or describe's function argument, checked before the registration looks for its
+   * suite: a todo with one (`collect.todoWithFn: 'throw'`), none (`missingTestFn: 'throw'`), or
+   * one that isn't a function. The mode is read from the suite collecting now (none inside a
+   * running test), as `#declare` reads it from the suite the registration joins.
+   */
+  #checkFn(subject: 'test' | 'describe', flags: Flags, own: ModeOptions, fn: unknown): void {
+    const { policy } = this.#config
+    const checksTodo = fn !== undefined && policy.collect.todoWithFn === 'throw'
+    const checksMissing = fn === undefined && policy.missingTestFn === 'throw'
+    if (checksTodo || checksMissing) {
+      const store = currentStore()
+      const inherited: ModeOptions =
+        store?.attempt === undefined ? (this.#scope(store)?.options ?? {}) : {}
+      const declared = declaredMode(flags, own, inherited)
+      if (checksTodo && declared === 'todo') throw this.#todoError(fn)
+      if (checksMissing && declared !== 'todo') {
+        throw this.#argumentError('CORE_MISSING_TEST_FN', {
+          kind: 'missing-fn',
+          subject,
+          received: fn,
+          message: 'Missing second argument. It must be a callback function.',
+        })
+      }
+    }
+    if (fn !== undefined && typeof fn !== 'function') {
+      throw this.#argumentError('CORE_INVALID_ARGUMENT', {
+        kind: 'invalid-fn',
+        subject,
+        received: fn,
+        message: `A ${subject === 'test' ? 'test function' : 'describe body'} must be a function, got ${typeof fn}`,
+      })
+    }
+  }
+
+  #todoError(received: unknown): Error {
+    return this.#argumentError('CORE_TODO_WITH_FN', {
+      kind: 'todo-arguments',
+      subject: 'test',
+      received,
+      message: 'Todo must be called with only a description.',
+    })
+  }
+
+  /**
+   * An argument error: core's own words on a `CoreError`, or the policy's (`collect.messages`) on
+   * a plain `Error` that keeps the code.
+   */
+  #argumentError(code: CoreErrorCode, info: CollectErrorInfo): Error {
+    const format = this.#config.formatCollectError
+    if (format === undefined) return new CoreError(code, info.message)
+    return Object.assign(new Error(format(info)), { code })
   }
 
   /** A registration's callsite, with the frames `locationFrame` needs. */
@@ -749,6 +822,20 @@ function mergeTags(
   if (own === undefined) return inherited
   const list = typeof own === 'string' ? [own] : own
   return [...new Set([...inherited, ...list])]
+}
+
+/** A name jest-util's `convertDescriptorToString` takes: a string, number, `undefined` or named function. */
+function isDescriptor(name: unknown): boolean {
+  switch (typeof name) {
+    case 'function':
+      return name.name !== ''
+    case 'string':
+    case 'number':
+    case 'undefined':
+      return true
+    default:
+      return false
+  }
 }
 
 /** A registration's name: a function or class gives its name, anything else its string. */
