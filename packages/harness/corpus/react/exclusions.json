@@ -95,26 +95,14 @@
       "expires": "2027-03-01"
     },
     {
-      "id": "frame-scheduling-window-getter-spy/file-status",
-      "reason": "Jest 30.5.2's jsdom environment defines `window` and `top` as non-configurable accessors, so the reference's spy on the getter throws and the test fails; Provino's configurable self-references let it pass. A declared divergence (DV239), reference noise by D282.",
+      "id": "frame-scheduling-delete-window",
+      "reason": "The test does `delete global.window`, which Jest's jsdom environment (jsdom 26.1.0 under the reference's Jest 30.4.2) refuses because `window` is non-configurable (`TypeError: Cannot delete property 'window' of #<Window>`), so the reference fails; Provino's configurable self-references let it pass. A declared divergence (DV239), reference noise by D282.",
       "kinds": [
-        "file-status"
-      ],
-      "keyGlob": "packages/shared/__tests__/ReactDOMFrameScheduling-test.js",
-      "pair": [
-        "jest",
-        "provino:jest"
-      ],
-      "expires": "2027-03-01"
-    },
-    {
-      "id": "frame-scheduling-window-getter-spy/test",
-      "reason": "Jest 30.5.2's jsdom environment defines `window` and `top` as non-configurable accessors, so the reference's spy on the getter throws and the test fails; Provino's configurable self-references let it pass. A declared divergence (DV239), reference noise by D282.",
-      "kinds": [
+        "file-status",
         "status",
         "passing-assertions"
       ],
-      "keyGlob": "packages/shared/__tests__/ReactDOMFrameScheduling-test.js::ReactDOMFrameScheduling › can import findDOMNode in Node environment#0",
+      "keyGlob": "packages/shared/__tests__/ReactDOMFrameScheduling-test.js*",
       "pair": [
         "jest",
         "provino:jest"

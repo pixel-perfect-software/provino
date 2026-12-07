@@ -1,18 +1,15 @@
 // The react subject's committed rules: the reference results that come from Jest's own realm or the
-// tree's path length (the deep-recursion error, a gated test, a spy on `window`'s getter), which the
+// tree's path length (the deep-recursion error, a gated test, a `delete global.window` under jsdom), which the
 // parity read counts as explained, and nothing else.
-import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'provino'
 import { diffRuns } from '../diff.ts'
-import { parseExclusions } from '../exclusions.ts'
 import { makeFile, makeRun, makeTest } from '../test-support.ts'
+import { readSubjectExclusions } from './files.ts'
 
-const CORPUS = new URL('../../corpus/', import.meta.url)
 const TODAY = '2026-12-07'
 
-async function rules() {
-  const text = await readFile(new URL('react/exclusions.json', CORPUS), 'utf8')
-  return parseExclusions(text, 'react/exclusions.json', { today: TODAY })
+function rules() {
+  return readSubjectExclusions('react', TODAY)
 }
 
 const FIZZ = 'packages/react-dom/src/__tests__/ReactDOMFizzServer-test.js'
@@ -100,7 +97,7 @@ describe('the react corpus rules', () => {
         status,
       )
     const report = diff(makeRun([other('passed')]), makeRun([other('failed')]), await rules())
-    expect(report.diffs.map((d) => d.kind)).toContain('status')
+    expect(report.diffs.map((d) => d.kind)).toEqual(['status'])
   })
 
   it('keep a message difference on an excluded test', async () => {
@@ -120,7 +117,7 @@ describe('the react corpus rules', () => {
         'failed',
       )
     const report = diff(makeRun([failing('a')]), makeRun([failing('b')]), await rules())
-    expect(report.diffs.map((d) => d.kind)).toContain('message')
+    expect(report.diffs.map((d) => d.kind)).toEqual(['message'])
   })
 
   it('apply to the jest against provino:jest pair only', async () => {
