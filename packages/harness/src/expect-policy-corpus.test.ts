@@ -34,6 +34,7 @@ const fixtureNamed = (name: string): Fixture => {
 
 test('the policy corpus is there', () => {
   assert.deepEqual([...fixtures.keys()].sort(), [
+    'assertion-count-checks',
     'assertion-count-window',
     'assertions-concurrent',
     'assertions-count',
@@ -51,6 +52,7 @@ test('the policy corpus is there', () => {
 describe('the Jest goldens', () => {
   const seen = new Set<string>()
   for (const name of [
+    'assertion-count-checks',
     'assertion-count-window',
     'assertions-concurrent',
     'assertions-count',

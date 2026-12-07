@@ -102,12 +102,15 @@ async function countsIn(out: string): Promise<string[]> {
 // A chain a test's last function leaves running that ends in an assertion counts in that test only
 // if it lands before jest-circus reads the count, in the adapter's `test_done` handler: about 14
 // turns after a sync body, 3 more under an environment with an async `handleTestEvent`
-// (`core.boundaryTurns.assertionCountRead`).
+// `expect.assertions(n)` and `expect.hasAssertions()` are checked in that same step, so they see
+// exactly what the count does (`-checks`).
 describe("a test's passing-assertion count closes where Jest 30.5.2's test_done reads it", () => {
-  for (const id of [
-    'expect/policies/assertion-count-window',
-    'env/assertion-count-window-handle-test-event',
-  ]) {
+  for (const [id, tests] of [
+    ['expect/policies/assertion-count-window', 160],
+    ['env/assertion-count-window-handle-test-event', 160],
+    ['expect/policies/assertion-count-checks', 80],
+    ['env/assertion-count-checks-handle-test-event', 80],
+  ] as const) {
     for (const [mode, flags] of MODES) {
       it(`${id}, ${mode}`, async () => {
         const fixture = await loadFixture(id)
@@ -116,7 +119,7 @@ describe("a test's passing-assertion count closes where Jest 30.5.2's test_done 
             (test) => `${test.id.path.join(' › ')}: ${test.status} ${test.passingAssertions ?? 0}`,
           ),
         )
-        assert.equal(recorded.length, 160, 'the recording has every chain length')
+        assert.equal(recorded.length, tests, 'the recording has every chain length')
         const project = await materialize(fixture)
         try {
           await linkEnvironments(project.root)
@@ -127,7 +130,7 @@ describe("a test's passing-assertion count closes where Jest 30.5.2's test_done 
             { cwd: project.root },
           )
           assert.deepEqual(await countsIn(out), recorded, ended.stderr.slice(-1500))
-          assert.equal(ended.code, 1, 'the failing bodies fail')
+          assert.equal(ended.code, 1, 'the failing tests fail')
         } finally {
           await project.dispose()
         }

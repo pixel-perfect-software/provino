@@ -1,0 +1,1463 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "expect/policies/assertion-count-checks",
+  "files": [
+    {
+      "file": "assertion-count-checks.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.assertions(1)\n\nExpected one assertion to be called but received zero assertion calls.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:18:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.assertions(1)\n\nExpected one assertion to be called but received zero assertion calls.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:18:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.assertions(1)\n\nExpected one assertion to be called but received zero assertion calls.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:18:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.assertions(1)\n\nExpected one assertion to be called but received zero assertion calls.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:18:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.assertions(1)\n\nExpected one assertion to be called but received zero assertion calls.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:18:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "chain 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.assertions(1)\n\nExpected one assertion to be called but received zero assertion calls.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:18:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 17,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "assertions(1)",
+              "after 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 21,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.hasAssertions()\n\nExpected at least one assertion to be called but received none.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:28:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.hasAssertions()\n\nExpected at least one assertion to be called but received none.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:28:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.hasAssertions()\n\nExpected at least one assertion to be called but received none.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:28:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.hasAssertions()\n\nExpected at least one assertion to be called but received none.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:28:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.hasAssertions()\n\nExpected at least one assertion to be called but received none.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:28:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "chain 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expect.hasAssertions()\n\nExpected at least one assertion to be called but received none.",
+              "userFrame": "<root>/assertion-count-checks.test.ts:28:14"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-checks.test.ts",
+            "path": [
+              "hasAssertions",
+              "after 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 31,
+            "column": 5
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false
+}
