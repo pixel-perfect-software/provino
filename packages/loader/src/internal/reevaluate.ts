@@ -60,6 +60,8 @@ export interface ReevaluateState {
  * plus what reaches it since (`members`): what joins once the file has asked about an external
  * waits in `pending` for the next file (`promoteLearned`). So a file never holds a package's
  * native copy beside its own, and a package is never per file in one file and shared in the next.
+ * The exception is a sibling a run-time load joins (`joinRuntimeSibling`): it is a member at once
+ * when the running file has not loaded it yet, whatever the file asked about before.
  */
 export interface PerFileGraph {
   /** Each indexed file's targets (files only, each once), set once per worker. */
@@ -71,7 +73,10 @@ export interface PerFileGraph {
    * externals, and the user modules a closure went through that are only loaded per file.
    */
   readonly members: Set<string>
-  /** What joined once the running file had asked about an external: members from the next file. */
+  /**
+   * What joined once the running file had asked about an external: members from the next file
+   * (a sibling a run-time load joins waits here only when the file already holds its copy).
+   */
   readonly pending: Set<string>
   /**
    * The join's candidates: files a file of the set reaches downward that are not in it (and that
