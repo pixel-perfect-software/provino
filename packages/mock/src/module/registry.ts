@@ -123,6 +123,12 @@ class Registry implements ModuleMockRegistry {
   readonly #entries = new Map<string, Entry>()
   /** The id a dual package's other ids stand for: one entry, one cached value. */
   readonly #canonical = new Map<string, string>()
+  /**
+   * Under `rootMockKey: 'mock-name'`: the entry id a mock call stands at, by the bare name it was
+   * made on, for a name that has a root `__mocks__` file. `decide` asks it by the specifier as
+   * written, so an importer whose own copy of the package resolves to another file is reached.
+   */
+  readonly #byName = new Map<string, string>()
   /** The bare specifier `decide` saw for an id that has no entry, for its manual-mock name. */
   readonly #specifiers = new Map<string, string>()
   /** Ids whose value is being built (a factory still running or pending). */
@@ -177,6 +183,7 @@ class Registry implements ModuleMockRegistry {
     // One entry for every id the specifier resolves to (a dual package's `import` and `require`
     // files), and one cached value: the first id stands for the group.
     const entry: Entry = { spec, specifier, from: options.from }
+    if (this.#keyedByName(specifier)) this.#byName.set(specifier, primary)
     for (const id of targets) {
       this.#entries.set(id, entry)
       this.#canonical.set(id, primary)
@@ -203,6 +210,14 @@ class Registry implements ModuleMockRegistry {
     // the answer is known before any lookup. A suite that mocks nothing pays this per edge.
     if (!this.active()) {
       return NOT_MOCKED
+    }
+    // A name with a root mock: the call on the name reaches this edge whatever file it resolved to.
+    if (specifier !== undefined && this.#byName.size > 0) {
+      const named = this.#byName.get(specifier)
+      const namedEntry = named === undefined ? undefined : this.#entries.get(named)
+      if (named !== undefined && namedEntry !== undefined) {
+        return namedEntry.spec.kind === 'unmock' ? NOT_MOCKED : { mocked: true, id: named }
+      }
     }
     const entry = this.#entries.get(resolvedId)
     if (entry !== undefined) {
@@ -363,6 +378,7 @@ class Registry implements ModuleMockRegistry {
       this.#generation++
       this.#entries.clear()
       this.#canonical.clear()
+      this.#byName.clear()
       this.#manual.clear()
     }
     if (this.#policy.mockValueOwner === 'module-registry' || this.#policy.resetModulesClearsMocks) {
@@ -399,6 +415,7 @@ class Registry implements ModuleMockRegistry {
     this.#disposed = true
     this.#entries.clear()
     this.#canonical.clear()
+    this.#byName.clear()
     this.#specifiers.clear()
     this.#building.clear()
     this.#automocking.clear()
@@ -478,6 +495,17 @@ class Registry implements ModuleMockRegistry {
         return [this.#virtualId(specifier, from)]
       }
     }
+  }
+
+  /** Whether a mock call on `specifier` is keyed by the name: a bare one with a root mock, under the policy. */
+  #keyedByName(specifier: string): boolean {
+    return (
+      this.#policy.rootMockKey === 'mock-name' &&
+      this.#policy.rootMocksAutoApply &&
+      isBareSpecifier(specifier) &&
+      !isCoreSpecifier(specifier) &&
+      this.#rootMocks.find(specifier) !== null
+    )
   }
 
   /** The importer relative to the first root, with `/` separators and `.` for the root itself. */

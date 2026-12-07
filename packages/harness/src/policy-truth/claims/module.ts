@@ -138,6 +138,36 @@ export const moduleClaims: Claims = {
       mod('mod-root-package', 'mod-root-core'),
     ),
   ),
+  // The factory, the `doMock` and the unmock of a root-mocked name each reached the importer whose
+  // `require` resolves to a nested copy (a runner that keys by file fails them); `pkg/extra`, with no
+  // root mock, stayed keyed by file.
+  'module.rootMockKey': each(
+    golden('module/root-mock-by-name', {
+      read: (g) =>
+        oneOf<'file' | 'mock-name'>(
+          g.files.map((file) => file.tests.map((test) => test.status)),
+          [
+            [
+              'mock-name',
+              g.files.every((file) => file.tests.every((test) => test.status === 'passed')),
+            ],
+            [
+              'file',
+              statusOf(
+                g,
+                'a package whose require resolves to its own nested copy gets the factory too',
+              ) === 'failed',
+            ],
+          ],
+        ),
+    }),
+    inert(
+      'module.rootMocksAutoApply',
+      false,
+      'only a root-mocked name reads it, and Vitest applies no `__mocks__` file without a mock call',
+      mod('mod-root-package', 'mod-root-core'),
+    ),
+  ),
   'module.automock': each(
     [mod('mod-adjacent', 'mod-automock-all'), golden('defaults')],
     mod('mod-adjacent'),

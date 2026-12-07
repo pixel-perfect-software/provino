@@ -80,6 +80,7 @@ export const JESTISH: ModulePolicy = {
   mockValueOwner: 'module-registry',
   mockFactoryReentry: 're-enter',
   rootMocksImporters: 'commonjs',
+  rootMockKey: 'mock-name',
   mockResolveKind: 'require',
   mocksReachShared: true,
   reevaluateHookingExternals: false,

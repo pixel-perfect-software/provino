@@ -987,6 +987,7 @@ interface ModulePolicy {
     readonly resetModulesBetween: boolean;
     readonly resetModulesClearsMocks: boolean;
     readonly resetReachesExternals: boolean;
+    readonly rootMockKey: "file" | "mock-name";
     readonly rootMocksAutoApply: boolean;
     readonly rootMocksImporters: "any" | "commonjs";
     readonly stackFrameNames: "mapped-name" | "engine";

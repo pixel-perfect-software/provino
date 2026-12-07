@@ -554,6 +554,60 @@ describe('__mocks__', () => {
     assert.equal(registry.decide(files['@scope/lib'], importer, 'cjs').mocked, true)
   })
 
+  // The name's own copy, nested under another package: a different file for the same specifier.
+  const nested = join(dir, 'node_modules/host/node_modules/pkg/index.js')
+
+  test('rootMockKey mock-name: a factory on a root-mocked name reaches an importer of another copy', () => {
+    const { registry } = build({ policy: jestLike, files, roots: [dir], actuals })
+    registry.register(
+      'pkg',
+      { kind: 'factory', factory: () => ({ who: 'factory' }) },
+      { from: importer },
+    )
+    const decision = registry.decide(nested, importer, 'cjs', 'pkg')
+    assert.deepEqual(decision, { mocked: true, id: files.pkg })
+    assert.deepEqual(registry.materialize(files.pkg), { who: 'factory' })
+  })
+
+  test('rootMockKey mock-name: an unmock of a root-mocked name leaves every copy real', () => {
+    const { registry } = build({ policy: jestLike, files, roots: [dir], actuals })
+    registry.register('pkg', { kind: 'unmock' }, { from: importer })
+    assert.equal(registry.decide(files.pkg, importer, 'cjs', 'pkg').mocked, false)
+    assert.equal(registry.decide(nested, importer, 'cjs', 'pkg').mocked, false)
+  })
+
+  test('rootMockKey mock-name: a subpath with no root mock stays keyed by its file', () => {
+    const subFiles = { ...files, 'pkg/extra': '/proj/node_modules/pkg/extra.js' }
+    const { registry } = build({ policy: jestLike, files: subFiles, roots: [dir], actuals })
+    registry.register('pkg/extra', { kind: 'factory', factory: () => ({}) }, { from: importer })
+    assert.equal(
+      registry.decide('/proj/node_modules/pkg/extra.js', importer, 'cjs', 'pkg/extra').mocked,
+      true,
+    )
+    assert.equal(
+      registry.decide(
+        '/proj/node_modules/host/node_modules/pkg/extra.js',
+        importer,
+        'cjs',
+        'pkg/extra',
+      ).mocked,
+      false,
+    )
+  })
+
+  test('rootMockKey file: the call reaches only the file it resolved to', () => {
+    const { registry } = build({
+      policy: { ...jestLike, rootMockKey: 'file' },
+      files,
+      roots: [dir],
+      actuals,
+    })
+    registry.register('pkg', { kind: 'unmock' }, { from: importer })
+    assert.equal(registry.decide(files.pkg, importer, 'cjs', 'pkg').mocked, false)
+    // The nested copy has no entry, so the root mock applies to it.
+    assert.deepEqual(registry.decide(nested, importer, 'cjs', 'pkg'), { mocked: true, id: nested })
+  })
+
   test('not under rootMocksAutoApply: false', () => {
     const { registry } = build({ policy: vitestLike, files, roots: [dir], actuals })
     assert.equal(registry.decide(files.pkg, importer, 'esm', 'pkg').mocked, false)

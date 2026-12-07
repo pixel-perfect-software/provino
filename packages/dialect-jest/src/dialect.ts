@@ -333,6 +333,10 @@ export const jestPolicy: PolicyOverrides = {
     // Recorded, Jest 30.5.2: `resolve/haste-mock-esm` (an ES module's import of a name a `__mocks__`
     // file has gets the real package; a file run as CommonJS gets the mock). Compat.
     rootMocksImporters: 'commonjs',
+    // Recorded, Jest 30.5.2: `module/root-mock-by-name` (a mock call on a name with a root `__mocks__`
+    // file reaches an importer whose `require` resolves to another installed copy). Compat; the
+    // faster option is `file`, one lookup fewer per registration.
+    rootMockKey: 'mock-name',
     // research: track-01 L209
     automock: false,
     // research: track-01 L210
