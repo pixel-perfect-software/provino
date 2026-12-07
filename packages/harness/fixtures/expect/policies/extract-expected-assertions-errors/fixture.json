@@ -1,0 +1,6 @@
+{
+  "description": "What `expect.extractExpectedAssertionsErrors()` (the method jest-circus's adapter calls on `@jest/expect`) returns and resets: `expect.assertions(n)` not met, `expect.hasAssertions()` with none made, both, a count that is met, `assertions(0)` and a test with no expectation set. Jest only.",
+  "runners": [
+    "jest"
+  ]
+}
