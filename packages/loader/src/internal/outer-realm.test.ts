@@ -6,6 +6,7 @@ import type { JestHost } from '@provino/transform'
 import type { TransformRequest } from '@provino/types'
 import { afterEach, beforeEach, describe, expect, it } from 'provino'
 import { createProjectLoader } from '../project.ts'
+import { installSourceMappedStacks } from '../stacks.ts'
 import { outsideTestRealm } from './outer-realm.ts'
 
 const request = { filename: '/p/a.js', source: '' } as unknown as TransformRequest
@@ -74,6 +75,21 @@ describe('outsideTestRealm', () => {
     expect(Error.stackTraceLimit).toBe(42)
     expect(host.fingerprint).toBe('f')
     expect(host.hoistedMarkers).toEqual(['m'])
+  })
+
+  it('puts back the formatter a transformer wrote through the worker’s source-mapped formatter', async () => {
+    const uninstall = installSourceMappedStacks({ getSourceMap: () => null })
+    try {
+      const installed = Error.prepareStackTrace
+      await outsideTestRealm(async () => {
+        Error.prepareStackTrace = () => 'the transformer'
+        return fakeHost(() => {})
+      })
+      expect(Error.prepareStackTrace).toBe(installed)
+      expect(new Error('x').stack?.split('\n')[0]).toBe('Error: x')
+    } finally {
+      uninstall()
+    }
   })
 
   it('removes a formatter written as it loaded where there was none', async () => {

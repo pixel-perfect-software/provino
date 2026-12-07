@@ -1,0 +1,28 @@
+{
+  "description": "A project transformer sets `Error.prepareStackTrace` as it loads (the header from `toString`, so a Node error keeps its `[ERR_X]`, a marker and a trailing newline), and the project has a `globalSetup` the transformer takes. In band (`-i`) Jest 30.5.2 loads the transformer for the global setup in its own process, the one the tests then run in, and installs its own stack formatter there for each file after its setup files, so the transformer's never reaches a test: a Node error's header is `name: message` with no trailing newline, and an error made in the test reads `Error: made here` with the frame where it was made. Read by `provino`'s `jest-transformer-stack-formatter.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "preset": "<rootDir>/p/jest-preset.json",
+      "testEnvironment": "node",
+      "testMatch": ["<rootDir>/**/*.test.js"],
+      "globalSetup": "<rootDir>/global-setup.js"
+    }
+  },
+  "files": {
+    "jest": {
+      "p/jest-preset.json": "{\n  \"transform\": {\n    \"\\\\.js$\": \"<rootDir>/load-formatter-transformer.cjs\"\n  }\n}\n",
+      "load-formatter-transformer.cjs": "// Sets a global stack formatter as it loads, as an old compiler does: the header from the\n// error's toString (so a Node error keeps its [ERR_X]), a marker, and a trailing newline.\nError.prepareStackTrace = (error, frames) =>\n  `${error.toString()} (formatted by the transformer)\\n${frames.map((frame) => `    at ${frame}`).join('\\n')}\\n`\n\nmodule.exports = {\n  process: (source) => ({ code: source }),\n}\n",
+      "global-setup.js": "module.exports = async function globalSetup() {}\n",
+      "global-setup-formatter.test.js": "const path = require('node:path')\n\nfunction nodeError() {\n  try {\n    path.join(1)\n  } catch (error) {\n    return error\n  }\n  throw new Error('path.join did not throw')\n}\n\ntest('a Node error with a code: the header, no trailing newline, no formatter of the transformer', () => {\n  const error = nodeError()\n  expect(error.code).toBe('ERR_INVALID_ARG_TYPE')\n  expect(error.stack.split('\\n')[0]).toBe(\n    'TypeError: The \"path\" argument must be of type string. Received type number (1)',\n  )\n  expect(error.stack.endsWith('\\n')).toBe(false)\n  expect(error.stack).not.toContain('formatted by the transformer')\n})\n\ntest('an error made in the test: its header and the frame where it was made', () => {\n  const error = new Error('made here')\n  const lines = error.stack.split('\\n')\n  expect(lines[0]).toBe('Error: made here')\n  expect(lines[1]).toMatch(/global-setup-formatter\\.test\\.js:23:17\\)$/)\n  expect(error.stack).not.toContain('formatted by the transformer')\n})\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|^    Expected|^    Received",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"],
+    "argv": {
+      "jest": ["-i"]
+    }
+  }
+}

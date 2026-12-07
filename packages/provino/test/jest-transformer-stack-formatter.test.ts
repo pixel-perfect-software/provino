@@ -1,10 +1,10 @@
-// A project transformer that writes `Error.prepareStackTrace` as it loads never reaches a test's
-// stacks: a Node error keeps the test's header and frames. One that writes it at its first transform
-// reaches that file's errors, and its `Error.stackTraceLimit` does not reach the test. Held to the
-// run Jest 30.5.2 recorded (`module/transformer-stack-formatter`).
+// A project transformer's writes to `Error` stay where Jest keeps them, held to the runs Jest 30.5.2
+// recorded: a formatter written as it loads never reaches a test, whether the worker, a global
+// setup in the same process or a project environment loaded it; one written at a transform reaches
+// that file's errors and no later file's; its `Error.stackTraceLimit` never reaches a test.
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { afterAll, it } from 'provino'
+import { afterAll, describe, it } from 'provino'
 import { assertMatchesGolden, linkEnvironments, provinoOn, WORK } from './recorded-run.ts'
 
 const PARENT = join(WORK, 'jest-transformer-stack-formatter')
@@ -13,14 +13,31 @@ afterAll(async () => {
   await rm(PARENT, { recursive: true, force: true })
 })
 
-const ID = 'module/transformer-stack-formatter'
+const CASES: readonly (readonly [id: string, what: string])[] = [
+  [
+    'module/transformer-stack-formatter',
+    'a formatter written as the transformer loaded never reaches a test; one written at a transform reaches only its file',
+  ],
+  [
+    'module/transformer-stack-formatter-global-setup',
+    'a formatter the transformer wrote as a global setup loaded it never reaches a test',
+  ],
+  [
+    'module/transformer-stack-formatter-environment',
+    'a formatter the transformer wrote as a project environment loaded never reaches a test',
+  ],
+]
 
-it(`${ID}: a formatter a transformer set as it loaded never reaches a test, forked`, async () => {
-  await linkEnvironments(PARENT)
-  assertMatchesGolden(ID, await provinoOn(ID, { parent: PARENT }))
-})
+describe('a transformer’s writes to Error, against Jest 30.5.2', () => {
+  for (const [id, what] of CASES) {
+    it(`${id}: ${what}, forked`, async () => {
+      await linkEnvironments(PARENT)
+      assertMatchesGolden(id, await provinoOn(id, { parent: PARENT, argv: ['-w', '1'] }))
+    })
 
-it(`${ID}: the same in band`, async () => {
-  await linkEnvironments(PARENT)
-  assertMatchesGolden(ID, await provinoOn(ID, { parent: PARENT, argv: ['-i'] }))
+    it(`${id}: ${what}, in band`, async () => {
+      await linkEnvironments(PARENT)
+      assertMatchesGolden(id, await provinoOn(id, { parent: PARENT, argv: ['-i'] }))
+    })
+  }
 })
