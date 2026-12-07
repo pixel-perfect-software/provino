@@ -346,6 +346,9 @@ export const jestPolicy: PolicyOverrides = {
     stackFrameNames: 'mapped-name',
     // A project's stack walk meets none of the runner's frames below its code (`cli/stack-runner-frames`).
     stackRunnerFrames: 'hide',
+    // jest-source-map's formatter writes `<name>: <message>` above the frames (`cli/stack-header`;
+    // compat: Node's own header is the faster one, and stays the neutral value).
+    stackHeader: 'name-message',
     // jest-runtime loads a test's modules itself, so a patch of Node's loader made outside the test
     // files (Next.js's require hook) reaches none of them (`cli/module-patch-outer-realm`).
     nativeLoadPatches: 'skip',

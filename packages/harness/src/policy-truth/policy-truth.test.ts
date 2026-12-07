@@ -84,6 +84,7 @@ const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   'vitest module.mockFactoryReentry': 'T11.16',
   'vitest module.stackFrameNames': 'T11.16',
   'vitest module.stackRunnerFrames': 'T11.16',
+  'vitest module.stackHeader': 'T11.16',
   'vitest module.resetReachesExternals': 'T11.16',
   'vitest orchestrator.processObject': 'T11.16',
   'vitest orchestrator.workerIdVariable': 'T11.16',
