@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { test } from 'provino'
+import { expect, test } from 'provino'
 import { subjectFiles, writeSubjectFlaky } from '../corpus/files.ts'
 import { type CorpusRepo, defaultManifestPath, readCorpusManifest } from '../corpus/manifest.ts'
 import { candidateRunDir, repoPaths } from '../corpus/paths.ts'
@@ -71,6 +71,7 @@ async function setup(
   const real = { run: runProcess, resolveCorepack: async () => '/fake/corepack' }
   const env: Harness['env'] = {
     workRoot: work,
+    prepareCandidate: async () => FAKE_INSTALL,
     corpusDir,
     manifestPath: options.manifestPath ?? defaultManifestPath(),
     now: () => new Date(`${TODAY}T10:00:00Z`),
@@ -629,6 +630,9 @@ test('flaky, self-diff and gate refuse a title mask that matches no title in the
   }
 })
 
+/** What the fake `prepareCandidate` hands every `--candidate` command. */
+const FAKE_INSTALL = { dir: '/work/_provino/0123456789abcdef', version: '0.1.0', reused: false }
+
 /** The runs a candidate test needs: reference runs on disk, a flaky list, a candidate that fails `b`. */
 async function setupRead(
   consoleTexts: { readonly reference: readonly string[]; readonly candidate: readonly string[] } = {
@@ -706,6 +710,55 @@ test('--candidate provino runs once by default, stores provino-1, prints the par
   assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
   assert.match(text(h.out), /have jest-extended provino #1/)
   assert.match(text(h.out), /read jest-extended provino #1/)
+})
+
+test('--candidate provino installs the packed Provino once per command, before any run, and runs every candidate from it', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  const order: string[] = []
+  const prepared: string[] = []
+  h.env.prepareCandidate = async (workRoot) => {
+    order.push('prepare')
+    prepared.push(workRoot)
+    return { ...FAKE_INSTALL, reused: true }
+  }
+  const reference = h.env.runReference
+  if (reference === undefined) throw new Error('no runReference')
+  const froms: (string | undefined)[] = []
+  h.env.runReference = (r, subject, n, runOptions) => {
+    order.push(`run ${n}`)
+    froms.push(runOptions.candidate?.from)
+    return reference(r, subject, n, runOptions)
+  }
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino', '--runs', '2'), 0, text(h.err))
+  expect(order).toEqual(['prepare', 'run 1', 'run 2'])
+  expect(prepared).toEqual([h.work])
+  expect(froms).toEqual([FAKE_INSTALL.dir, FAKE_INSTALL.dir])
+  expect(text(h.out)).toContain(
+    `reuse provino 0.1.0, packed from this checkout, in ${FAKE_INSTALL.dir}`,
+  )
+})
+
+test('--candidate provino stops before any run when the packed install cannot be made', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  h.started.length = 0
+  h.env.prepareCandidate = async () => {
+    throw new HarnessError('HARNESS_CORPUS_RUN_FAILED', 'provino has no dist: run pnpm build first')
+  }
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 1)
+  expect(text(h.err)).toContain('run pnpm build first')
+  expect(h.started).toEqual([])
+})
+
+test('a reference run never packs or installs Provino', async () => {
+  const h = await setup()
+  await recordInstall(h)
+  h.env.prepareCandidate = async () => {
+    throw new Error('a reference run must not prepare a candidate')
+  }
+  assert.equal(await h.run('run', REPO), 0, text(h.err))
 })
 
 test('--candidate provino counts console on its own, beside the status, message and snapshot figures', async () => {

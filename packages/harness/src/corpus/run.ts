@@ -37,7 +37,6 @@ import {
 } from './manifest.ts'
 import {
   candidateRunDir,
-  harnessPackageDir,
   homeDir,
   type RepoPaths,
   repoPaths,
@@ -102,11 +101,12 @@ export interface RunReferenceOptions {
   /** What isolates the run: the platform and environment to judge (tests only). Default: this host's. */
   readonly isolation?: IsolationHost
   /**
-   * Run this checkout's `provino` bin (`provino jest`) over the subject instead of its own
-   * runner (the R6 read): in `provino-<n>`, beside the reference runs, with the subject's `argv`
-   * less `provinoRefuses`. `from` is where the bin is resolved from; default: this package.
+   * Run Provino's bin (`provino jest`) over the subject instead of its own runner (the R6 read):
+   * in `provino-<n>`, beside the reference runs, with the subject's `argv` less
+   * `provinoRefuses`. `from` is where the bin is resolved from: the packed, installed Provino
+   * `prepareCandidate` made (D272), so it runs built, from under `node_modules`.
    */
-  readonly candidate?: { readonly from?: string }
+  readonly candidate?: { readonly from: string }
   /** The command-line parser that says what `provino jest` refuses (tests only). Default: the Jest dialect's. */
   readonly parseCli?: typeof parseJestCli
   /**
@@ -627,7 +627,7 @@ export async function runReference(
       rootDir: tree,
       extraRoots,
       argv: candidate === undefined ? subject.argv : candidateArgv(subject, options.parseCli),
-      ...(candidate === undefined ? {} : { from: candidate.from ?? harnessPackageDir() }),
+      ...(candidate === undefined ? {} : { from: candidate.from }),
       env: runnerEnv,
       suite: subject.id,
       outDir,
