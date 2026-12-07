@@ -63,7 +63,8 @@ export const MAP_CALL_SITES: unique symbol = Symbol.for('provino.mapCallSites')
 export interface StackOptions {
   /**
    * `mapped-name` names a frame after the name its map holds at the frame's own position
-   * (`ModulePolicy.stackFrameNames`); `engine` (the default) keeps the name V8 gave it.
+   * (`ModulePolicy.stackFrameNames`) and lays every async frame out without V8's `async` prefix, as
+   * `@jest/source-map` does; `engine` (the default) keeps the name and the layout V8 gave it.
    */
   readonly frameNames?: 'mapped-name' | 'engine'
   /**
@@ -217,7 +218,10 @@ export function installSourceMappedStacks(
   function mapped(site: NodeJS.CallSite, throughOwn: boolean): NodeJS.CallSite {
     // A throw here would replace the whole stack with it: any failure leaves the frame as it was.
     try {
-      if (site.isEval() || site.isNative()) return site
+      if (site.isNative()) return site
+      // An eval frame is no file the maps know, but Jest's source-map support lays it out as any
+      // other frame with a source, so an awaiting one loses its `async` too.
+      if (site.isEval()) return renames ? withoutAsync(site) : site
       const file: unknown = site.getFileName()
       if (typeof file !== 'string') return site
       const moved = loaderMapped(site, file)
@@ -228,15 +232,6 @@ export function installSourceMappedStacks(
     } catch {
       return site
     }
-  }
-
-  /**
-   * Under `mapped-name`, an awaiting caller's frame laid out as source-map-support lays every
-   * frame with a source out: no `async` prefix (V8's own writes one).
-   */
-  function withoutAsync(site: NodeJS.CallSite): NodeJS.CallSite {
-    if (!site.isAsync() || (site instanceof MappedCallSite && site.laidOut)) return site
-    return new MappedCallSite(site, site.getLineNumber(), site.getColumnNumber(), null, null, true)
   }
 
   function loaderMapped(site: NodeJS.CallSite, file: string): NodeJS.CallSite {
@@ -490,8 +485,9 @@ function defaultFormat(error: Error, sites: readonly NodeJS.CallSite[]): string 
 }
 
 /**
- * A frame as source-map-support 0.5.21's `CallSiteToString` writes it (the layout Jest's source-map
- * support gives every frame that has a source): V8's own, without the `async` prefix an awaiting
+ * A frame as `@jest/source-map` 30.5.2's `callSiteToString` writes it (a port of
+ * source-map-support 0.5.13's, which jest-runner installs: the layout Jest gives every frame that
+ * has a source): V8's own, without the `async` prefix an awaiting
  * caller's frame has.
  */
 function callSiteToString(site: NodeJS.CallSite): string {
@@ -528,11 +524,20 @@ function callSiteToString(site: NodeJS.CallSite): string {
 }
 
 /**
+ * An awaiting caller's frame laid out as `@jest/source-map` lays every frame with a source out:
+ * no `async` prefix (V8's own writes one). Used under `mapped-name` only.
+ */
+function withoutAsync(site: NodeJS.CallSite): NodeJS.CallSite {
+  if (!site.isAsync() || (site instanceof MappedCallSite && site.laidOut)) return site
+  return new MappedCallSite(site, site.getLineNumber(), site.getColumnNumber(), null, null, true)
+}
+
+/**
  * A V8 call site at another line and column, and, when a map placed it in another source, in
  * another file. Every method answers as the site does except the position and that file, and
  * `toString` is the site's own text with those swapped, so the frame keeps V8's layout (`async`,
  * `new`, `[as m]`, the function and type names), unless it has a name or is asked to be laid out
- * as source-map-support lays a frame out (`callSiteToString`: no `async`).
+ * as `@jest/source-map` lays a frame out (`callSiteToString`: no `async`).
  */
 class MappedCallSite implements NodeJS.CallSite {
   readonly #site: NodeJS.CallSite
@@ -541,7 +546,7 @@ class MappedCallSite implements NodeJS.CallSite {
   readonly #name: string | null
   /** The file the position is in, when it is another than the site's (a map's source). */
   readonly #file: string | null
-  /** Whether the frame is laid out as source-map-support does (no `async`), name or not. */
+  /** Whether the frame is laid out as `@jest/source-map` does (no `async`), name or not. */
   readonly #layout: boolean
 
   constructor(
@@ -557,12 +562,12 @@ class MappedCallSite implements NodeJS.CallSite {
     this.#column = column
     this.#name = name
     this.#file = file
-    this.#layout = layout
+    this.#layout = layout || name !== null
   }
 
   /** Whether `toString` is laid out as `callSiteToString` lays it out (a name or an async frame). */
   get laidOut(): boolean {
-    return this.#layout || this.#name !== null
+    return this.#layout
   }
 
   getLineNumber(): number | null {
@@ -574,7 +579,7 @@ class MappedCallSite implements NodeJS.CallSite {
   }
 
   toString(): string {
-    if (this.laidOut) return callSiteToString(this)
+    if (this.#layout) return callSiteToString(this)
     const text = this.#site.toString()
     const position = `:${this.#site.getLineNumber()}:${this.#site.getColumnNumber()}`
     // A frame that changed file swaps the file with the position, so the script name goes too.

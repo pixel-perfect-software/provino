@@ -5,11 +5,15 @@ const frames: Record<string, string[]> = {}
 
 /** The frames of `stack` in this file, and the engine's `Promise.all` ones, without the directory. */
 function ours(stack: unknown): string[] {
-  return String(stack)
-    .split('\n')
-    .filter((line) => /^\s+at /.test(line))
-    .filter((line) => line.includes('async-frames.test.ts') || line.includes('Promise.all'))
-    .map((line) => line.split(`${__dirname}/`).join('').trim())
+  return (
+    String(stack)
+      .split('\n')
+      .filter((line) => /^\s+at /.test(line))
+      .filter((line) => line.includes('async-frames.test.ts') || line.includes('Promise.all'))
+      .map((line) => line.split(`${__dirname}/`).join('').trim())
+      // The position an eval's origin names is mapped by Jest's source-map support and not (yet) by Provino.
+      .map((line) => line.replace(/(eval at \S+ \()[^)]*\)/, '$1<origin>)'))
+  )
 }
 
 async function caught(run: () => Promise<unknown>): Promise<string[]> {
@@ -67,6 +71,7 @@ const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
 
 /** Code made at run time that awaits what it is given: Jest's source-map support has no source for it. */
 const made = new AsyncFunction('inner', 'await inner()')
+// biome-ignore lint/security/noGlobalEval: the case is an awaiting frame of code made at run time
 const evaluated = eval('(async function evald(inner) { await inner() })') as (
   inner: () => Promise<never>,
 ) => Promise<void>

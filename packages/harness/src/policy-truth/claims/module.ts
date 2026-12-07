@@ -342,14 +342,25 @@ export const moduleClaims: Claims = {
     }),
   ),
   'module.automockShape': mod('mod-automock-shape', 'mod-automock-inherited'),
-  // Jest's source-map support names a failing frame after the map's name at its own position.
+  // Jest's source-map support names a failing frame after the map's name at its own position, and
+  // lays an awaiting caller's frame out with no `async` prefix.
   'module.stackFrameNames': each(
-    golden('cli/failure-frames', {
-      read: (g) =>
-        /\n {6}at Object\.toBe \(frames\.test\.ts:10:22\)/.test(observedOf(g).stderr ?? '')
-          ? 'mapped-name'
-          : 'engine',
-    }),
+    [
+      golden('cli/failure-frames', {
+        read: (g) =>
+          /\n {6}at Object\.toBe \(frames\.test\.ts:10:22\)/.test(observedOf(g).stderr ?? '')
+            ? 'mapped-name'
+            : 'engine',
+      }),
+      golden('cli/stack-async-frames', {
+        read: (g) =>
+          /\n {6}at (?:top|awaiter) \(async-frames\.test\.ts:\d+:\d+\)/.test(
+            observedOf(g).stderr ?? '',
+          )
+            ? 'mapped-name'
+            : 'engine',
+      }),
+    ],
     pending('T11.16', 'no Vitest fixture records a failing frame'),
   ),
   // What a project's own stack walk finds below its code, once a dev warning's filter has dropped

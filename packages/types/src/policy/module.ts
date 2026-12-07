@@ -338,9 +338,11 @@ export interface ModulePolicy {
   /**
    * What a failing frame in a transformed file is called. `mapped-name`: the name the file's source
    * map holds at the frame's own position (the identifier called there), so a failed matcher's
-   * frame reads `at Object.toBe (x.test.ts:6:15)`, as Jest's source-map support does. `engine`: the
-   * name V8 gave the frame (`at Object.<anonymous>`). Jest: `mapped-name`, recorded by
-   * `cli/failure-frames`. Vitest: `engine`, not recorded yet. Neutral: `engine`.
+   * frame reads `at Object.toBe (x.test.ts:6:15)`, as Jest's source-map support does, and every
+   * frame is laid out as `@jest/source-map` lays it out, without V8's `async` prefix on an awaiting
+   * caller (`at outer (x.ts:7:3)`). `engine`: the name and layout V8 gave the frame
+   * (`at Object.<anonymous>`, `at async outer (…)`). Jest: `mapped-name`, recorded by
+   * `cli/failure-frames` and `cli/stack-async-frames`. Vitest: `engine`, not recorded yet. Neutral: `engine`.
    */
   readonly stackFrameNames: 'mapped-name' | 'engine'
   // T11.16 records the Vitest value.
