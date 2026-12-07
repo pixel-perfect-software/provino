@@ -53,6 +53,16 @@ const ABORT_MARGIN_MS = 5_000
 const DECLARED: Readonly<Record<string, string>> = {
   'snapshot/inline-written (vitest)':
     'an inline snapshot with nothing in it is written into the test file by both runners; Vitest`s slice has no writer yet (T7.11), so the test fails naming T7.11 and the source stays',
+  'snapshot/failing-mismatch (vitest)':
+    "Vitest 5.0.5 refuses a snapshot matcher inside `test.fails` (`TestSyntaxError: 'toMatchSnapshot' cannot be used with 'test.fails'`), so its golden has the test failed; Provino doesn't copy that refusal, so the mismatch throws at the call, as Jest's does, and the test passes",
+  'snapshot/failing-mismatch-ci (vitest)':
+    "Vitest 5.0.5 refuses a snapshot matcher inside `test.fails` (`TestSyntaxError: 'toMatchSnapshot' cannot be used with 'test.fails'`), so its golden has the test failed; Provino doesn't copy that refusal, so the mismatch throws at the call, as Jest's does, and the test passes",
+}
+
+/** Declared pairs whose one test ends differently from the golden: the title, and the status Provino gives it. */
+const DECLARED_STATUS: Readonly<Record<string, readonly [title: string, status: string]>> = {
+  'snapshot/failing-mismatch (vitest)': ['mismatch then a missing snapshot', 'passed'],
+  'snapshot/failing-mismatch-ci (vitest)': ['mismatch then a missing snapshot', 'passed'],
 }
 
 /** Fixtures `provino jest` holds instead (see the header), with the config the corpus can't carry. */
@@ -110,7 +120,7 @@ const UNTOUCHED: Readonly<Record<string, string>> = {
 }
 
 /** The pairs the check ran and the snapshot tests in them, pinned so it cannot pass by running nothing. */
-const EXPECTED = { pairs: 59, evidenceOnly: 11, tests: 194, native: 27, nativeTests: 86 } as const
+const EXPECTED = { pairs: 63, evidenceOnly: 11, tests: 206, native: 29, nativeTests: 92 } as const
 
 const fixtures: Fixture[] = await Promise.all(
   (await findFixtures(path.join(defaultFixturesRoot(), 'snapshot'))).map((dir) => readFixture(dir)),
@@ -173,7 +183,14 @@ for (const fixture of fixtures) {
 
         const files = comparedFiles(captured, ran)
         const pair = `${fixture.id} (${profile})`
-        if (Object.hasOwn(DECLARED, pair)) {
+        const pinned = DECLARED_STATUS[pair]
+        if (pinned !== undefined) {
+          declaredSeen.add(pair)
+          // The golden differs in this one test only (see DECLARED); the rest and the files match.
+          for (const key of wanted.keys()) {
+            if (key.includes(` ${pinned[0]}#`)) wanted.set(key, pinned[1])
+          }
+        } else if (Object.hasOwn(DECLARED, pair)) {
           declaredSeen.add(pair)
           assert.equal(result.exitCode, 1, 'the exit code')
           assert.deepEqual([...got.values()], ['failed'], 'the test fails')
