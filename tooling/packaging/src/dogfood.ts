@@ -5,6 +5,7 @@
 // all read the same facts. The runner is the pinned rc (`provino-runner`, D191), never the checkout.
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import process from 'node:process'
 
 /** The pinned runner's bin (the root's `provino-runner` devDependency, D191), repo-relative. */
 export const RUNNER_BIN = 'node_modules/provino-runner/dist/cli.js'
@@ -100,23 +101,39 @@ export const CONDITIONS_FLAG: string = `--conditions=${SHARED_CONFIG_VALUES.reso
  * The V8 flag that keeps WebAssembly code from being collected. Node 24's V8 frees wasm code while
  * worker threads that ran wasm are torn down and then dies on its own check (`Check failed:
  * jit_page.has_value()`, SIGTRAP) or segfaults: nodejs/node#66366 and #67556, fixed upstream by V8
- * 9b8ca54d5a, whose backport (nodejs/node#66376) no 24.x release has. Node's type stripper (amaro) is
- * wasm, so every TypeScript worker thread our suites start and terminate runs it; Node 22 and 26
- * don't crash. The cost is wasm code kept until its process ends: the stripper's, once per isolate.
- * Node refuses the flag in `NODE_OPTIONS`, so it goes in the workers' `execArgv`.
+ * 9b8ca54d5a, whose backport (nodejs/node#66376) no 24.x release had on 2026-12-07. Node's type
+ * stripper (amaro) is wasm, so every TypeScript worker thread our suites start and terminate runs
+ * it; Node 22 and 26 don't crash. The cost is wasm code kept until its process ends: the
+ * stripper's, once per isolate. Node refuses the flag in `NODE_OPTIONS`, so it goes in the
+ * workers' `execArgv`. Drop it once a 24.x release carries the backport.
  */
-export const NODE_24_WASM_FLAG = '--no-wasm-code-gc'
+const NODE_24_WASM_FLAG = '--no-wasm-code-gc'
 
 /**
  * The `execArgv` of this repo's test workers on Node `nodeVersion`: `CONDITIONS_FLAG` (D206), and
- * `NODE_24_WASM_FLAG` on Node 24. V8's flags are the process's, so the threads a worker starts, and
- * a child it forks with its own `process.execArgv`, have it too. Drop it once a 24.x release
- * carries the backport.
+ * `NODE_24_WASM_FLAG` on Node 24. V8's flags are the process's, so the threads a worker starts have
+ * it too (the threads transport leaves it out of a thread's own list, which refuses it), as does a
+ * child it forks with its `process.execArgv`; `packages/provino/test/support.ts`'s `binArgv` passes
+ * it to the bin children.
  */
 export function testWorkerExecArgv(nodeVersion: string): string[] {
   return nodeVersion.split('.')[0] === '24'
     ? [CONDITIONS_FLAG, NODE_24_WASM_FLAG]
     : [CONDITIONS_FLAG]
+}
+
+/**
+ * What only a run's top-level config holds (`tooling/provino/base.ts` re-exports it). `execArgv`
+ * gives the workers `provino-source` for Node's own resolver too (D206), as the tests' own process
+ * had: a test that resolves a package (`createRequire(import.meta.url).resolve(…)`) and a nested
+ * fork both load source, not `dist`; on Node 24 it adds `NODE_24_WASM_FLAG`.
+ */
+export function runValues(): { execArgv: string[]; maxWorkers?: number } {
+  return {
+    execArgv: testWorkerExecArgv(process.versions.node),
+    // CI runs many packages at once through Turborepo; two workers each keeps the runner from being oversubscribed.
+    ...(process.env.CI ? { maxWorkers: 2 } : {}),
+  }
 }
 
 /** The file a migrated package's Provino config lives in. */
