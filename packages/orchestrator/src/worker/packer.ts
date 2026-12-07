@@ -3,7 +3,10 @@
 // numbered and acked cumulatively; at most 8 wait for an ack, and later packs queue behind them in
 // order, which bounds what a slow coordinator holds. Nothing is coalesced: every event is a
 // distinct transition reporters see (one event model, §6), so the pack itself is the batching.
-import type { WorkerEvent, WorkerToCoordinator } from '@provino/types'
+// The one exception is `tasks-added`, whose event already carries a list: tests a file adds one
+// after another, with no other event between them, go out as one event, so the coordinator places
+// and reports them once rather than once per test.
+import type { TaskNode, WorkerEvent, WorkerToCoordinator } from '@provino/types'
 import { nativeSetImmediate, nativeSetTimeout } from './timers.ts'
 
 /**
@@ -66,6 +69,11 @@ export function createPacker(
   const maxInFlight = options.maxPacksInFlight ?? 8
   const schedule = options.schedule ?? 'macrotask'
   let buffer: WorkerEvent[] = []
+  /**
+   * The tasks of the `tasks-added` event last in `buffer`, when the packer made that event itself
+   * and may still add to it; reset by any other event and by a cut.
+   */
+  let merging: { readonly fileId: string; readonly tasks: TaskNode[] } | undefined
   /** Cut packs not sent yet, and `afterSent` callbacks between them, oldest first. */
   const waiting: (WorkerEvent[] | (() => void))[] = []
   /** The number the next sent pack gets; also how many have been sent. */
@@ -125,6 +133,7 @@ export function createPacker(
   }
 
   const cut = (): void => {
+    merging = undefined
     if (buffer.length === 0) return
     waiting.push(buffer)
     buffer = []
@@ -152,7 +161,18 @@ export function createPacker(
 
   return {
     emit(event) {
-      buffer.push(event)
+      if (event.type === 'tasks-added') {
+        if (merging !== undefined && merging.fileId === event.fileId) {
+          merging.tasks.push(...event.tasks)
+          return
+        }
+        const tasks = [...event.tasks]
+        merging = { fileId: event.fileId, tasks }
+        buffer.push({ ...event, tasks })
+      } else {
+        merging = undefined
+        buffer.push(event)
+      }
       if (buffer.length >= maxEvents) cut()
       else arm()
     },

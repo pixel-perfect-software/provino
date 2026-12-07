@@ -344,6 +344,18 @@ export interface ModulePolicy {
   readonly stackRunnerFrames: 'hide' | 'keep'
   // T11.16 records the Vitest value.
   /**
+   * The first line of a stack the project reads (`error.stack`), above its frames. `name-message`:
+   * `<name>: <message>` from the error's `name` (`Error` when it is missing or empty) and its
+   * `message` (empty when missing) as they are when the stack is first read, so an empty message
+   * keeps its `: ` (`Error: `), an empty name reads `Error`, and Node's own coded error has no
+   * `[ERR_X]` after its name, as Jest's source-map support writes it. `engine`: the header Node's
+   * formatter writes (V8's `Error` for an empty message, `TypeError [ERR_X]: …` for Node's coded
+   * errors). Jest: `name-message` (recorded: `cli/stack-header`). Vitest: `engine`, not recorded
+   * yet. Neutral: `engine`.
+   */
+  readonly stackHeader: 'name-message' | 'engine'
+  // T11.16 records the Vitest value.
+  /**
    * What a shared external's native load sees of the patches the process's own code made to
    * Node's CommonJS loader (`Module.prototype.require`, `Module._load`, `Module._resolveFilename`;
    * Next.js's require hook, which next/jest's config and transformer install, patches two). `apply`:
@@ -371,6 +383,22 @@ export interface ModulePolicy {
    * `require` is Node's). Neutral: `node`.
    */
   readonly requireResolvePaths: 'node' | 'importer-relative'
+  /**
+   * Where the calls of the builtin `vm` that default to the current context run, for a module the
+   * loader evaluates (`require('vm')`, `require('node:vm')` and `import` of either):
+   * `runInThisContext`, `Script#runInThisContext` and `compileFunction` without a
+   * `parsingContext`. `current`: Node's `vm` as it is, so they run in the test file's own realm.
+   * `outer`: in one context per worker, made on first use and holding the worker's Node globals as
+   * they were before any file's environment set the global, apart from the test's (its own `global`,
+   * `Array` and `process`), and kept for the worker's life, as Jest runs each test file in a
+   * context of its own and its `vm` is Node's, which reaches the process's main context. Every
+   * other member is Node's own; a `Script` the served `vm` makes is still a `vm.Script`. A package
+   * Node loads itself gets Node's `vm` under both.
+   *
+   * Jest: `outer`, recorded by `module/vm-outer-context` (Jest 30.5.2). Vitest: `current`, not
+   * recorded yet (a test file's `vm` is Node's). Neutral: `current` (no context to make).
+   */
+  readonly vmThisContext: 'current' | 'outer'
   /**
    * The registry's error texts, by code. Empty means the neutral text. Jest's come from
    * jest-runtime's `MockState.ts` and jest-resolve; Vitest's from `@vitest/mocker`.

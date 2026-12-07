@@ -419,7 +419,9 @@ describe('invalidating a module before importing it', () => {
   // map `import` and `require` to different files, so it resolves the specifier once as an
   // `import` and once as a `require` (the loader's `invalidate`, B10 review round 1). Under `none`
   // it is needed (the shared registry caches). Under `registry` the registry is new, so the worker
-  // never calls it: that would be a wasted resolver call per module per file.
+  // never calls it: that would be a wasted resolver call per module per file. The runner's own
+  // load of the setup and test files takes an existing absolute path as itself without asking the
+  // resolver (`resolveRunnerTarget`), so the only resolves left are the two `invalidate` calls.
   const resolutions = async (isolation: 'registry' | 'none') => {
     const p = await project({
       'setup.js': '',
@@ -451,16 +453,14 @@ describe('invalidating a module before importing it', () => {
     return trace.filter((step) => step.startsWith('resolve '))
   }
 
-  it('resolves the setup file and the test file once each under registry', async () => {
-    assert.deepEqual(await resolutions('registry'), ['resolve setup.js', 'resolve a.test.js'])
+  it('resolves neither the setup file nor the test file under registry', async () => {
+    assert.deepEqual(await resolutions('registry'), [])
   })
 
-  it('resolves each of them three times under none: invalidate as import and as require, then the import', async () => {
+  it('resolves each of them twice under none: invalidate as import and as require; the import itself resolves nothing', async () => {
     assert.deepEqual(await resolutions('none'), [
       'resolve setup.js',
       'resolve setup.js',
-      'resolve setup.js',
-      'resolve a.test.js',
       'resolve a.test.js',
       'resolve a.test.js',
     ])

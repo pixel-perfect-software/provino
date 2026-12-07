@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "runner": "vitest",
+  "runnerVersion": "5.0.5",
+  "suite": "snapshot/failing-mismatch-ci",
+  "files": [
+    {
+      "file": "failing.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "failing.test.ts",
+            "path": [
+              "swallowed mismatch"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: Expect test to fail"
+            }
+          ],
+          "location": {
+            "line": 3,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "failing.test.ts",
+            "path": [
+              "swallowed inline mismatch"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: Expect test to fail"
+            }
+          ],
+          "location": {
+            "line": 11,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "failing.test.ts",
+            "path": [
+              "mismatch then a missing snapshot"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "TestSyntaxError",
+              "message": "TestSyntaxError: 'toMatchSnapshot' cannot be used with 'test.fails'",
+              "userFrame": "<root>/failing.test.ts:20:21"
+            }
+          ],
+          "location": {
+            "line": 19,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 2,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": [
+      {
+        "file": "__snapshots__/failing.test.ts.snap",
+        "sha256": "f9c9d7077f23ba4e3ea000bfb2e2e5137eb86b5df788b6f047f79d0a09e958a0"
+      }
+    ]
+  },
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "files": {
+      "__snapshots__/failing.test.ts.snap": "// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\nexports[`mismatch then a missing snapshot 1`] = `\"stored\"`;\n\nexports[`swallowed mismatch 1`] = `\"old value\"`;\n",
+      "failing.test.ts": "const failing = test.failing ?? test.fails\n\nfailing('swallowed mismatch', () => {\n  try {\n    expect('new value').toMatchSnapshot()\n  } catch {\n    // a mismatch that threw is caught here\n  }\n})\n\nfailing('swallowed inline mismatch', () => {\n  try {\n    expect(2).toMatchInlineSnapshot(`1`)\n  } catch {\n    // a mismatch that threw is caught here\n  }\n})\n\nfailing('mismatch then a missing snapshot', () => {\n  expect('changed').toMatchSnapshot()\n  expect('later').toMatchSnapshot()\n})\n"
+    }
+  }
+}

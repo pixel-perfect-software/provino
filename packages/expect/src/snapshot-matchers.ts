@@ -154,14 +154,16 @@ function infoOf(
 /** Jest's `_toMatchSnapshot` (index.ts L222-L367). */
 function match(call: Call): SnapshotResult {
   const { context, state, matcherName, isInline, hint, inlineSnapshot, properties } = call
-  if (state.mismatch === 'end-of-test') context.dontThrow()
+  // A test expected to fail takes the mismatch as it comes (jest-snapshot's `testFailing`): the
+  // matcher throws at the call, so a test that catches it still passes.
+  const testFailing = context.testFailing === true
+  if (state.mismatch === 'end-of-test' && !testFailing) context.dontThrow()
   let { received } = call
   if (context.isNot) throw notAllowedWithNot(matcherName)
 
   const titlePath = titlePathOf(context)
   const testName = state.testName(titlePath, hint)
   const testId = context.currentTestId
-  const testFailing = context.testFailing === true
   const base = { name: matcherName, ...(isInline ? {} : { snapshotPath: state.snapshotPath }) }
 
   if (typeof properties === 'object') {

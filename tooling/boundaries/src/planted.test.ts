@@ -228,6 +228,25 @@ describe.concurrent('dependency-cruiser rules', () => {
     )
   })
 
+  test("a missing import under the harness's fixtures/ is exempt from not-to-unresolvable", async () => {
+    const dir = await workspace({
+      'packages/harness/fixtures/x/y/a.test.ts': "import './missing.ts'\n",
+    })
+    assert.doesNotMatch((await depcruise(dir)).output, /not-to-unresolvable/)
+  })
+
+  for (const path of [
+    'packages/harness/src/a.ts',
+    'packages/harness/sample/other.test.ts',
+    'packages/harness/crash.test.ts',
+    'packages/core/fixtures/a.ts',
+  ]) {
+    test(`a missing import in ${path} still fails not-to-unresolvable`, async () => {
+      const dir = await workspace({ [path]: "import './missing.ts'\n" })
+      assert.match((await depcruise(dir)).output, /error not-to-unresolvable: /)
+    })
+  }
+
   test("the orchestrator's coordinator code can't reach into its worker entry, and back", async () => {
     const dir = await workspace({
       'packages/orchestrator/src/run.ts': "import './worker/entry.ts'\n",

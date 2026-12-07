@@ -233,8 +233,8 @@ export function createVitestReporterHost(options: VitestReporterHostOptions): Re
       for (const each of settled) if (each.status === 'rejected') throw each.reason
     },
     // Tests added while the file ran: no Vitest hook announces them, but the fold keeps them.
-    'tasks:added': (info, event, tree) => {
-      fold['tasks:added'](info, event, tree)
+    'tasks:added': (info, event, parents) => {
+      fold['tasks:added'](info, event, parents)
     },
     'task:start': (task) => (taskHooks ? ready(task) : undefined),
     'hook:start': (owner, event) => {

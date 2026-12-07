@@ -10,6 +10,7 @@ import type {
   FileInfo,
   FileJob,
   FileResult,
+  FileTask,
   GlobalSetupContext,
   Inject,
   IsolationTier,
@@ -29,7 +30,6 @@ import type {
   StopProgress,
   SuiteTask,
   TaskId,
-  TaskNode,
   TaskState,
   TestTask,
   Transport,
@@ -251,9 +251,12 @@ expectTypeOf<ReporterEvents['task:end'][1]>().toEqualTypeOf<
 >()
 expectTypeOf<ReporterEvents['console'][1]>().toEqualTypeOf<RuntimeEventOf<'console'>>()
 expectTypeOf<ReporterEvents['unhandled'][1]>().toEqualTypeOf<RuntimeEventOf<'unhandled-error'>>()
-// Tests added while a file ran come with the event and the file's whole tree after it.
+// Tests added while a file ran come with the event and the parents they went under, never the
+// file's whole tree.
 expectTypeOf<ReporterEvents['tasks:added'][1]>().toEqualTypeOf<RuntimeEventOf<'tasks-added'>>()
-expectTypeOf<ReporterEvents['tasks:added'][2]>().toEqualTypeOf<readonly TaskNode[]>()
+expectTypeOf<ReporterEvents['tasks:added'][2]>().toEqualTypeOf<readonly (FileTask | SuiteTask)[]>()
+// @ts-expect-error a test is no parent
+expectTypeOf<readonly TestTask[]>().toExtend<ReporterEvents['tasks:added'][2]>()
 
 /** Every worker event reaches the bus or is folded in by the coordinator; none is dropped. */
 export function busEventFor(event: WorkerEvent): keyof ReporterEvents | null {

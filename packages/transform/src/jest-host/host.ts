@@ -40,9 +40,8 @@ export interface HostedSource {
    */
   readonly canInstrument: boolean
   /**
-   * The rule's `checksMockFactories`: the transformer checks what a hoisted mock factory references
-   * (babel-jest), so the pipeline's hoister checks this output's factories too. `false`: the
-   * hoister allows every reference, as the transformer did.
+   * The rule's `checksMockFactories`, carried but read by nothing: the output runs as written, so
+   * the pipeline's hoister never checks its factories.
    */
   readonly checksMockFactories: boolean
 }
