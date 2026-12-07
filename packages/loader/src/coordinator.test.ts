@@ -115,6 +115,38 @@ test('the project’s own transformer runs a file it matches', async () => {
   loader.dispose()
 })
 
+test('a transformer’s stack formatter stays: the coordinator is the runner’s own process, as Jest’s global setup is', async () => {
+  const before = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+  const root = writeTree({
+    'gs.cjs': `Error.prepareStackTrace = () => 'from the transformer'\n${GS}`,
+  })
+  try {
+    const loader = await createCoordinatorLoader(
+      root,
+      config({
+        transform: {
+          rules: [
+            {
+              pattern: '\\.gs$',
+              transformer: { module: join(root, 'gs.cjs'), export: 'default' },
+              options: {},
+            },
+          ],
+          ignorePatterns: [],
+          config: {},
+          hoistedMarkers: [],
+        },
+      }),
+      neutralPolicy.module,
+    )
+    assert.equal(new Error('x').stack, 'from the transformer')
+    loader.dispose()
+  } finally {
+    if (before === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
+    else Object.defineProperty(Error, 'prepareStackTrace', before)
+  }
+})
+
 test('a module imported twice is evaluated once, and a module that throws rejects with its error', async () => {
   const root = writeTree({
     'counted.ts':

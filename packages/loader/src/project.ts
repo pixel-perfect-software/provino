@@ -25,6 +25,7 @@ import type {
 import { LoaderError } from './errors.ts'
 import { initLexer } from './graph/index.ts'
 import { divergingConditions } from './internal/inline.ts'
+import { outsideTestRealm } from './internal/outer-realm.ts'
 import { rootImporter } from './internal/records.ts'
 import { createLoader } from './loader.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
@@ -229,18 +230,21 @@ export async function createProjectLoader(
   policy: ModulePolicy,
   options: ProjectLoaderOptions = {},
 ): Promise<Loader> {
-  return (await buildProjectLoader(root, config, policy, options)).loader
+  return (await buildProjectLoader(root, config, policy, options, 'test')).loader
 }
 
 /**
  * A project's loader with the pipeline it transforms through: the coordinator transforms files the
- * tests never loaded with it, for coverage.
+ * tests never loaded with it, for coverage. `realm` is where what it loads runs: `test` (the
+ * worker's) keeps what a Jest transformer writes to `Error` out of it (`internal/outer-realm.ts`);
+ * `runner` (the coordinator's, Jest's own process) leaves it.
  */
 export async function buildProjectLoader(
   root: string,
   config: SerializedLoaderConfig,
   policy: ModulePolicy,
   options: ProjectLoaderOptions,
+  realm: 'test' | 'runner',
 ): Promise<{
   readonly loader: Loader
   readonly pipeline: Pipeline
@@ -254,10 +258,13 @@ export async function buildProjectLoader(
       buildMapper(await behaviours.load(mapper.factory), mapper.options, index),
     ),
   )
+  const transform = config.transform
   const transformers =
-    config.transform === undefined || config.transform.rules.length === 0
+    transform === undefined || transform.rules.length === 0
       ? undefined
-      : await createJestHost(config.transform)
+      : realm === 'test'
+        ? await outsideTestRealm(() => createJestHost(transform))
+        : await createJestHost(transform)
   // Name-mapping rules run before the mapper factories, as Jest's `moduleNameMapper` runs first.
   const aliases = config.aliases ?? []
   if (aliases.length > 0) {

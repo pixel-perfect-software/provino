@@ -13,8 +13,14 @@ afterAll(async () => {
   await rm(PARENT, { recursive: true, force: true })
 })
 
-it('module/transformer-stack-formatter: a formatter a transformer set as it loaded never reaches a test', async () => {
-  const id = 'module/transformer-stack-formatter'
+const ID = 'module/transformer-stack-formatter'
+
+it(`${ID}: a formatter a transformer set as it loaded never reaches a test, forked`, async () => {
   await linkEnvironments(PARENT)
-  assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
+  assertMatchesGolden(ID, await provinoOn(ID, { parent: PARENT }))
+})
+
+it(`${ID}: the same in band`, async () => {
+  await linkEnvironments(PARENT)
+  assertMatchesGolden(ID, await provinoOn(ID, { parent: PARENT, argv: ['-i'] }))
 })

@@ -117,6 +117,7 @@ export async function createCoordinatorLoader(
     // What it runs is never a test's: in a worker (an environment's modules) or an inline worker's
     // process (a global setup), V8's coverage leaves its scripts out, as Jest counts neither.
     { ...options, uncountedScripts: true },
+    'runner',
   )
   const { loader, pipeline, resolver } = built
   const registries: FileRegistry[] = []
