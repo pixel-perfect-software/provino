@@ -598,6 +598,10 @@ export const jestPolicy: PolicyOverrides = {
     // Ours (#227): a Jest project's window is its own environment class (D44), whose timers the
     // dialect cancels with the window itself (`runtime/window-timers.ts`).
     windowFileWork: 'outlives-file',
+    // Jest's test context keeps its globals after the last test, so a callback Node's own
+    // `setImmediate` runs late still finds them (`runtime/node-immediates-before-restore`); here the
+    // worker's global is put back per file, so the callbacks run first.
+    nodeImmediatesAtTeardown: 'drain',
     // jest-runner sets `Error.stackTraceLimit` to 100 in every test file's process (`cli/stack-runner-frames`).
     stackTraceLimit: 100,
     // jest-runner sets `JEST_WORKER_ID = '1'` in band and jest-worker gives each worker its 1-based

@@ -393,6 +393,11 @@ expectTypeOf<OrchestratorPolicy['windowFileWork']>().toEqualTypeOf<
 // @ts-expect-error the work is drained then cancelled, or outlives the file: there is no cancel-only
 const cancelOnly: OrchestratorPolicy['windowFileWork'] = 'cancel'
 
+// What the worker does with a file's late Node immediates: drain them first, or leave them.
+expectTypeOf<OrchestratorPolicy['nodeImmediatesAtTeardown']>().toEqualTypeOf<'drain' | 'leave'>()
+// @ts-expect-error the immediates are drained or left: there is no cancel
+const cancelImmediates: OrchestratorPolicy['nodeImmediatesAtTeardown'] = 'cancel'
+
 // The variable a worker's number goes in: a name, or none.
 expectTypeOf<OrchestratorPolicy['workerIdVariable']>().toEqualTypeOf<string | null>()
 // @ts-expect-error the variable is named by a string or left null, never a boolean

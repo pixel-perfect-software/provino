@@ -109,6 +109,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'orchestrator.console': ['capture', 'pass-through'],
   'orchestrator.windowIntrinsics': ['worker', 'window'],
   'orchestrator.windowFileWork': ['drain-then-cancel', 'outlives-file'],
+  'orchestrator.nodeImmediatesAtTeardown': ['drain', 'leave'],
   'orchestrator.unhandledErrors': ['fail-run', 'ignore'],
   'orchestrator.coverageProvider': ['v8', 'istanbul'],
   'orchestrator.isolationDefault.default': ['none', 'registry', 'realm', 'process'],

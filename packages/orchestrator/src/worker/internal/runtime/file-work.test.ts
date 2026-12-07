@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, test } from 'provino'
 import {
   DRAIN_TURNS,
+  drainNodeImmediates,
   type FileWork,
   type FileWorkTracking,
   installFileWorkTracking,
@@ -292,5 +293,40 @@ describe('the wrappers on a global', () => {
     global.target.setTimeout = replaced
     tracking.uninstall()
     expect(global.target.setTimeout).toBe(replaced)
+  })
+})
+
+describe('draining Node’s immediates', () => {
+  test('takes at most a turn or two when none of the file’s is pending', async () => {
+    // The runner's own macrotask yields may still be queued.
+    expect(await drainNodeImmediates()).toBeLessThanOrEqual(2)
+  })
+
+  test('runs an immediate of node:timers, and the ones it queues, before it returns', async () => {
+    const ran: string[] = []
+    nodeTimers.setImmediate(() => {
+      ran.push('first')
+      nodeTimers.setImmediate(() => {
+        ran.push('second')
+        setImmediate(() => ran.push('third'))
+      })
+    })
+    expect(await drainNodeImmediates()).toBeGreaterThan(0)
+    expect(ran).toEqual(['first', 'second', 'third'])
+  })
+
+  test('stops at the bound for a loop that never ends, and leaves the loop pending', async () => {
+    let live = true
+    const again = (): void => {
+      if (live) nodeTimers.setImmediate(again)
+    }
+    nodeTimers.setImmediate(again)
+    try {
+      // The turn and time bounds both cap it; a loaded machine reaches the time bound first.
+      expect(await drainNodeImmediates()).toBeLessThanOrEqual(DRAIN_TURNS)
+    } finally {
+      live = false
+      await new Promise((resolve) => nodeTimers.setImmediate(resolve))
+    }
   })
 })

@@ -77,6 +77,7 @@
 // own work 368 ns (the callback's wrapper, the map entry and the timeout's own `Symbol.toPrimitive`).
 // With the key off, under isolation `none`, or in a worker of its own process that runs no window,
 // nothing is installed and a timer call is Node's own.
+import { getActiveResourcesInfo } from 'node:process'
 import { nativeNow, nativeSetTimeout, nextMacrotask } from '../../timers.ts'
 
 /** The most event-loop turns the drain waits for a file's work: about 2 ms for a loop of immediates. */
@@ -403,4 +404,28 @@ export async function settleFileWork(work: FileWork): Promise<Settled> {
   work.shortTimers = 0
   work.ids = undefined
   return { turns, cleared }
+}
+
+/**
+ * Runs the Node immediates still pending as a file ends, before the environment is torn down and
+ * the file's globals are put back (`orchestrator.nodeImmediatesAtTeardown: 'drain'`). A library
+ * that takes `setImmediate` from `node:timers` (React's `act`) queues work there that no global
+ * wrapper sees, and it reads the globals its setup files set; Jest's test context keeps them, so
+ * the work finds them. The worker yields whole event-loop turns while Node counts a ref'd
+ * immediate (`process.getActiveResourcesInfo()`), at most `DRAIN_TURNS` turns and `DRAIN_MS`,
+ * so the callbacks, and the ones they queue, run first. With none pending it costs one call and
+ * no turn. What is still pending after the bound runs later, as before. An error a callback
+ * throws is an uncaught exception the runtime charges as it charges any late one.
+ * @internal
+ */
+export async function drainNodeImmediates(): Promise<number> {
+  const pending = (): boolean => getActiveResourcesInfo().includes('Immediate')
+  let turns = 0
+  if (!pending()) return turns
+  const deadline = nativeNow() + DRAIN_MS
+  while (pending() && turns < DRAIN_TURNS && nativeNow() < deadline) {
+    await nextMacrotask()
+    turns++
+  }
+  return turns
 }

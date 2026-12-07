@@ -631,6 +631,28 @@ export const orchestratorClaims: Claims = {
       'the key is ours: a Vitest jsdom file’s queued work is left as it was before the key',
     ),
   ),
+  // Ours (D281): Node immediates a file left pending run before its globals are put back. Jest's
+  // test context keeps its globals, so the recorded file's callbacks (the timers module's and the
+  // global's, and what they queue) all read the setup file's global and the file passes. Vitest's
+  // value is the worker's behaviour before the key.
+  'orchestrator.nodeImmediatesAtTeardown': each(
+    [
+      golden('runtime/node-immediates-before-restore', {
+        read: (g: Golden): unknown => {
+          const reads = capturedFile(g, 'immediates.log').trim().split('\n')
+          const found =
+            reads.length === 4 && reads.every((line) => line.endsWith(': set by the setup file'))
+          return exitCode(g) === 0 && found ? 'drain' : 'leave'
+        },
+      }),
+    ],
+    own(
+      'packages/dialect-vitest/src/dialect.test.ts',
+      'nodeImmediatesAtTeardown',
+      'leave',
+      'the key is ours: a Vitest file’s late immediates are left as they were before the key',
+    ),
+  ),
   // Which variable holds a worker's number: a test reads it back in a run in band and in a pool.
   'orchestrator.workerIdVariable': each(
     [

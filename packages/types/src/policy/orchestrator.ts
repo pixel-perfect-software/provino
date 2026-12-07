@@ -280,6 +280,18 @@ export interface OrchestratorPolicy {
    * the dialect cancels itself); Vitest `outlives-file` (its value before the key).
    */
   readonly windowFileWork: 'drain-then-cancel' | 'outlives-file'
+  // D281 (B31 I88).
+  /**
+   * What the worker does with the Node `setImmediate` callbacks a file left pending (real timers a
+   * library takes from `node:timers`, which no global wrapper sees) as the file ends. `drain`:
+   * before the environment is torn down and the file's globals are put back, the worker yields whole
+   * event-loop turns while an immediate is pending, at most 50 turns and 50 ms, so the callbacks run
+   * (and the ones they queue) while the globals they read are still there; what is still pending
+   * after the bound runs later, as it does under `leave`. `leave`: nothing is done. Jest: `drain`
+   * (a test context keeps its globals until it is dropped, so such a callback finds them); Vitest
+   * and neutral: `leave`. Not applied under isolation `none`, where nothing is put back per file.
+   */
+  readonly nodeImmediatesAtTeardown: 'drain' | 'leave'
   // T11.16 records the Vitest value.
   /**
    * The `Error.stackTraceLimit` a worker sets as it boots, before any file loads, and again as each
