@@ -4,6 +4,8 @@ import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { nativeConditions, nativeModulePolicy } from '@provino/policy'
+import { environmentConditions } from '@provino/policy/behaviours'
 import { createResolver } from '@provino/resolver'
 import type {
   CompiledModuleEvent,
@@ -3070,6 +3072,76 @@ test('reevaluateHookingExternals: a package a native require would load as its m
   const second = load('b.test.js')
   assert.equal(second.lib.dual, second.dual)
   assert.notEqual(second.lib, first.lib, 'the package is evaluated per file')
+})
+
+test('a native node project resolves as Node does: a module-sync dual package is one copy, and the package that requires it stays shared', async () => {
+  // `dual` lists `module-sync` before `node` and `require`. A project with no dialect resolves with
+  // the neutral policy's conditions for its environment, which are Node's own, so the file's import
+  // and a natively loaded package's `require` pick the same build, and nothing is inlined for it.
+  const conditions = environmentConditions({ name: 'node' })
+  const syncRequire = nativeConditions().includes('module-sync')
+  const source =
+    "import * as dual from 'dual'\nimport lib from 'lib'\nimport * as kinds from 'kinds'\nimport * as addons from 'addons'\nexport { dual, lib, kinds, addons }\n"
+  const root = writeTree({
+    'node_modules/dual/package.json': JSON.stringify({
+      name: 'dual',
+      exports: {
+        '.': {
+          'module-sync': './index.mjs',
+          node: './index.js',
+          require: './index.js',
+          default: './index.mjs',
+        },
+      },
+    }),
+    'node_modules/dual/index.js': "class Token {}\nmodule.exports = { Token, entry: 'require' }\n",
+    'node_modules/dual/index.mjs': "export class Token {}\nexport const entry = 'module-sync'\n",
+    ...pkg(
+      'lib',
+      "const dual = require('dual')\nmodule.exports = { dual, kinds: require('kinds'), make: () => new dual.Token() }\n",
+    ),
+    'node_modules/kinds/package.json': JSON.stringify({
+      name: 'kinds',
+      exports: { import: './import.mjs', require: './require.cjs' },
+    }),
+    'node_modules/kinds/import.mjs': "export const kind = 'import'\n",
+    'node_modules/kinds/require.cjs': "module.exports = { kind: 'require' }\n",
+    'node_modules/addons/package.json': JSON.stringify({
+      name: 'addons',
+      exports: { 'node-addons': './addons.mjs', default: './plain.mjs' },
+    }),
+    'node_modules/addons/addons.mjs': "export const build = 'node-addons'\n",
+    'node_modules/addons/plain.mjs': "export const build = 'default'\n",
+    'a.test.mjs': source,
+    'b.test.mjs': source,
+  })
+  type Loaded = {
+    dual: { Token: new () => object; entry: string }
+    lib: { dual: { entry: string }; kinds: { kind: string }; make: () => object }
+    kinds: { kind: string }
+    addons: { build: string }
+  }
+  const loader = createLoader({
+    ...loaderOptionsFor(root, { policy: { ...nativeModulePolicy, interopDefault: 'node' } }),
+    conditions,
+  })
+  const first = await importFrom<Loaded>(loader, root, 'a.test.mjs')
+  assert.equal(first.dual.entry, 'module-sync', 'an import picks module-sync, as Node’s does')
+  assert.equal(
+    first.lib.dual.entry,
+    syncRequire ? 'module-sync' : 'require',
+    'a native require picks what Node’s require does',
+  )
+  if (syncRequire) assert.ok(first.lib.make() instanceof first.dual.Token, 'one copy of the class')
+  assert.equal(first.kinds.kind, 'import', 'an import-kind lookup takes the import entry')
+  assert.equal(first.lib.kinds.kind, 'require', 'a require-kind lookup takes the require entry')
+  assert.equal(
+    first.addons.build,
+    nativeConditions().includes('node-addons') ? 'node-addons' : 'default',
+  )
+  const second = await importFrom<Loaded>(loader, root, 'b.test.mjs')
+  assert.equal(second.lib, first.lib, 'the package that requires it is shared by the worker')
+  assert.equal(second.dual, first.dual)
 })
 
 test('with both reevaluate keys off, no external load is watched', async () => {

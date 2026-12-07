@@ -2,7 +2,13 @@ import assert from 'node:assert/strict'
 import { symlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { defineDialect, moduleRef, resolvePolicy, serializePolicy } from '@provino/policy'
+import {
+  defineDialect,
+  moduleRef,
+  nativeConditions,
+  resolvePolicy,
+  serializePolicy,
+} from '@provino/policy'
 import type {
   Dialect,
   EnvironmentConditions,
@@ -1138,6 +1144,16 @@ describe('resolveProject', () => {
       const table = { ...ENVIRONMENTS, jsdom: DOM_ENV }
       const project = await resolveWith({ environment: 'jsdom' }, { environments: table })
       assert.deepEqual(project.config.loader.conditions, ['browser'])
+    })
+
+    test('a project with no dialect resolves a node environment with the conditions Node itself uses, then resolve.conditions', async () => {
+      const project = await resolveWith({})
+      assert.equal(project.dialect, null)
+      assert.deepEqual(project.config.loader.conditions, nativeConditions())
+      const extra = await resolveWith({ resolve: { conditions: ['development', 'node'] } })
+      assert.deepEqual(extra.config.loader.conditions, [
+        ...new Set([...nativeConditions(), 'development']),
+      ])
     })
 
     test('a behaviour that can’t be loaded is CONFIG_LOAD_FAILED', async () => {
