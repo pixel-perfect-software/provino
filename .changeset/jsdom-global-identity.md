@@ -1,5 +1,6 @@
 ---
 "provino": patch
+"@provino/env-shared": patch
 "@provino/dialect-jest": patch
 ---
 

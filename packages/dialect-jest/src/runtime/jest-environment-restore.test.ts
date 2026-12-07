@@ -277,7 +277,12 @@ test("with windowIntrinsics worker, the global reads as the window's, and the re
       }
     }
     class Windowed {
-      readonly global = asWindow(Object.assign(new Window(), { document: {} }))
+      readonly global = asWindow(
+        Object.assign(new Window(), {
+          document: {},
+          [Symbol.for('[webidl2js] constructor registry')]: {},
+        }),
+      )
       async setup(): Promise<void> {}
       async teardown(): Promise<void> {}
     }

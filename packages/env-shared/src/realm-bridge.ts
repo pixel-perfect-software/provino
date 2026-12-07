@@ -96,12 +96,6 @@ export function linkWindowImpl(global: object, win: object): boolean {
   })
 }
 
-/** Whether `key` can be defined on `target`: it has no own property of its own, or a configurable one. */
-function replaceable(target: object, key: string | symbol): boolean {
-  const descriptor = Object.getOwnPropertyDescriptor(target, key)
-  return descriptor === undefined || descriptor.configurable === true
-}
-
 /**
  * Gives `global` the window's own `constructor` and `Symbol.toStringTag`, as non-enumerable,
  * writable, configurable data properties, so the global reads as the window: `globalThis.constructor`
@@ -111,15 +105,20 @@ function replaceable(target: object, key: string | symbol): boolean {
  * the window and reads both through the prototype chain; the worker's global keeps Node's chain
  * (its own globals hang off it), so the two are own properties instead and `globalThis instanceof
  * Window` stays false. Node's own global already has a `Symbol.toStringTag` (`global`), which this
- * replaces. A window with no function `constructor` or no string tag, or a global whose own key is
- * not configurable, changes nothing for that key. Undone by the caller's restore of the global,
- * which puts back or deletes the keys. Returns the keys it defined (`constructor`, `Symbol.toStringTag`).
+ * replaces. Only a jsdom window is given an identity (one with jsdom's constructor registry, as for
+ * `linkWindowRoots`): jsdom's is the window Jest's jsdom environment runs the test inside. A window
+ * with no registry (happy-dom's, a plain object), no function `constructor` or no string tag, or a
+ * global whose own key is not configurable, changes nothing for that key. Undone by the caller's
+ * restore of the global, which puts back or deletes the keys. Returns the keys it defined
+ * (`constructor`, `Symbol.toStringTag`).
  * @public
  */
 export function linkWindowIdentity(global: object, win: object): readonly string[] {
   const linked: string[] = []
+  const registry = dataValue(win, REGISTRY)
+  if (typeof registry !== 'object' || registry === null) return linked
   const ctor: unknown = Reflect.get(win, 'constructor')
-  if (typeof ctor === 'function' && replaceable(global, 'constructor')) {
+  if (typeof ctor === 'function') {
     const defined = Reflect.defineProperty(global, 'constructor', {
       value: ctor,
       writable: true,
@@ -129,7 +128,7 @@ export function linkWindowIdentity(global: object, win: object): readonly string
     if (defined) linked.push('constructor')
   }
   const tag: unknown = Reflect.get(win, Symbol.toStringTag)
-  if (typeof tag === 'string' && replaceable(global, Symbol.toStringTag)) {
+  if (typeof tag === 'string') {
     const defined = Reflect.defineProperty(global, Symbol.toStringTag, {
       value: tag,
       writable: false,

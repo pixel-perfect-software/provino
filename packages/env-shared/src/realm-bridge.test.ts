@@ -231,7 +231,7 @@ describe('linkWindowImpl', () => {
 
 describe('linkWindowIdentity', () => {
   it("gives a plain global the window's constructor and tag as own, non-enumerable properties", () => {
-    const win = new JSDOM('<!DOCTYPE html>').window
+    const win = scriptedWindow()
     const target: Loose = {}
     try {
       expect(linkWindowIdentity(target, win)).toEqual(['constructor', 'Symbol.toStringTag'])
@@ -248,7 +248,7 @@ describe('linkWindowIdentity', () => {
   })
 
   it('keeps an assignment to constructor and is undone by the global restore', () => {
-    const win = new JSDOM('<!DOCTYPE html>').window
+    const win = scriptedWindow()
     const target: Loose = { kept: 1 }
     try {
       const snapshot = snapshotProperties(target)
@@ -265,7 +265,7 @@ describe('linkWindowIdentity', () => {
   })
 
   it('replaces a configurable own key and leaves one that is not configurable', () => {
-    const win = new JSDOM('<!DOCTYPE html>').window
+    const win = scriptedWindow()
     const own = class Own {}
     const target: Loose = {}
     Object.defineProperty(target, 'constructor', { value: own, configurable: false })
@@ -288,12 +288,12 @@ describe('linkWindowIdentity', () => {
     expect(Reflect.ownKeys(target)).toEqual([])
   })
 
-  it("is the same for happy-dom's window", () => {
+  it("changes nothing for a window that is not jsdom's (happy-dom's has no registry)", () => {
     const happy = new GlobalWindow()
     const target: Loose = {}
     try {
-      expect(linkWindowIdentity(target, happy)).toContain('constructor')
-      expect(target.constructor).toBe(happy.constructor)
+      expect(linkWindowIdentity(target, happy)).toEqual([])
+      expect(Reflect.ownKeys(target)).toEqual([])
     } finally {
       void happy.happyDOM.close()
     }
