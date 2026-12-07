@@ -1,6 +1,6 @@
 // The jest subject's committed rules: the three known differences against a Provino run that the
 // parity read counts as explained (concurrent passing-assertion counts, the collectHandles file,
-// a title that holds a generated date) and nothing else.
+// a title that holds a generated date or seed) and nothing else.
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'provino'
 import { diffRuns } from '../diff.ts'
@@ -129,12 +129,31 @@ describe('the jest corpus rules', () => {
       `returns false when given non primitive value of: "${date}"`,
     ]
     const run = (date: string) => makeRun([makeFile(PRIMITIVE, [makeTest(PRIMITIVE, title(date))])])
-    const mask = await masks()
+    const mask = (await masks()).filter((m) => m.file === PRIMITIVE)
     const ref = applyTitleMasks(run('2026-12-05T15:55:16.814Z'), mask)
     const cand = applyTitleMasks(run('2026-12-06T21:22:17.172Z'), mask)
     expect(ref.unused).toEqual([])
     expect(ref.run.files[0]?.tests[0]?.id.path[1]).toBe(
       `returns false when given non primitive value of: "${MASKED}"`,
+    )
+    expect(diff(ref.run, cand.run, []).diffs).toEqual([])
+  })
+
+  it('mask the seed in the property-test titles of the five files that carry one', async () => {
+    const files = [
+      'packages/diff-sequences/src/__tests__/index.property.test.ts',
+      ...['toStrictEqual', 'toContain', 'toContainEqual', 'toEqual'].map(
+        (name) => `packages/expect/src/__tests__/matchers-${name}.property.test.ts`,
+      ),
+    ]
+    const run = (seed: string) =>
+      makeRun(files.map((f) => makeFile(f, [makeTest(f, [`should hold (with seed=${seed})`])])))
+    const mask = (await masks()).filter((m) => files.includes(m.file))
+    const ref = applyTitleMasks(run('-1055882062'), mask)
+    const cand = applyTitleMasks(run('1254539603'), mask)
+    expect(ref.unused).toEqual([])
+    expect(ref.run.files.map((f) => f.tests[0]?.id.path[0])).toEqual(
+      files.map(() => `should hold (with seed=${MASKED})`),
     )
     expect(diff(ref.run, cand.run, []).diffs).toEqual([])
   })

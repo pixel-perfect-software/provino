@@ -55,6 +55,26 @@
             {
               "file": "packages/jest-get-type/src/__tests__/isPrimitive.test.ts",
               "pattern": "(?<=non primitive value of: \")\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z"
+            },
+            {
+              "file": "packages/diff-sequences/src/__tests__/index.property.test.ts",
+              "pattern": "(?<=with seed=)-?\\d+"
+            },
+            {
+              "file": "packages/expect/src/__tests__/matchers-toStrictEqual.property.test.ts",
+              "pattern": "(?<=with seed=)-?\\d+"
+            },
+            {
+              "file": "packages/expect/src/__tests__/matchers-toContain.property.test.ts",
+              "pattern": "(?<=with seed=)-?\\d+"
+            },
+            {
+              "file": "packages/expect/src/__tests__/matchers-toContainEqual.property.test.ts",
+              "pattern": "(?<=with seed=)-?\\d+"
+            },
+            {
+              "file": "packages/expect/src/__tests__/matchers-toEqual.property.test.ts",
+              "pattern": "(?<=with seed=)-?\\d+"
             }
           ],
           "prepare": [
