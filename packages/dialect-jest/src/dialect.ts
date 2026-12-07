@@ -335,7 +335,8 @@ export const jestPolicy: PolicyOverrides = {
     rootMocksImporters: 'commonjs',
     // Recorded, Jest 30.5.2: `module/root-mock-by-name` (a mock call on a name with a root `__mocks__`
     // file reaches an importer whose `require` resolves to another installed copy). Compat; the
-    // faster option is `file`, one lookup fewer per registration.
+    // faster option is `file`: the cost is one map lookup per edge, and only once a name-keyed mock
+    // exists.
     rootMockKey: 'mock-name',
     // research: track-01 L209
     automock: false,

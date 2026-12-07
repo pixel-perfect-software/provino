@@ -576,9 +576,10 @@ describe('__mocks__', () => {
       files,
       roots: [dir],
       actuals,
-      resolver: resolverBy((specifier, context) =>
-        specifier === 'pkg' && context.importer === hostImporter ? nested : files[specifier],
-      ),
+      resolver: resolverBy((specifier, context) => {
+        if (specifier !== 'pkg') return undefined
+        return context.importer === hostImporter ? nested : files.pkg
+      }),
     })
     registry.register(
       'pkg',

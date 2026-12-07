@@ -74,8 +74,8 @@ export interface ModulePolicy {
    * keyed by. `mock-name`: the name, so the call reaches every importer that asks for the name,
    * including a package whose own `require` resolves to another installed copy. `file`: the file the
    * name resolves to from the caller, so an importer whose `require` resolves to another file is
-   * not reached. A name with no root mock is keyed by file under either value. Jest: `mock-name`.
-   * Vitest and neutral: `file`.
+   * not reached. A name with no root mock is keyed by file under either value. Read only under
+   * `rootMocksAutoApply`. Jest: `mock-name`. Vitest and neutral: `file`.
    */
   readonly rootMockKey: 'file' | 'mock-name'
   // research: track-01 L209

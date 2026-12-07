@@ -212,13 +212,8 @@ class Registry implements ModuleMockRegistry {
       return NOT_MOCKED
     }
     // A name with a root mock: the call on the name reaches this edge whatever file it resolved to.
-    if (specifier !== undefined && this.#byName.size > 0) {
-      const named = this.#byName.get(specifier)
-      const namedEntry = named === undefined ? undefined : this.#entries.get(named)
-      if (named !== undefined && namedEntry !== undefined) {
-        return namedEntry.spec.kind === 'unmock' ? NOT_MOCKED : { mocked: true, id: named }
-      }
-    }
+    const named = this.#namedDecision(specifier)
+    if (named !== null) return named
     const entry = this.#entries.get(resolvedId)
     if (entry !== undefined) {
       return entry.spec.kind === 'unmock'
@@ -277,6 +272,8 @@ class Registry implements ModuleMockRegistry {
     this.#live()
     if (isCoreSpecifier(specifier))
       return this.decide(`node:${coreName(specifier)}`, importer, 'builtin')
+    const named = this.#namedDecision(specifier)
+    if (named !== null) return named
     const id = this.#virtualId(specifier, importer)
     const entry = this.#entries.get(id)
     if (entry !== undefined) {
@@ -364,6 +361,9 @@ class Registry implements ModuleMockRegistry {
 
   mockFor(specifier: string, from: string): unknown {
     this.#live()
+    // The id `require` of the name has: a name-keyed registration, whichever copy `from` resolves.
+    const named = this.#namedDecision(specifier)
+    if (named?.mocked === true) return this.materialize(named.id)
     return this.materialize(this.#idFor(specifier, from))
   }
 
@@ -480,9 +480,7 @@ class Registry implements ModuleMockRegistry {
           virtual ||
           this.#entries.has(this.#virtualId(specifier, from)) ||
           !this.#policy.requireVirtualFlag ||
-          (this.#policy.rootMocksAutoApply &&
-            isBareSpecifier(specifier) &&
-            this.#rootMocks.find(specifier) !== null)
+          this.#hasRootMock(specifier)
         if (!allowed) {
           throw new MockError(
             'module-missing',
@@ -501,11 +499,25 @@ class Registry implements ModuleMockRegistry {
   #keyedByName(specifier: string): boolean {
     return (
       this.#policy.rootMockKey === 'mock-name' &&
-      this.#policy.rootMocksAutoApply &&
-      isBareSpecifier(specifier) &&
       !isCoreSpecifier(specifier) &&
-      this.#rootMocks.find(specifier) !== null
+      this.#hasRootMock(specifier)
     )
+  }
+
+  /** Whether a root `__mocks__` file stands for `specifier`, under a policy that applies them. */
+  #hasRootMock(specifier: string): boolean {
+    return this.#policy.rootMocksAutoApply && this.#rootMocks.find(specifier) !== null
+  }
+
+  /**
+   * What the name-keyed registration of `specifier` says, whichever file the edge resolved to:
+   * not mocked after an unmock, the registration's id otherwise, `null` when there is none.
+   */
+  #namedDecision(specifier: string | undefined): MockDecision | null {
+    if (specifier === undefined || this.#byName.size === 0) return null
+    const id = this.#byName.get(specifier)
+    if (id === undefined) return null
+    return this.#entries.get(id)?.spec.kind === 'unmock' ? NOT_MOCKED : { mocked: true, id }
   }
 
   /** The importer relative to the first root, with `/` separators and `.` for the root itself. */

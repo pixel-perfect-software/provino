@@ -153,10 +153,11 @@ export const moduleClaims: Claims = {
             ],
             [
               'file',
-              statusOf(
+              testIn(
                 g,
+                'factory.test.ts',
                 'a package whose require resolves to its own nested copy gets the factory too',
-              ) === 'failed',
+              ).status === 'failed',
             ],
           ],
         ),

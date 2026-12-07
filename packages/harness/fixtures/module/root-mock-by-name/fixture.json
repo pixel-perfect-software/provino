@@ -9,7 +9,7 @@
     },
     "host": {
       "package.json": "{\"name\":\"host\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
-      "index.js": "// Its own nested copy of `pkg` is what these resolve to.\nexports.pkg = require('pkg')\nexports.extra = require('pkg/extra')\n",
+      "index.js": "// Its own nested copy of `pkg` is what these resolve to.\nexports.pkg = require('pkg')\nexports.extra = require('pkg/extra')\n// `jest` is the module's own, as in any file Jest runs.\nexports.mocked = () => jest.requireMock('pkg')\n",
       "node_modules/pkg/package.json": "{\"name\":\"pkg\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
       "node_modules/pkg/index.js": "exports.who = 'nested'\n",
       "node_modules/pkg/extra.js": "exports.who = 'nested-extra'\n"

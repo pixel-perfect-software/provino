@@ -14,6 +14,10 @@ test('a package whose require resolves to its own nested copy gets the factory t
   expect((require('host') as Host).pkg.who).toBe('factory')
 })
 
+test('requireMock from an importer with a nested copy gets the factory too', () => {
+  expect((require('host') as Host & { mocked(): Who }).mocked().who).toBe('factory')
+})
+
 test('a name with no root mock is keyed by file: the nested copy stays real', () => {
   expect((require('pkg/extra') as Who).who).toBe('extra-factory')
   expect((require('host') as Host).extra.who).toBe('nested-extra')
