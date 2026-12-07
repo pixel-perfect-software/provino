@@ -968,6 +968,24 @@ describe('resolveProject', () => {
       assert.deepEqual(named.config.setupFilesAfterEnv, [custom])
     })
 
+    test('a package specifier resolves with the conditions the project’s tests resolve with', async () => {
+      // A dual package whose `module-sync` build an import of a test takes: a setup file that got
+      // its `node` build would be a second copy, and state it stored invisible to the test.
+      await temp.write(
+        'app/node_modules/dual-setup/package.json',
+        JSON.stringify({
+          name: 'dual-setup',
+          exports: { 'module-sync': './index.mjs', node: './index.js' },
+        }),
+      )
+      const sync = await temp.write('app/node_modules/dual-setup/index.mjs', '')
+      const node = await temp.write('app/node_modules/dual-setup/index.js', '')
+      const project = await resolveWith({ root: 'app', setupFiles: ['dual-setup'] })
+      assert.deepEqual(project.config.setupFilesAfterEnv, [
+        nativeConditions().includes('module-sync') ? sync : node,
+      ])
+    })
+
     test('a package specifier resolves from the root, as require.resolve does', async () => {
       await temp.write(
         'app/node_modules/setup-pkg/package.json',
