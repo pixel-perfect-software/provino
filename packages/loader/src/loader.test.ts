@@ -3026,24 +3026,29 @@ test('reevaluateHookingExternals: a package whose closure Node would resolve to 
   assert.equal(load(node, 'b.test.js').lib, nodeFirst.lib)
 })
 
+// A dual package that lists `module-sync` (an ES module build) before `node` and `require`.
+const DUAL_PACKAGE_TREE: Record<string, string> = {
+  'node_modules/dual/package.json': JSON.stringify({
+    name: 'dual',
+    exports: {
+      '.': {
+        'module-sync': './index.mjs',
+        node: './index.js',
+        require: './index.js',
+        default: './index.mjs',
+      },
+    },
+  }),
+  'node_modules/dual/index.js': "class Token {}\nmodule.exports = { Token, entry: 'require' }\n",
+  'node_modules/dual/index.mjs': "export class Token {}\nexport const entry = 'module-sync'\n",
+}
+
 test('reevaluateHookingExternals: a package a native require would load as its module-sync build goes through the registry from the first file', () => {
   // `dual` lists `module-sync` before `node` and `require`: Node's own `require` matches it while
   // require(esm) is on, where the loader's `['node', 'node-addons']` takes the CommonJS build.
   const source = "module.exports = { lib: require('lib'), dual: require('dual') }\n"
   const root = writeTree({
-    'node_modules/dual/package.json': JSON.stringify({
-      name: 'dual',
-      exports: {
-        '.': {
-          'module-sync': './index.mjs',
-          node: './index.js',
-          require: './index.js',
-          default: './index.mjs',
-        },
-      },
-    }),
-    'node_modules/dual/index.js': "class Token {}\nmodule.exports = { Token, entry: 'require' }\n",
-    'node_modules/dual/index.mjs': "export class Token {}\nexport const entry = 'module-sync'\n",
+    ...DUAL_PACKAGE_TREE,
     ...pkg(
       'lib',
       "const dual = require('dual')\nmodule.exports = { dual, make: () => new dual.Token() }\n",
@@ -3083,19 +3088,7 @@ test('a native node project resolves as Node does: a module-sync dual package is
   const source =
     "import * as dual from 'dual'\nimport lib from 'lib'\nimport * as kinds from 'kinds'\nimport * as addons from 'addons'\nexport { dual, lib, kinds, addons }\n"
   const root = writeTree({
-    'node_modules/dual/package.json': JSON.stringify({
-      name: 'dual',
-      exports: {
-        '.': {
-          'module-sync': './index.mjs',
-          node: './index.js',
-          require: './index.js',
-          default: './index.mjs',
-        },
-      },
-    }),
-    'node_modules/dual/index.js': "class Token {}\nmodule.exports = { Token, entry: 'require' }\n",
-    'node_modules/dual/index.mjs': "export class Token {}\nexport const entry = 'module-sync'\n",
+    ...DUAL_PACKAGE_TREE,
     ...pkg(
       'lib',
       "const dual = require('dual')\nmodule.exports = { dual, kinds: require('kinds'), make: () => new dual.Token() }\n",
@@ -3126,7 +3119,11 @@ test('a native node project resolves as Node does: a module-sync dual package is
     conditions,
   })
   const first = await importFrom<Loaded>(loader, root, 'a.test.mjs')
-  assert.equal(first.dual.entry, 'module-sync', 'an import picks module-sync, as Node’s does')
+  assert.equal(
+    first.dual.entry,
+    syncRequire ? 'module-sync' : 'require',
+    'an import picks what Node’s import does',
+  )
   assert.equal(
     first.lib.dual.entry,
     syncRequire ? 'module-sync' : 'require',
