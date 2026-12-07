@@ -1,0 +1,552 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "env/node-global-window-property",
+  "files": [
+    {
+      "file": "node.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "node.test.ts",
+            "path": [
+              "the deletion mode on the global: on"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 13,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "window.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "window is the global: false"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "typeof window.removeEventListener: function"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 23,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "document.defaultView is the window: true"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 24,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "document.defaultView is the global: false"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 25,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "typeof document.defaultView.HTMLIFrameElement: function"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 26,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "a listener on the window fires once, then not after its removal: 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "typeof setImmediate: function"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 28,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "typeof fetch: function"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 29,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "typeof HTMLElement: undefined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 30,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "the global has its own HTMLElement: false"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 31,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "typeof self: undefined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "window.test.ts",
+            "path": [
+              "the deletion mode on the global: on"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 33,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "PASS ./window.test.ts\nPASS ./node.test.ts\nTest Suites: 2 passed, 2 total\nTests:       13 passed, 13 total\nSnapshots:   0 total",
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 0,
+        "numFailedTests": 0,
+        "numPassedTestSuites": 2,
+        "numPassedTests": 13,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 0,
+        "numRuntimeErrorTestSuites": 0,
+        "numTodoTests": 0,
+        "numTotalTestSuites": 2,
+        "numTotalTests": 13,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": true,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "the deletion mode on the global: on",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 13
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "the deletion mode on the global: on",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/node.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "window is the global: false",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 22
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "window is the global: false",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof window.removeEventListener: function",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 23
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof window.removeEventListener: function",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "document.defaultView is the window: true",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 24
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "document.defaultView is the window: true",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "document.defaultView is the global: false",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 25
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "document.defaultView is the global: false",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof document.defaultView.HTMLIFrameElement: function",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 26
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof document.defaultView.HTMLIFrameElement: function",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a listener on the window fires once, then not after its removal: 1",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 27
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a listener on the window fires once, then not after its removal: 1",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof setImmediate: function",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 28
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof setImmediate: function",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof fetch: function",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 29
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof fetch: function",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof HTMLElement: undefined",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 30
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof HTMLElement: undefined",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "the global has its own HTMLElement: false",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 31
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "the global has its own HTMLElement: false",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "typeof self: undefined",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 32
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "typeof self: undefined",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "the deletion mode on the global: on",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 33
+                },
+                "numPassingAsserts": 0,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "the deletion mode on the global: on",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/window.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}

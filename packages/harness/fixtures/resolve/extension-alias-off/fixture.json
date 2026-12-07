@@ -1,0 +1,30 @@
+{
+  "description": "jest-resolve has no extension alias: `require('./x.js')` loads x.js even where an `x.ts` sits beside it, and `require('./y.cjs')` loads y.cjs beside a `y.cts`, under a tsconfig.json scope. A test file `a.test.cjs` beside an `a.test.cts` runs as itself (the worker loads a test file by resolving its absolute path). A specifier whose file is absent (`./only.js` with only `only.ts` on disk) stays unresolved rather than finding the TypeScript source.",
+  "runners": ["jest"],
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\"compilerOptions\":{\"module\":\"commonjs\",\"target\":\"es2022\",\"allowJs\":true}}\n",
+      "x.js": "exports.which = 'x js'\n",
+      "x.ts": "exports.which = 'x ts'\n",
+      "y.cjs": "exports.which = 'y cjs'\n",
+      "y.cts": "exports.which = 'y cts'\n",
+      "only.ts": "exports.which = 'only ts'\n",
+      "a.test.cjs": "test('a.test.cjs runs its own source', () => { expect(__filename.endsWith('a.test.cjs')).toBe(true) })\n",
+      "a.test.cts": "test('a.test.cts runs its own source', () => { expect(__filename.endsWith('a.test.cts')).toBe(true) })\n"
+    }
+  },
+  "config": {
+    "jest": {
+      "testEnvironment": "node",
+      "testMatch": ["**/*.test.?(c)[jt]s"]
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

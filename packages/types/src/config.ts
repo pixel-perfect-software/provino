@@ -302,9 +302,8 @@ export interface SerializedTransform {
   readonly transformer: ModuleRef
   readonly options: JsonValue
   /**
-   * The hoister checks the mock factories of this rule's output against the hoist policy's
-   * `factoryReferences` (`NeutralTransform.checksMockFactories`). Absent or `false`: it allows
-   * every reference in them.
+   * Carried from `NeutralTransform.checksMockFactories` but read by nothing: a hosted
+   * transformer's output runs as written, so Provino's hoister never checks its mock factories.
    */
   readonly checksMockFactories?: boolean
 }
@@ -326,10 +325,9 @@ export interface SerializedTransformConfig {
    */
   readonly config: Readonly<Record<string, JsonValue>>
   /**
-   * Identifiers whose presence in a transformer's output means the transformer already hoisted the
-   * file's mock calls (Babel's Jest plugin writes `_getJestObj`); the host's own hoister then
-   * leaves the file alone. A transformer that hoists without one of these (ts-jest, `@swc/jest`)
-   * meets the hoister, which finds every call already at the top of its block and moves nothing.
+   * Identifiers that mark a transformer's output as already hoisted (Babel's Jest plugin writes
+   * `_getJestObj`). Carried but read by nothing: a hosted transformer's output runs as written,
+   * so Provino's hoister never runs on it.
    */
   readonly hoistedMarkers: readonly string[]
 }
@@ -429,6 +427,8 @@ export interface SerializedLoaderConfig {
   readonly modulePaths?: readonly string[]
   /** Package directories by name, tried after a miss (`ResolverOptions.fallbackPackages`). Absent means none. */
   readonly fallbackPackages?: Readonly<Record<string, string>>
+  /** The resolver's extension alias (`ResolverOptions.extensionAlias`). Absent means the default alias. */
+  readonly extensionAlias?: Readonly<Record<string, readonly string[]>>
   /**
    * Extensions whose files run as ES modules beyond `.mjs` and a `"type": "module"` package's `.js`
    * (Jest `extensionsToTreatAsEsm`); read under `module.edgeResolveKind: 'importer-format'`. Absent
@@ -489,6 +489,11 @@ export interface SerializedProjectConfig {
    * `globals`: jest-environment-node's `installCommonGlobals`). Absent means none.
    */
   readonly globalValues?: Readonly<Record<string, JsonValue>>
+  /**
+   * Values defined on the environment's global for each file under the registered symbol
+   * `Symbol.for(key)`, with `globalValues` (`NeutralProject.globalSymbolValues`). Absent means none.
+   */
+  readonly globalSymbolValues?: Readonly<Record<string, JsonValue>>
   /** The project's fake-timer defaults (`NeutralProject.fakeTimers`). Absent means none. */
   readonly fakeTimers?: Readonly<Record<string, JsonValue>>
   /** The run's random seed (`jest.getSeed()`): the coordinator draws one per run, or takes the project's own (`NeutralProject.seed`). */

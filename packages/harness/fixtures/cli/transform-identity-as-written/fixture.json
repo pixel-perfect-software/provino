@@ -1,0 +1,21 @@
+{
+  "description": "A project transformer that returns each file as it is (CommonJS, no hoisting) for `.tsx` files. Jest hoists no mock call after a transformer (only babel-jest's preset does, inside its own transform), so the file runs as written: a `require` above `jest.mock` gets the real module, a `require` below it gets the mock although the real module is already loaded, and the factory reads a variable assigned between the call and that `require`. Read by `provino`'s `transform-as-written.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "preset": "<rootDir>/p/jest-preset.json",
+      "testEnvironment": "node",
+      "testMatch": ["<rootDir>/**/*.test.tsx"]
+    }
+  },
+  "files": {
+    "jest": {
+      "p/jest-preset.json": "{\n  \"transform\": {\n    \"^.+\\\\.tsx$\": \"<rootDir>/identity-transform.cjs\"\n  }\n}\n",
+      "identity-transform.cjs": "module.exports = {\n  process(sourceText) {\n    return { code: sourceText };\n  },\n};\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests):|^  ● |Expected|Received"
+  }
+}

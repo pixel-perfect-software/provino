@@ -70,6 +70,8 @@ export const vitestPolicy: PolicyOverrides = {
       'formatEachTitle',
     ),
     eachTitleTruncate: VITEST_EACH_TITLE_TRUNCATE,
+    // Vitest's chain is core's own: every modifier gives the whole API again.
+    apiShape: null,
     // Vitest 5.0.5's `shuffle` over each suite's children (`src/runtime/shuffle.ts`): `--sequence.shuffle
     // --sequence.seed=N` gives Vitest's order (`cli/vitest-shuffle-*` agree).
     shuffle: moduleRef<ShuffleFactory>(
@@ -109,6 +111,9 @@ export const vitestPolicy: PolicyOverrides = {
       nestedInTest: 'throw',
       todoWithFn: 'todo',
       todo: 'todo',
+      // Not recorded for Vitest: core's own name rule and words stand.
+      names: 'any',
+      messages: null,
       // Vitest drops an incomplete trailing row.
       eachTableError: 'lenient',
     },
