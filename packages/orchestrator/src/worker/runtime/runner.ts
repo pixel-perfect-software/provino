@@ -1182,6 +1182,7 @@ export function createRuntimeRunner(): WorkerRunner {
       setDefaultTimeout: (ms) => coreRuntime.setDefaultTimeout(ms),
       perCallTimeouts: policy.core.timeouts.perCall,
       testTimeoutMs: policy.core.timeouts.test,
+      runStarted: () => coreRuntime.runStarted(),
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
     }

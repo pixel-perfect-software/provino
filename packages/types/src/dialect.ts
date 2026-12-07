@@ -468,6 +468,11 @@ export interface GlobalsHost {
    */
   readonly testTimeoutMs?: number
   /**
+   * Whether the running file's run has begun (`Runtime.runStarted`): after collection, before the
+   * first `beforeAll`. Absent on a host that cannot say.
+   */
+  runStarted?(): boolean
+  /**
    * Sets the retry that every test with none of its own gets, until the file that is running ends
    * (`Runtime.setDefaultRetry`). `undefined` clears it.
    */

@@ -1,5 +1,6 @@
 ---
 "provino": patch
+"@provino/core": patch
 "@provino/dialect-jest": patch
 "@provino/orchestrator": patch
 "@provino/types": patch
