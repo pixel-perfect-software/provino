@@ -11,7 +11,7 @@ import { expect, test } from 'provino'
 import { subjectFiles, writeSubjectFlaky } from '../corpus/files.ts'
 import { type CorpusRepo, defaultManifestPath, readCorpusManifest } from '../corpus/manifest.ts'
 import { candidateRunDir, repoPaths } from '../corpus/paths.ts'
-import { runReference } from '../corpus/run.ts'
+import { readRunMeta, runReference } from '../corpus/run.ts'
 import { fakeDeps, finished, makeRule, tempDir, writeTree } from '../corpus/test-support.ts'
 import { HarnessError } from '../errors.ts'
 import { parseCommandLine } from '../internal/cli-args.ts'
@@ -33,6 +33,14 @@ function command(...argv: string[]) {
   assert.equal(parsed.command, 'corpus')
   if (parsed.command !== 'corpus') throw new Error('unreachable')
   return parsed
+}
+
+/** What the fake `prepareCandidate` hands every `--candidate` command. */
+const FAKE_INSTALL = {
+  dir: '/work/_provino/0123456789abcdef',
+  version: '0.1.0',
+  key: '0123456789abcdef',
+  reused: false,
 }
 
 /** One status per test title, for run number `n`. */
@@ -630,9 +638,6 @@ test('flaky, self-diff and gate refuse a title mask that matches no title in the
   }
 })
 
-/** What the fake `prepareCandidate` hands every `--candidate` command. */
-const FAKE_INSTALL = { dir: '/work/_provino/0123456789abcdef', version: '0.1.0', reused: false }
-
 /** The runs a candidate test needs: reference runs on disk, a flaky list, a candidate that fails `b`. */
 async function setupRead(
   consoleTexts: { readonly reference: readonly string[]; readonly candidate: readonly string[] } = {
@@ -750,6 +755,48 @@ test('--candidate provino stops before any run when the packed install cannot be
   assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 1)
   expect(text(h.err)).toContain('run pnpm build first')
   expect(h.started).toEqual([])
+})
+
+test('a stored candidate run is kept only for the install it was made from: no key, or another, runs again', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  expect((await readRunMeta(h.paths, SUBJECT, 1, 'provino'))?.installKey).toBe(FAKE_INSTALL.key)
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  expect(text(h.out)).toMatch(/have jest-extended provino #1/)
+
+  // Another build's install: the stored run is not this build's.
+  h.env.prepareCandidate = async () => ({ ...FAKE_INSTALL, key: 'fedcba9876543210' })
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  expect(text(h.out)).toMatch(/ran {2}jest-extended provino #1/)
+  expect((await readRunMeta(h.paths, SUBJECT, 1, 'provino'))?.installKey).toBe('fedcba9876543210')
+
+  // A run made before the key was recorded has none.
+  const metaPath = path.join(candidateRunDir(h.paths, SUBJECT, 1), 'meta.json')
+  const { installKey: _gone, ...bare } = JSON.parse(await readFile(metaPath, 'utf8'))
+  await writeFile(metaPath, JSON.stringify(bare))
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  expect(text(h.out)).toMatch(/ran {2}jest-extended provino #1/)
+})
+
+test('--candidate provino prepares nothing until a run is about to be decided: no install record, or no reference run, never packs', async () => {
+  const none = await setupRead()
+  let prepared = 0
+  none.env.prepareCandidate = async () => {
+    prepared++
+    return FAKE_INSTALL
+  }
+  // No reference run on disk yet.
+  assert.equal(await none.run('run', REPO, '--candidate', 'provino'), 1)
+  expect(prepared).toBe(0)
+  const bare = await setup()
+  bare.env.prepareCandidate = none.env.prepareCandidate
+  // No install record for the repository.
+  assert.equal(await bare.run('run', REPO, '--candidate', 'provino'), 1)
+  expect(prepared).toBe(0)
 })
 
 test('a reference run never packs or installs Provino', async () => {

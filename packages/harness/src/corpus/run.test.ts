@@ -343,7 +343,7 @@ test('a candidate run checks its sidecar as a reference run does, so a file with
     workRoot: work,
     deps: fakeDeps(() => undefined, REAL),
     unsandboxed: true,
-    candidate: { from: '/an/install' },
+    candidate: { from: '/an/install', key: 'abc' },
     runSubject: async (options) => {
       const real = await realpath(options.cwd)
       const line = JSON.stringify({ ...entry, file: path.join(real, 'src/a.test.js') })
@@ -370,7 +370,7 @@ test('a candidate run whose runner returned no sidecar is HARNESS_SIDECAR_MISSIN
       workRoot: work,
       deps: fakeDeps(() => undefined, REAL),
       unsandboxed: true,
-      candidate: { from: '/an/install' },
+      candidate: { from: '/an/install', key: 'abc' },
       runSubject: async () => withoutSidecar,
     }),
     (error: unknown) => error instanceof HarnessError && error.code === 'HARNESS_SIDECAR_MISSING',
@@ -900,7 +900,7 @@ test('a candidate run runs provino jest from the given install in provino-<n>, b
     deps: fakeDeps(() => undefined, REAL),
     unsandboxed: true,
     now: NOW,
-    candidate: { from: '/an/install' },
+    candidate: { from: '/an/install', key: 'abc' },
     parseCli: refusing('watchAll'),
     runSubject: async (options) => {
       seen.push(options)
@@ -940,7 +940,7 @@ test('a candidate run of a Vitest subject is refused before anything is cloned',
       workRoot: work,
       deps: fakeDeps(() => undefined, REAL),
       unsandboxed: true,
-      candidate: { from: '/an/install' },
+      candidate: { from: '/an/install', key: 'abc' },
       runSubject: async () => subjectResult(),
     }),
     hasCode('HARNESS_CORPUS_RUN_FAILED'),
@@ -1295,7 +1295,7 @@ test('every run of a subject, reference and candidate alike, clones into one fix
   await runReference(repo, makeSubject(), 2, common)
   await runReference(repo, makeSubject(), 1, {
     ...common,
-    candidate: { from: '/an/install' },
+    candidate: { from: '/an/install', key: 'abc' },
     parseCli: parseJestCli,
   })
   const tree = path.join(paths.runs, 'demo', 'tree')
