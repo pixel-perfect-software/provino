@@ -1,8 +1,8 @@
 // The worker-wide half of the engine (Track 2 R1 steps 1–2): each user module is transformed and
 // compiled once per worker, its static deps are resolved once, and shared externals are loaded
 // natively. Records never hold per-file state; that lives in a registry's instances.
-import { readFileSync, realpathSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve, sep } from 'node:path'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Script } from 'node:vm'
 import {
@@ -360,13 +360,15 @@ export function hostAwareResolver(host: HostState, resolver: Resolver): Resolver
  * virtual or `\0` id is a user module the host owns), then, for the user module the edge leads to,
  * its `load` (else the file) through its `transform`. `resolveOrMissing` and `recordFor` read the
  * answers. Only called with a host: a caller checks `state.host` first, so a run without one pays
- * no `await` for it.
+ * no `await` for it. `runner` is the runner's own load (a test or setup file): a specifier the host
+ * declines then prepares the file `resolveRunnerTarget` loads, not the resolver's alias of it.
  */
 export async function prepareHosted(
   state: Records,
   hosted: HostState,
   specifier: string,
   importer: string,
+  runner = false,
 ): Promise<void> {
   if (specifier.startsWith(DATA)) return
   let byImporter = hosted.targets.get(importer)
@@ -393,7 +395,15 @@ export async function prepareHosted(
     }
     byImporter.set(specifier, target)
   }
-  const found = target ?? resolveOrMissing(state, specifier, importer, 'import')
+  let found: Target
+  if (target !== null) found = target
+  else if (runner) {
+    try {
+      found = resolveRunnerTarget(state, specifier, importer, 'import')
+    } catch {
+      found = resolveOrMissing(state, specifier, importer, 'import')
+    }
+  } else found = resolveOrMissing(state, specifier, importer, 'import')
   if (found.kind === 'user') await prepareSource(state, hosted, found.id, importer)
 }
 
@@ -807,6 +817,32 @@ export function resolveTarget(
   const target = resolveOrMissing(state, specifier, importer, kind)
   if (target.kind === 'missing' || target.kind === 'served') throw target.error
   return target
+}
+
+/**
+ * The target of a path the runner itself loads (a test file, a setup file): when it names a file
+ * that exists it is loaded as itself, never through the resolver's extension alias (which would
+ * send `a.test.cjs` to a `a.test.cts` beside it). Anything else resolves as an edge does.
+ */
+export function resolveRunnerTarget(
+  state: Records,
+  specifier: string,
+  importer: string,
+  kind: ResolveKind,
+): Found {
+  if (isAbsolute(specifier) && state.host?.targets.get(importer)?.get(specifier) == null) {
+    try {
+      if (statSync(specifier, { throwIfNoEntry: false })?.isFile() === true) {
+        const path = realpathSync(specifier)
+        return specifier.endsWith('.node') || isExternal(state, path)
+          ? { kind: 'external', path }
+          : { kind: 'user', id: toModuleId(path) }
+      }
+    } catch {
+      // not a readable file: the resolver words the miss
+    }
+  }
+  return resolveTarget(state, specifier, importer, kind)
 }
 
 /**

@@ -313,3 +313,28 @@ test('a factory whose host has no resolveId, load or transform is LOADER_MODULE_
     { code: 'LOADER_MODULE_HOST_FAILED', message: expect.stringContaining('load') },
   )
 })
+
+// The runner's own load of a path the host declines prepares the named file, not its alias twin.
+test("a runner path the host declines runs the named file with the host's transform", async () => {
+  const root = writeTree({
+    'host.mjs': `
+export default async function factory() {
+  return {
+    async resolveId() { return null },
+    async load() { return null },
+    async transform(code, id) {
+      return id.endsWith('/setup.mjs') ? { code: code.replace('__MARK__', '"marked"'), map: null } : null
+    },
+  }
+}
+`,
+    'setup.mjs': 'export const which = __MARK__\n',
+    'setup.mts': "export const which = 'mts'\n",
+    'entry.test.ts': 'export {}\n',
+  })
+  const loader = await createProjectLoader(root, config(root), neutralPolicy.module)
+  const entry = join(root, 'entry.test.ts')
+  const registry = loader.createFileRegistry(entry, { tier: 'registry' })
+  const setup = await registry.import<{ which: string }>(join(root, 'setup.mjs'))
+  expect(setup.which).toBe('marked')
+})
