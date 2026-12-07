@@ -306,6 +306,7 @@ export async function buildProjectLoader(
       : { moduleDirectories: config.moduleDirectories }),
     ...(config.modulePaths === undefined ? {} : { modulePaths: config.modulePaths }),
     ...(config.fallbackPackages === undefined ? {} : { fallbackPackages: config.fallbackPackages }),
+    ...(config.extensionAlias === undefined ? {} : { extensionAlias: config.extensionAlias }),
     ...(custom === undefined ? {} : { custom }),
   })
   // Node's side of an `import` edge a rule takes (`mappedReach`): no rules, Node's file lookups.

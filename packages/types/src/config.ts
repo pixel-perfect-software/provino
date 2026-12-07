@@ -429,6 +429,8 @@ export interface SerializedLoaderConfig {
   readonly modulePaths?: readonly string[]
   /** Package directories by name, tried after a miss (`ResolverOptions.fallbackPackages`). Absent means none. */
   readonly fallbackPackages?: Readonly<Record<string, string>>
+  /** The resolver's extension alias (`ResolverOptions.extensionAlias`). Absent means the default alias. */
+  readonly extensionAlias?: Readonly<Record<string, readonly string[]>>
   /**
    * Extensions whose files run as ES modules beyond `.mjs` and a `"type": "module"` package's `.js`
    * (Jest `extensionsToTreatAsEsm`); read under `module.edgeResolveKind: 'importer-format'`. Absent

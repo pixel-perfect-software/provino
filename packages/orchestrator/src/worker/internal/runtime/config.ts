@@ -283,6 +283,14 @@ function resolverKeys(loader: Record<string, unknown>): Partial<SerializedLoader
     }
     keys.fallbackPackages = checked
   }
+  if (loader.extensionAlias !== undefined) {
+    const alias = record(loader.extensionAlias, 'loader.extensionAlias')
+    const checked: Record<string, readonly string[]> = {}
+    for (const [extension, targets] of Object.entries(alias)) {
+      checked[extension] = texts(targets, `loader.extensionAlias[${JSON.stringify(extension)}]`)
+    }
+    keys.extensionAlias = checked
+  }
   if (loader.esmExtensions !== undefined) {
     keys.esmExtensions = texts(loader.esmExtensions, 'loader.esmExtensions')
   }
