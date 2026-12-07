@@ -234,6 +234,12 @@ export interface NeutralProject {
   /** Values put on the environment's global before `setupFiles` (Jest's `globals`), as data. */
   readonly globalValues?: Readonly<Record<string, JsonValue>>
   /**
+   * Values put on the environment's global before `setupFiles`, each under the registered symbol
+   * `Symbol.for(key)` (Jest's Node environment holds its `globalsCleanup` mode under
+   * `Symbol.for('$$jest-deletion-mode')`). Absent means none.
+   */
+  readonly globalSymbolValues?: Readonly<Record<string, JsonValue>>
+  /**
    * The project's fake-timer defaults (Jest's `fakeTimers`: `now`, `doNotFake`, `timerLimit`,
    * `advanceTimers`, `legacyFakeTimers`): what every `useFakeTimers` call, and the global install
    * `policy.timers.enableGlobally` asks for, is layered over.

@@ -423,6 +423,14 @@ export function parseProjectConfig(value: unknown): SerializedProjectConfig {
     ...(config.globalValues === undefined
       ? {}
       : { globalValues: record(config.globalValues, 'globalValues') as Record<string, JsonValue> }),
+    ...(config.globalSymbolValues === undefined
+      ? {}
+      : {
+          globalSymbolValues: record(config.globalSymbolValues, 'globalSymbolValues') as Record<
+            string,
+            JsonValue
+          >,
+        }),
     ...(config.fakeTimers === undefined
       ? {}
       : { fakeTimers: record(config.fakeTimers, 'fakeTimers') as Record<string, JsonValue> }),

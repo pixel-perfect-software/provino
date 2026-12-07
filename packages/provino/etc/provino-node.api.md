@@ -1049,6 +1049,7 @@ interface NeutralProject {
     readonly fakeTimers?: Readonly<Record<string, JsonValue>>;
     readonly globalSetup: readonly string[];
     readonly globalSetupArgs?: GlobalSetupArgs;
+    readonly globalSymbolValues?: Readonly<Record<string, JsonValue>>;
     readonly globalTeardown: readonly string[];
     readonly globalValues?: Readonly<Record<string, JsonValue>>;
     readonly importMetaEnv?: Readonly<Record<string, string | boolean>>;
