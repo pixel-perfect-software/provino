@@ -1,0 +1,15 @@
+{
+  "description": "`jest.setTimeout` writes `globalThis[Symbol.for('TEST_TIMEOUT_SYMBOL')]`, and each file's global carries jest-circus's state under its own `Symbol('JEST_STATE_SYMBOL')` (found by description, not registered) with `testTimeout` 5000, the default. One file calls `jest.setTimeout(12345)` at load and again inside a test; the other calls nothing, and sees neither the symbol nor the first file's value. Each file logs what a reader finds at load and in its tests. Read by `provino`'s `jest-timeout-symbols.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "file:set.log", "file:none.log"]
+  }
+}
