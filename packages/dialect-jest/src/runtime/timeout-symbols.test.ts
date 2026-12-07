@@ -84,6 +84,16 @@ describe('the Jest state and timeout symbols', () => {
     expect(state().testTimeout).toBe(5000)
   })
 
+  it('keeps what run_start copied when the symbol is written to directly afterwards', () => {
+    const { host, started } = fakeHost()
+    installJestState(host)
+    noteTimeout(host, 30000)
+    started.current = true
+    expect(state().testTimeout).toBe(30000)
+    Reflect.set(globalThis, TEST_TIMEOUT_SYMBOL, 1)
+    expect(state().testTimeout).toBe(30000)
+  })
+
   it('leaves a zero out of the state', () => {
     const { host, started } = fakeHost(7000)
     installJestState(host)
