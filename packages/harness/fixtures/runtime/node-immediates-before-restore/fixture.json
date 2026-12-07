@@ -1,0 +1,18 @@
+{
+  "description": "A file's last test queues work on Node's own immediates (`require('timers').setImmediate`, which a library such as a UI framework's `act` takes from the timers module, and the global one), and that work reads a global its `setupFiles` entry set and queues more. The test has ended when the immediates run; Jest 30.5.2's test context keeps its globals until the file's context is dropped, so every callback finds the setup file's global and the file passes. Each callback appends what it read to `immediates.log` (next to the file), so a callback that never ran shows too. `later.test.js` runs second on the same worker (`-w 1`, the files in size order): a global the first file set is gone for it (a fresh context), and the setup file's is there. Read by `provino`'s `jest-node-immediates-before-restore.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "node",
+      "setupFiles": ["<rootDir>/setup.js"]
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json", "file:immediates.log"],
+    "keepLines": "^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|^    Expected|^    Received",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
