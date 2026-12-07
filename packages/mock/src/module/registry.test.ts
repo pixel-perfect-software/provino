@@ -6,7 +6,7 @@ import { MockError, MockTypeError } from '../errors.ts'
 import { flipped, neutral } from '../internal/test-support.ts'
 import { createMockFn, isMockFunction } from '../mock-fn.ts'
 import { createMockRegistry } from '../registry.ts'
-import { build, deferredTree, jestLike, vitestLike } from './test-support.ts'
+import { build, deferredTree, jestLike, resolverBy, vitestLike } from './test-support.ts'
 
 const FROM = '/proj/test/a.test.ts'
 const FILES = { './dep': '/proj/src/dep.ts', pkg: '/proj/node_modules/pkg/index.js' }
@@ -567,6 +567,41 @@ describe('__mocks__', () => {
     const decision = registry.decide(nested, importer, 'cjs', 'pkg')
     assert.deepEqual(decision, { mocked: true, id: files.pkg })
     assert.deepEqual(registry.materialize(files.pkg), { who: 'factory' })
+  })
+
+  test('rootMockKey mock-name: requireMock from an importer of another copy gets the factory', () => {
+    const hostImporter = join(dir, 'node_modules/host/index.js')
+    const { registry } = build({
+      policy: jestLike,
+      files,
+      roots: [dir],
+      actuals,
+      resolver: resolverBy((specifier, context) =>
+        specifier === 'pkg' && context.importer === hostImporter ? nested : files[specifier],
+      ),
+    })
+    registry.register(
+      'pkg',
+      { kind: 'factory', factory: () => ({ who: 'factory' }) },
+      { from: importer },
+    )
+    assert.deepEqual(registry.mockFor('pkg', hostImporter), { who: 'factory' })
+    assert.deepEqual(registry.mockFor('pkg', importer), { who: 'factory' })
+  })
+
+  test('rootMockKey mock-name: an importer that cannot resolve the name gets the factory too', () => {
+    const { registry } = build({ policy: jestLike, files, roots: [dir], actuals })
+    registry.register(
+      'pkg',
+      { kind: 'factory', factory: () => ({ who: 'factory' }) },
+      { from: importer },
+    )
+    assert.deepEqual(registry.decideUnresolved('pkg', '/elsewhere/x.js'), {
+      mocked: true,
+      id: files.pkg,
+    })
+    registry.register('pkg', { kind: 'unmock' }, { from: importer })
+    assert.deepEqual(registry.decideUnresolved('pkg', '/elsewhere/x.js'), { mocked: false })
   })
 
   test('rootMockKey mock-name: an unmock of a root-mocked name leaves every copy real', () => {
