@@ -236,6 +236,36 @@ describe("a registration a running file's environment places", () => {
     assert.equal(task?.type === 'test' ? task.dupIndex : -1, 1)
   })
 
+  test('joined tests of one name, from two running tests, count on from the collected one', async () => {
+    const env = environment()
+    const register = (api: Parameters<Script>[0]): void => {
+      env.aim = env.refs.get('later')
+      try {
+        api.test('placeholder', () => {})
+      } finally {
+        env.aim = undefined
+      }
+    }
+    const run = await runScript(
+      (api) => {
+        api.describe('outer', () => {
+          api.test('first', () => register(api))
+          api.test('second', () => register(api))
+          api.describe('later', () => {
+            api.test('placeholder', () => {})
+          })
+        })
+      },
+      {},
+      { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
+    )
+    const joined = eventsOf(run.events, 'tasks-added').flatMap((event) => event.tasks)
+    assert.deepEqual(
+      joined.map((task) => (task.type === 'test' ? task.dupIndex : -1)),
+      [1, 2],
+    )
+  })
+
   test('the name filter and file-wide focus apply to a joined test', async () => {
     const register: Script = (api) => {
       api.describe('outer', () => {

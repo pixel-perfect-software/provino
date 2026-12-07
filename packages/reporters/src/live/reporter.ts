@@ -11,12 +11,13 @@
 
 import type {
   FileInfo,
+  FileTask,
   Reporter,
   RunSummary,
   RuntimeEventOf,
   SerializedError,
+  SuiteTask,
   TaskId,
-  TaskNode,
   TextStyle,
 } from '@provino/types'
 import { serializeError } from '../internal/serialize-error.ts'
@@ -605,10 +606,10 @@ export function createLiveReporter(
           },
           'tasks:added': (
             file: FileInfo,
-            _event: RuntimeEventOf<'tasks-added'>,
-            tree: readonly TaskNode[],
+            event: RuntimeEventOf<'tasks-added'>,
+            parents: readonly (FileTask | SuiteTask)[],
           ) => {
-            trees.added(file.fileId, tree)
+            trees.added(file.fileId, event.tasks, parents)
           },
         }),
     'task:end': (task, event) => {

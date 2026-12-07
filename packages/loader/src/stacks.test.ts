@@ -539,3 +539,45 @@ test('runnerFile: Node’s frame that resumed the runner’s own work goes with 
     uninstall()
   }
 })
+
+// The header above the frames (`header`, `ModulePolicy.stackHeader`).
+test('header: name-message writes "<name>: <message>"; engine keeps the formatter’s header', async () => {
+  const root = writeTree(CALLS)
+  const loader = await createProjectLoader(root, CONFIG, neutralPolicy.module)
+  const firstLine = (stack: unknown): string => String(stack).split('\n')[0] ?? ''
+  const uninstall = installSourceMappedStacks(loader, { header: 'name-message' })
+  try {
+    expect(firstLine(new Error('').stack)).toBe('Error: ')
+    expect(firstLine(new TypeError().stack)).toBe('TypeError: ')
+    expect(firstLine(new AggregateError([], '').stack)).toBe('AggregateError: ')
+    const renamed = new Error('m')
+    renamed.name = ''
+    expect(firstLine(renamed.stack)).toBe('Error: m')
+    const numbered = new Error('m')
+    Reflect.set(numbered, 'message', 42)
+    expect(firstLine(numbered.stack)).toBe('Error: 42')
+    // Node's coded error loses its `[ERR_X]`, as under Jest.
+    let coded: unknown
+    try {
+      join(1 as unknown as string)
+    } catch (error) {
+      coded = error
+    }
+    expect(firstLine((coded as Error).stack)).toMatch(/^TypeError: The "path" argument/)
+    const plain: { stack?: unknown } = {}
+    Error.captureStackTrace(plain)
+    expect(firstLine(plain.stack)).toBe('Error: ')
+    // A multi-line message stays whole, and the frames follow it.
+    const lines = String(new Error('a\nb').stack).split('\n')
+    expect(lines.slice(0, 2)).toEqual(['Error: a', 'b'])
+    expect(lines[2]).toMatch(/^ {4}at /)
+  } finally {
+    uninstall()
+  }
+  const engine = installSourceMappedStacks(loader)
+  try {
+    expect(firstLine(new Error('').stack)).toBe('Error')
+  } finally {
+    engine()
+  }
+})

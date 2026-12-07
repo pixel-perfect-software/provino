@@ -7,7 +7,7 @@ import type { FileInfo, RawCoverage, ReporterEvents, RunInfo, RunSummary } from 
  * The version of the blob format. A reader refuses any other: a change to a line, to the events
  * kept or to how a set is checked is a new number.
  */
-export const BLOB_FORMAT = 2
+export const BLOB_FORMAT = 3
 
 /**
  * The events a blob keeps, in no particular order: all but the ones a merge makes itself

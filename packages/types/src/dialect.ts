@@ -108,6 +108,11 @@ export interface NeutralResolution {
    * package's `exports`. Absent or empty: none.
    */
   readonly fallbackPackages?: Readonly<Record<string, string>>
+  /**
+   * Replaces the resolver's default extension alias (a `.js` specifier finds `.ts` first): each
+   * key's targets are the extensions tried for it. Absent: the default alias.
+   */
+  readonly extensionAlias?: Readonly<Record<string, readonly string[]>>
   /** Extensions whose files run as ES modules beyond `.mjs` and a module package's `.js` (Jest's `extensionsToTreatAsEsm`). */
   readonly esmExtensions?: readonly string[]
   /** An absolute path to a custom resolver module (Jest's `resolver`). */
@@ -136,11 +141,9 @@ export interface NeutralTransform {
   /** The options handed to the transformer. */
   readonly options: JsonValue
   /**
-   * The transformer checks what a hoisted mock factory references itself, so Provino's hoister
-   * checks it in the transformer's output too (Jest's `babel-jest`, whose `babel-plugin-jest-hoist`
-   * throws on an out-of-scope variable). Absent or `false`: the hoister still hoists that output,
-   * but allows any reference, as a transformer that hoists without the check does (`@swc/jest`,
-   * ts-jest).
+   * The transformer checks what a hoisted mock factory references itself (Jest's `babel-jest`).
+   * Carried but read by nothing: a hosted transformer's output runs as written, so Provino's
+   * hoister never checks it.
    */
   readonly checksMockFactories?: boolean
 }
@@ -230,6 +233,12 @@ export interface NeutralProject {
   readonly coverage?: SerializedCoverageConfig
   /** Values put on the environment's global before `setupFiles` (Jest's `globals`), as data. */
   readonly globalValues?: Readonly<Record<string, JsonValue>>
+  /**
+   * Values put on the environment's global before `setupFiles`, each under the registered symbol
+   * `Symbol.for(key)` (Jest's Node environment holds its `globalsCleanup` mode under
+   * `Symbol.for('$$jest-deletion-mode')`). Absent means none.
+   */
+  readonly globalSymbolValues?: Readonly<Record<string, JsonValue>>
   /**
    * The project's fake-timer defaults (Jest's `fakeTimers`: `now`, `doNotFake`, `timerLimit`,
    * `advanceTimers`, `legacyFakeTimers`): what every `useFakeTimers` call, and the global install
