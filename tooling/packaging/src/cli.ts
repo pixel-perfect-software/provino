@@ -1,6 +1,6 @@
 // `node tooling/packaging/src/cli.ts <command>`, through the root scripts:
 //   hygiene [--base <ref>] [--update-api] [--only <section>]…   (pnpm hygiene, hygiene:update-api)
-//   pack --out <dir>                                            (pnpm pack:all)
+//   pack --out <dir> [--only <name>]…                           (pnpm pack:all)
 //   smoke [--keep] [--no-native]                                (pnpm smoke:install)
 // Every command expects the packages to be built: the root scripts run `turbo run build` first.
 import { resolve } from 'node:path'
@@ -53,9 +53,19 @@ if (command === 'hygiene') {
   console.log(failed === 0 ? '\nhygiene: every check passed' : `\nhygiene: ${failed} problem(s)`)
   process.exitCode = failed === 0 ? 0 : 1
 } else if (command === 'pack') {
-  const { values } = parseArgs({ args: rest, options: { out: { type: 'string' } } })
+  const { values } = parseArgs({
+    args: rest,
+    options: { out: { type: 'string' }, only: { type: 'string', multiple: true } },
+  })
   if (values.out === undefined) usage('pack needs --out <dir>')
-  const packs = packAll(publicPackages(ROOT), resolve(values.out))
+  const all = publicPackages(ROOT)
+  const only = values.only ?? []
+  for (const name of only) {
+    if (!all.some((pkg) => pkg.manifest.name === name)) usage(`--only: no public package "${name}"`)
+  }
+  const wanted =
+    only.length === 0 ? all : all.filter((pkg) => only.includes(pkg.manifest.name ?? ''))
+  const packs = packAll(wanted, resolve(values.out))
   for (const packed of packs) console.log(packed.tarball)
 } else if (command === 'smoke') {
   const { values } = parseArgs({

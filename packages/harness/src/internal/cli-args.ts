@@ -204,10 +204,12 @@ export const USAGE: string = `Usage: provino-harness <command> [options]
            run [--runs 3] [--force] [--keep-tree] [--candidate provino]
                                        (Tyler's terminal) Reference runs of each subject in fresh
                 clones inside the sandbox; the probe runs first, before every repository.
-                --candidate provino (the R6 read) runs this checkout's provino bin (provino jest,
-                from source) in the same kind of clone instead, with the subject's argv less the
-                flags provino refuses, stores it as runs/<subject>/provino-<n> (--runs defaults to
-                1) and prints one parity line against reference run 1 (saved as parity.json there).
+                --candidate provino (the R6 read) packs this checkout's build (run pnpm build
+                first), installs it once under the work dir (reused while the build is the same)
+                and runs that install's provino jest in the same kind of clone instead, with the
+                subject's argv less the flags provino refuses, stores it as runs/<subject>/provino-<n>
+                (--runs defaults to 1; a stored run is kept only for the same install, and --force
+                redoes it) and prints one parity line against reference run 1 (saved as parity.json there).
                 Informational: exits 0 when the runs worked even below parity 1 (a line with WARN means
                 nothing was compared), 1 for a failed run
                 or a missing reference run or flaky.json, 2 for bad usage.

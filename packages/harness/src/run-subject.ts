@@ -146,9 +146,15 @@ export function subjectArgs(
   }
 }
 
-// Provino's bin is its TypeScript source, and its packages point their exports at `src/` under
-// this condition only (DECISIONS S1); the bench runs it the same way.
+// The workspace's `provino` bin is its TypeScript source, and its packages point their exports at
+// `src/` under this condition only (DECISIONS S1); the bench runs it the same way. A packed,
+// installed `provino` (the R6 read, D272) has a built bin and runs with no condition.
 const PROVINO_NODE_ARGS: readonly string[] = ['--conditions=provino-source']
+
+/** Whether a resolved bin is TypeScript source, which only the `provino-source` condition runs. */
+function isSourceBin(binInPackage: string): boolean {
+  return /\.[cm]?ts$/.test(binInPackage)
+}
 
 async function readOutput(
   file: string,
@@ -173,8 +179,9 @@ async function readOutput(
  * deadline (`runProcess`), so a hung run and everything it forked are ended together. Jest and
  * Vitest get their JSON reporter and the sidecar reporter by absolute path (`subjectArgs`); the
  * JSON and the console it captured are converted (`convertJest`, `convertVitest`) with `rootDir`
- * as `<root>`. Provino is its `provino` bin, run from source (DECISIONS S4), and its
- * `normalized-json` is validated and normalized (`convertProvino`). The snapshot files under
+ * as `<root>`. Provino is its `provino` bin (DECISIONS S4): the workspace's, whose bin is
+ * TypeScript, runs from source under `provino-source`; an installed, built one runs as a user's
+ * does. Its `normalized-json` is validated and normalized (`convertProvino`). The snapshot files under
  * `rootDir` are hashed after the run.
  *
  * A failing test is a result, not an error. `HARNESS_RUNNER_FAILED` when the runner can't be
@@ -192,7 +199,7 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
   // An earlier run's files in a reused `outDir` would pass for this run's if this one wrote none
   // (it failed to start, crashed or was killed first), so they go before it starts.
   await Promise.all([rm(files.raw, { force: true }), rm(files.sidecar, { force: true })])
-  const nodeArgs = provinoBin ? PROVINO_NODE_ARGS : []
+  const nodeArgs = provinoBin && isSourceBin(install.binInPackage) ? PROVINO_NODE_ARGS : []
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS
   let result: ProcessResult
   const spawned = {

@@ -7,11 +7,11 @@ import { createHash } from 'node:crypto'
 import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { test } from 'provino'
+import { expect, test } from 'provino'
 import { subjectFiles, writeSubjectFlaky } from '../corpus/files.ts'
 import { type CorpusRepo, defaultManifestPath, readCorpusManifest } from '../corpus/manifest.ts'
 import { candidateRunDir, repoPaths } from '../corpus/paths.ts'
-import { runReference } from '../corpus/run.ts'
+import { readRunMeta, runReference } from '../corpus/run.ts'
 import { fakeDeps, finished, makeRule, tempDir, writeTree } from '../corpus/test-support.ts'
 import { HarnessError } from '../errors.ts'
 import { parseCommandLine } from '../internal/cli-args.ts'
@@ -33,6 +33,14 @@ function command(...argv: string[]) {
   assert.equal(parsed.command, 'corpus')
   if (parsed.command !== 'corpus') throw new Error('unreachable')
   return parsed
+}
+
+/** What the fake `prepareCandidate` hands every `--candidate` command. */
+const FAKE_INSTALL = {
+  dir: '/work/_provino/0123456789abcdef',
+  version: '0.1.0',
+  key: '0123456789abcdef',
+  reused: false,
 }
 
 /** One status per test title, for run number `n`. */
@@ -71,6 +79,7 @@ async function setup(
   const real = { run: runProcess, resolveCorepack: async () => '/fake/corepack' }
   const env: Harness['env'] = {
     workRoot: work,
+    prepareCandidate: async () => FAKE_INSTALL,
     corpusDir,
     manifestPath: options.manifestPath ?? defaultManifestPath(),
     now: () => new Date(`${TODAY}T10:00:00Z`),
@@ -706,6 +715,97 @@ test('--candidate provino runs once by default, stores provino-1, prints the par
   assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
   assert.match(text(h.out), /have jest-extended provino #1/)
   assert.match(text(h.out), /read jest-extended provino #1/)
+})
+
+test('--candidate provino installs the packed Provino once per command, before any run, and runs every candidate from it', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  const order: string[] = []
+  const prepared: string[] = []
+  h.env.prepareCandidate = async (workRoot) => {
+    order.push('prepare')
+    prepared.push(workRoot)
+    return { ...FAKE_INSTALL, reused: true }
+  }
+  const reference = h.env.runReference
+  if (reference === undefined) throw new Error('no runReference')
+  const froms: (string | undefined)[] = []
+  h.env.runReference = (r, subject, n, runOptions) => {
+    order.push(`run ${n}`)
+    froms.push(runOptions.candidate?.from)
+    return reference(r, subject, n, runOptions)
+  }
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino', '--runs', '2'), 0, text(h.err))
+  expect(order).toEqual(['prepare', 'run 1', 'run 2'])
+  expect(prepared).toEqual([h.work])
+  expect(froms).toEqual([FAKE_INSTALL.dir, FAKE_INSTALL.dir])
+  expect(text(h.out)).toContain(
+    `reuse provino 0.1.0, packed from this checkout, in ${FAKE_INSTALL.dir}`,
+  )
+})
+
+test('--candidate provino stops before any run when the packed install cannot be made', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  h.started.length = 0
+  h.env.prepareCandidate = async () => {
+    throw new HarnessError('HARNESS_CORPUS_RUN_FAILED', 'provino has no dist: run pnpm build first')
+  }
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 1)
+  expect(text(h.err)).toContain('run pnpm build first')
+  expect(h.started).toEqual([])
+})
+
+test('a stored candidate run is kept only for the install it was made from: no key, or another, runs again', async () => {
+  const h = await setupRead()
+  assert.equal(await h.run('run', REPO), 0)
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  expect((await readRunMeta(h.paths, SUBJECT, 1, 'provino'))?.installKey).toBe(FAKE_INSTALL.key)
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  expect(text(h.out)).toMatch(/have jest-extended provino #1/)
+
+  // Another build's install: the stored run is not this build's.
+  h.env.prepareCandidate = async () => ({ ...FAKE_INSTALL, key: 'fedcba9876543210' })
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  expect(text(h.out)).toMatch(/ran {2}jest-extended provino #1/)
+  expect((await readRunMeta(h.paths, SUBJECT, 1, 'provino'))?.installKey).toBe('fedcba9876543210')
+
+  // A run made before the key was recorded has none.
+  const metaPath = path.join(candidateRunDir(h.paths, SUBJECT, 1), 'meta.json')
+  const { installKey: _gone, ...bare } = JSON.parse(await readFile(metaPath, 'utf8'))
+  await writeFile(metaPath, JSON.stringify(bare))
+  h.out.length = 0
+  assert.equal(await h.run('run', REPO, '--candidate', 'provino'), 0)
+  expect(text(h.out)).toMatch(/ran {2}jest-extended provino #1/)
+})
+
+test('--candidate provino prepares nothing until a run is about to be decided: no install record, or no reference run, never packs', async () => {
+  const none = await setupRead()
+  let prepared = 0
+  none.env.prepareCandidate = async () => {
+    prepared++
+    return FAKE_INSTALL
+  }
+  // No reference run on disk yet.
+  assert.equal(await none.run('run', REPO, '--candidate', 'provino'), 1)
+  expect(prepared).toBe(0)
+  const bare = await setup()
+  bare.env.prepareCandidate = none.env.prepareCandidate
+  // No install record for the repository.
+  assert.equal(await bare.run('run', REPO, '--candidate', 'provino'), 1)
+  expect(prepared).toBe(0)
+})
+
+test('a reference run never packs or installs Provino', async () => {
+  const h = await setup()
+  await recordInstall(h)
+  h.env.prepareCandidate = async () => {
+    throw new Error('a reference run must not prepare a candidate')
+  }
+  assert.equal(await h.run('run', REPO), 0, text(h.err))
 })
 
 test('--candidate provino counts console on its own, beside the status, message and snapshot figures', async () => {
