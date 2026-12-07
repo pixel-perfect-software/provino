@@ -1,8 +1,8 @@
 // `prepareCandidate` over a written checkout and work root, with a fake packer and a fake pnpm
 // (`fakeDeps`): nothing is packed, installed or fetched.
 import { readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
-import { setTimeout as sleep } from 'node:timers/promises'
 import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { afterAll, expect, test } from 'provino'
 import { HarnessError } from '../errors.ts'
 import { resolveRunnerPackage } from '../runner-package.ts'
@@ -50,7 +50,12 @@ const isPack = (call: Call): boolean => call.args.includes('pack')
 const isInstall = (call: Call): boolean => call.args.includes('install')
 
 /** A built package of the checkout: its source at `AFTER` and its own dist after that. */
-async function addBuilt(root: string, dir: string, name: string, extra: object = {}): Promise<void> {
+async function addBuilt(
+  root: string,
+  dir: string,
+  name: string,
+  extra: object = {},
+): Promise<void> {
   await writeTree(root, {
     [`packages/${dir}/package.json`]: JSON.stringify({
       name,
@@ -125,7 +130,7 @@ test('packs the checkout, installs provino and its Jest add-on from their tarbal
   expect(pack?.args.slice(0, 2)).toEqual([path.join(root, 'tooling/packaging/src/cli.ts'), 'pack'])
   expect(pack?.options.cwd).toBe(root)
   const pnpm = deps.calls.find(isInstall)
-  expect(pnpm?.options.cwd).toBe(install.dir)
+  expect(path.dirname(pnpm?.options.cwd ?? '')).toBe(path.dirname(install.dir))
   expect(pnpm?.args.slice(-3)).toEqual(['install', '--ignore-workspace', '--prefer-offline'])
   const manifest = JSON.parse(await readFile(path.join(install.dir, 'package.json'), 'utf8'))
   expect(manifest.dependencies).toEqual({
@@ -240,9 +245,9 @@ test('the install is made in a directory of its own and renamed to its key; two 
   expect(new Set(cwds).size).toBe(cwds.length)
   expect(await readdir(path.dirname(a.dir))).toEqual([a.key])
   for (const install of [a, b]) {
-    expect((await realpath(resolveRunnerPackage('provino', install.dir).bin)).split(path.sep)).toContain(
-      'node_modules',
-    )
+    expect(
+      (await realpath(resolveRunnerPackage('provino', install.dir).bin)).split(path.sep),
+    ).toContain('node_modules')
   }
 })
 
@@ -262,7 +267,9 @@ test('the add-on must resolve from provino, whatever hoisting pnpm is set to: in
   const [root, workRoot] = [await checkout(), await work()]
   const install = await prepareCandidate({ workRoot, deps: machine({ text: 'a' }), root, env: {} })
   expect(await readFile(path.join(install.dir, '.npmrc'), 'utf8')).toBe('hoist=false\n')
-  expect(await readFile(path.join(install.dir, 'pnpm-workspace.yaml'), 'utf8')).toBe('hoist: false\n')
+  expect(await readFile(path.join(install.dir, 'pnpm-workspace.yaml'), 'utf8')).toBe(
+    'hoist: false\n',
+  )
   const bare = machine({ text: 'b' }, finished(0), { dialect: false })
   await expect(prepareCandidate({ workRoot, deps: bare, root, env: {} })).rejects.toThrow(
     /@provino\/dialect-jest/,

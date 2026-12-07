@@ -20,6 +20,7 @@ import { HarnessError } from '../errors.ts'
 import { isRecord } from '../internal/guards.ts'
 import { resolveRunnerPackage } from '../runner-package.ts'
 import { type CorpusDeps, exitText, tailOf } from './deps.ts'
+import { sha256OfFile } from './fetch.ts'
 import { repoRoot } from './paths.ts'
 
 /**
@@ -30,8 +31,15 @@ import { repoRoot } from './paths.ts'
  */
 export const CANDIDATE_PACKAGES: readonly string[] = ['provino', '@provino/dialect-jest']
 
-/** The directory under the work root that holds the installs, one per set of tarballs. */
-const INSTALLS_DIR = '_provino'
+/** The umbrella package: it inlines every other built package. */
+const UMBRELLA = 'provino'
+
+/**
+ * The directory under the work root that holds the installs, one per set of tarballs, and the
+ * pack and build directories of a command in flight.
+ * @internal
+ */
+export const INSTALLS_DIR = '_provino'
 
 /** The file an install writes last: a directory without it is half-made and is made again. */
 const DONE_FILE = '.installed'
@@ -46,8 +54,10 @@ const STEP_TIMEOUT_MS = 600_000
 export interface CandidateInstall {
   /** The install's directory: `provino` resolves from it, under its `node_modules`. */
   readonly dir: string
-  /** `provino`'s version, as packed. */
+  /** `provino`'s version, as installed. */
   readonly version: string
+  /** The hash of the tarballs: a run records it, so a run is kept only for the build it ran. */
+  readonly key: string
   /** True when an earlier command installed the same tarballs and this one reused them. */
   readonly reused: boolean
 }
@@ -66,7 +76,7 @@ export interface PrepareCandidateOptions {
 }
 
 /** A workspace package under `packages/`: its directory and manifest. */
-interface WorkspacePackage {
+export interface WorkspacePackage {
   readonly dir: string
   readonly name: string
   readonly version: string
@@ -131,22 +141,35 @@ function isBuildInput(file: string): boolean {
 }
 
 /**
- * Every published package with a build must have a `dist` no older than its `src`: `provino`
- * inlines the engine packages, so a stale one would run old code under the new code's name.
+ * Every published package with a build must have a `dist` no older than its `src`, and `provino`'s
+ * `dist` no older than the `src` of any built package, private ones too (`@provino/api`): it inlines
+ * the engine packages, so a stale one would run old code under the new code's name.
  * @internal
  */
-export async function staleBuilds(root: string): Promise<string[]> {
+export async function staleBuilds(
+  root: string,
+  packages?: readonly WorkspacePackage[],
+): Promise<string[]> {
   const problems: string[] = []
-  for (const pkg of await workspacePackages(root)) {
-    if (!pkg.published || !pkg.built) continue
+  const all = packages ?? (await workspacePackages(root))
+  const built = all.filter((pkg) => pkg.built)
+  const olderThan = async (pkg: WorkspacePackage, dist: number, by: WorkspacePackage) => {
+    const src = await newest(path.join(by.dir, 'src'), isBuildInput)
+    if (src !== undefined && src.ms > dist) {
+      const problem = `${pkg.name}'s dist is older than ${path.relative(root, src.file)}`
+      if (!problems.includes(problem)) problems.push(problem)
+    }
+  }
+  for (const pkg of built) {
+    if (!pkg.published) continue
     const dist = await newest(path.join(pkg.dir, 'dist'), () => true)
     if (dist === undefined) {
       problems.push(`${pkg.name} has no dist`)
       continue
     }
-    const src = await newest(path.join(pkg.dir, 'src'), isBuildInput)
-    if (src !== undefined && src.ms > dist.ms) {
-      problems.push(`${pkg.name}'s dist is older than ${path.relative(root, src.file)}`)
+    await olderThan(pkg, dist.ms, pkg)
+    if (pkg.name === UMBRELLA) {
+      for (const other of built) await olderThan(pkg, dist.ms, other)
     }
   }
   return problems
@@ -155,12 +178,6 @@ export async function staleBuilds(root: string): Promise<string[]> {
 /** `pnpm pack`'s file name for a package: `@scope/name` becomes `scope-name-<version>.tgz`. */
 function tarballName(name: string, version: string): string {
   return `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`
-}
-
-async function sha256(file: string): Promise<string> {
-  return createHash('sha256')
-    .update(await readFile(file))
-    .digest('hex')
 }
 
 /** pnpm as the running `pnpm` script named it, else the one on `PATH` (as the install smoke does). */
@@ -173,12 +190,24 @@ function pnpmCommand(env: NodeJS.ProcessEnv): { command: string; prefix: string[
 }
 
 /**
- * Packs this checkout's built packages (`pnpm pack:all`'s packer, without its build) and installs
- * `CANDIDATE_PACKAGES` from their tarballs into `<work>/_provino/<key>/` with pnpm, outside any
- * workspace, as `pnpm smoke:install` installs them; `key` is a hash of the tarballs, so a repeat
- * read of the same build reuses the install. Refuses, before it packs, a build that is missing or
- * older than its sources: run `pnpm build` first. The install needs the registry (or pnpm's store)
- * for Provino's third-party dependencies, so it runs here, outside the sandbox.
+ * The install's pnpm settings: no hoisting at all (in both places pnpm reads settings from), as
+ * `pnpm smoke:install`'s Jest case, so the add-on reaches `provino` as a user's project gives it
+ * and not through a hoisted copy that a user's own hoist setting may not make.
+ */
+const NO_HOIST: Readonly<Record<string, string>> = {
+  '.npmrc': 'hoist=false\n',
+  'pnpm-workspace.yaml': 'hoist: false\n',
+}
+
+/**
+ * Packs this checkout's built packages (`pnpm pack:all`'s packer, only the two it needs, without its
+ * build) and installs `CANDIDATE_PACKAGES` from their tarballs into `<work>/_provino/<key>/` with
+ * pnpm, outside any workspace, as `pnpm smoke:install` installs them; `key` is a hash of the
+ * tarballs, so a repeat read of the same build reuses the install. The install is made in a
+ * directory of its own and renamed to `<key>`, so a second command never removes it from under the
+ * first. Refuses, before it packs, a build that is missing or older than its sources: run
+ * `pnpm build` first. The install needs the registry (or pnpm's store) for Provino's third-party
+ * dependencies, so it runs here, outside the sandbox.
  * @internal
  */
 export async function prepareCandidate(
@@ -186,13 +215,13 @@ export async function prepareCandidate(
 ): Promise<CandidateInstall> {
   const root = options.root ?? repoRoot()
   const env = options.env ?? process.env
-  const stale = await staleBuilds(root)
+  const packages = await workspacePackages(root)
+  const stale = await staleBuilds(root, packages)
   if (stale.length > 0) {
     throw failed(
       `the R6 read runs Provino packed from this checkout's build, which is missing or stale (${stale.join('; ')}): run pnpm build first (pnpm build --force if the sources were only touched)`,
     )
   }
-  const packages = await workspacePackages(root)
   const wanted = CANDIDATE_PACKAGES.map((name) => {
     const pkg = packages.find((candidate) => candidate.name === name)
     if (pkg === undefined) throw failed(`${root} has no package ${name} to pack`)
@@ -202,10 +231,17 @@ export async function prepareCandidate(
   const installs = path.join(options.workRoot, INSTALLS_DIR)
   await mkdir(installs, { recursive: true })
   const packDir = await mkdtemp(path.join(installs, 'pack-'))
+  const building = await mkdtemp(path.join(installs, 'build-'))
   try {
     const packed = await options.deps.run(
       process.execPath,
-      [path.join(root, 'tooling', 'packaging', 'src', 'cli.ts'), 'pack', '--out', packDir],
+      [
+        path.join(root, 'tooling', 'packaging', 'src', 'cli.ts'),
+        'pack',
+        ...CANDIDATE_PACKAGES.flatMap((name) => ['--only', name]),
+        '--out',
+        packDir,
+      ],
       { cwd: root, env, timeoutMs: STEP_TIMEOUT_MS, tailChars: 3_000 },
     )
     if (packed.exitCode !== 0 || packed.timedOut) {
@@ -215,61 +251,95 @@ export async function prepareCandidate(
     for (const pkg of wanted) {
       const file = path.join(packDir, tarballName(pkg.name, pkg.version))
       if (!existsSync(file)) throw failed(`packing wrote no ${path.basename(file)} for ${pkg.name}`)
-      tarballs.push({ name: pkg.name, file, sha: await sha256(file) })
+      tarballs.push({ name: pkg.name, file, sha: await sha256OfFile(file) })
     }
     const key = createHash('sha256')
       .update(tarballs.map((tarball) => `${tarball.name}\0${tarball.sha}\n`).join(''))
       .digest('hex')
       .slice(0, 16)
     const dir = path.join(installs, key)
-    const version = wanted[0]?.version ?? ''
-    if (existsSync(path.join(dir, DONE_FILE))) {
-      await checkInstall(dir)
-      return { dir, version, reused: true }
-    }
 
-    // A half-made install (a signal, a failed pnpm) is made again from nothing.
-    await rm(dir, { recursive: true, force: true })
-    await mkdir(path.join(dir, 'tarballs'), { recursive: true })
+    const existing = await finishedInstall(dir)
+    if (existing !== undefined) return { dir, version: existing, key, reused: true }
+
+    await mkdir(path.join(building, 'tarballs'), { recursive: true })
     const dependencies: Record<string, string> = {}
     for (const tarball of tarballs) {
-      const target = path.join(dir, 'tarballs', path.basename(tarball.file))
+      const target = path.join(building, 'tarballs', path.basename(tarball.file))
       await rename(tarball.file, target)
       dependencies[tarball.name] = `file:./tarballs/${path.basename(target)}`
     }
     await writeFile(
-      path.join(dir, 'package.json'),
+      path.join(building, 'package.json'),
       `${JSON.stringify({ name: 'provino-r6-read', private: true, dependencies }, null, 2)}\n`,
     )
+    for (const [name, text] of Object.entries(NO_HOIST)) {
+      await writeFile(path.join(building, name), text)
+    }
     const { command, prefix } = pnpmCommand(env)
     const installed = await options.deps.run(
       command,
       [...prefix, 'install', '--ignore-workspace', '--prefer-offline'],
-      { cwd: dir, env, timeoutMs: STEP_TIMEOUT_MS, tailChars: 3_000 },
+      { cwd: building, env, timeoutMs: STEP_TIMEOUT_MS, tailChars: 3_000 },
     )
     if (installed.exitCode !== 0 || installed.timedOut) {
       throw failed(
-        `installing the packed Provino in ${dir} ${exitText(installed)}:\n${tailOf(installed, 1500)}`,
+        `installing the packed Provino in ${building} ${exitText(installed)}:\n${tailOf(installed, 1500)}`,
       )
     }
-    await checkInstall(dir)
-    await writeFile(
-      path.join(dir, DONE_FILE),
-      `${tarballs.map((t) => `${t.sha}  ${path.basename(t.file)}`).join('\n')}\n`,
-    )
-    return { dir, version, reused: false }
+    await writeFile(path.join(building, DONE_FILE), '')
+    // A broken earlier install is replaced; one another command finished meanwhile is kept.
+    if ((await finishedInstall(dir)) === undefined) {
+      await rm(dir, { recursive: true, force: true })
+      await rename(building, dir).catch((error: unknown) => {
+        if (!isRenameRace(error)) throw error
+      })
+    }
+    return { dir, version: await checkInstall(dir), key, reused: false }
   } finally {
     await rm(packDir, { recursive: true, force: true })
+    await rm(building, { recursive: true, force: true })
+  }
+}
+
+/** A rename onto a directory another command put there first. */
+function isRenameRace(error: unknown): boolean {
+  const code = isRecord(error) ? error.code : undefined
+  return code === 'ENOTEMPTY' || code === 'EEXIST'
+}
+
+/** The version of a finished install in `dir`, or undefined when it is missing, half-made or broken. */
+async function finishedInstall(dir: string): Promise<string | undefined> {
+  if (!existsSync(path.join(dir, DONE_FILE))) return undefined
+  try {
+    return await checkInstall(dir)
+  } catch {
+    return undefined
+  }
+}
+
+/** The nearest `node_modules/<name>/package.json` at or above `from`, as Node's lookup walks. */
+function findInstalled(name: string, from: string): string | undefined {
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    const manifest = path.join(dir, 'node_modules', name, 'package.json')
+    if (existsSync(manifest)) return manifest
+    if (path.dirname(dir) === dir) return undefined
   }
 }
 
 /**
- * The install's `provino` resolves from `dir` to a built bin whose real path has a
- * `node_modules` segment, which is what the read is for.
+ * The install's `provino` resolves from `dir` to a built bin whose real path has a `node_modules`
+ * segment, which is what the read is for, and the Jest add-on resolves from that real path (found
+ * by the lookup, as the add-on's `exports` hold no `package.json`). Returns `provino`'s version.
  */
-async function checkInstall(dir: string): Promise<void> {
-  const bin = await realpath(resolveRunnerPackage('provino', dir).bin)
+async function checkInstall(dir: string): Promise<string> {
+  const provino = resolveRunnerPackage('provino', dir)
+  const bin = await realpath(provino.bin)
   if (!bin.split(path.sep).includes('node_modules')) {
     throw failed(`the installed provino's bin ${bin} is not under node_modules`)
   }
+  if (findInstalled('@provino/dialect-jest', path.dirname(bin)) === undefined) {
+    throw failed(`@provino/dialect-jest does not resolve from the installed provino (${bin})`)
+  }
+  return provino.version
 }

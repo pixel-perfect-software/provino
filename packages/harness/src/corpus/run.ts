@@ -85,6 +85,8 @@ export interface RunMeta {
   /** The normalization rules that changed any text in this run. */
   readonly fired: readonly string[]
   readonly sidecar: SidecarCheck
+  /** A candidate run: the install key (the tarballs' hash) of the Provino it ran. */
+  readonly installKey?: string
 }
 
 /**
@@ -104,9 +106,10 @@ export interface RunReferenceOptions {
    * Run Provino's bin (`provino jest`) over the subject instead of its own runner (the R6 read):
    * in `provino-<n>`, beside the reference runs, with the subject's `argv` less
    * `provinoRefuses`. `from` is where the bin is resolved from: the packed, installed Provino
-   * `prepareCandidate` made (D272), so it runs built, from under `node_modules`.
+   * `prepareCandidate` made (D272), so it runs built, from under `node_modules`; `key` is that
+   * install's, recorded in the run's meta.
    */
-  readonly candidate?: { readonly from: string }
+  readonly candidate?: { readonly from: string; readonly key: string }
   /** The command-line parser that says what `provino jest` refuses (tests only). Default: the Jest dialect's. */
   readonly parseCli?: typeof parseJestCli
   /**
@@ -661,6 +664,7 @@ export async function runReference(
       statuses: statusCounts(result.run),
       fired: [...fired].toSorted(),
       sidecar,
+      ...(candidate === undefined ? {} : { installKey: candidate.key }),
     }
     await writeFile(path.join(dir, 'run.json'), `${JSON.stringify(result.run)}\n`)
     await writeFile(path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`)
@@ -757,6 +761,7 @@ function asRunMeta(value: Record<string, unknown>): RunMeta | undefined {
       withConsole: sidecar.withConsole,
       missing: sidecar.missing.filter((file): file is string => typeof file === 'string'),
     },
+    ...(typeof value.installKey === 'string' ? { installKey: value.installKey } : {}),
   }
 }
 

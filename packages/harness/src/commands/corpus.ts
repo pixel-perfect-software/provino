@@ -4,7 +4,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { NormalizedRun } from '@provino/types'
-import { type CandidateInstall, prepareCandidate } from '../corpus/candidate.ts'
+import { type CandidateInstall, INSTALLS_DIR, prepareCandidate } from '../corpus/candidate.ts'
 import { type CorpusDeps, defaultDeps } from '../corpus/deps.ts'
 import { digestFile, type FetchResult, fetchRepo } from '../corpus/fetch.ts'
 import {
@@ -32,13 +32,14 @@ import {
   selectRepos,
   selectSubjects,
 } from '../corpus/manifest.ts'
-import { corpusWorkRoot, repoPaths } from '../corpus/paths.ts'
+import { corpusWorkRoot, type RepoPaths, repoPaths } from '../corpus/paths.ts'
 import { pinManifest } from '../corpus/pin.ts'
 import { candidateParity, REFERENCE_RUN } from '../corpus/r6-read.ts'
 import {
   cloneUnsupportedReason,
   hasRun,
   listRuns,
+  type RunKind,
   type RunMeta,
   readRunMeta,
   runFile,
@@ -285,6 +286,18 @@ async function requireProbe(io: CommandIo, env: CorpusEnvironment): Promise<void
   for (const line of verdict.lines) io.out(`  ${line}\n`)
 }
 
+/** A finished run, which for a candidate run was made from the install with this key. */
+async function hasCurrentRun(
+  paths: RepoPaths,
+  subjectId: string,
+  n: number,
+  kind: RunKind,
+  installKey: string | undefined,
+): Promise<boolean> {
+  if (installKey === undefined) return hasRun(paths, subjectId, n, kind)
+  return (await readRunMeta(paths, subjectId, n, kind))?.installKey === installKey
+}
+
 /** The selected subjects, grouped by their repository, in manifest order. */
 function subjectsByRepo(
   manifest: CorpusManifest,
@@ -315,20 +328,19 @@ async function run(
       `WARNING: ${env.workRoot} cannot clone a tree (${noClone}), so every run copies every byte of its repository's node_modules: 10 to 50 times slower than a clone. Point PROVINO_CORPUS_DIR at an APFS volume to avoid it.\n`,
     )
   }
-  // The read runs a packed, installed Provino (D272): packed and installed here, once, outside the
-  // sandbox (the install reaches the registry), before any sandboxed run starts.
-  let candidate: CandidateInstall | undefined
-  if (command.candidate !== undefined) {
-    try {
-      candidate = await env.prepareCandidate(env.workRoot, env.deps)
-    } catch (error) {
-      if (!(error instanceof HarnessError)) throw error
-      io.err(`${failureText(error)}\n`)
-      return 1
-    }
-    io.out(
-      `${candidate.reused ? 'reuse' : 'installed'} provino ${candidate.version}, packed from this checkout, in ${candidate.dir}\n`,
-    )
+  // The read runs a packed, installed Provino (D272): packed and installed once, outside the
+  // sandbox (the install reaches the registry), before the first sandboxed run, and only when a run
+  // is to be decided: a subject that is skipped or refused never packs. A stored run is kept only
+  // for the install it was made from, so the decision needs the install's key.
+  let prepared: Promise<CandidateInstall> | undefined
+  const prepare = (): Promise<CandidateInstall> => {
+    prepared ??= env.prepareCandidate(env.workRoot, env.deps).then((install) => {
+      io.out(
+        `${install.reused ? 'reuse' : 'installed'} provino ${install.version}, packed from this checkout, in ${install.dir}\n`,
+      )
+      return install
+    })
+    return prepared
   }
   let failures = 0
   for (const { repo, subjects } of subjectsByRepo(manifest, command)) {
@@ -344,7 +356,7 @@ async function run(
     if (record.offline === undefined)
       io.out(`note ${repo.id}: the offline re-install has not been verified\n`)
     for (const subject of subjects) {
-      const kind = candidate === undefined ? 'reference' : 'provino'
+      const kind = command.candidate === undefined ? 'reference' : 'provino'
       const label = kind === 'provino' ? `provino #` : '#'
       if (kind === 'provino') {
         if (subject.runner !== 'jest') {
@@ -372,8 +384,18 @@ async function run(
           continue
         }
       }
+      let candidate: CandidateInstall | undefined
+      if (kind === 'provino') {
+        try {
+          candidate = await prepare()
+        } catch (error) {
+          if (!(error instanceof HarnessError)) throw error
+          io.err(`${failureText(error)}\n`)
+          return 1
+        }
+      }
       for (let n = 1; n <= command.runs; n++) {
-        if (!command.force && (await hasRun(paths, subject.id, n, kind))) {
+        if (!command.force && (await hasCurrentRun(paths, subject.id, n, kind, candidate?.key))) {
           io.out(`have ${subject.id} ${label}${n}\n`)
         } else {
           try {
@@ -381,7 +403,9 @@ async function run(
               workRoot: env.workRoot,
               deps: env.deps,
               keepTree: command.keepTree,
-              ...(candidate === undefined ? {} : { candidate: { from: candidate.dir } }),
+              ...(candidate === undefined
+                ? {}
+                : { candidate: { from: candidate.dir, key: candidate.key } }),
             })
             io.out(
               `ran  ${subject.id} ${label}${n}: ${meta.tests} tests (${countList(meta.statuses)}), run ${seconds(meta.runMs)}, prepare ${seconds(meta.prepareMs)}, sidecar ${meta.sidecar.missing.length === 0 ? 'ok' : `MISSING ${meta.sidecar.missing.length}`} (local)\n`,
@@ -606,6 +630,11 @@ async function clean(
   io: CommandIo,
   env: CorpusEnvironment,
 ): Promise<number> {
+  // The packed Provino installs (and a command's leftover pack and build directories) belong to the
+  // work root, not to a repository: --everything removes them with the rest.
+  if (command.everything) {
+    await rm(path.join(env.workRoot, INSTALLS_DIR), { recursive: true, force: true })
+  }
   return each(
     repos,
     io,
