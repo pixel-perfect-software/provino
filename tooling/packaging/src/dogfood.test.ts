@@ -235,7 +235,11 @@ describe('testWorkerExecArgv', () => {
 
   it("is the flag provino's test support passes to its bin children (it repeats it: a package test cannot import tooling)", () => {
     const support = readFileSync(join(ROOT, 'packages/provino/test/support.ts'), 'utf8')
-    expect(support).toContain(`const WASM_CODE_GC_OFF = '${NODE_24_WASM_FLAG}'`)
+    // The constant `binArgv` passes: a comment naming the flag would not do.
+    assert.ok(
+      support.includes(`const WASM_CODE_GC_OFF = '${NODE_24_WASM_FLAG}'`),
+      'packages/provino/test/support.ts holds NODE_24_WASM_FLAG',
+    )
   })
 
   it("is what the shared config gives this Node's test workers", () => {

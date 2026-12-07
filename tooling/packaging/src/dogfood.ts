@@ -107,7 +107,7 @@ export const CONDITIONS_FLAG: string = `--conditions=${SHARED_CONFIG_VALUES.reso
  * stripper's, once per isolate. Node refuses the flag in `NODE_OPTIONS`, so it goes in the
  * workers' `execArgv`. Drop it once a 24.x release carries the backport.
  */
-const NODE_24_WASM_FLAG = '--no-wasm-code-gc'
+export const NODE_24_WASM_FLAG = '--no-wasm-code-gc'
 
 /**
  * The `execArgv` of this repo's test workers on Node `nodeVersion`: `CONDITIONS_FLAG` (D206), and

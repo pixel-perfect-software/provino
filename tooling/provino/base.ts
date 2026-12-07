@@ -4,9 +4,10 @@
 // the config types serves every package.
 //
 // The config has two parts because a project may not set the run's keys (`execArgv`, `maxWorkers`:
-// `CONFIG_UNKNOWN_KEY`): `packageProject` is what a project holds, `runValues` what only a top-level
-// config holds. A package's own config is both; `all.config.ts` (`pnpm test:provino`) lists each
-// package's `packageProject` as an inline project and sets `runValues` once at its own top level.
+// `CONFIG_UNKNOWN_KEY`): `packageProject` is what a project holds, `runValues` (`dogfood.ts`) what
+// only a top-level config holds. A package's own config is both; `all.config.ts`
+// (`pnpm test:provino`) lists each package's `packageProject` as an inline project and sets
+// `runValues` once at its own top level.
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type ProvinoConfig } from 'provino-runner/config'
@@ -16,9 +17,6 @@ import {
   runValues,
   SHARED_CONFIG_VALUES,
 } from '../packaging/src/dogfood.ts'
-
-// What only a run's top-level config holds: `dogfood.ts`, where its test can import it.
-export { runValues }
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 

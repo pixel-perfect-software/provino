@@ -11,8 +11,8 @@
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type ProvinoConfig } from 'provino-runner/config'
-import { migratedDirs } from '../packaging/src/dogfood.ts'
-import { packageProject, runValues } from './base.ts'
+import { migratedDirs, runValues } from '../packaging/src/dogfood.ts'
+import { packageProject } from './base.ts'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const dirs = migratedDirs(ROOT)
