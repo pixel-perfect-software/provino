@@ -90,29 +90,74 @@ module.exports = {
 }
 `
 
+/** The project's transform: `gs.cjs` under `root` takes every `.gs` file. */
+function gsTransform(root: string): Partial<SerializedLoaderConfig> {
+  return {
+    transform: {
+      rules: [
+        {
+          pattern: '\\.gs$',
+          transformer: { module: join(root, 'gs.cjs'), export: 'default' },
+          options: {},
+        },
+      ],
+      ignorePatterns: [],
+      config: {},
+      hoistedMarkers: [],
+    },
+  }
+}
+
 test('the project’s own transformer runs a file it matches', async () => {
   const root = writeTree({ 'gs.cjs': GS, 'setup.gs': 'from the transformer\n' })
   const loader = await createCoordinatorLoader(
     root,
-    config({
-      transform: {
-        rules: [
-          {
-            pattern: '\\.gs$',
-            transformer: { module: join(root, 'gs.cjs'), export: 'default' },
-            options: {},
-          },
-        ],
-        ignorePatterns: [],
-        config: {},
-        hoistedMarkers: [],
-      },
-    }),
+    config(gsTransform(root)),
     neutralPolicy.module,
   )
-  const module = await loader.import<{ default: Setup }>(join(root, 'setup.gs'))
-  assert.equal(module.default(), 'from the transformer')
-  loader.dispose()
+  try {
+    const module = await loader.import<{ default: Setup }>(join(root, 'setup.gs'))
+    assert.equal(module.default(), 'from the transformer')
+  } finally {
+    loader.dispose()
+  }
+})
+
+/** Runs `check` with a loader whose transformer sets a stack formatter as it loads, then puts `Error` back. */
+async function withFormatterTransformer(
+  realm: 'test' | 'runner' | undefined,
+  check: () => void,
+): Promise<void> {
+  const before = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+  const root = writeTree({
+    'gs.cjs': `Error.prepareStackTrace = () => 'from the transformer'\n${GS}`,
+  })
+  let loader: CoordinatorLoader | undefined
+  try {
+    loader = await createCoordinatorLoader(
+      root,
+      config(gsTransform(root)),
+      neutralPolicy.module,
+      realm === undefined ? {} : { realm },
+    )
+    check()
+  } finally {
+    loader?.dispose()
+    if (before === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
+    else Object.defineProperty(Error, 'prepareStackTrace', before)
+  }
+}
+
+test('a transformer’s stack formatter stays: the coordinator is the runner’s own process, as Jest’s global setup is', async () => {
+  await withFormatterTransformer(undefined, () => {
+    assert.equal(new Error('x').stack, 'from the transformer')
+  })
+})
+
+test('a worker’s environment loader (realm test) keeps a transformer’s stack formatter out', async () => {
+  await withFormatterTransformer('test', () => {
+    assert.notEqual(new Error('x').stack, 'from the transformer')
+  })
 })
 
 test('a module imported twice is evaluated once, and a module that throws rejects with its error', async () => {

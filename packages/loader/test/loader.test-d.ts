@@ -12,6 +12,7 @@ import {
   type ProjectLoaderOptions,
   type ReevaluateKey,
   reevaluatesExternals,
+  resetTransformerStackFormatter,
   type StackOptions,
 } from '@provino/loader'
 import {
@@ -122,8 +123,15 @@ expectTypeOf<
 >().toEqualTypeOf<SerializedLoaderConfig>()
 expectTypeOf<Parameters<typeof createCoordinatorLoader>[2]>().toEqualTypeOf<ModulePolicy>()
 expectTypeOf<Parameters<typeof createCoordinatorLoader>[3]>().toEqualTypeOf<
-  { readonly coverage?: ProjectCoverage } | undefined
+  { readonly coverage?: ProjectCoverage; readonly realm?: 'test' | 'runner' } | undefined
 >()
+// Where what a loader loads runs: a worker's environment loader is the test's realm.
+void createCoordinatorLoader('/repo', loaderConfig, modulePolicy, { realm: 'test' })
+// @ts-expect-error a realm is 'test' or 'runner'
+void createCoordinatorLoader('/repo', loaderConfig, modulePolicy, { realm: 'worker' })
+expectTypeOf<ProjectLoaderOptions['realm']>().toEqualTypeOf<'test' | 'runner' | undefined>()
+expectTypeOf(resetTransformerStackFormatter).parameters.toEqualTypeOf<[installed: unknown]>()
+expectTypeOf(resetTransformerStackFormatter).returns.toEqualTypeOf<void>()
 expectTypeOf(createCoordinatorLoader).returns.toEqualTypeOf<Promise<CoordinatorLoader>>()
 declare const coordinator: CoordinatorLoader
 expectTypeOf(coordinator.import<{ default: () => void }>('/setup.ts')).toEqualTypeOf<
