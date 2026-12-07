@@ -60,6 +60,8 @@ export interface ReevaluateState {
  * plus what reaches it since (`members`): what joins once the file has asked about an external
  * waits in `pending` for the next file (`promoteLearned`). So a file never holds a package's
  * native copy beside its own, and a package is never per file in one file and shared in the next.
+ * The exception is a sibling a run-time load joins (`joinRuntimeSibling`): it is a member at once
+ * when the running file has not loaded it yet, whatever the file asked about before.
  */
 export interface PerFileGraph {
   /** Each indexed file's targets (files only, each once), set once per worker. */
@@ -71,7 +73,10 @@ export interface PerFileGraph {
    * externals, and the user modules a closure went through that are only loaded per file.
    */
   readonly members: Set<string>
-  /** What joined once the running file had asked about an external: members from the next file. */
+  /**
+   * What joined once the running file had asked about an external: members from the next file
+   * (a sibling a run-time load joins waits here only when the file already holds its copy).
+   */
   readonly pending: Set<string>
   /**
    * The join's candidates: files a file of the set reaches downward that are not in it (and that
@@ -149,6 +154,7 @@ export interface DynamicRefusal {
 
 const NO_TARGETS: readonly string[] = []
 const NO_REFUSALS: readonly DynamicRefusal[] = []
+const EMPTY: ReadonlySet<string> = new Set()
 
 function importersOf(graph: PerFileGraph, path: string): Importers {
   let importers = graph.importers.get(path)
@@ -444,6 +450,45 @@ export function settlePerFile(
   const refusals: DynamicRefusal[] = []
   joinProbed(graph, keep, refusals)
   return refusals.length === 0 ? NO_REFUSALS : refusals
+}
+
+/**
+ * A run-time load (a computed `require` or `import()`) by `importer` of `path`, an edge the static
+ * scan could not follow: when `importer` is in the set and `path` is an evaluable file of its own
+ * package, `path` joins the set (in `members` when `effective`, else in `pending`), with what
+ * reaches it. Jest evaluates every file of a package per test file, so a package's per-file module
+ * that loads a sibling by a computed path (`name + '/src/Plugin.js'`) gets that file's copy; shared,
+ * state the sibling keeps (a cache that says the package has initialised) would split from the
+ * per-file objects beside it. Only the file the edge loads joins, never the rest of its package, and
+ * never a file of another package (a computed `require` of a dependency, which a shared package may
+ * load too). Nothing for an importer the scan reads whole: every edge it has is in the graph.
+ *
+ * The join keeps the region rule's two refusals (D132: no upward cascade): a sibling a shared
+ * importer loads natively stays shared (else that importer, and what imports it, would turn per
+ * file by the reach rule), and so does one a dynamic file outside the set could load (else the file
+ * would hold that file's native copy beside its own), which is returned for the caller to report.
+ */
+export function joinRuntimeSibling(
+  graph: PerFileGraph,
+  importer: string,
+  path: string,
+  effective: boolean,
+  keep: (path: string) => boolean,
+  index: (path: string) => void,
+): DynamicRefusal | null {
+  if (!graph.dynamic.has(importer) || !graph.members.has(importer)) return null
+  if (graph.members.has(path) || !candidate(path, keep)) return null
+  if (!effective && graph.pending.has(path)) return null
+  const dir = packageDirOf(importer)
+  if (dir === null || packageDirOf(path) !== dir) return null
+  // A static edge: the set's own rules decide it.
+  if ((graph.edges.get(importer) ?? NO_TARGETS).includes(path)) return null
+  if (sharedImporters(graph, path) > 0) return null
+  const loader = dynamicLoaders(graph, path, EMPTY)[0]
+  if (loader !== undefined) return { target: path, dynamic: loader }
+  index(path)
+  joinSet(graph, path, effective, keep)
+  return null
 }
 
 /** Makes what joined while the last file ran a member: called as a file's registry is created. */

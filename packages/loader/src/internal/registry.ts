@@ -38,6 +38,7 @@ import {
   mappedReach,
   mockedReach,
   noteInlined,
+  noteRuntimeLoad,
   packageClosure,
   servedReach,
 } from './inline.ts'
@@ -652,6 +653,7 @@ export class Registry {
       throw error
     }
     if (mocked !== REAL) return (await this.#settleFor(mocked, specifier, 'async')) as object
+    this.#noteRuntimeLoad(importer, target)
     const found = this.#maybeInline(target as Found)
     if (found.kind !== 'user') return this.#externalAsync(found)
     this.#noteLoad(importer, found.id)
@@ -677,6 +679,7 @@ export class Registry {
       }
       return mocked
     }
+    this.#noteRuntimeLoad(importer, target)
     const found = this.#maybeInline(target as Found)
     if (found.kind !== 'user') return this.#requireExternal(found)
     // A target the record linked is an edge the closure walk follows already.
@@ -857,6 +860,28 @@ export class Registry {
       throw error
     }
     return false
+  }
+
+  /**
+   * A load by `importer` that may be one the static scan could not follow: a per-file module's
+   * computed `require` of a file of its own package makes that file per file too (`noteRuntimeLoad`).
+   * In the file now, unless the file has already answered for it (it then keeps that copy). Any
+   * other load pays one `Set` lookup: an importer the scan reads whole is not in `dynamic`.
+   */
+  #noteRuntimeLoad(importer: string, target: Target): void {
+    if (!this.#reevaluates || target.kind !== 'external') return
+    const state = this.#state
+    const perFile = state.reevaluate.perFile
+    if (!perFile.dynamic.has(importer) || !perFile.members.has(importer)) return
+    noteRuntimeLoad(
+      state.inline,
+      state.options,
+      state.reevaluate,
+      state.perFileSources,
+      importer,
+      target.path,
+      this.#memory.get(this.#instances)?.has(target.path) !== true,
+    )
   }
 
   /** Whether the external at `path` is inlined for the instance map in play (`#maybeInline`). */

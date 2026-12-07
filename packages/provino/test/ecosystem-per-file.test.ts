@@ -4,6 +4,9 @@
 // reaches through a re-export, so the registry is evaluated per file with it, and the entry is
 // registered once in each of three files on one worker. A dependency it shares with a package
 // that reads nothing per file stays shared per worker: the one declared difference.
+// A module of a per-file package that requires a sibling file of its own package by a computed
+// path gets that file's copy of the sibling too (`ecosystem/per-file-dynamic-sibling`), so state the
+// sibling keeps never splits from the per-file objects beside it.
 // B23f (D149 as amended): a package whose load adds or replaces a key of the global is evaluated
 // per file from the next file on (`module.reevaluatePatchingExternals`), since the environment's
 // restore takes the key away after each file and a shared copy never writes it again
@@ -38,6 +41,11 @@ describe('packages evaluated per file take what only they import (D132), against
 
   it('ecosystem/per-file-registry-cycle: a registry whose files import each other is per file with the plugin', async () => {
     const id = 'ecosystem/per-file-registry-cycle'
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
+  })
+
+  it('ecosystem/per-file-dynamic-sibling: a file a per-file module requires by a computed path of its own package is per file too', async () => {
+    const id = 'ecosystem/per-file-dynamic-sibling'
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 })
