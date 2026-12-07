@@ -128,6 +128,37 @@ describe('vmThisContext outer', () => {
     )
   })
 
+  it("shares the worker's Buffer, ArrayBuffer and Uint8Array, and its error classes take the worker's errors", async () => {
+    const root = writeTree()
+    const { required } = await loadFile(root, loaderFor(root, 'outer'))
+    const vm = required.bare
+    expect(vm.runInThisContext('Uint8Array')).toBe(Uint8Array)
+    expect(vm.runInThisContext('ArrayBuffer')).toBe(ArrayBuffer)
+    expect(vm.runInThisContext('Buffer')).toBe(Buffer)
+    expect(vm.runInThisContext('new Uint8Array(1)')).toBeInstanceOf(Uint8Array)
+    // The other typed arrays and the error classes stay the context's own, as in Jest.
+    expect(vm.runInThisContext('Int32Array')).not.toBe(Int32Array)
+    expect(vm.runInThisContext('Error')).not.toBe(Error)
+    const check = vm.runInThisContext(
+      '(function (v) { return [v instanceof Error, v instanceof TypeError, v instanceof RangeError] })',
+    ) as (value: unknown) => readonly boolean[]
+    expect(check(new TypeError('worker'))).toEqual([true, true, false])
+    expect(check(new RangeError('worker'))).toEqual([true, false, true])
+    expect(check({})).toEqual([false, false, false])
+    // Its own errors are still its own classes', and a subclass it declares takes no worker error.
+    expect(
+      vm.runInThisContext(
+        '(() => { try { null.x } catch (e) { return [e instanceof Error, e instanceof TypeError] } })()',
+      ),
+    ).toEqual([true, true])
+    const subclass = vm.runInThisContext(
+      '(function (v) { class Own extends Error {} return [new Own() instanceof Error, v instanceof Own] })',
+    ) as (value: unknown) => readonly boolean[]
+    expect(subclass(new Error('worker'))).toEqual([true, false])
+    // An error it makes is not the worker's.
+    expect(vm.runInThisContext('new Error("there")') instanceof Error).toBe(false)
+  })
+
   it('is one context for every file of the worker, and a new one for another loader', async () => {
     const root = writeTree()
     const loader = loaderFor(root, 'outer')
