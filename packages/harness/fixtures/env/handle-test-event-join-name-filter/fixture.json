@@ -1,0 +1,21 @@
+{
+  "description": "The custom environment and helpers of `env/handle-test-event-join-running-block`, run with `-t keep`: a test the pattern keeps registers two tests into its running block, and Jest 30.5.2 applies the pattern to each as it reaches it, so `keep joined` runs and `drop joined` is skipped. `name-filter.log` holds what ran, in order.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testEnvironment": "<rootDir>/custom-env.cjs",
+      "maxWorkers": 1
+    }
+  },
+  "files": {
+    "jest": {
+      "custom-env.cjs": "const { TestEnvironment } = require('jest-environment-node')\nconst fs = require('node:fs')\nconst path = require('node:path')\n\n// Keeps jest-circus's state object on the test's global at the first event, as a project's own\n// environment can. The test file gets `__log` (appends a line to `<file>.log`), `__block` (the\n// block being declared, read while the file is collected) and `__into` (points the state at a\n// block, clears the running test and the started flag, registers, and puts the state back, as a\n// bundler's test helper does when a test loads a chunk that declares tests).\nclass StateEnvironment extends TestEnvironment {\n  constructor(config, context) {\n    super(config, context)\n    const file = path.join(\n      config.projectConfig.rootDir,\n      path.basename(context.testPath).replace(/\\.test\\.ts$/, '.log'),\n    )\n    const global = this.global\n    global.__log = (line) => fs.appendFileSync(file, line + '\\n')\n    global.__block = () => global.CIRCUS_STATE.currentDescribeBlock\n    global.__into = (block, register) => {\n      const state = global.CIRCUS_STATE\n      const saved = [state.currentDescribeBlock, state.currentlyRunningTest, state.hasStarted]\n      state.currentDescribeBlock = block\n      state.currentlyRunningTest = null\n      state.hasStarted = false\n      try {\n        register()\n      } finally {\n        ;[state.currentDescribeBlock, state.currentlyRunningTest, state.hasStarted] = saved\n      }\n    }\n  }\n\n  handleTestEvent(event, state) {\n    if (!this.global.CIRCUS_STATE) this.global.CIRCUS_STATE = state\n  }\n}\n\nmodule.exports = StateEnvironment\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "file:name-filter.log"],
+    "argv": {
+      "jest": ["-t", "keep"]
+    }
+  }
+}
