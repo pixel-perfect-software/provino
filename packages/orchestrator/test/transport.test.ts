@@ -16,7 +16,7 @@ import {
   type WorkerConnection,
 } from '@provino/orchestrator'
 import type { PoolKind, Transport, WorkerExit, WorkerInit } from '@provino/types'
-import { describe, it } from 'provino'
+import { describe, expect, it } from 'provino'
 import {
   Collect,
   fixture,
@@ -256,6 +256,39 @@ for (const kind of ['forks', 'threads'] as const) {
     })
   })
 }
+
+// A thread refuses V8 and process-wide flags in an explicit `execArgv` (Node's `node_worker.cc`),
+// the coordinator's own included, though they already apply to the whole process.
+describe("threads transport, the coordinator's own flags", () => {
+  async function coordinator(nodeFlags: readonly string[], configFlag?: string): Promise<string> {
+    const child = spawn(
+      process.execPath,
+      [
+        ...process.execArgv,
+        ...nodeFlags,
+        fileURLToPath(fixture('threads-exec-argv.ts')),
+        ...(configFlag === undefined ? [] : [configFlag]),
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] },
+    )
+    let stdout = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString()
+    })
+    child.stderr.resume()
+    const [code] = (await once(child, 'exit')) as [number | null]
+    expect(code).toBe(0)
+    return stdout.trim()
+  }
+
+  it('starts a thread with the config’s flags when the coordinator runs with a V8 flag', async () => {
+    expect(await coordinator(['--stack-trace-limit=50'])).toBe('started')
+  })
+
+  it('still refuses a flag of the config’s own that a thread refuses', async () => {
+    expect(await coordinator([], '--stack-trace-limit=50')).toBe('ERR_WORKER_INVALID_EXEC_ARGV')
+  })
+})
 
 describe('inline transport', () => {
   it('refuses an entry without a default-exported function', async () => {

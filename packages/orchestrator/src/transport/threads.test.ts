@@ -2,8 +2,8 @@
 // limit the transport set.
 import assert from 'node:assert/strict'
 import { getHeapStatistics } from 'node:v8'
-import { describe, it } from 'provino'
-import { threadExit } from './threads.ts'
+import { describe, expect, it } from 'provino'
+import { ownFlagsDropped, refusedFlags, threadExit } from './threads.ts'
 
 describe('threadExit', () => {
   it('is the exit code when the thread did not run out of memory', () => {
@@ -18,5 +18,43 @@ describe('threadExit', () => {
   it("is `oom` with V8's default limit when no limit is known, as a fork's is", () => {
     const fallback = Math.round(getHeapStatistics().heap_size_limit / (1024 * 1024))
     assert.deepEqual(threadExit(1, true, undefined), { type: 'oom', limitMb: fallback })
+  })
+})
+
+describe('refusedFlags', () => {
+  it("reads the flags Node's ERR_WORKER_INVALID_EXEC_ARGV names", () => {
+    const error = Object.assign(
+      new Error('Initiated Worker with invalid execArgv flags: --no-wasm-code-gc, --title=x'),
+      { code: 'ERR_WORKER_INVALID_EXEC_ARGV' },
+    )
+    expect(refusedFlags(error)).toEqual(['--no-wasm-code-gc', '--title=x'])
+  })
+
+  it('is undefined for any other error', () => {
+    expect(
+      refusedFlags(new Error('Initiated Worker with invalid execArgv flags: --x')),
+    ).toBeUndefined()
+    expect(
+      refusedFlags(Object.assign(new Error('nope'), { code: 'ERR_WORKER_INVALID_EXEC_ARGV' })),
+    ).toBeUndefined()
+    expect(refusedFlags('a string')).toBeUndefined()
+  })
+})
+
+describe('ownFlagsDropped', () => {
+  const own = ['--conditions=provino-source', '--no-wasm-code-gc']
+
+  it('drops the refused flags when the coordinator runs with every one of them', () => {
+    expect(ownFlagsDropped([...own, '--conditions=custom'], ['--no-wasm-code-gc'], own)).toEqual([
+      '--conditions=provino-source',
+      '--conditions=custom',
+    ])
+  })
+
+  it("is undefined when a refused flag is not the coordinator's", () => {
+    expect(
+      ownFlagsDropped([...own, '--expose-gc'], ['--no-wasm-code-gc', '--expose-gc'], own),
+    ).toBeUndefined()
+    expect(ownFlagsDropped(own, [], own)).toBeUndefined()
   })
 })
