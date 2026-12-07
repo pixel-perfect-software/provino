@@ -99,6 +99,33 @@ test('a .tsx file, and every file under `define`, keep Oxc’s transform when in
   }
 })
 
+test('a dependency with an extension no route knows is instrumented when asked, and only then', () => {
+  const root = makeRoot()
+  const { instrumenter, calls } = standIn()
+  const file = join(root, 'stored.conf')
+  const source = 'module.exports = function () { return 1 }\n'
+  const dependency = (instrument: boolean): TransformRequest => ({
+    filename: file,
+    source,
+    role: 'dependency',
+    consumer: 'require',
+    instrument,
+  })
+  const pipeline = createPipeline(options(root, { instrumenter }))
+  const plain = pipeline.transform(dependency(false))
+  assert.equal(plain.code, source)
+  assert.equal(plain.map, null)
+  assert.equal(calls.length, 0)
+  const record = pipeline.transform(dependency(true))
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.filename, file)
+  assert.match(record.code, /cov_1\(\)\.f\[0\]\+\+/)
+  assert.notEqual(record.cacheKey, plain.cacheKey)
+  assert.throws(() => createPipeline(options(root)).transform(dependency(true)), {
+    code: 'TRANSFORM_OPTION_UNSUPPORTED',
+  })
+})
+
 test('without `instrument`, a TypeScript file takes Oxc’s transform under `typescript: oxc`', () => {
   const root = makeRoot()
   const record = createPipeline(options(root)).transform(request(join(root, 'a.ts'), SOURCE, false))

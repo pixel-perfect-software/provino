@@ -5,15 +5,21 @@ import { equal as assertEqual } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util'
-import { formatTimeout, jestShuffle, shapeTestError } from '@provino/dialect-jest/internal/runtime'
+import {
+  formatCollectError,
+  formatTimeout,
+  jestShuffle,
+  shapeTestError,
+} from '@provino/dialect-jest/internal/runtime'
 import { vitestPolicy } from '@provino/dialect-vitest'
 import { vitestShapeTestError, vitestShuffle } from '@provino/dialect-vitest/runtime'
 import { neutralPolicy } from '@provino/policy'
-import type { ShuffleFactory } from '@provino/types'
+import type { CollectErrorInfo, ShuffleFactory } from '@provino/types'
 import { defaultFixturesRoot } from '../../fixture.ts'
 import type { Golden } from '../../golden.ts'
 import { type Claims, corpus, each, golden, own, pending } from '../evidence.ts'
 import {
+  capturedFile,
   errorsOf,
   hasTest,
   isJestRuntimeRef,
@@ -30,6 +36,77 @@ import {
  * `null` when it heard nothing.
  */
 const heardOf = (g: Golden): string | null => observedOf(g).files?.['heard.txt'] ?? null
+
+/** The lines of the `report.txt` `facade/test-api-shape` wrote. */
+const apiReport = (g: Golden): readonly string[] => capturedFile(g, 'report.txt').split('\n')
+
+/** The member paths of `test` and `describe` the report lists, in its order (`core.apiShape`). */
+const apiShapeOf = (g: Golden): readonly string[] =>
+  apiReport(g)
+    .filter((line) => /^(test|describe)\./.test(line))
+    .map((line) => line.slice(0, line.indexOf(':')))
+
+/** `descriptor` when a test named `null` threw jest-util's error as the file collected, else `any`. */
+const namesOf = (g: Golden): string => {
+  const line = apiReport(g).find((text) => text.startsWith('collecting: test(null, fn): '))
+  if (line === undefined) throw new Error(`${g.suite} (${g.runner}) has no test(null, fn) line`)
+  return line.includes('Invalid first argument') ? 'descriptor' : 'any'
+}
+
+const anonymous = [() => {}][0]
+const hook = { kind: 'invalid-fn', subject: 'hook' } as const
+
+/**
+ * What core finds for each call `facade/test-api-shape` makes, by the label its report gives the
+ * call (the hooks' labels are matched by their prefix).
+ */
+const API_CALLS: Readonly<Record<string, Omit<CollectErrorInfo, 'message'>>> = {
+  "it('test1')": { kind: 'missing-fn', subject: 'test', received: undefined },
+  "test('test4')": { kind: 'missing-fn', subject: 'test', received: undefined },
+  "test.skip('skipped')": { kind: 'missing-fn', subject: 'test', received: undefined },
+  'it(anonymous function, fn)': { kind: 'invalid-name', subject: 'test', received: anonymous },
+  'test(anonymous function)': { kind: 'invalid-name', subject: 'test', received: anonymous },
+  'test(null, fn)': { kind: 'invalid-name', subject: 'test', received: null },
+  'test({}, fn)': { kind: 'invalid-name', subject: 'test', received: {} },
+  'test(true, fn)': { kind: 'invalid-name', subject: 'test', received: true },
+  "it('test3', 'test3b')": { kind: 'invalid-fn', subject: 'test', received: 'test3b' },
+  "test('test6', 'test6b')": { kind: 'invalid-fn', subject: 'test', received: 'test6b' },
+  "describe('block')": { kind: 'missing-fn', subject: 'describe', received: undefined },
+  "describe('block', 'body')": { kind: 'invalid-fn', subject: 'describe', received: 'body' },
+  'describe(null)': { kind: 'missing-fn', subject: 'describe', received: undefined },
+  'describe(anonymous function)': { kind: 'missing-fn', subject: 'describe', received: undefined },
+  'describe(anonymous function, fn)': {
+    kind: 'invalid-name',
+    subject: 'describe',
+    received: anonymous,
+  },
+  'it.todo()': { kind: 'todo-arguments', subject: 'test', received: undefined },
+  "it.todo('test1', fn)": { kind: 'todo-arguments', subject: 'test', received: anonymous },
+  'it.todo(anonymous function)': { kind: 'todo-arguments', subject: 'test', received: anonymous },
+  'test.todo(1)': { kind: 'todo-arguments', subject: 'test', received: 1 },
+}
+
+/**
+ * Whether the ref (the dialect's `core.collect.messages`) is the Jest runtime's
+ * `formatCollectError` and words every argument error `facade/test-api-shape` recorded, at
+ * collection and inside a running test, as Jest did: `Error: <text>`. `null` (core's words) shows
+ * none of them.
+ */
+const collectWords = (g: Golden, value: unknown): boolean => {
+  if (!isJestRuntimeRef(value, 'formatCollectError')) return false
+  const lines = apiReport(g).filter((line) => /^(collecting|in a test): /.test(line))
+  if (lines.length === 0) throw new Error(`${g.suite} (${g.runner}) recorded no argument error`)
+  return lines.every((line) => {
+    const rest = line.slice(line.indexOf(': ') + 2)
+    const at = rest.indexOf(': Error: ')
+    const label = rest.slice(0, at)
+    const call = /^(before|after)(Each|All)\(/.test(label)
+      ? { ...hook, received: label }
+      : API_CALLS[label]
+    if (call === undefined) throw new Error(`${g.suite}: no call is known for "${label}"`)
+    return rest.slice(at + ': Error: '.length) === formatCollectError({ ...call, message: '' })
+  })
+}
 
 /** The seed `cli/randomize-seed-flat` ran with (`--seed=1234`). */
 const FLAT_SEED = 1234
@@ -373,6 +450,17 @@ export const coreClaims: Claims = {
       'runtime/each-for',
     ),
   ),
+  // Jest's `test` and `describe` are a finite tree (`facade/test-api-shape`: the members walked with
+  // `Object.keys`); Vitest's chain is core's own, not recorded here.
+  'core.apiShape': each(
+    golden('facade/test-api-shape', { read: apiShapeOf }),
+    own(
+      'packages/core/src/collector/arguments.test.ts',
+      'apiShape',
+      null,
+      "Vitest's chain is core's own (every modifier gives the whole API again): the neutral null stands",
+    ),
+  ),
   'core.eachTitleTruncate': each(golden('core-test-fn'), [
     golden('core-test-fn'),
     golden('defaults', { case: 'core.eachTitleTruncate' }),
@@ -470,6 +558,28 @@ export const coreClaims: Claims = {
   ),
   'core.collect.nestedInTest': corpus('runtime', 'runtime/collection-nested-test'),
   'core.collect.todoWithFn': corpus('runtime', 'runtime/collection-todo-with-fn'),
+  // A test named `null`, `{}`, `true` or an anonymous function throws jest-util's
+  // `convertDescriptorToString` error, as the file collects and inside a test
+  // (`facade/test-api-shape`). Vitest's names aren't recorded: core's own rule stands.
+  'core.collect.names': each(
+    golden('facade/test-api-shape', { read: namesOf }),
+    own(
+      'packages/core/src/collector/arguments.test.ts',
+      'collect.names',
+      'any',
+      "Vitest's name rule is not recorded: core's own, which takes any value, stands",
+    ),
+  ),
+  // jest-circus's words for each argument error, recorded at collection and inside a test.
+  'core.collect.messages': each(
+    golden('facade/test-api-shape', { matches: collectWords }),
+    own(
+      'packages/core/src/collector/arguments.test.ts',
+      'collect.messages',
+      null,
+      "Vitest's argument errors are not recorded: core's own words stand",
+    ),
+  ),
   // A `test.todo` is reported `todo` (its body never runs), not `passed`. A Jest config naming
   // jest-light-runner gets `empty-test` from the config reader, held to `cli/light-runner-todo` by
   // provino's jest-light-runner.test.ts.

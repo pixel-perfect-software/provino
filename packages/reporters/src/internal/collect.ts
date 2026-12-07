@@ -14,14 +14,23 @@ import type {
   TaskState,
   TestTask,
 } from '@provino/types'
+import { addToTree, type GrowingTree, growingTree } from './added-tasks.ts'
 
 /** What the reporters have seen of one file. */
 export interface FileRecord {
-  /** The file's tests in collection order; a test that ended without being collected is added. */
+  /**
+   * The file's tests in collection order; a test that ended without being collected is added. A
+   * test added while the file ran (`tasks:added`) is added at the end and put in its suite's place
+   * when the file ends, so the order is sorted once, not once per addition.
+   */
   readonly tests: Map<TaskId, TestTask>
   /** The `test-end` result of each test that ended, in the order they ended. */
   readonly results: Map<TaskId, TaskResult>
-  /** The collected tree (`file:collected`): the verbose list and a failed suite's name path read it. */
+  /**
+   * The collected tree (`file:collected`): the verbose list and a failed suite's name path read it.
+   * A test added while the file ran is at the end, its parent replaced where it stands, so its place
+   * in its suite is read from `children` (`testsInOrder`), not from where it sits in the list.
+   */
   tasks: readonly TaskNode[]
   /** Unhandled errors the runtime tied to this file. */
   readonly unhandled: SerializedError[]
@@ -145,6 +154,17 @@ export function testsInOrder(tasks: readonly TaskNode[]): TestTask[] {
   for (const task of tasks) if (task.type === 'file') visit(task)
   for (const task of tasks) if (task.type === 'test' && !seen.has(task.id)) ordered.push(task)
   return ordered
+}
+
+/**
+ * Puts the record's tests in tree order, an added test in its suite rather than after the file's
+ * last test; a test that ended without being collected stays after them, in the order it came.
+ */
+function sortTests(entry: FileRecord): void {
+  const known = [...entry.tests.values()]
+  entry.tests.clear()
+  for (const test of testsInOrder(entry.tasks)) entry.tests.set(test.id, test)
+  for (const test of known) if (!entry.tests.has(test.id)) entry.tests.set(test.id, test)
 }
 
 /** How a test ended, once an error charged to it afterwards is counted. */
@@ -291,6 +311,10 @@ export function createCollector(options: CollectorOptions = {}): Collector {
     runErrors: [],
   }
   const released = new Set<TaskId>()
+  /** The trees that took tests while their file ran, owned here, so an addition copies nothing. */
+  const grown = new WeakMap<FileRecord, GrowingTree>()
+  /** The records whose `tests` hold added tests not yet in their suites' order. */
+  const unsorted = new WeakSet<FileRecord>()
 
   /** The file's record, made on first touch; `undefined` for a file that was released. */
   function fileRecord(fileId: TaskId): FileRecord | undefined {
@@ -316,18 +340,24 @@ export function createCollector(options: CollectorOptions = {}): Collector {
       const entry = fileRecord(file.fileId)
       if (entry === undefined) return
       entry.tasks = event.tasks
+      grown.delete(entry)
       for (const test of testsInOrder(event.tasks)) entry.tests.set(test.id, test)
     },
 
-    'tasks:added'(file, _event, tree) {
+    // The work is what was added: the tree is copied once, at the first addition, and the tests
+    // are put in their suites' order once, when the file ends.
+    'tasks:added'(file, event, parents) {
       const entry = fileRecord(file.fileId)
       if (entry === undefined) return
-      entry.tasks = tree
-      // In tree order again: an added test sits in its suite, not after the file's last test.
-      const known = [...entry.tests.values()]
-      entry.tests.clear()
-      for (const test of testsInOrder(tree)) entry.tests.set(test.id, test)
-      for (const test of known) if (!entry.tests.has(test.id)) entry.tests.set(test.id, test)
+      let tree = grown.get(entry)
+      if (tree === undefined) {
+        tree = growingTree(entry.tasks)
+        grown.set(entry, tree)
+        entry.tasks = tree.tasks
+      }
+      addToTree(tree, event.tasks, parents)
+      for (const task of event.tasks) if (task.type === 'test') entry.tests.set(task.id, task)
+      unsorted.add(entry)
     },
 
     'test:attempt-end'(task, event) {
@@ -389,6 +419,7 @@ export function createCollector(options: CollectorOptions = {}): Collector {
       if (entry === undefined) return
       entry.ended = result
       recordRootOrder(entry, result)
+      if (unsorted.delete(entry)) sortTests(entry)
     },
 
     error(error) {

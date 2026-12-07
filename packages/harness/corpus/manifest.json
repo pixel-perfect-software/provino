@@ -51,6 +51,12 @@
             "FORCE_COLOR": "1"
           },
           "r6": false,
+          "titleMasks": [
+            {
+              "file": "packages/jest-get-type/src/__tests__/isPrimitive.test.ts",
+              "pattern": "(?<=non primitive value of: \")\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z"
+            }
+          ],
           "prepare": [
             {
               "command": "node",

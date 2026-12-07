@@ -135,8 +135,13 @@ interface MutableFile {
   info: FileInfo
   startedAt: number
   tree: readonly TaskNode[] | undefined
-  /** The file's task nodes by id, from `file:collected`. */
+  /** The file's task nodes by id, from `file:collected` and `tasks:added`. */
   nodes: Map<TaskId, TaskNode>
+  /**
+   * Tests were added while the file ran and `tree` doesn't have them yet: it is read from
+   * `nodes` once, when the file ends, rather than rebuilt for each addition.
+   */
+  grown: boolean
   /** The file never loaded (`file-collect-end`'s `loadFailed`). */
   loadFailed: boolean
   /** The worker's runner failed the file after it ran (an unhandled error with the origin `runner`). */
@@ -193,6 +198,7 @@ export function createJestResults<Config extends ProjectConfigLike>(
     startedAt: now(),
     tree: undefined,
     nodes: new Map(),
+    grown: false,
     loadFailed: false,
     runnerFailed: false,
     records: new Map(),
@@ -276,13 +282,17 @@ export function createJestResults<Config extends ProjectConfigLike>(
       const file = stateOf(info)
       file.tree = event.tasks
       file.nodes = new Map(event.tasks.map((task) => [task.id, task]))
+      file.grown = false
       file.loadFailed = event.loadFailed === true
     },
-    // Tests added while the file ran: the tree as it is now, so they are listed in their suite.
-    'tasks:added': (info, _event, tree) => {
+    // Tests added while the file ran: each goes in `nodes` and its parent's new copy replaces the
+    // old one where it stands, so a walk down `children` lists it in its suite. The work is what
+    // was added; `tree` is read from `nodes` once, when the file ends.
+    'tasks:added': (info, event, parents) => {
       const file = stateOf(info)
-      file.tree = tree
-      file.nodes = new Map(tree.map((task) => [task.id, task]))
+      for (const task of event.tasks) file.nodes.set(task.id, task)
+      for (const parent of parents) file.nodes.set(parent.id, parent)
+      file.grown = true
     },
     'task:start': (task) => {
       if (task.type !== 'test') return
@@ -335,6 +345,12 @@ export function createJestResults<Config extends ProjectConfigLike>(
       const info = fileResult.file
       const file = stateOf(info)
       chargeLate(file)
+      if (file.grown) {
+        // Parents stand where they were, added tests after the rest: a walk down `children`
+        // (`testsInOrder`) lists each in its suite.
+        file.tree = [...file.nodes.values()]
+        file.grown = false
+      }
       const config = configOf(info)
       const build: BuildOptions = {
         locations: config.testLocationInResults,

@@ -3,6 +3,7 @@
 // `jest` object, the facades and the behaviour functions come with T1.8, T11.10 and B13 (B14, B17).
 // `formatEachTitle` (T5.4) is the dialect's `core.formatEachTitle` behaviour.
 export { type EachTableKind, formatEachTitle } from '../each/format-each-title.ts'
+export { formatCollectError } from './collect-messages.ts'
 export { jestExpectTable } from './expect-table.ts'
 export { formatMapperMiss } from './format-mapper-miss.ts'
 export { formatValue } from './format-value.ts'

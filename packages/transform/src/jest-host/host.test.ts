@@ -261,8 +261,8 @@ describe('routing', () => {
   })
 
   for (const name of ['@swc/jest', 'ts-jest'] as const) {
-    test(`${name}'s output: factories are checked only when the rule says so`, async () => {
-      await factoriesCheckedOnlyWhenFlagged(tools[name])
+    test(`${name}'s output runs as written: no factory is checked, whatever the rule says`, async () => {
+      await outputRunsAsWritten(tools[name])
     })
   }
 
@@ -271,7 +271,7 @@ describe('routing', () => {
    * by itself and checks nothing. ts-jest reads the file from disk, so it is written to a scratch
    * directory under `work`, with a copy of `./deps`, and removed after the file's tests.
    */
-  async function factoriesCheckedOnlyWhenFlagged(tool: (typeof tools)[keyof typeof tools]) {
+  async function outputRunsAsWritten(tool: (typeof tools)[keyof typeof tools]) {
     const outOfScope = [
       "import { f } from './deps'",
       "const suffix = '!'",
@@ -303,16 +303,12 @@ describe('routing', () => {
         return pipeline.transform(request(file, outOfScope))
       }),
     )
-    const [unchecked, checked] = records
-    assert.deepEqual(unchecked?.diagnostics, [])
-    assert.deepEqual(
-      unchecked?.staticMocks.map((mock) => mock.specifier),
-      ['./deps'],
-    )
-    assert.deepEqual(
-      checked?.diagnostics.map(({ code }) => code),
-      ['HOIST_FACTORY_OUT_OF_SCOPE'],
-    )
+    for (const record of records) {
+      assert.deepEqual(record.diagnostics, [])
+      assert.deepEqual(record.staticMocks, [])
+      // The transformer's own hoisted call is still in its output, once.
+      assert.equal(record.code.split("jest.mock('./deps'").length, 2)
+    }
   }
 
   test('a transformer that throws is a TRANSFORMER_FAILED error on the record', async () => {

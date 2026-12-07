@@ -116,7 +116,7 @@ import {
   installFileWorkTracking,
   settleFileWork,
 } from '../internal/runtime/file-work.ts'
-import { installGlobals, splitGlobals } from '../internal/runtime/globals.ts'
+import { installGlobals, installSymbolGlobals, splitGlobals } from '../internal/runtime/globals.ts'
 import { lazyReportSink } from '../internal/runtime/lazy-sink.ts'
 import {
   createLeakCheck,
@@ -171,6 +171,8 @@ interface Booted {
     | undefined
   /** The project's `globals` values (Jest), copied onto each file's global before anything runs. */
   globalValues: Readonly<Record<string, JsonValue>> | undefined
+  /** The project's values under registered symbols (`Symbol.for(key)`), defined beside `globalValues`. */
+  globalSymbolValues: Readonly<Record<string, JsonValue>> | undefined
   /** The project's fake-timer defaults (Jest's `fakeTimers`), what every clock install is layered over. */
   fakeTimers: Readonly<Record<string, JsonValue>> | undefined
   /**
@@ -802,6 +804,8 @@ export function createRuntimeRunner(): WorkerRunner {
       // A project's own stack walk meets none of Provino's frames below its code
       // (`ModulePolicy.stackRunnerFrames`).
       ...(policy.module.stackRunnerFrames === 'hide' ? { runnerFile: isRunnerFile } : {}),
+      // The line above the frames (`ModulePolicy.stackHeader`).
+      header: policy.module.stackHeader,
     })
     // The depth V8 captures each error's stack to (`OrchestratorPolicy.stackTraceLimit`).
     const traceLimit = policy.orchestrator.stackTraceLimit
@@ -856,6 +860,7 @@ export function createRuntimeRunner(): WorkerRunner {
       })
     }
     parts.globalValues = config.globalValues
+    parts.globalSymbolValues = config.globalSymbolValues
     parts.fakeTimers = config.fakeTimers
     parts.shuffleSeed = config.randomize === true ? config.seed : undefined
 
@@ -1223,7 +1228,11 @@ export function createRuntimeRunner(): WorkerRunner {
     worker: Booted,
     context: FileContext,
     pragmas: Pragmas,
-  ): Promise<{ readonly instance: EnvironmentInstance; readonly name: string }> {
+  ): Promise<{
+    readonly instance: EnvironmentInstance
+    readonly name: string
+    readonly prepared: PreparedEnvironment
+  }> {
     const { scope } = worker
     // A pragma picks the environment for this file.
     const environment = await environmentFor(worker, pragmas, context.job.file)
@@ -1412,6 +1421,11 @@ export function createRuntimeRunner(): WorkerRunner {
         // environment constructor's `installCommonGlobals`), so `setupFiles` see them.
         if (worker.globalValues !== undefined) {
           installGlobals(instance.global, structuredClone(worker.globalValues))
+        }
+        // Only on the project's own environment: one a docblock picks runs through the dialect's
+        // adapter, whose class sets its own (Jest's jsdom environment sets none).
+        if (worker.globalSymbolValues !== undefined && set.prepared === worker.environment) {
+          installSymbolGlobals(instance.global, structuredClone(worker.globalSymbolValues))
         }
         if (globals !== undefined) installGlobals(instance.global, globals.before)
         worker.source.startFile(job.file)

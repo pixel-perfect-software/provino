@@ -1,0 +1,14 @@
+{
+  "description": "The first line of `error.stack` (its header) for an empty message, no message, a message, a multi-line message, an `AggregateError`, a `TypeError`, a `name` or `message` changed before the stack is first read (an empty name, a number and an object message among them), a name changed after it was read, a subclass's `name` field, Node's own coded error, a `DOMException`, and a plain object given a stack by `Error.captureStackTrace`. Jest 30.5.2's formatter (`@jest/source-map` `SourceMapSupport.formatStackTrace`, installed by jest-runner in every worker) writes `${name}: ${message}` from `error.name` (`Error` when it is missing or empty) and `error.message` (`''` when missing), read when the stack is first formatted; V8's and Node's own leave out `: ` for an empty message and write `[ERR_X]` after a Node error's name. The test file writes each header to `headers.json` in `afterAll`. A black-box run, read by `provino`'s `stack-header.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "stderr", "file:headers.json"],
+    "keepLines": "^(PASS|FAIL) |^(Tests):"
+  }
+}
