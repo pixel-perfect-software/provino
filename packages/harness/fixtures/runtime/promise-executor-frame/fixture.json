@@ -1,0 +1,4 @@
+{
+  "description": "Which frames with no file a stack captured inside a test or hook holds, as a project's own stack filter that keeps only frames with no file and its own frames would see them. jest-circus 30.5.2 calls every test and hook function synchronously inside a `new Promise` executor (`callAsyncCircusFn`), so each stack taken in the function's synchronous part has a `new Promise (<anonymous>)` frame below it: sync, async before its first await, done, test.each rows, test.concurrent and all four hooks. A generator test runs through co, whose own executor adds a second one below `Generator.next`. A describe body is called directly, and a stack taken after an await or a yield has none. Each trace line is `<where>: <the frames with no file, in order>`.",
+  "runners": ["jest"]
+}
