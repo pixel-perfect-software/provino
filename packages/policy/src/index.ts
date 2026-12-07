@@ -20,5 +20,6 @@ export {
 export { nativeModulePolicy } from './native-module.ts'
 export { nativeSnapshotPolicy } from './native-snapshot.ts'
 export { neutralPolicy } from './neutral.ts'
+export { type NodeProcessFacts, nativeConditions, parseNodeOptions } from './node-conditions.ts'
 export { resolvePolicy } from './resolve.ts'
 export { serializePolicy } from './serialize.ts'

@@ -11,6 +11,7 @@
 // unmock's imports, each of which the real edge would do on its own a moment later.
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { nativeConditions } from '@provino/policy'
 import type {
   LoaderOptions,
   LoaderWarning,
@@ -18,7 +19,7 @@ import type {
   ModuleMockRegistry,
   ResolveKind,
 } from '@provino/types'
-import { conditionsOf, nativeConditions } from '../graph/conditions.ts'
+import { conditionsOf } from '../graph/conditions.ts'
 import {
   buildThirdPartyGraph,
   type GraphEdge,

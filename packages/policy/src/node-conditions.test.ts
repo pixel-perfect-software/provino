@@ -1,6 +1,6 @@
 // Node's own resolution conditions as `nativeConditions` reads them from the process.
 import { expect, test } from 'provino'
-import { nativeConditions, parseNodeOptions } from './conditions.ts'
+import { nativeConditions, parseNodeOptions } from './node-conditions.ts'
 
 test('Node adds node, node-addons and, while require(esm) is on, module-sync', () => {
   expect(nativeConditions({ requireModule: true, flags: [] })).toEqual([
