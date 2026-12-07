@@ -398,6 +398,26 @@ function timerMembers<J>(host: JestGlobalsHost, self: () => J): JestTimerMembers
   return members as unknown as JestTimerMembers<J>
 }
 
+/**
+ * jest-mock 30.5.2 `clearMocksOnScope`: `mockClear` on every mock function that is an enumerable own
+ * value of `scope` (a mock nested in an object, or on a non-enumerable key, is left alone). The
+ * `in` test comes first, as there, so a value whose `_isMockFunction` getter throws is never read.
+ */
+function clearMocksOnScope(host: JestGlobalsHost, scope: object): void {
+  for (const key of Object.keys(scope)) {
+    const value = (scope as Record<string, unknown>)[key]
+    if (
+      value != null &&
+      (typeof value === 'object' || typeof value === 'function') &&
+      '_isMockFunction' in value &&
+      isMockFunction(host.mockPolicy, value) &&
+      typeof value.mockClear === 'function'
+    ) {
+      value.mockClear()
+    }
+  }
+}
+
 /** The shared members. `self` is the object a chained call returns: the global, or the module's. */
 function sharedMembers<J>(
   host: JestGlobalsHost,
@@ -429,6 +449,10 @@ function sharedMembers<J>(
     },
     resetModules() {
       host.registry().resetModules()
+      // jest-runtime 30.5.2 `index.js` `resetModules`: after the registries, `clearMocksOnScope(global)`,
+      // then the legacy fake timers' `clearAllTimers()` (recorded: `facade/reset-modules-*`).
+      clearMocksOnScope(host, globalThis)
+      host.timers().legacy()?.clearAll()
       // jest-runtime 30.5.2 `JestGlobals.ts` L263-L266 returns `jestObject` (recorded: `policy/jest-object-returns`)
       return self()
     },
