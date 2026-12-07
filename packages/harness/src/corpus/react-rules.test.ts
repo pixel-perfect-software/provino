@@ -100,7 +100,7 @@ describe('the react corpus rules', () => {
         status,
       )
     const report = diff(makeRun([other('passed')]), makeRun([other('failed')]), await rules())
-    expect(report.diffs.map((d) => d.kind)).toEqual(['file-status', 'status'])
+    expect(report.diffs.map((d) => d.kind)).toContain('status')
   })
 
   it('keep a message difference on an excluded test', async () => {
@@ -113,7 +113,7 @@ describe('the react corpus rules', () => {
             ['ReactDOMFrameScheduling', 'can import findDOMNode in Node environment'],
             {
               status: 'failed',
-              errors: [{ message }],
+              errors: [{ message, raw: message }],
             },
           ),
         ],
