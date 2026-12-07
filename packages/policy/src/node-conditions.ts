@@ -18,7 +18,7 @@ export interface NodeProcessFacts {
  * starts or ends a quoted run and is dropped; inside a quoted run a backslash takes the next
  * character literally. Node rejects an unterminated quote or a trailing backslash; this reads
  * what it has.
- * @public
+ * @internal
  */
 export function parseNodeOptions(options: string): string[] {
   const tokens: string[] = []

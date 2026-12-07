@@ -222,7 +222,8 @@ export const neutralPolicy: Policy = deepFreeze({
     mockResolveKind: 'import',
     // Ours (speed): an edge resolves as it is written, with no format lookup per importer.
     edgeResolveKind: 'as-written',
-    // Ours (speed): no `module-sync` condition, so no capability probe; lookups are as before.
+    // Ours (speed): no edge adds `module-sync` (a native environment's own list has it), so no
+    // capability probe; lookups are as before.
     moduleSyncCondition: 'never',
     // Ours: Provino's module runner evaluates the project's files.
     engine: 'runner',

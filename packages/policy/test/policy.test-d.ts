@@ -16,7 +16,6 @@ import {
   type PolicyDifference,
   PolicyError,
   type PolicyErrorCode,
-  parseNodeOptions,
   resolvePolicy,
   serializePolicy,
 } from '@provino/policy'
@@ -159,11 +158,8 @@ expectTypeOf(environmentConditions).toEqualTypeOf<EnvironmentConditions>()
 // Node's own resolution conditions, from this process or from facts a test passes.
 expectTypeOf(nativeConditions()).toEqualTypeOf<readonly string[]>()
 expectTypeOf(nativeConditions).parameter(0).toEqualTypeOf<NodeProcessFacts | undefined>()
-expectTypeOf(parseNodeOptions('--no-addons')).toEqualTypeOf<string[]>()
 // @ts-expect-error the facts need both the require(esm) flag and the flags
 nativeConditions({ flags: [] })
-// @ts-expect-error NODE_OPTIONS is one string
-parseNodeOptions(['--no-addons'])
 
 // defineHoistPolicy (Track 3 L563) keeps the literal names of hoisted calls and values.
 const messages = {
