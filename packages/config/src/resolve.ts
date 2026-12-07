@@ -731,24 +731,28 @@ async function finishProject(
     )
   }
 
-  // A package specifier in a setup file resolves as an import of a test would: Node's own
-  // conditions, `provino-source` and the project's `resolve.conditions`.
+  const conditions = [
+    ...new Set([
+      ...(await loaderConditions(policy, environment, environmentOptions)),
+      ...(input.extraConditions ?? []),
+    ]),
+  ]
+  // A package specifier in a setup file resolves as an import of a test does, with the loader's
+  // conditions and `provino-source`: a dual package then gives the setup file and the test one
+  // copy, so state a setup file stores is the test's.
   const packageResolution = {
-    conditions: [...new Set(['node', 'provino-source', ...(input.extraConditions ?? [])])],
+    conditions: [...new Set([...conditions, 'provino-source'])],
     extensions: LOADER_EXTENSIONS,
   }
-  const [[setupFiles, setupFilesAfterEnv], conditions] = await inParallel(
-    Promise.all([
-      resolveSetupFiles(input.setupFiles, rootDir, 'setupFiles', packageResolution),
-      resolveSetupFiles(
-        input.setupFilesAfterEnv,
-        rootDir,
-        input.setupFilesAfterEnvKey,
-        packageResolution,
-      ),
-    ]),
-    loaderConditions(policy, environment, environmentOptions),
-  )
+  const [setupFiles, setupFilesAfterEnv] = await Promise.all([
+    resolveSetupFiles(input.setupFiles, rootDir, 'setupFiles', packageResolution),
+    resolveSetupFiles(
+      input.setupFilesAfterEnv,
+      rootDir,
+      input.setupFilesAfterEnvKey,
+      packageResolution,
+    ),
+  ])
   const globalValues = nonEmpty(input.globalValues)
   const globalSymbolValues = nonEmpty(input.globalSymbolValues)
   const fakeTimers = nonEmpty(input.fakeTimers)
@@ -793,7 +797,7 @@ async function finishProject(
         ? {}
         : { scopeMappable: dialect.moduleScope.mappable }),
       extensions: Object.freeze([...LOADER_EXTENSIONS]),
-      conditions: [...new Set([...conditions, ...(input.extraConditions ?? [])])],
+      conditions,
       tsconfig: input.tsconfig ?? 'auto',
       ...(input.define === undefined ? {} : { define: input.define }),
       mappers: [],
