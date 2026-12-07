@@ -1,0 +1,11 @@
+{
+  "description": "A project that has its own `jest-mock` package: Jest 30.5.2 serves only `@jest/globals` itself, so a test file's `require('jest-mock')` and `import` of it both load the project's package (its marker and its `ModuleMocker` class), and a `ModuleMocker` built from it is the project's.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "packages": {
+    "jest-mock": {
+      "package.json": "{ \"name\": \"jest-mock\", \"version\": \"0.0.1\", \"main\": \"index.js\" }\n",
+      "index.js": "exports.marker = 'project-jest-mock'\nclass ModuleMocker {\n  constructor(global) {\n    this.global = global\n  }\n  describe() {\n    return 'project ModuleMocker'\n  }\n}\nexports.ModuleMocker = ModuleMocker\n"
+    }
+  }
+}

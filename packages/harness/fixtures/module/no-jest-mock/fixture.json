@@ -1,0 +1,4 @@
+{
+  "description": "A project with no `jest-mock` package: Jest 30.5.2 serves no stand-in for it, so a test file's `require('jest-mock')` fails with the module-not-found error, as for any package that is not installed.",
+  "runners": ["jest"]
+}
