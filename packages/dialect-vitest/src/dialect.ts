@@ -63,6 +63,9 @@ export const vitestPolicy: PolicyOverrides = {
     missingTestFn: 'todo',
     asyncDescribe: 'await',
     nonPromiseReturn: 'ignore',
+    // Not recorded yet (T11.16): Vitest 5.0.5 was seen calling tests and hooks inside `new Promise`
+    // executors of its own too, a shape neither value gives; the neutral `direct` stands.
+    callFrame: 'direct',
     // Vitest's `formatTitle` and `format` (`src/each/`), exported by `/runtime`. It cuts each value to
     // `eachTitleTruncate` characters: the formatter reads no policy, so it holds that 40 itself.
     formatEachTitle: moduleRef<FormatEachTitle>(

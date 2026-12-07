@@ -253,6 +253,16 @@ export interface CorePolicy {
   // research: track-01 L189
   /** A test function that returns a non-promise value. Jest: `fail`. Vitest: `ignore`. */
   readonly nonPromiseReturn: 'fail' | 'ignore'
+  // B31 (I85, D271): jest-circus 30.5.2 `callAsyncCircusFn`; runtime corpus `promise-executor-frame`.
+  /**
+   * How a test or hook function is called. `direct`: from the runner's own frame.
+   * `promise-executor`: synchronously inside a `new Promise` executor, so a stack the function's
+   * synchronous part captures has a `new Promise (<anonymous>)` frame below it, and a generator
+   * test's first step has a second one, as a generator driver that makes its own promise gives.
+   * Settling is unchanged: the call takes no extra microtask turn. A describe body is always called
+   * directly. Jest: `promise-executor`. Vitest: `direct`.
+   */
+  readonly callFrame: 'direct' | 'promise-executor'
   // research: track-01 L190, track-05 L441
   /**
    * Formats `.each` titles.

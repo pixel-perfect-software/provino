@@ -179,9 +179,20 @@ export function isProvinoFrame(frame: string, packages: string | undefined): boo
   return false
 }
 
-/** Whether a frame is Node's (`node:` internals) or one of Provino's own packages. */
+/**
+ * A frame with no file that a runner's own promise or generator call leaves below a test's code
+ * (`new Promise (<anonymous>)`, `Generator.next (<anonymous>)`), which jest-message-util drops too
+ * (`ANONYMOUS_PROMISE_IGNORE`, `ANONYMOUS_GENERATOR_IGNORE`).
+ */
+const RUNNER_CALL_FRAME = /^at (?:(?:new )?Promise|Generator\.next) \(<anonymous>\)$/
+
+/** Whether a frame is Node's (`node:` internals), a runner call's or one of Provino's own packages. */
 function isInternalFrame(frame: string): boolean {
-  return frame.includes('node:') || isProvinoFrame(frame, PROVINO_PACKAGES)
+  return (
+    frame.includes('node:') ||
+    RUNNER_CALL_FRAME.test(frame) ||
+    isProvinoFrame(frame, PROVINO_PACKAGES)
+  )
 }
 
 /**

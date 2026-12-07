@@ -61,6 +61,7 @@ const CLAIM_KEYS: ReadonlySet<string> = new Set(Object.keys(CLAIMS))
 const EXPECTED_PENDING: Readonly<Record<string, string>> = {
   // Behaviour another bundle builds; its first fixture records the value.
   'vitest orchestrator.inBand.fastFileCount': 'T11.16',
+  'vitest core.callFrame': 'T11.16',
   'vitest orchestrator.inBand.slowMs': 'T11.16',
   'vitest snapshot.inline.formatter': 'T7.11',
   'vitest snapshot.inline.writer': 'T7.11',

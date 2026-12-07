@@ -1,9 +1,11 @@
 // How a user function is called: what `firstArg` hands it, the `done` callback, generator tests
-// (`allowGeneratorFns`) and what a test may return (`nonPromiseReturn`).
+// (`allowGeneratorFns`), what a test may return (`nonPromiseReturn`) and the frame each call runs in
+// (`callFrame`).
 import assert from 'node:assert/strict'
 import type { FileTask, SuiteTask, TestContext } from '@provino/types'
 import { describe, test } from 'provino'
 import { runScript, type Script, type ScriptRun } from '../internal/test-support.ts'
+import { USER_CALL_FRAME } from './user-call.ts'
 
 type Done = (reason?: unknown) => void
 
@@ -434,4 +436,87 @@ describe('nonPromiseReturn', () => {
     )
     assert.equal(run.states.t, 'pass')
   })
+})
+
+describe('callFrame', () => {
+  /** The synchronous frames below the frame a stack was captured in, `at ` dropped. */
+  const framesOf = (stack: string): string[] => {
+    const frames: string[] = []
+    for (const line of stack.split('\n').slice(2)) {
+      const frame = line.trim().replace(/^at /, '')
+      if (frame.startsWith('async ')) break
+      frames.push(frame)
+    }
+    return frames
+  }
+  const EXECUTOR = 'new Promise (<anonymous>)'
+
+  /** Runs `script` with a stack limit deep enough for every frame below a test. */
+  const deep = async (
+    script: Script,
+    callFrame: 'direct' | 'promise-executor',
+  ): Promise<ScriptRun> => {
+    const limit = Error.stackTraceLimit
+    Error.stackTraceLimit = 100
+    try {
+      return await runScript(script, { callFrame, allowGeneratorFns: true })
+    } finally {
+      Error.stackTraceLimit = limit
+    }
+  }
+
+  const stacks: Script = ({ test, beforeEach }, step) => {
+    beforeEach(() => step(`hook ${new Error().stack}`))
+    test('sync', () => step(`sync ${new Error().stack}`))
+    test('async', async () => step(`async ${new Error().stack}`))
+    test('generator', function* () {
+      step(`generator ${new Error().stack}`)
+      yield undefined
+    })
+  }
+
+  test('promise-executor calls each test and hook inside a new Promise executor, below its own frame', async () => {
+    const run = await deep(stacks, 'promise-executor')
+    for (const entry of run.trace) {
+      const [what = ''] = entry.split(' ', 1)
+      const frames = framesOf(entry)
+      const own = frames.findIndex((frame) => frame.startsWith(`${USER_CALL_FRAME} `))
+      const executors = frames.filter((frame) => frame === EXECUTOR).length
+      assert.ok(own >= 0, `${what}: ${frames.join(' | ')}`)
+      assert.ok(frames.indexOf(EXECUTOR) > own, `${what}: ${frames.join(' | ')}`)
+      // co, which drives a generator under Jest, adds its own executor for the first step.
+      assert.equal(executors, what === 'generator' ? 2 : 1, what)
+    }
+    assert.deepEqual(run.states, { sync: 'pass', async: 'pass', generator: 'pass' })
+  })
+
+  test('direct calls with no executor frame', async () => {
+    const run = await deep(stacks, 'direct')
+    for (const entry of run.trace) {
+      assert.ok(!framesOf(entry).includes(EXECUTOR), entry)
+    }
+    assert.deepEqual(run.states, { sync: 'pass', async: 'pass', generator: 'pass' })
+  })
+
+  for (const callFrame of ['direct', 'promise-executor'] as const) {
+    test(`${callFrame}: a throw, a rejection and a returned value end the test as a direct call does`, async () => {
+      const run = await runScript(
+        ({ test }) => {
+          test('throws', () => {
+            throw new Error('thrown')
+          })
+          test('rejects', async () => {
+            throw new Error('rejected')
+          })
+          test('returns', () => 1 as never)
+          test('passes', () => {})
+        },
+        { callFrame },
+      )
+      assert.deepEqual(run.errors.throws, ['thrown'])
+      assert.deepEqual(run.errors.rejects, ['rejected'])
+      assert.equal(run.results.returns?.errors[0]?.code, 'CORE_NON_PROMISE_RETURN')
+      assert.equal(run.states.passes, 'pass')
+    })
+  }
 })

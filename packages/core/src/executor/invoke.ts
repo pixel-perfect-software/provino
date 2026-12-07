@@ -1,5 +1,6 @@
 // Calling user functions: the `done` callback under `firstArg: 'done-if-arity'`, generator tests
-// under `allowGeneratorFns`, and the `nonPromiseReturn` check for test bodies (T5.7).
+// under `allowGeneratorFns`, the `nonPromiseReturn` check for test bodies (T5.7), and the
+// `new Promise` executor each call runs inside under `callFrame: 'promise-executor'` (I85).
 //
 // `done` follows jest-circus 30.5 `utils.ts` `callAsyncCircusFn` (L196-L312), including its
 // words, which are Jest's: this path runs only under `firstArg: 'done-if-arity'`, a Jest policy.
@@ -54,14 +55,17 @@ export function takesDone(policy: CorePolicy, arity: number, argCount: number): 
 export function invoke(env: InvokeEnv, call: Invocation): unknown {
   const { policy } = env
   const { fn, thisArg, args, contextArgs } = call
+  // `invokeWithDone` calls the function inside the executor of the promise it returns already.
   if (takesDone(policy, call.arity, args.length)) return invokeWithDone(env, call)
   // The arguments are only read, so whichever of the two is empty is passed as it is.
   const all =
     contextArgs.length === 0 ? args : args.length === 0 ? contextArgs : [...args, ...contextArgs]
-  if (isGenerator(fn) && policy.allowGeneratorFns) {
-    return drive(Reflect.apply(fn, thisArg, all) as Generator)
+  const inExecutor = policy.callFrame === 'promise-executor'
+  if (policy.allowGeneratorFns && isGenerator(fn)) {
+    const generator = Reflect.apply(fn, thisArg, all) as Generator
+    return inExecutor ? driveInExecutors(generator) : drive(generator)
   }
-  const result = callUser(fn, thisArg, all)
+  const result = inExecutor ? callUserInExecutor(fn, thisArg, all) : callUser(fn, thisArg, all)
   if (
     call.isTest &&
     policy.nonPromiseReturn === 'fail' &&
@@ -147,6 +151,46 @@ function invokeWithDone(env: InvokeEnv, call: Invocation): Promise<void> {
     hasReturned = true
     for (const finish of early) finish()
   })
+}
+
+/** `callUser` inside a `new Promise` executor (`callFrame: 'promise-executor'`). */
+function callUserInExecutor(fn: UserFn, thisArg: unknown, args: readonly unknown[]): unknown {
+  return callInExecutor(() => callUser(fn, thisArg, args))
+}
+
+/**
+ * `drive` inside two `new Promise` executors: co, which jest-circus drives a generator with, runs
+ * the first step inside its own executor, below the one jest-circus calls the test in.
+ */
+function driveInExecutors(generator: Generator): unknown {
+  return callInExecutor(() => callInExecutor(() => drive(generator)))
+}
+
+/**
+ * The `Promise` the executors are made with, taken when core loads, so a setup file that replaces
+ * the global `Promise` doesn't change the frame a call runs under.
+ */
+const CapturedPromise: PromiseConstructor = Promise
+
+/**
+ * Runs `call` synchronously inside the executor of a `new Promise`, so the stacks it captures have
+ * that frame below it, and gives back what it returned or threw, as a direct call does. The promise
+ * is never settled and nothing waits on it: the call takes no extra microtask turn.
+ */
+function callInExecutor(call: () => unknown): unknown {
+  let threw = false
+  let error: unknown
+  let result: unknown
+  void new CapturedPromise<never>(() => {
+    try {
+      result = call()
+    } catch (thrown) {
+      threw = true
+      error = thrown
+    }
+  })
+  if (threw) throw error
+  return result
 }
 
 function isGenerator(fn: UserFn): boolean {

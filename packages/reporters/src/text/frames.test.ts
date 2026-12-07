@@ -117,3 +117,19 @@ test('an install’s frames are Provino’s whatever the checkout is', () => {
   )
   assert.equal(isProvinoFrame('at r (/app/src/provino/dist/a.js:1:1)', undefined), false)
 })
+
+test('the frames with no file a runner’s promise or generator call leaves are left out, as Jest leaves them out', () => {
+  // Under `provino jest` a test runs inside a `new Promise` executor, and a generator test through
+  // `Generator.next`: jest-message-util drops both frames (`ANONYMOUS_PROMISE_IGNORE`,
+  // `ANONYMOUS_GENERATOR_IGNORE`).
+  const stack = stackOf(
+    'Object.<anonymous> (/work/app/a.test.ts:3:11)',
+    'Generator.next (<anonymous>)',
+    `provinoUserCall (${PACKAGES}core/src/executor/user-call.ts:30:20)`,
+    'new Promise (<anonymous>)',
+    'Promise (<anonymous>)',
+  )
+  expect(frames(error('boom', { stack }))).toEqual([
+    'at Object.<anonymous> (/work/app/a.test.ts:3:11)',
+  ])
+})

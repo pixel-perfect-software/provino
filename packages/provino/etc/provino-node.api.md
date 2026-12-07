@@ -131,6 +131,7 @@ interface CorePolicy {
     readonly apiShape: readonly string[] | null;
     readonly asyncDescribe: "throw" | "await";
     readonly boundaryTurns: BoundaryTurns;
+    readonly callFrame: "direct" | "promise-executor";
     readonly collect: {
         readonly describeBody: "immediate" | "deferred";
         readonly describeReturnValue: "error" | "ignore";

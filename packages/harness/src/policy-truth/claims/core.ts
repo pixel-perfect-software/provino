@@ -418,6 +418,16 @@ export const coreClaims: Claims = {
       ])
     },
   }),
+  // Each stack a test or hook captures shows jest-circus's `new Promise (<anonymous>)` frame, and a
+  // generator test's first step co's too. Vitest 5.0.5 has executor frames of its own (one below a
+  // hook, two below a test), a shape neither value gives, so its value stays the neutral one.
+  'core.callFrame': each(
+    corpus('runtime', 'runtime/promise-executor-frame'),
+    pending(
+      'T11.16',
+      "Vitest's executor frames (one below a hook, two below a test) aren't a value of this key",
+    ),
+  ),
   // The ref flips to the neutral formatter (`flip.ts` `REF_FLIPS`): the runtime corpus titles every
   // .each test through the dialect's formatter and compares it with the runner's own title, so the
   // neutral one fails it. Not listed: the fixtures whose cases a title formatted one row at a time

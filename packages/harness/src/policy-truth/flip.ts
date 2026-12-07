@@ -25,6 +25,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'core.missingTestFn': ['throw', 'todo'],
   'core.asyncDescribe': ['throw', 'await'],
   'core.nonPromiseReturn': ['fail', 'ignore'],
+  'core.callFrame': ['direct', 'promise-executor'],
   'core.retry.timing': ['deferred', 'immediate'],
   'core.retry.functionCondition': ['call', 'ignore-warn'],
   'core.allowOnly': ['always', 'not-in-ci'],
