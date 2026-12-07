@@ -65,7 +65,6 @@ export class TurnClock {
     this.#counted = -1
     this.#due = 0
     this.#ticking = false
-    this.#midway = false
     this.#letGo()
   }
 
@@ -159,7 +158,6 @@ export class TurnClock {
     // The next function starts on the turn after the clock's last: that turn is the sum's last.
     this.#due = turns - 1
     this.#ticking = false
-    this.#midway = false
     this.#letGo()
     const generation = this.#generation
     this.#turn = () => {
@@ -173,16 +171,11 @@ export class TurnClock {
         SETTLED.then(this.#turn)
         return
       }
-      this.#letGo()
-      if (this.#midway) {
-        // Released between two functions: the count goes on, as it would with nothing waiting.
-        this.#midway = false
-        if (this.#counted < this.#due + SLACK) {
-          SETTLED.then(this.#turn)
-          return
-        }
-      }
+      // Released between two functions (`reached`): the count goes on, as with nothing waiting.
+      const midway = this.#midway
       this.#ticking = false
+      this.#letGo()
+      if (midway) this.#tick()
     }
     this.#tick()
   }
@@ -191,6 +184,7 @@ export class TurnClock {
   #letGo(): void {
     const release = this.#release
     this.#release = undefined
+    this.#midway = false
     release?.()
   }
 

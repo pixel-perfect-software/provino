@@ -5,6 +5,7 @@ import { equal as assertEqual } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util'
+import { jestPolicy } from '@provino/dialect-jest/internal/dialect'
 import {
   formatCollectError,
   formatTimeout,
@@ -804,23 +805,30 @@ export const coreClaims: Claims = {
     ]),
   ),
   // Where an attempt's passing-assertion count closes, as turns into `testEnd`: Jest reads
-  // `numPassingAsserts` in its adapter's `test_done` handler, after the event's first two.
-  // `expect/policies/assertion-count-window` (the expect policy corpus, through core with the
-  // worker's wiring) and its `env/` twin hold it through the bin, in band and forked: a chain of 1 to
-  // 20 hops is counted in its test up to 14 hops after a sync body, one more after an async one.
+  // `numPassingAsserts` in its adapter's `test_done` handler, after the event's first two. In
+  // `expect/policies/assertion-count-window` a chain of n hops after a sync body asserts on the
+  // (n + 1)th turn after the body returned, and the count closes on turn `fnEnd` + this value, so
+  // the longest chain the golden counts in its own test gives it. The expect policy corpus runs the
+  // fixture through core with the worker's wiring and catches the value turned off
+  // (`count-unread`); `provino`'s `jest-microtask-turns.test.ts` holds it and its `env/` twin
+  // through the bin, in band and forked.
   'core.boundaryTurns.assertionCountRead': each(
-    own(
-      'packages/provino/test/jest-microtask-turns.test.ts',
-      'assertionCountRead',
-      2,
-      "the count closes 2 turns into test_done, where jest-circus's adapter reads it; the bin test holds the recordings",
-    ),
-    own(
-      'packages/dialect-vitest/src/dialect.test.ts',
-      'boundaryTurns',
-      0,
-      'Vitest counts per test context and paces no turns: the neutral 0 stands',
-    ),
+    golden('expect/policies/assertion-count-window', {
+      read: (g) => {
+        const fnEnd = jestPolicy.core?.boundaryTurns?.fnEnd ?? 0
+        const counted = g.files
+          .flatMap((file) => file.tests)
+          .filter(
+            (test) =>
+              test.id.path[0] === 'sync body' &&
+              test.id.path.at(-1)?.startsWith('chain ') === true &&
+              test.passingAssertions === 1,
+          )
+          .map((test) => Number(test.id.path.at(-1)?.slice('chain '.length)))
+        return Math.max(...counted) + 1 - fnEnd
+      },
+    }),
+    pending('T11.16', "Vitest's turns aren't recorded: the neutral 0 stands"),
   ),
   // Whether `test` has `extend` and `override`: Jest 30.5.2's has neither, Vitest 5.0.5's both
   // (`runtime/fixture-extend-api` traces `typeof test.extend`); the other fixtures fail without them.

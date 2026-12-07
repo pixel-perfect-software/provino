@@ -1032,28 +1032,40 @@ export function createRuntimeRunner(): WorkerRunner {
       activeMocks().beforeEach({}, policy.mock.between)
       if (reinstallLegacy) activeScope().clock?.install()
     })
-    // `expect.lateAssertionCounts: 'running-test'`: the state source keeps which attempts are
-    // running, from their start to their very end (after the test's callbacks).
-    if (policy.expect.lateAssertionCounts === 'running-test') {
-      coreRuntime.onBeforeTryTask(source.begin)
-      coreRuntime.onAttemptEnd((info) => {
-        for (const error of source.end(info)) info.fail(error)
-      })
-    }
     // What `expect` owes a test when its attempt ends (T7.8): soft failures, `expect.assertions`,
-    // `hasAssertions`, `requireAssertions` and async assertions nobody awaited. It runs after the
-    // last `afterEach` and the teardowns, in the attempt's own async context. Core adds one error
-    // per thrown value, so several are thrown together.
+    // `hasAssertions`, `requireAssertions` and async assertions nobody awaited, in the attempt's
+    // own async context. Core adds one error per thrown value, so several are thrown together.
     const endOfTest = createEndOfTest({
       source,
       messages: table.messages,
       policy: policy.expect,
       hasAssertionsWhenFailed: policy.core.errors.hasAssertionsWhenFailed,
     })
-    coreRuntime.onAfterTryTask(({ test, attempt, repeat, failed, fail }) => {
+    const checkEndOfTest: Parameters<typeof coreRuntime.onAttemptEnd>[0] = ({
+      test,
+      attempt,
+      repeat,
+      failed,
+      fail,
+    }) => {
       // One error each, as the runners report them (two soft failures are two errors).
       for (const error of endOfTest({ test, attempt, repeat, failed })) fail(error)
-    })
+    }
+    // `expect.lateAssertionCounts: 'running-test'`: the state source keeps which attempts are
+    // running, from their start to their very end (after the test's callbacks). `expect.endOfTestChecks`:
+    // the checks run after the last `afterEach` and the teardowns, or where the count closes, in the
+    // same listener as the state source's `end`: each listener is awaited, so two would read the
+    // count a turn apart.
+    const lateCounts = policy.expect.lateAssertionCounts === 'running-test'
+    const checksAtClose = policy.expect.endOfTestChecks === 'count-close'
+    if (lateCounts) coreRuntime.onBeforeTryTask(source.begin)
+    if (!checksAtClose) coreRuntime.onAfterTryTask(checkEndOfTest)
+    if (lateCounts || checksAtClose) {
+      coreRuntime.onAttemptEnd((info) => {
+        if (checksAtClose) checkEndOfTest(info)
+        if (lateCounts) for (const error of source.end(info)) info.fail(error)
+      })
+    }
     // Uncaught exceptions and rejections with no handler are charged by `errors.lateErrors` (T5.11),
     // on the process itself (`node:process`): inside an outer worker's file the global `process` is
     // that file's copy, which nothing emits on. Inside an outer worker, this one's listeners stand in

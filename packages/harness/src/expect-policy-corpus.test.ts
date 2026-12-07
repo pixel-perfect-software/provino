@@ -142,6 +142,9 @@ describe('the corpus catches a wrong policy value', () => {
     ['late-assertion-effects', 'vitest', 'late-dropped'],
     ['assertions-per-expect', 'jest', 'calls-per-expect'],
     ['assertions-per-expect', 'vitest', 'calls-per-matcher'],
+    ['assertion-count-window', 'jest', 'count-unread'],
+    ['assertion-count-checks', 'jest', 'count-unread'],
+    ['assertion-count-checks', 'jest', 'checks-after-teardowns'],
   ] as const) {
     test(`${name} under ${profile} with ${flip}`, async () => {
       const fixture = fixtureNamed(name)

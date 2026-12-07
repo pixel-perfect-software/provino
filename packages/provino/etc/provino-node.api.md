@@ -408,6 +408,7 @@ interface ExpectMessages {
 interface ExpectPolicy {
     readonly assertionCalls: "per-matcher-call" | "per-expect-call";
     readonly diffContextLines: number;
+    readonly endOfTestChecks: "after-teardowns" | "count-close";
     readonly equality: {
         readonly errors: "message" | "assert";
         readonly invalidDate: "unequal" | "equal";

@@ -27,6 +27,8 @@ export const jestExpectPolicy: ExpectPolicy = {
   outsideTestCounts: 'next-test',
   // claim: expect.lateAssertionCounts (fixtures/expect/policies/late-assertions)
   lateAssertionCounts: 'running-test',
+  // claim: expect.endOfTestChecks (fixtures/expect/policies/assertion-count-checks)
+  endOfTestChecks: 'count-close',
   // claim: expect.assertionCalls (fixtures/expect/policies/assertions-per-expect)
   assertionCalls: 'per-matcher-call',
   // research: track-07 L461

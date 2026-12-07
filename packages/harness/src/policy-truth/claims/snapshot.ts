@@ -746,6 +746,33 @@ export const expectClaims: Claims = {
       ])
     },
   }),
+  // jest-circus checks `expect.assertions(n)` and `hasAssertions()` in its adapter's `test_done`
+  // handler, in the step that reads `numPassingAsserts` (jestAdapterInit.ts `_addExpectedAssertionErrors`):
+  // in `expect/policies/assertion-count-checks` every chain test passes exactly when its count holds
+  // the chain's assertion. Checked before the count closes, a test the count holds would still fail.
+  'expect.endOfTestChecks': each(
+    golden('expect/policies/assertion-count-checks', {
+      read: (g) => {
+        const chains = g.files
+          .flatMap((file) => file.tests)
+          .filter((test) => test.id.path.at(-1)?.startsWith('chain ') === true)
+        const agree = chains.every(
+          (test) => (test.status === 'passed') === (test.passingAssertions === 1),
+        )
+        const countedAndFailed = chains.some(
+          (test) => test.status === 'failed' && test.passingAssertions === 1,
+        )
+        return oneOf({ agree, countedAndFailed }, [
+          ['count-close', chains.length === 40 && agree],
+          ['after-teardowns', countedAndFailed],
+        ])
+      },
+    }),
+    pending(
+      'T11.16',
+      "Vitest's check isn't recorded at a turn: the neutral `after-teardowns` stands",
+    ),
+  ),
   // Jest counts a matcher call that returns a result (makeThrowingMatcher's processResult), Vitest
   // each `expect()` call (integrations/chai/index.ts L18-L20): one `expect(1)` used for two
   // matchers meets `expect.assertions(2)` under Jest and misses it under Vitest.

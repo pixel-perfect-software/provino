@@ -1532,16 +1532,21 @@ export class Executor {
     }
     // The count closes where jest-circus reads it, `assertionCountRead` turns into `test_done`: a
     // chain the last function left running that asserts before then counts in this attempt.
-    const end = this.#cost(attempt.retryLoop ? 'retryEnd' : 'testEnd')
-    const read = Math.min(this.#cost('assertionCountRead'), end)
     const clock = this.#pacing()
-    if (clock !== undefined && read > 0) {
-      clock.owe(read)
-      const due = clock.reached()
-      if (due !== undefined) await due
+    let read = 0
+    if (clock !== undefined) {
+      read = Math.min(
+        this.#cost('assertionCountRead'),
+        this.#cost(attempt.retryLoop ? 'retryEnd' : 'testEnd'),
+      )
+      if (read > 0) {
+        clock.owe(read)
+        const due = clock.reached()
+        if (due !== undefined) await due
+      }
     }
     await this.#tryTask('end', test, attempt)
-    this.#pacing()?.owe(end - read)
+    this.#pacing()?.owe(this.#cost(attempt.retryLoop ? 'retryEnd' : 'testEnd') - read)
     if (life !== undefined) await this.#tell(life, { type: 'test-done', ref: test, errors })
   }
 

@@ -149,6 +149,9 @@ test('the B23f keys: per-file patching externals, counts carried to the next tes
   assert.equal(neutralPolicy.expect.outsideTestCounts, 'drop')
   assert.equal(resolved.expect.lateAssertionCounts, 'running-test')
   assert.equal(neutralPolicy.expect.lateAssertionCounts, 'drop')
+  // B31: the count and its checks close 2 turns into test_done, where circus's adapter reads them.
+  assert.equal(resolved.expect.endOfTestChecks, 'count-close')
+  assert.equal(neutralPolicy.expect.endOfTestChecks, 'after-teardowns')
   const turns = resolved.core.boundaryTurns
   assert.deepEqual(
     [
@@ -159,8 +162,9 @@ test('the B23f keys: per-file patching externals, counts carried to the next tes
       turns.retry,
       turns.retryEnd,
       turns.retryExit,
+      turns.assertionCountRead,
     ],
-    [18, 7, 9, 14, 7, 9, 1],
+    [18, 7, 9, 14, 7, 9, 1, 2],
   )
 })
 

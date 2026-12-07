@@ -27,6 +27,8 @@ export type PolicyFlip =
   | 'late-dropped'
   | 'calls-per-matcher'
   | 'calls-per-expect'
+  | 'count-unread'
+  | 'checks-after-teardowns'
 
 /** Wrong policy values, to show the corpus notices each. */
 export const FLIPS: Readonly<Record<PolicyFlip, PolicyLayer>> = {
@@ -45,6 +47,12 @@ export const FLIPS: Readonly<Record<PolicyFlip, PolicyLayer>> = {
   'calls-per-matcher': { expect: { assertionCalls: 'per-matcher-call' } },
   /** Vitest's count, one per `expect()` call, under Jest. */
   'calls-per-expect': { expect: { assertionCalls: 'per-expect-call' } },
+  /** Jest's count closed as core's own code gets to the attempt's end, not where circus reads it. */
+  'count-unread': {
+    core: { boundaryTurns: { ...corePolicyFor.jest.boundaryTurns, assertionCountRead: 0 } },
+  },
+  /** Jest's count checks run after the teardowns, before the count closes. */
+  'checks-after-teardowns': { expect: { endOfTestChecks: 'after-teardowns' } },
 }
 
 /** The policy a profile runs under, with `flip` laid over it when there is one. */
