@@ -45,6 +45,7 @@ import {
   installSourceMappedStacks,
   type ProjectCoverage,
   reevaluatesExternals,
+  resetTransformerStackFormatter,
   UNCOUNTED_SCRIPT_MARKER,
 } from '@provino/loader'
 import {
@@ -263,6 +264,8 @@ interface Booted {
   disposeModuleScope: (() => void) | undefined
   /** Puts back the `Error.prepareStackTrace` the worker found (`installSourceMappedStacks`). */
   unmapStacks: (() => void) | undefined
+  /** The worker's own stack formatter, as `Error.prepareStackTrace` read once it was installed. */
+  stackFormatter: unknown
   /** Removes the worker's resolve hook for a shared external's own imports (`installLegacySubpathFallback`). */
   unhookSubpaths: (() => void) | undefined
   /** Puts back the process's `Error.stackTraceLimit` (`setStackTraceLimit`), when the policy set one. */
@@ -807,6 +810,7 @@ export function createRuntimeRunner(): WorkerRunner {
       // The line above the frames (`ModulePolicy.stackHeader`).
       header: policy.module.stackHeader,
     })
+    parts.stackFormatter = Error.prepareStackTrace
     // The depth V8 captures each error's stack to (`OrchestratorPolicy.stackTraceLimit`).
     const traceLimit = policy.orchestrator.stackTraceLimit
     parts.restoreTraceLimit = traceLimit === null ? undefined : setStackTraceLimit(traceLimit)
@@ -942,6 +946,9 @@ export function createRuntimeRunner(): WorkerRunner {
       // Every other tier gives the file a new registry, where there is nothing to drop.
       const shared = scope === 'worker'
       await runSetupFiles(files, config.setupFiles)
+      // A formatter a Jest transformer wrote (while it took a setup file, or an earlier file) goes:
+      // jest-runner installs its own here, after `setupFiles`, for each file.
+      resetTransformerStackFormatter(parts.stackFormatter)
       // The globals a dialect installs only after `setupFiles` (Jest's `describe`, `expect`, ...).
       activeScope().installLateGlobals()
       // `fakeTimers.enableGlobally` installs the clock here, as jestAdapter does after
@@ -1116,7 +1123,9 @@ export function createRuntimeRunner(): WorkerRunner {
     // through the project's transform with no mocks, as jest-runtime's `requireAndTranspileModule`
     // loads it: the coordinator-mode loader a global setup uses, made only when one is asked for.
     const environmentModules = projectModules(() =>
-      createCoordinatorLoader(config.rootDir, config.loader, policy.module),
+      // Jest loads an environment through its transformers before it installs its stack formatter
+      // and sets the limit for the file, so what they write there never reaches a test.
+      createCoordinatorLoader(config.rootDir, config.loader, policy.module, { realm: 'test' }),
     )
     parts.environmentModules = environmentModules
     parts.environment = await adoptingGlobals(globalBaseline, () =>

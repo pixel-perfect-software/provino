@@ -103,7 +103,14 @@ export async function createCoordinatorLoader(
   root: string,
   config: SerializedLoaderConfig,
   policy: ModulePolicy,
-  options: { readonly coverage?: ProjectCoverage } = {},
+  options: {
+    readonly coverage?: ProjectCoverage
+    /**
+     * Where what it loads runs (`ProjectLoaderOptions.realm`): `'runner'` by default (a global
+     * setup, the coordinator's own process); a worker's environment loader passes `'test'`.
+     */
+    readonly realm?: 'test' | 'runner'
+  } = {},
 ): Promise<CoordinatorLoader> {
   // With no mocks there is nothing for the inlining walk to find, so the lexer and the graph stay off.
   const built: {
@@ -116,8 +123,7 @@ export async function createCoordinatorLoader(
     coordinatorModulePolicy(policy),
     // What it runs is never a test's: in a worker (an environment's modules) or an inline worker's
     // process (a global setup), V8's coverage leaves its scripts out, as Jest counts neither.
-    { ...options, uncountedScripts: true },
-    'runner',
+    { ...options, realm: options.realm ?? 'runner', uncountedScripts: true },
   )
   const { loader, pipeline, resolver } = built
   const registries: FileRegistry[] = []

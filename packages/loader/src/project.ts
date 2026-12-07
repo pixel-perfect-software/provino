@@ -25,7 +25,7 @@ import type {
 import { LoaderError } from './errors.ts'
 import { initLexer } from './graph/index.ts'
 import { divergingConditions } from './internal/inline.ts'
-import { outsideTestRealm } from './internal/outer-realm.ts'
+import { inRunnerRealm, outsideTestRealm } from './internal/outer-realm.ts'
 import { rootImporter } from './internal/records.ts'
 import { createLoader } from './loader.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
@@ -213,6 +213,14 @@ export interface ProjectLoaderOptions {
   readonly codeCache?: CacheMode
   /** `LoaderOptions.uncountedScripts`: V8's coverage leaves the loader's scripts out. Default `false`. */
   readonly uncountedScripts?: boolean
+  /**
+   * Where what this loader loads runs. `'test'` (the default: a worker's loaders, its project's and
+   * its environment's) keeps what a Jest transformer writes to `Error.prepareStackTrace` and
+   * `Error.stackTraceLimit` out of the tests, as Jest keeps its transformers in a realm of their
+   * own. `'runner'` (the coordinator's, where a global setup runs, as in Jest's own process) leaves
+   * what they write.
+   */
+  readonly realm?: 'test' | 'runner'
 }
 
 /**
@@ -230,21 +238,18 @@ export async function createProjectLoader(
   policy: ModulePolicy,
   options: ProjectLoaderOptions = {},
 ): Promise<Loader> {
-  return (await buildProjectLoader(root, config, policy, options, 'test')).loader
+  return (await buildProjectLoader(root, config, policy, options)).loader
 }
 
 /**
  * A project's loader with the pipeline it transforms through: the coordinator transforms files the
- * tests never loaded with it, for coverage. `realm` is where what it loads runs: `test` (the
- * worker's) keeps what a Jest transformer writes to `Error` out of it (`internal/outer-realm.ts`);
- * `runner` (the coordinator's, Jest's own process) leaves it.
+ * tests never loaded with it, for coverage.
  */
 export async function buildProjectLoader(
   root: string,
   config: SerializedLoaderConfig,
   policy: ModulePolicy,
   options: ProjectLoaderOptions,
-  realm: 'test' | 'runner',
 ): Promise<{
   readonly loader: Loader
   readonly pipeline: Pipeline
@@ -262,9 +267,9 @@ export async function buildProjectLoader(
   const transformers =
     transform === undefined || transform.rules.length === 0
       ? undefined
-      : realm === 'test'
-        ? await outsideTestRealm(() => createJestHost(transform))
-        : await createJestHost(transform)
+      : options.realm === 'runner'
+        ? await inRunnerRealm(() => createJestHost(transform))
+        : await outsideTestRealm(() => createJestHost(transform))
   // Name-mapping rules run before the mapper factories, as Jest's `moduleNameMapper` runs first.
   const aliases = config.aliases ?? []
   if (aliases.length > 0) {

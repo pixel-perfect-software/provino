@@ -1,18 +1,66 @@
-// What a Jest transformer writes to `Error` stays out of the test's realm. Jest loads and calls
-// transformers in its worker's own realm and runs the test in the environment's, and jest-runner
-// installs its own stack formatter in its realm after each file's setup files. So, as Jest 30.5.2
-// shows (`module/transformer-stack-formatter`): a formatter a transformer sets as it loads (an old
-// compiler's, whose header keeps a Node error's `[ERR_X]` and which maps every frame through its own
-// last map) never reaches a test; one it sets at a transform after that install (Babel's, at its
-// first transform) does reach that file's errors, since the test's realm has no formatter of its
-// own and Node formats with the worker's; and `Error.stackTraceLimit` written at any point never
-// reaches the test, whose realm has its own. Here the worker and the test share one realm, so the
-// worker's loader keeps the formatter as it was across a transformer's load, and the limit as it
-// was across every call into one. The coordinator's loader (a global setup) is Jest's own process,
-// where nothing is kept apart, so it takes neither.
+// What a Jest transformer writes to `Error` stays where Jest keeps it. Jest loads and calls
+// transformers in its own realm (a worker's, or its main process for a global setup and the tests
+// in band) and runs each test in the environment's, and jest-runner installs its own stack formatter
+// in its realm for each file, after the file's setup files, whenever the formatter there differs
+// (`@jest/source-map`'s `install`). So, as Jest 30.5.2 shows (`module/transformer-stack-formatter*`):
+// a formatter a transformer sets as it loads (an old compiler's, whose header keeps a Node error's
+// `[ERR_X]` and which maps every frame through its own last map), in its factory, or while a global
+// setup or a project environment loads it never reaches a test; one it sets at a transform after
+// that install (Babel's, at its first transform) reaches that file's errors and no later file's,
+// since the test's realm has no formatter of its own and Node formats with the runner realm's; and
+// `Error.stackTraceLimit` written at any point never reaches the test, whose realm has its own.
+//
+// Here the runner and the test share one realm. A test realm's load (the worker's project loader,
+// a worker's environment loader) puts back the formatter and the limit as they were before it, and
+// before any earlier load in the runner's realm (a global setup's, in the same process) that is
+// still what wrote them; a call into a transformer keeps the limit as it was; and a formatter written
+// at a transform is noted, so the worker puts its own back at the next file
+// (`resetTransformerStackFormatter`). A load in the runner's realm (the coordinator's loader) changes
+// nothing, as Jest's own process keeps what a transformer wrote; it notes what it wrote instead. The
+// notes live on `Error` under a registered symbol, so every copy of this module in the process
+// shares them.
 import type { JestHost } from '@provino/transform'
 
 type ErrorKey = 'prepareStackTrace' | 'stackTraceLimit'
+
+const KEYS: readonly ErrorKey[] = ['prepareStackTrace', 'stackTraceLimit']
+
+/** A property of `Error` as found: its descriptor, and the value it reads (an accessor's too). */
+interface Saved {
+  readonly descriptor: PropertyDescriptor | undefined
+  readonly value: unknown
+}
+
+/** A runner realm's load that changed a property: as it was before, and as the load left it. */
+interface RunnerWrite {
+  readonly key: ErrorKey
+  readonly before: Saved
+  readonly after: Saved
+}
+
+interface Notes {
+  readonly runnerWrites: RunnerWrite[]
+  /** The formatters a transformer wrote: none of them outlives the file it was written in. */
+  readonly formatters: WeakSet<object>
+}
+
+const NOTES = Symbol.for('provino.transformerErrorWrites')
+
+function isNotes(value: unknown): value is Notes {
+  return typeof value === 'object' && value !== null && 'runnerWrites' in value
+}
+
+function notes(): Notes {
+  const found: unknown = Reflect.get(Error, NOTES)
+  if (isNotes(found)) return found
+  const made: Notes = { runnerWrites: [], formatters: new WeakSet() }
+  Object.defineProperty(Error, NOTES, { value: made, configurable: true })
+  return made
+}
+
+function save(key: ErrorKey): Saved {
+  return { descriptor: Object.getOwnPropertyDescriptor(Error, key), value: Reflect.get(Error, key) }
+}
 
 function sameDescriptor(
   a: PropertyDescriptor | undefined,
@@ -29,35 +77,56 @@ function sameDescriptor(
   )
 }
 
-/** Puts `Error[key]` back as it is now, when what is there by then is another property. */
-function keeping(key: ErrorKey): () => void {
-  const before = Object.getOwnPropertyDescriptor(Error, key)
-  return () => {
-    if (sameDescriptor(before, Object.getOwnPropertyDescriptor(Error, key))) return
-    if (before === undefined) Reflect.deleteProperty(Error, key)
-    else Object.defineProperty(Error, key, before)
+function same(a: Saved, b: Saved): boolean {
+  return sameDescriptor(a.descriptor, b.descriptor) && Object.is(a.value, b.value)
+}
+
+/**
+ * Puts `Error[key]` back as `saved` holds it. The descriptor first; then the value, because an
+ * accessor (the worker's source-mapped formatter) keeps its descriptor and takes a write in its
+ * setter, so only the value it reads shows the write.
+ */
+function restore(key: ErrorKey, saved: Saved): void {
+  const now = save(key)
+  if (same(saved, now)) return
+  if (!sameDescriptor(saved.descriptor, now.descriptor)) {
+    if (saved.descriptor === undefined) Reflect.deleteProperty(Error, key)
+    else Object.defineProperty(Error, key, saved.descriptor)
+  }
+  if (saved.descriptor !== undefined && !Object.is(Reflect.get(Error, key), saved.value)) {
+    Reflect.set(Error, key, saved.value)
   }
 }
 
+/** Notes a formatter value a transformer wrote, so the worker drops it at the next file. */
+function noteFormatter(before: unknown): void {
+  const after: unknown = Error.prepareStackTrace
+  if (!Object.is(after, before) && typeof after === 'function') notes().formatters.add(after)
+}
+
 function keepingLimit<T>(call: () => T): T {
-  const restore = keeping('stackTraceLimit')
+  const limit = save('stackTraceLimit')
+  const formatter: unknown = Error.prepareStackTrace
   try {
     return call()
   } finally {
-    restore()
+    restore('stackTraceLimit', limit)
+    noteFormatter(formatter)
   }
 }
 
 async function keepingLimitAsync<T>(call: () => Promise<T>): Promise<T> {
-  const restore = keeping('stackTraceLimit')
+  const limit = save('stackTraceLimit')
+  const formatter: unknown = Error.prepareStackTrace
   try {
     return await call()
   } finally {
-    restore()
+    restore('stackTraceLimit', limit)
+    noteFormatter(formatter)
   }
 }
 
-/** `host` with `Error.stackTraceLimit` kept as it was across every call into a transformer. */
+/** `host` with `Error.stackTraceLimit` kept, and a formatter written noted, across every call. */
 function keepingHost(host: JestHost): JestHost {
   return {
     handles: (filename) => host.handles(filename),
@@ -72,17 +141,68 @@ function keepingHost(host: JestHost): JestHost {
 }
 
 /**
- * The Jest transformer host `load` makes, loaded as Jest's worker loads its transformers: the
+ * Undoes what earlier runner realm loads wrote and nothing changed since (the latest first), and
+ * forgets them all: after this, what they wrote is either gone or overwritten.
+ */
+function undoRunnerWrites(): void {
+  const { runnerWrites } = notes()
+  for (let index = runnerWrites.length - 1; index >= 0; index--) {
+    const write = runnerWrites[index]
+    if (write !== undefined && same(save(write.key), write.after)) restore(write.key, write.before)
+  }
+  runnerWrites.length = 0
+}
+
+/**
+ * The Jest transformer host `load` makes, loaded for the test's realm: the
  * `Error.prepareStackTrace` and `Error.stackTraceLimit` the transformers wrote as they loaded (and
- * in `createTransformer`) are put back as they were, and the limit is kept across every later call.
+ * in `createTransformer`) are put back as they were, so is what a runner realm's load in this
+ * process wrote and nothing changed since, and the limit is kept across every later call.
  */
 export async function outsideTestRealm(load: () => Promise<JestHost>): Promise<JestHost> {
-  const restoreFormatter = keeping('prepareStackTrace')
-  const restoreLimit = keeping('stackTraceLimit')
+  const before = KEYS.map(save)
   try {
     return keepingHost(await load())
   } finally {
-    restoreFormatter()
-    restoreLimit()
+    KEYS.forEach((key, index) => {
+      const saved = before[index]
+      if (saved !== undefined) restore(key, saved)
+    })
+    undoRunnerWrites()
   }
+}
+
+/**
+ * The Jest transformer host `load` makes, loaded for the runner's own realm (a global setup's): it
+ * changes nothing, and notes what the transformers wrote as they loaded, which a later load for the
+ * test's realm puts back.
+ */
+export async function inRunnerRealm(load: () => Promise<JestHost>): Promise<JestHost> {
+  const before = KEYS.map(save)
+  try {
+    return await load()
+  } finally {
+    KEYS.forEach((key, index) => {
+      const saved = before[index]
+      const after = save(key)
+      if (saved === undefined || same(saved, after)) return
+      notes().runnerWrites.push({ key, before: saved, after })
+      if (key === 'prepareStackTrace' && typeof after.value === 'function') {
+        notes().formatters.add(after.value)
+      }
+    })
+  }
+}
+
+// B31: the worker calls it after each file's `setupFiles`, where jest-runner installs its own.
+/**
+ * Puts `installed` (the worker's own stack formatter) back as `Error.prepareStackTrace` when the
+ * formatter there is one a Jest transformer wrote, as Jest's runner installs its own for each file
+ * after the file's setup files. A formatter a setup file or a test wrote itself stays.
+ * @public
+ */
+export function resetTransformerStackFormatter(installed: unknown): void {
+  const current: unknown = Error.prepareStackTrace
+  if (typeof current !== 'function' || Object.is(current, installed)) return
+  if (notes().formatters.has(current)) Reflect.set(Error, 'prepareStackTrace', installed)
 }

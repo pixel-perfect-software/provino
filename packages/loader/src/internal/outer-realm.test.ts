@@ -1,39 +1,33 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { neutralPolicy } from '@provino/policy'
-import type { JestHost } from '@provino/transform'
+import type { HostedSource, JestHost } from '@provino/transform'
 import type { TransformRequest } from '@provino/types'
 import { afterEach, beforeEach, describe, expect, it } from 'provino'
 import { createProjectLoader } from '../project.ts'
 import { installSourceMappedStacks } from '../stacks.ts'
-import { outsideTestRealm } from './outer-realm.ts'
+import { inRunnerRealm, outsideTestRealm, resetTransformerStackFormatter } from './outer-realm.ts'
+import { writeTree } from './test-support.ts'
 
 const request = { filename: '/p/a.js', source: '' } as unknown as TransformRequest
+
+const SOURCE: HostedSource = {
+  code: '',
+  map: null,
+  transformerCacheKey: null,
+  canInstrument: false,
+  checksMockFactories: false,
+}
 
 function fakeHost(onCall: () => void): JestHost {
   return {
     handles: () => true,
     transform: () => {
       onCall()
-      return {
-        code: '',
-        map: null,
-        transformerCacheKey: null,
-        canInstrument: false,
-        checksMockFactories: false,
-      }
+      return SOURCE
     },
     transformAsync: async () => {
       await Promise.resolve()
       onCall()
-      return {
-        code: '',
-        map: null,
-        transformerCacheKey: null,
-        canInstrument: false,
-        checksMockFactories: false,
-      }
+      return SOURCE
     },
     cacheKey: () => {
       onCall()
@@ -48,26 +42,29 @@ function fakeHost(onCall: () => void): JestHost {
   }
 }
 
-describe('outsideTestRealm', () => {
-  let formatter: PropertyDescriptor | undefined
-  let limit: PropertyDescriptor | undefined
-  beforeEach(() => {
-    formatter = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
-    limit = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit')
-  })
-  afterEach(() => {
-    if (formatter === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
-    else Object.defineProperty(Error, 'prepareStackTrace', formatter)
-    if (limit === undefined) Reflect.deleteProperty(Error, 'stackTraceLimit')
-    else Object.defineProperty(Error, 'stackTraceLimit', limit)
-  })
+/** A formatter, as a transformer writes one. */
+const transformers = (): string => 'the transformer'
 
+let formatter: PropertyDescriptor | undefined
+let limit: PropertyDescriptor | undefined
+beforeEach(() => {
+  formatter = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+  limit = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit')
+})
+afterEach(() => {
+  if (formatter === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
+  else Object.defineProperty(Error, 'prepareStackTrace', formatter)
+  if (limit === undefined) Reflect.deleteProperty(Error, 'stackTraceLimit')
+  else Object.defineProperty(Error, 'stackTraceLimit', limit)
+})
+
+describe('outsideTestRealm', () => {
   it('puts back the formatter and the limit a transformer wrote as it loaded', async () => {
     const own = (): string => 'own'
     Error.prepareStackTrace = own
     Error.stackTraceLimit = 42
     const host = await outsideTestRealm(async () => {
-      Error.prepareStackTrace = () => 'the transformer'
+      Error.prepareStackTrace = transformers
       Error.stackTraceLimit = 3
       return fakeHost(() => {})
     })
@@ -82,7 +79,7 @@ describe('outsideTestRealm', () => {
     try {
       const installed = Error.prepareStackTrace
       await outsideTestRealm(async () => {
-        Error.prepareStackTrace = () => 'the transformer'
+        Error.prepareStackTrace = transformers
         return fakeHost(() => {})
       })
       expect(Error.prepareStackTrace).toBe(installed)
@@ -95,7 +92,7 @@ describe('outsideTestRealm', () => {
   it('removes a formatter written as it loaded where there was none', async () => {
     Reflect.deleteProperty(Error, 'prepareStackTrace')
     await outsideTestRealm(async () => {
-      Error.prepareStackTrace = () => 'the transformer'
+      Error.prepareStackTrace = transformers
       return fakeHost(() => {})
     })
     expect(Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')).toBeUndefined()
@@ -114,16 +111,15 @@ describe('outsideTestRealm', () => {
 
   it('keeps the limit across every call, sync and async, and lets a formatter written in one through', async () => {
     Error.stackTraceLimit = 42
-    const written = (): string => 'at a transform'
     const host = await outsideTestRealm(async () =>
       fakeHost(() => {
         Error.stackTraceLimit = 3
-        Error.prepareStackTrace = written
+        Error.prepareStackTrace = transformers
       }),
     )
     host.transform(request, null)
     expect(Error.stackTraceLimit).toBe(42)
-    expect(Error.prepareStackTrace).toBe(written)
+    expect(Error.prepareStackTrace).toBe(transformers)
     await host.transformAsync(request, null)
     expect(Error.stackTraceLimit).toBe(42)
     expect(host.cacheKey(request)).toBe('k')
@@ -137,45 +133,87 @@ describe('outsideTestRealm', () => {
     host.transform(request, null)
     expect(Error.stackTraceLimit).toBe(7)
   })
+
+  it('puts back what a runner realm’s load wrote earlier in the process, when nothing changed it since', async () => {
+    const own = (): string => 'own'
+    Error.prepareStackTrace = own
+    await inRunnerRealm(async () => {
+      Error.prepareStackTrace = transformers
+      return fakeHost(() => {})
+    })
+    expect(Error.prepareStackTrace).toBe(transformers)
+    await outsideTestRealm(async () => fakeHost(() => {}))
+    expect(Error.prepareStackTrace).toBe(own)
+  })
+
+  it('leaves what was written over a runner realm’s write', async () => {
+    await inRunnerRealm(async () => {
+      Error.prepareStackTrace = transformers
+      return fakeHost(() => {})
+    })
+    const later = (): string => 'later'
+    Error.prepareStackTrace = later
+    await outsideTestRealm(async () => fakeHost(() => {}))
+    expect(Error.prepareStackTrace).toBe(later)
+  })
+})
+
+describe('resetTransformerStackFormatter', () => {
+  it('puts the installed formatter back over one a transformer wrote at a transform', async () => {
+    const installed = (): string => 'installed'
+    Error.prepareStackTrace = installed
+    const host = await outsideTestRealm(async () =>
+      fakeHost(() => {
+        Error.prepareStackTrace = transformers
+      }),
+    )
+    host.transform(request, null)
+    expect(Error.prepareStackTrace).toBe(transformers)
+    resetTransformerStackFormatter(installed)
+    expect(Error.prepareStackTrace).toBe(installed)
+  })
+
+  it('leaves a formatter a setup file or a test wrote itself', () => {
+    const own = (): string => 'own'
+    Error.prepareStackTrace = own
+    resetTransformerStackFormatter((): string => 'installed')
+    expect(Error.prepareStackTrace).toBe(own)
+  })
 })
 
 it('the worker’s project loader keeps a formatter its transformer set as it loaded out of the stacks', async () => {
-  const before = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'provino-loader-outer-realm-')))
-  writeFileSync(
-    join(root, 't.cjs'),
-    "Error.prepareStackTrace = () => 'from the transformer'\nmodule.exports = { process: (source) => ({ code: source }) }\n",
+  const root = writeTree({
+    't.cjs':
+      "Error.prepareStackTrace = () => 'from the transformer'\nmodule.exports = { process: (source) => ({ code: source }) }\n",
+  })
+  const loader = await createProjectLoader(
+    root,
+    {
+      hoist: null,
+      moduleScope: [],
+      extensions: ['.js'],
+      conditions: ['node'],
+      tsconfig: false,
+      mappers: [],
+      typescript: 'oxc',
+      transform: {
+        rules: [
+          {
+            pattern: '\\.js$',
+            transformer: { module: `${root}/t.cjs`, export: 'default' },
+            options: {},
+          },
+        ],
+        ignorePatterns: [],
+        config: {},
+        hoistedMarkers: [],
+      },
+    },
+    neutralPolicy.module,
   )
   try {
-    await createProjectLoader(
-      root,
-      {
-        hoist: null,
-        moduleScope: [],
-        extensions: ['.js'],
-        conditions: ['node'],
-        tsconfig: false,
-        mappers: [],
-        typescript: 'oxc',
-        transform: {
-          rules: [
-            {
-              pattern: '\\.js$',
-              transformer: { module: join(root, 't.cjs'), export: 'default' },
-              options: {},
-            },
-          ],
-          ignorePatterns: [],
-          config: {},
-          hoistedMarkers: [],
-        },
-      },
-      neutralPolicy.module,
-    )
     expect(new Error('x').stack).not.toContain('from the transformer')
   } finally {
-    if (before === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
-    else Object.defineProperty(Error, 'prepareStackTrace', before)
-    rmSync(root, { recursive: true, force: true })
+    loader[Symbol.dispose]()
   }
 })
