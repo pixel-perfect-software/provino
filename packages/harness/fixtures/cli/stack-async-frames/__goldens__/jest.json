@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "cli/stack-async-frames",
+  "files": [
+    {
+      "file": "async-frames.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "async-frames.test.ts",
+            "path": [
+              "the frames of each awaited error"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 68,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "async-frames.test.ts",
+            "path": [
+              "failures",
+              "fails after awaiting a chain of named functions"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: inner",
+              "userFrame": "<root>/async-frames.test.ts:26:9"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 78,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "async-frames.test.ts",
+            "path": [
+              "failures",
+              "fails after awaiting an anonymous function"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: anonymous",
+              "userFrame": "<root>/async-frames.test.ts:40:11"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 82,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "async-frames.test.ts",
+            "path": [
+              "failures",
+              "fails after awaiting a method"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: inner",
+              "userFrame": "<root>/async-frames.test.ts:26:9"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 86,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "async-frames.test.ts",
+            "path": [
+              "failures",
+              "logs from an awaited anonymous function"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 90,
+            "column": 3
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "stderr": "  console.error\n      at error (async-frames.test.ts:93:15)\n      at Object.<anonymous> (async-frames.test.ts:91:5)\n  ● failures › fails after awaiting a chain of named functions\n      at fail (async-frames.test.ts:26:9)\n      at awaiter (async-frames.test.ts:30:3)\n      at top (async-frames.test.ts:34:3)\n      at Object.<anonymous> (async-frames.test.ts:79:5)\n  ● failures › fails after awaiting an anonymous function\n      at async-frames.test.ts:40:11\n      at throughAnonymous (async-frames.test.ts:38:3)\n      at Object.<anonymous> (async-frames.test.ts:83:5)\n  ● failures › fails after awaiting a method\n      at fail (async-frames.test.ts:26:9)\n      at Box.load (async-frames.test.ts:52:5)\n      at Object.<anonymous> (async-frames.test.ts:87:5)",
+    "files": {
+      "frames.json": "{\n  \"a chain of named async functions\": [\n    \"at fail (async-frames.test.ts:26:9)\",\n    \"at awaiter (async-frames.test.ts:30:3)\",\n    \"at top (async-frames.test.ts:34:3)\",\n    \"at caught (async-frames.test.ts:17:5)\",\n    \"at Object.<anonymous> (async-frames.test.ts:69:48)\"\n  ],\n  \"an anonymous async arrow\": [\n    \"at async-frames.test.ts:40:11\",\n    \"at throughAnonymous (async-frames.test.ts:38:3)\",\n    \"at caught (async-frames.test.ts:17:5)\",\n    \"at Object.<anonymous> (async-frames.test.ts:70:40)\"\n  ],\n  \"an object method\": [\n    \"at fail (async-frames.test.ts:26:9)\",\n    \"at Object.run (async-frames.test.ts:46:5)\",\n    \"at caught (async-frames.test.ts:17:5)\",\n    \"at Object.<anonymous> (async-frames.test.ts:71:32)\"\n  ],\n  \"an instance method\": [\n    \"at fail (async-frames.test.ts:26:9)\",\n    \"at Box.load (async-frames.test.ts:52:5)\",\n    \"at caught (async-frames.test.ts:17:5)\",\n    \"at Object.<anonymous> (async-frames.test.ts:72:34)\"\n  ],\n  \"a static method\": [\n    \"at fail (async-frames.test.ts:26:9)\",\n    \"at Box.make (async-frames.test.ts:56:5)\",\n    \"at caught (async-frames.test.ts:17:5)\",\n    \"at Object.<anonymous> (async-frames.test.ts:73:31)\"\n  ],\n  \"an await of Promise.all\": [\n    \"at fail (async-frames.test.ts:26:9)\",\n    \"at async Promise.all (index 0)\",\n    \"at many (async-frames.test.ts:61:3)\",\n    \"at caught (async-frames.test.ts:17:5)\",\n    \"at Object.<anonymous> (async-frames.test.ts:74:39)\"\n  ]\n}\n"
+    }
+  }
+}
