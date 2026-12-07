@@ -643,6 +643,8 @@ function resolverKeys(input: ProjectInput): Partial<SerializedLoaderConfig> {
     Object.keys(resolution.fallbackPackages).length === 0
       ? {}
       : { fallbackPackages: resolution.fallbackPackages }),
+    // An empty list still says the dialect listed the mocks: no root's `__mocks__` is listed then.
+    ...(resolution?.manualMocks === undefined ? {} : { manualMocks: resolution.manualMocks }),
     ...(resolution?.extensionAlias === undefined
       ? {}
       : { extensionAlias: resolution.extensionAlias }),

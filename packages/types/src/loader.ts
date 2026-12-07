@@ -330,16 +330,23 @@ export interface ModuleMockRegistry {
   /**
    * Whether an import edge is mocked: explicit unmock, explicit registration, automock-all, root
    * `__mocks__` (when `rootMocksAutoApply`). `specifier` is the text as written, for the root-mock
-   * name. With nothing registered, automock off and no root mock, it returns before any lookup.
+   * name. `importerFormat` is how the importer runs (`esm` for an ES module; absent is
+   * CommonJS), which `ModulePolicy.rootMocksImporters` reads. With nothing registered, automock off
+   * and no root mock, it returns before any lookup.
    */
   decide(
     resolvedId: string,
     importer: string,
     kind: 'esm' | 'cjs' | 'builtin',
     specifier?: string,
+    importerFormat?: 'esm' | 'cjs',
   ): MockDecision
   /** The same for a specifier that didn't resolve: a virtual module, or a root-mocked package that isn't installed. */
-  decideUnresolved(specifier: string, importer: string): MockDecision
+  decideUnresolved(
+    specifier: string,
+    importer: string,
+    importerFormat?: 'esm' | 'cjs',
+  ): MockDecision
   /**
    * The mock's value, built once and cached (per isolation overlay). A Promise under
    * `awaitFactory`, or when `loadActual` returns one, unless `options.sync` settles it at once.

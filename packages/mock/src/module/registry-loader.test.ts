@@ -92,6 +92,26 @@ test('the root __mocks__ index lists each tree once, first root then first exten
   )
 })
 
+test('a root mock list given to the index is the whole index: the roots are not listed', () => {
+  const tree = tempTree('provino-index-list-')
+  tree.write('__mocks__/listed-on-disk.ts')
+  const deep = tree.write('src/__mocks__/deep/entry.ts')
+  const index = createRootMockIndex({
+    roots: [tree.dir],
+    extensions: ['.ts'],
+    mocks: { 'deep/entry': deep, fs: deep },
+  })
+  assert.equal(index.isEmpty(), false)
+  assert.deepEqual(index.find('deep/entry'), { path: deep, kind: 'root' })
+  assert.equal(index.find('node:fs')?.path, deep, 'node: is the core name')
+  assert.equal(index.find('listed-on-disk'), null)
+  assert.equal(index.find('./deep/entry'), null, 'a relative specifier has no root mock')
+  assert.equal(
+    createRootMockIndex({ roots: [tree.dir], extensions: ['.ts'], mocks: {} }).isEmpty(),
+    true,
+  )
+})
+
 test('mockFor serves the registered mock, else the manual mock, else an automock, from the caller', () => {
   const tree = tempTree('provino-mockfor-')
   const real = tree.write('src/real.ts')
@@ -316,4 +336,59 @@ test('generation changes with what decide can answer: a registration, automock-a
   const before = clearing.generation()
   clearing.onResetModules()
   assert.notEqual(clearing.generation(), before)
+})
+
+test('a root mock applies to an ES module importer only when rootMocksImporters is any', () => {
+  const tree = tempTree('provino-importer-format-')
+  tree.write('__mocks__/pkg.ts')
+  const make = (rootMocksImporters: 'any' | 'commonjs') =>
+    createModuleMockRegistry({
+      policy: { ...jestLike, rootMocksImporters },
+      mockPolicy: neutral,
+      mocks: createMockRegistry(),
+      resolver: fakeResolver({}),
+      roots: [tree.dir],
+      extensions: ['.ts'],
+      loadActual: () => ({}),
+    })
+  const pkg = join(tree.dir, 'node_modules/pkg/index.js')
+  const importer = join(tree.dir, 't.mjs')
+  const jest = make('commonjs')
+  assert.equal(jest.decide(pkg, importer, 'esm', 'pkg', 'esm').mocked, false)
+  assert.equal(jest.decide(pkg, importer, 'esm', 'pkg', 'cjs').mocked, true)
+  assert.equal(jest.decide(pkg, importer, 'cjs', 'pkg').mocked, true, 'no format is CommonJS')
+  assert.equal(jest.decideUnresolved('pkg', importer, 'esm').mocked, false)
+  assert.equal(jest.decideUnresolved('pkg', importer, 'cjs').mocked, true)
+  assert.equal(jest.decideUnresolved('pkg', importer, 'esm').mocked, false, 'a seeded mock too')
+  assert.equal(make('any').decide(pkg, importer, 'esm', 'pkg', 'esm').mocked, true)
+})
+
+test("a root mock's own request for its name is not given the mock", () => {
+  const tree = tempTree('provino-self-mock-')
+  const pkgMock = tree.write('__mocks__/pkg.ts')
+  const absentMock = tree.write('__mocks__/absent.ts')
+  const registry = build(tree.dir)
+  const pkg = join(tree.dir, 'node_modules/pkg/index.js')
+  const importer = join(tree.dir, 't.ts')
+  assert.equal(registry.decide(pkg, importer, 'cjs', 'pkg').mocked, true)
+  assert.equal(registry.decide(pkg, pkgMock, 'cjs', 'pkg').mocked, false)
+  assert.equal(registry.decideUnresolved('absent', importer).mocked, true)
+  assert.equal(registry.decideUnresolved('absent', absentMock).mocked, false)
+  assert.equal(
+    registry.decideUnresolved('absent', pkgMock).mocked,
+    true,
+    'another mock still gets it',
+  )
+
+  function build(dir: string): ReturnType<typeof createModuleMockRegistry> {
+    return createModuleMockRegistry({
+      policy: jestLike,
+      mockPolicy: neutral,
+      mocks: createMockRegistry(),
+      resolver: fakeResolver({}),
+      roots: [dir],
+      extensions: ['.ts'],
+      loadActual: () => ({}),
+    })
+  }
 })

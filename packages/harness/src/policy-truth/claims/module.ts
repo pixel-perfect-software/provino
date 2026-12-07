@@ -111,6 +111,33 @@ const moduleSyncShown = shownByTitleEnding({
 export const moduleClaims: Claims = {
   'module.factoryShape': mod('mod-factory-shape', 'mod-automock-all', 'mod-automock-cjs'),
   'module.rootMocksAutoApply': mod('mod-root-package', 'mod-root-core'),
+  // The file run as CommonJS got both mocks, and the ES module it imports got both real packages
+  // (a runner that applies them to every importer fails the second test).
+  'module.rootMocksImporters': each(
+    golden('resolve/haste-mock-esm', {
+      read: (g) =>
+        oneOf<'any' | 'commonjs'>(
+          g.files[0]?.tests.map((test) => test.status),
+          [
+            [
+              'commonjs',
+              g.files.every((file) => file.tests.every((test) => test.status === 'passed')),
+            ],
+            [
+              'any',
+              statusOf(g, 'an ES module importing the same names gets the real packages') ===
+                'failed',
+            ],
+          ],
+        ),
+    }),
+    inert(
+      'module.rootMocksAutoApply',
+      false,
+      'only an applied `__mocks__` file reads it, and Vitest applies none without a mock call',
+      mod('mod-root-package', 'mod-root-core'),
+    ),
+  ),
   'module.automock': each(
     [mod('mod-adjacent', 'mod-automock-all'), golden('defaults')],
     mod('mod-adjacent'),

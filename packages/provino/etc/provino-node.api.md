@@ -938,8 +938,8 @@ interface ModuleMockRegisterOptions {
 interface ModuleMockRegistry {
     active(): boolean;
     createMockFromModule(specifier: string, from: string): unknown;
-    decide(resolvedId: string, importer: string, kind: "esm" | "cjs" | "builtin", specifier?: string): MockDecision;
-    decideUnresolved(specifier: string, importer: string): MockDecision;
+    decide(resolvedId: string, importer: string, kind: "esm" | "cjs" | "builtin", specifier?: string, importerFormat?: "esm" | "cjs"): MockDecision;
+    decideUnresolved(specifier: string, importer: string, importerFormat?: "esm" | "cjs"): MockDecision;
     dispose(): void;
     enterIsolation(caller?: string, other?: string): void;
     exitIsolation(): void;
@@ -985,6 +985,7 @@ interface ModulePolicy {
     readonly resetModulesClearsMocks: boolean;
     readonly resetReachesExternals: boolean;
     readonly rootMocksAutoApply: boolean;
+    readonly rootMocksImporters: "any" | "commonjs";
     readonly stackFrameNames: "mapped-name" | "engine";
     readonly stackHeader: "name-message" | "engine";
     readonly stackRunnerFrames: "hide" | "keep";
@@ -1083,6 +1084,7 @@ interface NeutralResolution {
     readonly esmExtensions?: readonly string[];
     readonly extensionAlias?: Readonly<Record<string, readonly string[]>>;
     readonly fallbackPackages?: Readonly<Record<string, string>>;
+    readonly manualMocks?: Readonly<Record<string, string>>;
     readonly moduleDirectories?: readonly string[];
     readonly modulePaths?: readonly string[];
     readonly platforms?: readonly string[];

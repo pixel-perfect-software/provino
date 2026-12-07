@@ -320,6 +320,9 @@ export const jestPolicy: PolicyOverrides = {
     factoryShape: 'module-value',
     // research: track-02 L453, track-04 L311
     rootMocksAutoApply: true,
+    // Recorded, Jest 30.5.2: `resolve/haste-mock-esm` (an ES module's import of a name a `__mocks__`
+    // file has gets the real package; a file run as CommonJS gets the mock). Compat.
+    rootMocksImporters: 'commonjs',
     // research: track-01 L209
     automock: false,
     // research: track-01 L210

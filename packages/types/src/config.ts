@@ -430,6 +430,11 @@ export interface SerializedLoaderConfig {
   /** The resolver's extension alias (`ResolverOptions.extensionAlias`). Absent means the default alias. */
   readonly extensionAlias?: Readonly<Record<string, readonly string[]>>
   /**
+   * The root manual mocks, name to absolute file (`NeutralResolution.manualMocks`): the worker's
+   * root-mock index is this list. Absent: each root's own `__mocks__` is listed.
+   */
+  readonly manualMocks?: Readonly<Record<string, string>>
+  /**
    * Extensions whose files run as ES modules beyond `.mjs` and a `"type": "module"` package's `.js`
    * (Jest `extensionsToTreatAsEsm`); read under `module.edgeResolveKind: 'importer-format'`. Absent
    * means none.

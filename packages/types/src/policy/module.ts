@@ -57,6 +57,16 @@ export interface ModulePolicy {
    * Whether root `__mocks__` beside `node_modules` apply without a mock call. Jest: `true`. Vitest: `false`.
    */
   readonly rootMocksAutoApply: boolean
+  // Jest: jest-runtime applies a `__mocks__` file with no mock call only in its CommonJS loader
+  // (`CjsLoader.requireModule`); its ES module loader serves explicit mocks alone.
+  /**
+   * Which importers a `__mocks__` file applies to without a mock call, under `rootMocksAutoApply`.
+   * `commonjs`: only a module run as CommonJS (an `import` a transform turned into `require`
+   * counts); a module run as an ES module gets the real package. `any`: every importer.
+   * Jest: `commonjs`. Vitest and neutral: `any` (nothing reads it while `rootMocksAutoApply` is
+   * `false`).
+   */
+  readonly rootMocksImporters: 'any' | 'commonjs'
   // research: track-01 L209
   /** Whether every module is automocked. Jest: `false`. Vitest: n/a (`false`). */
   readonly automock: boolean

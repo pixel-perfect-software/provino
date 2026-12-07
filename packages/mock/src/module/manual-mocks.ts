@@ -113,17 +113,33 @@ export interface RootMockIndex {
 }
 
 /**
- * Lists each root's `__mocks__` tree on first use. A name is the file's path under `__mocks__`
- * without its extension (`pkg`, `@scope/pkg`, `pkg/sub`, `fs`); the first root wins, then the
- * first extension, as in `findRootMock`.
+ * What a root-mock index is built from.
  * @public
  */
-export function createRootMockIndex(
-  options: Pick<FindManualMockOptions, 'roots' | 'extensions'>,
-): RootMockIndex {
+export interface RootMockIndexOptions extends Pick<FindManualMockOptions, 'roots' | 'extensions'> {
+  /**
+   * The root mocks already listed, name to absolute file (a dialect's own crawl: Jest's haste map
+   * takes a `__mocks__` directory anywhere under the roots). When given it is the whole index, and
+   * `roots` and `extensions` are not listed.
+   */
+  readonly mocks?: Readonly<Record<string, string>> | undefined
+}
+
+/**
+ * Lists each root's `__mocks__` tree on first use. A name is the file's path under `__mocks__`
+ * without its extension (`pkg`, `@scope/pkg`, `pkg/sub`, `fs`); the first root wins, then the
+ * first extension, as in `findRootMock`. With `mocks`, the index is that list instead.
+ * @public
+ */
+export function createRootMockIndex(options: RootMockIndexOptions): RootMockIndex {
   let byName: Map<string, ManualMock> | null = null
   const build = (): Map<string, ManualMock> => {
     const found = new Map<string, ManualMock>()
+    if (options.mocks !== undefined) {
+      for (const [name, path] of Object.entries(options.mocks))
+        found.set(name, { path, kind: 'root' })
+      return found
+    }
     const extensions = options.extensions.map(dotted)
     for (const root of options.roots) {
       const dir = join(root, '__mocks__')

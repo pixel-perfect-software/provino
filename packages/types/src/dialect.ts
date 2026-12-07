@@ -109,6 +109,11 @@ export interface NeutralResolution {
    */
   readonly fallbackPackages?: Readonly<Record<string, string>>
   /**
+   * The root manual mocks, name to absolute file, when the dialect lists them itself (Jest's haste
+   * map takes every `__mocks__` directory under the roots). Absent: each root's own `__mocks__`.
+   */
+  readonly manualMocks?: Readonly<Record<string, string>>
+  /**
    * Replaces the resolver's default extension alias (a `.js` specifier finds `.ts` first): each
    * key's targets are the extensions tried for it. Absent: the default alias.
    */
