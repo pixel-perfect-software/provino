@@ -7,7 +7,6 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, test } from 'provino'
 import {
   DRAIN_TURNS,
-  drainNodeImmediates,
   type FileWork,
   type FileWorkTracking,
   installFileWorkTracking,
@@ -143,7 +142,8 @@ describe('settling a window file’s work', () => {
       t.timers.setImmediate(loop)
     }
     t.timers.setImmediate(loop)
-    const settled = await settleFileWork(work)
+    // A clock that never advances: only the turn bound can end the drain.
+    const settled = await settleFileWork(work, () => 0)
     expect(settled.turns).toBe(DRAIN_TURNS)
     expect(settled.cleared).toBe(1)
     const after = runs
@@ -293,55 +293,5 @@ describe('the wrappers on a global', () => {
     global.target.setTimeout = replaced
     tracking.uninstall()
     expect(global.target.setTimeout).toBe(replaced)
-  })
-})
-
-describe('draining Node’s immediates', () => {
-  test('takes at most a turn or two when none of the file’s is pending', async () => {
-    // The runner's own macrotask yields may still be queued.
-    expect(await drainNodeImmediates()).toBeLessThanOrEqual(2)
-  })
-
-  test('runs an immediate of node:timers, and the ones it queues, before it returns', async () => {
-    const ran: string[] = []
-    nodeTimers.setImmediate(() => {
-      ran.push('first')
-      nodeTimers.setImmediate(() => {
-        ran.push('second')
-        setImmediate(() => ran.push('third'))
-      })
-    })
-    expect(await drainNodeImmediates()).toBeGreaterThan(0)
-    expect(ran).toEqual(['first', 'second', 'third'])
-  })
-
-  test('a slow callback does not cut the drain short: what it queues runs too', async () => {
-    const ran: string[] = []
-    nodeTimers.setImmediate(() => {
-      // A render, a collection or a starved CPU: well past any wall-clock bound.
-      const until = performance.now() + 60
-      while (performance.now() < until) {
-        // Busy wait.
-      }
-      ran.push('slow')
-      nodeTimers.setImmediate(() => ran.push('queued by the slow one'))
-    })
-    await drainNodeImmediates()
-    expect(ran).toEqual(['slow', 'queued by the slow one'])
-  })
-
-  test('stops at the bound for a loop that never ends, and leaves the loop pending', async () => {
-    let live = true
-    const again = (): void => {
-      if (live) nodeTimers.setImmediate(again)
-    }
-    nodeTimers.setImmediate(again)
-    try {
-      // The turn and time bounds both cap it; a loaded machine reaches the time bound first.
-      expect(await drainNodeImmediates()).toBeLessThanOrEqual(DRAIN_TURNS)
-    } finally {
-      live = false
-      await new Promise((resolve) => nodeTimers.setImmediate(resolve))
-    }
   })
 })

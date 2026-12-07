@@ -112,7 +112,6 @@ import {
   watchPerFileGlobals,
 } from '../internal/runtime/external-probe.ts'
 import {
-  drainNodeImmediates,
   type FileWork,
   type FileWorkTracking,
   installFileWorkTracking,
@@ -128,6 +127,7 @@ import {
   perFileModulesOf,
   workerLeakEvent,
 } from '../internal/runtime/leaks.ts'
+import { drainNodeImmediates } from '../internal/runtime/node-immediates.ts'
 import { pragmaValue, readFilePragmas } from '../internal/runtime/pragmas.ts'
 import {
   listenInPlaceOfOuter,

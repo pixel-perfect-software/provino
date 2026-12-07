@@ -19,7 +19,7 @@ afterAll(async () => {
 describe('Node immediates a file leaves queued, against Jest 30.5.2', () => {
   it('run before the globals are restored, forked', async () => {
     await linkEnvironments(PARENT)
-    assertMatchesGolden(ID, await provinoOn(ID, { parent: PARENT, argv: ['-w', '1'] }))
+    assertMatchesGolden(ID, await provinoOn(ID, { parent: PARENT }))
   })
 
   it('run before the globals are restored, in band', async () => {

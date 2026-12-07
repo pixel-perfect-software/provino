@@ -282,12 +282,14 @@ export interface OrchestratorPolicy {
   readonly windowFileWork: 'drain-then-cancel' | 'outlives-file'
   // D281 (B31 I88).
   /**
-   * What the worker does with the Node `setImmediate` callbacks a file left pending (real timers a
-   * library takes from `node:timers`, which no global wrapper sees) as the file ends. `drain`:
-   * before the environment is torn down and the file's globals are put back, the worker yields whole
-   * event-loop turns while an immediate is pending, at most 50 turns and 50 ms, so the callbacks run
-   * (and the ones they queue) while the globals they read are still there; what is still pending
-   * after the bound runs later, as it does under `leave`. `leave`: nothing is done. Jest: `drain`
+   * What the worker does with Node's pending `setImmediate` callbacks as a file ends (a library
+   * that takes the function from `node:timers` queues work there that no wrapper on the global timers
+   * sees). `drain`: before the environment is torn down and the file's globals are put back, the
+   * worker yields whole event-loop turns while Node counts any ref'd immediate in the process, the
+   * worker's own included (so nearly every file pays one quick turn), at most 50 turns whatever
+   * the callbacks take, so the callbacks run (and the ones they queue) while the globals they read
+   * are still there; what is still pending after the bound runs later, as it does under `leave`.
+   * `leave`: nothing is done. Jest: `drain`
    * (a test context keeps its globals until it is dropped, so such a callback finds them); Vitest
    * and neutral: `leave`. Not applied under isolation `none`, where nothing is put back per file.
    */
