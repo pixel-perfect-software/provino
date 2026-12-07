@@ -85,6 +85,16 @@ test("signal-exit's non-configurable emitter key is process-wide, not a leak", (
   assert.deepEqual(snapshotProperties(target).restore(), [])
 })
 
+test("temp-dir's non-configurable resolved-directory key is process-wide, not a leak", () => {
+  const { target } = sample()
+  const snapshot = snapshotProperties(target)
+  // The way temp-dir defines it: registered, with defineProperty's defaults (non-configurable).
+  const shared = Symbol.for('__RESOLVED_TEMP_DIRECTORY__')
+  Object.defineProperty(target, shared, { value: '/tmp' })
+  assert.deepEqual(snapshot.restore(), [])
+  assert.equal(Reflect.has(target, shared), true, 'it cannot be deleted, and is not reported')
+})
+
 test('a registered key a project defines is still a leak', () => {
   const { target } = sample()
   const snapshot = snapshotProperties(target)

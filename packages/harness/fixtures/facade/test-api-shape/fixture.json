@@ -1,0 +1,7 @@
+{
+  "description": "The shape of the test API and the errors of its argument checks. The members of `test`, `it`, `describe` and their aliases, walked with `Object.keys` and `typeof` to a fixed depth (a property-testing package walks them the same way): Jest 30.5's tree is finite. Then each argument error, called while the file collects and again inside a running test, with the error's name and message: a hook given something other than a function, a test or describe with no function, a function that isn't one or a name that isn't a string, number or named function, and a todo given more than a description. Each is checked before the call asks whether a test is running. The test file writes what it saw to `report.txt`.",
+  "runners": ["jest"],
+  "run": {
+    "capture": ["exitCode", "file:report.txt"]
+  }
+}

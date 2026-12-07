@@ -19,7 +19,11 @@ import { hasBabelConfig } from './babel-config.ts'
 import { jestCoverageFilter } from './coverage.ts'
 import { jestHookArgs, jestRunGlobalHooks, list } from './global-hooks.ts'
 import { hastePackages } from './haste-packages.ts'
-import { type JestRequireResolve, projectJestRequireResolve } from './resolution.ts'
+import {
+  type JestRequireResolve,
+  NO_EXTENSION_ALIAS,
+  projectJestRequireResolve,
+} from './resolution.ts'
 import type { JestGlobalConfig, JestProjectConfig } from './types.ts'
 
 /**
@@ -211,6 +215,26 @@ function toJson(
 }
 
 /**
+ * The registered symbol jest-environment-node 30.5.2's constructor puts its deletion mode under on
+ * the test's global (jest-util's `initializeGarbageCollectionUtils`, through `installCommonGlobals`),
+ * as the key of `NeutralProject.globalSymbolValues`.
+ */
+const DELETION_MODE_KEY = '$$jest-deletion-mode'
+
+/**
+ * The deletion mode jest-environment-node reads from `testEnvironmentOptions.globalsCleanup`
+ * (`readGlobalsCleanupConfig`, src/index.ts L379-L400: the value's string form in lower case when
+ * it is `off`, `on` or `soft`), else `soft` (`initializeGarbageCollectionUtils`' default; the
+ * environment's validation warning for another value is not printed here). Recorded:
+ * `env/node-deletion-mode`.
+ */
+function deletionMode(options: Readonly<Record<string, JsonValue>>): 'off' | 'on' | 'soft' {
+  const raw = options.globalsCleanup
+  const mode = raw === undefined || raw === null ? undefined : String(raw).toLowerCase()
+  return mode === 'off' || mode === 'on' || mode === 'soft' ? mode : 'soft'
+}
+
+/**
  * `value` as the JSON object a worker gets, with a warning for each part left out. `quietFunctions`
  * is for a transformer's options: a build hook there (next/jest's
  * `compilerOptions.runAfterProductionCompile`) is something a test never calls, and Jest says
@@ -319,7 +343,10 @@ export function jestProjectToNeutral(
   // adapter (`jestEnvironment`), so the DOM is the one Jest would build.
   // jest-light-runner never reads `testEnvironment` or its options: every file runs in the worker's
   // own Node global.
-  const isNode = profile === 'light' || neutralEnvironmentName(project.testEnvironment) === 'node'
+  // jest-environment-node itself: the light runner constructs no environment.
+  const builtInNode =
+    profile !== 'light' && neutralEnvironmentName(project.testEnvironment) === 'node'
+  const isNode = profile === 'light' || builtInNode
   const environment = isNode ? 'node' : project.testEnvironment
   // `--coverage` (or the key): the files that count, as `shouldInstrument` decides (B23b), under
   // either provider (T8.12). A `--collectTests` run executes nothing, so it collects nothing.
@@ -506,6 +533,9 @@ export function jestProjectToNeutral(
     },
     aliases,
     globalValues,
+    ...(builtInNode
+      ? { globalSymbolValues: { [DELETION_MODE_KEY]: deletionMode(testEnvironmentOptions) } }
+      : {}),
     // What every install is layered over (jest-runtime `useFakeTimers`: `{...config.fakeTimers, ...own}`).
     fakeTimers: Object.fromEntries(
       Object.entries(fakeTimers).filter(([key]) => key !== 'enableGlobally'),
@@ -525,6 +555,8 @@ export function jestProjectToNeutral(
         ? {}
         : { esmExtensions: [...project.extensionsToTreatAsEsm] }),
       ...(project.skipNodeResolution === true ? { skipNodeResolution: true } : {}),
+      // jest-resolve has no extension alias: `./x.js` is the file `x.js`, never `x.ts`.
+      extensionAlias: NO_EXTENSION_ALIAS,
       ...(platforms.length === 0 ? {} : { platforms }),
     },
     transforms,

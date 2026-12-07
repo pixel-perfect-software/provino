@@ -44,6 +44,17 @@ describe('a non-configurable global a file defines', () => {
     assert.equal(pids[0], pids[1], 'both files ran in one worker')
   })
 
+  it("is no leak for the temp-dir package's resolved directory, defined the way it does: no warning, the worker is reused", async () => {
+    const define = [
+      "  const key = Symbol.for('__RESOLVED_TEMP_DIRECTORY__')",
+      "  if (!globalThis[key]) Object.defineProperty(globalThis, key, { value: '/tmp' })",
+    ].join('\n')
+    const { output, pids } = await runTwoFiles(define, define)
+    assert.doesNotMatch(output, /left \d+ global/)
+    assert.equal(pids.length, 2)
+    assert.equal(pids[0], pids[1], 'both files ran in one worker')
+  })
+
   it('is still reported when a project module defines its own registered key, unguarded: the next file defines it again', async () => {
     const load = "  require('../lib/registry.js')"
     const { output, pids } = await runTwoFiles(load, load, {

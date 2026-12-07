@@ -279,6 +279,10 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const deadlines = createDeadlines(policy.timeouts, timers, now, timeoutMessage)
   const projectName = options.projectName ?? ''
   const formatEachTitle = await options.behaviours.load(policy.formatEachTitle)
+  const formatCollectError =
+    policy.collect.messages === null
+      ? undefined
+      : await options.behaviours.load(policy.collect.messages)
   const formatValue = await options.behaviours.load(policy.formatValue)
   const shuffleFactory =
     policy.shuffle === null ? undefined : await options.behaviours.load(policy.shuffle)
@@ -308,6 +312,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const collector = new Collector({
     policy,
     formatEachTitle,
+    formatCollectError,
     definitions,
     locations: options.locations ?? true,
     onJoined(file: FileState, node: TestNode | HookNode) {

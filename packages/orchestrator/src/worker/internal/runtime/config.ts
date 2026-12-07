@@ -291,6 +291,14 @@ function resolverKeys(loader: Record<string, unknown>): Partial<SerializedLoader
     }
     keys.manualMocks = checked
   }
+  if (loader.extensionAlias !== undefined) {
+    const alias = record(loader.extensionAlias, 'loader.extensionAlias')
+    const checked: Record<string, readonly string[]> = {}
+    for (const [extension, targets] of Object.entries(alias)) {
+      checked[extension] = texts(targets, `loader.extensionAlias[${JSON.stringify(extension)}]`)
+    }
+    keys.extensionAlias = checked
+  }
   if (loader.esmExtensions !== undefined) {
     keys.esmExtensions = texts(loader.esmExtensions, 'loader.esmExtensions')
   }
@@ -423,6 +431,14 @@ export function parseProjectConfig(value: unknown): SerializedProjectConfig {
     ...(config.globalValues === undefined
       ? {}
       : { globalValues: record(config.globalValues, 'globalValues') as Record<string, JsonValue> }),
+    ...(config.globalSymbolValues === undefined
+      ? {}
+      : {
+          globalSymbolValues: record(config.globalSymbolValues, 'globalSymbolValues') as Record<
+            string,
+            JsonValue
+          >,
+        }),
     ...(config.fakeTimers === undefined
       ? {}
       : { fakeTimers: record(config.fakeTimers, 'fakeTimers') as Record<string, JsonValue> }),

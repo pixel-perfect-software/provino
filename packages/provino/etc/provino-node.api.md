@@ -89,6 +89,17 @@ interface CliDialect<Argv = unknown> {
 }
 
 // @public
+interface CollectErrorInfo {
+    readonly kind: CollectErrorKind;
+    readonly message: string;
+    readonly received: unknown;
+    readonly subject: "test" | "describe" | "hook";
+}
+
+// @public
+type CollectErrorKind = "missing-fn" | "invalid-fn" | "invalid-name" | "todo-arguments";
+
+// @public
 interface ConfigReader<Raw = unknown, Resolved = unknown> {
     readonly candidates: readonly string[];
     find(cwd: string, explicit?: string): Promise<ConfigSource | undefined>;
@@ -117,6 +128,7 @@ type ConfigSource = {
 interface CorePolicy {
     readonly allowGeneratorFns: boolean;
     readonly allowOnly: "always" | "not-in-ci";
+    readonly apiShape: readonly string[] | null;
     readonly asyncDescribe: "throw" | "await";
     readonly boundaryTurns: BoundaryTurns;
     readonly collect: {
@@ -126,6 +138,8 @@ interface CorePolicy {
         readonly emptyDescribe: "fail-file-if-hooks" | "fail-suite" | "allow";
         readonly nestedInTest: "fail-test" | "throw";
         readonly todoWithFn: "throw" | "todo";
+        readonly names: "any" | "descriptor";
+        readonly messages: Behaviour<FormatCollectError> | null;
         readonly todo: "todo" | "empty-test";
         readonly eachTableError: "failing-test" | "lenient";
     };
@@ -510,6 +524,9 @@ interface FlagSpec {
     readonly short?: string;
     readonly takesValue: boolean;
 }
+
+// @public
+type FormatCollectError = (error: CollectErrorInfo) => string;
 
 // @public
 type FormatDefinitionError = (error: DefinitionErrorInfo) => {
@@ -969,10 +986,12 @@ interface ModulePolicy {
     readonly rootMocksAutoApply: boolean;
     readonly rootMocksImporters: "any" | "commonjs";
     readonly stackFrameNames: "mapped-name" | "engine";
+    readonly stackHeader: "name-message" | "engine";
     readonly stackRunnerFrames: "hide" | "keep";
     readonly syncMocks: "settle" | "refuse";
     readonly unmockedPathPatterns: readonly RegExp[];
     readonly virtualRelative: boolean;
+    readonly vmThisContext: "current" | "outer";
 }
 
 // @public
@@ -1032,6 +1051,7 @@ interface NeutralProject {
     readonly fakeTimers?: Readonly<Record<string, JsonValue>>;
     readonly globalSetup: readonly string[];
     readonly globalSetupArgs?: GlobalSetupArgs;
+    readonly globalSymbolValues?: Readonly<Record<string, JsonValue>>;
     readonly globalTeardown: readonly string[];
     readonly globalValues?: Readonly<Record<string, JsonValue>>;
     readonly importMetaEnv?: Readonly<Record<string, string | boolean>>;
@@ -1061,6 +1081,7 @@ interface NeutralProject {
 // @public
 interface NeutralResolution {
     readonly esmExtensions?: readonly string[];
+    readonly extensionAlias?: Readonly<Record<string, readonly string[]>>;
     readonly fallbackPackages?: Readonly<Record<string, string>>;
     readonly manualMocks?: Readonly<Record<string, string>>;
     readonly moduleDirectories?: readonly string[];
@@ -1257,7 +1278,7 @@ interface ReporterEvents {
     "run:start": [info: RunInfo, files: readonly FileInfo[]];
     "task:end": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-end" | "test-end">];
     "task:start": [task: SuiteTask | TestTask, event: RuntimeEventOf<"suite-start" | "test-start">];
-    "tasks:added": [file: FileInfo, event: RuntimeEventOf<"tasks-added">, tree: readonly TaskNode[]];
+    "tasks:added": [file: FileInfo, event: RuntimeEventOf<"tasks-added">, parents: readonly (FileTask | SuiteTask)[]];
     "test:attempt-end": [test: TestTask, event: RuntimeEventOf<"test-attempt-end">];
     "test:attempt-start": [test: TestTask, event: RuntimeEventOf<"test-attempt-start">];
     "watch:rerun": [changed: readonly string[], trigger: "change" | "key" | "restart"];

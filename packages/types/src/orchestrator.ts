@@ -801,10 +801,16 @@ export interface ReporterEvents {
   'file:collected': [file: FileInfo, event: RuntimeEventOf<'file-collect-end'>]
   /**
    * Tests were added to the file's tree while it ran, each to a suite that had not started.
-   * `tree` is the file's whole tree after the addition, as `file:collected` gives it: file node
-   * first, parents before children, each new task's parent with its id at the end of `children`.
+   * `event.tasks` are the new nodes, parents before children. `parents` holds each node a new
+   * task went under, as it is now: its `children` end with the new ids, in the order they came.
+   * A reporter that keeps the tree puts the new tasks in and then replaces each parent with its
+   * new copy; nothing else in the tree changed.
    */
-  'tasks:added': [file: FileInfo, event: RuntimeEventOf<'tasks-added'>, tree: readonly TaskNode[]]
+  'tasks:added': [
+    file: FileInfo,
+    event: RuntimeEventOf<'tasks-added'>,
+    parents: readonly (FileTask | SuiteTask)[],
+  ]
   /** A suite or test starts. */
   'task:start': [task: SuiteTask | TestTask, event: RuntimeEventOf<'suite-start' | 'test-start'>]
   /** An attempt of a test starts; a retried or repeated test has several. */

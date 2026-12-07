@@ -60,6 +60,8 @@ export const neutralPolicy: Policy = deepFreeze({
     formatEachTitle: moduleRef<FormatEachTitle>(BEHAVIOURS, 'formatEachTitle'),
     formatValue: moduleRef<FormatValue>(BEHAVIOURS, 'formatValue'),
     eachTitleTruncate: null,
+    // Core's own chain: every modifier, `each`, `for`, `skipIf` and `runIf` on every node.
+    apiShape: null,
     // A function `retry.condition` is called: a condition the user wrote is never silently dropped.
     retry: {
       timing: 'immediate',
@@ -89,6 +91,9 @@ export const neutralPolicy: Policy = deepFreeze({
       // A todo's body is kept for later, as RSpec's pending examples are.
       todoWithFn: 'todo',
       todo: 'todo',
+      // Any value names a test; core's own words for an argument error.
+      names: 'any',
+      messages: null,
       // A broken table fails loudly, but only its own test.
       eachTableError: 'failing-test',
     },
@@ -242,10 +247,13 @@ export const neutralPolicy: Policy = deepFreeze({
     stackFrameNames: 'engine',
     // Ours: a stack keeps every frame, Provino's own included.
     stackRunnerFrames: 'keep',
+    // Ours: a stack's header is Node's own.
+    stackHeader: 'engine',
     // Ours: a shared package loads through Node's loader as the process has it.
     nativeLoadPatches: 'apply',
     // Node's own `require.resolve` (speed: no mapper lookup first, one directory per path).
     requireResolvePaths: 'node',
+    vmThisContext: 'current',
     automockShape: 'deep',
     unmockedPathPatterns: [],
     // Empty: `@provino/mock` falls back to its own neutral text for every module message code.

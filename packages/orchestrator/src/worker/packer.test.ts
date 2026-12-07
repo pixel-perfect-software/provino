@@ -2,7 +2,7 @@
 // most 8 packs unacked, cumulative acks, nothing lost or reordered, and `flush` covering everything
 // emitted before it.
 import assert from 'node:assert/strict'
-import type { TaskId, WorkerEvent } from '@provino/types'
+import type { TaskId, TaskNode, WorkerEvent } from '@provino/types'
 import { describe, it } from 'provino'
 import { createPacker, type PackMessage } from './packer.ts'
 
@@ -164,5 +164,38 @@ describe('createPacker', () => {
     const report = first[1] as Extract<WorkerEvent, { type: 'unhandled-error' }>
     assert.match(report.error.message, /annotation event couldn’t be sent/)
     assert.equal(packer.inFlight, 2)
+  })
+
+  it('sends tests added one after another to a file as one tasks-added event, in their order', async () => {
+    const sent: PackMessage[] = []
+    const packer = createPacker((m) => sent.push(m))
+    const added = (n: number, fileId = 'f'): WorkerEvent => ({
+      type: 'tasks-added',
+      fileId: fileId as TaskId,
+      tasks: [{ id: `a${n}` } as unknown as TaskNode],
+      t: n,
+    })
+    packer.emit(event(0))
+    for (let n = 1; n <= 100; n++) packer.emit(added(n))
+    packer.emit(event(101))
+    packer.emit(added(102))
+    packer.emit(added(103, 'g'))
+    await nextMacrotask()
+    const events = sent.flatMap((pack) => pack.events)
+    assert.deepEqual(
+      events.map((e) =>
+        e.type === 'tasks-added'
+          ? `${e.fileId}:${e.tasks.map((task) => task.id).join(',')}@${e.t}`
+          : e.type,
+      ),
+      [
+        'test-start',
+        `f:${Array.from({ length: 100 }, (_, n) => `a${n + 1}`).join(',')}@1`,
+        'test-start',
+        'f:a102@102',
+        'g:a103@103',
+      ],
+    )
+    assert.equal(sent.length, 1, 'the merged event counts once toward the 64')
   })
 })

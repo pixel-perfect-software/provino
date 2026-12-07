@@ -11,12 +11,17 @@ import { fromJestEnvironment, type JestEnvironmentClass } from './jest-environme
 
 const global = globalThis as Record<string, unknown>
 
+/** A stand-in window: its `window` is itself, as on jsdom's and happy-dom's (the adapter's window test). */
+function asWindow<T extends object>(global: T): T {
+  return Object.assign(global, { window: global })
+}
+
 function environmentClass(
   behaviour: { setup?: () => Promise<void>; teardown?: () => Promise<void> } = {},
 ): { Class: JestEnvironmentClass; torn: () => number } {
   let torn = 0
   class Fake {
-    readonly global = { document: { title: 'fake' }, __fromFakeEnvironment: 1 }
+    readonly global = asWindow({ document: { title: 'fake' }, __fromFakeEnvironment: 1 })
     async setup(): Promise<void> {
       await behaviour.setup?.()
     }
@@ -31,11 +36,12 @@ function environmentClass(
 const cleanOf = (): boolean =>
   !('document' in global) && !('__fromFakeEnvironment' in global) && !('__added' in global)
 
-test('a class that adds its document in `setup()` is a window: populated, and its timers die with it', async () => {
+test('a class that makes its window in `setup()` is a window: populated, and its timers die with it', async () => {
   class LateWindow {
     readonly global: Record<string, unknown> = { __fromFakeEnvironment: 1 }
     async setup(): Promise<void> {
       this.global.document = { title: 'late' }
+      this.global.window = this.global
     }
     async teardown(): Promise<void> {}
   }
@@ -139,7 +145,7 @@ test("a window file sees none of Node's fetch globals, as Jest's window has none
 test("a window with a fetch of its own keeps it (jest-fixed-jsdom's), and a Node class keeps Node's", async () => {
   const own = async (): Promise<string> => 'the window’s'
   class FetchWindow {
-    readonly global = { document: { title: 'fetch' }, fetch: own }
+    readonly global = asWindow({ document: { title: 'fetch' }, fetch: own })
     async setup(): Promise<void> {}
     async teardown(): Promise<void> {}
   }
@@ -234,14 +240,14 @@ test("with windowIntrinsics worker, a window's roots end in the worker's Object 
     Object.setPrototypeOf(EventTarget.prototype, windowObject.prototype)
     Object.setPrototypeOf(DOMException.prototype, windowError.prototype)
     class Windowed {
-      readonly global = {
+      readonly global = asWindow({
         document: {},
         Object: windowObject,
         Error: windowError,
         EventTarget,
         DOMException,
         [Symbol.for('[webidl2js] constructor registry')]: { EventTarget, DOMException },
-      }
+      })
       async setup(): Promise<void> {}
       async teardown(): Promise<void> {}
     }
@@ -265,7 +271,7 @@ test('a populated key the test made non-configurable is reported, and the rest i
   const script = `
     import { fromJestEnvironment } from ${JSON.stringify(adapter)}
     class Fake {
-      global = { document: { title: 'fake' }, __fromFakeEnvironment: 1 }
+      global = Object.assign({ document: { title: 'fake' }, __fromFakeEnvironment: 1 }, { get window() { return this } })
       async setup() {}
       async teardown() {}
     }
