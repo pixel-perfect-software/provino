@@ -79,6 +79,62 @@ describe('the turns a promise chain gets between hooks and tests are Jest 30.5.2
   }
 })
 
+/** A Jest `--json` results file's tests, each as `<title path>: <status> <passing assertions>`. */
+async function countsIn(out: string): Promise<string[]> {
+  const report = JSON.parse(await readFile(out, 'utf8')) as {
+    testResults: {
+      assertionResults: {
+        ancestorTitles: string[]
+        title: string
+        status: string
+        numPassingAsserts: number
+      }[]
+    }[]
+  }
+  return report.testResults.flatMap((file) =>
+    file.assertionResults.map(
+      (test) =>
+        `${[...test.ancestorTitles, test.title].join(' › ')}: ${test.status} ${test.numPassingAsserts}`,
+    ),
+  )
+}
+
+// A chain a test's last function leaves running that ends in an assertion counts in that test only
+// if it lands before jest-circus reads the count, in the adapter's `test_done` handler: about 14
+// turns after a sync body, 3 more under an environment with an async `handleTestEvent`.
+describe("a test's passing-assertion count closes where Jest 30.5.2's test_done reads it", () => {
+  for (const id of [
+    'expect/policies/assertion-count-window',
+    'env/assertion-count-window-handle-test-event',
+  ]) {
+    for (const [mode, flags] of MODES) {
+      it(`${id}, ${mode}`, async () => {
+        const fixture = await loadFixture(id)
+        const recorded = fixture.golden.files.flatMap((file) =>
+          (file.tests ?? []).map(
+            (test) => `${test.id.path.join(' › ')}: ${test.status} ${test.passingAssertions ?? 0}`,
+          ),
+        )
+        assert.equal(recorded.length, 160, 'the recording has every chain length')
+        const project = await materialize(fixture)
+        try {
+          await linkEnvironments(project.root)
+          const out = join(project.root, 'results.json')
+          const configPath = join(project.root, 'jest.config.json')
+          const ended = await spawnCli(
+            ['jest', `--config=${configPath}`, '--ci', ...flags, '--json', `--outputFile=${out}`],
+            { cwd: project.root },
+          )
+          assert.deepEqual(await countsIn(out), recorded, ended.stderr.slice(-1500))
+          assert.equal(ended.code, 1, 'the failing bodies fail')
+        } finally {
+          await project.dispose()
+        }
+      })
+    }
+  }
+})
+
 /**
  * The shape real suites hit: a request's interceptors (a few promise hops) record into a log the
  * next test reads, and `afterEach` clears it. In Jest the hops are done before `afterEach` runs, so

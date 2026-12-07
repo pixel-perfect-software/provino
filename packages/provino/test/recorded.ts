@@ -104,6 +104,8 @@ export interface RecordedGolden {
       readonly id: { readonly path: readonly string[] }
       readonly status: string
       readonly location?: { readonly line: number; readonly column: number }
+      /** Jest's `numPassingAsserts`, when the golden has it. */
+      readonly passingAssertions?: number
     }[]
   }[]
   readonly observed?: {

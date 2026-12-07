@@ -1,0 +1,2871 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "env/assertion-count-window-handle-test-event",
+  "files": [
+    {
+      "file": "assertion-count-window.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "chain 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 19,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "sync body",
+              "after 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 22,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "chain 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 28,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "async body",
+              "after 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 32,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "chain 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: expected",
+              "userFrame": "<root>/assertion-count-window.test.ts:40:13"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 38,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "failing body",
+              "after 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 42,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 2"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 3"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 4"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 5"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 6"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 7"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 8"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 9"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 10"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 11"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 12"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 13"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 14"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 15"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 16"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 17"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 18"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 19"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "chain 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 53,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "assertion-count-window.test.ts",
+            "path": [
+              "last afterEach",
+              "after 20"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 56,
+            "column": 5
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false
+}
