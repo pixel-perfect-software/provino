@@ -63,8 +63,8 @@ export type RuntimeEvent =
   | {
       /**
        * Tests added to a suite of the file after `file-collect-end`, while another test ran (an
-       * environment's `registrationTarget`). Each is a test of a suite that has not started; its
-       * parent's `children` gains its id, in the order these come.
+       * environment's `registrationTarget`). Each is a test of a suite that has not started or is
+       * still running its children; its parent's `children` gains its id, in the order these come.
        */
       readonly type: 'tasks-added'
       readonly fileId: TaskId

@@ -65,7 +65,8 @@ export function finalize(file: FileState, options: FinalizeOptions): TaskNode[] 
 }
 
 /**
- * Finishes a test registered into an unstarted suite while its file ran (`FileState.registrationTarget`):
+ * Finishes a test registered into a suite that has not started or is still running its children,
+ * while its file ran (`FileState.registrationTarget`):
  * its id (its place in its suite), full name, `dupIndex` among the file's tests, location and mode,
  * then its task, which it returns. Its mode is what the run would give a test registered there now:
  * jest-circus decides a test's run from its own mode, its block's, the file's focus and the name
@@ -93,6 +94,12 @@ export function finalizeJoinedTest(
   const inFile = options.policy.locationFrame === 'test-file' ? toPath(file.path) : undefined
   test.location = parseSite(test.site, inFile)
   const declared = test.declared
+  if (options.policy.focus.scope === 'file') {
+    if (declared === undefined) test.modeless = true
+    else if (declared === 'only' && parent.mode !== 'skip' && file.focused !== true) {
+      focusLate(file)
+    }
+  }
   let reason: NodeSkipReason | undefined
   if (parent.mode === 'skip') reason = skipReasonFor(test, parent.skipReason)
   else if (declared === 'skip') reason = skipReasonFor(test, undefined)
@@ -133,7 +140,22 @@ export function finalizeJoinedTest(
   return task
 }
 
-/** Finishes a hook registered into an unstarted suite while its file ran: its location, as `finalize` parses one. */
+/**
+ * A joined `.only` focuses a file that had no focus: every test with no mode of its own that is
+ * still to run is skipped from now on, as jest-circus's `hasFocusedTests`, set by `add_test`, skips
+ * each test whose mode is `undefined` when it reaches it. A test that ran already keeps its result.
+ */
+function focusLate(file: FileState): void {
+  file.focused = true
+  for (const node of walk(file.root)) {
+    if (node.type === 'test' && node.modeless === true && node.mode === 'run') {
+      node.mode = 'skip'
+      node.skipReason = 'only-filter'
+    }
+  }
+}
+
+/** Finishes a hook registered into a suite while its file ran: its location, as `finalize` parses one. */
 export function finalizeJoinedHook(file: FileState, hook: HookNode, policy: CorePolicy): void {
   const inFile = policy.locationFrame === 'test-file' ? toPath(file.path) : undefined
   hook.location = parseSite(hook.site, inFile)
@@ -243,6 +265,8 @@ function interpretFileScope(root: SuiteNode, options: FinalizeOptions): void {
       }
       const mode = child.declared ?? (passMode ? own : undefined)
       effective.set(child, mode)
+      // Only a file whose environment can place a registration reads it (`focusLate`).
+      if (mode === undefined && root.file.registrationTarget !== undefined) child.modeless = true
       if (mode === 'only' && own !== 'skip') focused = true
     }
   }

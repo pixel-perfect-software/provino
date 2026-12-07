@@ -298,17 +298,32 @@ interface HookCall {
   readonly attempt: AttemptState | undefined
 }
 
-/** The each-hooks every attempt of a test in one suite meets. Fixed once the file is collected. */
+/**
+ * The each-hooks every attempt of a test in one suite meets: fixed once the file is collected,
+ * unless an each-hook joins a suite while the file runs (`FileState.eachHooksJoined`).
+ */
 interface EachHooks {
+  /** `FileState.eachHooksJoined` when the list was made. */
+  readonly joined: number
   /** The levels with `beforeEach` hooks, from the file root down. */
-  readonly beforeEach: readonly SuiteNode[]
+  readonly beforeEach: readonly HookLevel[]
   /** The levels with `afterEach` hooks, from the innermost suite up. */
-  readonly afterEach: readonly SuiteNode[]
+  readonly afterEach: readonly HookLevel[]
   /** Every level's `aroundEach` hooks, outermost first. */
   readonly aroundEach: readonly HookNode[]
 }
 
-const NO_EACH_HOOKS: EachHooks = { beforeEach: [], afterEach: [], aroundEach: [] }
+/**
+ * One suite's hooks of one kind, as an attempt took them when it started: a hook that joins the
+ * suite later replaces the suite's array (`Collector.addHook`), so the attempt keeps running these,
+ * as jest-circus's `getEachHooksForTest` copies a test's hooks before it runs.
+ */
+interface HookLevel {
+  readonly suite: SuiteNode
+  readonly hooks: readonly HookNode[]
+}
+
+const NO_EACH_HOOKS: EachHooks = { joined: 0, beforeEach: [], afterEach: [], aroundEach: [] }
 
 /** Runs collected files. One per runtime. */
 export class Executor {
@@ -917,7 +932,13 @@ export class Executor {
     teardowns: readonly Teardown[],
     errors: unknown[],
   ): Promise<void> {
-    const failures = await this.#runAfter(run, [suite], 'afterAll', undefined, teardowns)
+    const failures = await this.#runAfter(
+      run,
+      [{ suite, hooks: suite.hooks.afterAll }],
+      'afterAll',
+      undefined,
+      teardowns,
+    )
     if (this.#policy.hooks.afterAllError === 'fail-suite') errors.push(...failures)
     else run.file.errors.push(...failures)
   }
@@ -949,6 +970,42 @@ export class Executor {
       )
     }
     const results: Array<Outcome | Resume> = []
+    // The children as the walk starts: a test that joins the suite while it runs is appended and
+    // run after them (`walking`), on its own, in the order it joined.
+    const declared = suite.children.length
+    suite.walking = true
+    try {
+      await this.#runGroups(run, suite, scope, results)
+      for (let index = declared; index < suite.children.length; index++) {
+        const node = suite.children[index]
+        if (node !== undefined) results.push(await this.#runChild(run, node, scope))
+      }
+    } finally {
+      suite.walking = false
+    }
+    // A shuffled suite's reported order takes the children that joined during the walk, after the
+    // shuffled ones, as circus's live (shuffled) `children` holds them.
+    if (suite.children.length > declared && run.shuffled.has(suite)) {
+      run.shuffled.set(
+        suite,
+        suite.children.map((child) => child.id),
+      )
+    }
+    // The retries that waited for the end of the suite (`retry.timing: 'deferred'`), in the order
+    // the tests failed, one at a time, before the suite's `afterAll` hooks.
+    const outcomes: Outcome[] = []
+    for (const result of results)
+      outcomes.push(typeof result === 'string' ? result : await result())
+    return outcomes
+  }
+
+  /** The groups of a suite's children as `#groups` makes them when the walk starts, in order. */
+  async #runGroups(
+    run: FileRun,
+    suite: SuiteNode,
+    scope: Scope,
+    results: Array<Outcome | Resume>,
+  ): Promise<void> {
     for (const group of this.#groups(suite.children)) {
       if (!group.concurrent) {
         for (const node of group.nodes) results.push(await this.#runChild(run, node, scope))
@@ -977,12 +1034,6 @@ export class Executor {
       }
       if (life !== undefined) await this.#tell(life, { type: 'concurrent-end', ref: suite, tests })
     }
-    // The retries that waited for the end of the suite (`retry.timing: 'deferred'`), in the order
-    // the tests failed, one at a time, before the suite's `afterAll` hooks.
-    const outcomes: Outcome[] = []
-    for (const result of results)
-      outcomes.push(typeof result === 'string' ? result : await result())
-    return outcomes
   }
 
   #runChild(run: FileRun, node: SuiteNode | TestNode, scope: Scope): Promise<Outcome | Resume> {
@@ -1309,12 +1360,30 @@ export class Executor {
     progress.parkedMs = this.#now() - parkedAt
     // A cancel while the retry waited for the suite ends the test with its failed first attempt.
     if (await this.#waitToRetry(test, plan, progress, parked)) {
+      // A `.only` that joined the file while the retry waited skips it (`focusLate`): circus's
+      // `rerunTest` runs the test again through `_runTest`, which skips it, earlier errors cleared.
+      if (test.mode === 'skip') return this.#skipRetry(test, progress, scope.hold)
       // jest-circus's retry loop (`rerunTest`): its attempts end, and the loop itself, with their
       // own turns (`AttemptState.retryLoop`).
       await this.#runAttempts(run, test, scope, plan, progress, true)
       this.#pacing()?.owe(this.#cost('retryExit'))
     }
     return this.#finishTest(test, progress, scope.hold)
+  }
+
+  /** Ends a test whose waiting retry its file's focus now skips, as a skipped test ends. */
+  async #skipRetry(test: TestNode, progress: Progress, hold: Hold | undefined): Promise<Outcome> {
+    const life = this.#life
+    if (life !== undefined) {
+      await this.#tell(life, { type: 'test-start', ref: test, id: test.id })
+      await this.#tell(life, { type: 'test-skip', ref: test })
+    }
+    this.#endTask(hold, 'test-end', test.id, 'skip', progress.start, [], {
+      skipReason: test.skipReason ?? 'unknown',
+      attempts: progress.attemptBase + progress.attempts,
+      parkedMs: progress.parkedMs,
+    })
+    return 'skip'
   }
 
   /** Tells the lifecycle listener that a retry of `test` is about to start. */
@@ -1578,14 +1647,19 @@ export class Executor {
     }
   }
 
-  /** The `EachHooks` of a test in `suite`. Hooks never change once a file is collected. */
+  /**
+   * The `EachHooks` of a test in `suite`, made once unless an each-hook joined a suite since (read
+   * as each test runs, as jest-circus's `getEachHooksForTest` reads its blocks' hooks).
+   */
   #eachHooksOf(suite: SuiteNode): EachHooks {
     let found = this.#eachHooks.get(suite)
-    if (found === undefined) {
+    const joined = suite.file.eachHooksJoined ?? 0
+    if (found === undefined || found.joined !== joined) {
       const chain = suiteChain(suite)
       found = {
-        beforeEach: chain.filter((level) => level.hooks.beforeEach.length > 0),
-        afterEach: chain.toReversed().filter((level) => level.hooks.afterEach.length > 0),
+        joined,
+        beforeEach: levelsOf(chain, 'beforeEach'),
+        afterEach: levelsOf(chain.toReversed(), 'afterEach'),
         aroundEach: chain.flatMap((level) => level.hooks.aroundEach),
       }
       this.#eachHooks.set(suite, found)
@@ -1625,12 +1699,20 @@ export class Executor {
   /** Each level's `beforeEach` hooks, parent first; the first level that fails ends them. */
   async #runBeforeEach(
     run: FileRun,
-    levels: readonly SuiteNode[],
+    levels: readonly HookLevel[],
     attempt: AttemptState,
     teardowns: Teardown[],
   ): Promise<void> {
-    for (const suite of levels) {
-      const failures = await this.#runLevel(run, suite, 'beforeEach', attempt, true, teardowns)
+    for (const { suite, hooks } of levels) {
+      const failures = await this.#runLevel(
+        run,
+        suite,
+        'beforeEach',
+        attempt,
+        true,
+        teardowns,
+        hooks,
+      )
       if (failures.length > 0) {
         attempt.errors.push(...failures)
         return
@@ -1895,10 +1977,11 @@ export class Executor {
     attempt: AttemptState | undefined,
     stop: boolean,
     teardowns?: Teardown[],
+    hooks: readonly HookNode[] = suite.hooks[kind],
   ): Promise<unknown[]> {
     const keep = this.#policy.hookReturnsCleanup ? teardowns : undefined
     return this.#runOrdered(
-      suite.hooks[kind],
+      hooks,
       kind,
       stop,
       (hook) => this.#callHook(run, hook, attempt),
@@ -1922,15 +2005,15 @@ export class Executor {
    */
   async #runAfter(
     run: FileRun,
-    levels: readonly SuiteNode[],
+    levels: readonly HookLevel[],
     kind: 'afterEach' | 'afterAll',
     attempt: AttemptState | undefined,
     teardowns: readonly Teardown[],
   ): Promise<unknown[]> {
     const abort = this.#policy.hooks.afterError === 'abort-chain'
     const failures: unknown[] = []
-    for (const suite of levels) {
-      const level = await this.#runLevel(run, suite, kind, attempt, abort)
+    for (const { suite, hooks } of levels) {
+      const level = await this.#runLevel(run, suite, kind, attempt, abort, undefined, hooks)
       failures.push(...level)
       if (abort && level.length > 0) return failures
     }
@@ -2535,4 +2618,14 @@ function runsSomething(suite: SuiteNode): boolean {
   return suite.children.some((child) =>
     child.type !== 'test' ? child.mode !== 'skip' && runsSomething(child) : child.mode === 'run',
   )
+}
+
+/** The suites of `chain` that have hooks of `kind`, each with its array as it is now. */
+function levelsOf(chain: readonly SuiteNode[], kind: 'beforeEach' | 'afterEach'): HookLevel[] {
+  const levels: HookLevel[] = []
+  for (const suite of chain) {
+    const hooks = suite.hooks[kind]
+    if (hooks.length > 0) levels.push({ suite, hooks })
+  }
+  return levels
 }

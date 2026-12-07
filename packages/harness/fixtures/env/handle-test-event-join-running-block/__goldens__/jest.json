@@ -1,0 +1,674 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "env/handle-test-event-join-running-block",
+  "files": [
+    {
+      "file": "concurrent-lost.test.ts",
+      "status": "crashed",
+      "fileError": {
+        "message": "● Test suite failed to run\n\n    Status should be present after tests are run."
+      },
+      "tests": []
+    },
+    {
+      "file": "concurrent.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "concurrent.test.ts",
+            "path": [
+              "group",
+              "first concurrent"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 9,
+            "column": 6
+          }
+        },
+        {
+          "id": {
+            "file": "concurrent.test.ts",
+            "path": [
+              "group",
+              "second concurrent"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 15,
+            "column": 6
+          }
+        },
+        {
+          "id": {
+            "file": "concurrent.test.ts",
+            "path": [
+              "group",
+              "sequential"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 16,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "concurrent.test.ts",
+            "path": [
+              "group",
+              "joined plain"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 12,
+            "column": 7
+          }
+        },
+        {
+          "id": {
+            "file": "concurrent.test.ts",
+            "path": [
+              "plain",
+              "registers a concurrent test"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "concurrent.test.ts",
+            "path": [
+              "plain",
+              "declared after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 28,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "concurrent.test.ts",
+            "path": [
+              "plain",
+              "joined concurrent"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 25,
+            "column": 10
+          }
+        }
+      ]
+    },
+    {
+      "file": "each-hook-order.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "each-hook-order.test.ts",
+            "path": [
+              "block",
+              "registers"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 21,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "each-hook-order.test.ts",
+            "path": [
+              "block",
+              "later"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 28,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "each-hook-order.test.ts",
+            "path": [
+              "block",
+              "joined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 25,
+            "column": 7
+          }
+        }
+      ]
+    },
+    {
+      "file": "finished-block.test.ts",
+      "status": "crashed",
+      "fileError": {
+        "message": "● Test suite failed to run\n\n    Status should be present after tests are run."
+      },
+      "tests": []
+    },
+    {
+      "file": "only.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "focused",
+              "registers a focused test"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 8,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "focused",
+              "declared after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 15,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "focused",
+              "joined only"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 11,
+            "column": 10
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "focused",
+              "joined plain"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 12,
+            "column": 7
+          }
+        },
+        {
+          "id": {
+            "file": "only.test.ts",
+            "path": [
+              "elsewhere",
+              "runs later"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 19,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "file": "retry-only.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "retry-only.test.ts",
+            "path": [
+              "retried",
+              "fails once"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "retries": 1,
+          "location": {
+            "line": 11,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "retry-only.test.ts",
+            "path": [
+              "retried",
+              "registers a focused test"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 16,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "retry-only.test.ts",
+            "path": [
+              "retried",
+              "joined only"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 19,
+            "column": 10
+          }
+        }
+      ]
+    },
+    {
+      "file": "retry.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "retry.test.ts",
+            "path": [
+              "retried",
+              "registers then fails once"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "retries": 1,
+          "location": {
+            "line": 12,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "retry.test.ts",
+            "path": [
+              "retried",
+              "declared after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 26,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "retry.test.ts",
+            "path": [
+              "retried",
+              "joined fails once"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "retries": 1,
+          "location": {
+            "line": 17,
+            "column": 9
+          }
+        }
+      ]
+    },
+    {
+      "file": "running-block.test.ts",
+      "status": "failed",
+      "tests": [
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "own",
+              "registers into its own block"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 12,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "own",
+              "declared after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 33,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "own",
+              "joined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 19,
+            "column": 9
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "own",
+              "joined skipped"
+            ],
+            "dupIndex": 0
+          },
+          "status": "skipped",
+          "skipReason": "unknown",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 25,
+            "column": 12
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "own",
+              "joined todo"
+            ],
+            "dupIndex": 0
+          },
+          "status": "todo",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 26,
+            "column": 12
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "own",
+              "joined failing"
+            ],
+            "dupIndex": 0
+          },
+          "status": "failed",
+          "errors": [
+            {
+              "name": "Error",
+              "message": "Error: joined failing fails",
+              "userFrame": "<root>/running-block.test.ts:29:17"
+            }
+          ],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 9
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "own",
+              "joined by a joined test"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 13
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "inner",
+              "registers into the ancestor"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 37,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "inner",
+              "inner after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 44,
+            "column": 5
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "outer after"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 46,
+            "column": 3
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "outer",
+              "joined outer"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 41,
+            "column": 9
+          }
+        },
+        {
+          "id": {
+            "file": "running-block.test.ts",
+            "path": [
+              "later",
+              "runs last"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 51,
+            "column": 3
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": false,
+  "observed": {
+    "exitCode": 1,
+    "files": {
+      "running-block.log": "test own > registers into its own block\nbeforeEach added to own\ntest own > declared after\nafterEach added to own\nbeforeEach added to own\ntest own > joined\nafterEach added to own\nbeforeEach added to own\ntest own > joined failing\nafterEach added to own\nbeforeEach added to own\ntest own > joined by a joined test\nafterEach added to own\nafterAll own\ntest inner > registers into the ancestor\ntest inner > inner after\nafterEach added to outer\ntest outer > outer after\nafterEach added to outer\ntest outer > joined outer\nafterEach added to outer\nafterAll outer\ntest later > runs last\n",
+      "finished-block.log": "test first > ran\ntest second > registers into the finished block\ntest second > after\n",
+      "concurrent.log": "test group > first concurrent\ntest group > second concurrent\ntest group > sequential\ntest group > joined plain\nbeforeEach plain\ntest plain > registers a concurrent test\nbeforeEach plain\ntest plain > declared after\ntest plain > joined concurrent\n",
+      "concurrent-lost.log": "test group > first concurrent\ntest group > registers a concurrent test\n",
+      "retry.log": "test retried > registers then fails once (attempt 1)\ntest retried > declared after\ntest retried > joined fails once (attempt 1)\ntest retried > registers then fails once (attempt 2)\ntest retried > joined fails once (attempt 2)\n",
+      "only.log": "test focused > registers a focused test\ntest focused > joined only\n",
+      "each-hook-order.log": "beforeEach declared\ntest block > registers\nafterEach declared\nbeforeEach declared\nbeforeEach added by a beforeEach\ntest block > later\nafterEach declared\nafterEach added\nbeforeEach declared\nbeforeEach added by a beforeEach\ntest block > joined\nafterEach declared\nafterEach added\n",
+      "retry-only.log": "test retried > fails once (attempt 1)\ntest retried > registers a focused test\ntest retried > joined only\n"
+    }
+  }
+}
