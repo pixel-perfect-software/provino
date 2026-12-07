@@ -84,12 +84,13 @@ describe('the collector and tests added while a file runs', () => {
       errors: [],
       t: 0,
     })
-    const add = (name: string, parent: string, children: readonly string[]): void =>
+    const add = (name: string, parent: string, children: readonly string[]): void => {
       handlers['tasks:added'](
         info,
         { type: 'tasks-added', fileId: id('f'), tasks: [test(name, parent)], t: 1 },
         [suite(parent, children)],
       )
+    }
     add('a2', 'a', ['a1', 'a2'])
     const entry = record.files.get(id('f'))
     const tree = entry?.tasks
