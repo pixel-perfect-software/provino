@@ -104,4 +104,36 @@ describe("a Jest window file's global, against Jest 30.5.2", () => {
     const id = 'env/jsdom-node-fetch-abort-signal'
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
+
+  it("env/jsdom-global-identity: the global reads as the window (constructor, tag, pretty-format's name)", async () => {
+    const id = 'env/jsdom-global-identity'
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
+  })
+
+  it("env/node-global-identity: a node file's global keeps Node's constructor and tag", async () => {
+    const id = 'env/node-global-identity'
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }), {
+      declared: {
+        'json:.harness-out/jest.json': {
+          golden: [
+            'globalThis.constructor.name: Object',
+            'Object.prototype.toString of the global: [object Object]',
+            "the global's Symbol.toStringTag: undefined",
+            'own constructor on the global: false',
+            'own Symbol.toStringTag on the global: false',
+          ],
+          provino: [
+            'globalThis.constructor.name: Object',
+            'Object.prototype.toString of the global: [object global]',
+            "the global's Symbol.toStringTag: global",
+            'own constructor on the global: false',
+            'own Symbol.toStringTag on the global: true',
+          ],
+          reason:
+            "a node file runs on the worker's own global, which Node tags `global`; Jest's node environment runs in a vm context whose global has no tag. Not a window's identity: this test holds that a node file's global is not given one",
+          view: titles,
+        },
+      },
+    })
+  })
 })

@@ -1,0 +1,34 @@
+{
+  "description": "What a node file's global is, beside the jsdom one: the Node global's own constructor and tag, with nothing from a window. Each title holds what the test saw.",
+  "runners": [
+    "jest"
+  ],
+  "config": {
+    "jest": {
+      "testEnvironment": "node"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": [
+        "-w",
+        "1"
+      ]
+    },
+    "capture": [
+      "exitCode",
+      "stderr",
+      "json:.harness-out/jest.json"
+    ],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": [
+      "startTime",
+      "endTime",
+      "duration",
+      "startAt",
+      "start",
+      "end",
+      "runtime"
+    ]
+  }
+}
