@@ -13,12 +13,14 @@ import { afterAll, beforeAll, describe, it, onTestFinished } from 'provino'
 import {
   bootstrapFiles,
   CANARY,
+  CONDITIONS_FLAG,
   migratedDirs,
   RUNNER_BIN,
   TEST_RUNNER,
   testDependsOn,
   testFilesOf,
   testScript,
+  testWorkerExecArgv,
 } from './dogfood.ts'
 import { mapPool } from './pool.ts'
 import { scratchDir } from './test-support.ts'
@@ -218,6 +220,24 @@ describe('a listing', () => {
       ran.signal === 'SIGTERM' || ran.status === 143,
       `ended by ${String(ran.signal)} ${String(ran.status)}`,
     )
+  })
+})
+
+describe('testWorkerExecArgv', () => {
+  it("resolves provino-source on every Node, as the tests' own process does", () => {
+    for (const version of ['22.15.0', '24.22.3', '26.1.0']) {
+      assert.equal(testWorkerExecArgv(version)[0], CONDITIONS_FLAG)
+    }
+  })
+
+  it("turns wasm code collection off on Node 24 only, where V8's own fault kills a worker", () => {
+    // Node 24's V8 aborts (`Check failed: jit_page.has_value()`) or segfaults when it frees wasm
+    // code while worker threads that ran wasm are torn down; the type stripper is wasm, so every
+    // TypeScript worker thread the suites start and terminate runs it.
+    assert.deepEqual(testWorkerExecArgv('24.0.0'), [CONDITIONS_FLAG, '--no-wasm-code-gc'])
+    assert.deepEqual(testWorkerExecArgv('24.23.0'), [CONDITIONS_FLAG, '--no-wasm-code-gc'])
+    assert.deepEqual(testWorkerExecArgv('22.15.0'), [CONDITIONS_FLAG])
+    assert.deepEqual(testWorkerExecArgv('26.1.0'), [CONDITIONS_FLAG])
   })
 })
 
