@@ -44,6 +44,26 @@ async function start(
   }
 }
 
+/** Runs a fixture as a coordinator process of its own; its exit code and what it printed. */
+async function runChild(
+  nodeFlags: readonly string[],
+  name: string,
+  args: readonly string[] = [],
+): Promise<{ code: number | null; stdout: string }> {
+  const child = spawn(
+    process.execPath,
+    [...process.execArgv, ...nodeFlags, fileURLToPath(fixture(name)), ...args],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  let stdout = ''
+  child.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString()
+  })
+  child.stderr.resume()
+  const [code] = (await once(child, 'exit')) as [number | null]
+  return { code, stdout }
+}
+
 for (const kind of KINDS) {
   describe(`${kind} transport`, () => {
     it('round-trips 1,000 run/fileDone pairs', async () => {
@@ -260,33 +280,37 @@ for (const kind of ['forks', 'threads'] as const) {
 // A thread refuses V8 and process-wide flags in an explicit `execArgv` (Node's `node_worker.cc`),
 // the coordinator's own included, though they already apply to the whole process.
 describe("threads transport, the coordinator's own flags", () => {
-  async function coordinator(nodeFlags: readonly string[], configFlag?: string): Promise<string> {
-    const child = spawn(
-      process.execPath,
-      [
-        ...process.execArgv,
-        ...nodeFlags,
-        fileURLToPath(fixture('threads-exec-argv.ts')),
-        ...(configFlag === undefined ? [] : [configFlag]),
-      ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+  async function coordinator(
+    nodeFlags: readonly string[],
+    configFlag?: string,
+  ): Promise<{ result: string; threadExecArgv?: string[] }> {
+    const { code, stdout } = await runChild(
+      nodeFlags,
+      'threads-exec-argv.ts',
+      configFlag === undefined ? [] : [configFlag],
     )
-    let stdout = ''
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString()
-    })
-    child.stderr.resume()
-    const [code] = (await once(child, 'exit')) as [number | null]
     expect(code).toBe(0)
-    return stdout.trim()
+    return JSON.parse(stdout.trim()) as { result: string; threadExecArgv?: string[] }
   }
 
   it('starts a thread with the config’s flags when the coordinator runs with a V8 flag', async () => {
-    expect(await coordinator(['--stack-trace-limit=50'])).toBe('started')
+    const ran = await coordinator(['--stack-trace-limit=50'])
+    expect(ran.result).toBe('started')
+    expect(ran.threadExecArgv).toContain('--conditions=provino-exec-test')
+    expect(ran.threadExecArgv).not.toContain('--stack-trace-limit=50')
+  })
+
+  it('keeps the config’s flags when the refused flag takes its value as a second token', async () => {
+    const ran = await coordinator(['--title', 'provino-coord'])
+    expect(ran.result).toBe('started')
+    expect(ran.threadExecArgv).toContain('--conditions=provino-exec-test')
+    expect(ran.threadExecArgv).not.toContain('provino-coord')
   })
 
   it('still refuses a flag of the config’s own that a thread refuses', async () => {
-    expect(await coordinator([], '--stack-trace-limit=50')).toBe('ERR_WORKER_INVALID_EXEC_ARGV')
+    expect(await coordinator([], '--stack-trace-limit=50')).toEqual({
+      result: 'ERR_WORKER_INVALID_EXEC_ARGV',
+    })
   })
 })
 
@@ -395,17 +419,7 @@ describe('inline transport', () => {
   it('keeps a process with nothing else alive until a stuck worker is reported', {
     timeout: 20_000,
   }, async () => {
-    const child = spawn(
-      process.execPath,
-      [...process.execArgv, fileURLToPath(fixture('terminate-hung-inline.ts'))],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
-    )
-    let stdout = ''
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString()
-    })
-    child.stderr.resume()
-    const [code] = (await once(child, 'exit')) as [number | null]
+    const { code, stdout } = await runChild([], 'terminate-hung-inline.ts')
     assert.equal(code, 0)
     assert.match(stdout, /terminated \{"type":"exit","code":0\}/)
   })

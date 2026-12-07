@@ -15,6 +15,7 @@ import {
   CANARY,
   CONDITIONS_FLAG,
   migratedDirs,
+  NODE_24_WASM_FLAG,
   RUNNER_BIN,
   runValues,
   TEST_RUNNER,
@@ -230,6 +231,11 @@ describe('testWorkerExecArgv', () => {
     expect(testWorkerExecArgv('24.23.0')).toEqual([CONDITIONS_FLAG, '--no-wasm-code-gc'])
     expect(testWorkerExecArgv('22.15.0')).toEqual([CONDITIONS_FLAG])
     expect(testWorkerExecArgv('26.1.0')).toEqual([CONDITIONS_FLAG])
+  })
+
+  it("is the flag provino's test support passes to its bin children (it repeats it: a package test cannot import tooling)", () => {
+    const support = readFileSync(join(ROOT, 'packages/provino/test/support.ts'), 'utf8')
+    expect(support).toContain(`const WASM_CODE_GC_OFF = '${NODE_24_WASM_FLAG}'`)
   })
 
   it("is what the shared config gives this Node's test workers", () => {

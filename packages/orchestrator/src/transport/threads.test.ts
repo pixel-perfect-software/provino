@@ -51,6 +51,15 @@ describe('ownFlagsDropped', () => {
     ])
   })
 
+  it('drops a refused flag’s value when it is the next token, by position', () => {
+    expect(
+      ownFlagsDropped(['--title', 'foo', '--conditions=x'], ['--title'], ['--title', 'foo']),
+    ).toEqual(['--conditions=x'])
+    expect(
+      ownFlagsDropped(['--title=foo', 'foo', '--conditions=x'], ['--title=foo'], ['--title=foo']),
+    ).toEqual(['foo', '--conditions=x'])
+  })
+
   it("is undefined when a refused flag is not the coordinator's", () => {
     expect(
       ownFlagsDropped([...own, '--expose-gc'], ['--no-wasm-code-gc', '--expose-gc'], own),
