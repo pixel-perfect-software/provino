@@ -54,12 +54,12 @@ describe("a Jest window file's global, against Jest 30.5.2", () => {
             ...same,
             "a UIEvent's view reads as the window: false",
             'document.defaultView is the window: true',
-            'Object.prototype.toString of the window: [object global]',
+            'Object.prototype.toString of the window: [object Window]',
             'the window is an instance of Window: false',
             'the window is an instance of EventTarget: false',
           ],
           reason:
-            "the window is populated onto the worker's global, which is no jsdom Window: jsdom hands back its own window as an event's view, and the global's prototype chain and tag are Node's",
+            "the window is populated onto the worker's global, which is no jsdom Window: jsdom hands back its own window as an event's view, and the global's prototype chain is Node's, and its tag is the window's only as an own property",
           view: titles,
         },
       },
@@ -107,7 +107,44 @@ describe("a Jest window file's global, against Jest 30.5.2", () => {
 
   it("env/jsdom-global-identity: the global reads as the window (constructor, tag, pretty-format's name)", async () => {
     const id = 'env/jsdom-global-identity'
-    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
+    const same = [
+      'globalThis.constructor.name: Window',
+      'Object.prototype.toString of the global: [object Window]',
+      "the global's Symbol.toStringTag: Window",
+      "the global's constructor is the window's: true",
+      "the global's constructor is Window: true",
+      'pretty-format of the window in a failed toBe: Received: [Window]',
+    ]
+    const tail = [
+      "the global's constructor key is not enumerable: true",
+      'a prototype property still reads through the global: function',
+      "an assignment to the global's constructor is kept: 1",
+    ]
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }), {
+      declared: {
+        'json:.harness-out/jest.json': {
+          golden: [
+            ...same,
+            'the global is an instance of Window: true',
+            'the global is an instance of EventTarget: true',
+            'own constructor on the global: none',
+            'own Symbol.toStringTag on the global: none',
+            ...tail,
+          ],
+          provino: [
+            ...same,
+            'the global is an instance of Window: false',
+            'the global is an instance of EventTarget: false',
+            'own constructor on the global: data configurable writable',
+            'own Symbol.toStringTag on the global: data configurable',
+            ...tail,
+          ],
+          reason:
+            "the window's identity is given to the worker's global as two own properties, not by swapping the global's prototype (Node's own globals hang off it, D274): the global is no instance of Window or EventTarget, and the two properties are own where Jest's are inherited",
+          view: titles,
+        },
+      },
+    })
   })
 
   it("env/node-global-identity: a node file's global keeps Node's constructor and tag", async () => {

@@ -1,8 +1,6 @@
 {
   "description": "What a jsdom file's global is: the window's constructor and tag, so `globalThis.constructor.name`, `Object.prototype.toString.call(globalThis)` and pretty-format's name for the window come out as Jest's window gives them, which own properties a test can see on the global, and whether it is an instance of `Window`. Each title holds what the test saw, or the error's class when it threw. Under Jest 30.5.2 the test runs inside the window.",
-  "runners": [
-    "jest"
-  ],
+  "runners": ["jest"],
   "config": {
     "jest": {
       "testEnvironment": "jsdom"
@@ -10,25 +8,10 @@
   },
   "run": {
     "argv": {
-      "jest": [
-        "-w",
-        "1"
-      ]
+      "jest": ["-w", "1"]
     },
-    "capture": [
-      "exitCode",
-      "stderr",
-      "json:.harness-out/jest.json"
-    ],
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
     "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
-    "timeKeys": [
-      "startTime",
-      "endTime",
-      "duration",
-      "startAt",
-      "start",
-      "end",
-      "runtime"
-    ]
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
   }
 }

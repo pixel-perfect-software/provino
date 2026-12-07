@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   callerFileName,
   leakReport,
+  linkWindowIdentity,
   linkWindowImpl,
   linkWindowRoots,
   linkWindowToJSON,
@@ -401,6 +402,10 @@ async function setUpJest(
       linkWindowToJSON(globalThis, environment.global)
       // jsdom takes the global for its window as a UI event's `view` (`env/jsdom-event-view`).
       linkWindowImpl(globalThis, environment.global)
+      // Jest's global is jsdom's Window, so `globalThis.constructor` and its tag are the window's:
+      // pretty-format prints it as `[Window]` and a deep copy recognises it
+      // (`env/jsdom-global-identity`). The restore deletes both.
+      linkWindowIdentity(globalThis, environment.global)
     }
     // Jest's environments give each file a copy of `process` (jest-util's `installCommonGlobals`),
     // which `populateGlobal` doesn't carry over: the worker already has a `process`. Through the
