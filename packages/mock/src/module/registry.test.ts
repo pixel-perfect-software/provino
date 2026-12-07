@@ -180,6 +180,42 @@ describe('register', () => {
     }
   })
 
+  test('an unmock of a name a virtual mock registered is accepted under requireVirtualFlag', () => {
+    const { registry } = build({ policy: jestLike })
+    for (const specifier of ['./gone', 'not-installed-pkg']) {
+      registry.register(
+        specifier,
+        { kind: 'factory', factory: () => ({ n: 1 }) },
+        { from: FROM, virtual: true },
+      )
+      assert.equal(registry.decideUnresolved(specifier, FROM).mocked, true)
+      registry.register(specifier, { kind: 'unmock' }, { from: FROM })
+      assert.deepEqual(registry.decideUnresolved(specifier, FROM), { mocked: false })
+    }
+  })
+
+  test('any registration of a name a virtual mock registered is accepted under requireVirtualFlag', () => {
+    const { registry } = build({ policy: jestLike })
+    registry.register(
+      'not-installed-pkg',
+      { kind: 'factory', factory: () => ({ n: 1 }) },
+      { from: FROM, virtual: true },
+    )
+    registry.register(
+      'not-installed-pkg',
+      { kind: 'factory', factory: () => ({ n: 2 }) },
+      { from: FROM },
+    )
+    assert.equal(registry.decideUnresolved('not-installed-pkg', FROM).mocked, true)
+    registry.register('not-installed-pkg', { kind: 'unmock' }, { from: FROM })
+    registry.register(
+      'not-installed-pkg',
+      { kind: 'factory', factory: () => ({ n: 3 }) },
+      { from: FROM },
+    )
+    assert.equal(registry.decideUnresolved('not-installed-pkg', FROM).mocked, true)
+  })
+
   test('an unmock of a missing module is harmless without requireVirtualFlag', () => {
     const { registry } = build({ policy: vitestLike })
     registry.register('./gone', { kind: 'unmock' }, { from: FROM })
