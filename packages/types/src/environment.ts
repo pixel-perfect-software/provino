@@ -144,8 +144,8 @@ export interface EnvironmentInstance<G extends object = typeof globalThis> {
   /**
    * Where a test or hook registered while another test or hook of the file runs goes, as this
    * environment's own state says: a suite of the file (as the lifecycle events named it) that has
-   * not started yet, which the registration then joins, or `undefined` to leave it to the runtime,
-   * which refuses it. Asked only for a registration the runtime would otherwise refuse.
+   * not started yet or is still running its children, which the registration then joins, or
+   * `undefined` to leave it to the runtime, which refuses it. Asked only for a registration the runtime would otherwise refuse.
    */
   registrationTarget?(): LifecycleRef | undefined
   /**

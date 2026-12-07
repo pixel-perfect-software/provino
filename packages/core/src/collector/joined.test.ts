@@ -1,5 +1,6 @@
 // A test or hook registered while the file runs, into a suite the file's environment names
-// (`RunFileOptions.registrationTarget`): the suite must be the running file's and not started; it
+// (`RunFileOptions.registrationTarget`): the suite must be the running file's, not started or still
+// running its children (a test joining a running suite runs after the children it has); it
 // is asked only where a registration is refused today, and the new test is finished as `finalize`
 // finishes one (id, `dupIndex`, location, focus, the name filter) and reported with `tasks-added`.
 import assert from 'node:assert/strict'
@@ -408,6 +409,7 @@ describe("a registration a running file's environment places", () => {
       {},
       { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget },
     )
+    // The neutral policy runs a level's `afterEach` hooks last first.
     assert.deepEqual(run.trace, [
       'beforeEach declared',
       'registers',
@@ -415,13 +417,13 @@ describe("a registration a running file's environment places", () => {
       'beforeEach declared',
       'beforeEach added',
       'later',
-      'afterEach declared',
       'afterEach added',
+      'afterEach declared',
       'beforeEach declared',
       'beforeEach added',
       'joined',
-      'afterEach declared',
       'afterEach added',
+      'afterEach declared',
     ])
   })
 
@@ -442,8 +444,12 @@ describe("a registration a running file's environment places", () => {
       { lifecycle: env.lifecycle, registrationTarget: env.registrationTarget, shuffleSeed: 1 },
     )
     assert.deepEqual(run.trace, ['registers', 'first', 'joined'])
-    const ids = new Map(run.tasks.map((task) => [task.id, task.name]))
-    const order = run.results.shuffled?.childOrder?.map((id) => ids.get(id) ?? id)
+    const ids = new Map(
+      [...run.tasks, ...eventsOf(run.events, 'tasks-added').flatMap((event) => event.tasks)].map(
+        (task) => [task.id, task.name],
+      ),
+    )
+    const order = run.suites.shuffled?.childOrder?.map((id) => ids.get(id) ?? id)
     assert.deepEqual(order, ['registers', 'first', 'joined'])
   })
 

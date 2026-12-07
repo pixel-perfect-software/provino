@@ -343,7 +343,7 @@ export class Collector {
     if (owner === undefined) return
     // A suite reads its `*All` hooks once, as it starts (jest-circus's `getAllHooksForDescribe`), so
     // one that joins a running suite is announced to the listener and never runs.
-    const hooks = owner.started === true && !isEachKind(kind) ? [] : owner.hooks[kind]
+    const hooks = owner.started === true && isSuiteHook(kind) ? [] : owner.hooks[kind]
     const hook: HookNode = {
       kind,
       fn: fn as UserFn,
@@ -362,7 +362,10 @@ export class Collector {
       site: this.#site(entry),
       location: null,
     }
-    hooks.push(hook)
+    // An each-hook that joins after collection replaces its suite's array, so an attempt already
+    // running keeps the hooks it started with (`HookLevel`) and the native path never copies.
+    if (owner.file.collected && !isSuiteHook(kind)) owner.hooks[kind] = [...hooks, hook]
+    else hooks.push(hook)
     const life = owner.file.lifecycle
     if (life !== undefined) {
       notify(life, {
@@ -375,7 +378,7 @@ export class Collector {
       })
     }
     if (owner.file.collected) {
-      if (isEachKind(kind)) owner.file.eachHooksJoined = (owner.file.eachHooksJoined ?? 0) + 1
+      if (!isSuiteHook(kind)) owner.file.eachHooksJoined = (owner.file.eachHooksJoined ?? 0) + 1
       this.#config.onJoined?.(owner.file, hook)
     }
   }
@@ -852,8 +855,3 @@ export function formatName(name: unknown): string {
 
 /** The body a todo runs under `collect.todo: 'empty-test'` (jest-circus gives a todo `() => {}`). */
 function emptyTodoBody(): void {}
-
-/** Whether a hook runs around each test (read as each test runs), not once for its suite. */
-function isEachKind(kind: DeclaredHookKind): boolean {
-  return kind === 'beforeEach' || kind === 'afterEach' || kind === 'aroundEach'
-}

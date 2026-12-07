@@ -162,8 +162,9 @@ export interface RunFileOptions {
   /**
    * Asked when a test or hook is registered while the file runs, where it would be refused
    * (inside a running test, or after collection): a suite of this file (as the lifecycle events
-   * named it) that has not started joins the registration, which runs when the suite does and is
-   * reported with a `tasks-added` event; `undefined` refuses it as before. An environment's
+   * named it) that has not started, or is still running its children, joins the registration, which
+   * runs when the suite reaches it (after the children it already has) and is reported with a
+   * `tasks-added` event; `undefined` refuses it as before. An environment's
    * `registrationTarget`. Anything but a function fails the file (`CORE_INVALID_ARGUMENT`) before
    * it is imported.
    */

@@ -133,7 +133,8 @@ export interface SuiteNode extends NodeBase {
   readonly parent: SuiteNode | null
   readonly file: FileState
   readonly children: Array<SuiteNode | TestNode>
-  readonly hooks: { readonly [K in DeclaredHookKind]: HookNode[] }
+  /** Each kind's hooks; an each-hook that joins after collection replaces its kind's array. */
+  readonly hooks: { [K in DeclaredHookKind]: HookNode[] }
   readonly options: InheritedOptions
   /** `true`, `false`, or `undefined` when the code didn't say. */
   readonly concurrent: boolean | undefined
@@ -189,7 +190,8 @@ export interface TestNode extends NodeBase {
   /** The clone-safe task, set when the tree is built. */
   task: TestTask | undefined
   /**
-   * Under `focus.scope: 'file'`: the test has no mode of its own and none from its block, so a
+   * Under `focus.scope: 'file'`, in a file whose environment can place a registration
+   * (`FileState.registrationTarget`): the test has no mode of its own and none from its block, so a
    * `.only` that joins the file while it runs skips it if it has not run (jest-circus skips a test
    * whose mode is `undefined` once `hasFocusedTests` is set).
    */
