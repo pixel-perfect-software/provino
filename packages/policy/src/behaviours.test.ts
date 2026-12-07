@@ -6,6 +6,7 @@ import {
   snapshotKey,
   snapshotKeyToTestName,
 } from './behaviours.ts'
+import { nativeConditions } from './node-conditions.ts'
 
 describe('formatEachTitle', () => {
   const cases: readonly [
@@ -72,9 +73,11 @@ test('environmentConditions: options.customExportConditions replaces the default
   )
 })
 
-test('environmentConditions: own list, then DOM, then node', () => {
+test('environmentConditions: own list, then DOM, then the conditions Node resolves with in this process', () => {
   assert.deepEqual(environmentConditions({ name: 'jsdom', conditions: ['worker'] }), ['worker'])
   assert.deepEqual(environmentConditions({ name: 'happy-dom' }), ['browser'])
-  assert.deepEqual(environmentConditions({ name: 'node' }), ['node'])
-  assert.deepEqual(environmentConditions({ name: 'edge-runtime' }), ['node'])
+  // Node's own (`node`, `node-addons`, `module-sync` while require(esm) is on), so a package Node
+  // loads natively resolves its own imports as the loader resolves the file's.
+  assert.deepEqual(environmentConditions({ name: 'node' }), nativeConditions())
+  assert.deepEqual(environmentConditions({ name: 'edge-runtime' }), nativeConditions())
 })

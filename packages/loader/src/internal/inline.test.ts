@@ -1,4 +1,5 @@
 // `divergingConditions`: the conditions that tell the loader's resolution from Node's.
+import { environmentConditions } from '@provino/policy/behaviours'
 import { expect, test } from 'provino'
 import { divergingConditions } from './inline.ts'
 
@@ -11,4 +12,10 @@ test('divergingConditions is what one side has and the other lacks', () => {
     new Set(['browser', 'node', 'node-addons', 'module-sync']),
   )
   expect(divergingConditions({ conditions: [...native] }, native)).toBeNull()
+})
+
+test('a native node project resolves as Node does: nothing diverges', () => {
+  // A project with no dialect takes the neutral policy's conditions for its environment.
+  const conditions = environmentConditions({ name: 'node' })
+  expect(divergingConditions({ conditions })).toBeNull()
 })

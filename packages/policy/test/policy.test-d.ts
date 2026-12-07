@@ -10,6 +10,8 @@ import {
   isImportableLocation,
   isModuleRef,
   moduleRef,
+  type NodeProcessFacts,
+  nativeConditions,
   neutralPolicy,
   type PolicyDifference,
   PolicyError,
@@ -152,6 +154,12 @@ expectTypeOf(snapshotKeyToTestName).toEqualTypeOf<SnapshotKeyToTestName>()
 // @ts-expect-error a key is a string
 snapshotKeyToTestName(1)
 expectTypeOf(environmentConditions).toEqualTypeOf<EnvironmentConditions>()
+
+// Node's own resolution conditions, from this process or from facts a test passes.
+expectTypeOf(nativeConditions()).toEqualTypeOf<readonly string[]>()
+expectTypeOf(nativeConditions).parameter(0).toEqualTypeOf<NodeProcessFacts | undefined>()
+// @ts-expect-error the facts need both the require(esm) flag and the flags
+nativeConditions({ flags: [] })
 
 // defineHoistPolicy (Track 3 L563) keeps the literal names of hoisted calls and values.
 const messages = {

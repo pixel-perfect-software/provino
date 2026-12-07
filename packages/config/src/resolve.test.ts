@@ -2,7 +2,13 @@ import assert from 'node:assert/strict'
 import { symlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { defineDialect, moduleRef, resolvePolicy, serializePolicy } from '@provino/policy'
+import {
+  defineDialect,
+  moduleRef,
+  nativeConditions,
+  resolvePolicy,
+  serializePolicy,
+} from '@provino/policy'
 import type {
   Dialect,
   EnvironmentConditions,
@@ -99,7 +105,7 @@ describe('resolveProject', () => {
         hoist: null,
         moduleScope: [],
         extensions: ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.mts', '.cts', '.tsx', '.json'],
-        conditions: ['node'],
+        conditions: nativeConditions(),
         tsconfig: 'auto',
         mappers: [],
         typescript: 'oxc',
@@ -962,6 +968,24 @@ describe('resolveProject', () => {
       assert.deepEqual(named.config.setupFilesAfterEnv, [custom])
     })
 
+    test('a package specifier resolves with the conditions the project’s tests resolve with', async () => {
+      // A dual package whose `module-sync` build an import of a test takes: a setup file that got
+      // its `node` build would be a second copy, and state it stored invisible to the test.
+      await temp.write(
+        'app/node_modules/dual-setup/package.json',
+        JSON.stringify({
+          name: 'dual-setup',
+          exports: { 'module-sync': './index.mjs', node: './index.js' },
+        }),
+      )
+      const sync = await temp.write('app/node_modules/dual-setup/index.mjs', '')
+      const node = await temp.write('app/node_modules/dual-setup/index.js', '')
+      const project = await resolveWith({ root: 'app', setupFiles: ['dual-setup'] })
+      assert.deepEqual(project.config.setupFilesAfterEnv, [
+        nativeConditions().includes('module-sync') ? sync : node,
+      ])
+    })
+
     test('a package specifier resolves from the root, as require.resolve does', async () => {
       await temp.write(
         'app/node_modules/setup-pkg/package.json',
@@ -1140,6 +1164,16 @@ describe('resolveProject', () => {
       assert.deepEqual(project.config.loader.conditions, ['browser'])
     })
 
+    test('a project with no dialect resolves a node environment with the conditions Node itself uses, then resolve.conditions', async () => {
+      const project = await resolveWith({})
+      assert.equal(project.dialect, null)
+      assert.deepEqual(project.config.loader.conditions, nativeConditions())
+      const extra = await resolveWith({ resolve: { conditions: ['development', 'node'] } })
+      assert.deepEqual(extra.config.loader.conditions, [
+        ...new Set([...nativeConditions(), 'development']),
+      ])
+    })
+
     test('a behaviour that can’t be loaded is CONFIG_LOAD_FAILED', async () => {
       const missing = defineDialect({
         name: 'missing',
@@ -1242,10 +1276,10 @@ describe('resolveProject', () => {
     test('conditions come after the environment’s own', async () => {
       const plain = await resolveWith({})
       const project = await resolveWith({ resolve: { conditions: ['provino-source', 'custom'] } })
+      // No repeats: a condition the environment's list already has (`provino-source` from this
+      // process's own flags) stays where it is.
       assert.deepEqual(project.config.loader.conditions, [
-        ...plain.config.loader.conditions,
-        'provino-source',
-        'custom',
+        ...new Set([...plain.config.loader.conditions, 'provino-source', 'custom']),
       ])
     })
 
