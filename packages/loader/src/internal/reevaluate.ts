@@ -149,6 +149,7 @@ export interface DynamicRefusal {
 
 const NO_TARGETS: readonly string[] = []
 const NO_REFUSALS: readonly DynamicRefusal[] = []
+const EMPTY: ReadonlySet<string> = new Set()
 
 function importersOf(graph: PerFileGraph, path: string): Importers {
   let importers = graph.importers.get(path)
@@ -455,8 +456,12 @@ export function settlePerFile(
  * state the sibling keeps (a cache that says the package has initialised) would split from the
  * per-file objects beside it. Only the file the edge loads joins, never the rest of its package, and
  * never a file of another package (a computed `require` of a dependency, which a shared package may
- * load too). Nothing for an importer the scan reads whole: every edge it has is in the graph. The
- * common path costs one `Set` lookup.
+ * load too). Nothing for an importer the scan reads whole: every edge it has is in the graph.
+ *
+ * The join keeps the region rule's two refusals (D132: no upward cascade): a sibling a shared
+ * importer loads natively stays shared (else that importer, and what imports it, would turn per
+ * file by the reach rule), and so does one a dynamic file outside the set could load (else the file
+ * would hold that file's native copy beside its own), which is returned for the caller to report.
  */
 export function joinRuntimeSibling(
   graph: PerFileGraph,
@@ -465,15 +470,20 @@ export function joinRuntimeSibling(
   effective: boolean,
   keep: (path: string) => boolean,
   index: (path: string) => void,
-): void {
-  if (!graph.dynamic.has(importer) || !graph.members.has(importer)) return
-  if (graph.members.has(path) || !inGraph(path) || !keep(path)) return
+): DynamicRefusal | null {
+  if (!graph.dynamic.has(importer) || !graph.members.has(importer)) return null
+  if (graph.members.has(path) || !candidate(path, keep)) return null
+  if (!effective && graph.pending.has(path)) return null
   const dir = packageDirOf(importer)
-  if (dir === null || packageDirOf(path) !== dir) return
+  if (dir === null || packageDirOf(path) !== dir) return null
   // A static edge: the set's own rules decide it.
-  if ((graph.edges.get(importer) ?? NO_TARGETS).includes(path)) return
+  if ((graph.edges.get(importer) ?? NO_TARGETS).includes(path)) return null
+  if (sharedImporters(graph, path) > 0) return null
+  const loader = dynamicLoaders(graph, path, EMPTY)[0]
+  if (loader !== undefined) return { target: path, dynamic: loader }
   index(path)
   joinSet(graph, path, effective, keep)
+  return null
 }
 
 /** Makes what joined while the last file ran a member: called as a file's registry is created. */

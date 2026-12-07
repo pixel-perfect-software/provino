@@ -28,6 +28,7 @@ import {
   type ThirdPartyGraph,
 } from '../graph/index.ts'
 import {
+  type DynamicRefusal,
   indexFile,
   joinRuntimeSibling,
   type PerFileSources,
@@ -514,26 +515,27 @@ export function evaluatedPerFile(
     (file) => indexClosure(state, options, reevaluate, sources, file),
     path,
   )
-  for (const { target, dynamic } of refusals) {
-    const key = `per-file\0${target}`
-    if (state.warned.has(key)) continue
-    state.warned.add(key)
-    warn(options, {
-      code: 'PROVINO_INLINE_DYNAMIC',
-      level: 'debug',
-      message: `${dynamic} has a require the graph can't follow, and could load ${target} with it, so ${target} stays shared: evaluated per file, it would be a second copy beside the one ${dynamic} loads natively.`,
-    })
-  }
+  for (const refusal of refusals) reportDynamicRefusal(state, options, refusal)
   return reevaluate.perFile.members.has(path)
 }
 
-/**
- * Notes a run-time load by `importer` (a computed `require` or `import()`) of the external at
- * `path`, before the edge asks `evaluatedPerFile`: a file of a per-file module's own package that the
- * static scan could not see joins the set (`joinRuntimeSibling`). `effective`: the running file has
- * not answered for `path` yet, so it may take its own copy now; otherwise it keeps the copy it has
- * and the file joins from the next file.
- */
+/** Reports, once per target, a join a dynamic file refused (`PROVINO_INLINE_DYNAMIC`, debug). */
+function reportDynamicRefusal(
+  state: InlineState,
+  options: LoaderOptions,
+  { target, dynamic }: DynamicRefusal,
+): void {
+  const key = `per-file\0${target}`
+  if (state.warned.has(key)) return
+  state.warned.add(key)
+  warn(options, {
+    code: 'PROVINO_INLINE_DYNAMIC',
+    level: 'debug',
+    message: `${dynamic} has a require the graph can't follow, and could load ${target} with it, so ${target} stays shared: evaluated per file, it would be a second copy beside the one ${dynamic} loads natively.`,
+  })
+}
+
+/** A run-time load by `importer` of the external at `path`: `joinRuntimeSibling`, its refusal reported. */
 export function noteRuntimeLoad(
   state: InlineState,
   options: LoaderOptions,
@@ -543,9 +545,15 @@ export function noteRuntimeLoad(
   path: string,
   effective: boolean,
 ): void {
-  joinRuntimeSibling(reevaluate.perFile, importer, path, effective, sources.keep, (file) =>
-    indexClosure(state, options, reevaluate, sources, file),
+  const refusal = joinRuntimeSibling(
+    reevaluate.perFile,
+    importer,
+    path,
+    effective,
+    sources.keep,
+    (file) => indexClosure(state, options, reevaluate, sources, file),
   )
+  if (refusal !== null) reportDynamicRefusal(state, options, refusal)
 }
 
 /**
