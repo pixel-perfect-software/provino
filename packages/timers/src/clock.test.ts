@@ -571,6 +571,29 @@ describe("a legacy implementation (the clock's legacy option)", () => {
     assert.notEqual(env.setTimeout, realSetTimeout)
   })
 
+  test('madeLegacy is the legacy clock once made, in use or not, and never makes one', () => {
+    const { env } = makeEnv()
+    const box: { made?: ReturnType<typeof fakeLegacy>; count: number } = { count: 0 }
+    const clock = createFakeClock(env, jestLike, {
+      legacy: () => {
+        box.count++
+        box.made = fakeLegacy(env)
+        return box.made.clock
+      },
+    })
+    assert.equal(clock.madeLegacy(), null)
+    assert.equal(box.count, 0, 'asking makes nothing')
+    clock.install({ legacyFakeTimers: true })
+    assert.equal(clock.madeLegacy(), box.made?.clock)
+    clock.install()
+    assert.equal(clock.legacy(), null)
+    assert.equal(clock.madeLegacy(), box.made?.clock, 'still there under modern timers')
+    assert.equal(box.count, 1)
+    clock.dispose()
+    const modernOnly = createFakeClock(env, vitestLike)
+    assert.equal(modernOnly.madeLegacy(), null)
+  })
+
   test('the project defaults pick it before any install, as Jest’s runtime does', () => {
     const { env } = makeEnv()
     const box: { made?: ReturnType<typeof fakeLegacy> } = {}

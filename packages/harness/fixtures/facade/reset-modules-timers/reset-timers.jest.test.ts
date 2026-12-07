@@ -53,6 +53,14 @@ test('legacy fake timers with nothing pending reset without a throw', () => {
   expect(() => jest.resetModules()).not.toThrow()
   expect(jest.getTimerCount()).toBe(0)
 })
+test('legacy fake timers made earlier are cleared after a switch to modern timers', () => {
+  jest.useFakeTimers({ legacyFakeTimers: true })
+  setTimeout(() => {}, 100)
+  jest.useFakeTimers()
+  jest.resetModules()
+  jest.useFakeTimers({ legacyFakeTimers: true })
+  expect(jest.getTimerCount()).toBe(0)
+})
 test('isolateModules clears no timers', () => {
   jest.useFakeTimers({ legacyFakeTimers: true })
   setTimeout(() => {}, 100)

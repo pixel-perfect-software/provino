@@ -108,7 +108,7 @@
           "id": {
             "file": "reset-timers.jest.test.ts",
             "path": [
-              "isolateModules clears no timers"
+              "legacy fake timers made earlier are cleared after a switch to modern timers"
             ],
             "dupIndex": 0
           },
@@ -124,6 +124,22 @@
           "id": {
             "file": "reset-timers.jest.test.ts",
             "path": [
+              "isolateModules clears no timers"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 64,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "reset-timers.jest.test.ts",
+            "path": [
               "isolateModulesAsync clears no timers"
             ],
             "dupIndex": 0
@@ -132,7 +148,7 @@
           "errors": [],
           "passingAssertions": 1,
           "location": {
-            "line": 62,
+            "line": 70,
             "column": 1
           }
         }
