@@ -1,10 +1,9 @@
 // `expect.extractExpectedAssertionsErrors` over a stand-in `expect` that holds one matcher state:
-// the entries, their order and shape, the reset, and that the `@jest/expect` module serves it. The
+// the entries, their order and shape, and the reset. The
 // harness's `expect/policies/extract-expected-assertions-errors` holds it to Jest 30.5.2.
 import { describe, expect, test } from 'provino'
 import { installExtractExpectedAssertionsErrors } from './expect-extract.ts'
 import type { JestGlobalsHost } from './globals.ts'
-import { jestModuleScope } from './globals.ts'
 
 type Expect = JestGlobalsHost['expect']
 
@@ -84,14 +83,5 @@ describe('extractExpectedAssertionsErrors', () => {
     installExtractExpectedAssertionsErrors(stub)
     expect(extractOf(stub)).toBe(first)
     expect(Object.keys(stub)).toContain('extractExpectedAssertionsErrors')
-  })
-
-  test('the @jest/expect module serves the expect that has it', () => {
-    const stub = standIn({})
-    const host = { expect: stub } as unknown as JestGlobalsHost
-    const scope = jestModuleScope(host)
-    // Installed when the worker boots, before any module asks for a binding.
-    expect(typeof extractOf(stub)).toBe('function')
-    expect(scope).toBeTypeOf('function')
   })
 })

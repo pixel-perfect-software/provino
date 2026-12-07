@@ -98,6 +98,22 @@ function recordingModuleMocks(calls: string[]): ModuleMockRegistry {
   }
 }
 
+/** The names `jestGlobals` reads off core's API, as inert functions. */
+function stubApi(): JestGlobalsHost['api'] {
+  const noop = (): void => {}
+  const modifiers = Object.assign(() => {}, { only: noop, skip: noop })
+  const api = {
+    afterAll: noop,
+    afterEach: noop,
+    beforeAll: noop,
+    beforeEach: noop,
+    describe: modifiers,
+    it: modifiers,
+    test: modifiers,
+  }
+  return api as unknown as JestGlobalsHost['api']
+}
+
 function setUp(): {
   readonly calls: string[]
   readonly forModule: (from: string) => JestModuleObject
@@ -107,8 +123,9 @@ function setUp(): {
   const moduleMocks = recordingModuleMocks(calls)
   const mocks = createMockRegistry()
   const host: JestGlobalsHost = {
-    // The per-module `jest` never reads core's API or `expect`.
-    api: Object.create(null) as JestGlobalsHost['api'],
+    // The per-module `jest` never reads core's API or `expect`; `@jest/expect` builds the globals,
+    // which only name these.
+    api: stubApi(),
     expect: Object.create(null) as JestGlobalsHost['expect'],
     registry: () => registry,
     mocks: () => mocks,
@@ -117,6 +134,12 @@ function setUp(): {
     ...timerHost(),
   }
   const scope = jestModuleScope(host)
+  // The worker's boot installs the method on the one `expect`, and `@jest/expect` serves that one.
+  assert.ok(Object.hasOwn(host.expect, 'extractExpectedAssertionsErrors'))
+  assert.equal(
+    (scope('/root/a.ts')['@jest/expect'] as { jestExpect: unknown }).jestExpect,
+    host.expect,
+  )
   return {
     calls,
     forModule: (from) => {

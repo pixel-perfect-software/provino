@@ -651,6 +651,8 @@ const globalsByHost = new WeakMap<JestGlobalsHost, JestGlobals>()
 
 function buildGlobals(host: JestGlobalsHost): JestGlobals {
   const { api, expect } = host
+  // A host that never ran `jestModuleScope` (the harness's corpora) gets it here; the worker's boot
+  // has set it already, before the registry snapshot.
   installExtractExpectedAssertionsErrors(expect)
   // The registries with an isolation running now. Jest keeps this on each file's module registries
   // (one set per file's runtime); a `FileRegistry` is the same scope here, so a `WeakSet` keyed by
