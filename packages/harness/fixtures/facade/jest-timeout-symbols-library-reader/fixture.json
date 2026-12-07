@@ -1,8 +1,6 @@
 {
   "description": "A library-style reader of Jest's timeout, as a property-testing integration has it: the registered symbol first, then the state found under the symbol whose description is `JEST_STATE_SYMBOL`, else none (the library then warns and keeps the default). With `testTimeout: 7000` in the config, a file that sets nothing reads 7000 at load and in its tests; a file that calls `jest.setTimeout(30000)` reads 30000; with the config's value the library never reaches the fallback. Read by `provino`'s `jest-timeout-symbols.test.ts`. A black-box run.",
-  "runners": [
-    "jest"
-  ],
+  "runners": ["jest"],
   "config": {
     "jest": {
       "testTimeout": 7000
@@ -10,15 +8,8 @@
   },
   "run": {
     "argv": {
-      "jest": [
-        "-w",
-        "1"
-      ]
+      "jest": ["-w", "1"]
     },
-    "capture": [
-      "exitCode",
-      "file:reads.log",
-      "file:sets.log"
-    ]
+    "capture": ["exitCode", "file:reads.log", "file:sets.log"]
   }
 }

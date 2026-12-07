@@ -1181,6 +1181,7 @@ export function createRuntimeRunner(): WorkerRunner {
       environmentTornDown: () => (fileScope.getStore() ?? fallback)?.tornDown ?? true,
       setDefaultTimeout: (ms) => coreRuntime.setDefaultTimeout(ms),
       perCallTimeouts: policy.core.timeouts.perCall,
+      testTimeoutMs: policy.core.timeouts.test,
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
     }

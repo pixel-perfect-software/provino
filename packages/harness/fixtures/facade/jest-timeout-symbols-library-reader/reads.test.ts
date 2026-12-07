@@ -1,7 +1,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const log = (line: string): void => fs.appendFileSync(path.join(__dirname, 'reads.log'), `${line}\n`)
+const log = (line: string): void =>
+  fs.appendFileSync(path.join(__dirname, 'reads.log'), `${line}\n`)
 
 // The library's lookup: `jest.setTimeout`'s symbol, then circus's state, else undefined.
 const jestTimeout = (): number | undefined => {

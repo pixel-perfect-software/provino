@@ -463,6 +463,11 @@ export interface GlobalsHost {
    */
   readonly perCallTimeouts?: 'apply' | 'ignore'
   /**
+   * The default timeout of a test, in ms: the policy's `core.timeouts.test` (Jest's `testTimeout`).
+   * A dialect that shows its runner's own state to the code under test reads it.
+   */
+  readonly testTimeoutMs?: number
+  /**
    * Sets the retry that every test with none of its own gets, until the file that is running ends
    * (`Runtime.setDefaultRetry`). `undefined` clears it.
    */

@@ -1,7 +1,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const log = (line: string): void => fs.appendFileSync(path.join(__dirname, 'plain.log'), `${line}\n`)
+const log = (line: string): void =>
+  fs.appendFileSync(path.join(__dirname, 'plain.log'), `${line}\n`)
 const TIMEOUT = Symbol.for('TEST_TIMEOUT_SYMBOL')
 const stateSymbols = (): symbol[] =>
   Object.getOwnPropertySymbols(globalThis).filter((s) => s.description === 'JEST_STATE_SYMBOL')
