@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 // biome-ignore lint/style/useNodejsImportProtocol: the bare specifier is what this file takes the builtin by
 const vm = require('vm') as typeof import('node:vm')
 
@@ -34,3 +37,21 @@ test(`a Buffer made there is a Uint8Array there: ${bufferThere[0]}, its buffer a
 test(`its Uint8Array is the test's: ${there('Uint8Array') === Uint8Array}, ArrayBuffer: ${there('ArrayBuffer') === ArrayBuffer}, Buffer: ${there('Buffer') === Buffer}, Int32Array: ${there('Int32Array') === Int32Array}, Error: ${there('Error') === Error}`, () => {})
 test(`a TypeError thrown there is an Error there: ${nativeErrorThere[0]}, a TypeError: ${nativeErrorThere[1]}; its own subclass is an Error: ${subclassThere}`, () => {})
 test(`an Error made there is the test's Error: ${errorThere instanceof Error}`, () => {})
+
+// Code run there that mixes the classes the test shares with the context's other intrinsics. The
+// lines go to a file of their own, so the titles above stay held whole.
+const mixed = there<() => Record<string, boolean>>(`(function () {
+  return {
+    'an Int32Array buffer is an ArrayBuffer': new Int32Array(2).buffer instanceof ArrayBuffer,
+    'a WebAssembly memory buffer is an ArrayBuffer': new WebAssembly.Memory({ initial: 1 }).buffer instanceof ArrayBuffer,
+    'a Uint8Array is an Object': new Uint8Array(1) instanceof Object,
+    'Int8Array and Uint8Array share a parent': Object.getPrototypeOf(Int8Array) === Object.getPrototypeOf(Uint8Array),
+  }
+})`)()
+writeFileSync(
+  join(__dirname, 'mixed-realm.txt'),
+  `${Object.entries(mixed)
+    .map(([check, value]) => `${check}: ${value}`)
+    .join('\n')}\n`,
+)
+test('code run there mixes the shared classes with its own intrinsics (mixed-realm.txt)', () => {})

@@ -135,7 +135,6 @@ describe('vmThisContext outer', () => {
     expect(vm.runInThisContext('Uint8Array')).toBe(Uint8Array)
     expect(vm.runInThisContext('ArrayBuffer')).toBe(ArrayBuffer)
     expect(vm.runInThisContext('Buffer')).toBe(Buffer)
-    expect(vm.runInThisContext('new Uint8Array(1)')).toBeInstanceOf(Uint8Array)
     // The other typed arrays and the error classes stay the context's own, as in Jest.
     expect(vm.runInThisContext('Int32Array')).not.toBe(Int32Array)
     expect(vm.runInThisContext('Error')).not.toBe(Error)
@@ -145,6 +144,18 @@ describe('vmThisContext outer', () => {
     expect(check(new TypeError('worker'))).toEqual([true, true, false])
     expect(check(new RangeError('worker'))).toEqual([true, false, true])
     expect(check({})).toEqual([false, false, false])
+    const Suppressed: unknown = Reflect.get(globalThis, 'SuppressedError')
+    if (typeof Suppressed === 'function') {
+      const suppressed = vm.runInThisContext(
+        '(function (v) { return [v instanceof SuppressedError, v instanceof Error] })',
+      ) as (value: unknown) => readonly boolean[]
+      expect(suppressed(Reflect.construct(Suppressed, [null, null]))).toEqual([true, true])
+      expect(suppressed(new TypeError('worker'))).toEqual([false, true])
+    }
+    // Declared divergence (the outer context's error classes take every worker-realm error): an
+    // `Error` the test made is an `Error` there, where Jest's test realm is not its main context's,
+    // so Jest gives false. The loader's errors and the test's share the worker's realm here.
+    expect(check(new Error('made by the test'))[0]).toBe(true)
     // Its own errors are still its own classes', and a subclass it declares takes no worker error.
     expect(
       vm.runInThisContext(

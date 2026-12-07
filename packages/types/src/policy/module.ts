@@ -417,10 +417,14 @@ export interface ModulePolicy {
    * they were before any file's environment set the global, apart from the test's (its own `global`,
    * `Array` and `process`), and kept for the worker's life, as Jest runs each test file in a
    * context of its own and its `vm` is Node's, which reaches the process's main context. Every
-   * other member is Node's own; a `Script` the served `vm` makes is still a `vm.Script`. A package
-   * Node loads itself gets Node's `vm` under both.
+   * other member is Node's own; a `Script` the served `vm` makes is still a `vm.Script`. The
+   * context shares the worker's `Buffer`, `ArrayBuffer` and `Uint8Array`, as a Jest test context
+   * shares its main context's, and its own error classes also take the worker's errors (a failed
+   * `require`); its other intrinsics stay its own. A package Node loads itself gets Node's `vm`
+   * under both.
    *
-   * Jest: `outer`, recorded by `module/vm-outer-context` (Jest 30.5.2). Vitest: `current`, not
+   * Jest: `outer`, recorded by `module/vm-outer-context` and `module/vm-outer-context-intrinsics`
+   * (Jest 30.5.2). Vitest: `current`, not
    * recorded yet (a test file's `vm` is Node's). Neutral: `current` (no context to make).
    */
   readonly vmThisContext: 'current' | 'outer'
