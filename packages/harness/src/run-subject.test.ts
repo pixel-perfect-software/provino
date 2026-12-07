@@ -151,6 +151,61 @@ test('a provino-jest run keeps the console the sidecar reporter wrote, as a Jest
   }
 })
 
+/** The command `runSubject` would spawn for `runner` resolved from `from`: captured by `wrap`, never run. */
+async function spawnedArgs(
+  runner: 'provino' | 'provino-jest',
+  from: string,
+): Promise<readonly string[]> {
+  let seen: readonly string[] = []
+  const outDir = await mkdtemp(path.join(tmpdir(), 'provino-run-subject-out-'))
+  try {
+    await assert.rejects(
+      runSubject({
+        runner,
+        cwd: outDir,
+        rootDir: outDir,
+        argv: [],
+        env: process.env,
+        suite: 's',
+        outDir,
+        from,
+        timeoutMs: 30_000,
+        wrap: (command, args) => {
+          seen = args
+          // Nothing runs: the run then wrote no JSON, which is the error awaited above.
+          return { command, args: ['-e', ''] }
+        },
+      }),
+      (error: unknown) => error instanceof HarnessError && error.code === 'HARNESS_RUNNER_FAILED',
+    )
+  } finally {
+    await rm(outDir, { recursive: true, force: true })
+  }
+  return seen
+}
+
+test('an installed, built provino runs with no provino-source condition, so its frames are its dist', async () => {
+  // A packed install: the bin is a built file under node_modules, as a user has it.
+  const dir = await standIn('provino', '')
+  try {
+    const bin = path.join(dir, 'node_modules', 'provino', 'bin.cjs')
+    for (const runner of ['provino-jest', 'provino'] as const) {
+      const args = await spawnedArgs(runner, dir)
+      expect(args.some((arg) => arg.startsWith('--conditions'))).toBe(false)
+      expect(await realpath(args[0] ?? '')).toBe(await realpath(bin))
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test("the workspace's provino, whose bin is TypeScript source, still runs under provino-source", async () => {
+  const args = await spawnedArgs('provino-jest', import.meta.dirname)
+  expect(args[0]).toBe('--conditions=provino-source')
+  expect(args[1]).toMatch(/[/\\]packages[/\\]provino[/\\]src[/\\]cli\.ts$/)
+  expect(args[2]).toBe('jest')
+})
+
 test("an earlier run's JSON in a reused outDir is not read as this run's", async () => {
   // A stand-in `jest` that exits 1 without writing anything, as a run that crashes before its
   // reporter does.
