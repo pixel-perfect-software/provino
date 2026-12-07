@@ -29,6 +29,7 @@ import {
 } from '../graph/index.ts'
 import {
   indexFile,
+  joinRuntimeSibling,
   type PerFileSources,
   type ReevaluateState,
   settlePerFile,
@@ -524,6 +525,27 @@ export function evaluatedPerFile(
     })
   }
   return reevaluate.perFile.members.has(path)
+}
+
+/**
+ * Notes a run-time load by `importer` (a computed `require` or `import()`) of the external at
+ * `path`, before the edge asks `evaluatedPerFile`: a file of a per-file module's own package that the
+ * static scan could not see joins the set (`joinRuntimeSibling`). `effective`: the running file has
+ * not answered for `path` yet, so it may take its own copy now; otherwise it keeps the copy it has
+ * and the file joins from the next file.
+ */
+export function noteRuntimeLoad(
+  state: InlineState,
+  options: LoaderOptions,
+  reevaluate: ReevaluateState,
+  sources: InlinePerFileSources,
+  importer: string,
+  path: string,
+  effective: boolean,
+): void {
+  joinRuntimeSibling(reevaluate.perFile, importer, path, effective, sources.keep, (file) =>
+    indexClosure(state, options, reevaluate, sources, file),
+  )
 }
 
 /**

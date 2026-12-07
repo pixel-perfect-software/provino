@@ -446,6 +446,36 @@ export function settlePerFile(
   return refusals.length === 0 ? NO_REFUSALS : refusals
 }
 
+/**
+ * A run-time load (a computed `require` or `import()`) by `importer` of `path`, an edge the static
+ * scan could not follow: when `importer` is in the set and `path` is an evaluable file of its own
+ * package, `path` joins the set (in `members` when `effective`, else in `pending`), with what
+ * reaches it. Jest evaluates every file of a package per test file, so a package's per-file module
+ * that loads a sibling by a computed path (`name + '/src/Plugin.js'`) gets that file's copy; shared,
+ * state the sibling keeps (a cache that says the package has initialised) would split from the
+ * per-file objects beside it. Only the file the edge loads joins, never the rest of its package, and
+ * never a file of another package (a computed `require` of a dependency, which a shared package may
+ * load too). Nothing for an importer the scan reads whole: every edge it has is in the graph. The
+ * common path costs one `Set` lookup.
+ */
+export function joinRuntimeSibling(
+  graph: PerFileGraph,
+  importer: string,
+  path: string,
+  effective: boolean,
+  keep: (path: string) => boolean,
+  index: (path: string) => void,
+): void {
+  if (!graph.dynamic.has(importer) || !graph.members.has(importer)) return
+  if (graph.members.has(path) || !inGraph(path) || !keep(path)) return
+  const dir = packageDirOf(importer)
+  if (dir === null || packageDirOf(path) !== dir) return
+  // A static edge: the set's own rules decide it.
+  if ((graph.edges.get(importer) ?? NO_TARGETS).includes(path)) return
+  index(path)
+  joinSet(graph, path, effective, keep)
+}
+
 /** Makes what joined while the last file ran a member: called as a file's registry is created. */
 function promotePerFile(graph: PerFileGraph): void {
   graph.answered = false
