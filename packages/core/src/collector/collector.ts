@@ -341,7 +341,9 @@ export class Collector {
     }
     const owner = this.#target(kind, true)
     if (owner === undefined) return
-    const hooks = owner.hooks[kind]
+    // A suite reads its `*All` hooks once, as it starts (jest-circus's `getAllHooksForDescribe`), so
+    // one that joins a running suite is announced to the listener and never runs.
+    const hooks = owner.started === true && !isEachKind(kind) ? [] : owner.hooks[kind]
     const hook: HookNode = {
       kind,
       fn: fn as UserFn,
@@ -372,7 +374,10 @@ export class Collector {
         timeoutMs: hook.timeoutMs,
       })
     }
-    if (owner.file.collected) this.#config.onJoined?.(owner.file, hook)
+    if (owner.file.collected) {
+      if (isEachKind(kind)) owner.file.eachHooksJoined = (owner.file.eachHooksJoined ?? 0) + 1
+      this.#config.onJoined?.(owner.file, hook)
+    }
   }
 
   /**
@@ -483,9 +488,11 @@ export class Collector {
 
   /**
    * The suite a registration made while the file runs joins, when the file's environment names one
-   * (`FileState.registrationTarget`): a suite of the running file, collected, that has not started.
-   * Anything else (no answer, the file root, another file's node, a suite already running or done)
-   * is `undefined`, and the registration is refused as before.
+   * (`FileState.registrationTarget`): a suite of the running file, collected, that has not started
+   * or whose children the executor is still walking (`SuiteNode.walking`: the new test runs after
+   * them). Anything else (no answer, the file root, another file's node, a suite skipped whole or
+   * whose walk is over, where jest-circus would never run it) is `undefined`, and the registration
+   * is refused as before.
    */
   #joined(): SuiteNode | undefined {
     const file = this.#file
@@ -493,7 +500,8 @@ export class Collector {
     const ref = file.registrationTarget?.()
     if (ref === undefined || ref.type !== 'suite') return undefined
     const suite = joinIndexOf(file).suites.get(ref)
-    if (suite === undefined || suite.started === true || suite.task === undefined) return undefined
+    if (suite === undefined || suite.task === undefined) return undefined
+    if (suite.started === true && suite.walking !== true) return undefined
     return suite
   }
 
@@ -844,3 +852,8 @@ export function formatName(name: unknown): string {
 
 /** The body a todo runs under `collect.todo: 'empty-test'` (jest-circus gives a todo `() => {}`). */
 function emptyTodoBody(): void {}
+
+/** Whether a hook runs around each test (read as each test runs), not once for its suite. */
+function isEachKind(kind: DeclaredHookKind): boolean {
+  return kind === 'beforeEach' || kind === 'afterEach' || kind === 'aroundEach'
+}

@@ -298,8 +298,13 @@ interface HookCall {
   readonly attempt: AttemptState | undefined
 }
 
-/** The each-hooks every attempt of a test in one suite meets. Fixed once the file is collected. */
+/**
+ * The each-hooks every attempt of a test in one suite meets: fixed once the file is collected,
+ * unless an each-hook joins a suite while the file runs (`FileState.eachHooksJoined`).
+ */
 interface EachHooks {
+  /** `FileState.eachHooksJoined` when the list was made. */
+  readonly joined: number
   /** The levels with `beforeEach` hooks, from the file root down. */
   readonly beforeEach: readonly SuiteNode[]
   /** The levels with `afterEach` hooks, from the innermost suite up. */
@@ -308,7 +313,7 @@ interface EachHooks {
   readonly aroundEach: readonly HookNode[]
 }
 
-const NO_EACH_HOOKS: EachHooks = { beforeEach: [], afterEach: [], aroundEach: [] }
+const NO_EACH_HOOKS: EachHooks = { joined: 0, beforeEach: [], afterEach: [], aroundEach: [] }
 
 /** Runs collected files. One per runtime. */
 export class Executor {
@@ -949,6 +954,34 @@ export class Executor {
       )
     }
     const results: Array<Outcome | Resume> = []
+    // The children as the walk starts: a test that joins the suite while it runs is appended and
+    // run after them (`walking`), on its own, in the order it joined.
+    const declared = suite.children.length
+    suite.walking = true
+    try {
+      await this.#runGroups(run, suite, scope, results)
+      for (let index = declared; index < suite.children.length; index++) {
+        const node = suite.children[index]
+        if (node !== undefined) results.push(await this.#runChild(run, node, scope))
+      }
+    } finally {
+      suite.walking = false
+    }
+    // The retries that waited for the end of the suite (`retry.timing: 'deferred'`), in the order
+    // the tests failed, one at a time, before the suite's `afterAll` hooks.
+    const outcomes: Outcome[] = []
+    for (const result of results)
+      outcomes.push(typeof result === 'string' ? result : await result())
+    return outcomes
+  }
+
+  /** The groups of a suite's children as `#groups` makes them when the walk starts, in order. */
+  async #runGroups(
+    run: FileRun,
+    suite: SuiteNode,
+    scope: Scope,
+    results: Array<Outcome | Resume>,
+  ): Promise<void> {
     for (const group of this.#groups(suite.children)) {
       if (!group.concurrent) {
         for (const node of group.nodes) results.push(await this.#runChild(run, node, scope))
@@ -977,12 +1010,6 @@ export class Executor {
       }
       if (life !== undefined) await this.#tell(life, { type: 'concurrent-end', ref: suite, tests })
     }
-    // The retries that waited for the end of the suite (`retry.timing: 'deferred'`), in the order
-    // the tests failed, one at a time, before the suite's `afterAll` hooks.
-    const outcomes: Outcome[] = []
-    for (const result of results)
-      outcomes.push(typeof result === 'string' ? result : await result())
-    return outcomes
   }
 
   #runChild(run: FileRun, node: SuiteNode | TestNode, scope: Scope): Promise<Outcome | Resume> {
@@ -1563,12 +1590,17 @@ export class Executor {
     }
   }
 
-  /** The `EachHooks` of a test in `suite`. Hooks never change once a file is collected. */
+  /**
+   * The `EachHooks` of a test in `suite`, made once unless an each-hook joined a suite since (read
+   * as each test runs, as jest-circus's `getEachHooksForTest` reads its blocks' hooks).
+   */
   #eachHooksOf(suite: SuiteNode): EachHooks {
     let found = this.#eachHooks.get(suite)
-    if (found === undefined) {
+    const joined = suite.file.eachHooksJoined ?? 0
+    if (found === undefined || found.joined !== joined) {
       const chain = suiteChain(suite)
       found = {
+        joined,
         beforeEach: chain.filter((level) => level.hooks.beforeEach.length > 0),
         afterEach: chain.toReversed().filter((level) => level.hooks.afterEach.length > 0),
         aroundEach: chain.flatMap((level) => level.hooks.aroundEach),

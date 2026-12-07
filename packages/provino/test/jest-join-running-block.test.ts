@@ -100,13 +100,16 @@ async function runFixture(id: string, argv: readonly string[]): Promise<Outcome>
   }
 }
 
+/** A golden's test status as Jest's `--json` names it (the golden's `skipped` is Jest's `pending`). */
+const JSON_STATUS: Readonly<Record<string, string>> = { skipped: 'pending' }
+
 /** The golden's tests of one file, as `runFixture` reads Provino's. */
 async function recordedRows(id: string, name: string): Promise<readonly Row[]> {
   const fixture = await loadFixture(id)
   const file = fixture.golden.files.find((entry) => entry.file === name)
   return (file?.tests ?? []).map((test) => ({
     path: test.id.path.join(' > '),
-    status: test.status,
+    status: JSON_STATUS[test.status] ?? test.status,
     location: test.location ?? null,
   }))
 }

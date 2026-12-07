@@ -149,8 +149,18 @@ export interface SuiteNode extends NodeBase {
   emptyError?: unknown
   /** The clone-safe task (the `FileTask` for the root), set when the tree is built. */
   task: SuiteTask | FileTask | undefined
-  /** Set when the executor starts running the suite: from then on nothing joins it. */
+  /**
+   * Set when the executor starts running the suite (or skips it whole): from then on a registration
+   * joins it only while `walking`.
+   */
   started?: true
+  /**
+   * Whether the executor is walking the suite's children, which it reads live: a test that joins
+   * the suite then runs after the children before it, as jest-circus's loop over a block's live
+   * `children` runs one pushed while it runs. Once the walk ends nothing registered there would run,
+   * so nothing joins.
+   */
+  walking?: boolean
 }
 
 /** A test. */
@@ -178,6 +188,12 @@ export interface TestNode extends NodeBase {
   dupIndex: number
   /** The clone-safe task, set when the tree is built. */
   task: TestTask | undefined
+  /**
+   * Under `focus.scope: 'file'`: the test has no mode of its own and none from its block, so a
+   * `.only` that joins the file while it runs skips it if it has not run (jest-circus skips a test
+   * whose mode is `undefined` once `hasFocusedTests` is set).
+   */
+  modeless?: boolean
 }
 
 /** One file being collected and run. */
@@ -202,6 +218,11 @@ export interface FileState {
   registrationTarget?: (() => LifecycleRef | undefined) | undefined
   /** Under `focus.scope: 'file'`: whether a `.only` narrowed the file, as `finalize` found. */
   focused?: boolean
+  /**
+   * How many each-hooks (`beforeEach`, `afterEach`, `aroundEach`) joined a suite after collection:
+   * the executor's per-suite list of a test's each-hooks is built again when it changes.
+   */
+  eachHooksJoined?: number
   /**
    * What a registration made while the file runs looks up, built on the first one: the file's
    * suites (no suite is added after collection) and how many of its tests have each full name

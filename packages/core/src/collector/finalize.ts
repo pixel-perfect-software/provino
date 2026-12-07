@@ -93,6 +93,12 @@ export function finalizeJoinedTest(
   const inFile = options.policy.locationFrame === 'test-file' ? toPath(file.path) : undefined
   test.location = parseSite(test.site, inFile)
   const declared = test.declared
+  if (options.policy.focus.scope === 'file') {
+    if (declared === undefined) test.modeless = true
+    else if (declared === 'only' && parent.mode !== 'skip' && file.focused !== true) {
+      focusLate(file)
+    }
+  }
   let reason: NodeSkipReason | undefined
   if (parent.mode === 'skip') reason = skipReasonFor(test, parent.skipReason)
   else if (declared === 'skip') reason = skipReasonFor(test, undefined)
@@ -131,6 +137,21 @@ export function finalizeJoinedTest(
   }
   test.task = task
   return task
+}
+
+/**
+ * A joined `.only` focuses a file that had no focus: every test with no mode of its own that is
+ * still to run is skipped from now on, as jest-circus's `hasFocusedTests`, set by `add_test`, skips
+ * each test whose mode is `undefined` when it reaches it. A test that ran already keeps its result.
+ */
+function focusLate(file: FileState): void {
+  file.focused = true
+  for (const node of walk(file.root)) {
+    if (node.type === 'test' && node.modeless === true && node.mode === 'run') {
+      node.mode = 'skip'
+      node.skipReason = 'only-filter'
+    }
+  }
 }
 
 /** Finishes a hook registered into an unstarted suite while its file ran: its location, as `finalize` parses one. */
@@ -243,6 +264,7 @@ function interpretFileScope(root: SuiteNode, options: FinalizeOptions): void {
       }
       const mode = child.declared ?? (passMode ? own : undefined)
       effective.set(child, mode)
+      if (mode === undefined) child.modeless = true
       if (mode === 'only' && own !== 'skip') focused = true
     }
   }
