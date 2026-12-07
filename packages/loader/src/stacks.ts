@@ -223,11 +223,20 @@ export function installSourceMappedStacks(
       const moved = loaderMapped(site, file)
       // A frame the loader's map can't place is in the compiled code's coordinates, which the
       // file's own map doesn't describe.
-      if (!throughOwn || moved === site) return moved
-      return ownMapped(moved, file)
+      const placed = throughOwn && moved !== site ? ownMapped(moved, file) : moved
+      return renames ? withoutAsync(placed) : placed
     } catch {
       return site
     }
+  }
+
+  /**
+   * Under `mapped-name`, an awaiting caller's frame laid out as source-map-support lays every
+   * frame with a source out: no `async` prefix (V8's own writes one).
+   */
+  function withoutAsync(site: NodeJS.CallSite): NodeJS.CallSite {
+    if (!site.isAsync() || (site instanceof MappedCallSite && site.laidOut)) return site
+    return new MappedCallSite(site, site.getLineNumber(), site.getColumnNumber(), null, null, true)
   }
 
   function loaderMapped(site: NodeJS.CallSite, file: string): NodeJS.CallSite {
@@ -481,43 +490,91 @@ function defaultFormat(error: Error, sites: readonly NodeJS.CallSite[]): string 
 }
 
 /**
+ * A frame as source-map-support 0.5.21's `CallSiteToString` writes it (the layout Jest's source-map
+ * support gives every frame that has a source): V8's own, without the `async` prefix an awaiting
+ * caller's frame has.
+ */
+function callSiteToString(site: NodeJS.CallSite): string {
+  let location = ''
+  if (site.isNative()) location = 'native'
+  else {
+    const file = site.getScriptNameOrSourceURL() || site.getFileName()
+    if (!file && site.isEval()) location = `${site.getEvalOrigin() ?? ''}, `
+    location += file || '<anonymous>'
+    const line = site.getLineNumber()
+    if (line !== null) {
+      location += `:${line}`
+      const column = site.getColumnNumber()
+      if (column) location += `:${column}`
+    }
+  }
+  const name = site.getFunctionName()
+  const constructing = site.isConstructor()
+  if (!(site.isToplevel() || constructing)) {
+    const type = site.getTypeName()
+    const method = site.getMethodName()
+    let text = ''
+    if (name) {
+      if (type && !name.startsWith(type)) text += `${type}.`
+      text += name
+      if (method && name.indexOf(`.${method}`) !== name.length - method.length - 1) {
+        text += ` [as ${method}]`
+      }
+    } else text += `${type}.${method || '<anonymous>'}`
+    return `${text} (${location})`
+  }
+  if (constructing) return `new ${name || '<anonymous>'} (${location})`
+  return name ? `${name} (${location})` : location
+}
+
+/**
  * A V8 call site at another line and column, and, when a map placed it in another source, in
  * another file. Every method answers as the site does except the position and that file, and
  * `toString` is the site's own text with those swapped, so the frame keeps V8's layout (`async`,
- * `new`, `[as m]`, the function and type names).
+ * `new`, `[as m]`, the function and type names), unless it has a name or is asked to be laid out
+ * as source-map-support lays a frame out (`callSiteToString`: no `async`).
  */
 class MappedCallSite implements NodeJS.CallSite {
   readonly #site: NodeJS.CallSite
-  readonly #line: number
-  readonly #column: number
+  readonly #line: number | null
+  readonly #column: number | null
   readonly #name: string | null
   /** The file the position is in, when it is another than the site's (a map's source). */
   readonly #file: string | null
+  /** Whether the frame is laid out as source-map-support does (no `async`), name or not. */
+  readonly #layout: boolean
 
   constructor(
     site: NodeJS.CallSite,
-    line: number,
-    column: number,
+    line: number | null,
+    column: number | null,
     name: string | null = null,
     file: string | null = null,
+    layout = false,
   ) {
     this.#site = site
     this.#line = line
     this.#column = column
     this.#name = name
     this.#file = file
+    this.#layout = layout
   }
 
-  getLineNumber(): number {
+  /** Whether `toString` is laid out as `callSiteToString` lays it out (a name or an async frame). */
+  get laidOut(): boolean {
+    return this.#layout || this.#name !== null
+  }
+
+  getLineNumber(): number | null {
     return this.#line
   }
 
-  getColumnNumber(): number {
+  getColumnNumber(): number | null {
     return this.#column
   }
 
   toString(): string {
-    if (this.#name !== null) return this.#named(this.#name)
+    if (this.laidOut) return callSiteToString(this)
     const text = this.#site.toString()
     const position = `:${this.#site.getLineNumber()}:${this.#site.getColumnNumber()}`
     // A frame that changed file swaps the file with the position, so the script name goes too.
@@ -547,33 +604,6 @@ class MappedCallSite implements NodeJS.CallSite {
 
   getFunctionName(): string | null {
     return this.#name ?? this.#site.getFunctionName()
-  }
-
-  /**
-   * The frame with the map's name as its function name, laid out as V8 lays out a call site
-   * (`Type.name [as method] (file:line:column)`), the layout Jest's source-map support rebuilds
-   * (jest-source-map `callSiteToString`).
-   */
-  #named(name: string): string {
-    const site = this.#site
-    const file = this.#file ?? site.getScriptNameOrSourceURL() ?? site.getFileName()
-    const where = `${file ?? '<anonymous>'}:${this.#line}:${this.#column}`
-    const constructing = site.isConstructor()
-    if (constructing) return `new ${name} (${where})`
-    if (site.isToplevel()) return `${name} (${where})`
-    const type = site.getTypeName()
-    const method = site.getMethodName()
-    let line = ''
-    if (type !== null && type !== '' && !name.startsWith(type)) line += `${type}.`
-    line += name
-    if (
-      method !== null &&
-      method !== '' &&
-      name.indexOf(`.${method}`) !== name.length - method.length - 1
-    ) {
-      line += ` [as ${method}]`
-    }
-    return `${line} (${where})`
   }
 
   getMethodName(): string | null {
