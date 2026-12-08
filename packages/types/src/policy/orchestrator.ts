@@ -258,7 +258,9 @@ export interface OrchestratorPolicy {
    * `isPrototypeOf`, and `window instanceof Object` and `node instanceof Object` are false. Also
    * not re-linked: jsdom's iterator objects (`NodeList#entries()` and similar), which are still no
    * `instanceof Object` in a test, where Jest gives true. `window`: nothing is re-linked. Jest: `worker` (recorded:
-   * `env/realm-instanceof`, `env/realm-domexception`). Vitest: `window` (its jsdom environment
+   * `env/realm-instanceof`, `env/realm-domexception`). `worker` also gates two more links a jsdom
+   * window gets from the Jest adapter: the window's implementation symbol (a UI event's `view`) and
+   * its own `constructor` and `Symbol.toStringTag` (so the global reads as `Window`). Vitest: `window` (its jsdom environment
    * populates the worker's global as Provino's does and re-links nothing; not recorded yet).
    * Neutral: `worker`.
    */

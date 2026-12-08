@@ -265,6 +265,48 @@ test("with windowIntrinsics worker, a window's roots end in the worker's Object 
   assert.ok(cleanOf())
 })
 
+test("with windowIntrinsics worker, the global reads as the window's, and the restore puts Node's back", async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, Symbol.toStringTag)
+  for (const [windowIntrinsics, expected] of [
+    ['worker', true],
+    ['window', false],
+  ] as const) {
+    class Window {
+      get [Symbol.toStringTag](): string {
+        return 'Window'
+      }
+    }
+    class Windowed {
+      readonly global = asWindow(
+        Object.assign(new Window(), {
+          document: {},
+          [Symbol.for('[webidl2js] constructor registry')]: {},
+        }),
+      )
+      async setup(): Promise<void> {}
+      async teardown(): Promise<void> {}
+    }
+    const instance = await fromJestEnvironment(Windowed as unknown as JestEnvironmentClass).setup(
+      { ...setupContext('restore.test.js'), windowIntrinsics },
+      undefined,
+    )
+    try {
+      assert.equal(globalThis.constructor === Window, expected, `${windowIntrinsics}: constructor`)
+      assert.equal(
+        Object.prototype.toString.call(globalThis),
+        expected ? '[object Window]' : '[object global]',
+        `${windowIntrinsics}: tag`,
+      )
+    } finally {
+      await instance.teardown()
+    }
+    assert.equal(Object.hasOwn(globalThis, 'constructor'), false, 'no own constructor is left')
+    assert.deepEqual(Object.getOwnPropertyDescriptor(globalThis, Symbol.toStringTag), before)
+    assert.equal(Object.prototype.toString.call(globalThis), '[object global]')
+  }
+  assert.ok(cleanOf())
+})
+
 test('a populated key the test made non-configurable is reported, and the rest is restored (D22)', () => {
   // A non-configurable key can never be removed from the real global, so this runs in a child.
   const adapter = new URL('./jest-environment.ts', import.meta.url).href

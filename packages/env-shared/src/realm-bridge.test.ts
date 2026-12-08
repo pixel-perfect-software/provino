@@ -5,7 +5,12 @@ import { createContext, runInContext } from 'node:vm'
 import { GlobalWindow } from 'happy-dom'
 import { JSDOM } from 'jsdom'
 import { describe, expect, it } from 'provino'
-import { linkWindowImpl, linkWindowRoots, linkWindowToJSON } from './realm-bridge.ts'
+import {
+  linkWindowIdentity,
+  linkWindowImpl,
+  linkWindowRoots,
+  linkWindowToJSON,
+} from './realm-bridge.ts'
 import { snapshotProperties } from './restore.ts'
 
 type Loose = Record<string, unknown>
@@ -219,6 +224,77 @@ describe('linkWindowImpl', () => {
       expect(Reflect.ownKeys(global)).toEqual(keys)
     } finally {
       dom.window.close()
+      void happy.happyDOM.close()
+    }
+  })
+})
+
+describe('linkWindowIdentity', () => {
+  it("gives a plain global the window's constructor and tag as own, non-enumerable properties", () => {
+    const win = scriptedWindow()
+    const target: Loose = {}
+    try {
+      expect(linkWindowIdentity(target, win)).toEqual(['constructor', 'Symbol.toStringTag'])
+      expect(target.constructor).toBe(win.constructor)
+      expect((target.constructor as { name: string }).name).toBe('Window')
+      expect(Object.prototype.toString.call(target)).toBe('[object Window]')
+      expect(Object.keys(target)).toEqual([])
+      expect(Reflect.ownKeys(target)).toEqual(['constructor', Symbol.toStringTag])
+      // Not a prototype swap: the global is still no instance of Window.
+      expect(target instanceof (win as unknown as { Window: typeof Object }).Window).toBe(false)
+    } finally {
+      win.close()
+    }
+  })
+
+  it('keeps an assignment to constructor and is undone by the global restore', () => {
+    const win = scriptedWindow()
+    const target: Loose = { kept: 1 }
+    try {
+      const snapshot = snapshotProperties(target)
+      linkWindowIdentity(target, win)
+      Reflect.set(target, 'constructor', 5)
+      expect(Reflect.get(target, 'constructor')).toBe(5)
+      expect(snapshot.restore()).toEqual([])
+      expect(Reflect.ownKeys(target)).toEqual(['kept'])
+      expect(target.constructor).toBe(Object)
+      expect(Object.prototype.toString.call(target)).toBe('[object Object]')
+    } finally {
+      win.close()
+    }
+  })
+
+  it('replaces a configurable own key and leaves one that is not configurable', () => {
+    const win = scriptedWindow()
+    const own = class Own {}
+    const target: Loose = {}
+    Object.defineProperty(target, 'constructor', { value: own, configurable: false })
+    Object.defineProperty(target, Symbol.toStringTag, { value: 'global', configurable: true })
+    try {
+      expect(linkWindowIdentity(target, win)).toEqual(['Symbol.toStringTag'])
+      expect(target.constructor).toBe(own)
+      expect(Object.prototype.toString.call(target)).toBe('[object Window]')
+    } finally {
+      win.close()
+    }
+  })
+
+  it('changes nothing for a window that has neither', () => {
+    const target: Loose = Object.create(null) as Loose
+    expect(linkWindowIdentity(target, Object.create(null))).toEqual([])
+    expect(
+      linkWindowIdentity(target, { constructor: 1, [Symbol.toStringTag]: 2 } as unknown as object),
+    ).toEqual([])
+    expect(Reflect.ownKeys(target)).toEqual([])
+  })
+
+  it("changes nothing for a window that is not jsdom's (happy-dom's has no registry)", () => {
+    const happy = new GlobalWindow()
+    const target: Loose = {}
+    try {
+      expect(linkWindowIdentity(target, happy)).toEqual([])
+      expect(Reflect.ownKeys(target)).toEqual([])
+    } finally {
       void happy.happyDOM.close()
     }
   })

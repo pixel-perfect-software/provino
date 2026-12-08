@@ -2,6 +2,7 @@
 import {
   callerFileName,
   leakReport,
+  linkWindowIdentity,
   linkWindowImpl,
   linkWindowRoots,
   type Populated,
@@ -78,3 +79,11 @@ expectTypeOf(linkWindowImpl).returns.toEqualTypeOf<boolean>()
 linkWindowImpl(globalThis, 'window')
 // @ts-expect-error: both the global and the window are needed
 linkWindowImpl(globalThis)
+
+expectTypeOf(linkWindowIdentity).parameters.toEqualTypeOf<[global: object, win: object]>()
+expectTypeOf(linkWindowIdentity).returns.toEqualTypeOf<readonly string[]>()
+
+// @ts-expect-error: the window must be an object
+linkWindowIdentity(globalThis, 'window')
+// @ts-expect-error: both the global and the window are needed
+linkWindowIdentity(globalThis)
