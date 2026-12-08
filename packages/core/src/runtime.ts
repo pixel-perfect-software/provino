@@ -235,6 +235,12 @@ export interface Runtime {
    */
   setDefaultTimeout(ms: number | undefined): void
   /**
+   * Whether the running file's run has begun: true from circus's `run_start` (after collection, before
+   * the first `beforeAll`) until the file ends. A dialect that shows its runner's own state to the
+   * code under test reads it.
+   */
+  runStarted(): boolean
+  /**
    * Sets the retry that every test with no `retry` of its own gets, until the file that is running
    * ends (Jest's `jest.retryTimes`): how many retries, how long to wait before each, whether they
    * run at once (`immediate`, whatever `retry.timing` says) and whether the errors of the attempts
@@ -342,6 +348,12 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const retryDefaults: RetryDefaults = { value: undefined }
   /** What `setDefaultTimeout` last asked for; `defaults.ms` takes it when the run starts. */
   let requestedTimeout: number | undefined
+  /**
+   * circus's `run_start` happened for the file running: set as `defaults.ms` takes the request,
+   * after collection and before the first `beforeAll`, and cleared when the file ends. A dialect
+   * reads it through `Runtime.runStarted` to tell a call made while collecting from one made later.
+   */
+  let started = false
   const processErrors: ProcessErrors = new ProcessErrors({
     lateErrors: policy.errors.lateErrors,
     // Through the executor: an error charged to a test inside a describe attempt waits with it.
@@ -581,6 +593,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       if (collected) {
         // circus's `run_start`: from here a call to `setDefaultTimeout` changes nothing.
         defaults.ms = requestedTimeout
+        started = true
         if (fileOptions.collectOnly === true) {
           outcome = executor.collectFile(file)
         } else {
@@ -600,6 +613,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       signal?.removeEventListener('abort', cancel)
       executor.endCancel()
       defaults.ms = undefined
+      started = false
       retryDefaults.value = undefined
       requestedTimeout = undefined
       // circus's `run_finish` and `teardown` wait too (`errors.waitForUnhandledRejections`), so a
@@ -638,6 +652,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       if (policy.timeouts.perCall === 'ignore') return
       requestedTimeout = ms
     },
+    runStarted: () => started,
     setDefaultRetry(retry) {
       retryDefaults.value = retry
     },

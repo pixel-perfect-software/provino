@@ -1,0 +1,15 @@
+{
+  "description": "A project whose config sets `testTimeout: 7000`: the state's `testTimeout` is 7000 at load and in the tests of a file that sets no timeout, and `jest.setTimeout` writes the registered symbol (a later value wins). `jest.setTimeout(0)` writes 0 to the symbol and leaves the state's `testTimeout` at the config's, since circus reads the symbol at `run_start` only when it is truthy. Read by `provino`'s `jest-timeout-symbols.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "testTimeout": 7000
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "file:plain.log", "file:set.log", "file:zero.log"]
+  }
+}

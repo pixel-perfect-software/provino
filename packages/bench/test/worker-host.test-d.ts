@@ -49,6 +49,8 @@ declare const seed: number
 declare const injectValue: (key: string) => unknown
 declare const environmentTornDown: () => boolean
 declare const setDefaultTimeout: (ms: number) => void
+declare const testTimeoutMs: number
+declare const runStarted: () => boolean
 declare const setDefaultRetry: RuntimeGlobalsHost['setDefaultRetry']
 declare const setDescribeRetry: RuntimeGlobalsHost['setDescribeRetry']
 declare const api: RuntimeGlobalsHost['api']
@@ -62,6 +64,8 @@ const tail = {
   injectValue,
   environmentTornDown,
   setDefaultTimeout,
+  testTimeoutMs,
+  runStarted,
   setDefaultRetry,
   setDescribeRetry,
 }
@@ -125,6 +129,12 @@ const noInjectValue: RuntimeGlobalsHost = { ...core, ...rest, injectValue: undef
 const noTornDown: RuntimeGlobalsHost = { ...core, ...rest, environmentTornDown: undefined }
 // @ts-expect-error `setDefaultTimeout` is part of the host (B17c)
 const noDefaultTimeout: RuntimeGlobalsHost = { ...core, ...rest, setDefaultTimeout: undefined }
+// @ts-expect-error `testTimeoutMs` is part of the worker's host: the Jest dialect's `testTimeout` state reads it
+const noTestTimeout: RuntimeGlobalsHost = { ...core, ...rest, testTimeoutMs: undefined }
+// @ts-expect-error `runStarted` is part of the worker's host: the Jest dialect's `testTimeout` state reads it
+const noRunStarted: RuntimeGlobalsHost = { ...core, ...rest, runStarted: undefined }
+// @ts-expect-error `runStarted` returns whether the run began, not a number
+const wrongRunStarted: RuntimeGlobalsHost = { ...core, ...rest, runStarted: () => 1 }
 // @ts-expect-error `setDefaultRetry` is part of the host (T5.10)
 const noDefaultRetry: RuntimeGlobalsHost = { ...core, ...rest, setDefaultRetry: undefined }
 // @ts-expect-error `setDescribeRetry` is part of the host (T5.10)
