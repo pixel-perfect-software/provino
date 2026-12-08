@@ -233,13 +233,18 @@ describe('testWorkerExecArgv', () => {
     expect(testWorkerExecArgv('26.1.0')).toEqual([CONDITIONS_FLAG])
   })
 
-  it("is the flag provino's test support passes to its bin children (it repeats it: a package test cannot import tooling)", () => {
-    const support = readFileSync(join(ROOT, 'packages/provino/test/support.ts'), 'utf8')
-    // The constant `binArgv` passes: a comment naming the flag would not do.
-    assert.ok(
-      support.includes(`const WASM_CODE_GC_OFF = '${NODE_24_WASM_FLAG}'`),
-      'packages/provino/test/support.ts holds NODE_24_WASM_FLAG',
-    )
+  it('is the flag the test support of provino and the V8 cache passes to its children (each repeats it: a package test cannot import tooling)', () => {
+    // The constant the child's argv gets: a comment naming the flag would not do.
+    for (const path of [
+      'packages/provino/test/support.ts',
+      'packages/transform/src/v8cache/test-helpers.ts',
+    ]) {
+      const support = readFileSync(join(ROOT, path), 'utf8')
+      assert.ok(
+        support.includes(`const WASM_CODE_GC_OFF = '${NODE_24_WASM_FLAG}'`),
+        `${path} holds NODE_24_WASM_FLAG`,
+      )
+    }
   })
 
   it("is what the shared config gives this Node's test workers", () => {
