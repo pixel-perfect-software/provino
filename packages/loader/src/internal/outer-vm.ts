@@ -21,6 +21,33 @@ export type GlobalSeed = ReadonlyMap<string, PropertyDescriptor>
  */
 const READ_ON_USE: ReadonlySet<string> = new Set(['localStorage', 'sessionStorage'])
 
+/**
+ * The globals the outer context takes from the worker in place of its own. `ArrayBuffer` and
+ * `Uint8Array`: jest-environment-node 30.5.2 gives a test's context its main context's (with
+ * `Buffer`, which the outer context has no own copy of), so a `Uint8Array` crosses between the two
+ * as one class. The context's other intrinsics stay its own, so code run there that mixes them (an
+ * `Int32Array`'s buffer, a `Uint8Array` as an `Object`) sees two realms where Jest's main context
+ * is one: a declared divergence (`module/vm-outer-context-intrinsics`, `mixed-realm.txt`).
+ * `console`, not an intrinsic, is V8's in every context and Node's in its own.
+ */
+const FROM_WORKER: ReadonlySet<string> = new Set(['console', 'ArrayBuffer', 'Uint8Array'])
+
+/**
+ * The error classes whose outer copy also takes the worker's instances (`takeWorkerErrors`); one the
+ * running Node lacks (`SuppressedError` before Node 24) is skipped.
+ */
+const ERROR_CLASSES: readonly string[] = [
+  'Error',
+  'AggregateError',
+  'EvalError',
+  'RangeError',
+  'ReferenceError',
+  'SyntaxError',
+  'TypeError',
+  'URIError',
+  'SuppressedError',
+]
+
 /** An accessor descriptor whose getter and setter run on the worker's global. */
 function bindToWorker(descriptor: PropertyDescriptor): PropertyDescriptor {
   const { get, set } = descriptor
@@ -66,18 +93,43 @@ export function readGlobalSeed(): GlobalSeed {
 }
 
 /**
+ * Makes `instanceof` with the outer context's own error classes hold for the worker's errors too.
+ * Jest makes a failed `require`'s error in its main context, where this-context code runs, while
+ * the loader makes it in the worker's realm. The classes stay the context's own, so an error its
+ * own code throws (V8's `TypeError` for `null.x`) is still an `Error` there and not the test's,
+ * as in Jest. A subclass the context's code declares inherits the check but answers as before.
+ */
+function takeWorkerErrors(outerGlobal: object, seed: GlobalSeed): void {
+  const ordinary = Function.prototype[Symbol.hasInstance]
+  for (const name of ERROR_CLASSES) {
+    const own: unknown = Reflect.get(outerGlobal, name)
+    const worker: unknown = seed.get(name)?.value
+    if (typeof own !== 'function' || typeof worker !== 'function' || own === worker) continue
+    Object.defineProperty(own, Symbol.hasInstance, {
+      value(this: unknown, value: unknown): boolean {
+        return ordinary.call(this, value) || (this === own && ordinary.call(worker, value))
+      },
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    })
+  }
+}
+
+/**
  * A context with Node's globals from `seed` and its own intrinsics (`Array`, `Object`,
- * `globalThis`): a key the new context already holds keeps the context's value, but `console`,
- * which V8 gives every context and Node replaces in its own, and `global`, which is the context's
- * own global as Node's main context has it.
+ * `globalThis`): a key the new context already holds keeps the context's value, except the ones in
+ * `FROM_WORKER` and `global`, which is the context's own global as Node's main context has it.
+ * Its error classes also take the worker's errors (`takeWorkerErrors`).
  */
 function makeOuterContext(seed: GlobalSeed): nodeVm.Context {
   const context = nodeVm.createContext()
   const outerGlobal = nodeVm.runInContext('globalThis', context) as object
   for (const [key, descriptor] of seed) {
-    if (key === 'global' || (key !== 'console' && Object.hasOwn(outerGlobal, key))) continue
+    if (key === 'global' || (!FROM_WORKER.has(key) && Object.hasOwn(outerGlobal, key))) continue
     Object.defineProperty(outerGlobal, key, descriptor)
   }
+  takeWorkerErrors(outerGlobal, seed)
   Object.defineProperty(outerGlobal, 'global', {
     value: outerGlobal,
     writable: true,

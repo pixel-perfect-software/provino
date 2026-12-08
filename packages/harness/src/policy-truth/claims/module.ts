@@ -455,21 +455,36 @@ export const moduleClaims: Claims = {
   // `Array`, `process` and `globalThis` were not the test's, and the value the earlier file wrote
   // there was still there (a runner that runs the call in the test's realm fails all three).
   'module.vmThisContext': each(
-    golden('module/vm-outer-context', {
-      read: (g) => {
-        const passed = (file: string, title: string) => testIn(g, file, title).status === 'passed'
-        const outer = ['imported.test.ts', 'required.test.ts'].every(
-          (file) =>
-            passed(file, 'typeof it there is undefined, typeof expect undefined') &&
+    [
+      golden('module/vm-outer-context', {
+        read: (g) => {
+          const passed = (file: string, title: string) => testIn(g, file, title).status === 'passed'
+          const outer = ['imported.test.ts', 'required.test.ts'].every(
+            (file) =>
+              passed(file, 'typeof it there is undefined, typeof expect undefined') &&
+              passed(
+                file,
+                "its Array is the test's: false, its process: false, its globalThis: false",
+              ) &&
+              passed(file, 'a value an earlier file on the worker wrote there is still there'),
+          )
+          return outer ? 'outer' : 'current'
+        },
+      }),
+      // The context is not the test's realm: its `Error` is its own and an `Error` made there is not
+      // the test's (a runner that runs the call in the test's realm gives true for both).
+      golden('module/vm-outer-context-intrinsics', {
+        read: (g) => {
+          const passed = (title: string) =>
+            testIn(g, 'intrinsics.test.ts', title).status === 'passed'
+          const outer =
             passed(
-              file,
-              "its Array is the test's: false, its process: false, its globalThis: false",
-            ) &&
-            passed(file, 'a value an earlier file on the worker wrote there is still there'),
-        )
-        return outer ? 'outer' : 'current'
-      },
-    }),
+              "its Uint8Array is the test's: true, ArrayBuffer: true, Buffer: true, Int32Array: false, Error: false",
+            ) && passed("an Error made there is the test's Error: false")
+          return outer ? 'outer' : 'current'
+        },
+      }),
+    ],
     pending('T11.16', 'no Vitest fixture runs code with vm in this context'),
   ),
   // Jest's texts. The corpus compares a crash's first paragraph; the golden shows the whole text.
