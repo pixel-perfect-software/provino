@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "runner": "jest",
   "runnerVersion": "30.5.2",
-  "suite": "runtime/node-immediates-before-restore",
+  "suite": "env/node-immediates-before-restore",
   "files": [
     {
       "file": "late.test.ts",

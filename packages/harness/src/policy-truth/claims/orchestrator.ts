@@ -637,7 +637,7 @@ export const orchestratorClaims: Claims = {
   // value is the worker's behaviour before the key.
   'orchestrator.nodeImmediatesAtTeardown': each(
     [
-      golden('runtime/node-immediates-before-restore', {
+      golden('env/node-immediates-before-restore', {
         read: (g: Golden): unknown => {
           const reads = capturedFile(g, 'immediates.log').trim().split('\n')
           const found =
