@@ -83,7 +83,7 @@ interface TestEntry {
 }
 
 /** jest-circus's `State`. */
-interface CircusState {
+export interface CircusState {
   currentDescribeBlock: DescribeBlock
   currentlyRunningTest: TestEntry | null
   describeRetryOptions: WeakMap<DescribeBlock, unknown>
@@ -172,7 +172,11 @@ function makeDescribe(name: string, parent?: DescribeBlock, mode?: BlockMode): D
   return { type: 'describeBlock', children: [], hooks: [], mode: own, name, parent, tests: [] }
 }
 
-function createState(config: CircusConfig): CircusState {
+/**
+ * A fresh circus state as `jestAdapterInit` leaves it for a file: circus's defaults over the parts
+ * of Jest's `globalConfig` the mirror reads.
+ */
+export function createState(config: CircusConfig): CircusState {
   const root = makeDescribe(ROOT_NAME)
   return {
     currentDescribeBlock: root,

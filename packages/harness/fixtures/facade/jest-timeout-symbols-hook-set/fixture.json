@@ -1,0 +1,15 @@
+{
+  "description": "`jest.setTimeout` called from a `beforeAll`, which runs after circus's `run_start` has copied the symbol into its state: the symbol holds 30000 in the test and in the `afterAll`, and the state's `testTimeout` stays at the config's 5000 in every one of them, a read in the `beforeAll` itself included. Read by `provino`'s `jest-timeout-symbols.test.ts`. A black-box run.",
+  "runners": ["jest"],
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "file:hook.log"]
+  }
+}

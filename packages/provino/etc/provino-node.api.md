@@ -581,10 +581,12 @@ interface GlobalsHost {
     moduleMocks(): ModuleMockRegistry;
     readonly perCallTimeouts?: "apply" | "ignore";
     registry(): FileRegistry;
+    runStarted?(): boolean;
     readonly seed: number;
     setDefaultRetry(retry: DefaultRetry | undefined): void;
     setDefaultTimeout(ms: number | undefined): void;
     setDescribeRetry(retry: DescribeRetry): DescribeRetryResult;
+    readonly testTimeoutMs?: number;
     timers(): object;
     readonly timersPolicy: TimersPolicy;
 }

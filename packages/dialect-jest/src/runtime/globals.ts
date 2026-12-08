@@ -34,6 +34,7 @@ import type {
   TimersPolicy,
 } from '@provino/types'
 import { installExtractExpectedAssertionsErrors } from './expect-extract.ts'
+import { installJestState, noteTimeout } from './timeout-symbols.ts'
 import { installWindowTimers } from './window-timers.ts'
 
 /**
@@ -491,6 +492,8 @@ function sharedMembers<J>(
       return replaceProperty(host.mockPolicy, host.mocks(), object, key, value)
     },
     setTimeout(timeout) {
+      // jest-runtime's own write, before it reaches circus: the registered symbol a library reads.
+      noteTimeout(host, timeout)
       // Jest's own reading of the number: `0` and `NaN` give none, so the config's stays; a
       // negative number is a timer of -1 ms, which fires at once, as a 1 ms deadline does (its
       // message names 1 ms, not the negative value).
@@ -707,6 +710,9 @@ export function jestModuleScope(
   // `expect.extractExpectedAssertionsErrors` is on the `expect` the globals and `@jest/expect`
   // share; set now, before the worker's registry snapshot, so a file's restore keeps it.
   installExtractExpectedAssertionsErrors(host.expect)
+  // circus's state on the global, as `jestAdapterInit` leaves it for each file (a runner with no
+  // per-call timeouts, jest-light-runner, has no circus).
+  if (host.perCallTimeouts !== 'ignore') installJestState(host)
   // One record of isolating registries for every module's `jest`, apart from the global's: the
   // file's module-mock registry refuses a nested isolation between the two (`nested-isolation`).
   const isolating: Isolating = new WeakSet()

@@ -1,0 +1,113 @@
+{
+  "rules": [
+    {
+      "id": "fizz-server-deep-tree/file-status",
+      "reason": "Jest's vm context reports a deep recursion that reads a global as `ReferenceError: __DEV__ is not defined` (so the reference fails 3 of 3 runs), where Provino gives the engine's RangeError and the test passes; the reference's result is the runner's own realm, not the project's behaviour. A declared divergence (DV251), reference noise by D282.",
+      "kinds": [
+        "file-status"
+      ],
+      "keyGlob": "packages/react-dom/src/__tests__/ReactDOMFizzServer-test.js",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "fizz-server-deep-tree/test-1",
+      "reason": "Jest's vm context reports a deep recursion that reads a global as `ReferenceError: __DEV__ is not defined` (so the reference fails 3 of 3 runs), where Provino gives the engine's RangeError and the test passes; the reference's result is the runner's own realm, not the project's behaviour. A declared divergence (DV251), reference noise by D282.",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/react-dom/src/__tests__/ReactDOMFizzServer-test.js::ReactDOMFizzServer › can recover from very deep trees to avoid stack overflow#0",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "fizz-server-deep-tree/test-2",
+      "reason": "Jest's vm context reports a deep recursion that reads a global as `ReferenceError: __DEV__ is not defined` (so the reference fails 3 of 3 runs), where Provino gives the engine's RangeError and the test passes; the reference's result is the runner's own realm, not the project's behaviour. A declared divergence (DV251), reference noise by D282.",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/react-dom/src/__tests__/ReactDOMFizzServer-test.js::ReactDOMFizzServer › can recover from very deep trees during resume to avoid stack overflow#0",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "fizz-shell-hydration-deep-tree/file-status",
+      "reason": "Jest's vm context reports a deep recursion that reads a global as `ReferenceError: __DEV__ is not defined` (so the reference fails 3 of 3 runs), where Provino gives the engine's RangeError and the test passes; the reference's result is the runner's own realm, not the project's behaviour. A declared divergence (DV251), reference noise by D282.",
+      "kinds": [
+        "file-status"
+      ],
+      "keyGlob": "packages/react-dom/src/__tests__/ReactDOMFizzShellHydration-test.js",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "fizz-shell-hydration-deep-tree/test",
+      "reason": "Jest's vm context reports a deep recursion that reads a global as `ReferenceError: __DEV__ is not defined` (so the reference fails 3 of 3 runs), where Provino gives the engine's RangeError and the test passes; the reference's result is the runner's own realm, not the project's behaviour. A declared divergence (DV251), reference noise by D282.",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/react-dom/src/__tests__/ReactDOMFizzShellHydration-test.js::ReactDOMFizzShellHydration › recovers from a large component stack during SSR#0",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "partial-hydration-gated-path-length/file-status",
+      "reason": "The test is gated to fail and its result depends on the tree's path length: its loop guard trips in `escapeHtml` over a DEV stack full of the reference's own runner frames with absolute paths (87 characters of tree path fail, 34 pass), and Provino hides its runner frames, so it passes. Reference noise by D282.",
+      "kinds": [
+        "file-status"
+      ],
+      "keyGlob": "packages/react-dom/src/__tests__/ReactDOMServerPartialHydration-test.internal.js",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "partial-hydration-gated-path-length/test",
+      "reason": "The test is gated to fail and its result depends on the tree's path length: its loop guard trips in `escapeHtml` over a DEV stack full of the reference's own runner frames with absolute paths (87 characters of tree path fail, 34 pass), and Provino hides its runner frames, so it passes. Reference noise by D282.",
+      "kinds": [
+        "status"
+      ],
+      "keyGlob": "packages/react-dom/src/__tests__/ReactDOMServerPartialHydration-test.internal.js::ReactDOMServerPartialHydration › [GATED, SHOULD FAIL] renders a hidden LegacyHidden component inside a Suspense boundary#0",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "frame-scheduling-delete-window",
+      "reason": "The test does `delete global.window`, which Jest's jsdom environment (jsdom 26.1.0 under the reference's Jest 30.4.2) refuses because `window` is non-configurable (`TypeError: Cannot delete property 'window' of #<Window>`), so the reference fails; Provino's configurable self-references let it pass. A declared divergence (DV239), reference noise by D282.",
+      "kinds": [
+        "file-status",
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/shared/__tests__/ReactDOMFrameScheduling-test.js*",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    }
+  ]
+}
