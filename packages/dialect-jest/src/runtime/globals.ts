@@ -33,6 +33,7 @@ import type {
   ModuleId,
   TimersPolicy,
 } from '@provino/types'
+import { installExtractExpectedAssertionsErrors } from './expect-extract.ts'
 import { installJestState, noteTimeout } from './timeout-symbols.ts'
 import { installWindowTimers } from './window-timers.ts'
 
@@ -653,6 +654,9 @@ const globalsByHost = new WeakMap<JestGlobalsHost, JestGlobals>()
 
 function buildGlobals(host: JestGlobalsHost): JestGlobals {
   const { api, expect } = host
+  // A host that never ran `jestModuleScope` (the harness's corpora) gets it here; the worker's boot
+  // has set it already, before the registry snapshot.
+  installExtractExpectedAssertionsErrors(expect)
   // The registries with an isolation running now. Jest keeps this on each file's module registries
   // (one set per file's runtime); a `FileRegistry` is the same scope here, so a `WeakSet` keyed by
   // it is the same record without a module-level one: every `jestGlobals` call (one per worker)
@@ -703,6 +707,9 @@ export function jestModuleScope(
   // loads first captures them too; a window file's timers are then told apart by the modules its
   // registry evaluated (`window-timers.ts`).
   installWindowTimers(globalThis, { fileModules: () => host.registry().loadedModules() })
+  // `expect.extractExpectedAssertionsErrors` is on the `expect` the globals and `@jest/expect`
+  // share; set now, before the worker's registry snapshot, so a file's restore keeps it.
+  installExtractExpectedAssertionsErrors(host.expect)
   // circus's state on the global, as `jestAdapterInit` leaves it for each file (a runner with no
   // per-call timeouts, jest-light-runner, has no circus).
   if (host.perCallTimeouts !== 'ignore') installJestState(host)

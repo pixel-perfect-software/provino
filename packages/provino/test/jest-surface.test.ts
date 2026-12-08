@@ -102,4 +102,29 @@ describe('provino jest: @jest/globals and U9', () => {
     const ended = await spawnCli(['jest'], { cwd: dir })
     assert.equal(ended.code, 0, ended.stderr)
   })
+
+  it('serves extractExpectedAssertionsErrors to a later file with injectGlobals: false', async () => {
+    // The method is installed at the worker's boot; with no injected globals nothing builds the
+    // globals until a file asks, after the registry snapshot, so the file that runs second finds it
+    // only if the boot's install survived the first file's restore. Both files run the same body,
+    // since which one runs first is the sequencer's choice.
+    const body = lines(
+      "const { it, expect } = require('@jest/globals')",
+      "const { jestExpect } = require('@jest/expect')",
+      "it('extracts', () => {",
+      '  jestExpect.assertions(2)',
+      '  jestExpect(1).toBe(1)',
+      '  const errors = jestExpect.extractExpectedAssertionsErrors()',
+      "  expect(errors.map((entry) => [entry.actual, entry.expected])).toEqual([['1', '2']])",
+      '})',
+    )
+    const dir = await project(
+      { injectGlobals: false },
+      { 'tests/a.test.js': body, 'tests/b.test.js': body },
+    )
+    const ended = await spawnCli(['jest', '-i'], { cwd: dir })
+    assert.equal(ended.code, 0, ended.stderr)
+    assert.match(ended.stderr, /PASS tests\/a\.test\.js/)
+    assert.match(ended.stderr, /PASS tests\/b\.test\.js/)
+  })
 })

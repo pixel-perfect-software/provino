@@ -23,7 +23,7 @@
 | `jest-circus/formatNodeAssertErrors.ts` | `packages/jest-circus/src/formatNodeAssertErrors.ts` (v30.5.2) | copied, patched (patch 6): how a failed `node:assert` call reads in a failure (`assert.equal(received, expected)`, `Expected value to be equal to:`, a diff). Used by `../node-assert-errors.ts`, `core.shapeTestError` |
 | `jest-snapshot/mockSerializer.ts` | `packages/jest-snapshot/src/mockSerializer.ts` (v30.5.2) | copied unchanged (B17b, T7.10): how a mock function prints in a snapshot. The plugin order, `serialize` and the words are `../../snapshot-printer.ts`, composed from `jest-snapshot`'s `plugins.ts` L9-L22, `utils.ts` L56-L72 and `index.ts`/`printSnapshot.ts` |
 
-Not copied: `index.ts` (the front end, which `@provino/expect` replaces), `jestMatchersObject.ts` (the slot, owned by `@provino/expect`) and `extractExpectedAssertionsErrors.ts` (its two message texts are extracted into `messages.ts`; the counting is `@provino/expect`'s `end-of-test.ts`, T7.8).
+Not copied: `index.ts` (the front end, which `@provino/expect` replaces), `jestMatchersObject.ts` (the slot, owned by `@provino/expect`) and `extractExpectedAssertionsErrors.ts` (its two message texts are extracted into `messages.ts`; the end-of-test counting is `@provino/expect`'s `end-of-test.ts`, T7.8; the method itself, over the same counters, is `../expect-extract.ts`).
 
 ## Local patches
 
