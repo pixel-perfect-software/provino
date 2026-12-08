@@ -122,7 +122,11 @@ export interface RunPoolOptions {
   readonly recycle?: RecyclePolicy
   readonly startTimeoutMs?: number
   readonly teardownTimeoutMs?: number
-  /** Node flags for the workers (forks and threads). Default: this process's, for the pool key. */
+  /**
+   * Node flags for the workers (forks and threads). Default: this process's, for the pool key. A
+   * thread leaves out those of this process's own flags it refuses (V8 and process-wide flags,
+   * which apply to every thread already); see `ThreadsTransportOptions.execArgv`.
+   */
   readonly execArgv?: readonly string[]
   /**
    * Variables Node reads when a forked worker starts, that no test may see (`NODE_COMPILE_CACHE`,

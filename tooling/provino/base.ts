@@ -4,17 +4,17 @@
 // the config types serves every package.
 //
 // The config has two parts because a project may not set the run's keys (`execArgv`, `maxWorkers`:
-// `CONFIG_UNKNOWN_KEY`): `packageProject` is what a project holds, `runValues` what only a top-level
-// config holds. A package's own config is both; `all.config.ts` (`pnpm test:provino`) lists each
-// package's `packageProject` as an inline project and sets `runValues` once at its own top level.
+// `CONFIG_UNKNOWN_KEY`): `packageProject` is what a project holds, `runValues` (`dogfood.ts`) what
+// only a top-level config holds. A package's own config is both; `all.config.ts`
+// (`pnpm test:provino`) lists each package's `packageProject` as an inline project and sets
+// `runValues` once at its own top level.
 import { dirname, join, relative, resolve } from 'node:path'
-import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type ProvinoConfig } from 'provino-runner/config'
 import {
   bootstrapFiles,
-  CONDITIONS_FLAG,
   INCLUDE_GLOBS,
+  runValues,
   SHARED_CONFIG_VALUES,
 } from '../packaging/src/dogfood.ts'
 
@@ -35,19 +35,6 @@ export function packageProject(directory: string): typeof SHARED_CONFIG_VALUES &
     exclude: bootstrapFiles(ROOT).map((file) => relative(directory, join(ROOT, file))),
     // A copy: a config's nested objects are the run's to read, never a shared constant.
     ...structuredClone(SHARED_CONFIG_VALUES),
-  }
-}
-
-/**
- * What only a run's top-level config holds. `execArgv` gives the workers `provino-source` for
- * Node's own resolver too (D206), as the tests' own process had: a test that resolves a package
- * (`createRequire(import.meta.url).resolve(…)`) and a nested fork both load source, not `dist`.
- */
-export function runValues(): { execArgv: string[]; maxWorkers?: number } {
-  return {
-    execArgv: [CONDITIONS_FLAG],
-    // CI runs many packages at once through Turborepo; two workers each keeps the runner from being oversubscribed.
-    ...(process.env.CI ? { maxWorkers: 2 } : {}),
   }
 }
 

@@ -368,19 +368,29 @@ export function testBuilt(): boolean {
 }
 
 /**
+ * The V8 flag the test workers run with on Node 24 (`tooling/packaging/src/dogfood.ts`, which a
+ * package test can't import): a bin child that starts TypeScript worker threads needs it as much.
+ */
+const WASM_CODE_GC_OFF = '--no-wasm-code-gc'
+
+/**
  * The node arguments that start the bin: `node [nodeArgs] <bin> <args>`, from source under the
- * `provino-source` condition, or from `dist/cli.js` with no condition. `options.bin` names one;
- * unset, `PROVINO_TEST_BUILT=1` chooses.
+ * `provino-source` condition, or from `dist/cli.js` with no condition, with
+ * `--no-wasm-code-gc` when the test process (`options.execArgv`, default `process.execArgv`) has
+ * it. `options.bin` names one; unset, `PROVINO_TEST_BUILT=1` chooses.
  */
 export function binArgv(
   args: readonly string[],
   nodeArgs: readonly string[],
-  options: { readonly bin?: BinKind | undefined } = {},
+  options: { readonly bin?: BinKind | undefined; readonly execArgv?: readonly string[] } = {},
 ): string[] {
   const built = (options.bin ?? (testBuilt() ? 'built' : 'source')) === 'built'
+  const own = (options.execArgv ?? process.execArgv).includes(WASM_CODE_GC_OFF)
+    ? [WASM_CODE_GC_OFF]
+    : []
   return built
-    ? [...nodeArgs, BUILT_BIN, ...args]
-    : ['--conditions=provino-source', ...nodeArgs, CLI, ...args]
+    ? [...own, ...nodeArgs, BUILT_BIN, ...args]
+    : ['--conditions=provino-source', ...own, ...nodeArgs, CLI, ...args]
 }
 
 /** The coverage flags the bin turns its compile cache off for (`coverageOn` in `src/internal/compile-cache.ts`). */

@@ -9,16 +9,20 @@ import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, it, onTestFinished } from 'provino'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'provino'
 import {
   bootstrapFiles,
   CANARY,
+  CONDITIONS_FLAG,
   migratedDirs,
+  NODE_24_WASM_FLAG,
   RUNNER_BIN,
+  runValues,
   TEST_RUNNER,
   testDependsOn,
   testFilesOf,
   testScript,
+  testWorkerExecArgv,
 } from './dogfood.ts'
 import { mapPool } from './pool.ts'
 import { scratchDir } from './test-support.ts'
@@ -218,6 +222,33 @@ describe('a listing', () => {
       ran.signal === 'SIGTERM' || ran.status === 143,
       `ended by ${String(ran.signal)} ${String(ran.status)}`,
     )
+  })
+})
+
+describe('testWorkerExecArgv', () => {
+  it("turns wasm code collection off on Node 24 only, where V8's own fault kills a worker", () => {
+    expect(testWorkerExecArgv('24.0.0')).toEqual([CONDITIONS_FLAG, '--no-wasm-code-gc'])
+    expect(testWorkerExecArgv('24.23.0')).toEqual([CONDITIONS_FLAG, '--no-wasm-code-gc'])
+    expect(testWorkerExecArgv('22.15.0')).toEqual([CONDITIONS_FLAG])
+    expect(testWorkerExecArgv('26.1.0')).toEqual([CONDITIONS_FLAG])
+  })
+
+  it('is the flag the test support of provino and the V8 cache passes to its children (each repeats it: a package test cannot import tooling)', () => {
+    // The constant the child's argv gets: a comment naming the flag would not do.
+    for (const path of [
+      'packages/provino/test/support.ts',
+      'packages/transform/src/v8cache/test-helpers.ts',
+    ]) {
+      const support = readFileSync(join(ROOT, path), 'utf8')
+      assert.ok(
+        support.includes(`const WASM_CODE_GC_OFF = '${NODE_24_WASM_FLAG}'`),
+        `${path} holds NODE_24_WASM_FLAG`,
+      )
+    }
+  })
+
+  it("is what the shared config gives this Node's test workers", () => {
+    expect(runValues().execArgv).toEqual(testWorkerExecArgv(process.versions.node))
   })
 })
 
