@@ -25,6 +25,7 @@ export const jestLike: ModulePolicy = {
   factoryShape: 'module-value',
   rootMocksAutoApply: true,
   rootMocksImporters: 'commonjs',
+  rootMockKey: 'mock-name',
   awaitFactory: false,
   missingFactoryExport: 'undefined',
   requireVirtualFlag: true,

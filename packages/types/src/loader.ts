@@ -330,7 +330,7 @@ export interface ModuleMockRegistry {
   /**
    * Whether an import edge is mocked: explicit unmock, explicit registration, automock-all, root
    * `__mocks__` (when `rootMocksAutoApply`). `specifier` is the text as written, for the root-mock
-   * name. `importerFormat` is how the importer runs (`esm` for an ES module; absent is
+   * name and, under `ModulePolicy.rootMockKey: 'mock-name'`, the key of a mock call on that name. `importerFormat` is how the importer runs (`esm` for an ES module; absent is
    * CommonJS), which `ModulePolicy.rootMocksImporters` reads. With nothing registered, automock off
    * and no root mock, it returns before any lookup.
    */

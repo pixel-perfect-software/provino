@@ -72,6 +72,7 @@ export const DOMAINS: Readonly<Record<string, readonly string[]>> = {
   'module.mockValueOwner': ['module-registry', 'registration'],
   'module.mockFactoryReentry': ['throw', 're-enter'],
   'module.rootMocksImporters': ['any', 'commonjs'],
+  'module.rootMockKey': ['file', 'mock-name'],
   'module.mockResolveKind': ['require', 'import'],
   'module.edgeResolveKind': ['as-written', 'importer-format'],
   'module.moduleSyncCondition': ['never', 'import-and-sync-require'],

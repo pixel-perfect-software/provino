@@ -201,6 +201,8 @@ export const neutralPolicy: Policy = deepFreeze({
     rootMocksAutoApply: false,
     // Ours: read only under `rootMocksAutoApply`, which is off.
     rootMocksImporters: 'any',
+    // Ours: a mock call is keyed by the file it resolves to; nothing reads it while `rootMocksAutoApply` is off.
+    rootMockKey: 'file',
     automock: false,
     actual: 'async-import',
     resetModulesBetween: false,

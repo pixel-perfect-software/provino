@@ -67,6 +67,17 @@ export interface ModulePolicy {
    * `false`).
    */
   readonly rootMocksImporters: 'any' | 'commonjs'
+  // Jest: jest-resolve `getModuleID` (30.5.2, build/index.js): a name with a `__mocks__` file has the
+  // mock file as its id, whatever copy an importer's `require` resolves to.
+  /**
+   * What a mock call (`mock`, `doMock`, `unmock`) on a bare name that has a root `__mocks__` file is
+   * keyed by. `mock-name`: the name, so the call reaches every importer that asks for the name,
+   * including a package whose own `require` resolves to another installed copy. `file`: the file the
+   * name resolves to from the caller, so an importer whose `require` resolves to another file is
+   * not reached. A name with no root mock is keyed by file under either value. Read only under
+   * `rootMocksAutoApply`. Jest: `mock-name`. Vitest and neutral: `file`.
+   */
+  readonly rootMockKey: 'file' | 'mock-name'
   // research: track-01 L209
   /** Whether every module is automocked. Jest: `false`. Vitest: n/a (`false`). */
   readonly automock: boolean

@@ -1,0 +1,26 @@
+{
+  "description": "A root `__mocks__/pkg.ts` exists, `pkg` is installed at the top level, and another installed package (`host`) has its own nested copy of `pkg`, so its `require('pkg')` resolves to a different file than the test file's. A `jest.mock`, `jest.doMock` or `jest.unmock` of the name is keyed by the mock name (jest-resolve's `getModuleID`), so it reaches the nested copy's importer as well; `pkg/extra`, which has no root mock, is keyed by the file each importer resolves.",
+  "runners": ["jest"],
+  "packages": {
+    "pkg": {
+      "package.json": "{\"name\":\"pkg\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "exports.who = 'top'\n",
+      "extra.js": "exports.who = 'top-extra'\n"
+    },
+    "host": {
+      "package.json": "{\"name\":\"host\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "index.js": "// Its own nested copy of `pkg` is what these resolve to.\nexports.pkg = require('pkg')\nexports.extra = require('pkg/extra')\n// `jest` is the module's own, as in any file Jest runs.\nexports.mocked = () => jest.requireMock('pkg')\n",
+      "node_modules/pkg/package.json": "{\"name\":\"pkg\",\"version\":\"1.0.0\",\"main\":\"index.js\"}\n",
+      "node_modules/pkg/index.js": "exports.who = 'nested'\n",
+      "node_modules/pkg/extra.js": "exports.who = 'nested-extra'\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]|Expected|Received",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

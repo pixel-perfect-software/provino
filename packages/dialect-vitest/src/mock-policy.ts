@@ -64,6 +64,8 @@ export const vitestModulePolicy: ModulePolicy = {
   rootMocksAutoApply: false,
   // Not read: `rootMocksAutoApply` is off.
   rootMocksImporters: 'any',
+  // Not read: `rootMocksAutoApply` is off.
+  rootMockKey: 'file',
   automock: false,
   actual: 'async-import',
   resetModulesBetween: false,
