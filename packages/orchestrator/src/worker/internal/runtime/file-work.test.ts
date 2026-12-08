@@ -142,7 +142,8 @@ describe('settling a window file’s work', () => {
       t.timers.setImmediate(loop)
     }
     t.timers.setImmediate(loop)
-    const settled = await settleFileWork(work)
+    // A clock that never advances: only the turn bound can end the drain.
+    const settled = await settleFileWork(work, () => 0)
     expect(settled.turns).toBe(DRAIN_TURNS)
     expect(settled.cleared).toBe(1)
     const after = runs

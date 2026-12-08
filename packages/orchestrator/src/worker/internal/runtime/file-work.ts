@@ -27,6 +27,9 @@
 // file uses it first and keep it for every later file, so closing those with the first file would
 // break the package for the rest of the worker.
 //
+// Work a library queues on `node:timers`' own `setImmediate` is not seen by these wrappers at all;
+// `node-immediates.ts` runs it before the file's globals are put back, under the Jest dialect.
+//
 // **Clears the wrappers don't see.** A tracked timeout cleared by its numeric id
 // (`clearTimeout(+handle)`, which Node accepts once `Symbol.toPrimitive` gave the id) is found
 // through the id: a tracked timeout's `Symbol.toPrimitive` notes the id it gives (`primitiveOf`,
@@ -379,13 +382,16 @@ function nextTurn(work: FileWork): Promise<void> {
  * teardown; a second call does nothing.
  * @internal
  */
-export async function settleFileWork(work: FileWork): Promise<Settled> {
+export async function settleFileWork(
+  work: FileWork,
+  now: () => number = nativeNow,
+): Promise<Settled> {
   if (!work.open) return { turns: 0, cleared: 0 }
   let turns = 0
   prune(work)
   if (waiting(work)) {
-    const deadline = nativeNow() + DRAIN_MS
-    while (waiting(work) && turns < DRAIN_TURNS && nativeNow() < deadline) {
+    const deadline = now() + DRAIN_MS
+    while (waiting(work) && turns < DRAIN_TURNS && now() < deadline) {
       await nextTurn(work)
       turns++
       prune(work)

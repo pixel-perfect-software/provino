@@ -1167,6 +1167,7 @@ interface OrchestratorPolicy {
         readonly default: IsolationTier;
         readonly byEnvironment: Readonly<Record<string, IsolationTier>>;
     };
+    readonly nodeImmediatesAtTeardown: "drain" | "leave";
     readonly noTestsFile: "fail" | "fail-unless-pass-with-no-tests" | "pass";
     readonly passWithNoTests: boolean;
     readonly pool: {

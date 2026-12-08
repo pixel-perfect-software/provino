@@ -127,6 +127,7 @@ import {
   perFileModulesOf,
   workerLeakEvent,
 } from '../internal/runtime/leaks.ts'
+import { drainNodeImmediates } from '../internal/runtime/node-immediates.ts'
 import { pragmaValue, readFilePragmas } from '../internal/runtime/pragmas.ts'
 import {
   listenInPlaceOfOuter,
@@ -1569,6 +1570,13 @@ export function createRuntimeRunner(): WorkerRunner {
       const settleWork = async (): Promise<void> => {
         if (thisFile.work !== undefined) await settleFileWork(thisFile.work)
       }
+      // `orchestrator.nodeImmediatesAtTeardown: 'drain'`: the Node immediates the file left pending
+      // (`node:timers`' own, which no wrapper sees) run while its globals are still there.
+      const drainImmediates = async (): Promise<void> => {
+        if (worker.modules.policy.orchestrator.nodeImmediatesAtTeardown === 'drain') {
+          await drainNodeImmediates()
+        }
+      }
       // The first window file's environment read the global before the wrappers went on, so its
       // restore put Node's own timers back: the wrappers return for the files after it.
       const reinstateWrappers = () => worker.fileWork?.reinstate()
@@ -1577,6 +1585,7 @@ export function createRuntimeRunner(): WorkerRunner {
           worker.scope === 'file'
             ? [
                 disposeClock,
+                drainImmediates,
                 settleWork,
                 disposeModuleMocks,
                 disposeMocks,

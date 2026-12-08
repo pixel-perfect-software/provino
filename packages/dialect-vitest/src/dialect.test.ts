@@ -48,6 +48,10 @@ test('windowFileWork is outlives-file: a jsdom file’s queued work is left as b
   assert.equal(resolved.orchestrator.windowFileWork, 'outlives-file')
 })
 
+test('nodeImmediatesAtTeardown is leave: a Vitest file’s late immediates are left as before the key', () => {
+  assert.equal(resolved.orchestrator.nodeImmediatesAtTeardown, 'leave')
+})
+
 test('windowIntrinsics is window: Vitest’s jsdom environment re-links nothing', () => {
   assert.equal(resolved.orchestrator.windowIntrinsics, 'window')
 })

@@ -269,6 +269,10 @@ test('values that equal the neutral ones are not divergences', () => {
   }
 })
 
+test('nodeImmediatesAtTeardown is drain: a file’s late Node immediates run before its globals go back', () => {
+  assert.equal(resolved.orchestrator.nodeImmediatesAtTeardown, 'drain')
+})
+
 test('windowFileWork is outlives-file: the dialect cancels a window file’s timers itself (#227)', () => {
   assert.equal(resolved.orchestrator.windowFileWork, 'outlives-file')
 })
