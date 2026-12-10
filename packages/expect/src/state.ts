@@ -6,15 +6,9 @@
 // file's top level) the file's state is current, as Jest's one state would be.
 import type { CurrentTest, Frame, MatcherState, TestTask } from '@provino/types'
 import { freshCounters, hasCounts, moveCounters } from './internal/counters.ts'
+import { type ExpectRealm, rootedIn } from './internal/realm-errors.ts'
 
-/**
- * The built-ins of a file's own realm that `expect` makes its values of.
- * @public
- */
-export interface ExpectRealm {
-  readonly Error: ErrorConstructor
-  readonly Object: ObjectConstructor
-}
+export type { ExpectRealm }
 
 /**
  * Options for `createStateSource`.
@@ -43,7 +37,7 @@ export interface StateSourceOptions {
    * as a runner that evaluates `expect` in each file's context makes it. Left out where files share
    * the worker's realm.
    */
-  readonly realm?: () => Pick<ExpectRealm, 'Object'> | null
+  readonly realm?: () => ExpectRealm | null
 }
 
 /**
@@ -133,8 +127,7 @@ export function createStateSource(
   /** `state`, an object of the file's realm when it has one of its own. */
   const rooted = (state: MatcherState): MatcherState => {
     const realm = realmOf?.() ?? null
-    if (realm !== null) Object.setPrototypeOf(state, realm.Object.prototype)
-    return state
+    return realm === null ? state : rootedIn(realm.Object.prototype, state)
   }
   let fileState = newFileState(expand, undefined)
   /** Each test's runs, by `runKey`. */

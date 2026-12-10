@@ -35,7 +35,14 @@ import { policyMessages } from './policy-messages.ts'
 import { createPoll, type PollTimers } from './poll.ts'
 import { createMatcherRegistry, type MatcherRegistry } from './slot.ts'
 import { addSnapshotSerializer } from './snapshot-matchers.ts'
-import type { ExpectRealm, StateSource } from './state.ts'
+import {
+  type ExpectRealm,
+  type MatcherErrorClass,
+  namedClass,
+  realmFailures,
+  rootedIn,
+} from './internal/realm-errors.ts'
+import type { StateSource } from './state.ts'
 import { equals } from './vendor/expect-utils/index.ts'
 
 /**
@@ -82,18 +89,13 @@ export interface CreateExpectOptions {
   readonly realm?: () => ExpectRealm | null
 }
 
-/** A class of the error a failed assertion throws under `errorShape: 'matcher-result'`. */
-type MatcherErrorClass = new (message?: string) => MatcherResultError
-
 /**
  * The class a failure throws in the worker's realm: `MatcherResultError`, or a subclass with the
  * table's name (`ExpectTable.errorClassName`), made once per `expect`.
  */
 function ownErrorClass(name: string | undefined): MatcherErrorClass {
   if (name === undefined || name === MatcherResultError.name) return MatcherResultError
-  const named = { [name]: class extends MatcherResultError {} }[name]
-  if (named === undefined) throw new TypeError(`no class named ${name}`)
-  return named
+  return namedClass(name, class extends MatcherResultError {})
 }
 
 /**
@@ -195,44 +197,32 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
   /** The class a failure throws in the worker's realm. */
   const OwnError = ownErrorClass(table.errorClassName)
   const realmOf = options.realm
-  /** Each file realm's class, made once per realm and named as `OwnError` is. */
-  const realmClasses = new WeakMap<ErrorConstructor, MatcherErrorClass>()
-  /** The prototypes of `realmClasses`: what tells a realm's failure from any other error. */
-  const realmPrototypes = new WeakSet<object>()
-  const realmClass = (realm: ExpectRealm): MatcherErrorClass => {
-    const known = realmClasses.get(realm.Error)
-    if (known !== undefined) return known
-    const Base = realm.Error
-    const name = OwnError.name
-    const made = {
-      [name]: class extends Base {
-        // A field, not a declaration: every instance has it as an own key, as `MatcherResultError`.
-        matcherResult: MatcherResultError['matcherResult']
-      },
-    }[name]
-    if (made === undefined) throw new TypeError(`no class named ${name}`)
-    realmClasses.set(Base, made)
-    realmPrototypes.add(made.prototype)
-    return made
-  }
-  /** A failure's error, of the file's realm when it has one of its own. */
-  const newError = (message?: string): MatcherResultError => {
-    const realm = realmOf?.() ?? null
-    return realm === null ? new OwnError(message) : new (realmClass(realm))(message)
-  }
+  /** Each file realm's class (named as `OwnError` is), `Error` and `Object.prototype`. */
+  const realms = realmOf === undefined ? undefined : realmFailures(OwnError.name)
+  /** A failure's error in the worker's realm. */
+  const ownError = (message?: string): MatcherResultError => new OwnError(message)
+  /** The file's realm, `null` when it has none of its own: one read per failure or capture. */
+  const fileRealm = (): ExpectRealm | null => realmOf?.() ?? null
+  /** A failure's error, of `realm` when the file has one of its own. */
+  const newError = (message?: string, realm = fileRealm()): MatcherResultError =>
+    realm === null || realms === undefined
+      ? new OwnError(message)
+      : new (realms.of(realm).Class)(message)
   /** An empty error whose stack starts above `above` (`capturedError`), of the file's realm. */
-  const captured = (above: Caller): MatcherResultError =>
-    capturedError(above, newError, realmOf?.()?.Error ?? Error)
+  const captured = (above: Caller): MatcherResultError => {
+    const realm = fileRealm()
+    if (realm === null || realms === undefined) return capturedError(above, ownError, Error)
+    const failure = realms.of(realm)
+    return capturedError(above, () => new failure.Class(), failure.Error)
+  }
   /** Whether `error` is a failure this `expect` made (in whichever realm). */
   const isOwnError = (error: object): boolean =>
-    error instanceof MatcherResultError ||
-    (realmOf !== undefined && realmPrototypes.has(Object.getPrototypeOf(error)))
+    error instanceof MatcherResultError || (realms !== undefined && realms.has(error))
   /** A failure's `matcherResult`, an object of the file's realm when it has one of its own. */
-  const resultOf = <T extends object>(result: T): T => {
-    const realm = realmOf?.() ?? null
-    if (realm !== null) Object.setPrototypeOf(result, realm.Object.prototype)
-    return result
-  }
+  const resultOf = <T extends object>(result: T, realm = fileRealm()): T =>
+    realm === null || realms === undefined
+      ? result
+      : rootedIn(realms.of(realm).objectPrototype, result)
 
   const getState = (): MatcherState => source.current()
   /** One assertion call, into where `source.live` says `state`'s counts go now. */
@@ -321,10 +311,11 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
           // The error made at the call (settled or async) takes the message; a sync failure gets
           // its own. Assigning keeps Jest's key order (`matcherResult`, then `message`).
           let error = settled?.error ?? asyncError
+          const realm = fileRealm()
           if (error) error.message = message
-          else error = anchor(newError(message), at)
+          else error = anchor(newError(message, realm), at)
           // The result travels with the error, so a reporter can show its own diff.
-          error.matcherResult = resultOf({ ...valid, message })
+          error.matcherResult = resultOf({ ...valid, message }, realm)
           if (throws) throw error
           counts.suppressedErrors.push(error)
           return false
