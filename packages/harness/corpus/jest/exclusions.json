@@ -80,6 +80,33 @@
         "passing-assertions"
       ],
       "keyGlob": "packages/jest-core/src/__tests__/collectHandles.test.js::collectHandles › should collect handles indirectly triggered by user code#0"
+    },
+    {
+      "id": "shared-colour-support-package/file-status",
+      "reason": "A package a Jest transformer loaded natively stays shared under `provino jest`, so a test that deletes FORCE_COLOR before a colour-support package reads it still sees colour on, where Jest evaluates that package again per file. A declared divergence (DV250), not a defect to fix.",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01",
+      "kinds": [
+        "file-status"
+      ],
+      "keyGlob": "packages/jest-worker/src/workers/__tests__/ChildProcessWorker.test.ts"
+    },
+    {
+      "id": "shared-colour-support-package/test-1",
+      "reason": "A package a Jest transformer loaded natively stays shared under `provino jest`, so a test that deletes FORCE_COLOR before a colour-support package reads it still sees colour on, where Jest evaluates that package again per file. A declared divergence (DV250), not a defect to fix.",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/jest-worker/src/workers/__tests__/ChildProcessWorker.test.ts::passes fork options down to child_process.fork, adding the defaults#0"
     }
   ]
 }

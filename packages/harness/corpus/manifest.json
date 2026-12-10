@@ -45,7 +45,8 @@
           ],
           "argv": [
             "--ci",
-            "--color"
+            "--color",
+            "--seed=20261210"
           ],
           "env": {
             "FORCE_COLOR": "1"
