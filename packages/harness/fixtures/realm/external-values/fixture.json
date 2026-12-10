@@ -18,6 +18,6 @@
       "jest": ["-i", "--useStderr"]
     },
     "capture": ["exitCode", "stderr", "file:external-values.txt"],
-    "keepLines": "^(Tests|Test Suites):|^\\s*● "
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
   }
 }

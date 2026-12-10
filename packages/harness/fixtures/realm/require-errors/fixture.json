@@ -17,6 +17,6 @@
       "jest": ["-i", "--useStderr"]
     },
     "capture": ["exitCode", "stderr", "file:require-errors.txt"],
-    "keepLines": "^(Tests|Test Suites):|^\\s*● "
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
   }
 }

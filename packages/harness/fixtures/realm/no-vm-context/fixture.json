@@ -1,5 +1,5 @@
 {
-  "description": "Jest 30.5.2 in band (`-i`), one file on a custom test environment class with no `getVmContext` method (`env-no-context.js`, written by the fixture's `files`), which Jest 27 made mandatory: the runner prints that the environment does not export a `getVmContext` method and ends the process with exit code 1. Kept: every stderr line that is not a stack frame. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "description": "Jest 30.5.2 in band (`-i`), one file on a custom test environment class with no `getVmContext` method (`env-no-context.js`, written by the fixture's `files`), which Jest 27 made mandatory: the runner prints that the environment does not export a `getVmContext` method and ends the process with exit code 1. Kept: the runner's line about the method, the failure headers and their error lines, and the totals. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
   "runners": ["jest"],
   "jestEsm": true,
   "files": {
@@ -18,6 +18,6 @@
       "jest": ["-i", "--useStderr"]
     },
     "capture": ["exitCode", "stderr"],
-    "keepLines": "^(?!\\s*at ).+"
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
   }
 }
