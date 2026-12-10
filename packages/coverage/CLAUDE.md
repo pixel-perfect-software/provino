@@ -15,7 +15,7 @@ Code coverage (layer 2, neutral: no dialect name, D111; `runsIn: both`, slice `c
 | `src/filter.ts` | `createCoverageFilter(SerializedCoverageConfig)`: Jest's `shouldInstrument` order as data (picomatch `globsToMatcher`); used by both halves |
 | `src/instrument.ts`, `initial-coverage.ts`, `load-instrumenter.ts` | `istanbulInstrumenter({ coverageVariable })` (embeds the input map like babel-plugin-istanbul), `readInitialCoverage(code)` on oxc-parser, and `loadInstrumenter()`, the lazy import both halves use |
 | `src/code-identity.ts` | a hash of this package's own code for the transform cache key (the version is `0.0.0`) |
-| `src/runtime/` | worker: `istanbul-collector.ts` (deep-copies `__coverage__` before each file's environment teardown and zeroes the counters in place), `v8-collector.ts`, `intern.ts` (a file's maps cross once per worker; later takes carry counters only) |
+| `src/runtime/` | worker: `istanbul-collector.ts` (deep-copies `__coverage__` before each file's environment teardown and zeroes the counters in place; `take(testFile, global)` reads the global it is given, a `realm` file's own, whose modules keep their counters there, else `globalThis`), `v8-collector.ts`, `intern.ts` (a file's maps cross once per worker; later takes carry counters only) |
 | `src/node/expand.ts` | puts the interned maps back (`expandIstanbulData`, `KnownMaps`) |
 | `src/node/aggregate.ts`, `remap.ts`, `totals.ts` | merge (`istanbul-lib-coverage`), move back to the sources (`istanbul-lib-source-maps`, with `sources` for text not on disk), per-metric totals |
 | `src/node/v8.ts` | `mergeProcessCovs`, `convertV8Coverage`, `emptyV8Coverage` (Jest's `(empty-report)` range over the file's size) |
