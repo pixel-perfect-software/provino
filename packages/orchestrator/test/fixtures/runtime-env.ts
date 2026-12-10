@@ -139,6 +139,11 @@ export const contextEnvironment: Environment<
   setup(context, prepared) {
     if (context.realm !== 'context') return recordingEnvironment.setup(context, prepared)
     trace(`env:setup context ${context.testPath.split('/').at(-1)}`)
+    // `deletionMode: true`: what jest-environment-node 30.5.2's constructor puts on the worker's own
+    // global (`initializeGarbageCollectionUtils(globalThis)`, L107), whatever context it then makes.
+    if (context.options.deletionMode === true) {
+      Reflect.set(globalThis, Symbol.for('$$jest-deletion-mode'), 'soft')
+    }
     const vmContext = createContext()
     const global = runInContext('globalThis', vmContext) as typeof globalThis
     for (const key of CONTEXT_GLOBALS) {

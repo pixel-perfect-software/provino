@@ -1685,9 +1685,11 @@ export function createRuntimeRunner(): WorkerRunner {
           ? createLeakCheck([
               registry,
               ...(registry.leakTargets?.() ?? []),
+              // The environment instance, as jest-runner 30.5.2 hands its `LeakDetector` the
+              // environment (`testWorker.js` L186). Not a `realm` file's vm context: every
+              // function the file made belongs to it, so the runtime's hold on the file just run
+              // (its test functions until the next file) would read as a leak; the next file lets go.
               ...(instance === undefined ? [] : [instance]),
-              // The file's vm context (`realm`), which a leaked reference to its global holds.
-              ...(instance?.context === undefined ? [] : [instance.context]),
             ])
           : undefined
       // Shared modules the file left holding its own work (a timer of theirs its environment

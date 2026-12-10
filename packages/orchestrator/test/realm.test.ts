@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
+import { PROCESS_SLOTS } from '@provino/orchestrator/worker'
 import type { SerializedProjectConfig, WorkerEvent } from '@provino/types'
 import { afterAll, describe, it } from 'provino'
 import {
@@ -21,16 +22,20 @@ const project = trackedProjects(afterAll)
 type RealmProbe = Record<string, unknown>
 
 /** A project config whose environment makes a vm context per file under `realm`. */
+/** The key jest-environment-node's constructor defines on the runner's own global. */
+const DELETION_MODE = 'Symbol($$jest-deletion-mode) data'
+
+/** The recording environment that makes a vm context per file under `realm`. */
+function realmEnvironmentRef(): SerializedProjectConfig['environment'] {
+  return { module: fixture('runtime-env.ts').href, export: 'contextEnvironment', options: {} }
+}
+
 function realmConfig(
   rootDir: string,
   overrides: Partial<SerializedProjectConfig> = {},
 ): SerializedProjectConfig {
   return runtimeConfig(rootDir, {
-    environment: {
-      module: fixture('runtime-env.ts').href,
-      export: 'contextEnvironment',
-      options: {},
-    },
+    environment: realmEnvironmentRef(),
     ...overrides,
   })
 }
@@ -39,6 +44,7 @@ function realmConfig(
 async function runRealm(
   files: Readonly<Record<string, string>>,
   overrides: (dir: string) => Partial<SerializedProjectConfig> = () => ({}),
+  probeFields: Readonly<Record<string, unknown>> = {},
 ): Promise<{ probes: RealmProbe[]; trace: string[]; events: readonly WorkerEvent[] }> {
   const p = await project(files)
   const config = realmConfig(p.dir, overrides(p.dir))
@@ -46,7 +52,7 @@ async function runRealm(
     .filter((name) => name.endsWith('.test.js'))
     .sort()
     .map((name) => runtimeJob(config, p.path(name)))
-  const probes: RealmProbe[] = []
+  const probes: RealmProbe[] = Object.assign([], probeFields)
   const trace: string[] = []
   Reflect.set(globalThis, '__realm', probes)
   try {
@@ -100,19 +106,32 @@ describe('the realm tier', () => {
       '__realm.push({ sees: typeof leakedByFile, patched: [].patchedByFile })',
       "test('t', () => {})",
     ].join('\n')
-    const { probes, events } = await runRealm({
-      'a.test.js': file,
-      'b.test.js':
-        "__realm.push({ sees: typeof leakedByFile, patched: [].patchedByFile })\ntest('t', () => {})",
-    })
+    const { probes, events } = await runRealm(
+      {
+        'a.test.js': file,
+        'b.test.js':
+          "__realm.push({ sees: typeof leakedByFile, patched: [].patchedByFile })\ntest('t', () => {})",
+      },
+      // The environment, as jest-environment-node's constructor does, marks the worker's global.
+      () => ({ environment: { ...realmEnvironmentRef(), options: { deletionMode: true } } }),
+    )
     assert.deepEqual(failures(events), [])
     assert.deepEqual(plain(probes), [
       { sees: 'number', patched: 1 },
       { sees: 'undefined', patched: undefined },
     ])
     assert.equal(Reflect.get(Array.prototype, 'patchedByFile'), undefined)
-    // The run's own probe list is gone again; every other key is as it was.
-    assert.deepEqual(ownKeysOf(globalThis), before)
+    // The run's own probe list is gone again; every other key is as it was, but the deletion mode
+    // a Jest environment class leaves on the worker's global as it is built (as in Jest's runner).
+    try {
+      assert.equal(Reflect.get(globalThis, Symbol.for('$$jest-deletion-mode')), 'soft')
+      assert.deepEqual(
+        ownKeysOf(globalThis).filter((key) => key !== DELETION_MODE),
+        before.filter((key) => key !== DELETION_MODE),
+      )
+    } finally {
+      Reflect.deleteProperty(globalThis, Symbol.for('$$jest-deletion-mode'))
+    }
   })
 
   it('installs the globals and runs the setup files in the context', async () => {
@@ -130,6 +149,23 @@ describe('the realm tier', () => {
     assert.deepEqual(plain(probes), [
       { setup: true, test: 'function', expect: 'function', global: true },
     ])
+  })
+
+  it("puts the worker's process-wide slots on the file's global (the matcher registry, the lazy runtime)", async () => {
+    const file = [
+      'const { slotKeys, workerGlobal } = __realm',
+      'const kindOf = (key) =>',
+      "  globalThis[key] === undefined ? 'absent' : globalThis[key] === workerGlobal[key] ? 'same' : 'other'",
+      '__realm.push({ slots: slotKeys.map(kindOf).join() })',
+      "test('t', () => {})",
+    ].join('\n')
+    const { probes, events } = await runRealm({ 'a.test.js': file }, () => ({}), {
+      slotKeys: PROCESS_SLOTS,
+      workerGlobal: globalThis,
+    })
+    assert.deepEqual(failures(events), [])
+    // The matcher slot and the lazy runtime are the worker's; no native API is installed here.
+    assert.deepEqual(plain(probes), [{ slots: 'same,same,absent' }])
   })
 
   it("counts a test's assertions across the context's own promises", async () => {
@@ -210,6 +246,23 @@ describe('the realm tier', () => {
     const [logged] = eventsOf(events, 'console')
     assert.equal(logged?.text, 'from the context\n')
     assert.notEqual(logged?.taskId, null)
+  })
+
+  it('--detectLeaks: a clean realm file is no leak', async () => {
+    const p = await project({
+      'a.test.js': "test('t', () => {})",
+      'b.test.js': "test('t', () => {})",
+    })
+    const config = realmConfig(p.dir)
+    const jobs = ['a', 'b'].map((name) => ({
+      ...runtimeJob(config, p.path(`${name}.test.js`)),
+      detectLeaks: true,
+    }))
+    const run = await runJobs({ pool: 'forks', config, isolation: 'realm', jobs })
+    assert.deepEqual(
+      run.done.map((done) => done.leaks),
+      [undefined, undefined],
+    )
   })
 
   it('leaves at most 2 contexts alive after 100 files and a collection', async () => {
