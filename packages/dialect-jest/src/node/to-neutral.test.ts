@@ -416,6 +416,9 @@ test('every key the reader reads and nothing applies warns, only when the projec
       'warning JEST_CONFIG_NOT_APPLIED runnerOptions',
     ],
   )
+  // jest-light-runner has no module registry: nothing reaches the module policy but its own.
+  assert.equal(neutral.value[0]?.policy.module?.automock, undefined)
+  assert.equal(neutral.value[0]?.policy.module?.unmockedPathPatterns, undefined)
   // The same keys at Jest's defaults say nothing.
   const quiet = await readNeutral(lightRunnerTree('{ automock: false, resetModules: false }'))
   assert.deepEqual(quiet.neutral.diagnostics, [])
@@ -563,6 +566,29 @@ test('fakeTimers: enableGlobally is the timers policy, the rest are the defaults
   assert.deepEqual(project?.fakeTimers, { doNotFake: ['nextTick'], timerLimit: 500, now: 1000 })
   assert.equal(typeof project?.seed, 'number')
   assert.ok(!neutral.diagnostics.some((d) => d.message.includes('fakeTimers')))
+})
+
+test('automock: true is the module policy and warns of nothing; the default leaves it to the dialect', async () => {
+  const on = await readNeutral(tree({ 'jest.config.js': 'module.exports = { automock: true }\n' }))
+  assert.equal(on.neutral.value[0]?.policy.module?.automock, true)
+  assert.ok(!on.neutral.diagnostics.some((d) => d.key === 'automock'))
+  const off = await readNeutral(tree({ 'jest.config.js': 'module.exports = {}\n' }))
+  assert.equal(off.neutral.value[0]?.policy.module, undefined)
+})
+
+test('unmockedModulePathPatterns is the module policy as one expression and warns of nothing', async () => {
+  const { neutral } = await readNeutral(
+    tree({
+      'jest.config.js':
+        "module.exports = { automock: true, unmockedModulePathPatterns: ['/node_modules/lodash/', 'real\\\\.cjs$'] }\n",
+    }),
+  )
+  const patterns = neutral.value[0]?.policy.module?.unmockedPathPatterns
+  assert.equal(patterns?.length, 1)
+  assert.equal(patterns?.[0]?.test('/p/node_modules/lodash/index.js'), true)
+  assert.equal(patterns?.[0]?.test('/p/real.cjs'), true)
+  assert.equal(patterns?.[0]?.test('/p/node_modules/other/index.js'), false)
+  assert.ok(!neutral.diagnostics.some((d) => d.key === 'unmockedModulePathPatterns'))
 })
 
 test('no fakeTimers key: the timers policy is left to the dialect and no defaults cross', async () => {

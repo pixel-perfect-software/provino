@@ -149,12 +149,32 @@ const LIGHT_RUNNER_POLICY = {
   report: { skippedSuite: 'one-result' },
 } as const satisfies PolicyOverrides
 
+/**
+ * `automock` and `unmockedModulePathPatterns` as the module policy. jest-runtime joins the patterns
+ * with `|` into one `RegExp` and tests it against the resolved path (`_shouldMockCjs`), so the
+ * policy gets that one expression; it is only read when automocking is on, `jest.enableAutomock()`
+ * included, so the patterns cross whatever `automock` says.
+ */
+function jestModulePolicy(project: JestProjectConfig): PolicyOverrides {
+  const patterns = project.unmockedModulePathPatterns ?? []
+  if (!project.automock && patterns.length === 0) return {}
+  return {
+    module: {
+      ...(project.automock ? { automock: true } : {}),
+      ...(patterns.length > 0 ? { unmockedPathPatterns: [new RegExp(patterns.join('|'))] } : {}),
+    },
+  }
+}
+
 /** The keys a project may set that nothing applies yet, each with whether this project set it. */
 function unappliedKeys(project: JestProjectConfig, profile: 'jest' | 'light'): readonly string[] {
   const keys: string[] = []
-  if (project.automock) keys.push('automock')
+  // jest-light-runner has no module registry to mock in: its projects still read `automock` and apply none.
+  if (project.automock && profile === 'light') keys.push('automock')
   if (project.resetModules) keys.push('resetModules')
-  if ((project.unmockedModulePathPatterns ?? []).length > 0) keys.push('unmockedModulePathPatterns')
+  if (profile === 'light' && (project.unmockedModulePathPatterns ?? []).length > 0) {
+    keys.push('unmockedModulePathPatterns')
+  }
   if (project.errorOnDeprecated) keys.push('errorOnDeprecated')
   if (project.sandboxInjectedGlobals.length > 0) keys.push('sandboxInjectedGlobals')
   if (project.runtime !== undefined) keys.push('runtime')
@@ -438,7 +458,9 @@ export function jestProjectToNeutral(
             }),
     },
     mock,
-    ...(profile === 'light' ? { module: LIGHT_RUNNER_POLICY.module } : {}),
+    // jest-runtime sets `_shouldAutoMock` from `config.automock` as it is built, so every module a
+    // file or its setup files require is automocked unless unmocked (`module/automock-config`).
+    ...(profile === 'light' ? { module: LIGHT_RUNNER_POLICY.module } : jestModulePolicy(project)),
     // `--expand` is `globalConfig.expand`: Jest's `jestExpect.setState({ expand })` and circus's
     // `state.expand` (a failed `node:assert` call's diff) both read it.
     ...(globalConfig.expand ? { expect: { expand: true } } : {}),
