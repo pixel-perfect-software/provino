@@ -11,16 +11,26 @@ const makeProject = trackedProjects()
 const defining = (name: string, pidFile: string, define: string): string =>
   noting(name, pidFile, [define])
 
+/**
+ * The Jest dialect at `registry`, pinned: the warning is about the worker's own global, which a
+ * file writes only at that tier (at `realm` a file's global is its vm context's, gone with it).
+ */
+const REGISTRY_CONFIG =
+  "export default { dialect: 'jest', include: ['tests/**/*.test.js'], isolation: 'registry' }\n"
+
 async function runTwoFiles(
   first: string,
   second: string,
   extra: Readonly<Record<string, string>> = {},
 ): Promise<{ readonly output: string; readonly pids: readonly number[] }> {
-  const project = await makeProject((dir) => ({
-    'tests/a.test.js': defining('a', `${dir}/pids.txt`, first),
-    'tests/b.test.js': defining('b', `${dir}/pids.txt`, second),
-    ...extra,
-  }))
+  const project = await makeProject(
+    (dir) => ({
+      'tests/a.test.js': defining('a', `${dir}/pids.txt`, first),
+      'tests/b.test.js': defining('b', `${dir}/pids.txt`, second),
+      ...extra,
+    }),
+    REGISTRY_CONFIG,
+  )
   const ended = await spawnCli(
     ['run', '--config', project.config, '--pool', 'forks', '--maxWorkers', '1'],
     {
