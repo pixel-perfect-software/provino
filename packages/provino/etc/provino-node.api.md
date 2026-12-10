@@ -479,6 +479,12 @@ interface FileInfo {
 }
 
 // @public
+interface FileRealmEnvironment {
+    readonly name: string;
+    readonly options: EnvironmentRef["options"];
+}
+
+// @public
 interface FileRegistry extends Disposable {
     // (undocumented)
     [Symbol.dispose](): void;
@@ -576,10 +582,12 @@ interface GlobalsHost {
     readonly api: object;
     environmentTornDown(): boolean;
     readonly expect: object;
+    fileRealm?(): typeof globalThis | null;
     injectValue(key: string): unknown;
     readonly mockPolicy: MockPolicy;
     mocks(): object;
     moduleMocks(): ModuleMockRegistry;
+    onFileRealm?(listener: (global: typeof globalThis, environment: FileRealmEnvironment) => void): void;
     readonly perCallTimeouts?: "apply" | "ignore";
     registry(): FileRegistry;
     runStarted?(): boolean;
