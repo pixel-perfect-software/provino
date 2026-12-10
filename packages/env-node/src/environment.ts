@@ -74,7 +74,18 @@ export const nodeEnvironment: Environment<'node'> = {
   },
 }
 
-type NodeGlobals = ReadonlyMap<string, PropertyDescriptor>
+/** How `setUpContext` puts one worker global on a context, decided once per key as the names are read. */
+type GlobalPlan =
+  /** Web Storage: read through, never cached. */
+  | { readonly kind: 'storage'; readonly enumerable: boolean }
+  /** A configurable global: a getter that reads the worker's once and settles as a value. */
+  | { readonly kind: 'lazy'; readonly enumerable: boolean }
+  /** A non-configurable data property: copied as it is. */
+  | { readonly kind: 'value'; readonly descriptor: PropertyDescriptor }
+  /** A non-configurable accessor: its getter and setter, as they are. */
+  | { readonly kind: 'accessor'; readonly descriptor: PropertyDescriptor }
+
+type NodeGlobals = ReadonlyMap<string, GlobalPlan>
 
 /** What `prepare` read for a context, or the same read now for a `setup` called without it. */
 function globalsFor(prepared: unknown): NodeGlobals {
@@ -101,13 +112,40 @@ const STORAGE_GLOBALS: ReadonlySet<string> = new Set(['localStorage', 'sessionSt
 // Recorded: `realm/node-context-globals` (held by `provino`'s `jest-realm.test.ts`)
 /** `build/index.js` L72-L78: every own name of the global but the denied ones, with its descriptor. */
 function readNodeGlobals(): NodeGlobals {
-  const globals = new Map<string, PropertyDescriptor>()
+  const globals = new Map<string, GlobalPlan>()
   for (const key of Object.getOwnPropertyNames(globalThis)) {
     if (DENY_LIST.has(key)) continue
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
-    if (descriptor !== undefined) globals.set(key, descriptor)
+    if (descriptor !== undefined) globals.set(key, planOf(key, descriptor))
   }
   return globals
+}
+
+// Recorded: `realm/node-context-globals` (held by `provino`'s `jest-realm.test.ts`)
+/** `build/index.js` L122-L177: how the constructor puts the global `key` on its context. */
+function planOf(key: string, descriptor: PropertyDescriptor): GlobalPlan {
+  const enumerable = descriptor.enumerable ?? false
+  if (STORAGE_GLOBALS.has(key)) return { kind: 'storage', enumerable }
+  if (descriptor.configurable === true) return { kind: 'lazy', enumerable }
+  return 'value' in descriptor
+    ? {
+        kind: 'value',
+        descriptor: {
+          configurable: false,
+          enumerable,
+          value: descriptor.value,
+          writable: descriptor.writable ?? false,
+        },
+      }
+    : {
+        kind: 'accessor',
+        descriptor: {
+          configurable: false,
+          enumerable,
+          ...(descriptor.get === undefined ? {} : { get: descriptor.get }),
+          ...(descriptor.set === undefined ? {} : { set: descriptor.set }),
+        },
+      }
 }
 
 /**
@@ -128,45 +166,35 @@ function setUpContext(
   const vmContext = createContext()
   const global = runInContext('this', vmContext) as typeof globalThis
   const contextGlobals = new Set(Object.getOwnPropertyNames(global))
-  for (const [key, descriptor] of globals) {
+  for (const [key, plan] of globals) {
     if (contextGlobals.has(key)) continue
-    const enumerable = descriptor.enumerable ?? false
+    if (plan.kind === 'value' || plan.kind === 'accessor') {
+      Object.defineProperty(global, key, plan.descriptor)
+      continue
+    }
+    const { enumerable } = plan
     const settle = (value: unknown): void => {
       Object.defineProperty(global, key, { configurable: true, enumerable, value, writable: true })
     }
-    if (STORAGE_GLOBALS.has(key)) {
+    if (plan.kind === 'storage') {
       Object.defineProperty(global, key, {
         configurable: true,
         enumerable,
         get: () => Reflect.get(globalThis, key),
         set: settle,
       })
-    } else if (descriptor.configurable === true) {
-      Object.defineProperty(global, key, {
-        configurable: true,
-        enumerable,
-        get() {
-          const value: unknown = Reflect.get(globalThis, key)
-          settle(value)
-          return value
-        },
-        set: settle,
-      })
-    } else if ('value' in descriptor) {
-      Object.defineProperty(global, key, {
-        configurable: false,
-        enumerable,
-        value: descriptor.value,
-        writable: descriptor.writable ?? false,
-      })
-    } else {
-      Object.defineProperty(global, key, {
-        configurable: false,
-        enumerable,
-        ...(descriptor.get === undefined ? {} : { get: descriptor.get }),
-        ...(descriptor.set === undefined ? {} : { set: descriptor.set }),
-      })
+      continue
     }
+    Object.defineProperty(global, key, {
+      configurable: true,
+      enumerable,
+      get() {
+        const value: unknown = Reflect.get(globalThis, key)
+        settle(value)
+        return value
+      },
+      set: settle,
+    })
   }
   const target = global as unknown as Record<string, unknown>
   target.global = global
