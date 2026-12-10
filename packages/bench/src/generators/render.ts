@@ -141,10 +141,11 @@ export function json(value: unknown): string {
 }
 
 /**
- * The isolation tiers Provino can be planned at: the two the kill-check compares (R6).
+ * The isolation tiers Provino can be planned at: the two the kill-check compares (R6), and `realm`
+ * (the B31 Phase 1 prototype).
  * @public
  */
-export type ProvinoIsolation = 'registry' | 'none'
+export type ProvinoIsolation = 'registry' | 'none' | 'realm'
 
 /**
  * Each Provino tier's config file in the `jest/` tree.
@@ -153,6 +154,8 @@ export type ProvinoIsolation = 'registry' | 'none'
 export const PROVINO_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
   registry: 'provino.config.mjs',
   none: 'provino.none.config.mjs',
+  // B31 Phase 1 prototype: the Jest dialect's per-file vm context.
+  realm: 'provino.realm.config.mjs',
 }
 
 /**
@@ -163,6 +166,7 @@ export const PROVINO_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
 export const NATIVE_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
   registry: 'provino.config.ts',
   none: 'provino.none.config.ts',
+  realm: 'provino.realm.config.ts',
 }
 
 /**

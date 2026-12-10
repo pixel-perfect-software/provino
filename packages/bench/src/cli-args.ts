@@ -110,9 +110,9 @@ Usage:
   provino-bench generate <suite>
   provino-bench check <suite> --runner jest [--runner vitest] [--runner provino] [--runner provino-native]
                     [--runner provino-vitest] [--bin source|built]
-                    [--isolation registry|none]... [--pool forks|threads]... [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+                    [--isolation registry|none|realm]... [--pool forks|threads]... [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
   provino-bench run <suite> --runner jest|vitest|provino|provino-native [--runner ...]
-                    [--bin source|built] [--isolation registry|none]... [--pool forks|threads]...
+                    [--bin source|built] [--isolation registry|none|realm]... [--pool forks|threads]...
                     [--warm ${DEFAULT_WARM_RUNS}] [--cold ${DEFAULT_COLD_RUNS}] [--label local|desktop|pinned]
                     [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}] [--out <file>] [--machine-id <id>]
   provino-bench kill-check [--label local|desktop|pinned] [--dry-run] [--out <file>]

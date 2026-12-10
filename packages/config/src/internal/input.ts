@@ -16,8 +16,8 @@ import type {
 } from '@provino/types'
 import { ConfigError } from '../errors.ts'
 
-/** The tiers config may name (`realm` is `CONFIG_UNSUPPORTED`: not built yet). */
-const ISOLATION_TIERS: readonly ConfigIsolationTier[] = ['none', 'registry', 'process']
+/** The tiers config may name (`realm`: the B31 prototype's). */
+const ISOLATION_TIERS: readonly ConfigIsolationTier[] = ['none', 'registry', 'realm', 'process']
 
 /** Each of `values` in double quotes, comma-separated, as a message lists them. */
 export function quoted(values: readonly string[]): string {
@@ -252,12 +252,6 @@ function isTier(value: unknown): value is ConfigIsolationTier {
 function parseIsolation(input: object): ConfigIsolationTier | undefined {
   const value: unknown = Reflect.get(input, 'isolation')
   if (value === undefined || isTier(value)) return value
-  if (value === 'realm') {
-    throw new ConfigError(
-      'CONFIG_UNSUPPORTED',
-      `config key "isolation" can't be "realm" yet; use one of ${QUOTED_TIERS}`,
-    )
-  }
   throw invalid('isolation', `one of ${QUOTED_TIERS}`, value)
 }
 

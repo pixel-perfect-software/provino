@@ -38,10 +38,6 @@ import { pathOfUrl } from './internal/url.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
 import { tierFor } from './tier.ts'
 
-function notYet(what: string): LoaderError {
-  return new LoaderError('LOADER_NOT_IMPLEMENTED', `${what} is not implemented yet.`)
-}
-
 /** The code of the module-mock registry's error for a mock that can't stand in for a relative path. */
 const UNRESOLVED_RELATIVE_MOCK = 'unresolved-relative-mock'
 
@@ -63,12 +59,23 @@ export const createLoader: CreateLoader = (options) => {
   const reevaluates = reevaluatesExternals(options.policy)
 
   function fileRegistry(testFile: string, registryOptions: FileRegistryOptions): FileRegistry {
-    if (registryOptions.tier === 'realm') throw notYet('the realm tier')
+    const realmContext = registryOptions.tier === 'realm' ? registryOptions.context : undefined
+    const profile =
+      realmContext !== undefined && registryOptions.profile === true
+        ? { evaluations: 0, evaluationUs: 0 }
+        : null
     // What an earlier file's loads learned is evaluated per file from this one on (D127), and so is
     // what another worker of this process learned, whose evaluation Node holds.
     if (reevaluates) adoptLearnedInProcess(state.reevaluate, state.evaluable)
     promoteLearned(state.reevaluate)
-    const registry = registryOptions.tier === 'none' ? shared : new Registry(state)
+    const registry =
+      registryOptions.tier === 'none'
+        ? shared
+        : new Registry(
+            state,
+            false,
+            realmContext === undefined ? null : { context: realmContext, profile },
+          )
     if (registryOptions.entrySource !== undefined) {
       state.entrySources.set(testFile, registryOptions.entrySource)
     }
@@ -200,6 +207,7 @@ export const createLoader: CreateLoader = (options) => {
       // Counted per file under `none` (`beginFile`), every instance of a file's own registry.
       loadedModules: () => registry.loadedByFile(),
       leakTargets: () => [registry],
+      ...(profile === null ? {} : { realmProfile: () => ({ ...profile }) }),
       dispose: () => {
         // A record that already existed never took it.
         state.entrySources.delete(testFile)

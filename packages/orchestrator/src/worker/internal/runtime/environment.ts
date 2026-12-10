@@ -7,6 +7,7 @@ import type {
   Environment,
   EnvironmentInstance,
   EnvironmentPrepareContext,
+  EnvironmentRealm,
   EnvironmentRef,
   EnvironmentSetupContext,
 } from '@provino/types'
@@ -53,6 +54,7 @@ function isEnvironment(value: unknown): value is Environment<string, Environment
  */
 export async function importEnvironment(
   ref: EnvironmentRef,
+  realm: EnvironmentRealm = 'worker',
 ): Promise<Environment<string, EnvironmentOptions>> {
   let namespace: Readonly<Record<string, unknown>>
   try {
@@ -67,10 +69,12 @@ export async function importEnvironment(
       'is not an environment: it needs a name, a realms array, a setup function and, if it has one, a prepare function',
     )
   }
-  if (!environment.realms.includes('worker')) {
+  if (!environment.realms.includes(realm)) {
     throw bad(
       ref,
-      `supports the realms ${JSON.stringify(environment.realms)}, not 'worker'; the worker runs files in its own realm`,
+      realm === 'worker'
+        ? `supports the realms ${JSON.stringify(environment.realms)}, not 'worker'; the worker runs files in its own realm`
+        : `supports the realms ${JSON.stringify(environment.realms)}, not '${realm}', which the isolation tier 'realm' needs`,
     )
   }
   return environment
@@ -84,8 +88,9 @@ export async function importEnvironment(
 export async function prepareEnvironment(
   ref: EnvironmentRef,
   context: EnvironmentPrepareContext,
+  realm: EnvironmentRealm = 'worker',
 ): Promise<PreparedEnvironment> {
-  const environment = await importEnvironment(ref)
+  const environment = await importEnvironment(ref, realm)
   const prepared: unknown = await environment.prepare?.(ref.options, context)
   return { environment, options: ref.options, prepared }
 }
@@ -153,9 +158,10 @@ function isInstance(value: unknown): value is EnvironmentInstance {
 export async function setupEnvironment(
   loaded: PreparedEnvironment,
   context: Omit<EnvironmentSetupContext<EnvironmentOptions>, 'options' | 'realm'>,
+  realm: EnvironmentRealm = 'worker',
 ): Promise<EnvironmentInstance> {
   const instance = await loaded.environment.setup(
-    { ...context, options: loaded.options, realm: 'worker' },
+    { ...context, options: loaded.options, realm },
     loaded.prepared,
   )
   if (!isInstance(instance)) {

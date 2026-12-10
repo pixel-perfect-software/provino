@@ -4,7 +4,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Script } from 'node:vm'
+import { type Context, Script } from 'node:vm'
 import {
   ignoreRegExp,
   isPipelineFile,
@@ -1607,15 +1607,19 @@ export function compile(
   record: ModuleRecord,
   mode: 'sync' | 'async',
   fresh: boolean,
+  context?: Context,
 ): Compiled {
   const wrapper = wrapperScript(state, record, mode)
+  // The `realm` tier (B31 prototype): a fresh run of the worker's script in the file's own context.
+  if (context !== undefined) return runWrapper(wrapper.script, record, context)
   if (fresh) return runWrapper(wrapper.script, record)
   wrapper.shared ??= runWrapper(wrapper.script, record)
   return wrapper.shared
 }
 
-function runWrapper(script: Script, record: ModuleRecord): Compiled {
-  const compiled: unknown = script.runInThisContext()
+function runWrapper(script: Script, record: ModuleRecord, context?: Context): Compiled {
+  const compiled: unknown =
+    context === undefined ? script.runInThisContext() : script.runInContext(context)
   if (typeof compiled !== 'function')
     throw new Error(`the wrapper for ${record.path} is not a function`)
   return compiled as Compiled

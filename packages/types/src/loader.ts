@@ -2,6 +2,7 @@
 // worker, the runtime and coverage consume it. Track 2's own `Resolver`, `ResolveContext`,
 // `ResolvedModule` and `TransformedModule` are not here: the loader takes Track 3's resolver and
 // a `ModuleTransformer` that returns Track 3's transform record (see the package README).
+import type { Context } from 'node:vm'
 import type { Pragmas } from './environment.ts'
 import type { IsolationTier } from './isolation.ts'
 import type { FormatMapperMiss, ModulePolicy } from './policy/module.ts'
@@ -485,6 +486,23 @@ export interface FileRegistryOptions {
    * holds.
    */
   readonly fileProcess?: () => object | undefined
+  /**
+   * Under the `realm` tier, the file's vm context, asked at each evaluation (the environment makes
+   * it after the registry exists). Without it, or while it answers `undefined`, modules evaluate in
+   * the worker's own realm.
+   */
+  readonly context?: () => Context | undefined
+  /** Prototype only (B31 Phase 1): count the file's module evaluations and their time. */
+  readonly profile?: boolean
+}
+
+/**
+ * What a `realm`-tier file registry counted under `FileRegistryOptions.profile` (prototype only).
+ * @internal
+ */
+export interface RealmEvaluationProfile {
+  readonly evaluations: number
+  readonly evaluationUs: number
 }
 
 /**
@@ -608,6 +626,8 @@ export interface FileRegistry extends Disposable {
    * this out, and the registry itself is the target.
    */
   leakTargets?(): readonly object[]
+  /** Prototype only (B31 Phase 1): what `FileRegistryOptions.profile` counted. */
+  realmProfile?(): RealmEvaluationProfile | undefined
   [Symbol.dispose](): void
   /** Ends the file's registry, undoing what it patched, and reports what it found. */
   dispose(): LeakReport

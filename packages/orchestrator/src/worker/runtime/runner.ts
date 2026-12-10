@@ -22,8 +22,11 @@
 // The environment and the globals come in by ref, never by import: this node knows no dialect and
 // no environment package.
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { appendFileSync } from 'node:fs'
+import { performance } from 'node:perf_hooks'
 import process from 'node:process'
 import { clearImmediate as nodeClearImmediate, setImmediate as nodeSetImmediate } from 'node:timers'
+import type { Context } from 'node:vm'
 import { createRuntime, currentTest, type Runtime } from '@provino/core'
 import {
   createEndOfTest,
@@ -66,6 +69,7 @@ import { createFakeClock, type FakeClock, type FakeTimersConfig } from '@provino
 import type {
   CoverageCollector,
   EnvironmentInstance,
+  EnvironmentRealm,
   EnvironmentRef,
   EnvironmentResolver,
   EnvironmentScope,
@@ -424,6 +428,7 @@ function openRegistries(
   job: FileJob,
   forMocks: MockRegistry,
   fileProcess?: FileProcess,
+  realmContext?: RealmContext,
 ): { registry: FileRegistry; moduleMocks: ModuleMockRegistry; pragmas: Pragmas } {
   // The file's bytes are read once: its docblock here, and the loader evaluates this text.
   const { pragmas, source } = readFilePragmas(job.file)
@@ -449,6 +454,9 @@ function openRegistries(
     ...(source === undefined ? {} : { entrySource: source }),
     ...(worker.moduleScope === undefined ? {} : { moduleScope: worker.moduleScope }),
     ...(fileProcess === undefined ? {} : { fileProcess: readFileProcess(fileProcess) }),
+    ...(realmContext === undefined
+      ? {}
+      : { context: () => realmContext.value, profile: REALM_PROFILE !== undefined }),
   })
   if (built.moduleMocks === undefined) {
     opened.dispose()
@@ -458,6 +466,52 @@ function openRegistries(
 }
 
 const noop = (): void => {}
+
+/** The `realm` tier's file context, filled once the file's environment made it. */
+interface RealmContext {
+  value: Context | undefined
+}
+
+/** The environment realm a tier's files run in. */
+function realmOf(tier: Exclude<IsolationTier, 'process'>): EnvironmentRealm {
+  return tier === 'realm' ? 'context' : 'worker'
+}
+
+/**
+ * B31 Phase 1 prototype only: `PROVINO_REALM_PROFILE=<file>` appends one JSON line per
+ * `realm`-tier file (context creation and population, environment setup, module evaluations,
+ * the whole file), in microseconds. Read once, when the worker loads.
+ */
+const REALM_PROFILE: string | undefined = process.env.PROVINO_REALM_PROFILE || undefined
+
+/** Where an environment notes its own context's creation and population time (prototype only). */
+const REALM_PROFILE_KEY: unique symbol = Symbol.for('provino.realmProfile') as never
+
+function writeRealmProfile(
+  path: string,
+  file: string,
+  instance: EnvironmentInstance | undefined,
+  setupUs: number,
+  registry: FileRegistry,
+  fileStart: number,
+): void {
+  const own: unknown = instance === undefined ? undefined : Reflect.get(instance, REALM_PROFILE_KEY)
+  const contextUs =
+    typeof own === 'object' && own !== null ? Number(Reflect.get(own, 'contextUs')) : null
+  const evaluated = registry.realmProfile?.()
+  appendFileSync(
+    path,
+    `${JSON.stringify({
+      file,
+      pid: process.pid,
+      contextUs,
+      setupUs,
+      evaluations: evaluated?.evaluations ?? null,
+      evaluationUs: evaluated?.evaluationUs ?? null,
+      totalUs: (performance.now() - fileStart) * 1000,
+    })}\n`,
+  )
+}
 
 /**
  * The file's own `process` under `orchestrator.processObject: 'per-file'`: empty until its
@@ -472,8 +526,8 @@ interface FileProcess {
  * The `process` the file's environment installed on the global, when it is not the worker's own
  * (an environment that installs no copy leaves the builtin the worker's).
  */
-function installedProcess(): object | undefined {
-  const installed: unknown = Reflect.get(globalThis, 'process')
+function installedProcess(global: object): object | undefined {
+  const installed: unknown = Reflect.get(global, 'process')
   return installed !== process && typeof installed === 'object' && installed !== null
     ? installed
     : undefined
@@ -775,7 +829,8 @@ export function createRuntimeRunner(): WorkerRunner {
     // Where the window-file timer wrappers go on: `installWindowWork`.
     parts.tracksWindowWork =
       policy.orchestrator.windowFileWork === 'drain-then-cancel' &&
-      context.init.isolation !== 'none'
+      context.init.isolation !== 'none' &&
+      context.init.isolation !== 'realm'
     // A worker in the coordinator's process shares Node's module cache with the workers before it
     // there, so a package a node project's worker loaded holds Node's own `setImmediate`: it takes
     // the wrappers now, before anything loads, and D127's baseline below reads them as its own.
@@ -830,7 +885,8 @@ export function createRuntimeRunner(): WorkerRunner {
       reads: policy.module.reevaluateHookingExternals,
       writes: policy.module.reevaluatePatchingExternals,
     }
-    reevaluates = reevaluatesExternals(policy.module)
+    // Under `realm` every evaluable external is the file's own (B31): nothing to watch or learn.
+    reevaluates = reevaluatesExternals(policy.module) && context.init.isolation !== 'realm'
     if (reevaluates) {
       // Only the reads compare with a baseline; writes alone take the descriptors at each window.
       const baseline: GlobalBaseline = triggers.reads ? readGlobalBaseline() : new Map()
@@ -1146,7 +1202,7 @@ export function createRuntimeRunner(): WorkerRunner {
     )
     parts.environmentModules = environmentModules
     parts.environment = await adoptingGlobals(globalBaseline, () =>
-      prepareEnvironment(config.environment, environmentModules),
+      prepareEnvironment(config.environment, environmentModules, realmOf(tier)),
     )
     if (config.environmentResolver !== undefined) {
       parts.pragmaEnvironments = {
@@ -1278,17 +1334,21 @@ export function createRuntimeRunner(): WorkerRunner {
       const leaked = leakedGlobalsOf(await current.instance.teardown(), current.name)
       if (leaked.length > 0) context.sink.emit(workerLeakEvent(leaked))
     }
-    const instance = await setupEnvironment(environment, {
-      scope,
-      testPath: context.job.file,
-      pragmas,
-      console: context.console,
-      signal: scope === 'worker' ? workerLifetime.signal : context.signal,
-      // A copy of `process` for the file, or the worker's own (`orchestrator.processObject`).
-      processObject: worker.modules.policy.orchestrator.processObject,
-      // Whose built-ins a window's DOM classes end in (`orchestrator.windowIntrinsics`).
-      windowIntrinsics: worker.modules.policy.orchestrator.windowIntrinsics,
-    })
+    const instance = await setupEnvironment(
+      environment,
+      {
+        scope,
+        testPath: context.job.file,
+        pragmas,
+        console: context.console,
+        signal: scope === 'worker' ? workerLifetime.signal : context.signal,
+        // A copy of `process` for the file, or the worker's own (`orchestrator.processObject`).
+        processObject: worker.modules.policy.orchestrator.processObject,
+        // Whose built-ins a window's DOM classes end in (`orchestrator.windowIntrinsics`).
+        windowIntrinsics: worker.modules.policy.orchestrator.windowIntrinsics,
+      },
+      realmOf(worker.tier),
+    )
     const set = { instance, name: environment.environment.name, prepared: environment }
     if (scope === 'worker') worker.workerEnvironment = set
     return set
@@ -1344,7 +1404,7 @@ export function createRuntimeRunner(): WorkerRunner {
     let prepared = known.prepared.get(key)
     if (prepared === undefined) {
       prepared = await adoptingGlobals(globalBaseline, () =>
-        prepareEnvironment(ref, worker.environmentModules),
+        prepareEnvironment(ref, worker.environmentModules, realmOf(worker.tier)),
       )
       known.prepared.set(key, prepared)
     }
@@ -1396,7 +1456,18 @@ export function createRuntimeRunner(): WorkerRunner {
         worker.modules.policy.orchestrator.processObject === 'per-file'
           ? { value: undefined }
           : undefined
-      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks, fileProcess)
+      // The `realm` tier: the file's vm context, which its environment makes after the registry.
+      const realmContext: RealmContext | undefined =
+        worker.tier === 'realm' ? { value: undefined } : undefined
+      const fileStart = REALM_PROFILE === undefined ? 0 : performance.now()
+      let setupUs = 0
+      const { registry, moduleMocks, pragmas } = openRegistries(
+        worker,
+        job,
+        mocks,
+        fileProcess,
+        realmContext,
+      )
       if (worker.scope === 'worker') worker.workerMocks = mocks
       let instance: EnvironmentInstance | undefined
       const { globals } = worker
@@ -1425,9 +1496,19 @@ export function createRuntimeRunner(): WorkerRunner {
         // the environment's setup and the setup files (`OrchestratorPolicy.stackTraceLimit`).
         const traceLimit = worker.modules.policy.orchestrator.stackTraceLimit
         if (traceLimit !== null) Error.stackTraceLimit = traceLimit
+        const setupStart = REALM_PROFILE === undefined ? 0 : performance.now()
         const set = await setUpEnvironment(worker, context, pragmas)
+        if (REALM_PROFILE !== undefined) setupUs = (performance.now() - setupStart) * 1000
         instance = set.instance
-        if (fileProcess !== undefined) fileProcess.value = installedProcess()
+        if (realmContext !== undefined) {
+          realmContext.value = instance.context
+          // Each context has its own `Error` (`OrchestratorPolicy.stackTraceLimit`).
+          const contextError: unknown = Reflect.get(instance.global, 'Error')
+          if (traceLimit !== null && typeof contextError === 'function') {
+            Reflect.set(contextError, 'stackTraceLimit', traceLimit)
+          }
+        }
+        if (fileProcess !== undefined) fileProcess.value = installedProcess(instance.global)
         thisFile.environment = instance
         environmentName = set.name
         // A window (the wrappers are on the global once the worker's first window file, or its
@@ -1598,6 +1679,9 @@ export function createRuntimeRunner(): WorkerRunner {
         )),
       )
       thisFile.tornDown = true
+      if (REALM_PROFILE !== undefined && realmContext !== undefined) {
+        writeRealmProfile(REALM_PROFILE, job.file, instance, setupUs, registry, fileStart)
+      }
       // Async frames the file left behind keep this scope alive: not its environment too.
       thisFile.environment = undefined
       fallback = undefined

@@ -16,8 +16,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createRequire, isBuiltin } from 'node:module'
 import { dirname, isAbsolute } from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { pathToFileURL } from 'node:url'
 import { inspect } from 'node:util'
+import { type Context, runInContext } from 'node:vm'
 import type {
   MaterializeOptions,
   ModuleId,
@@ -82,6 +84,16 @@ type Style = 'esm' | 'cjs'
 
 /** How the module making the edge evaluates: a plain wrapper can't wait, an async one can. */
 type Mode = 'sync' | 'async'
+
+/**
+ * The `realm` tier's per-file context (B31 Phase 1 prototype): the file's vm context, read at each
+ * evaluation (the environment makes it after the registry exists), and, under
+ * `PROVINO_REALM_PROFILE`, the file's evaluation counters.
+ */
+export interface RegistryRealm {
+  readonly context: () => Context | undefined
+  readonly profile: { evaluations: number; evaluationUs: number } | null
+}
 
 /** What `#maybeInline` decided for an external: shared, or inlined for the file's mocks or not. */
 type Inlined = false | 'mocks' | 'kept'
@@ -348,8 +360,16 @@ export class Registry {
   /** That class, made on the first edge that asks for it. */
   #moduleClass: object | undefined
 
-  constructor(state: Records, sharedAcrossFiles = false) {
+  /** The `realm` tier's context, or `null` for the worker's own realm. */
+  readonly #realm: RegistryRealm | null
+  /** The context's own `JSON`, read once (jest-runtime parses a JSON module with it). */
+  #contextJson: JSON | undefined
+  /** Nested synchronous evaluations, so the profile times the outermost only. */
+  #depth = 0
+
+  constructor(state: Records, sharedAcrossFiles = false, realm: RegistryRealm | null = null) {
     this.#state = state
+    this.#realm = realm
     const policy = state.options.policy
     this.#awaitFactory = policy.awaitFactory
     this.#settlesSync = policy.awaitFactory && policy.syncMocks === 'settle'
@@ -358,7 +378,9 @@ export class Registry {
     this.#ownsModuleRequire = policy.moduleRequire === 'own'
     this.#ownsModuleBuiltin = policy.moduleBuiltin === 'registry'
     this.#maps = [new Map()]
-    this.#reevaluates = reevaluatesExternals(state.options.policy) && !sharedAcrossFiles
+    // Under `realm` every evaluable external is the file's own already: nothing to learn (D127).
+    this.#reevaluates =
+      reevaluatesExternals(state.options.policy) && !sharedAcrossFiles && realm === null
     this.#resetReaches = policy.resetReachesExternals && !sharedAcrossFiles
     this.#freshWrappers = !sharedAcrossFiles
     this.#firstLoad = this.#reevaluates ? (path) => this.#watchedFirstLoad(path) : undefined
@@ -985,7 +1007,8 @@ export class Registry {
   #ownBuiltin(target: Found): object | undefined {
     const fileProcess = fileProcessOf(target, this.context)
     if (fileProcess !== undefined) return fileProcess
-    const outerVm = outerVmOf(target, this.#state)
+    // Under `realm` the file's `vm` is Node's own: its this-context is the worker's main one.
+    const outerVm = this.#realm === null ? outerVmOf(target, this.#state) : undefined
     if (outerVm !== undefined) return outerVm
     if (!this.#ownsModuleBuiltin || target.kind !== 'builtin' || target.id !== MODULE_BUILTIN_ID) {
       return undefined
@@ -1093,6 +1116,8 @@ export class Registry {
 
   /** Whether an external is the file's own now: after a reset, and inside an isolated layer (D262). */
   #freshExternals(): boolean {
+    // Under `realm` every evaluable external is evaluated in the file's context, from its first load.
+    if (this.#realm !== null) return true
     return this.#resetReaches && (this.#wasReset || this.#maps.length > 1)
   }
 
@@ -1291,7 +1316,31 @@ export class Registry {
     return instance
   }
 
+  /** The `JSON` a JSON module is parsed with: the file's context's under `realm`. */
+  #json(): JSON {
+    if (this.#realm === null) return JSON
+    if (this.#contextJson !== undefined) return this.#contextJson
+    const context = this.#realm.context()
+    if (context === undefined) return JSON
+    this.#contextJson = runInContext('JSON', context) as JSON
+    return this.#contextJson
+  }
+
   #evaluateSync(record: ModuleRecord): Instance {
+    const profile = this.#realm?.profile ?? null
+    if (profile === null) return this.#evaluateSyncNow(record)
+    const outermost = this.#depth === 0
+    const start = outermost ? performance.now() : 0
+    this.#depth += 1
+    try {
+      return this.#evaluateSyncNow(record)
+    } finally {
+      this.#depth -= 1
+      if (outermost) profile.evaluationUs += (performance.now() - start) * 1000
+    }
+  }
+
+  #evaluateSyncNow(record: ModuleRecord): Instance {
     const instances = this.#instances
     const existing = instances.get(record.id)
     if (existing !== undefined) {
@@ -1303,7 +1352,7 @@ export class Registry {
       if (record.format === 'json') {
         Object.defineProperty(instance.exports, 'default', {
           enumerable: true,
-          value: JSON.parse(record.source),
+          value: this.#json().parse(record.source),
         })
       } else if (record.format === 'cjs') {
         const module = instance.module
@@ -1391,7 +1440,9 @@ export class Registry {
 
   /** The record's wrapper for one evaluation in `mode`, with its scope bindings applied. */
   #wrapper(record: ModuleRecord, mode: Mode): Compiled {
-    const compiled = compile(this.#state, record, mode, this.#freshWrappers)
+    const realm = this.#realm
+    if (realm?.profile != null) realm.profile.evaluations += 1
+    const compiled = compile(this.#state, record, mode, this.#freshWrappers, realm?.context())
     const scope = scopeOf(this.#state, record)
     if (scope.length === 0) return compiled
     return compiled(...this.#scopeValues(record, scope)) as Compiled
