@@ -611,12 +611,18 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     report(hasteDiagnostics, stderr)
     const projects: ResolvedProject[] = []
     for (const neutral of crawled) {
+      const resolvedProject = await resolveNeutralProject(neutral, {
+        dialect: jestNodeDialect,
+        environments: environmentsFor(request, neutral),
+        ci: read.globalConfig.ci,
+      })
+      // B31 Phase 1 prototype only: `PROVINO_B31_ISOLATION` picks the tier of a `provino jest`
+      // run, so a jsdom suite runs its own environment class at `registry` and at `realm`.
+      const forced = process.env.PROVINO_B31_ISOLATION
       projects.push(
-        await resolveNeutralProject(neutral, {
-          dialect: jestNodeDialect,
-          environments: environmentsFor(request, neutral),
-          ci: read.globalConfig.ci,
-        }),
+        forced === 'registry' || forced === 'realm'
+          ? { ...resolvedProject, isolation: forced }
+          : resolvedProject,
       )
     }
 
