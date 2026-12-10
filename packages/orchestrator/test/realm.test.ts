@@ -263,6 +263,33 @@ describe('the realm tier', () => {
     assert.notEqual(logged?.taskId, null)
   })
 
+  it("makes a failure that lands after the file's teardown, in the file's async work, of the file's realm", async () => {
+    const gate = Promise.withResolvers<void>()
+    const done = Promise.withResolvers<void>()
+    const { probes, events } = await runRealm(
+      {
+        'a.test.js': [
+          "test('leaves work behind', () => {",
+          '  __realm.gate.then(() => {',
+          '    try {',
+          '      expect(1).toBe(2)',
+          '    } catch (error) {',
+          '      __realm.push({ ownError: error instanceof Error, ownResult: error.matcherResult instanceof Object })',
+          '    }',
+          '    __realm.done()',
+          '  })',
+          '})',
+        ].join('\n'),
+      },
+      () => ({}),
+      { gate: gate.promise, done: done.resolve },
+    )
+    assert.deepEqual(failures(events), [])
+    gate.resolve()
+    await done.promise
+    assert.deepEqual(plain(probes), [{ ownError: true, ownResult: true }])
+  })
+
   it('--detectLeaks: a clean realm file is no leak', async () => {
     const p = await project({
       'a.test.js': "test('t', () => {})",

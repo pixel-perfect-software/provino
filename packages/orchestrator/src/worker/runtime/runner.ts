@@ -632,6 +632,13 @@ interface FileScope {
   tornDown: boolean
   /** The file's environment once it is set up: whose `globalReads` the external probe hears. */
   environment: EnvironmentInstance | undefined
+  /**
+   * At the `realm` tier, the file's global, held weakly so it outlives the teardown that drops
+   * `environment`: an assertion that fails in work the file left behind (a promise reaction, a
+   * timer) still makes its error of the file's realm, as long as that work, which is the context's
+   * own code, keeps the context alive. `undefined` at every other tier.
+   */
+  realmGlobal: WeakRef<object> | undefined
   /** The file's own copy of what the project was provided, made on its first read (not under `none`). */
   provided: Readonly<Record<string, unknown>> | undefined
   /**
@@ -945,7 +952,9 @@ export function createRuntimeRunner(): WorkerRunner {
     const fileGlobal =
       tier === 'realm'
         ? (): typeof globalThis | null => {
-            const global: unknown = (fileScope.getStore() ?? fallback)?.environment?.global
+            const scope = fileScope.getStore() ?? fallback
+            // After the file's teardown, its realm's global for as long as the realm lives.
+            const global: unknown = scope?.environment?.global ?? scope?.realmGlobal?.deref()
             return typeof global === 'object' && global !== null
               ? (global as typeof globalThis)
               : null
@@ -1506,6 +1515,7 @@ export function createRuntimeRunner(): WorkerRunner {
         clock: undefined,
         tornDown: false,
         environment: undefined,
+        realmGlobal: undefined,
         work: undefined,
         provided: undefined,
       }
@@ -1524,6 +1534,7 @@ export function createRuntimeRunner(): WorkerRunner {
         if (realmContext !== undefined) {
           realmContext.value = instance.context
           realmContext.global = instance.global
+          thisFile.realmGlobal = new WeakRef(instance.global)
           // The context has its own `Error`, whose limit is the policy's too (jest-environment-node
           // 30.5.2 sets its context's to 100, L198).
           const contextError: unknown = Reflect.get(instance.global, 'Error')
