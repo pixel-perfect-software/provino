@@ -12,6 +12,7 @@ import type {
 } from './dialect.ts'
 import type { BuiltinEnvironmentName, EnvironmentRef, EnvironmentResolver } from './environment.ts'
 import type { HoistPolicy } from './hoist.ts'
+import type { IsolationTier } from './isolation.ts'
 import type { TransformClaims } from './loader.ts'
 import type {
   InlineSnapshotWriterFactory,
@@ -183,7 +184,7 @@ export interface BaseConfig {
  * The isolation tiers a config may name: all of `IsolationTier`.
  * @public
  */
-export type ConfigIsolationTier = 'none' | 'registry' | 'realm' | 'process'
+export type ConfigIsolationTier = IsolationTier
 
 /**
  * One project's config.

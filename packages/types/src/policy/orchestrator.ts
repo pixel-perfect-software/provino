@@ -222,7 +222,7 @@ export interface OrchestratorPolicy {
    * Isolation tier when config sets none: a default, plus overrides per environment name. It is a
    * scalar, widened to carry a per-environment default as data.
    * Jest: `registry` (the research said `realm`). Vitest: `registry`. The neutral
-   * `byEnvironment` is empty until the `realm` tier is built.
+   * `byEnvironment` is empty.
    */
   readonly isolationDefault: {
     readonly default: IsolationTier

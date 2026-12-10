@@ -6,6 +6,7 @@ import type {
   ConfigTimeouts,
   CoverageReporterName,
   Dialect,
+  IsolationTier,
   JsonValue,
   MetricThresholds,
   PoolKind,
@@ -16,7 +17,7 @@ import type {
 import { ConfigError } from '../errors.ts'
 
 /** The tiers config may name: every isolation tier. */
-const ISOLATION_TIERS: readonly ConfigIsolationTier[] = ['none', 'registry', 'realm', 'process']
+const ISOLATION_TIERS: readonly IsolationTier[] = ['none', 'registry', 'realm', 'process']
 
 /** Each of `values` in double quotes, comma-separated, as a message lists them. */
 export function quoted(values: readonly string[]): string {
