@@ -186,8 +186,9 @@ planRunner(parseSuiteName('app-5'), 'vitest')
 planRunner(parseSuiteName('app-5'), 'provino')
 planRunner(parseSuiteName('app-5'), 'jest', { extraArgs: ['--json'] })
 planRunner(parseSuiteName('app-5'), 'provino', { isolation: 'none' })
-// @ts-expect-error Provino's tiers here are registry and none
 planRunner(parseSuiteName('app-5'), 'provino', { isolation: 'realm' })
+// @ts-expect-error Provino's tiers here are registry, none and realm: process is the pool's
+planRunner(parseSuiteName('app-5'), 'provino', { isolation: 'process' })
 expectTypeOf<RunnerPlan['isolation']>().toEqualTypeOf<IsolationMode>()
 expectTypeOf<RunnerName>().toEqualTypeOf<
   'jest' | 'vitest' | 'provino' | 'provino-vitest' | 'provino-native'
