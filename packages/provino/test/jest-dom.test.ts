@@ -38,9 +38,10 @@ describe('a Jest project on its own environment, against Jest 30.5.2', () => {
           }
         }
         assert.ok(recorded.size > 0)
-        assert.deepEqual(sorted(await liveJest(project.root)), sorted(recorded))
+        const expected = sorted(recorded)
+        assert.deepEqual(sorted(await liveJest(project.root)), expected)
         const ended = await provinoRun(project.root)
-        assert.deepEqual(sorted(ended.statuses), sorted(recorded), ended.stderr)
+        assert.deepEqual(sorted(ended.statuses), expected, ended.stderr)
         const failing = [...recorded.values()].some((status) => status !== 'passed')
         assert.equal(ended.code, failing ? 1 : 0, ended.stderr)
         const cli = await spawnCli(['jest', '--ci', '-c', 'jest.config.json'], {
