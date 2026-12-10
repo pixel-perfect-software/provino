@@ -165,16 +165,32 @@ export async function setupEnvironment(
     loaded.prepared,
   )
   if (!isInstance(instance)) {
-    throw new WorkerError(
-      'ORCH_BAD_ENVIRONMENT',
+    throw await refused(
+      instance,
       `The environment "${loaded.environment.name}" returned an instance without a global object and a teardown function`,
     )
   }
   if (realm === 'context' && instance.context === undefined) {
-    throw new WorkerError(
-      'ORCH_BAD_ENVIRONMENT',
+    throw await refused(
+      instance,
       `The environment "${loaded.environment.name}" was set up for the realm 'context' (the isolation tier 'realm') and returned an instance without a vm context`,
     )
   }
   return instance
+}
+
+/**
+ * The `ORCH_BAD_ENVIRONMENT` error for an instance `setupEnvironment` refuses, after its teardown
+ * ran when it has one: `setup` ran, and what it made (a window, its timers and listeners) would
+ * otherwise outlive the file. A teardown that throws is the error's `cause`.
+ */
+async function refused(instance: unknown, message: string): Promise<WorkerError> {
+  const teardown = isRecord(instance) ? instance.teardown : undefined
+  if (typeof teardown !== 'function') return new WorkerError('ORCH_BAD_ENVIRONMENT', message)
+  try {
+    await Reflect.apply(teardown, instance, [])
+  } catch (error) {
+    return new WorkerError('ORCH_BAD_ENVIRONMENT', message, { cause: error })
+  }
+  return new WorkerError('ORCH_BAD_ENVIRONMENT', message)
 }
