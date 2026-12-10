@@ -170,6 +170,35 @@ describe('vmThisContext outer', () => {
     expect(vm.runInThisContext('new Error("there")') instanceof Error).toBe(false)
   })
 
+  it("shares the worker's WebAssembly, so a memory made there has the worker's ArrayBuffer for a buffer", async () => {
+    const root = writeTree()
+    const { required } = await loadFile(root, loaderFor(root, 'outer'))
+    const vm = required.bare
+    const workerWasm: unknown = Reflect.get(globalThis, 'WebAssembly')
+    const workerMemory: unknown = Reflect.get(Object(workerWasm), 'Memory')
+    expect(vm.runInThisContext('WebAssembly')).toBe(workerWasm)
+    const made = vm.runInThisContext(
+      '(function () { const memory = new WebAssembly.Memory({ initial: 1 }); return [memory instanceof WebAssembly.Memory, memory.buffer instanceof ArrayBuffer, memory] })()',
+    ) as readonly [boolean, boolean, { readonly buffer: unknown }]
+    expect(made[0]).toBe(true)
+    expect(made[1]).toBe(true)
+    expect(made[2].buffer instanceof ArrayBuffer).toBe(true)
+    // A module that exports a memory, instantiated there from bytes the test holds: the exported
+    // memory is the same class as the test's, and its buffer an ArrayBuffer there and here.
+    const bytes = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07, 0x07,
+      0x01, 0x03, 0x6d, 0x65, 0x6d, 0x02, 0x00,
+    ])
+    const exported = vm.runInThisContext(
+      '(function (bytes) { const memory = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports.mem; return [memory instanceof WebAssembly.Memory, memory.buffer instanceof ArrayBuffer, memory] })',
+    ) as (bytes: Uint8Array) => readonly [boolean, boolean, { readonly buffer: unknown }]
+    const result = exported(bytes)
+    expect(result[0]).toBe(true)
+    expect(result[1]).toBe(true)
+    expect(typeof workerMemory === 'function' && result[2] instanceof workerMemory).toBe(true)
+    expect(result[2].buffer instanceof ArrayBuffer).toBe(true)
+  })
+
   it('is one context for every file of the worker, and a new one for another loader', async () => {
     const root = writeTree()
     const loader = loaderFor(root, 'outer')

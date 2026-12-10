@@ -22,15 +22,21 @@ export type GlobalSeed = ReadonlyMap<string, PropertyDescriptor>
 const READ_ON_USE: ReadonlySet<string> = new Set(['localStorage', 'sessionStorage'])
 
 /**
- * The globals the outer context takes from the worker in place of its own. `ArrayBuffer` and
- * `Uint8Array`: jest-environment-node 30.5.2 gives a test's context its main context's (with
- * `Buffer`, which the outer context has no own copy of), so a `Uint8Array` crosses between the two
- * as one class. The context's other intrinsics stay its own, so code run there that mixes them (an
+ * The globals the outer context takes from the worker in place of its own. `ArrayBuffer`,
+ * `Uint8Array` and `WebAssembly`: jest-environment-node 30.5.2 gives a test's context its main
+ * context's (with `Buffer`, which the outer context has no own copy of), so a `Uint8Array` crosses
+ * between the two as one class, and a `WebAssembly.Memory` made there has the shared `ArrayBuffer`
+ * for its buffer. The context's other intrinsics stay its own, so code run there that mixes them (an
  * `Int32Array`'s buffer, a `Uint8Array` as an `Object`) sees two realms where Jest's main context
  * is one: a declared divergence (`module/vm-outer-context-intrinsics`, `mixed-realm.txt`).
  * `console`, not an intrinsic, is V8's in every context and Node's in its own.
  */
-const FROM_WORKER: ReadonlySet<string> = new Set(['console', 'ArrayBuffer', 'Uint8Array'])
+const FROM_WORKER: ReadonlySet<string> = new Set([
+  'console',
+  'ArrayBuffer',
+  'Uint8Array',
+  'WebAssembly',
+])
 
 /**
  * The error classes whose outer copy also takes the worker's instances (`takeWorkerErrors`); one the
