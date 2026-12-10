@@ -27,7 +27,7 @@ import { killGroup } from './sweep.ts'
 /** What the helpers here and in `recorded-run.ts` register on: the runner running the file. */
 export interface TestRunner {
   readonly describe: (name: string, fn: () => void) => unknown
-  readonly it: (name: string, fn: () => Promise<void>) => unknown
+  readonly it: (name: string, fn: (t: { skip(note: string): unknown }) => Promise<void>) => unknown
   readonly afterAll: (fn: () => Promise<void>) => unknown
 }
 
