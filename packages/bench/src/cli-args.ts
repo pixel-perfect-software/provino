@@ -110,9 +110,9 @@ Usage:
   provino-bench generate <suite>
   provino-bench check <suite> --runner jest [--runner vitest] [--runner provino] [--runner provino-native]
                     [--runner provino-vitest] [--bin source|built]
-                    [--isolation registry|none]... [--pool forks|threads]... [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+                    [--isolation registry|none|realm]... [--pool forks|threads]... [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
   provino-bench run <suite> --runner jest|vitest|provino|provino-native [--runner ...]
-                    [--bin source|built] [--isolation registry|none]... [--pool forks|threads]...
+                    [--bin source|built] [--isolation registry|none|realm]... [--pool forks|threads]...
                     [--warm ${DEFAULT_WARM_RUNS}] [--cold ${DEFAULT_COLD_RUNS}] [--label local|desktop|pinned]
                     [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}] [--out <file>] [--machine-id <id>]
   provino-bench kill-check [--label local|desktop|pinned] [--dry-run] [--out <file>]
@@ -368,6 +368,11 @@ function provinoChoices(
   if ((isolations.length > 0 || pools.length > 0) && !selected.some(isProvinoRunner)) {
     throw usage(
       `--isolation and --pool apply to the Provino runners (provino, provino-native); got --runner ${selected.join(', ')}`,
+    )
+  }
+  if (isolations.includes('realm') && selected.includes('provino-native')) {
+    throw usage(
+      '--isolation realm applies to the Jest dialect (--runner provino); provino-native has no realm tier',
     )
   }
   return { isolations, pools }
