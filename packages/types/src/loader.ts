@@ -2,6 +2,7 @@
 // worker, the runtime and coverage consume it. Track 2's own `Resolver`, `ResolveContext`,
 // `ResolvedModule` and `TransformedModule` are not here: the loader takes Track 3's resolver and
 // a `ModuleTransformer` that returns Track 3's transform record (see the package README).
+import type { Context } from 'node:vm'
 import type { Pragmas } from './environment.ts'
 import type { IsolationTier } from './isolation.ts'
 import type { FormatMapperMiss, ModulePolicy } from './policy/module.ts'
@@ -47,17 +48,6 @@ export type MockSpec<T = unknown> =
       /** `deepUnmock`: what the module imports is real too, under automock-all (and what those import). */
       readonly deep?: boolean
     }
-
-/**
- * The global realm a `realm`-tier file runs in (Track 8 supplies it).
- * @public
- */
-export interface Realm {
-  readonly global: typeof globalThis
-  /** The vm context, or `null` for the main realm. */
-  readonly context: object | null
-  dispose(): void
-}
 
 /**
  * What the loader restores and reports after each file.
@@ -463,7 +453,6 @@ export interface TierChoice {
  */
 export interface FileRegistryOptions {
   readonly tier: Exclude<IsolationTier, 'process'>
-  readonly realm?: Realm
   /**
    * The file's module-mock registry, built when the file registry is. Without one nothing is
    * mocked and `registerMock` throws `LOADER_NO_MODULE_MOCKS`. Every tier gets one per file.
@@ -485,6 +474,14 @@ export interface FileRegistryOptions {
    * holds.
    */
   readonly fileProcess?: () => object | undefined
+  /**
+   * Under the `realm` tier, the file's vm context, read at each evaluation (the environment makes
+   * it after the registry exists, as with `fileProcess`). A `realm` registry needs it: one made
+   * without it, or an evaluation while it answers `undefined`, throws rather than run in the
+   * worker's own realm. A `registry` or `none` registry never reads it and evaluates in the
+   * worker's own realm.
+   */
+  readonly context?: () => Context | undefined
 }
 
 /**

@@ -13,6 +13,7 @@ import {
   iterableEquality,
   subsetEquality,
 } from '@jest/expect-utils';
+import {intrinsicNameOf, isInstanceOf} from '../file-realm.ts'; // provino: realm tier (patch 8)
 import {lazyUtils, pluralize} from './lazy-jest-packages.ts'; // provino: loaded on first use (T7.12), same package and version: see ./lazy-jest-packages.ts
 import {getCustomEqualityTesters, getState} from './jestMatchersObject.ts'; // provino: .ts extension (Node ESM)
 import type {
@@ -96,41 +97,42 @@ class Any extends AsymmetricMatcher<any> {
   }
 
   asymmetricMatch(other: unknown): boolean { // provino: return type (isolatedDeclarations)
-    if (this.sample === String) {
+    const intrinsic = intrinsicNameOf(this.sample); // provino: realm tier (patch 8)
+    if (intrinsic === 'String') { // provino: realm tier (patch 8)
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'string' || other instanceof String;
+      return typeof other === 'string' || isInstanceOf(other, 'String'); // provino: realm tier (patch 8)
     }
 
-    if (this.sample === Number) {
+    if (intrinsic === 'Number') { // provino: realm tier (patch 8)
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'number' || other instanceof Number;
+      return typeof other === 'number' || isInstanceOf(other, 'Number'); // provino: realm tier (patch 8)
     }
 
-    if (this.sample === Function) {
+    if (intrinsic === 'Function') { // provino: realm tier (patch 8)
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'function' || other instanceof Function;
+      return typeof other === 'function' || isInstanceOf(other, 'Function'); // provino: realm tier (patch 8)
     }
 
-    if (this.sample === Boolean) {
+    if (intrinsic === 'Boolean') { // provino: realm tier (patch 8)
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'boolean' || other instanceof Boolean;
+      return typeof other === 'boolean' || isInstanceOf(other, 'Boolean'); // provino: realm tier (patch 8)
     }
 
-    if (this.sample === BigInt) {
+    if (intrinsic === 'BigInt') { // provino: realm tier (patch 8)
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'bigint' || other instanceof BigInt;
+      return typeof other === 'bigint' || isInstanceOf(other, 'BigInt'); // provino: realm tier (patch 8)
     }
 
-    if (this.sample === Symbol) {
+    if (intrinsic === 'Symbol') { // provino: realm tier (patch 8)
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'symbol' || other instanceof Symbol;
+      return typeof other === 'symbol' || isInstanceOf(other, 'Symbol'); // provino: realm tier (patch 8)
     }
 
-    if (this.sample === Object) {
+    if (intrinsic === 'Object') { // provino: realm tier (patch 8)
       return typeof other === 'object';
     }
 
-    if (this.sample === Array) {
+    if (intrinsic === 'Array') { // provino: realm tier (patch 8)
       return Array.isArray(other);
     }
 
@@ -142,27 +144,28 @@ class Any extends AsymmetricMatcher<any> {
   }
 
   override getExpectedType(): string { // provino: return type (isolatedDeclarations)
-    if (this.sample === String) {
+    const intrinsic = intrinsicNameOf(this.sample); // provino: realm tier (patch 8)
+    if (intrinsic === 'String') { // provino: realm tier (patch 8)
       return 'string';
     }
 
-    if (this.sample === Number) {
+    if (intrinsic === 'Number') { // provino: realm tier (patch 8)
       return 'number';
     }
 
-    if (this.sample === Function) {
+    if (intrinsic === 'Function') { // provino: realm tier (patch 8)
       return 'function';
     }
 
-    if (this.sample === Object) {
+    if (intrinsic === 'Object') { // provino: realm tier (patch 8)
       return 'object';
     }
 
-    if (this.sample === Boolean) {
+    if (intrinsic === 'Boolean') { // provino: realm tier (patch 8)
       return 'boolean';
     }
 
-    if (this.sample === Array) {
+    if (intrinsic === 'Array') { // provino: realm tier (patch 8)
       return 'array';
     }
 

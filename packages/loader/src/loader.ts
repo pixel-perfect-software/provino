@@ -1,8 +1,9 @@
 // T2.2: the loader (Track 2 R1, R2). One loader per worker; one registry per test file.
 // `registry` gives each file fresh user-module instances and shares node_modules natively;
 // `none` shares one instance map across the worker. Mocks (T2.5 + T4.8, B13c) reach every edge
-// through the file's module-mock registry. `realm` (T2.8), leak restore (T2.7), docblock
-// escalation (T2.11) arrive with their tasks; the native engine is `native.ts`.
+// through the file's module-mock registry. `realm` runs each file's modules in its own vm context
+// (`internal/realm.ts`); leak restore (T2.7) arrives with its task; the native engine is
+// `native.ts`.
 import { existsSync } from 'node:fs'
 import type {
   CreateLoader,
@@ -38,10 +39,6 @@ import { pathOfUrl } from './internal/url.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
 import { tierFor } from './tier.ts'
 
-function notYet(what: string): LoaderError {
-  return new LoaderError('LOADER_NOT_IMPLEMENTED', `${what} is not implemented yet.`)
-}
-
 /** The code of the module-mock registry's error for a mock that can't stand in for a relative path. */
 const UNRESOLVED_RELATIVE_MOCK = 'unresolved-relative-mock'
 
@@ -63,12 +60,25 @@ export const createLoader: CreateLoader = (options) => {
   const reevaluates = reevaluatesExternals(options.policy)
 
   function fileRegistry(testFile: string, registryOptions: FileRegistryOptions): FileRegistry {
-    if (registryOptions.tier === 'realm') throw notYet('the realm tier')
     // What an earlier file's loads learned is evaluated per file from this one on (D127), and so is
     // what another worker of this process learned, whose evaluation Node holds.
     if (reevaluates) adoptLearnedInProcess(state.reevaluate, state.evaluable)
     promoteLearned(state.reevaluate)
-    const registry = registryOptions.tier === 'none' ? shared : new Registry(state)
+    let registry: Registry
+    if (registryOptions.tier === 'none') registry = shared
+    else if (registryOptions.tier !== 'realm') registry = new Registry(state)
+    else {
+      // A `realm` registry runs each wrapper in the file's context, read at each evaluation. It
+      // has no fallback to the worker's realm: without a reader it can't run a module at all.
+      const context = registryOptions.context
+      if (context === undefined) {
+        throw new LoaderError(
+          'LOADER_NO_REALM_CONTEXT',
+          `${testFile}: a file registry at the isolation tier 'realm' needs the file's vm context (FileRegistryOptions.context)`,
+        )
+      }
+      registry = new Registry(state, false, context)
+    }
     if (registryOptions.entrySource !== undefined) {
       state.entrySources.set(testFile, registryOptions.entrySource)
     }

@@ -181,6 +181,16 @@ export function isClaimedExternal(claims: ClaimsState, path: string): boolean {
 }
 
 /**
+ * Whether a transform takes the `node_modules` file at `path` (a `user` or `native` verdict): Jest
+ * transforms it. `false` for a file the ignore patterns, or no pattern, leave out, which Jest runs
+ * as written.
+ */
+export function isTakenByTransform(claims: ClaimsState, path: string): boolean {
+  const verdict = thirdPartyVerdict(claims, path)
+  return verdict === 'user' || verdict === 'native'
+}
+
+/**
  * What an edge to the external at `path` has to do about the claims, from one read of its verdict:
  * `user` (a claimed file that became a user module since it was resolved), `untried` (a claimed
  * file Node loads that has not loaded yet in this worker: load it now, so a native load Node can't

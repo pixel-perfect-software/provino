@@ -1009,6 +1009,10 @@ export async function runProjectsOn(
             ? {}
             : { coverageModules: [...coverageStore.v8Modules] }),
           ...(poolKind === 'inline' && inBandChosen ? { captureConsole: true as const } : {}),
+          // A file raised to `process` in a `realm` project still runs in a vm context of its own.
+          ...(workerKey.isolation === 'process' && member.project.isolation === 'realm'
+            ? { processFileTier: 'realm' as const }
+            : {}),
         }
       },
       methods: {

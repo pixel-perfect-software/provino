@@ -6,6 +6,9 @@
 // file's top level) the file's state is current, as Jest's one state would be.
 import type { CurrentTest, Frame, MatcherState, TestTask } from '@provino/types'
 import { freshCounters, hasCounts, moveCounters } from './internal/counters.ts'
+import { type ExpectRealm, rootedIn } from './internal/realm-errors.ts'
+
+export type { ExpectRealm }
 
 /**
  * Options for `createStateSource`.
@@ -28,6 +31,13 @@ export interface StateSourceOptions {
    * keeps the runs between `begin` and `end`, and `live` reads them.
    */
   readonly lateAssertionCounts?: 'drop' | 'running-test'
+  /**
+   * The built-ins of the file running now when it runs in a realm of its own (a vm context), else
+   * `null`: each state is then an object of that realm (`expect.getState() instanceof Object` there),
+   * as a runner that evaluates `expect` in each file's context makes it. Left out where files share
+   * the worker's realm.
+   */
+  readonly realm?: () => ExpectRealm | null
 }
 
 /**
@@ -113,6 +123,12 @@ export function createStateSource(
   const { nameSeparator, expand, outsideTestCounts = 'drop' } = options
   const carry = outsideTestCounts === 'next-test'
   const late = options.lateAssertionCounts === 'running-test'
+  const realmOf = options.realm
+  /** `state`, an object of the file's realm when it has one of its own. */
+  const rooted = (state: MatcherState): MatcherState => {
+    const realm = realmOf?.() ?? null
+    return realm === null ? state : rootedIn(realm.Object.prototype, state)
+  }
   let fileState = newFileState(expand, undefined)
   /** Each test's runs, by `runKey`. */
   let tests = new Map<string, Map<number, MatcherState>>()
@@ -141,7 +157,7 @@ export function createStateSource(
   const stateFor = (test: TestTask, run: TestRun): MatcherState => {
     const found = tests.get(test.id)?.get(runKey(run))
     if (found !== undefined) return found
-    const state = newAttemptState(fileState, test.id, test, nameSeparator)
+    const state = rooted(newAttemptState(fileState, test.id, test, nameSeparator))
     if (carry) moveCounters(fileState, state)
     return addState(test.id, run, state)
   }
@@ -167,7 +183,7 @@ export function createStateSource(
     // An attempt that made no assertion of its own still ends: it takes what was counted before
     // it, as Jest's `test_done` reads the state whatever the test did (`expect.hasAssertions()`
     // from a `beforeAll` fails it).
-    const state = newAttemptState(fileState, testId, undefined, nameSeparator)
+    const state = rooted(newAttemptState(fileState, testId, undefined, nameSeparator))
     moveCounters(fileState, state)
     return addState(testId, run, state)
   }
@@ -186,7 +202,7 @@ export function createStateSource(
       return fileState
     },
     startFile(testPath: string | undefined): void {
-      fileState = newFileState(expand, testPath)
+      fileState = rooted(newFileState(expand, testPath))
       tests = new Map()
       lastFrame = undefined
       if (late) {
@@ -208,7 +224,11 @@ export function createStateSource(
       // finds it ended rather than making a fresh one.
       const state =
         tests.get(run.test.id)?.get(runKey(run)) ??
-        addState(run.test.id, run, newAttemptState(fileState, run.test.id, run.test, nameSeparator))
+        addState(
+          run.test.id,
+          run,
+          rooted(newAttemptState(fileState, run.test.id, run.test, nameSeparator)),
+        )
       ended.add(state)
       if (state.suppressedErrors.length === 0) return NO_ERRORS
       const held = state.suppressedErrors

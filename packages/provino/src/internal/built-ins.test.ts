@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import { PROVINO_SERVED_MODULE } from '@provino/api'
 import { describe, test } from 'provino'
-import { NATIVE_RUNTIME } from './built-ins.ts'
+import { ENVIRONMENTS, NATIVE_RUNTIME } from './built-ins.ts'
+
+describe('ENVIRONMENTS', () => {
+  test("each environment's realms are the ones its module declares", async () => {
+    for (const [name, ref] of Object.entries(ENVIRONMENTS)) {
+      const loaded = (await import(ref.module)) as Record<string, { realms?: unknown }>
+      assert.deepEqual(ref.realms, loaded[ref.export]?.realms, name)
+    }
+  })
+})
 
 describe('NATIVE_RUNTIME', () => {
   test("the snapshot printer writes Jest's format, and the inline writer is the native one (B28)", async () => {

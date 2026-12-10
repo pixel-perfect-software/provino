@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "realm/expect-extend-values",
+  "files": [
+    {
+      "file": "expect-extend-values.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "expect-extend-values.test.ts",
+            "path": [
+              "reads what expect.extend adds (extend-values.txt)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 23,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "Test Suites: 1 passed, 1 total\nTests:       1 passed, 1 total",
+    "files": {
+      "extend-values.txt": "expect.not is an Object: true\nexpect.toBeEven is a Function: true\nexpect.not.toBeEven is a Function: true\nexpect.toBeOdd is a Function: true\nexpect.not.toBeOdd is a Function: true\nexpect.toBeEven() is an Object: true\nexpect.not.toBeEven() is an Object: true\nexpect.toBeOdd() is an Object: true\nexpect.toBeEven() matches 2: true\nexpect.not.toBeEven() matches 2: false\nexpect.toBeOdd() matches 3: true\n"
+    }
+  }
+}

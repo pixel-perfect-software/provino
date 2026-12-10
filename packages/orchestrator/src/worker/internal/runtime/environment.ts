@@ -7,6 +7,7 @@ import type {
   Environment,
   EnvironmentInstance,
   EnvironmentPrepareContext,
+  EnvironmentRealm,
   EnvironmentRef,
   EnvironmentSetupContext,
 } from '@provino/types'
@@ -24,6 +25,8 @@ export interface PreparedEnvironment {
   readonly options: EnvironmentOptions
   /** What `prepare(options)` returned: the second argument of every `setup`. */
   readonly prepared: unknown
+  /** The realm it was imported and prepared for, which every `setup` is given. */
+  readonly realm: EnvironmentRealm
 }
 
 function bad(ref: EnvironmentRef, problem: string, options?: ErrorOptions): WorkerError {
@@ -47,12 +50,13 @@ function isEnvironment(value: unknown): value is Environment<string, Environment
 
 /**
  * Imports the module `ref` names and reads its export. The export must be an `Environment` whose
- * `realms` include `'worker'` (a `context`-only environment needs the `realm` tier, which no
- * worker runs yet). Throws `ORCH_BAD_ENVIRONMENT` otherwise.
+ * `realms` include `realm`: `'worker'` for the `none` and `registry` tiers, `'context'` for the
+ * `realm` tier. Throws `ORCH_BAD_ENVIRONMENT` otherwise, naming both.
  * @internal
  */
 export async function importEnvironment(
   ref: EnvironmentRef,
+  realm: EnvironmentRealm,
 ): Promise<Environment<string, EnvironmentOptions>> {
   let namespace: Readonly<Record<string, unknown>>
   try {
@@ -67,27 +71,34 @@ export async function importEnvironment(
       'is not an environment: it needs a name, a realms array, a setup function and, if it has one, a prepare function',
     )
   }
-  if (!environment.realms.includes('worker')) {
+  if (!environment.realms.includes(realm)) {
     throw bad(
       ref,
-      `supports the realms ${JSON.stringify(environment.realms)}, not 'worker'; the worker runs files in its own realm`,
+      realm === 'worker'
+        ? `supports the realms ${JSON.stringify(environment.realms)}, not 'worker'; the worker runs files in its own realm`
+        : `supports the realms ${JSON.stringify(environment.realms)}, not '${realm}', which the isolation tier 'realm' needs`,
     )
   }
   return environment
 }
 
 /**
- * Loads the environment `ref` names and calls its `prepare` once (an environment that has none
- * prepares to `undefined`).
+ * Loads the environment `ref` names for `realm` and calls its `prepare` once (an environment that
+ * has none prepares to `undefined`). The context names the realm only when it is `context`.
  * @internal
  */
 export async function prepareEnvironment(
   ref: EnvironmentRef,
   context: EnvironmentPrepareContext,
+  realm: EnvironmentRealm,
 ): Promise<PreparedEnvironment> {
-  const environment = await importEnvironment(ref)
-  const prepared: unknown = await environment.prepare?.(ref.options, context)
-  return { environment, options: ref.options, prepared }
+  const environment = await importEnvironment(ref, realm)
+  const prepareContext: EnvironmentPrepareContext =
+    realm === 'worker'
+      ? context
+      : { importProjectModule: (path) => context.importProjectModule(path), realm }
+  const prepared: unknown = await environment.prepare?.(ref.options, prepareContext)
+  return { environment, options: ref.options, prepared, realm }
 }
 
 /**
@@ -145,8 +156,8 @@ function isInstance(value: unknown): value is EnvironmentInstance {
 }
 
 /**
- * Sets the environment up for one file (scope `file`) or for the worker (scope `worker`), and
- * checks the instance: a `global` object to install into and a `teardown` function to call.
+ * Sets the environment up for one file (scope `file`) or for the worker (scope `worker`), in the
+ * realm it was prepared for, and checks the instance: a `global` object to install into and a `teardown` function to call.
  * Throws `ORCH_BAD_ENVIRONMENT` for one without.
  * @internal
  */
@@ -154,15 +165,38 @@ export async function setupEnvironment(
   loaded: PreparedEnvironment,
   context: Omit<EnvironmentSetupContext<EnvironmentOptions>, 'options' | 'realm'>,
 ): Promise<EnvironmentInstance> {
+  const { realm } = loaded
   const instance = await loaded.environment.setup(
-    { ...context, options: loaded.options, realm: 'worker' },
+    { ...context, options: loaded.options, realm },
     loaded.prepared,
   )
   if (!isInstance(instance)) {
-    throw new WorkerError(
-      'ORCH_BAD_ENVIRONMENT',
+    throw await refused(
+      instance,
       `The environment "${loaded.environment.name}" returned an instance without a global object and a teardown function`,
     )
   }
+  if (realm === 'context' && instance.context === undefined) {
+    throw await refused(
+      instance,
+      `The environment "${loaded.environment.name}" was set up for the realm 'context' (the isolation tier 'realm') and returned an instance without a vm context`,
+    )
+  }
   return instance
+}
+
+/**
+ * The `ORCH_BAD_ENVIRONMENT` error for an instance `setupEnvironment` refuses, after its teardown
+ * ran when it has one: `setup` ran, and what it made (a window, its timers and listeners) would
+ * otherwise outlive the file. A teardown that throws is the error's `cause`.
+ */
+async function refused(instance: unknown, message: string): Promise<WorkerError> {
+  const teardown = isRecord(instance) ? instance.teardown : undefined
+  if (typeof teardown !== 'function') return new WorkerError('ORCH_BAD_ENVIRONMENT', message)
+  try {
+    await Reflect.apply(teardown, instance, [])
+  } catch (error) {
+    return new WorkerError('ORCH_BAD_ENVIRONMENT', message, { cause: error })
+  }
+  return new WorkerError('ORCH_BAD_ENVIRONMENT', message)
 }

@@ -55,6 +55,11 @@ export interface EnvironmentPrepareContext {
    * own that an environment loads, such as a custom environment class written in TypeScript.
    */
   importProjectModule(path: string): Promise<unknown>
+  /**
+   * The realm the worker's files run in: `context` when each file gets a vm context of its own
+   * (the isolation tier `realm`). Absent: `worker`.
+   */
+  readonly realm?: EnvironmentRealm
 }
 
 /**
@@ -84,6 +89,19 @@ export interface EnvironmentSetupContext<Options> {
    * window on the global. Absent: `window`.
    */
   readonly windowIntrinsics?: WindowIntrinsics
+}
+
+/**
+ * The instance an environment returns when `setup` was given `realm: 'context'`: `context` is
+ * required. `Environment.setup` is typed to return `EnvironmentInstance` for both realms, so the
+ * compiler does not hold an environment to this: the worker does, refusing an instance without
+ * `context` (after its teardown) when it asked for the realm `context`. An environment that
+ * supports that realm can name this type as its `setup`'s result for that branch.
+ * @public
+ */
+export interface ContextEnvironmentInstance<G extends object = typeof globalThis>
+  extends EnvironmentInstance<G> {
+  readonly context: Context
 }
 
 /**
@@ -130,7 +148,11 @@ export interface GlobalReadWatch {
 export interface EnvironmentInstance<G extends object = typeof globalThis> {
   /** What test code sees as `globalThis`. */
   readonly global: G
-  /** Present exactly when the realm is `context`. */
+  /**
+   * The vm context `global` belongs to. Required when `setup` was given `realm: 'context'`: the
+   * worker, not the compiler, enforces it, refusing an instance without it (after calling its
+   * `teardown`). Absent for the `worker` realm.
+   */
   readonly context?: Context
   /**
    * The globals this environment installed for the file as accessors, with a way to hear their

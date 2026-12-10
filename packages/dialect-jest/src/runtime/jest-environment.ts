@@ -3,12 +3,15 @@
 // `Environment`. Decision D44: under the Jest dialect the project's own package is what runs, so
 // the DOM is exactly the one Jest 30 would give. The class is constructed as jest-runtime does
 // (`new Class({ globalConfig, projectConfig }, { console, docblockPragmas, testPath })`), set up,
-// and its `global` populated onto the worker's own global (isolation `registry`; the realm
-// `context` tier waits for T2.8). `teardown` puts the worker's global back.
+// and its `global` populated onto the worker's own global (isolation `registry`), or, for the
+// realm `context` (isolation `realm`), used as the file's own global in its vm context.
+// `teardown` puts the worker's global back.
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
+import worker from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import type { Context } from 'node:vm'
 import {
   callerFileName,
   leakReport,
@@ -59,6 +62,8 @@ interface JestEnvironmentLike {
   setup(): Promise<void>
   teardown(): Promise<void>
   exportConditions?(): readonly string[]
+  /** Jest 27+'s mandatory method: the vm context the test file runs in. */
+  getVmContext?(): Context | null
   /** Jest's per-event hook: called with circus's event and state (T8.5). */
   handleTestEvent?: HandleTestEvent
 }
@@ -337,22 +342,116 @@ function isOwnWindow(global: object): boolean {
   return Reflect.get(global, 'window') === global
 }
 
+type SetupContext = EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>
+
+/** The class's instance for one file, built as jest-runtime builds it. */
+function constructEnvironment(
+  EnvironmentClass: JestEnvironmentClass,
+  context: SetupContext,
+  projectConfig: object,
+  globalConfig: object,
+): JestEnvironmentLike {
+  return new EnvironmentClass(
+    { globalConfig, projectConfig },
+    { console: context.console, docblockPragmas: context.pragmas, testPath: context.testPath },
+  )
+}
+
+/**
+ * The instance's circus hooks when the class has a `handleTestEvent` (jest-circus adds the handler
+ * once the environment is set up): the circus mirror over it (`circus-mirror.ts`), with
+ * `afterEvent` called after the handler for each event. None for a class without one.
+ */
+function testEventHooks(
+  environment: JestEnvironmentLike,
+  globalConfig: object,
+  afterEvent?: (event: { readonly name: string }) => void,
+): Pick<EnvironmentInstance, 'onTestEvent' | 'registrationTarget'> {
+  if (typeof environment.handleTestEvent !== 'function') return {}
+  const listener = createCircusMirror((event, state) => {
+    const result = environment.handleTestEvent?.(event, state)
+    afterEvent?.(event as { readonly name: string })
+    return result
+  }, circusConfigOf(globalConfig))
+  return { onTestEvent: listener, registrationTarget: listener.registrationTarget }
+}
+
+/** Tears down a class whose setup threw: the setup's error is the one the file fails with. */
+async function tearDownAfterFailedSetup(environment: JestEnvironmentLike): Promise<void> {
+  try {
+    await environment.teardown()
+  } catch {
+    // The setup's error stands.
+  }
+}
+
+/**
+ * The `realm` tier: the class's own vm context is the file's, as jest-runner 30.5.2 runs a file in
+ * `environment.getVmContext()` (`build/testWorker.js` L182-L187, `runTest`). Nothing is populated
+ * onto the worker's global and nothing is restored: no `populateGlobal`, window linking, hidden
+ * Node scheduling or fetch, carried keys or window-timer tracking (a window's `close()` cancels
+ * its own timers, as in Jest). The class's `teardown` ends the context.
+ */
+// Recorded: `realm/no-vm-context` (a class run through this path, held by `provino`'s
+// `jest-realm.test.ts`); the classes' own globals are theirs.
+async function setUpJestRealm(
+  context: SetupContext,
+  EnvironmentClass: JestEnvironmentClass,
+  projectConfig: object,
+  globalConfig: object,
+): Promise<EnvironmentInstance> {
+  const environment = constructEnvironment(EnvironmentClass, context, projectConfig, globalConfig)
+  let vmContext: Context | null
+  try {
+    if (typeof environment.getVmContext !== 'function') {
+      // jest-runner 30.5.2's `testWorker.js` L182-L183 prints this, naming the environment's
+      // module (`config.testEnvironment`), and exits the worker with 1; here the file fails with
+      // the text.
+      const named: unknown = Reflect.get(projectConfig, 'testEnvironment')
+      throw new Error(
+        `Test environment found at "${typeof named === 'string' ? named : context.testPath}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
+      )
+    }
+    // `setGlobal(environment.global, 'console', testConsole, 'retain')` (L187), before `setup()`
+    // (L241): a class that logs through `this.global.console` as it sets up writes to the file's.
+    Reflect.set(environment.global, 'console', context.console)
+    await environment.setup()
+    vmContext = environment.getVmContext()
+    if (vmContext === null) throw new Error('The test environment has no vm context after setup.')
+  } catch (error) {
+    await tearDownAfterFailedSetup(environment)
+    throw error
+  }
+  // The classes install jest-util's per-file `process` themselves (`installCommonGlobals`); a
+  // policy of `shared` puts the worker's own there.
+  if (context.processObject !== 'per-file') Reflect.set(environment.global, 'process', worker)
+  return {
+    global: environment.global as typeof globalThis,
+    context: vmContext,
+    ...testEventHooks(environment, globalConfig),
+    async teardown(): Promise<undefined> {
+      await environment.teardown()
+      return undefined
+    },
+  }
+}
+
 async function setUpJest(
-  context: EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>,
+  context: SetupContext,
   EnvironmentClass: JestEnvironmentClass,
   projectConfig: object,
   globalConfig: object = {},
 ): Promise<EnvironmentInstance> {
+  if (context.realm === 'context') {
+    return setUpJestRealm(context, EnvironmentClass, projectConfig, globalConfig)
+  }
   // Before the snapshot, so its restore keeps them: they are the worker's (`window-timers.ts`).
   const timers = installWindowTimers()
   // Jest's fresh vm context per file makes a restore unnecessary there; the worker's own global is
   // shared by every file, so it is put back as `nodeEnvironment` does (D71): descriptor-exact, with
   // the closure-backed accessors (`process`, `performance`) wrapped so an assignment is undone too.
   const snapshot = snapshotProperties(globalThis)
-  const environment = new EnvironmentClass(
-    { globalConfig, projectConfig },
-    { console: context.console, docblockPragmas: context.pragmas, testPath: context.testPath },
-  )
+  const environment = constructEnvironment(EnvironmentClass, context, projectConfig, globalConfig)
   let populated: Populated | undefined
   // A window file's own timers die with its window (`window-timers.ts`); a Node environment's
   // outlive the file, as Node's do in Jest.
@@ -422,11 +521,7 @@ async function setUpJest(
     // Jest tears the environment down even when its setup threw: its window, timers and
     // half-defined accessors must not outlive the failed file.
     closeTimers()
-    try {
-      await environment.teardown()
-    } catch {
-      // The setup's error is the one the file fails with.
-    }
+    await tearDownAfterFailedSetup(environment)
     snapshot.restore()
     throw error
   }
@@ -434,21 +529,13 @@ async function setUpJest(
   // handler adds to the class's global (its `state`, kept for the file's helpers) is on the test's
   // global in Jest, where the two are one: before the file's code runs, any such key is forwarded.
   const carryKeys = carryNewKeys(environment.global, globalThis)
-  const listener =
-    typeof environment.handleTestEvent === 'function'
-      ? createCircusMirror((event, state) => {
-          const result = environment.handleTestEvent?.(event, state)
-          if (CARRY_EVENTS.has((event as { readonly name: string }).name)) carryKeys()
-          return result
-        }, circusConfigOf(globalConfig))
-      : undefined
   return {
     global: globalThis,
     // The populated accessors say when they are read, so the worker's probe redefines none (D127).
     ...(populated === undefined ? {} : { globalReads: populated }),
-    ...(listener === undefined
-      ? {}
-      : { onTestEvent: listener, registrationTarget: listener.registrationTarget }),
+    ...testEventHooks(environment, globalConfig, (event) => {
+      if (CARRY_EVENTS.has(event.name)) carryKeys()
+    }),
     async teardown(): Promise<EnvironmentTeardownReport | undefined> {
       let failure: { readonly error: unknown } | undefined
       // First, as `window.close()` stops the window's timers first in Jest (`window-timers.ts`).
@@ -480,7 +567,7 @@ async function setUpJest(
  */
 export const jestEnvironment: Environment<'jest-environment', JestEnvironmentOptions> = {
   name: 'jest-environment',
-  realms: ['worker'],
+  realms: ['worker', 'context'],
   async prepare(options, context) {
     const { module } = optionsOf(options)
     // The timer wrappers, for a worker the Jest dialect did not boot (`window-timers.ts`).
@@ -516,7 +603,7 @@ export function fromJestEnvironment(
 ): Environment<'jest-environment', { readonly [key: string]: JsonValue }> {
   return {
     name: 'jest-environment',
-    realms: ['worker'],
+    realms: ['worker', 'context'],
     // The timer wrappers, for a worker the Jest dialect did not boot (`window-timers.ts`).
     prepare: () => {
       installWindowTimers()

@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { createContext } from 'node:vm'
 import { nativeConditions, nativeModulePolicy } from '@provino/policy'
 import { environmentConditions } from '@provino/policy/behaviours'
 import { createResolver } from '@provino/resolver'
@@ -689,8 +690,10 @@ test('failures are per file and coded', async () => {
   await assert.rejects(registry.import(join(root, 'missing.test.ts')), {
     code: 'ERR_MODULE_NOT_FOUND',
   })
+  // The realm tier is built (`realm.test.ts`); a realm registry with no context reader is refused,
+  // never one that would evaluate in the worker's realm.
   assert.throws(() => loader.createFileRegistry(join(root, 'x.ts'), { tier: 'realm' }), {
-    code: 'LOADER_NOT_IMPLEMENTED',
+    code: 'LOADER_NO_REALM_CONTEXT',
   })
   // With no module-mock registry given, nothing is mocked and registering is refused.
   assert.throws(() => registry.registerMock('./x', null, { kind: 'automock', spy: false }), {
@@ -2438,6 +2441,31 @@ test("transformClaims: Jest's default patterns leave every package to Node: shar
   await assert.rejects(importFrom(jestish, root, 'cjs.test.ts'), {
     message: 'cjs-throws failed as it loaded',
   })
+})
+
+test("transformClaims at the realm tier: a package Jest's default patterns leave out is run as written, so ES module syntax is the dialect's require-esm text", async () => {
+  const root = writeTree({ ...ESM_PACKAGE, 'entry.test.ts': "export { name } from 'esm-pkg'\n" })
+  const realmImport = <T>(loader: Loader): Promise<T> => {
+    const context = createContext()
+    return loader
+      .createFileRegistry(join(root, 'entry.test.ts'), { tier: 'realm', context: () => context })
+      .import<T>(join(root, 'entry.test.ts'))
+  }
+  const babel = { interopDefault: 'babel' } as const
+  const index = join(root, 'node_modules/esm-pkg/index.js')
+  const jestish = loaderFor(
+    root,
+    { ...babel, messages: { 'require-esm': 'Must use import to load ES Module: {path}' } },
+    { transformClaims: JEST_DEFAULT_IGNORE },
+  )
+  await assert.rejects(realmImport(jestish), (error: unknown) => {
+    assert.ok(error instanceof RequireEsmError)
+    assert.equal(error.message, `Must use import to load ES Module: ${index}`)
+    return true
+  })
+  // With no text for it (neutral, Vitest) the inlined package runs in the file's context.
+  const neutral = loaderFor(root, babel, { transformClaims: JEST_DEFAULT_IGNORE })
+  assert.equal((await realmImport<{ name: string }>(neutral)).name, 'esm')
 })
 
 test('transformClaims: a CommonJS package a transform takes stays shared, loaded by Node', async () => {

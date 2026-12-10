@@ -1,5 +1,6 @@
 // Track 8 §Types → "Type tests that gate CI" (T8.1): environments and coverage.
 import type {
+  ContextEnvironmentInstance,
   ContributionContracts,
   CoverageOptions,
   Environment,
@@ -40,6 +41,15 @@ environment({ name: 'jsdom', options: { width: 3 } })
 environment({ name: 'happy-dom', options: { html: '<p>' } })
 // @ts-expect-error exactOptionalPropertyTypes: context cannot be explicitly undefined
 const inst: EnvironmentInstance = { global: globalThis, context: undefined, teardown() {} }
+
+// A context-realm instance must carry its context; a worker-realm one may not.
+const worker: EnvironmentInstance = { global: globalThis, teardown() {} }
+void worker
+// @ts-expect-error a context-realm instance needs `context`
+const noContext: ContextEnvironmentInstance = { global: globalThis, teardown() {} }
+void noContext
+expectTypeOf<ContextEnvironmentInstance>().toExtend<EnvironmentInstance>()
+expectTypeOf<ContextEnvironmentInstance['context']>().toEqualTypeOf<import('node:vm').Context>()
 
 // A teardown returns nothing for a clean teardown, or a report of the globals it could not restore
 // (decision D22), synchronously or not.

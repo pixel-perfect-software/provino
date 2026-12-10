@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file: whether what the runner's `expect` and test API hand a test are instances of the test's own classes. `expect-values.txt`: a thrown assertion error as an `Error` and its constructor; `expect`, `test`, `describe` and `jest.fn()` as `Function`; asymmetric matchers and `expect.getState()` as `Object`. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:expect-values.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

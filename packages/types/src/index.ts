@@ -70,6 +70,7 @@ export type {
   DialectName,
   DialectPolicyFactory,
   DialectRegistry,
+  FileRealmEnvironment,
   FlagSpec,
   GlobalsFactory,
   GlobalsHost,
@@ -85,6 +86,7 @@ export type {
 } from './dialect.ts'
 export type {
   BuiltinEnvironmentName,
+  ContextEnvironmentInstance,
   Environment,
   EnvironmentConfig,
   EnvironmentHelper,
@@ -176,7 +178,6 @@ export type {
   ModuleMocksFactory,
   ModuleScopeNames,
   ModuleScopeValues,
-  Realm,
   RegisterMockOptions,
   SharedModule,
   SharedModules,

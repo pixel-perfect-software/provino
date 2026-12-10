@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "realm/vm-wasm-table",
+  "files": [
+    {
+      "file": "vm-wasm-table.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "vm-wasm-table.test.ts",
+            "path": [
+              "runs WebAssembly in the main context (vm-wasm-table.txt)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 27,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "Test Suites: 1 passed, 1 total\nTests:       1 passed, 1 total",
+    "files": {
+      "vm-wasm-table.txt": "there, an exported function is a Function: true\nthere, a table entry is a Function: true\nthere, a table entry returns: 42\nthere, a new Table is a WebAssembly.Table: true\nthere, a memory buffer is an ArrayBuffer: true\nthere, a subclass instance is an ArrayBuffer: true\nthere, a primitive is an ArrayBuffer: false\nits ArrayBuffer is the test's: true\nits WebAssembly is the test's: false\nits Function is the test's: false\na buffer made there is an ArrayBuffer: true\nan exported function made there is a Function: false\n"
+    }
+  }
+}

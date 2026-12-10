@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file: whether the promises the runner hands a test are the test's `Promise` (`promise-values.txt`): `.resolves` and `.rejects` assertions, `jest.isolateModulesAsync()`, and an async function's own. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:promise-values.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

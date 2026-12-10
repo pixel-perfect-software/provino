@@ -25,7 +25,7 @@ import { MockError, MockTypeError } from '../errors.ts'
 import { isObjectLike, isThenable } from '../internal/guards.ts'
 import { createMockFn, ownMethodsForModuleValue } from '../mock-fn.ts'
 import type { MockRegistry } from '../registry.ts'
-import { automock } from './automock.ts'
+import { type AutomockIntrinsics, automock } from './automock.ts'
 import {
   coreName,
   createRootMockIndex,
@@ -73,6 +73,12 @@ export interface ModuleMockRegistryOptions {
    * `roots` and `extensions`). Without it the registry lists them itself, once per file.
    */
   readonly rootMocks?: RootMockIndex
+  /**
+   * The built-ins of the realm the file's modules are evaluated in, when it is not this one (a vm
+   * context at the `realm` tier), read each time an automock is built: its values are made of
+   * them. Absent: this realm's.
+   */
+  readonly intrinsics?: () => AutomockIntrinsics | undefined
 }
 
 interface Entry {
@@ -637,8 +643,12 @@ class Registry implements ModuleMockRegistry {
     const options = this.#options
     const build = (actual: unknown): unknown => {
       try {
-        let mock = automock(actual, this.#policy.automockShape, spy ? 'autospy' : 'automock', (o) =>
-          createMockFn(options.mockPolicy, options.mocks, o),
+        let mock = automock(
+          actual,
+          this.#policy.automockShape,
+          spy ? 'autospy' : 'automock',
+          (o) => createMockFn(options.mockPolicy, options.mocks, o),
+          options.intrinsics?.(),
         )
         for (const callback of this.#onGenerate) mock = callback(id, mock)
         return mock

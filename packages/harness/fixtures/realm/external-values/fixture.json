@@ -1,0 +1,23 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file: what a package under the project's `node_modules` returns (`realm-values`: `[]`, `{}`, `new Error()`, a class, and a function that reads `globalThis` when it is called). Jest evaluates the package in the test's context, so its values are the test's classes and it reads the test's global (`external-values.txt`). Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "packages": {
+    "realm-values": {
+      "package.json": "{\"name\": \"realm-values\", \"version\": \"1.0.0\", \"main\": \"index.js\"}\n",
+      "index.js": "// Values made by a package, and a read of the global when called.\nexports.array = () => []\nexports.object = () => ({})\nexports.error = () => new Error('made by the package')\nexports.Klass = class Klass {}\nexports.readGlobal = () => globalThis.__realmProbe\nexports.arrayClass = Array\n"
+    }
+  },
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:external-values.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

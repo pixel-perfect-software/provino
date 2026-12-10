@@ -7,7 +7,7 @@
 
 import type {AssertionError} from 'node:assert'; // provino: the class loads on first use (`isAssertionError`), not when every Jest worker boots
 import process from 'node:process';
-import {format as prettyFormat} from 'pretty-format';
+import {format as prettyFormat} from '../file-realm.ts'; // provino: realm tier (patch 8)
 import {
   DIM_COLOR,
   EXPECTED_COLOR,

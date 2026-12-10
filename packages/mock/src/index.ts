@@ -3,6 +3,7 @@
 export { MockError, MockTypeError } from './errors.ts'
 export { createMockFn, isMockFunction, MOCK_BRAND, MOCK_EXPLICIT_NAME } from './mock-fn.ts'
 export {
+  type AutomockIntrinsics,
   type AutomockMaker,
   type AutomockMode,
   automock,

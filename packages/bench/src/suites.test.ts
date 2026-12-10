@@ -293,6 +293,15 @@ test('every suite ships the configs, with Jest’s setup hook spelled setupFiles
     file(files, 'jest/provino.config.mjs').replace("isolation: 'registry'", "isolation: 'none'"),
   )
   assert.match(file(files, 'jest/provino.none.config.mjs'), /isolation: 'none'/)
+  // The realm config (a measured tier) is the Jest tree's only; the native tree has none.
+  assert.equal(
+    file(files, 'jest/provino.realm.config.mjs'),
+    file(files, 'jest/provino.config.mjs').replace("isolation: 'registry'", "isolation: 'realm'"),
+  )
+  assert.equal(
+    files.some((generated) => generated.path === 'native/provino.realm.config.ts'),
+    false,
+  )
   assert.equal(
     files.some(
       (generated) => generated.path.startsWith('vitest/') && /provino/.test(generated.path),
@@ -583,6 +592,17 @@ test('the provino plan is at registry by default, and none picks the other confi
   assert.deepEqual(none.caches, registry.caches)
   // the results cache is kept in a timed run: only the check asks for --no-cache
   assert.ok(!registry.argv.includes('--no-cache'))
+})
+
+test('provino plans realm from its own config; provino-native has no realm tier', () => {
+  const realm = planRunner(suite('app-5'), 'provino', { isolation: 'realm' })
+  assert.equal(realm.isolation, 'realm')
+  assert.deepEqual(realm.argv.slice(3), ['run', '--config', 'provino.realm.config.mjs'])
+  assert.equal(toSubjectSpec(realm).subject.isolation, 'realm')
+  assert.throws(
+    () => planRunner(suite('app-5'), 'provino-native', { isolation: 'realm' }),
+    code('BENCH_USAGE'),
+  )
 })
 
 test('jest and vitest ignore the isolation option and run at their defaults', () => {

@@ -2,6 +2,7 @@
 // `_createJestObjectFor(from)` does. The module-mock calls resolve from that module; the rest is
 // the global's. The harness's mod corpus checks it against real Jest; these pin the wiring.
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 import { createMockRegistry, isMockFunction } from '@provino/mock'
 import { resolvePolicy } from '@provino/policy'
 import type {
@@ -15,6 +16,8 @@ import { test } from 'provino'
 import { jestPolicy } from '../dialect.ts'
 import { type JestGlobalsHost, type JestModuleObject, jestModuleScope } from './globals.ts'
 import { timerHost } from './internal/test-support.ts'
+import { rootInFileRealm } from './realm-values.ts'
+import { any } from './vendor/jest-expect/asymmetricMatchers.ts'
 
 const jestMock = resolvePolicy(jestPolicy).mock
 
@@ -211,4 +214,19 @@ test('a nested isolateModules through a module’s jest throws Jest’s error', 
     message:
       'isolateModules cannot be nested inside another isolateModules or isolateModulesAsync.',
   })
+})
+
+test("a worker's boot puts back what an earlier worker's realm files re-rooted, and holds no file's context", () => {
+  // An earlier worker in this process (an inline run's `realm` project) left its last file's realm.
+  const realm = runInNewContext('globalThis') as typeof globalThis
+  const injected = Object.assign((): void => {}, { each: (): void => {} })
+  rootInFileRealm(() => ({ test: injected }))(realm)
+  assert.ok(any(Number) instanceof realm.Object)
+  assert.ok(injected instanceof realm.Function)
+  // The next worker, a `registry` one, boots.
+  setUp()
+  assert.ok(any(Number) instanceof Object)
+  assert.ok(!(any(Number) instanceof realm.Object))
+  assert.ok(injected instanceof Function)
+  assert.ok(injected.each instanceof Function)
 })

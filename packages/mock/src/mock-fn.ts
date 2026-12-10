@@ -278,7 +278,8 @@ class MockSlot implements DirtyMock {
     if (parent === null && !this.chained) return
     const own = (this.fn as MockFn).prototype as object | null | undefined
     if (own === null || own === undefined) return
-    const target = parent ?? Object.prototype
+    // Back to the default parent: the realm's `Object.prototype` for a mock moved into one.
+    const target = parent ?? REHOMED_OBJECT_PROTOTYPES.get(this.fn as MockFn) ?? Object.prototype
     if (own !== target && Object.getPrototypeOf(own) !== target) {
       Object.setPrototypeOf(own, target)
     }
@@ -893,6 +894,52 @@ function layoutOf(policy: MockPolicy): Layout {
     LAYOUTS.set(policy, layout)
   }
   return layout
+}
+
+/** The mock functions' frozen prototype with another realm's `Function.prototype` as its parent, by that prototype. */
+const REALM_LAYOUTS = new WeakMap<object, object>()
+
+/**
+ * The `Object.prototype` of the realm each moved mock function belongs to (`rehomeMockFunction`),
+ * by the function: `syncPrototype` chains its `prototype` back to it when no implementation has
+ * one. Off the slot, so a mock's creation pays nothing for it.
+ */
+const REHOMED_OBJECT_PROTOTYPES = new WeakMap<object, object>()
+
+/**
+ * The mock functions' frozen prototype (`buildLayout`'s methods, the same functions) with
+ * `functionPrototype`, another realm's `Function.prototype`, as its parent: made once per realm.
+ * @internal
+ */
+export function realmMockPrototype(functionPrototype: object): object {
+  let moved = REALM_LAYOUTS.get(functionPrototype)
+  if (moved === undefined) {
+    moved = Object.freeze(Object.create(functionPrototype, PROTOTYPE_DESCRIPTORS) as object)
+    REALM_LAYOUTS.set(functionPrototype, moved)
+  }
+  return moved
+}
+
+/**
+ * Moves a mock function into another realm as far as its prototype chain goes: its methods'
+ * prototype becomes `mockPrototype` (`realmMockPrototype` of that realm), and its `prototype`
+ * object (what a construction's instance inherits) gets that realm's `Object.prototype`, so
+ * `mock instanceof Function` and an instance's `instanceof Object` hold there, as for a jest-mock
+ * mock made with the environment's `Function`. Only an automock of a module another realm
+ * evaluated asks for it.
+ * @internal
+ */
+export function rehomeMockFunction(
+  fn: UnknownFunction,
+  mockPrototype: object,
+  objectPrototype: object,
+): void {
+  Object.setPrototypeOf(fn, mockPrototype)
+  REHOMED_OBJECT_PROTOTYPES.set(fn, objectPrototype)
+  const own: unknown = Reflect.get(fn, 'prototype')
+  if (typeof own === 'object' && own !== null && Object.getPrototypeOf(own) === Object.prototype) {
+    Object.setPrototypeOf(own, objectPrototype)
+  }
 }
 
 const STATIC_PROPERTIES_SKIPPED: ReadonlySet<PropertyKey> = new Set<PropertyKey>([

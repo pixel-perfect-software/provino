@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file on jest-environment-node: what the test's global is. `globals.txt` holds whether `global` is `globalThis`; whether `Buffer`, `ArrayBuffer` and `Uint8Array` are the main context's (read through `vm.runInThisContext`) and whether `Array`, `Object`, `Error`, `Promise` and `Function` are not; that `process` and the timers are the main context's own functions; `Error.stackTraceLimit` in the test and in the main context; the `Symbol.dispose` keys; the global's prototype and tag; and, for a fixed list of names present on every supported Node, what kind of property each is on the global when the test reads it (data or accessor, writable, configurable, enumerable). Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:globals.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

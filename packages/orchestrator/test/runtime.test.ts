@@ -495,6 +495,23 @@ describe('the globals', () => {
     )
   })
 
+  it('get no file realm off the realm tier: the realm is null and no file is told', async () => {
+    const p = await project({
+      'a.test.js':
+        "test('a', () => { __trace.push('realm ' + fileRealm(globalThis) + ' heard ' + globalThis.__heardRealm) })",
+    })
+    const config = runtimeConfig(p.dir)
+    for (const isolation of ['registry', 'none'] as const) {
+      const trace: string[] = []
+      await runJobs({ config, isolation, trace, jobs: [runtimeJob(config, p.path('a.test.js'))] })
+      assert.deepEqual(
+        trace.filter((step) => step.startsWith('realm')),
+        ['realm null heard undefined'],
+        isolation,
+      )
+    }
+  })
+
   it('are not installed when the policy injects none, and the factory never runs', async () => {
     const p = await project({
       'a.test.js': "__trace.push('describe is ' + typeof describe)",
@@ -1282,7 +1299,7 @@ describe('a config the worker cannot use', () => {
 })
 
 describe('isolation tiers', () => {
-  it('"realm" is LOADER_NOT_IMPLEMENTED on the file, with nothing set up', async () => {
+  it('"realm" refuses an environment with no context realm (ORCH_BAD_ENVIRONMENT) on each file, with nothing set up', async () => {
     const p = await project({ 'a.test.js': '', 'b.test.js': '' })
     const config = runtimeConfig(p.dir)
     const trace: string[] = []
@@ -1290,7 +1307,7 @@ describe('isolation tiers', () => {
     const run = await runJobs({ config, isolation: 'realm', trace, jobs })
     assert.deepEqual(
       eventsOf(run.events, 'unhandled-error').map((event) => [event.ownerId, event.error.code]),
-      jobs.map((job) => [job.fileId, 'LOADER_NOT_IMPLEMENTED']),
+      jobs.map((job) => [job.fileId, 'ORCH_BAD_ENVIRONMENT']),
     )
     assert.equal(run.done.length, 2)
     assert.deepEqual(

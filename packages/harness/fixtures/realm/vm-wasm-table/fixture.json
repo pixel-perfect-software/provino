@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file: WebAssembly in the main context, reached through `vm.runInThisContext` (`vm-wasm-table.txt`). A hand-written module exports a function (`f`, which returns 42) and a one-entry table holding it (`t`). Code run there checks an exported function and a table entry as its `Function`, a new `WebAssembly.Table`, a memory's buffer and a subclass of `ArrayBuffer` as its `ArrayBuffer`, and a primitive as none; the test checks which of the main context's constructors are its own, a buffer made there as its `ArrayBuffer`, and an exported function as its `Function`. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:vm-wasm-table.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

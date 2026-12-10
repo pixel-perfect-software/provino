@@ -194,7 +194,12 @@ export interface TransformLookup {
  */
 export interface CoverageCollector {
   start(): Promise<void>
-  take(testFile?: string): Promise<RawCoverage>
+  /**
+   * What the modules counted since the last take. `global` is where an instrumented module keeps
+   * its counters: the file's own global at the isolation tier `realm` (each file's modules run in
+   * its vm context); absent, the worker's `globalThis`.
+   */
+  take(testFile?: string, global?: object): Promise<RawCoverage>
   stop(): Promise<void>
 }
 

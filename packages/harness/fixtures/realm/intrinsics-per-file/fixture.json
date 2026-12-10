@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), two files on one worker. Each file's test first checks what another file left (a non-enumerable `Array.prototype` key; `Math.random` as a mock, from a spy a test left unrestored and one a callback made after its file ended), then leaves the same: the files are alike, so the order they run in changes nothing. Each file has its own context, so neither sees the other's (`first.txt`, `second.txt`). Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:first.txt", "file:second.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

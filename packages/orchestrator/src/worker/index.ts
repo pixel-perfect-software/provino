@@ -1,3 +1,5 @@
+// The environment a `realm` file runs on is `@provino/types`' own, named here as it was.
+export type { FileRealmEnvironment } from '@provino/types'
 export {
   type ConsoleCapture,
   type ConsoleCaptureOptions,

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import worker from 'node:process'
 import { test } from 'node:test'
+import { runInContext } from 'node:vm'
 import type { EnvironmentInstance, EnvironmentSetupContext } from '@provino/types'
 import { nodeEnvironment } from './index.ts'
 
@@ -137,10 +138,9 @@ function roundTrip(
   return { before: orderBefore, after: orderAfter }
 }
 
-test('the environment is the node one, in the worker realm only', () => {
+test('the environment is the node one, in the worker and context realms', () => {
   assert.equal(nodeEnvironment.name, 'node')
-  assert.deepEqual(nodeEnvironment.realms, ['worker'])
-  assert.equal(nodeEnvironment.prepare, undefined)
+  assert.deepEqual(nodeEnvironment.realms, ['worker', 'context'])
 })
 
 test('a new string key and a new symbol key are removed', () => {
@@ -469,9 +469,9 @@ test('a file-scoped environment does not see the previous file leave anything be
   })
 })
 
-test('the context realm is refused with a coded error', () => {
+test('an unknown realm is refused with a coded error', () => {
   assert.throws(
-    () => nodeEnvironment.setup({ ...context, realm: 'context' }, undefined),
+    () => nodeEnvironment.setup({ ...context, realm: 'elsewhere' as never }, undefined),
     (error) =>
       error instanceof Error && 'code' in error && error.code === 'ENV_NODE_REALM_UNSUPPORTED',
   )
@@ -591,4 +591,69 @@ test('shared, or no processObject: the file sees the worker’s own process', ()
       instance.teardown()
     }
   }
+})
+
+// Realm `context`: a vm context populated as jest-environment-node 30.5.2 populates its own.
+// Recorded: `realm/node-context-globals` (held by `provino`'s `jest-realm.test.ts`)
+const contextSetup = { ...context, realm: 'context' } as const
+
+function setUpContext(
+  setup: EnvironmentSetupContext<Record<string, never>>,
+  prepared?: unknown,
+): EnvironmentInstance {
+  return nodeEnvironment.setup(setup, prepared) as EnvironmentInstance
+}
+
+test('context: a context of its own, with the worker’s globals read through', () => {
+  const a = setUpContext(contextSetup, nodeEnvironment.prepare?.({}))
+  const b = setUpContext(contextSetup, undefined)
+  assert.ok(a.context !== undefined && b.context !== undefined)
+  assert.notEqual(a.context, b.context)
+  assert.notEqual(a.global, globalThis)
+  assert.equal(runInContext('this', a.context), a.global)
+  const g = a.global as Record<string, unknown>
+  // The built-ins are the context's own; Node's own globals read through to the worker's.
+  assert.notEqual(g.Array, Array)
+  assert.notEqual(g.Error, Error)
+  assert.equal(g.setTimeout, globalThis.setTimeout)
+  assert.equal(g.URL, URL)
+  assert.equal(g.global, a.global)
+  assert.equal(g.Buffer, Buffer)
+  assert.equal(g.ArrayBuffer, ArrayBuffer)
+  assert.equal(g.Uint8Array, Uint8Array)
+  assert.equal(g.console, console)
+  assert.equal(a.teardown(), undefined)
+})
+
+test('context: a write stays in the context, and the worker’s global is untouched', () => {
+  const before = properties()
+  const instance = setUpContext(contextSetup, undefined)
+  const g = instance.global as Record<string, unknown>
+  g.addedByFile = 1
+  g.setTimeout = 'replaced'
+  delete g.URL
+  assert.equal('addedByFile' in globalThis, false)
+  assert.equal(typeof globalThis.setTimeout, 'function')
+  assert.equal(typeof URL, 'function')
+  assert.equal(instance.teardown(), undefined)
+  const after = properties()
+  assert.deepEqual([...after.keys()], [...before.keys()])
+  for (const [key, descriptor] of before) assert.deepEqual(after.get(key), descriptor, String(key))
+})
+
+test('context: the denied names are not carried, and per-file process is a copy', () => {
+  const instance = setUpContext({ ...contextSetup, processObject: 'per-file' }, undefined)
+  const g = instance.global as Record<string, unknown>
+  for (const key of ['GLOBAL', 'root', 'jest-symbol-do-not-touch']) assert.equal(key in g, false)
+  assert.notEqual(g.process, worker)
+  const shared = setUpContext(contextSetup, undefined)
+  assert.equal((shared.global as Record<string, unknown>).process, worker)
+  assert.equal(globalThis.process, worker)
+})
+
+test('context: Symbol.asyncDispose and dispose are Node’s registered symbols', () => {
+  const instance = setUpContext(contextSetup, undefined)
+  const symbol = (instance.global as unknown as { Symbol: SymbolConstructor }).Symbol
+  assert.equal(symbol.asyncDispose, Symbol.asyncDispose)
+  assert.equal(symbol.dispose, Symbol.dispose)
 })

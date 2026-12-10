@@ -48,8 +48,9 @@ function reset(live: {
 }
 
 /**
- * A collector over the worker's `__coverage__`. `take(testFile)` returns what the instrumented
- * modules counted since the last take and starts them at zero again; a file the take finds
+ * A collector over the worker's `__coverage__` (or the one on the `global` a take is given: a
+ * `realm` file's own). `take(testFile, global)` returns what the instrumented modules counted since
+ * the last take and starts them at zero again; a file the take finds
  * untouched, whose maps went out before, is left out. The first take of a file carries its maps.
  * @public
  */
@@ -58,9 +59,9 @@ export function createIstanbulCollector(options: IstanbulCollectorOptions): Cove
   const interner = createMapInterner()
   return {
     start: () => Promise.resolve(),
-    take(testFile) {
-      const global: Record<string, unknown> = globalThis as unknown as Record<string, unknown>
-      const live: unknown = global[variable]
+    take(testFile, global = globalThis) {
+      // The file's own global at the `realm` tier, whose modules write their counters there.
+      const live: unknown = Reflect.get(global, variable)
       const data: Record<string, unknown> = {}
       if (typeof live === 'object' && live !== null) {
         for (const [path, entry] of Object.entries(live)) {

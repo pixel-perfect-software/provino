@@ -26,9 +26,14 @@ import type {
   ResolveKind,
   SharedModule,
 } from '@provino/types'
-import { LoaderError, ModuleNotFoundError } from '../errors.ts'
+import { LoaderError, ModuleNotFoundError, type RequireEsmError } from '../errors.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
-import { claimedLoad, demoteOnParseFailure, isClaimedUserModule } from './claims.ts'
+import {
+  claimedLoad,
+  demoteOnParseFailure,
+  isClaimedUserModule,
+  isTakenByTransform,
+} from './claims.ts'
 import { edgeConditions, runsAsEsm } from './edge-kind.ts'
 import {
   claimedReach,
@@ -48,6 +53,14 @@ import { loaderMessage } from './messages.ts'
 import { MODULE_BUILTIN_ID, registryModuleClass } from './module-builtin.ts'
 import { urlOf } from './module-id.ts'
 import { withNodeLoader } from './node-loader.ts'
+import {
+  type ContextReader,
+  contextImport,
+  contextRunner,
+  jsonFor,
+  runInThisRealm,
+  type WrapperRunner,
+} from './realm.ts'
 import {
   type Compiled,
   compile,
@@ -236,6 +249,31 @@ function sharedModuleOf(id: ModuleId, instance: Instance): SharedModule {
     : { id, exports: instance.module.exports, esm: false, reexports: NO_REEXPORTS }
 }
 
+/**
+ * The dialect's `require-esm` error for a `node_modules` file a `realm` registry inlines though no
+ * transform takes it, when it has ES module syntax (`requireEsmError`'s conditions); `undefined`
+ * for any other file, which the worker then remembers (`Records.untransformedRunnable`).
+ * jest-runtime evaluates such a file in the test's context as written, as CommonJS, and its
+ * `CjsLoader` turns the `SyntaxError` into `Must use import to load ES Module`; the registry would
+ * otherwise strip and run it (`cli/transform-node-modules-ignored`).
+ */
+function untransformedEsm(state: Records, path: string): RequireEsmError | undefined {
+  if (state.untransformedRunnable.has(path)) return undefined
+  const error = requireEsmError(
+    state.options,
+    state.edgeKinds,
+    path,
+    new SyntaxError('Cannot use import statement outside a module'),
+  )
+  if (error === undefined) state.untransformedRunnable.add(path)
+  return error
+}
+
+/** An `import` of `target` that loads it as an ES module when it runs as one itself (a runner's load). */
+function importerOfItself(target: Found): string | null {
+  return target.kind === 'external' ? target.path : null
+}
+
 /** A `require()` of something that can only be loaded asynchronously. */
 function requireError(what: string, why: string): LoaderError {
   return new LoaderError('ERR_REQUIRE_ASYNC_MODULE', `require() cannot load ${what}: ${why}`)
@@ -347,9 +385,18 @@ export class Registry {
   readonly #ownsModuleBuiltin: boolean
   /** That class, made on the first edge that asks for it. */
   #moduleClass: object | undefined
+  /**
+   * The `realm` tier's context reader (`FileRegistryOptions.context`), or `null` for a registry
+   * that evaluates in the worker's own realm (`registry`, `none`).
+   */
+  readonly #realm: ContextReader | null
+  /** How each wrapper script runs, chosen once: in the file's context under `realm`, else here. */
+  readonly #run: WrapperRunner
 
-  constructor(state: Records, sharedAcrossFiles = false) {
+  constructor(state: Records, sharedAcrossFiles = false, realm: ContextReader | null = null) {
     this.#state = state
+    this.#realm = realm
+    this.#run = realm === null ? runInThisRealm : contextRunner(realm)
     const policy = state.options.policy
     this.#awaitFactory = policy.awaitFactory
     this.#settlesSync = policy.awaitFactory && policy.syncMocks === 'settle'
@@ -358,7 +405,10 @@ export class Registry {
     this.#ownsModuleRequire = policy.moduleRequire === 'own'
     this.#ownsModuleBuiltin = policy.moduleBuiltin === 'registry'
     this.#maps = [new Map()]
-    this.#reevaluates = reevaluatesExternals(state.options.policy) && !sharedAcrossFiles
+    // Under `realm` every evaluable external is the file's own from its first load
+    // (`#freshExternals`): there is nothing for D127's watch to learn.
+    this.#reevaluates =
+      reevaluatesExternals(state.options.policy) && !sharedAcrossFiles && realm === null
     this.#resetReaches = policy.resetReachesExternals && !sharedAcrossFiles
     this.#freshWrappers = !sharedAcrossFiles
     this.#firstLoad = this.#reevaluates ? (path) => this.#watchedFirstLoad(path) : undefined
@@ -603,10 +653,9 @@ export class Registry {
   ): Promise<object> {
     const host = this.#state.host
     if (host !== null) await prepareHosted(this.#state, host, specifier, importer, true)
-    const target = this.#maybeInline(
-      resolveRunnerTarget(this.#state, specifier, importer, 'import'),
-      true,
-    )
+    const resolved = resolveRunnerTarget(this.#state, specifier, importer, 'import')
+    // Loaded as an ES module when it runs as one itself, as jest-runtime loads a setup or test file.
+    const target = this.#maybeInline(resolved, true, importerOfItself(resolved))
     if (target.kind !== 'user') return this.#externalAsync(target)
     // An entry the file asked for: no edge of another module leads to it.
     this.#touched?.add(target.id)
@@ -654,7 +703,7 @@ export class Registry {
     }
     if (mocked !== REAL) return (await this.#settleFor(mocked, specifier, 'async')) as object
     this.#noteRuntimeLoad(importer, target)
-    const found = this.#maybeInline(target as Found)
+    const found = this.#maybeInline(target as Found, false, importer)
     if (found.kind !== 'user') return this.#externalAsync(found)
     this.#noteLoad(importer, found.id)
     const record = recordFor(this.#state, found.id, false)
@@ -695,7 +744,7 @@ export class Registry {
     const target = this.#targetOf(record, specifier, 'import')
     const mocked = this.#mockOf(target, specifier, record.path, 'esm', mode === 'sync')
     if (mocked !== REAL) return this.#settleFor(mocked, specifier, mode)
-    const found = this.#maybeInline(target as Found)
+    const found = this.#maybeInline(target as Found, false, record.path)
     if (found.kind !== 'user') return this.#externalImport(found)
     // Linked ahead, unless an edge inlined it just now.
     const dep = this.#state.records.get(found.id) ?? this.#linkNow(found.id)
@@ -707,7 +756,7 @@ export class Registry {
     const target = resolveOrMissing(this.#state, specifier, record.path, 'import')
     const mocked = this.#mockOf(target, specifier, record.path, 'esm', true)
     if (mocked !== REAL) return this.#settleFor(mocked, specifier, 'sync')
-    const found = this.#maybeInline(target as Found)
+    const found = this.#maybeInline(target as Found, false, record.path)
     if (found.kind !== 'user') return this.#externalImport(found)
     this.#noteLoad(record.path, found.id)
     const dep = recordFor(this.#state, found.id, false)
@@ -834,14 +883,35 @@ export class Registry {
    * A claimed file Node loads (`native`) is also loaded here, the first time, so that a native load
    * Node can't parse turns it into a user module before the edge takes its route
    * (`demoteOnParseFailure`); a file that became one since it was resolved goes that way too.
+   *
+   * `importer`: the module an `import` edge is in (`null` for a `require`), which decides whether a
+   * `realm` file's untransformed ES module package is refused (`#refuseUntransformedEsm`). Asked
+   * here, after the edge's mock decision, so a mocked package is never refused.
    */
-  #maybeInline(target: Found, runner = false): Found {
+  #maybeInline(target: Found, runner = false, importer: string | null = null): Found {
     if (target.kind !== 'external') return target
     const path = target.path
-    if (this.#inlines(path, runner) || this.#loadClaimedNatively(target)) {
+    if (this.#inlines(path, runner)) {
+      // A `realm` file's inlined package that no transform takes runs as written, as in Jest.
+      if (this.#realm !== null) this.#refuseUntransformedEsm(path, importer)
       return { kind: 'user', id: toModuleId(path) }
     }
+    if (this.#loadClaimedNatively(target)) return { kind: 'user', id: toModuleId(path) }
     return target
+  }
+
+  /**
+   * Throws the `require-esm` error for an untransformed ES module a `realm` file inlines, unless an
+   * `import` edge (`importer` not `null`) from a module that runs as an ES module takes it: Jest's
+   * ESM loader runs such a package (`--experimental-vm-modules`); its `require` (a CommonJS-run
+   * module's `import` too, which its transform made one) is what fails.
+   */
+  #refuseUntransformedEsm(path: string, importer: string | null): void {
+    const claims = this.#state.claims
+    if (claims !== null && isTakenByTransform(claims, path)) return
+    if (importer !== null && runsAsEsm(this.#state.edgeKinds, importer)) return
+    const error = untransformedEsm(this.#state, path)
+    if (error !== undefined) throw error
   }
 
   /**
@@ -980,12 +1050,14 @@ export class Registry {
 
   /**
    * A builtin this file has a value of its own for: its `process` (`fileProcessOf`), the worker's outer
-   * `vm` (`outerVmOf`), or under `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
+   * `vm` (`outerVmOf`, never under `realm`), or under `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
    */
   #ownBuiltin(target: Found): object | undefined {
     const fileProcess = fileProcessOf(target, this.context)
     if (fileProcess !== undefined) return fileProcess
-    const outerVm = outerVmOf(target, this.#state)
+    // Under `realm` the file's `vm` is Node's own, whatever `vmThisContext` says: its this-context
+    // is the worker's main one, which is a realm apart from the file's.
+    const outerVm = this.#realm === null ? outerVmOf(target, this.#state) : undefined
     if (outerVm !== undefined) return outerVm
     if (!this.#ownsModuleBuiltin || target.kind !== 'builtin' || target.id !== MODULE_BUILTIN_ID) {
       return undefined
@@ -1093,6 +1165,10 @@ export class Registry {
 
   /** Whether an external is the file's own now: after a reset, and inside an isolated layer (D262). */
   #freshExternals(): boolean {
+    // Under `realm` from the first load: a package shared by the worker would read the worker's
+    // `globalThis` and hand the file worker-realm values (jest-runtime evaluates every
+    // `node_modules` package in the test file's context too).
+    if (this.#realm !== null) return true
     return this.#resetReaches && (this.#wasReset || this.#maps.length > 1)
   }
 
@@ -1101,7 +1177,10 @@ export class Registry {
    * must not load them natively first; `undefined` when there are none.
    */
   #inlinedHere(): InlinedHere | undefined {
-    return this.#freshExternals() ? this.#state.evaluable : undefined
+    if (!this.#freshExternals()) return undefined
+    // Under `realm` too: an untransformed ES module is refused as its edge is taken, after the
+    // edge's mock decision (`#maybeInline`), never as it is linked.
+    return this.#state.evaluable
   }
 
   /**
@@ -1188,7 +1267,8 @@ export class Registry {
 
   /** `moduleValue`: `require`'s view of a module that isn't ESM, not its namespace. */
   async #actualAsync(id: string, moduleValue = false): Promise<unknown> {
-    const target = this.#maybeInline(this.#actualTarget(id))
+    const actual = this.#actualTarget(id)
+    const target = this.#maybeInline(actual, false, importerOfItself(actual))
     if (target.kind !== 'user') {
       const required = this.#requireExternal(target)
       return moduleValue ? required : cjsNamespace(required, this.#interop, this.#cache)
@@ -1303,7 +1383,7 @@ export class Registry {
       if (record.format === 'json') {
         Object.defineProperty(instance.exports, 'default', {
           enumerable: true,
-          value: JSON.parse(record.source),
+          value: jsonFor(this.#realm).parse(record.source),
         })
       } else if (record.format === 'cjs') {
         const module = instance.module
@@ -1354,6 +1434,14 @@ export class Registry {
    * that has none (a Symbol) rejects the returned promise, never throws.
    */
   #importFor(record: ModuleRecord): (specifier: unknown) => Promise<object> {
+    const realm = this.#realm
+    if (realm !== null) {
+      // The promise and a ToString's `TypeError` are the file's context's own (`contextImport`),
+      // whose helper is found once per evaluation: the wrapper already runs in that context.
+      const contextual = contextImport(realm)
+      const load = (specifier: string): Promise<object> => this.importFrom(specifier, record.path)
+      return (specifier) => contextual(specifier, load)
+    }
     return async (specifier) => this.importFrom(`${specifier}`, record.path)
   }
 
@@ -1391,7 +1479,7 @@ export class Registry {
 
   /** The record's wrapper for one evaluation in `mode`, with its scope bindings applied. */
   #wrapper(record: ModuleRecord, mode: Mode): Compiled {
-    const compiled = compile(this.#state, record, mode, this.#freshWrappers)
+    const compiled = compile(this.#state, record, mode, this.#freshWrappers, this.#run)
     const scope = scopeOf(this.#state, record)
     if (scope.length === 0) return compiled
     return compiled(...this.#scopeValues(record, scope)) as Compiled

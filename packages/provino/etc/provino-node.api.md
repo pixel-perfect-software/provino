@@ -441,6 +441,7 @@ interface ExpectTable {
     readonly chain?: (actual: unknown, name: string, call: MatcherCall) => unknown;
     customAsymmetric(name: string, matcher: Matcher): CustomAsymmetricBuilder;
     readonly equals?: TesterContext["equals"];
+    readonly errorClassName?: string;
     readonly matchers: MatcherSet;
     readonly messages: ExpectTableMessages;
     readonly promiseMatchers: MatcherSet;
@@ -475,6 +476,12 @@ interface FileInfo {
     readonly project: string;
     readonly projectIndex?: number;
     readonly runPath?: string;
+}
+
+// @public
+interface FileRealmEnvironment {
+    readonly name: string;
+    readonly options: EnvironmentRef["options"];
 }
 
 // @public
@@ -575,10 +582,12 @@ interface GlobalsHost {
     readonly api: object;
     environmentTornDown(): boolean;
     readonly expect: object;
+    fileRealm?(): typeof globalThis | null;
     injectValue(key: string): unknown;
     readonly mockPolicy: MockPolicy;
     mocks(): object;
     moduleMocks(): ModuleMockRegistry;
+    onFileRealm?(listener: (global: typeof globalThis, environment: FileRealmEnvironment) => void): void;
     readonly perCallTimeouts?: "apply" | "ignore";
     registry(): FileRegistry;
     runStarted?(): boolean;

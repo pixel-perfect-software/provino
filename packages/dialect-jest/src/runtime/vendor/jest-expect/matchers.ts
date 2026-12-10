@@ -17,7 +17,8 @@ import {
   subsetEquality,
   typeEquality,
 } from '@jest/expect-utils';
-import {getType, isPrimitive} from '@jest/get-type';
+import {isPrimitive} from '@jest/get-type';
+import {getType} from '../file-realm.ts'; // provino: realm tier (patch 8)
 import type {MatcherHintOptions} from 'jest-matcher-utils';
 import {
   DIM_COLOR,

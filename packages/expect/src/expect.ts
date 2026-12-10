@@ -30,6 +30,13 @@ import type { MatcherContext } from './context.ts'
 import { equalityTesters } from './equality.ts'
 import { ExpectError } from './errors.ts'
 import { awaitable } from './internal/awaitable.ts'
+import {
+  type ExpectRealm,
+  type MatcherErrorClass,
+  namedClass,
+  realmFailures,
+  rootedIn,
+} from './internal/realm-errors.ts'
 import { framesOf, restack } from './internal/restack.ts'
 import { policyMessages } from './policy-messages.ts'
 import { createPoll, type PollTimers } from './poll.ts'
@@ -73,6 +80,22 @@ export interface CreateExpectOptions {
   readonly unawaited?: UnawaitedAssertion
   /** What `expect.poll` waits with: the file's fake clock and, in tests, a manual scheduler. */
   readonly pollTimers?: PollTimers
+  /**
+   * The built-ins of the file running now when it runs in a realm of its own (a vm context), else
+   * `null`: a failed assertion's error and its `matcherResult` are then made of that realm's
+   * `Error` and `Object`, as a runner that evaluates `expect` in each file's context makes them.
+   * Left out where files share the worker's realm, which then pays nothing for it.
+   */
+  readonly realm?: () => ExpectRealm | null
+}
+
+/**
+ * The class a failure throws in the worker's realm: `MatcherResultError`, or a subclass with the
+ * table's name (`ExpectTable.errorClassName`), made once per `expect`.
+ */
+function ownErrorClass(name: string | undefined): MatcherErrorClass {
+  if (name === undefined || name === MatcherResultError.name) return MatcherResultError
+  return namedClass(name, class extends MatcherResultError {})
 }
 
 /**
@@ -171,6 +194,36 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
   /** The table's promise forms: dialect code, so their errors are re-anchored like built-ins'. */
   const promiseForms = new WeakSet<Matcher>(Object.values(table.promiseMatchers))
 
+  /** The class a failure throws in the worker's realm. */
+  const OwnError = ownErrorClass(table.errorClassName)
+  const realmOf = options.realm
+  /** Each file realm's class (named as `OwnError` is), `Error` and `Object.prototype`. */
+  const realms = realmOf === undefined ? undefined : realmFailures(OwnError.name)
+  /** A failure's error in the worker's realm. */
+  const ownError = (message?: string): MatcherResultError => new OwnError(message)
+  /** The file's realm, `null` when it has none of its own: one read per failure or capture. */
+  const fileRealm = (): ExpectRealm | null => realmOf?.() ?? null
+  /** A failure's error, of `realm` when the file has one of its own. */
+  const newError = (message?: string, realm = fileRealm()): MatcherResultError =>
+    realm === null || realms === undefined
+      ? new OwnError(message)
+      : new (realms.of(realm).Class)(message)
+  /** An empty error whose stack starts above `above` (`capturedError`), of the file's realm. */
+  const captured = (above: Caller): MatcherResultError => {
+    const realm = fileRealm()
+    if (realm === null || realms === undefined) return capturedError(above, ownError, Error)
+    const failure = realms.of(realm)
+    return capturedError(above, () => new failure.Class(), failure.Error)
+  }
+  /** Whether `error` is a failure this `expect` made (in whichever realm). */
+  const isOwnError = (error: object): boolean =>
+    error instanceof MatcherResultError || realms?.has(error) === true
+  /** A failure's `matcherResult`, an object of the file's realm when it has one of its own. */
+  const resultOf = <T extends object>(result: T, realm = fileRealm()): T =>
+    realm === null || realms === undefined
+      ? result
+      : rootedIn(realms.of(realm).objectPrototype, result)
+
   const getState = (): MatcherState => source.current()
   /** One assertion call, into where `source.live` says `state`'s counts go now. */
   const countCall = (state: MatcherState): void => {
@@ -258,10 +311,11 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
           // The error made at the call (settled or async) takes the message; a sync failure gets
           // its own. Assigning keeps Jest's key order (`matcherResult`, then `message`).
           let error = settled?.error ?? asyncError
+          const realm = fileRealm()
           if (error) error.message = message
-          else error = anchor(new MatcherResultError(message), at)
+          else error = anchor(newError(message, realm), at)
           // The result travels with the error, so a reporter can show its own diff.
-          error.matcherResult = { ...valid, message }
+          error.matcherResult = resultOf({ ...valid, message }, realm)
           if (throws) throw error
           counts.suppressedErrors.push(error)
           return false
@@ -280,7 +334,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
           (internal || promiseForms.has(matcher)) &&
           typeof error === 'object' &&
           error !== null &&
-          !(error instanceof MatcherResultError) &&
+          !isOwnError(error) &&
           Reflect.get(error, 'name') !== 'PrettyFormatPluginError'
         ) {
           Error.captureStackTrace(error, above)
@@ -305,7 +359,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
               return callable.call(matcherContext, actual, ...args)
             })()
         if (isPromise(potentialResult)) {
-          const asyncError = capturedError(above)
+          const asyncError = captured(above)
           // The thenable's own `then`, then `catch` on what it returns, as Jest does: the number of
           // ticks before the result lands decides races with the test's end. The result is
           // checked in a callback the user's stack isn't under, so its errors anchor above it.
@@ -330,11 +384,11 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
       const state = getState()
       const actualWrapper: unknown = typeof actual === 'function' ? actual() : actual
       if (!isPromise(actualWrapper)) {
-        throw anchor(new MatcherResultError(messages.notAPromise(call, actual)), settledMatcher)
+        throw anchor(newError(messages.notAPromise(call, actual)), settledMatcher)
       }
-      const outerErr = outer ?? new MatcherResultError()
+      const outerErr = outer ?? newError()
       // Read at `.resolves`/`.rejects`, a failure reports at that read; else where the matcher was called.
-      const error = atRead ? outerErr : capturedError(settledMatcher)
+      const error = atRead ? outerErr : captured(settledMatcher)
       const wrong = (
         message: string,
         value: unknown,
@@ -383,7 +437,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         kind: 'settled',
         call,
         // Read at `.resolves`/`.rejects`, the read, as Vitest records it there.
-        error: atRead ? withFramesOf(outerErr) : capturedError(settledMatcher),
+        error: atRead ? withFramesOf(outerErr, newError()) : captured(settledMatcher),
       }
       state.pendingAsync.add(pending)
       Promise.resolve(outcome).catch(() => undefined)
@@ -421,7 +475,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
       if (atRead) {
         // Checked as it is read, where a `.rejects` of a function calls it, and the call's stack is
         // the read's.
-        outer = capturedError(get)
+        outer = captured(get)
         if (key === 'rejects' && typeof actual === 'function') actual = actual()
         if (!isPromise(actual)) {
           const call: MatcherCall = { matcherName: '', isNot: false, promise: key }
@@ -430,7 +484,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
       } else {
         // `expect()` made it for a promise or a function; another thenable gets one now, while
         // the user's line is still on the stack.
-        outer ??= capturedError(get)
+        outer ??= captured(get)
       }
       const { soft, message } = target
       return assertion({ actual, isNot: false, promise: key, outer, soft, message })
@@ -495,7 +549,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
     // read, the read makes its own.
     const outer =
       !atRead && (typeof actual === 'function' || types.isPromise(actual))
-        ? capturedError(caller)
+        ? captured(caller)
         : undefined
     if (perExpect) countCall(getState())
     return assertion({
@@ -583,7 +637,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
   /** `expect.unreachable(message)`: only on a dialect whose table words it. */
   const unreachableText = messages.unreachable?.bind(messages)
   function unreachable(message?: string): never {
-    throw anchor(new MatcherResultError(unreachableText?.(message)), unreachable)
+    throw anchor(newError(unreachableText?.(message)), unreachable)
   }
 
   const poll = policy.poll.enabled
@@ -597,11 +651,11 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
         countCall,
         inTest: () => source.current() !== source.file(),
         hasMatcher: (name) => registry.matchers[name] !== undefined,
-        capture: capturedError,
+        capture: captured,
         run: function pollTry(name, isNot, value, args, state) {
           const matcher = registry.matchers[name]
           if (matcher === undefined) throw new TypeError(`${name} is not a matcher`)
-          const error = capturedError(pollTry)
+          const error = captured(pollTry)
           return makeThrowingMatcher(
             name,
             matcher,
@@ -711,31 +765,35 @@ function anchor<E>(error: E, above: Caller): E {
 }
 
 /**
- * An empty `MatcherResultError` whose stack starts above `above`. The constructor's own stack is
- * switched off, since `captureStackTrace` replaces it anyway: on `expect(fn)`, `expect(promise)` and
- * every `.resolves`/`.rejects` call that halves the cost. The header is still taken lazily, so a
+ * An empty error from `make` whose stack starts above `above`. The constructor's own stack is
+ * switched off (through `base`, the `Error` whose limit the constructor reads), since
+ * `captureStackTrace` replaces it anyway: on `expect(fn)`, `expect(promise)` and every
+ * `.resolves`/`.rejects` call that halves the cost. The header is still taken lazily, so a
  * message set later shows in it.
  */
-function capturedError(above: Caller): MatcherResultError {
-  if (!Object.hasOwn(Error, 'stackTraceLimit')) return anchor(new MatcherResultError(), above)
-  const limit = Error.stackTraceLimit
-  Error.stackTraceLimit = 0
+function capturedError(
+  above: Caller,
+  make: () => MatcherResultError,
+  base: ErrorConstructor,
+): MatcherResultError {
+  if (!Object.hasOwn(base, 'stackTraceLimit')) return anchor(make(), above)
+  const limit = base.stackTraceLimit
+  base.stackTraceLimit = 0
   let error: MatcherResultError
   try {
-    error = new MatcherResultError()
+    error = make()
   } finally {
-    Error.stackTraceLimit = limit
+    base.stackTraceLimit = limit
   }
   Error.captureStackTrace(error, above)
   return error
 }
 
 /**
- * A new error with `captured`'s frames, whose header reads its own message when the stack is read:
- * a message set later (the end-of-test check words an unawaited assertion) still shows.
+ * `error` (new) with `captured`'s frames, whose header reads its own message when the stack is
+ * read: a message set later (the end-of-test check words an unawaited assertion) still shows.
  */
-function withFramesOf(captured: Error): MatcherResultError {
-  const error = new MatcherResultError()
+function withFramesOf(captured: Error, error: MatcherResultError): MatcherResultError {
   // Taken when the stack is first read: an unawaited assertion nobody reports costs no string.
   let frames: string | undefined
   let set: string | undefined

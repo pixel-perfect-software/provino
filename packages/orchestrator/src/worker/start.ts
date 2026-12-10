@@ -25,6 +25,7 @@ import {
   type WritableLike,
 } from './console.ts'
 import { memoryAfterFile, usedHeapBytes } from './internal/memory.ts'
+import { fileTierOf } from './internal/runtime/tier.ts'
 import { createPacker, type Packer, type PackerOptions } from './packer.ts'
 import { flushStdio } from './stdio.ts'
 import { NativeAbortController, nextMacrotask } from './timers.ts'
@@ -392,12 +393,18 @@ export function startWorker(
         // reporters write to them.
         const inBand = init.captureConsole === true
         const streams = options.console?.streams ?? (inBand ? discardedStreams() : undefined)
-        const global = options.console?.global ?? (inBand || init.key.pool !== 'inline')
+        // A fork, a thread or a run in band captures: its stream writes become console events.
+        const captures = options.console?.global ?? (inBand || init.key.pool !== 'inline')
+        // A `realm` file's `console` is its own context's (its environment installs the capture's
+        // there), so the worker's main global keeps the console it has, as Jest's main context does;
+        // its streams are still captured.
+        const global =
+          captures && (options.console?.global !== undefined || fileTierOf(init) !== 'realm')
         if (init.config.policy.orchestrator.console === 'pass-through') {
           // No capture: a file's console and stream writes go to the worker's own streams (the
           // coordinator forwards a fork's or a thread's), and no reporter hears of them.
           passedConsole = globalThis.console
-        } else if (streams !== undefined || global) {
+        } else if (streams !== undefined || captures) {
           installed = capture.install(
             streams ?? { stdout: process.stdout, stderr: process.stderr },
             global ? (globalThis as { console: Console }) : undefined,

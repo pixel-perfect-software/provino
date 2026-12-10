@@ -54,8 +54,8 @@ expectTypeOf<ConfigResolve['tsconfig']>().not.toEqualTypeOf<false | string | und
 expectTypeOf<
   'timeouts' | 'resolve' | 'environmentOptions' | 'pool' | 'maxWorkers' | 'execArgv'
 >().toExtend<ReservedConfigKey>()
-// A config's tiers are the engine's, without `realm` (not built).
-expectTypeOf<ConfigIsolationTier>().toEqualTypeOf<Exclude<IsolationTier, 'realm'>>()
+// A config's tiers are all the engine's.
+expectTypeOf<ConfigIsolationTier>().toEqualTypeOf<IsolationTier>()
 // Every key of the config is reserved but the dialects' own option keys, and so are `plugins` and
 // `alsoServe`, which a config still fails on: a new key must be listed in `ReservedConfigKey`.
 expectTypeOf<keyof ProvinoConfigInput | 'plugins' | 'alsoServe'>().toEqualTypeOf<

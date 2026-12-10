@@ -3,14 +3,17 @@
 // `jest-snapshot` (`plugins.ts`, `utils.ts` `serialize`, `index.ts`'s messages); Provino does
 // not import `jest-snapshot` at runtime (T7.12's ban), so what it needs is here and in `vendor/`.
 
-import { getType, isPrimitive } from '@jest/get-type'
+import { isPrimitive } from '@jest/get-type'
 import type {
   SnapshotMessageInfo,
   SnapshotMessages,
   SnapshotPrinter,
   SnapshotSerializeOptions,
 } from '@provino/types'
-import { format, type OptionsReceived, type Plugin, plugins } from 'pretty-format'
+import { type OptionsReceived, type Plugin, plugins } from 'pretty-format'
+// At the realm tier jest-snapshot's own copies run in the file's context, so a value's built-ins
+// are the file's: these see them too (`./vendor/file-realm.ts`).
+import { format, getType, isInstanceOf } from './vendor/file-realm.ts'
 import {
   BG_YELLOW,
   BOLD_WEIGHT,
@@ -92,7 +95,7 @@ function isLineDiffable(received: unknown): boolean {
   if (receivedType === 'date' || receivedType === 'function' || receivedType === 'regexp') {
     return false
   }
-  if (received instanceof Error) return false
+  if (isInstanceOf(received, 'Error')) return false
   return !(
     receivedType === 'object' &&
     typeof (received as { asymmetricMatch?: unknown }).asymmetricMatch === 'function'

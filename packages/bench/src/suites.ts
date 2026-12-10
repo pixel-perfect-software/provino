@@ -427,7 +427,7 @@ const RUNNER_SETUP: Readonly<
       readonly cacheKind: CacheKind
     } & (
       | { readonly config: string }
-      | { readonly configs: Readonly<Record<ProvinoIsolation, string>> }
+      | { readonly configs: Readonly<Partial<Record<ProvinoIsolation, string>>> }
     )
   >
 > = {
@@ -560,6 +560,12 @@ export function planRunner(
   const tiered = 'configs' in setup
   const isolation: IsolationMode = tiered ? tier : 'runner-default'
   const config = tiered ? setup.configs[tier] : setup.config
+  if (config === undefined) {
+    throw new BenchError(
+      'BENCH_USAGE',
+      `${runner} has no ${tier} tier (realm is the Jest dialect's: --runner provino)`,
+    )
+  }
   const bin: BinKind =
     options?.bin === 'built' && packageName === PROVINO_BIN.package ? 'built' : 'source'
   const root = suiteDir(spec, suitesRoot)

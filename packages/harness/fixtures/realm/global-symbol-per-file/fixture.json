@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), two files on one worker. Each reads a `Symbol.for` key of the global, then sets it, as a package with a process-wide singleton does; the files are alike, so the order they run in changes nothing. Each file has its own global, so neither sees the other's value, while `Symbol.for` is one registry with the main context (`first.txt`, `second.txt`). Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:first.txt", "file:second.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

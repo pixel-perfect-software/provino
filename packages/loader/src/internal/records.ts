@@ -55,6 +55,7 @@ import {
 import { loaderMessage } from './messages.ts'
 import { DATA, fileOf, HOOKED_URL } from './module-id.ts'
 import { createOuterVm, readGlobalSeed } from './outer-vm.ts'
+import type { WrapperRunner } from './realm.ts'
 import { createReevaluateState, type ReevaluateState } from './reevaluate.ts'
 import { NEVER_SOURCE } from './require-esm.ts'
 import { blankHashbang, CJS_PARAMS, CJS_WRAPPER, dataSource } from './source.ts'
@@ -235,6 +236,11 @@ export interface Records {
   readonly mapped: boolean
   /** Whether a node_modules file could be evaluated per file (`isEvaluableExternal`), built once. */
   readonly evaluable: (path: string) => boolean
+  /**
+   * The `node_modules` files a `realm` file inlined untransformed that the dialect runs as they
+   * are (no `require-esm` refusal, `Registry`'s `untransformedEsm`): read once per worker.
+   */
+  readonly untransformedRunnable: Set<string>
   /** `userEdgesOf` for this worker, built once. */
   readonly userEdges: UserEdges
   /** What the per-file set (D132) reads besides its graph, built once. */
@@ -514,6 +520,7 @@ export function createRecords(options: LoaderOptions, runtime?: RuntimeCapabilit
     assetRoot: options.policy.assetImports === 'built-in' ? assetRootOf(options.root) : null,
     claims,
     untransformed: ignoreRegExp(options.untransformedPatterns ?? []),
+    untransformedRunnable: new Set(),
     transformed: transformedBy(options.transformPatterns),
     diverging,
     mapped,
@@ -1607,15 +1614,17 @@ export function compile(
   record: ModuleRecord,
   mode: 'sync' | 'async',
   fresh: boolean,
+  run: WrapperRunner,
 ): Compiled {
   const wrapper = wrapperScript(state, record, mode)
-  if (fresh) return runWrapper(wrapper.script, record)
-  wrapper.shared ??= runWrapper(wrapper.script, record)
+  if (fresh) return runWrapper(wrapper.script, record, run)
+  wrapper.shared ??= runWrapper(wrapper.script, record, run)
   return wrapper.shared
 }
 
-function runWrapper(script: Script, record: ModuleRecord): Compiled {
-  const compiled: unknown = script.runInThisContext()
+/** One run of a wrapper script, by the registry's runner (`internal/realm.ts`): a new function. */
+function runWrapper(script: Script, record: ModuleRecord, run: WrapperRunner): Compiled {
+  const compiled: unknown = run(script)
   if (typeof compiled !== 'function')
     throw new Error(`the wrapper for ${record.path} is not a function`)
   return compiled as Compiled

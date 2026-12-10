@@ -60,7 +60,10 @@ export function createNativeLoader(options: Pick<LoaderOptions, 'root' | 'resolv
     registryOptions: FileRegistryOptions,
   ): FileRegistry {
     if (registryOptions.tier === 'realm') {
-      throw new LoaderError('LOADER_NOT_IMPLEMENTED', 'the realm tier is not implemented yet.')
+      throw new LoaderError(
+        'LOADER_NOT_IMPLEMENTED',
+        "the native engine has no realm tier: its modules are Node's own, in the worker's realm.",
+      )
     }
     // The worker builds the file's module-mock registry through the loader; nothing here asks it.
     registryOptions.moduleMocks?.({
