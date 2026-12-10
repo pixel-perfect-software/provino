@@ -258,7 +258,11 @@ export const jestNodeDialect: Dialect<'jest'> = {
 export const JEST_ENVIRONMENT_ADAPTER: {
   readonly module: string
   readonly export: 'jestEnvironment'
+  readonly realms: readonly ['context']
 } = {
   module: RUNTIME,
   export: 'jestEnvironment',
+  // The class runs a file only in its own vm context (`jestEnvironment.realms`), so config refuses
+  // it at any tier but `realm` before a worker starts.
+  realms: ['context'],
 }

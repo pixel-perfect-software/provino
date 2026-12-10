@@ -1,6 +1,6 @@
 // T8.5 end to end: each of the five Jest environment packages the brief names runs a 3-test smoke
 // file through the worker, with no source change to the package, and every test has the status
-// real Jest 30.5.2 gives it. Under `registry` (realm `context` waits for T2.8). The packages are
+// real Jest 30.5.2 gives it, at the `realm` tier (D283, D291). The packages are
 // the ones `@provino/dialect-jest` installs for its adapter smoke, linked into the project's
 // `node_modules` as pnpm would have put them.
 import assert from 'node:assert/strict'

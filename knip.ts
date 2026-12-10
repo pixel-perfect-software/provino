@@ -153,6 +153,8 @@ const config: KnipConfig = {
       ignoreDependencies: [
         'jest-environment-jsdom-29',
         'jest-fixed-jsdom',
+        'jest-environment-node',
+        '@edge-runtime/jest-environment',
         // The inline snapshot writer resolves Babel by name, from the project first (D122).
         '@babel/core',
         '@babel/generator',

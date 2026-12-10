@@ -32,7 +32,6 @@
     "test/ecosystem-image-snapshot.test.ts": 63806,
     "test/ecosystem-matchers.test.ts": 49235,
     "test/ecosystem-per-file.test.ts": 38055,
-    "test/env-docblock-none.test.ts": 8094,
     "test/env-jsdom.test.ts": 8499,
     "test/exports-coverage.test.ts": 4078,
     "test/exports-vitest.test.ts": 43,
