@@ -55,6 +55,11 @@ export interface EnvironmentPrepareContext {
    * own that an environment loads, such as a custom environment class written in TypeScript.
    */
   importProjectModule(path: string): Promise<unknown>
+  /**
+   * The realm the worker's files run in: `context` when each file gets a vm context of its own
+   * (the isolation tier `realm`). Absent: `worker`.
+   */
+  readonly realm?: EnvironmentRealm
 }
 
 /**

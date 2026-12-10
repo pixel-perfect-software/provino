@@ -25,6 +25,8 @@ export interface PreparedEnvironment {
   readonly options: EnvironmentOptions
   /** What `prepare(options)` returned: the second argument of every `setup`. */
   readonly prepared: unknown
+  /** The realm it was imported and prepared for, which every `setup` is given. */
+  readonly realm: EnvironmentRealm
 }
 
 function bad(ref: EnvironmentRef, problem: string, options?: ErrorOptions): WorkerError {
@@ -48,13 +50,13 @@ function isEnvironment(value: unknown): value is Environment<string, Environment
 
 /**
  * Imports the module `ref` names and reads its export. The export must be an `Environment` whose
- * `realms` include `realm`: `'worker'` for the `none` and `registry` tiers (the default), `'context'`
- * for the `realm` tier. Throws `ORCH_BAD_ENVIRONMENT` otherwise, naming both.
+ * `realms` include `realm`: `'worker'` for the `none` and `registry` tiers, `'context'` for the
+ * `realm` tier. Throws `ORCH_BAD_ENVIRONMENT` otherwise, naming both.
  * @internal
  */
 export async function importEnvironment(
   ref: EnvironmentRef,
-  realm: EnvironmentRealm = 'worker',
+  realm: EnvironmentRealm,
 ): Promise<Environment<string, EnvironmentOptions>> {
   let namespace: Readonly<Record<string, unknown>>
   try {
@@ -81,18 +83,22 @@ export async function importEnvironment(
 }
 
 /**
- * Loads the environment `ref` names and calls its `prepare` once (an environment that has none
- * prepares to `undefined`).
+ * Loads the environment `ref` names for `realm` and calls its `prepare` once (an environment that
+ * has none prepares to `undefined`). The context names the realm only when it is `context`.
  * @internal
  */
 export async function prepareEnvironment(
   ref: EnvironmentRef,
   context: EnvironmentPrepareContext,
-  realm: EnvironmentRealm = 'worker',
+  realm: EnvironmentRealm,
 ): Promise<PreparedEnvironment> {
   const environment = await importEnvironment(ref, realm)
-  const prepared: unknown = await environment.prepare?.(ref.options, context)
-  return { environment, options: ref.options, prepared }
+  const prepareContext: EnvironmentPrepareContext =
+    realm === 'worker'
+      ? context
+      : { importProjectModule: (path) => context.importProjectModule(path), realm }
+  const prepared: unknown = await environment.prepare?.(ref.options, prepareContext)
+  return { environment, options: ref.options, prepared, realm }
 }
 
 /**
@@ -150,16 +156,16 @@ function isInstance(value: unknown): value is EnvironmentInstance {
 }
 
 /**
- * Sets the environment up for one file (scope `file`) or for the worker (scope `worker`), and
- * checks the instance: a `global` object to install into and a `teardown` function to call.
+ * Sets the environment up for one file (scope `file`) or for the worker (scope `worker`), in the
+ * realm it was prepared for, and checks the instance: a `global` object to install into and a `teardown` function to call.
  * Throws `ORCH_BAD_ENVIRONMENT` for one without.
  * @internal
  */
 export async function setupEnvironment(
   loaded: PreparedEnvironment,
   context: Omit<EnvironmentSetupContext<EnvironmentOptions>, 'options' | 'realm'>,
-  realm: EnvironmentRealm = 'worker',
 ): Promise<EnvironmentInstance> {
+  const { realm } = loaded
   const instance = await loaded.environment.setup(
     { ...context, options: loaded.options, realm },
     loaded.prepared,

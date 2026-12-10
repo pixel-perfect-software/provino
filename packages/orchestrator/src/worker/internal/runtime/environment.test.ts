@@ -41,38 +41,53 @@ const rejects = (promise: Promise<unknown>) =>
 
 describe('importEnvironment', () => {
   it('reads the export the ref names', async () => {
-    const environment = await importEnvironment(ref(good))
+    const environment = await importEnvironment(ref(good), 'worker')
     assert.equal(environment.name, 'e')
   })
 
   it('refuses a module that cannot be imported, with the cause', async () => {
-    await assert.rejects(importEnvironment(ref('throw new Error("boom")')), (error: unknown) => {
-      assert.ok(error instanceof WorkerError && error.code === 'ORCH_BAD_ENVIRONMENT')
-      assert.equal((error.cause as Error).message, 'boom')
-      return true
-    })
+    await assert.rejects(
+      importEnvironment(ref('throw new Error("boom")'), 'worker'),
+      (error: unknown) => {
+        assert.ok(error instanceof WorkerError && error.code === 'ORCH_BAD_ENVIRONMENT')
+        assert.equal((error.cause as Error).message, 'boom')
+        return true
+      },
+    )
   })
 
   it('refuses an export that is missing or not an environment', async () => {
-    await rejects(importEnvironment(ref(good, 'other')))
-    await rejects(importEnvironment(ref('export const env = 3')))
-    await rejects(importEnvironment(ref('export const env = { name: "e", realms: ["worker"] }')))
+    await rejects(importEnvironment(ref(good, 'other'), 'worker'))
+    await rejects(importEnvironment(ref('export const env = 3'), 'worker'))
     await rejects(
-      importEnvironment(ref('export const env = { name: 1, realms: ["worker"], setup() {} }')),
+      importEnvironment(ref('export const env = { name: "e", realms: ["worker"] }'), 'worker'),
     )
     await rejects(
-      importEnvironment(ref('export const env = { name: "e", realms: "worker", setup() {} }')),
+      importEnvironment(
+        ref('export const env = { name: 1, realms: ["worker"], setup() {} }'),
+        'worker',
+      ),
+    )
+    await rejects(
+      importEnvironment(
+        ref('export const env = { name: "e", realms: "worker", setup() {} }'),
+        'worker',
+      ),
     )
     await rejects(
       importEnvironment(
         ref('export const env = { name: "e", realms: ["worker"], setup() {}, prepare: 1 }'),
+        'worker',
       ),
     )
   })
 
   it('refuses an environment without the worker realm', async () => {
     await rejects(
-      importEnvironment(ref('export const env = { name: "e", realms: ["context"], setup() {} }')),
+      importEnvironment(
+        ref('export const env = { name: "e", realms: ["context"], setup() {} }'),
+        'worker',
+      ),
     )
   })
 })
@@ -111,7 +126,7 @@ describe('the realm an environment is needed in', () => {
       console,
       signal: new AbortController().signal,
     } as const
-    await setupEnvironment({ ...loaded, environment }, setup, 'context')
+    await setupEnvironment({ ...loaded, environment }, setup)
     assert.deepEqual(seen, ['context'])
   })
 
@@ -130,19 +145,16 @@ describe('the realm an environment is needed in', () => {
       } satisfies Environment<string, EnvironmentRef['options']>,
       options: {},
       prepared: undefined,
-    }
+      realm: 'context',
+    } as const
     await assert.rejects(
-      setupEnvironment(
-        loaded,
-        {
-          scope: 'file',
-          testPath: '/t.ts',
-          pragmas: {},
-          console,
-          signal: new AbortController().signal,
-        },
-        'context',
-      ),
+      setupEnvironment(loaded, {
+        scope: 'file',
+        testPath: '/t.ts',
+        pragmas: {},
+        console,
+        signal: new AbortController().signal,
+      }),
       (error: unknown) =>
         error instanceof WorkerError &&
         error.code === 'ORCH_BAD_ENVIRONMENT' &&
@@ -167,19 +179,16 @@ describe('the realm an environment is needed in', () => {
       } satisfies Environment<string, EnvironmentRef['options']>,
       options: {},
       prepared: undefined,
-    }
+      realm: 'context',
+    } as const
     await assert.rejects(
-      setupEnvironment(
-        loaded,
-        {
-          scope: 'file',
-          testPath: '/t.ts',
-          pragmas: {},
-          console,
-          signal: new AbortController().signal,
-        },
-        'context',
-      ),
+      setupEnvironment(loaded, {
+        scope: 'file',
+        testPath: '/t.ts',
+        pragmas: {},
+        console,
+        signal: new AbortController().signal,
+      }),
       (error: unknown) =>
         error instanceof WorkerError &&
         error.code === 'ORCH_BAD_ENVIRONMENT' &&
@@ -206,7 +215,8 @@ describe('prepareEnvironment and setupEnvironment', () => {
       } satisfies Environment<string, EnvironmentRef['options']>,
       options: { a: 1 },
       prepared: { token: 1 },
-    }
+      realm: 'worker',
+    } as const
     const context = {
       scope: 'file',
       testPath: '/t.ts',
@@ -227,10 +237,11 @@ describe('prepareEnvironment and setupEnvironment', () => {
         { n: 7 },
       ),
       noModules,
+      'worker',
     )
     assert.equal(withPrepare.prepared, 7)
     assert.deepEqual(withPrepare.options, { n: 7 })
-    assert.equal((await prepareEnvironment(ref(good), noModules)).prepared, undefined)
+    assert.equal((await prepareEnvironment(ref(good), noModules, 'worker')).prepared, undefined)
   })
 
   it('hands prepare the context to load project modules with', async () => {
@@ -242,6 +253,7 @@ describe('prepareEnvironment and setupEnvironment', () => {
         'export const env = { name: "e", realms: ["worker"], setup() {}, prepare: (o, c) => c.importProjectModule("/p/env.js") }',
       ),
       context,
+      'worker',
     )
     assert.equal(prepared.prepared, 'loaded /p/env.js')
   })
@@ -269,7 +281,8 @@ describe('prepareEnvironment and setupEnvironment', () => {
         } as unknown as Environment<string, EnvironmentRef['options']>,
         options: {},
         prepared: undefined,
-      }
+        realm: 'worker',
+      } as const
       await rejects(setupEnvironment(loaded, context))
     }
   })
@@ -289,7 +302,8 @@ describe('prepareEnvironment and setupEnvironment', () => {
       } as unknown as Environment<string, EnvironmentRef['options']>,
       options: {},
       prepared: undefined,
-    }
+      realm: 'worker',
+    } as const
     await rejects(
       setupEnvironment(loaded, {
         scope: 'file',

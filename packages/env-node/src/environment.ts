@@ -48,16 +48,13 @@ export const nodeEnvironment: Environment<'node'> = {
   name: 'node',
   realms: ['worker', 'context'],
   // Once per worker, before its first file's modules load, as jest-environment-node 30.5.2 reads
-  // the global's names as the package loads (`build/index.js` L72-L78).
-  prepare(): ReadonlyMap<string, PropertyDescriptor> {
-    nodeGlobals ??= readNodeGlobals()
-    return nodeGlobals
+  // the global's names as the package loads (`build/index.js` L72-L78). Only a worker whose files
+  // get a context of their own reads them: the worker realm needs none.
+  prepare(_options, context): NodeGlobals | undefined {
+    return context?.realm === 'context' ? readNodeGlobals() : undefined
   },
   setup(context, prepared): EnvironmentInstance {
-    if (context.realm === 'context') {
-      nodeGlobals ??= readNodeGlobals()
-      return setUpContext(context, isGlobals(prepared) ? prepared : nodeGlobals)
-    }
+    if (context.realm === 'context') return setUpContext(context, globalsFor(prepared))
     if (context.realm !== 'worker') {
       throw new NodeEnvironmentError(
         'ENV_NODE_REALM_UNSUPPORTED',
@@ -79,11 +76,9 @@ export const nodeEnvironment: Environment<'node'> = {
 
 type NodeGlobals = ReadonlyMap<string, PropertyDescriptor>
 
-/** The worker's global names for a context, read once per process. */
-let nodeGlobals: NodeGlobals | undefined
-
-function isGlobals(value: unknown): value is NodeGlobals {
-  return value instanceof Map
+/** What `prepare` read for a context, or the same read now for a `setup` called without it. */
+function globalsFor(prepared: unknown): NodeGlobals {
+  return prepared instanceof Map ? prepared : readNodeGlobals()
 }
 
 // Recorded: `realm/node-context-globals` (held by `provino`'s `jest-realm.test.ts`)
