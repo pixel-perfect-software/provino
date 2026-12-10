@@ -123,7 +123,6 @@ export const vitestModulePolicy: ModulePolicy = {
   // Not recorded yet (T11.16): a test file's `require` is Node's, so `paths` are Node's.
   requireResolvePaths: 'node',
   moduleBuiltin: 'node',
-  vmThisContext: 'current',
   automockShape: 'deep',
   unmockedPathPatterns: [],
   messages: {

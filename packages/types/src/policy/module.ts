@@ -422,26 +422,6 @@ export interface ModulePolicy {
    */
   readonly moduleBuiltin: 'node' | 'registry'
   /**
-   * Where the calls of the builtin `vm` that default to the current context run, for a module the
-   * loader evaluates (`require('vm')`, `require('node:vm')` and `import` of either):
-   * `runInThisContext`, `Script#runInThisContext` and `compileFunction` without a
-   * `parsingContext`. `current`: Node's `vm` as it is, so they run in the test file's own realm.
-   * `outer`: in one context per worker, made on first use and holding the worker's Node globals as
-   * they were before any file's environment set the global, apart from the test's (its own `global`,
-   * `Array` and `process`), and kept for the worker's life, as Jest runs each test file in a
-   * context of its own and its `vm` is Node's, which reaches the process's main context. Every
-   * other member is Node's own; a `Script` the served `vm` makes is still a `vm.Script`. The
-   * context shares the worker's `Buffer`, `ArrayBuffer` and `Uint8Array`, as a Jest test context
-   * shares its main context's, and its own error classes also take the worker's errors (a failed
-   * `require`); its other intrinsics stay its own. A package Node loads itself gets Node's `vm`
-   * under both.
-   *
-   * Jest: `outer`, recorded by `module/vm-outer-context` and `module/vm-outer-context-intrinsics`
-   * (Jest 30.5.2). Vitest: `current`, not
-   * recorded yet (a test file's `vm` is Node's). Neutral: `current` (no context to make).
-   */
-  readonly vmThisContext: 'current' | 'outer'
-  /**
    * The registry's error texts, by code. Empty means the neutral text. Jest's come from
    * jest-runtime's `MockState.ts` and jest-resolve; Vitest's from `@vitest/mocker`.
    */

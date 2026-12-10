@@ -105,9 +105,6 @@ const NO_MODULES: readonly string[] = []
 /** The builtin `process`, as both of its specifiers (`process`, `node:process`) resolve. */
 const PROCESS_ID = 'node:process'
 
-/** The builtin `vm`, as both of its specifiers (`vm`, `node:vm`) resolve. */
-const VM_ID = 'node:vm'
-
 /**
  * The running file's own `process` when `target` is the builtin and the worker handed the file one
  * (`FileContext.process`); `undefined` otherwise, and the builtin is served as any other, once per
@@ -118,15 +115,6 @@ const VM_ID = 'node:vm'
 function fileProcessOf(target: Found, context: FileContext): object | undefined {
   if (target.kind !== 'builtin' || target.id !== PROCESS_ID) return undefined
   return context.process?.()
-}
-
-/**
- * The served `vm` (`Records.outerVm`, `ModulePolicy.vmThisContext: 'outer'`) when `target` is the
- * builtin; `undefined` otherwise, and Node's own serves. One object per worker.
- */
-function outerVmOf(target: Found, state: Records): object | undefined {
-  if (target.kind !== 'builtin' || target.id !== VM_ID || state.outerVm === null) return undefined
-  return state.outerVm()
 }
 
 interface Instance {
@@ -1049,16 +1037,11 @@ export class Registry {
   // ---- externals ----
 
   /**
-   * A builtin this file has a value of its own for: its `process` (`fileProcessOf`), the worker's outer
-   * `vm` (`outerVmOf`, never under `realm`), or under `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
+   * A builtin this file has a value of its own for: its `process` (`fileProcessOf`), or under `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
    */
   #ownBuiltin(target: Found): object | undefined {
     const fileProcess = fileProcessOf(target, this.context)
     if (fileProcess !== undefined) return fileProcess
-    // Under `realm` the file's `vm` is Node's own, whatever `vmThisContext` says: its this-context
-    // is the worker's main one, which is a realm apart from the file's.
-    const outerVm = this.#realm === null ? outerVmOf(target, this.#state) : undefined
-    if (outerVm !== undefined) return outerVm
     if (!this.#ownsModuleBuiltin || target.kind !== 'builtin' || target.id !== MODULE_BUILTIN_ID) {
       return undefined
     }

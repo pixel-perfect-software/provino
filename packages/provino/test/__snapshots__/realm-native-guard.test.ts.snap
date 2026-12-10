@@ -262,7 +262,6 @@ If you need to partially mock a module, you can use "importOriginal" helper insi
       "syncMocks": "refuse",
       "unmockedPathPatterns": [],
       "virtualRelative": false,
-      "vmThisContext": "current",
     },
     "orchestrator": {
       "affected": {
@@ -671,7 +670,6 @@ exports[`the native and Vitest projects resolve as before the realm tier a nativ
       "syncMocks": "settle",
       "unmockedPathPatterns": [],
       "virtualRelative": true,
-      "vmThisContext": "current",
     },
     "orchestrator": {
       "affected": {

@@ -425,12 +425,6 @@ export const jestPolicy: PolicyOverrides = {
     // loads through the test's registry (`internals/cjsRequire.ts` `CoreModuleProvider`,
     // L203-L290; `module/module-builtin-class`). Compat; Node's object is the faster option.
     moduleBuiltin: 'registry',
-    // Each test file runs in a vm context of its own (jest-environment-node), and `require('vm')` is
-    // Node's, so a this-context call runs in the worker's main context (`module/vm-outer-context`),
-    // whose `Buffer`, `ArrayBuffer` and `Uint8Array` the test's context shares and whose errors
-    // include a failed `require`'s (`module/vm-outer-context-intrinsics`). Compat; the faster
-    // option, `current`, makes no context.
-    vmThisContext: 'outer',
     // research: track-04 L314
     automockShape: 'metadata',
     // research: track-04 L316

@@ -254,17 +254,15 @@ test("a JSON module is parsed with the context's JSON", () => {
   expect(data.list.constructor).toBe(realm.Array)
 })
 
-test("the builtin vm is Node's own, whatever vmThisContext says: its this-context is the worker's", () => {
-  for (const vmThisContext of ['current', 'outer'] as const) {
-    const { root, loader } = setup({ vmThisContext })
-    const [registry, realm] = realmFile(loader, root)
-    const seen = registry.require<{ vm: object; thisContext: object; own: object }>(
-      join(root, 'vm.cjs'),
-    )
-    expect(seen.vm).toBe(createRequire(import.meta.url)('node:vm'))
-    expect(seen.thisContext).toBe(globalThis)
-    expect(seen.own).toBe(realm.global)
-  }
+test("the builtin vm is Node's own: its this-context is the worker's", () => {
+  const { root, loader } = setup()
+  const [registry, realm] = realmFile(loader, root)
+  const seen = registry.require<{ vm: object; thisContext: object; own: object }>(
+    join(root, 'vm.cjs'),
+  )
+  expect(seen.vm).toBe(createRequire(import.meta.url)('node:vm'))
+  expect(seen.thisContext).toBe(globalThis)
+  expect(seen.own).toBe(realm.global)
 })
 
 test('builtins and a .node addon stay the worker’s, shared by every file', (t) => {
