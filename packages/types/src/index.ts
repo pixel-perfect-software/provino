@@ -178,7 +178,6 @@ export type {
   ModuleMocksFactory,
   ModuleScopeNames,
   ModuleScopeValues,
-  Realm,
   RegisterMockOptions,
   SharedModule,
   SharedModules,

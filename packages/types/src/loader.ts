@@ -50,17 +50,6 @@ export type MockSpec<T = unknown> =
     }
 
 /**
- * The global realm a `realm`-tier file runs in (Track 8 supplies it).
- * @public
- */
-export interface Realm {
-  readonly global: typeof globalThis
-  /** The vm context, or `null` for the main realm. */
-  readonly context: object | null
-  dispose(): void
-}
-
-/**
  * What the loader restores and reports after each file.
  * @public
  */
@@ -464,7 +453,6 @@ export interface TierChoice {
  */
 export interface FileRegistryOptions {
   readonly tier: Exclude<IsolationTier, 'process'>
-  readonly realm?: Realm
   /**
    * The file's module-mock registry, built when the file registry is. Without one nothing is
    * mocked and `registerMock` throws `LOADER_NO_MODULE_MOCKS`. Every tier gets one per file.
