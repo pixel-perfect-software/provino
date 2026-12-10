@@ -25,6 +25,8 @@ export interface RecordedManifest {
   /** Runs before the captured one, with these arguments added (Jest's cache and history carry over). */
   /** Flags for `node` before the runner's bin (here: before the `provino` bin). */
   readonly nodeFlags?: readonly string[]
+  /** The Node majors a profile's golden is checked on (the harness's `nodeMajors`); absent: every one. */
+  readonly nodeMajors?: { readonly jest?: readonly number[] }
   /** A repository the recorder builds in the work directory: not supported by `provinoOn` yet. */
   readonly scm?: unknown
   readonly before?: readonly { readonly argv: readonly string[] }[]

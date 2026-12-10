@@ -15,7 +15,13 @@
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, it } from 'provino'
-import { assertMatchesGolden, linkEnvironments, provinoOn, WORK } from './recorded-run.ts'
+import {
+  assertMatchesGolden,
+  linkEnvironments,
+  provinoOn,
+  skippedOnThisNode,
+  WORK,
+} from './recorded-run.ts'
 
 /** A directory of this file's own under `.work/`, whose `node_modules` holds the environments. */
 const PARENT = join(WORK, 'ecosystem-per-file')
@@ -48,8 +54,11 @@ describe('packages that write the global as they load are per file (B23f), again
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 
-  it('ecosystem/msw-setup-file: a setup file’s server intercepts in both files, and passes through', async () => {
+  it('ecosystem/msw-setup-file: a setup file’s server intercepts in both files, and passes through', async (t) => {
     const id = 'ecosystem/msw-setup-file'
+    // msw 3 is ES-module only: on Node 22.15, which lacks `vm.SourceTextModule.prototype.hasAsyncGraph`
+    // that Jest's own require(esm) gate needs, Jest fails the same way, so the golden is pinned.
+    if (await skippedOnThisNode(t, id)) return
     // Before B23f the second file's unhandled fetch looped for good; the deadline ends it fast.
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT, deadlineMs: 60_000 }))
   })
