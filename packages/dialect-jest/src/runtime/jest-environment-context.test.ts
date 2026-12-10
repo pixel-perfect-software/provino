@@ -1,5 +1,5 @@
-// B31 Phase 5: the adapter's realm `context` path. Each Jest environment package runs through it in
-// a child process (`internal/environment-smoke-context.ts`): the file's global is the class's own
+// The adapter's realm `context` path. Each Jest environment package runs through it in a child
+// process (`internal/environment-smoke.ts` with `context`): the file's global is the class's own
 // context, the worker's global is neither populated nor restored, and a class with no
 // `getVmContext` fails the file with Jest's text.
 import { execFile } from 'node:child_process'
@@ -12,7 +12,7 @@ import { fromJestEnvironment } from './jest-environment.ts'
 
 const run = promisify(execFile)
 const require = createRequire(import.meta.url)
-const SMOKE = fileURLToPath(new URL('./internal/environment-smoke-context.ts', import.meta.url))
+const SMOKE = fileURLToPath(new URL('./internal/environment-smoke.ts', import.meta.url))
 
 interface Smoke {
   readonly observed: {
@@ -32,9 +32,13 @@ interface Smoke {
 }
 
 async function smoke(entry: string): Promise<Smoke> {
-  const { stdout } = await run(process.execPath, ['--conditions=provino-source', SMOKE, entry], {
-    timeout: 60_000,
-  })
+  const { stdout } = await run(
+    process.execPath,
+    ['--conditions=provino-source', SMOKE, entry, '{}', 'context'],
+    {
+      timeout: 60_000,
+    },
+  )
   return JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as Smoke
 }
 
@@ -81,7 +85,7 @@ describe('the adapter at the realm tier', () => {
     }
     const module = '/project/env-no-context.js'
     const environment = fromJestEnvironment(NoContext as never, { testEnvironment: module })
-    const context = { ...setupContext('no-context.test.js'), realm: 'context' } as const
+    const context = setupContext('no-context.test.js', {}, 'context')
     await expect(Promise.resolve(environment.setup(context, undefined))).rejects.toThrow(
       `Test environment found at "${module}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
     )
@@ -103,7 +107,7 @@ describe('the adapter at the realm tier', () => {
       }
     }
     const environment = fromJestEnvironment(Throws as never)
-    const context = { ...setupContext('throws.test.js'), realm: 'context' } as const
+    const context = setupContext('throws.test.js', {}, 'context')
     await expect(Promise.resolve(environment.setup(context, undefined))).rejects.toThrow(
       'setup failed',
     )
@@ -125,11 +129,7 @@ describe('the adapter at the realm tier', () => {
       async teardown(): Promise<void> {}
     }
     const environment = fromJestEnvironment(LogsInSetup as never)
-    const context = {
-      ...setupContext('logs.test.js'),
-      realm: 'context',
-      console: fileConsole,
-    } as const
+    const context = { ...setupContext('logs.test.js', {}, 'context'), console: fileConsole }
     const instance = await environment.setup(context, undefined)
     expect(lines).toEqual(['set up'])
     expect(Reflect.get(instance.global, 'console')).toBe(fileConsole)

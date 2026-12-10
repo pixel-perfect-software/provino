@@ -1,4 +1,4 @@
-// The tier a worker's files run at, fixed once per worker as it starts (B31): `process` is the
+// The tier a worker's files run at, fixed once per worker as it starts: `process` is the
 // pool's business (a worker per file), and its one file runs as `registry`, or as `realm` when its
 // project's tier is `realm` (`WorkerInit.processFileTier`). `none` and `registry` are read here
 // once; no file asks again.
