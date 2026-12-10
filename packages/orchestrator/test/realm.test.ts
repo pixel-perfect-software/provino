@@ -256,7 +256,7 @@ describe('the realm tier', () => {
     const config = realmConfig(p.dir)
     const jobs = ['a', 'b'].map((name) => ({
       ...runtimeJob(config, p.path(`${name}.test.js`)),
-      detectLeaks: true,
+      detectLeaks: true as const,
     }))
     const run = await runJobs({ pool: 'forks', config, isolation: 'realm', jobs })
     assert.deepEqual(
