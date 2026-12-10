@@ -594,7 +594,7 @@ test('shared, or no processObject: the file sees the worker’s own process', ()
 })
 
 // Realm `context`: a vm context populated as jest-environment-node 30.5.2 populates its own.
-// unverified: realm/node-context-globals
+// Recorded: `realm/node-context-globals` (held by `provino`'s `jest-realm.test.ts`)
 const contextSetup = { ...context, realm: 'context' } as const
 
 function setUpContext(

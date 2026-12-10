@@ -348,7 +348,8 @@ function isOwnWindow(global: object): boolean {
  * Node scheduling or fetch, carried keys or window-timer tracking (a window's `close()` cancels
  * its own timers, as in Jest). The class's `teardown` ends the context.
  */
-// unverified: realm/node-context-globals
+// Recorded: `realm/no-vm-context` (a class run through this path, held by `provino`'s
+// `jest-realm.test.ts`); the classes' own globals are theirs.
 async function setUpJestRealm(
   context: EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>,
   EnvironmentClass: JestEnvironmentClass,

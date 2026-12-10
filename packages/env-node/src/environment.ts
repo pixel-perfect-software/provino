@@ -86,7 +86,7 @@ function isGlobals(value: unknown): value is NodeGlobals {
   return value instanceof Map
 }
 
-// unverified: realm/node-context-globals
+// Recorded: `realm/node-context-globals` (held by `provino`'s `jest-realm.test.ts`)
 /** What jest-environment-node 30.5.2 leaves out of a context (`denyList`, `build/index.js` L64-L66). */
 const DENY_LIST: ReadonlySet<string> = new Set([
   'GLOBAL',
@@ -99,11 +99,11 @@ const DENY_LIST: ReadonlySet<string> = new Set([
   'jest-symbol-do-not-touch',
 ])
 
-// unverified: realm/node-context-globals
+// Recorded: `realm/node-context-globals` (held by `provino`'s `jest-realm.test.ts`)
 /** Web Storage (Node 25+): passed through, never cached (`build/index.js` L67-L71, L122-L135). */
 const STORAGE_GLOBALS: ReadonlySet<string> = new Set(['localStorage', 'sessionStorage'])
 
-// unverified: realm/node-context-globals
+// Recorded: `realm/node-context-globals` (held by `provino`'s `jest-realm.test.ts`)
 /** `build/index.js` L72-L78: every own name of the global but the denied ones, with its descriptor. */
 function readNodeGlobals(): NodeGlobals {
   const globals = new Map<string, PropertyDescriptor>()
