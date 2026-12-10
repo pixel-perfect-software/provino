@@ -9,26 +9,41 @@
 // context's `JSON`, and the builtin `vm` is Node's own.
 import type { Context, Script } from 'node:vm'
 import { runInContext } from 'node:vm'
+import { LoaderError } from '../errors.ts'
 
 /** How a registry runs a record's wrapper script, chosen once per registry. */
 export type WrapperRunner = (script: Script) => unknown
 
-/** The worker's own realm: `registry` and `none`, and a `realm` file whose context isn't made yet. */
+/** The worker's own realm: `registry` and `none`. */
 export const runInThisRealm: WrapperRunner = (script) => script.runInThisContext()
 
 /** The file's context reader (`FileRegistryOptions.context`), read at each evaluation. */
 export type ContextReader = () => Context | undefined
 
 /**
+ * The context `context` answers now. A `realm` file's module never falls back to the worker's own
+ * realm: one evaluated there would hand the file the worker's built-ins, so an evaluation before
+ * the environment made the context (or after its reader let go of it) throws
+ * `LOADER_NO_REALM_CONTEXT`.
+ */
+export function currentContext(context: ContextReader): Context {
+  const current = context()
+  if (current === undefined) {
+    throw new LoaderError(
+      'LOADER_NO_REALM_CONTEXT',
+      "a module of a file at the isolation tier 'realm' was evaluated while the file has no vm context: its environment makes the context before any of the file's modules runs",
+    )
+  }
+  return current
+}
+
+/**
  * Runs each script in the context `context` answers at that evaluation (the environment makes it
- * after the registry exists, as with the per-file `process`); while it answers `undefined`, in the
- * worker's own realm.
+ * after the registry exists, as with the per-file `process`); `currentContext` throws while there is
+ * none.
  */
 export function contextRunner(context: ContextReader): WrapperRunner {
-  return (script) => {
-    const current = context()
-    return current === undefined ? script.runInThisContext() : script.runInContext(current)
-  }
+  return (script) => script.runInContext(currentContext(context))
 }
 
 /** Each context's own `JSON`, read once. */
@@ -37,11 +52,11 @@ const contextJsons = new WeakMap<Context, JSON>()
 /**
  * The `JSON` a JSON module is parsed with: the context's own (jest-runtime's `requireModule` parses
  * with the environment global's `JSON`), so its objects and arrays are the file's; the worker's
- * `JSON` without a context.
+ * `JSON` outside the `realm` tier.
  */
 export function jsonFor(context: ContextReader | null): JSON {
-  const current = context?.()
-  if (current === undefined) return JSON
+  if (context === null) return JSON
+  const current = currentContext(context)
   let json = contextJsons.get(current)
   if (json === undefined) {
     json = runInContext('JSON', current) as JSON

@@ -157,7 +157,7 @@ test('a registry registry still evaluates in the worker realm', () => {
   expect(pkg.list.constructor).toBe(Array)
 })
 
-test('a realm registry whose context is not made yet evaluates in the worker realm', () => {
+test('a realm registry whose context is not made yet refuses to evaluate, never in the worker realm', () => {
   const { root, loader } = setup()
   let context: Context | undefined
   const registry = loader.createFileRegistry(join(root, 'a.test.ts'), {
@@ -167,7 +167,13 @@ test('a realm registry whose context is not made yet evaluates in the worker rea
   onTestFinished(() => {
     registry.dispose()
   })
-  expect(registry.require<Values>(join(root, 'values.cjs')).list.constructor).toBe(Array)
+  expect(() => registry.require(join(root, 'values.cjs'))).toThrow(
+    expect.objectContaining({ code: 'LOADER_NO_REALM_CONTEXT' }),
+  )
+  // A JSON module too: it would be parsed with the worker's `JSON`.
+  expect(() => registry.require(join(root, 'data.json'))).toThrow(
+    expect.objectContaining({ code: 'LOADER_NO_REALM_CONTEXT' }),
+  )
   context = createContext()
   // Read at each evaluation: a module evaluated once the context exists is the context's.
   const later = registry.require<{ list: unknown[] }>(join(root, 'uses-pkg.cjs'))

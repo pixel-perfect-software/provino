@@ -63,7 +63,14 @@ export const createLoader: CreateLoader = (options) => {
     // what another worker of this process learned, whose evaluation Node holds.
     if (reevaluates) adoptLearnedInProcess(state.reevaluate, state.evaluable)
     promoteLearned(state.reevaluate)
-    // A `realm` registry runs each wrapper in the file's context, read at each evaluation.
+    // A `realm` registry runs each wrapper in the file's context, read at each evaluation. It has
+    // no fallback to the worker's realm: without a reader it can't run a module at all.
+    if (registryOptions.tier === 'realm' && registryOptions.context === undefined) {
+      throw new LoaderError(
+        'LOADER_NO_REALM_CONTEXT',
+        `${testFile}: a file registry at the isolation tier 'realm' needs the file's vm context (FileRegistryOptions.context)`,
+      )
+    }
     const registry =
       registryOptions.tier === 'none'
         ? shared

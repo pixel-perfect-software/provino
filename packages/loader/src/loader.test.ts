@@ -689,10 +689,11 @@ test('failures are per file and coded', async () => {
   await assert.rejects(registry.import(join(root, 'missing.test.ts')), {
     code: 'ERR_MODULE_NOT_FOUND',
   })
-  // The realm tier is built (`realm.test.ts`); with no context it evaluates in the worker's realm.
-  const realm = loader.createFileRegistry(join(root, 'x.ts'), { tier: 'realm' })
-  assert.equal(realm.tier, 'realm')
-  realm.dispose()
+  // The realm tier is built (`realm.test.ts`); a realm registry with no context reader is refused,
+  // never one that would evaluate in the worker's realm.
+  assert.throws(() => loader.createFileRegistry(join(root, 'x.ts'), { tier: 'realm' }), {
+    code: 'LOADER_NO_REALM_CONTEXT',
+  })
   // With no module-mock registry given, nothing is mocked and registering is refused.
   assert.throws(() => registry.registerMock('./x', null, { kind: 'automock', spy: false }), {
     code: 'LOADER_NO_MODULE_MOCKS',
