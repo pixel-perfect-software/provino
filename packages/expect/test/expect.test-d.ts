@@ -198,9 +198,7 @@ equalityTesters({ errors: 'exact', invalidDate: 'equal' } satisfies ExpectPolicy
 
 // A file's own realm: a reader the worker passes at the `realm` tier only.
 expectTypeOf<CreateExpectOptions['realm']>().toEqualTypeOf<(() => ExpectRealm | null) | undefined>()
-expectTypeOf<StateSourceOptions['realm']>().toEqualTypeOf<
-  (() => Pick<ExpectRealm, 'Object'> | null) | undefined
->()
+expectTypeOf<StateSourceOptions['realm']>().toEqualTypeOf<CreateExpectOptions['realm']>()
 expectTypeOf(globalThis).toExtend<ExpectRealm>()
 expectTypeOf<ExpectTable['errorClassName']>().toEqualTypeOf<string | undefined>()
 // @ts-expect-error the realm is read when a value is made, so it is a function, not a global
