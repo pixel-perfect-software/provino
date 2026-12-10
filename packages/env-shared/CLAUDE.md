@@ -1,6 +1,6 @@
 # @provino/env-shared
 
-What the DOM environments share (T8.2, B17c). Layer 2, worker side, depends on `@provino/types` only. `@provino/env-node` also uses it (D71). The Jest adapter (`@provino/dialect-jest/internal/runtime`'s `fromJestEnvironment`, T8.5) and the DOM environments (Part 2) use it; its code names none.
+What the DOM environments share (T8.2, B17c). Layer 2, worker side, depends on `@provino/types` only. `@provino/env-node` also uses it (D71). The DOM environments (Part 2) and the Vitest dialect use it; its code names none. The Jest adapter used it until D291, when a Jest environment class came to run only in its own vm context: the options and helpers below that name it as their user (`selfReferenceAccessors`, `nodeInternalKeys`, `ownKeysOnly`, `replaceableAccessors`, `linkWindowImpl`, `linkWindowIdentity`, `callerFileName`) have no caller in the workspace now.
 
 ## `populateGlobal(global, win, options)`
 
