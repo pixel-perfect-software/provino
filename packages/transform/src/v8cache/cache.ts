@@ -155,7 +155,7 @@ export function createV8Cache(options: V8CacheOptions): V8Cache {
 
   async function write(file: string, script: Script): Promise<void> {
     // After the caller's turn, so the data holds the functions the top level has run. Node's own
-    // `setImmediate`: a Jest window file's global has none (Jest's jsdom window lacks it).
+    // `setImmediate`: the global may hold a fake or a per-file wrapper.
     await new Promise<void>((done) => nodeSetImmediate(done))
     try {
       const data = script.createCachedData()
