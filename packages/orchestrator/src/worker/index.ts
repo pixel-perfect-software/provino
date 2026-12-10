@@ -15,11 +15,9 @@ export {
   type PackMessage,
   type PackSchedule,
 } from './packer.ts'
-export {
-  createRuntimeRunner,
-  type FileRealmEnvironment,
-  type RuntimeGlobalsHost,
-} from './runtime/runner.ts'
+// The environment a `realm` file runs on is `@provino/types`' own, named here as it was.
+export type { FileRealmEnvironment } from '@provino/types'
+export { createRuntimeRunner, type RuntimeGlobalsHost } from './runtime/runner.ts'
 export {
   type FileContext,
   type FileOutcome,

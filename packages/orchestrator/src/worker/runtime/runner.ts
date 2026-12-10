@@ -74,6 +74,7 @@ import type {
   EnvironmentScope,
   EventSink,
   FileJob,
+  FileRealmEnvironment,
   FileRegistry,
   GlobalsHost,
   IsolationTier,
@@ -596,34 +597,11 @@ export interface RuntimeGlobalsHost extends GlobalsHost {
   readonly testTimeoutMs: number
   /** Core's `runStarted`: whether the running file's run has begun. */
   runStarted(): boolean
-  /**
-   * The global of the file running now when the worker runs its files at the `realm` tier (its
-   * environment's vm context), else `null`: what the dialect's own code checks a value's built-ins
-   * against, and the global it reads and writes for the file, where in its runner that code runs
-   * in the file's context. `null` too before the file's environment exists. Read it when the
-   * global is called.
-   */
-  fileRealm(): typeof globalThis | null
-  /**
-   * Calls `listener` with each file's global at the `realm` tier, once its environment is set up
-   * and before its setup files load: what the dialect's runner puts on, or reads from, a context it
-   * made, with the name and options of the environment the file runs on (a docblock's, or the
-   * project's own). Never called at another tier. A listener that throws fails the file.
-   */
+  // `fileRealm` is `GlobalsHost`'s: present only when the worker runs its files at the `realm` tier.
+  /** `GlobalsHost.onFileRealm`: the worker always takes a listener, and calls it at `realm` only. */
   onFileRealm(
     listener: (global: typeof globalThis, environment: FileRealmEnvironment) => void,
   ): void
-}
-
-/**
- * The environment a `realm` file runs on, as `RuntimeGlobalsHost.onFileRealm` hears it.
- * @beta
- */
-export interface FileRealmEnvironment {
-  /** The environment's `name`. */
-  readonly name: string
-  /** The options its `setup` was given (`EnvironmentRef.options`). */
-  readonly options: EnvironmentRef['options']
 }
 
 /** What a file's code finds through the host: its own registries, whoever runs when it asks. */
@@ -1293,7 +1271,8 @@ export function createRuntimeRunner(): WorkerRunner {
       runStarted: () => coreRuntime.runStarted(),
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
-      fileRealm: fileGlobal ?? (() => null),
+      // Off the `realm` tier there is none, so a dialect's realm-aware check asks nothing.
+      ...(fileGlobal === undefined ? {} : { fileRealm: fileGlobal }),
       onFileRealm: (listener) => {
         fileRealmListeners.push(listener)
       },
@@ -1385,21 +1364,17 @@ export function createRuntimeRunner(): WorkerRunner {
       const leaked = leakedGlobalsOf(await current.instance.teardown(), current.name)
       if (leaked.length > 0) context.sink.emit(workerLeakEvent(leaked))
     }
-    const instance = await setupEnvironment(
-      environment,
-      {
-        scope,
-        testPath: context.job.file,
-        pragmas,
-        console: context.console,
-        signal: scope === 'worker' ? workerLifetime.signal : context.signal,
-        // A copy of `process` for the file, or the worker's own (`orchestrator.processObject`).
-        processObject: worker.modules.policy.orchestrator.processObject,
-        // Whose built-ins a window's DOM classes end in (`orchestrator.windowIntrinsics`).
-        windowIntrinsics: worker.modules.policy.orchestrator.windowIntrinsics,
-      },
-      realmOf(worker.tier),
-    )
+    const instance = await setupEnvironment(environment, {
+      scope,
+      testPath: context.job.file,
+      pragmas,
+      console: context.console,
+      signal: scope === 'worker' ? workerLifetime.signal : context.signal,
+      // A copy of `process` for the file, or the worker's own (`orchestrator.processObject`).
+      processObject: worker.modules.policy.orchestrator.processObject,
+      // Whose built-ins a window's DOM classes end in (`orchestrator.windowIntrinsics`).
+      windowIntrinsics: worker.modules.policy.orchestrator.windowIntrinsics,
+    })
     const set = { instance, name: environment.environment.name, prepared: environment }
     if (scope === 'worker') worker.workerEnvironment = set
     return set

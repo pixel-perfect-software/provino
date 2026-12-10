@@ -55,7 +55,7 @@ declare const setDefaultRetry: RuntimeGlobalsHost['setDefaultRetry']
 declare const setDescribeRetry: RuntimeGlobalsHost['setDescribeRetry']
 declare const api: RuntimeGlobalsHost['api']
 declare const expectStatic: RuntimeGlobalsHost['expect']
-declare const fileRealm: RuntimeGlobalsHost['fileRealm']
+declare const fileRealm: NonNullable<RuntimeGlobalsHost['fileRealm']>
 declare const onFileRealm: RuntimeGlobalsHost['onFileRealm']
 
 // A host with the wrong objects is not a `RuntimeGlobalsHost`, and so not what the dialect takes.
@@ -143,7 +143,7 @@ const wrongRunStarted: RuntimeGlobalsHost = { ...core, ...rest, runStarted: () =
 const noDefaultRetry: RuntimeGlobalsHost = { ...core, ...rest, setDefaultRetry: undefined }
 // @ts-expect-error `setDescribeRetry` is part of the host (T5.10)
 const noDescribeRetry: RuntimeGlobalsHost = { ...core, ...rest, setDescribeRetry: undefined }
-// @ts-expect-error `fileRealm` is part of the worker's host: the Jest dialect reads the file's realm (B31)
+// @ts-expect-error `fileRealm` is left out off the `realm` tier, never set to `undefined`
 const noFileRealm: RuntimeGlobalsHost = { ...core, ...rest, fileRealm: undefined }
 // @ts-expect-error `onFileRealm` is part of the worker's host: the Jest dialect hears each realm file (B31)
 const noOnFileRealm: RuntimeGlobalsHost = { ...core, ...rest, onFileRealm: undefined }

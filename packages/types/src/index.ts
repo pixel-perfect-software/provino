@@ -70,6 +70,7 @@ export type {
   DialectName,
   DialectPolicyFactory,
   DialectRegistry,
+  FileRealmEnvironment,
   FlagSpec,
   GlobalsFactory,
   GlobalsHost,

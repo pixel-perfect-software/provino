@@ -34,12 +34,7 @@ import type {
   TimersPolicy,
 } from '@provino/types'
 import { installExtractExpectedAssertionsErrors } from './expect-extract.ts'
-import {
-  assignEnvironmentOptions,
-  type FileRealmEnvironment,
-  rootInFileRealm,
-  rootInWorkerRealm,
-} from './realm-values.ts'
+import { assignEnvironmentOptions, rootInFileRealm, rootInWorkerRealm } from './realm-values.ts'
 import { installJestState, noteTimeout } from './timeout-symbols.ts'
 import { fileGlobal, useFileRealm } from './vendor/file-realm.ts'
 import { ensureRealmAware } from './vendor/jest-expect/lazy-jest-packages.ts'
@@ -63,20 +58,6 @@ export interface JestGlobalsHost extends GlobalsHost {
   timers(): FakeClock
   /** The `timers` slice of the policy: what the timer members follow. */
   readonly timersPolicy: TimersPolicy
-  /**
-   * The file's own global when the worker runs files at the `realm` tier (a vm context, as Jest's
-   * test files run in), else `null`: where `jest` reads and writes "the global", and whose
-   * built-ins the matchers also accept. Absent on a host with no tiers.
-   */
-  fileRealm?(): typeof globalThis | null
-  /**
-   * Hears each `realm` file's global once its environment is set up, before its setup files, with
-   * the name and options of that environment: what jest-environment-node, jest-runtime and
-   * jest-circus do to a test's context before it runs. Absent on a host with no tiers.
-   */
-  onFileRealm?(
-    listener: (global: typeof globalThis, environment: FileRealmEnvironment) => void,
-  ): void
 }
 
 /**

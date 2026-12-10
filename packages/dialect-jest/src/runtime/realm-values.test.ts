@@ -1,4 +1,5 @@
 import { runInNewContext } from 'node:vm'
+import type { JsonValue } from '@provino/types'
 import { describe, expect, it } from 'provino'
 import { assignEnvironmentOptions, rootInFileRealm, rootInWorkerRealm } from './realm-values.ts'
 import { any, objectContaining } from './vendor/jest-expect/asymmetricMatchers.ts'
@@ -159,7 +160,7 @@ describe('rootInFileRealm and expect', () => {
 })
 
 describe('assignEnvironmentOptions', () => {
-  const nodeEnvironment = (testEnvironmentOptions: unknown) => ({
+  const nodeEnvironment = (testEnvironmentOptions: JsonValue) => ({
     name: 'node',
     options: { projectConfig: { testEnvironmentOptions } },
   })

@@ -19,6 +19,7 @@
 // `realm` one sees its own `Object`, and holds no earlier file's context.
 // `jest` is left alone: Jest's own `jest.fn()` is not `instanceof Function` in the file's context.
 import { types } from 'node:util'
+import type { FileRealmEnvironment } from '@provino/types'
 import { AsymmetricMatcher } from './vendor/jest-expect/asymmetricMatchers.ts'
 
 /** The worker's own `Function.prototype`: what an injected function has until a realm file. */
@@ -157,14 +158,6 @@ export function rootInFileRealm(
     const expect = injected.find(([name]) => name === 'expect')?.[1]
     if (typeof expect === 'function') extendInRealm(expect as Extendable, global)
   }
-}
-
-/** The environment a realm file runs on, as the worker's host tells `onFileRealm`. */
-export interface FileRealmEnvironment {
-  /** The environment's name: `node` for the built-in one a project's `testEnvironment: 'node'` names. */
-  readonly name: string
-  /** What its `setup` was given: for a Jest project, `{ projectConfig: { testEnvironmentOptions } }`. */
-  readonly options: Readonly<Record<string, unknown>>
 }
 
 // jest-environment-node 30.5.2 `build/index.js` L181-L187 (`global`, `Buffer`, `ArrayBuffer`,

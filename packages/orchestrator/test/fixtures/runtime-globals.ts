@@ -11,31 +11,19 @@ type Probe = {
   [name: string]: unknown
 }
 
-/** What the worker's host adds to `GlobalsHost` for the `realm` tier (`RuntimeGlobalsHost`). */
-interface RealmHost {
-  fileRealm?(): object | null
-  onFileRealm?(listener: (global: object) => void): void
-}
-
 export function testGlobals(host: GlobalsHost): Probe {
   trace('globals:factory')
   const api = host.api as Record<string, unknown>
-  const realmHost = host as GlobalsHost & RealmHost
   // Each realm file's global is told to the dialect before the file runs: the listener marks it.
-  realmHost.onFileRealm?.((global) => {
+  host.onFileRealm?.((global) => {
     Reflect.set(global, '__heardRealm', (Reflect.get(global, '__heardRealm') ?? 0) + 1)
   })
   return {
     /** The host's realm of the file running now: `'self'` when it is the caller's global. */
+    // A host off the `realm` tier has no `fileRealm`: a dialect reads that as `null`, as here.
     fileRealm: (self: object): string => {
-      const realm = realmHost.fileRealm?.()
-      return realm === undefined
-        ? 'absent'
-        : realm === null
-          ? 'null'
-          : realm === self
-            ? 'self'
-            : 'other'
+      const realm = host.fileRealm?.() ?? null
+      return realm === null ? 'null' : realm === self ? 'self' : 'other'
     },
     describe: api.describe,
     it: api.it,

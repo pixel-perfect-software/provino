@@ -2,7 +2,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec'
 import type { JsonValue } from './clone-safe.ts'
 import type { SerializedModuleHost } from './config.ts'
 import type { SerializedCoverageConfig } from './coverage.ts'
-import type { EnvironmentResolver } from './environment.ts'
+import type { EnvironmentRef, EnvironmentResolver } from './environment.ts'
 import type { HoistPolicy } from './hoist.ts'
 import type { FileRegistry, ModuleMockRegistry } from './loader.ts'
 import type {
@@ -482,6 +482,35 @@ export interface GlobalsHost {
    * `Runtime.setDescribeRetry`). `started` once the file's run has begun.
    */
   setDescribeRetry(retry: DescribeRetry): DescribeRetryResult
+  /**
+   * The global of the file running now when the worker runs its files at the `realm` tier (its
+   * environment's vm context), else `null`: what a dialect's own code checks a value's built-ins
+   * against, and the global it reads and writes for the file, where in its runner that code runs
+   * in the file's context. `null` too before the file's environment exists. Read it when the
+   * global is called. Absent on a host whose files never get a realm of their own.
+   */
+  fileRealm?(): typeof globalThis | null
+  /**
+   * Calls `listener` with each file's global at the `realm` tier, once its environment is set up
+   * and before its setup files load: what the dialect's runner puts on, or reads from, a context it
+   * made, with the name and options of the environment the file runs on (a docblock's, or the
+   * project's own). Never called at another tier. A listener that throws fails the file. Absent on
+   * a host with no tiers.
+   */
+  onFileRealm?(
+    listener: (global: typeof globalThis, environment: FileRealmEnvironment) => void,
+  ): void
+}
+
+/**
+ * The environment a `realm` file runs on, as `GlobalsHost.onFileRealm` hears it.
+ * @public
+ */
+export interface FileRealmEnvironment {
+  /** The environment's `name`. */
+  readonly name: string
+  /** The options its `setup` was given (`EnvironmentRef.options`). */
+  readonly options: EnvironmentRef['options']
 }
 
 /**
