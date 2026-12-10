@@ -117,7 +117,7 @@ describe('the adapter at the realm tier', () => {
     }
     const module = '/project/env-no-context.js'
     const environment = fromJestEnvironment(NoContext as never, { testEnvironment: module })
-    const context = setupContext('no-context.test.js', {}, 'context')
+    const context = setupContext('no-context.test.js')
     await expect(Promise.resolve(environment.setup(context, undefined))).rejects.toThrow(
       `Test environment found at "${module}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
     )
@@ -139,7 +139,7 @@ describe('the adapter at the realm tier', () => {
       }
     }
     const environment = fromJestEnvironment(Throws as never)
-    const context = setupContext('throws.test.js', {}, 'context')
+    const context = setupContext('throws.test.js')
     await expect(Promise.resolve(environment.setup(context, undefined))).rejects.toThrow(
       'setup failed',
     )
@@ -161,7 +161,7 @@ describe('the adapter at the realm tier', () => {
       async teardown(): Promise<void> {}
     }
     const environment = fromJestEnvironment(LogsInSetup as never)
-    const context = { ...setupContext('logs.test.js', {}, 'context'), console: fileConsole }
+    const context = { ...setupContext('logs.test.js'), console: fileConsole }
     const instance = await environment.setup(context, undefined)
     expect(lines).toEqual(['set up'])
     expect(Reflect.get(instance.global, 'console')).toBe(fileConsole)

@@ -15,9 +15,6 @@
       "path": "../core"
     },
     {
-      "path": "../env-shared"
-    },
-    {
       "path": "../expect"
     },
     {

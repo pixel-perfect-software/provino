@@ -165,12 +165,13 @@ async function tearDownAfterFailedSetup(environment: JestEnvironmentLike): Promi
  */
 // Recorded: `realm/no-vm-context` (a class run through this path, held by `provino`'s
 // `jest-realm.test.ts`); the classes' own globals are theirs.
-async function setUpJestRealm(
+async function setUpJest(
   context: SetupContext,
   EnvironmentClass: JestEnvironmentClass,
   projectConfig: object,
-  globalConfig: object,
+  globalConfig: object = {},
 ): Promise<EnvironmentInstance> {
+  if (context.realm !== 'context') throw new JestEnvironmentRealmError()
   const environment = constructEnvironment(EnvironmentClass, context, projectConfig, globalConfig)
   let vmContext: Context | null
   try {
@@ -220,16 +221,6 @@ class JestEnvironmentRealmError extends Error {
     )
     this.name = 'JestEnvironmentRealmError'
   }
-}
-
-function setUpJest(
-  context: SetupContext,
-  EnvironmentClass: JestEnvironmentClass,
-  projectConfig: object,
-  globalConfig: object = {},
-): Promise<EnvironmentInstance> {
-  if (context.realm !== 'context') return Promise.reject(new JestEnvironmentRealmError())
-  return setUpJestRealm(context, EnvironmentClass, projectConfig, globalConfig)
 }
 
 /**

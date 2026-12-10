@@ -29,7 +29,7 @@ const prepared = await jestEnvironment.prepare?.(options)
 for (const key of Reflect.ownKeys(globalThis)) Object.getOwnPropertyDescriptor(globalThis, key)
 const before = keys()
 const instance = await jestEnvironment.setup(
-  { ...setupContext('smoke.test.js', options, 'context'), processObject: 'per-file' },
+  { ...setupContext('smoke.test.js', options), processObject: 'per-file' },
   prepared,
 )
 const global = instance.global as unknown as Record<string, unknown>
