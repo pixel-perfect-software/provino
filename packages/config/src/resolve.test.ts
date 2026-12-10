@@ -776,6 +776,12 @@ describe('resolveProject', () => {
           ),
         )
       }
+      // The process tier is no vm context's either, and the message names it.
+      const processError = await rejectsWith(
+        resolveWith({ environment: 'contextOnly' as never, isolation: 'process' }, options),
+        'CONFIG_UNSUPPORTED',
+      )
+      assert.match(processError.message, /isolation tier "process"/)
       // The realm tier takes it, and an environment that lists the worker realm takes the others.
       assert.equal(
         (await resolveWith({ environment: 'contextOnly' as never, isolation: 'realm' }, options))
