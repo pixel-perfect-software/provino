@@ -22,14 +22,21 @@ export type GlobalSeed = ReadonlyMap<string, PropertyDescriptor>
 const READ_ON_USE: ReadonlySet<string> = new Set(['localStorage', 'sessionStorage'])
 
 /**
- * The globals the outer context takes from the worker in place of its own. `ArrayBuffer`,
- * `Uint8Array` and `WebAssembly`: jest-environment-node 30.5.2 gives a test's context its main
- * context's (with `Buffer`, which the outer context has no own copy of), so a `Uint8Array` crosses
- * between the two as one class, and a `WebAssembly.Memory` made there has the shared `ArrayBuffer`
- * for its buffer. The context's other intrinsics stay its own, so code run there that mixes them (an
- * `Int32Array`'s buffer, a `Uint8Array` as an `Object`) sees two realms where Jest's main context
- * is one: a declared divergence (`module/vm-outer-context-intrinsics`, `mixed-realm.txt`).
- * `console`, not an intrinsic, is V8's in every context and Node's in its own.
+ * The globals the outer context takes from the worker in place of its own. `ArrayBuffer` and
+ * `Uint8Array`: jest-environment-node 30.5.2 gives a test's context its main context's (with
+ * `Buffer`, which the outer context has no own copy of), so a `Uint8Array` crosses between the two
+ * as one class. `WebAssembly` is Provino's own choice (`compat`): jest-environment-node never
+ * shares it (V8 installs its own in every context), but Jest's main context is one realm, so a
+ * `WebAssembly.Memory` made there has that realm's `ArrayBuffer`, which the test shares; taking the
+ * worker's `WebAssembly` gives a memory made here the shared `ArrayBuffer` for its buffer too. Two
+ * declared costs: what it returns (`instantiate`'s promise and result, its instance, the arrays of
+ * `Module.exports` and `Module.customSections`) is a worker-realm object, so `instanceof` the
+ * context's `Promise`, `Object` and `Array` is false there where Jest's is true, and
+ * `vm.runInThisContext('WebAssembly')` is the test's `WebAssembly` where Jest's is not. The
+ * context's other intrinsics stay its own, so code run there that mixes them (an `Int32Array`'s
+ * buffer, a `Uint8Array` as an `Object`) sees two realms where Jest's main context is one: a
+ * declared divergence (`module/vm-outer-context-intrinsics`, `mixed-realm.txt`). `console`, not an
+ * intrinsic, is V8's in every context and Node's in its own.
  */
 const FROM_WORKER: ReadonlySet<string> = new Set([
   'console',
