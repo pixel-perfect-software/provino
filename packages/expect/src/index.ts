@@ -33,6 +33,7 @@ export { type SnapshotMatchersOptions, snapshotMatchers } from './snapshot-match
 export {
   type AttemptRun,
   createStateSource,
+  type ExpectRealm,
   type StateSource,
   type StateSourceOptions,
   type TestRun,

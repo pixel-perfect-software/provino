@@ -278,6 +278,12 @@ export interface ExpectTable {
    */
   readonly assertionError?: (result: MatcherResult, message: string, call: MatcherCall) => Error
   /**
+   * The class name of the error a failed assertion throws under `ExpectPolicy.errorShape:
+   * 'matcher-result'` (its `constructor.name`, which `util.inspect` prints). Absent:
+   * `MatcherResultError`.
+   */
+  readonly errorClassName?: string
+  /**
    * What `expect(actual)[name]` is for a name that is no matcher and not on `Object.prototype`:
    * the dialect's own chain (Chai's `to`, `be`, `deep`, …, which do their own asserting). Absent:
    * such a name reads `undefined`. `call.matcherName` is the name. Present, a matcher call that

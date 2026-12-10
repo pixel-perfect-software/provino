@@ -19,6 +19,7 @@ import type { MatcherContext } from '../context.ts'
 import { createExpect, type UnawaitedAssertion } from '../expect.ts'
 import type { PollTimers } from '../poll.ts'
 import { createMatcherRegistry, type MatcherRegistry } from '../slot.ts'
+import type { ExpectRealm } from '../state.ts'
 import { createStateSource, type StateSource } from '../state.ts'
 import { iterableEquality, subsetEquality } from '../vendor/expect-utils/index.ts'
 
@@ -216,6 +217,8 @@ export interface TestEngineOptions {
   readonly table?: ExpectTable
   /** The state source's `lateAssertionCounts`. */
   readonly lateAssertionCounts?: 'drop' | 'running-test'
+  /** The file's own realm, for the state source and `createExpect` alike. */
+  readonly realm?: () => ExpectRealm | null
 }
 
 /** Builds an engine over `testTable()`. */
@@ -227,6 +230,7 @@ export function testEngine(options: TestEngineOptions = {}): TestEngine {
     ...(options.lateAssertionCounts === undefined
       ? {}
       : { lateAssertionCounts: options.lateAssertionCounts }),
+    ...(options.realm === undefined ? {} : { realm: options.realm }),
   })
   const registry = createMatcherRegistry()
   const policy: ExpectPolicy = { ...testPolicy, ...options.policy }
@@ -237,6 +241,7 @@ export function testEngine(options: TestEngineOptions = {}): TestEngine {
     registry,
     ...(options.unawaited === undefined ? {} : { unawaited: options.unawaited }),
     ...(options.pollTimers === undefined ? {} : { pollTimers: options.pollTimers }),
+    ...(options.realm === undefined ? {} : { realm: options.realm }),
   })
   return { expect, source, registry, current }
 }

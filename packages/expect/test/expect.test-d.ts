@@ -11,6 +11,7 @@ import {
   type EndOfTestOptions,
   type ExpectError,
   type ExpectErrorCode,
+  type ExpectRealm,
   equalityTesters,
   installMatchersSlot,
   MATCHERS_SLOT,
@@ -23,6 +24,7 @@ import {
   type SlotHandle,
   type SnapshotMatchersOptions,
   type StateSource,
+  type StateSourceOptions,
   snapshotMatchers,
   snapshotRegistry,
   type UnawaitedAssertion,
@@ -34,6 +36,7 @@ import type {
   EqualityTester,
   ExpectPolicy,
   ExpectStatic,
+  ExpectTable,
   MatcherResult,
   MatcherSet,
   MatcherState,
@@ -192,3 +195,17 @@ expectTypeOf(equalityTesters({ errors: 'assert', invalidDate: 'equal' })).toEqua
 >()
 // @ts-expect-error the policy's rule is one of its two names
 equalityTesters({ errors: 'exact', invalidDate: 'equal' } satisfies ExpectPolicy['equality'])
+
+// A file's own realm: a reader the worker passes at the `realm` tier only.
+expectTypeOf<CreateExpectOptions['realm']>().toEqualTypeOf<(() => ExpectRealm | null) | undefined>()
+expectTypeOf<StateSourceOptions['realm']>().toEqualTypeOf<
+  (() => Pick<ExpectRealm, 'Object'> | null) | undefined
+>()
+expectTypeOf(globalThis).toExtend<ExpectRealm>()
+expectTypeOf<ExpectTable['errorClassName']>().toEqualTypeOf<string | undefined>()
+// @ts-expect-error the realm is read when a value is made, so it is a function, not a global
+const realmNotAGlobal: CreateExpectOptions = { ...options, realm: globalThis }
+// @ts-expect-error a realm without its `Error` can't make a failure's class
+const realmWithoutError: ExpectRealm = { Object }
+void realmNotAGlobal
+void realmWithoutError
