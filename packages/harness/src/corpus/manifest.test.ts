@@ -148,6 +148,10 @@ test('the jest subject runs in colour and the babel subject builds like the CI b
   const jest = manifest.repos.find((repo) => repo.id === 'jest')?.subjects[0]
   assert.ok(jest?.argv.includes('--color'))
   assert.equal(jest?.env.FORCE_COLOR, '1')
+  assert.ok(
+    jest?.argv.some((arg) => /^--seed=-?\d+$/.test(arg)),
+    'a fixed seed, so the property tests draw the same inputs in every run',
+  )
   const babel = manifest.repos.find((repo) => repo.id === 'babel')?.subjects[0]
   assert.equal(babel?.env.BABEL_ENV, 'test')
   assert.equal(babel?.env.TEST_FUZZ, 'true')
