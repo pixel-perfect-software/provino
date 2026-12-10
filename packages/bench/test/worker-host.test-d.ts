@@ -145,7 +145,7 @@ const noDefaultRetry: RuntimeGlobalsHost = { ...core, ...rest, setDefaultRetry: 
 const noDescribeRetry: RuntimeGlobalsHost = { ...core, ...rest, setDescribeRetry: undefined }
 // @ts-expect-error `fileRealm` is left out off the `realm` tier, never set to `undefined`
 const noFileRealm: RuntimeGlobalsHost = { ...core, ...rest, fileRealm: undefined }
-// @ts-expect-error `onFileRealm` is part of the worker's host: the Jest dialect hears each realm file (B31)
+// @ts-expect-error `onFileRealm` is part of the worker's host: the Jest dialect hears each realm file
 const noOnFileRealm: RuntimeGlobalsHost = { ...core, ...rest, onFileRealm: undefined }
 // @ts-expect-error `fileRealm` answers a global or `null`, not a string
 const wrongFileRealm: RuntimeGlobalsHost = { ...core, ...rest, fileRealm: () => 'realm' }

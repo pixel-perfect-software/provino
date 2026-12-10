@@ -1,4 +1,4 @@
-// The loader's mock contract under the `realm` tier (T2.8, D283): a factory mock, an automock, the
+// The loader's mock contract under the `realm` tier (D283): a factory mock, an automock, the
 // actual paths and automock's scratch layer all work when the file's modules run in its own vm
 // context, and the real modules they load (a `node_modules` package included) are evaluated there.
 // What the mock values themselves are made of (the mock engine's arrays and functions, made in the

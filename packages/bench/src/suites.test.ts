@@ -293,7 +293,7 @@ test('every suite ships the configs, with Jest’s setup hook spelled setupFiles
     file(files, 'jest/provino.config.mjs').replace("isolation: 'registry'", "isolation: 'none'"),
   )
   assert.match(file(files, 'jest/provino.none.config.mjs'), /isolation: 'none'/)
-  // The realm config (a measured tier, B31) is the Jest tree's only; the native tree has none.
+  // The realm config (a measured tier) is the Jest tree's only; the native tree has none.
   assert.equal(
     file(files, 'jest/provino.realm.config.mjs'),
     file(files, 'jest/provino.config.mjs').replace("isolation: 'registry'", "isolation: 'realm'"),

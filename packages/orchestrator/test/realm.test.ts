@@ -1,4 +1,4 @@
-// The `realm` tier through the real worker runtime (B31): each file runs in a vm context of its own,
+// The `realm` tier through the real worker runtime: each file runs in a vm context of its own,
 // which its environment makes (`fixtures/runtime-env.ts`'s `contextEnvironment`). The worker fixes the
 // tier once as it boots; the loader evaluates the file's modules in that context.
 import assert from 'node:assert/strict'

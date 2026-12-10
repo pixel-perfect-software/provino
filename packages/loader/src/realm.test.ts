@@ -1,4 +1,4 @@
-// The `realm` tier (T2.8, D283): a file's modules run in the file's own vm context, as jest-runtime
+// The `realm` tier (D283): a file's modules run in the file's own vm context, as jest-runtime
 // runs each module's wrapper in the environment's `getVmContext()`. The worker still compiles one
 // script per record and mode; a realm registry runs it with `runInContext`, inlines every evaluable
 // `node_modules` package from its first load, parses JSON with the context's `JSON`, and serves
