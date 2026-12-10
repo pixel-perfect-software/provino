@@ -1,0 +1,111 @@
+// B31 Phase 5: the adapter's realm `context` path. Each Jest environment package runs through it in
+// a child process (`internal/environment-smoke-context.ts`): the file's global is the class's own
+// context, the worker's global is neither populated nor restored, and a class with no
+// `getVmContext` fails the file with Jest's text.
+import { execFile } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { describe, expect, it } from 'provino'
+import { setupContext } from './internal/setup-context.ts'
+import { fromJestEnvironment } from './jest-environment.ts'
+
+const run = promisify(execFile)
+const require = createRequire(import.meta.url)
+const SMOKE = fileURLToPath(new URL('./internal/environment-smoke-context.ts', import.meta.url))
+
+interface Smoke {
+  readonly observed: {
+    readonly document: string
+    readonly dom: string | null
+    readonly smokeGlobal: unknown
+    readonly edgeRuntime: string
+    readonly instanceGlobalIsWorker: boolean
+    readonly contextHoldsGlobal: boolean
+    readonly consoleIsFiles: boolean
+    readonly workerHasDocument: boolean
+    readonly processIsCopy: boolean
+  }
+  readonly report: unknown
+  readonly leaked: readonly string[]
+  readonly missing: readonly string[]
+}
+
+async function smoke(entry: string): Promise<Smoke> {
+  const { stdout } = await run(process.execPath, ['--conditions=provino-source', SMOKE, entry], {
+    timeout: 60_000,
+  })
+  return JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as Smoke
+}
+
+/**
+ * graceful-fs's queue is a process singleton a package defines once and never removes, and
+ * jest-environment-node 30.5.2's constructor puts its deletion-mode symbol on the worker's own
+ * global (`initializeGarbageCollectionUtils(globalThis, ...)`, `build/index.js` L107), as it does on
+ * the runner's in Jest.
+ */
+const isOwnLeak = (key: string): boolean =>
+  key !== 'Symbol(graceful-fs.queue)' && key !== 'Symbol($$jest-deletion-mode)'
+
+describe('the adapter at the realm tier', () => {
+  const packages = [
+    ['jest-environment-jsdom (30.x)', 'jest-environment-jsdom', true],
+    ['jest-fixed-jsdom', 'jest-fixed-jsdom', true],
+    ['jest-environment-node', 'jest-environment-node', false],
+    ['@edge-runtime/jest-environment', '@edge-runtime/jest-environment', false],
+  ] as const
+  for (const [title, name, isWindow] of packages) {
+    it(`${title}: the file runs in the class's context and the worker's global is untouched`, async () => {
+      const result = await smoke(require.resolve(name))
+      const { observed } = result
+      expect(observed.instanceGlobalIsWorker).toBe(false)
+      expect(observed.contextHoldsGlobal).toBe(true)
+      expect(observed.workerHasDocument).toBe(false)
+      // The edge environment reads `globals` from the top level of its config, not the project's.
+      expect(observed.smokeGlobal).toBe(name === '@edge-runtime/jest-environment' ? null : 1)
+      expect(observed.consoleIsFiles).toBe(true)
+      expect(observed.processIsCopy).toBe(true)
+      expect(observed.document).toBe(isWindow ? 'object' : 'undefined')
+      expect(observed.dom).toBe(isWindow ? 'hello' : null)
+      expect(result.leaked.filter(isOwnLeak)).toEqual([])
+      expect(result.missing).toEqual([])
+      expect(result.report).toBeNull()
+    })
+  }
+
+  it("a class without getVmContext fails the file with Jest's text", async () => {
+    class NoContext {
+      readonly global = {}
+      async setup(): Promise<void> {}
+      async teardown(): Promise<void> {}
+    }
+    const environment = fromJestEnvironment(NoContext as never)
+    const context = { ...setupContext('no-context.test.js'), realm: 'context' } as const
+    await expect(Promise.resolve(environment.setup(context, undefined))).rejects.toThrow(
+      `Test environment found at "${context.testPath}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
+    )
+  })
+
+  it("a class that throws in setup is torn down and its error is the file's", async () => {
+    const calls: string[] = []
+    class Throws {
+      readonly global = {}
+      getVmContext(): null {
+        return null
+      }
+      async setup(): Promise<void> {
+        calls.push('setup')
+        throw new Error('setup failed')
+      }
+      async teardown(): Promise<void> {
+        calls.push('teardown')
+      }
+    }
+    const environment = fromJestEnvironment(Throws as never)
+    const context = { ...setupContext('throws.test.js'), realm: 'context' } as const
+    await expect(Promise.resolve(environment.setup(context, undefined))).rejects.toThrow(
+      'setup failed',
+    )
+    expect(calls).toEqual(['setup', 'teardown'])
+  })
+})
