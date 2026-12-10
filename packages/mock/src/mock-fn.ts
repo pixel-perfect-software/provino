@@ -278,7 +278,8 @@ class MockSlot implements DirtyMock {
     if (parent === null && !this.chained) return
     const own = (this.fn as MockFn).prototype as object | null | undefined
     if (own === null || own === undefined) return
-    const target = parent ?? Object.prototype
+    // Back to the default parent: the realm's `Object.prototype` for a mock moved into one.
+    const target = parent ?? REHOMED_OBJECT_PROTOTYPES.get(this.fn as MockFn) ?? Object.prototype
     if (own !== target && Object.getPrototypeOf(own) !== target) {
       Object.setPrototypeOf(own, target)
     }
@@ -899,6 +900,13 @@ function layoutOf(policy: MockPolicy): Layout {
 const REALM_LAYOUTS = new WeakMap<object, WeakMap<object, object>>()
 
 /**
+ * The `Object.prototype` of the realm each moved mock function belongs to (`rehomeMockFunction`),
+ * by the function: `syncPrototype` chains its `prototype` back to it when no implementation has
+ * one. Off the slot, so a mock's creation pays nothing for it.
+ */
+const REHOMED_OBJECT_PROTOTYPES = new WeakMap<object, object>()
+
+/**
  * Moves a mock function into another realm as far as its prototype chain goes: its methods' frozen
  * prototype is copied once per realm with that realm's `Function.prototype` as its parent, and its
  * `prototype` object (what a construction's instance inherits) gets that realm's
@@ -928,6 +936,7 @@ export function rehomeMockFunction(
     byRealm.set(functionPrototype, moved)
   }
   Object.setPrototypeOf(fn, moved)
+  REHOMED_OBJECT_PROTOTYPES.set(fn, objectPrototype)
   const own: unknown = Reflect.get(fn, 'prototype')
   if (typeof own === 'object' && own !== null && Object.getPrototypeOf(own) === Object.prototype) {
     Object.setPrototypeOf(own, objectPrototype)

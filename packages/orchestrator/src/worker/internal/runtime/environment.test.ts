@@ -115,12 +115,18 @@ describe('the realm an environment is needed in', () => {
     assert.deepEqual(seen, ['context'])
   })
 
-  it('refuses a context instance without a context', async () => {
+  it('refuses a context instance without a context, after tearing it down', async () => {
+    let tornDown = 0
     const loaded = {
       environment: {
         name: 'e',
         realms: ['context'],
-        setup: () => ({ global: globalThis, teardown() {} }),
+        setup: () => ({
+          global: globalThis,
+          teardown() {
+            tornDown++
+          },
+        }),
       } satisfies Environment<string, EnvironmentRef['options']>,
       options: {},
       prepared: undefined,
@@ -141,6 +147,43 @@ describe('the realm an environment is needed in', () => {
         error instanceof WorkerError &&
         error.code === 'ORCH_BAD_ENVIRONMENT' &&
         error.message.includes('without a vm context'),
+    )
+    // The instance is dropped: what its setup made (a window, its timers) would outlive the file.
+    assert.equal(tornDown, 1)
+  })
+
+  it('refuses a context instance without a context with its teardown error as the cause', async () => {
+    const failed = new Error('teardown failed')
+    const loaded = {
+      environment: {
+        name: 'e',
+        realms: ['context'],
+        setup: () => ({
+          global: globalThis,
+          teardown() {
+            throw failed
+          },
+        }),
+      } satisfies Environment<string, EnvironmentRef['options']>,
+      options: {},
+      prepared: undefined,
+    }
+    await assert.rejects(
+      setupEnvironment(
+        loaded,
+        {
+          scope: 'file',
+          testPath: '/t.ts',
+          pragmas: {},
+          console,
+          signal: new AbortController().signal,
+        },
+        'context',
+      ),
+      (error: unknown) =>
+        error instanceof WorkerError &&
+        error.code === 'ORCH_BAD_ENVIRONMENT' &&
+        error.cause === failed,
     )
   })
 })
@@ -229,6 +272,34 @@ describe('prepareEnvironment and setupEnvironment', () => {
       }
       await rejects(setupEnvironment(loaded, context))
     }
+  })
+
+  it('tears down an instance it refuses when it has a teardown', async () => {
+    let tornDown = 0
+    const loaded = {
+      environment: {
+        name: 'e',
+        realms: ['worker'],
+        setup: () => ({
+          global: null,
+          teardown() {
+            tornDown++
+          },
+        }),
+      } as unknown as Environment<string, EnvironmentRef['options']>,
+      options: {},
+      prepared: undefined,
+    }
+    await rejects(
+      setupEnvironment(loaded, {
+        scope: 'file',
+        testPath: '/t.ts',
+        pragmas: {},
+        console,
+        signal: new AbortController().signal,
+      }),
+    )
+    assert.equal(tornDown, 1)
   })
 })
 

@@ -12,8 +12,19 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Context, createContext, runInContext } from 'node:vm'
-import type { CompiledModuleEvent, FileRegistry, Loader, ModulePolicy } from '@provino/types'
+import type {
+  CompiledModuleEvent,
+  FileRegistry,
+  Loader,
+  ModuleMockRegistry,
+  ModulePolicy,
+  TransformClaims,
+} from '@provino/types'
 import { afterAll, expect, onTestFinished, test } from 'provino'
+import { RequireEsmError } from './errors.ts'
+import type { RuntimeCapabilities } from './internal/edge-kind.ts'
+import { createRecords } from './internal/records.ts'
+import { Registry } from './internal/registry.ts'
 import { findInstalledAddon, loaderOptionsFor } from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
 
@@ -426,4 +437,121 @@ test('import() in code a context module compiles at run time loads through the f
     { count: 1, again: 2, ownList: true },
     { count: 1, again: 2, ownList: true },
   ])
+})
+
+/** An ES module package no transform takes, as Jest's default `transformIgnorePatterns` leave it. */
+const UNTRANSFORMED_ESM = {
+  'node_modules/esm-only/package.json':
+    '{ "name": "esm-only", "type": "module", "exports": "./index.js" }\n',
+  'node_modules/esm-only/index.js':
+    "import { config } from './config.js'\nexport const name = config.name\n",
+  'node_modules/esm-only/config.js': "export const config = { name: 'esm' }\n",
+  'imports.mjs': "export { name } from 'esm-only'\n",
+  'requires.cjs': "module.exports = require('esm-only')\n",
+  'imports.test.ts': "export { name } from 'esm-only'\n",
+}
+
+const LEAVES_NODE_MODULES: TransformClaims = {
+  patterns: ['\\.[jt]sx?$'],
+  ignorePatterns: ['/node_modules/', '\\.pnp\\.[^\\/]+$'],
+}
+
+/** Node with `--experimental-vm-modules` before 24.9: ES modules in `vm`, none evaluated synchronously. */
+const VM_MODULES_ASYNC: RuntimeCapabilities = { vmModules: true, syncEvaluate: false }
+const NO_VM_MODULES: RuntimeCapabilities = { vmModules: false, syncEvaluate: false }
+
+/** A realm registry over `root` with the dialect's `require-esm` text and the given capabilities. */
+function requireEsmRealm(
+  root: string,
+  runtime: RuntimeCapabilities,
+  policy: Partial<ModulePolicy> = {},
+  mocks: ModuleMockRegistry | null = null,
+): Registry {
+  const state = createRecords(
+    loaderOptionsFor(root, {
+      policy: {
+        edgeResolveKind: 'importer-format',
+        messages: { 'require-esm': 'Must use import to load ES Module: {path}' },
+        ...policy,
+      },
+      transformClaims: LEAVES_NODE_MODULES,
+    }),
+    runtime,
+  )
+  const context = createContext()
+  const registry = new Registry(state, false, () => context)
+  registry.context = { mocks, scope: null, process: null }
+  return registry
+}
+
+function isRequireEsm(path: string): (error: unknown) => boolean {
+  return (error) =>
+    error instanceof RequireEsmError &&
+    error.message === `Must use import to load ES Module: ${path}`
+}
+
+test('an untransformed ES module package is refused at the realm tier only where Jest would require it', async () => {
+  const root = writeTree(UNTRANSFORMED_ESM)
+  const index = join(root, 'node_modules/esm-only/index.js')
+  for (const interopDefault of ['babel', 'node'] as const) {
+    // An import from a file that runs as an ES module loads it, as Jest's ESM loader does.
+    const esm = requireEsmRealm(root, VM_MODULES_ASYNC, { interopDefault })
+    const imported = (await esm.load(join(root, 'imports.mjs'), root, true)) as { name: string }
+    expect(imported.name).toBe('esm')
+    // A require of it is refused.
+    expect(() =>
+      requireEsmRealm(root, VM_MODULES_ASYNC, { interopDefault }).loadSync(
+        join(root, 'requires.cjs'),
+        root,
+        true,
+      ),
+    ).toThrow(RequireEsmError)
+    // So is an import from a file that runs as CommonJS (Jest's `cli/transform-node-modules-ignored`).
+    const cjsRun = requireEsmRealm(root, VM_MODULES_ASYNC, { interopDefault })
+    await expect(cjsRun.load(join(root, 'imports.test.ts'), root, true)).rejects.toSatisfy(
+      isRequireEsm(index),
+    )
+    // Without vm modules nothing runs as an ES module: every edge is a require.
+    const noVm = requireEsmRealm(root, NO_VM_MODULES, { interopDefault })
+    await expect(noVm.load(join(root, 'imports.mjs'), root, true)).rejects.toSatisfy(
+      isRequireEsm(index),
+    )
+  }
+})
+
+test('a mocked untransformed ES module package is never refused or loaded at the realm tier', async () => {
+  const root = writeTree(UNTRANSFORMED_ESM)
+  const index = join(root, 'node_modules/esm-only/index.js')
+  const fail = (): never => {
+    throw new Error('not part of the test')
+  }
+  const decided: string[] = []
+  const mocks: ModuleMockRegistry = {
+    register: fail,
+    decide: (id) => {
+      decided.push(id)
+      return id === index ? { mocked: true, id } : { mocked: false }
+    },
+    decideUnresolved: () => ({ mocked: false }),
+    active: () => true,
+    generation: () => 0,
+    materialize: () => ({ name: 'mock' }),
+    mockFor: fail,
+    createMockFromModule: fail,
+    onResetModules: () => {},
+    setAutomock: fail,
+    onGenerateMock: fail,
+    enterIsolation: fail,
+    exitIsolation: fail,
+    dispose: () => {},
+  }
+  for (const interopDefault of ['babel', 'node'] as const) {
+    decided.length = 0
+    const registry = requireEsmRealm(root, NO_VM_MODULES, { interopDefault }, mocks)
+    const loaded = (await registry.load(join(root, 'imports.test.ts'), root, true)) as {
+      name: string
+    }
+    expect(loaded.name).toBe('mock')
+    expect(decided).toContain(index)
+  }
 })

@@ -88,7 +88,10 @@ export interface EnvironmentSetupContext<Options> {
 
 /**
  * The instance an environment returns when `setup` was given `realm: 'context'`: `context` is
- * required.
+ * required. `Environment.setup` is typed to return `EnvironmentInstance` for both realms, so the
+ * compiler does not hold an environment to this: the worker does, refusing an instance without
+ * `context` (after its teardown) when it asked for the realm `context`. An environment that
+ * supports that realm can name this type as its `setup`'s result for that branch.
  * @public
  */
 export interface ContextEnvironmentInstance<G extends object = typeof globalThis>
@@ -141,8 +144,9 @@ export interface EnvironmentInstance<G extends object = typeof globalThis> {
   /** What test code sees as `globalThis`. */
   readonly global: G
   /**
-   * The vm context `global` belongs to. Required when `setup` was given `realm: 'context'` (the
-   * worker refuses an instance without it); absent for the `worker` realm.
+   * The vm context `global` belongs to. Required when `setup` was given `realm: 'context'`: the
+   * worker, not the compiler, enforces it, refusing an instance without it (after calling its
+   * `teardown`). Absent for the `worker` realm.
    */
   readonly context?: Context
   /**

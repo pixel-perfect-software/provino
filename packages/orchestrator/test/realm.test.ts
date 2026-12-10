@@ -263,6 +263,33 @@ describe('the realm tier', () => {
     assert.notEqual(logged?.taskId, null)
   })
 
+  it("makes a failure that lands after the file's teardown, in the file's async work, of the file's realm", async () => {
+    const gate = Promise.withResolvers<void>()
+    const done = Promise.withResolvers<void>()
+    const { probes, events } = await runRealm(
+      {
+        'a.test.js': [
+          "test('leaves work behind', () => {",
+          '  __realm.gate.then(() => {',
+          '    try {',
+          '      expect(1).toBe(2)',
+          '    } catch (error) {',
+          '      __realm.push({ ownError: error instanceof Error, ownResult: error.matcherResult instanceof Object })',
+          '    }',
+          '    __realm.done()',
+          '  })',
+          '})',
+        ].join('\n'),
+      },
+      () => ({}),
+      { gate: gate.promise, done: done.resolve },
+    )
+    assert.deepEqual(failures(events), [])
+    gate.resolve()
+    await done.promise
+    assert.deepEqual(plain(probes), [{ ownError: true, ownResult: true }])
+  })
+
   it('--detectLeaks: a clean realm file is no leak', async () => {
     const p = await project({
       'a.test.js': "test('t', () => {})",
@@ -325,6 +352,41 @@ describe('the realm tier', () => {
         eventsOf(run.events, 'test-end').map((event) => event.result.state),
         ['pass', 'pass'],
       )
+    })
+  }
+
+  for (const pool of ['forks', 'threads'] as const) {
+    it(`captures a file's stream writes and console on ${pool}, leaving the worker's console alone`, async () => {
+      const p = await project({
+        'a.test.js': [
+          "const vm = require('vm')",
+          "test('writes', () => {",
+          "  process.stdout.write('raw out\\n')",
+          "  process.stderr.write('raw err\\n')",
+          "  console.log('from the context')",
+          "  expect(vm.runInThisContext('console') === console).toBe(false)",
+          '})',
+        ].join('\n'),
+      })
+      const config = realmConfig(p.dir)
+      const run = await runJobs({
+        pool,
+        config,
+        isolation: 'realm',
+        jobs: [runtimeJob(config, p.path('a.test.js'))],
+      })
+      assert.deepEqual(failures(run.events), [])
+      const logged = eventsOf(run.events, 'console').map((event) => ({
+        stream: event.stream,
+        text: event.text,
+        level: event.level,
+        inTest: event.taskId !== null,
+      }))
+      assert.deepEqual(logged, [
+        { stream: 'stdout', text: 'raw out\n', level: null, inTest: true },
+        { stream: 'stderr', text: 'raw err\n', level: null, inTest: true },
+        { stream: 'stdout', text: 'from the context\n', level: 'log', inTest: true },
+      ])
     })
   }
 

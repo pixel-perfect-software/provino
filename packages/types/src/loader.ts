@@ -488,8 +488,9 @@ export interface FileRegistryOptions {
   readonly fileProcess?: () => object | undefined
   /**
    * Under the `realm` tier, the file's vm context, read at each evaluation (the environment makes
-   * it after the registry exists, as with `fileProcess`). Only a `realm` registry reads it: with
-   * it, or while it answers `undefined`, a `registry` or `none` registry evaluates in the
+   * it after the registry exists, as with `fileProcess`). A `realm` registry needs it: one made
+   * without it, or an evaluation while it answers `undefined`, throws rather than run in the
+   * worker's own realm. A `registry` or `none` registry never reads it and evaluates in the
    * worker's own realm.
    */
   readonly context?: () => Context | undefined

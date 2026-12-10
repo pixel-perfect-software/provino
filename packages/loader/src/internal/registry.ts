@@ -281,6 +281,11 @@ function untransformedEsm(state: Records, path: string): RequireEsmError | undef
   return error
 }
 
+/** An `import` of `target` that loads it as an ES module when it runs as one itself (a runner's load). */
+function importerOfItself(target: Found): string | null {
+  return target.kind === 'external' ? target.path : null
+}
+
 function requireError(what: string, why: string): LoaderError {
   return new LoaderError('ERR_REQUIRE_ASYNC_MODULE', `require() cannot load ${what}: ${why}`)
 }
@@ -396,8 +401,6 @@ export class Registry {
    * that evaluates in the worker's own realm (`registry`, `none`).
    */
   readonly #realm: ContextReader | null
-  /** `#inlinedHere` under `realm`, made once. */
-  #realmInlinedHere: InlinedHere | undefined
   /** How each wrapper script runs, chosen once: in the file's context under `realm`, else here. */
   readonly #run: WrapperRunner
 
@@ -661,10 +664,9 @@ export class Registry {
   ): Promise<object> {
     const host = this.#state.host
     if (host !== null) await prepareHosted(this.#state, host, specifier, importer, true)
-    const target = this.#maybeInline(
-      resolveRunnerTarget(this.#state, specifier, importer, 'import'),
-      true,
-    )
+    const resolved = resolveRunnerTarget(this.#state, specifier, importer, 'import')
+    // Loaded as an ES module when it runs as one itself, as jest-runtime loads a setup or test file.
+    const target = this.#maybeInline(resolved, true, importerOfItself(resolved))
     if (target.kind !== 'user') return this.#externalAsync(target)
     // An entry the file asked for: no edge of another module leads to it.
     this.#touched?.add(target.id)
@@ -712,7 +714,7 @@ export class Registry {
     }
     if (mocked !== REAL) return (await this.#settleFor(mocked, specifier, 'async')) as object
     this.#noteRuntimeLoad(importer, target)
-    const found = this.#maybeInline(target as Found)
+    const found = this.#maybeInline(target as Found, false, importer)
     if (found.kind !== 'user') return this.#externalAsync(found)
     this.#noteLoad(importer, found.id)
     const record = recordFor(this.#state, found.id, false)
@@ -753,7 +755,7 @@ export class Registry {
     const target = this.#targetOf(record, specifier, 'import')
     const mocked = this.#mockOf(target, specifier, record.path, 'esm', mode === 'sync')
     if (mocked !== REAL) return this.#settleFor(mocked, specifier, mode)
-    const found = this.#maybeInline(target as Found)
+    const found = this.#maybeInline(target as Found, false, record.path)
     if (found.kind !== 'user') return this.#externalImport(found)
     // Linked ahead, unless an edge inlined it just now.
     const dep = this.#state.records.get(found.id) ?? this.#linkNow(found.id)
@@ -765,7 +767,7 @@ export class Registry {
     const target = resolveOrMissing(this.#state, specifier, record.path, 'import')
     const mocked = this.#mockOf(target, specifier, record.path, 'esm', true)
     if (mocked !== REAL) return this.#settleFor(mocked, specifier, 'sync')
-    const found = this.#maybeInline(target as Found)
+    const found = this.#maybeInline(target as Found, false, record.path)
     if (found.kind !== 'user') return this.#externalImport(found)
     this.#noteLoad(record.path, found.id)
     const dep = recordFor(this.#state, found.id, false)
@@ -892,23 +894,33 @@ export class Registry {
    * A claimed file Node loads (`native`) is also loaded here, the first time, so that a native load
    * Node can't parse turns it into a user module before the edge takes its route
    * (`demoteOnParseFailure`); a file that became one since it was resolved goes that way too.
+   *
+   * `importer`: the module an `import` edge is in (`null` for a `require`), which decides whether a
+   * `realm` file's untransformed ES module package is refused (`#refuseUntransformedEsm`). Asked
+   * here, after the edge's mock decision, so a mocked package is never refused.
    */
-  #maybeInline(target: Found, runner = false): Found {
+  #maybeInline(target: Found, runner = false, importer: string | null = null): Found {
     if (target.kind !== 'external') return target
     const path = target.path
     if (this.#inlines(path, runner)) {
       // A `realm` file's inlined package that no transform takes runs as written, as in Jest.
-      if (this.#realm !== null) this.#refuseUntransformedEsm(path)
+      if (this.#realm !== null) this.#refuseUntransformedEsm(path, importer)
       return { kind: 'user', id: toModuleId(path) }
     }
     if (this.#loadClaimedNatively(target)) return { kind: 'user', id: toModuleId(path) }
     return target
   }
 
-  /** Throws the `require-esm` error for an untransformed ES module a `realm` file inlines. */
-  #refuseUntransformedEsm(path: string): void {
+  /**
+   * Throws the `require-esm` error for an untransformed ES module a `realm` file inlines, unless an
+   * `import` edge (`importer` not `null`) from a module that runs as an ES module takes it: Jest's
+   * ESM loader runs such a package (`--experimental-vm-modules`); its `require` (a CommonJS-run
+   * module's `import` too, which its transform made one) is what fails.
+   */
+  #refuseUntransformedEsm(path: string, importer: string | null): void {
     const claims = this.#state.claims
     if (claims !== null && isTakenByTransform(claims, path)) return
+    if (importer !== null && runsAsEsm(this.#state.edgeKinds, importer)) return
     const error = untransformedEsm(this.#state, path)
     if (error !== undefined) throw error
   }
@@ -1177,14 +1189,9 @@ export class Registry {
    */
   #inlinedHere(): InlinedHere | undefined {
     if (!this.#freshExternals()) return undefined
-    if (this.#realm === null) return this.#state.evaluable
-    // Under `realm` an untransformed ES module refuses as its edge is linked, as when it is taken.
-    this.#realmInlinedHere ??= (path) => {
-      if (!this.#state.evaluable(path)) return false
-      this.#refuseUntransformedEsm(path)
-      return true
-    }
-    return this.#realmInlinedHere
+    // Under `realm` too: an untransformed ES module is refused as its edge is taken, after the
+    // edge's mock decision (`#maybeInline`), never as it is linked.
+    return this.#state.evaluable
   }
 
   /**
@@ -1271,7 +1278,8 @@ export class Registry {
 
   /** `moduleValue`: `require`'s view of a module that isn't ESM, not its namespace. */
   async #actualAsync(id: string, moduleValue = false): Promise<unknown> {
-    const target = this.#maybeInline(this.#actualTarget(id))
+    const actual = this.#actualTarget(id)
+    const target = this.#maybeInline(actual, false, importerOfItself(actual))
     if (target.kind !== 'user') {
       const required = this.#requireExternal(target)
       return moduleValue ? required : cjsNamespace(required, this.#interop, this.#cache)

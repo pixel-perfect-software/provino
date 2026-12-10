@@ -249,7 +249,7 @@ function instanceMethods(
   nameOf: (key: string | symbol) => string | undefined,
   owner: { mock: UnknownFunction | null },
 ): UnknownFunction {
-  return function constructInstance(this: unknown): undefined {
+  const constructInstance = function constructInstance(this: unknown): undefined {
     // A construction is a call whose `this` is an instance of the mock: under `newCall: 'apply'`
     // (jest-mock's `mockConstructor`, `this instanceof f`) there is no `new.target` to look at.
     if (this === null || typeof this !== 'object') return undefined
@@ -267,6 +267,11 @@ function instanceMethods(
     }
     return undefined
   }
+  // A step of the mock, not an implementation of the class: no `prototype` of its own, so under
+  // `classMockPrototype: 'chain-to-impl'` a reset never chains the mock's `prototype` to an object
+  // of this realm (a construction's instance takes the mock's `prototype`, its `newTarget`'s).
+  constructInstance.prototype = undefined
+  return constructInstance
 }
 
 function functionKeys(
