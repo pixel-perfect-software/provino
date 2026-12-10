@@ -441,6 +441,7 @@ interface ExpectTable {
     readonly chain?: (actual: unknown, name: string, call: MatcherCall) => unknown;
     customAsymmetric(name: string, matcher: Matcher): CustomAsymmetricBuilder;
     readonly equals?: TesterContext["equals"];
+    readonly errorClassName?: string;
     readonly matchers: MatcherSet;
     readonly messages: ExpectTableMessages;
     readonly promiseMatchers: MatcherSet;

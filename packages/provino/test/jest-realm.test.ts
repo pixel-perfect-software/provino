@@ -26,15 +26,7 @@ function capture(
 const PASSING: readonly (readonly [id: string, declared: Record<string, DeclaredDifference>])[] = [
   ['realm/node-context-globals', {}],
   ['realm/intrinsics-per-file', {}],
-  [
-    'realm/expect-values',
-    capture(
-      'expect-values.txt',
-      "a thrown assertion error is an Error: true\nits constructor is Error: false\nits constructor's parent is Error: true\nits constructor name: JestAssertionError\nits matcherResult is an Object: true\nexpect is a Function: true\ntest is a Function: true\ndescribe is a Function: true\njest.fn() is a Function: false\nexpect.any(Number) is an Object: true\nexpect.objectContaining({}) is an Object: true\nexpect.arrayContaining([]) is an Object: true\nexpect.getState() is an Object: true\n",
-      "a thrown assertion error is an Error: false\nits constructor is Error: false\nits constructor's parent is Error: false\nits constructor name: MatcherResultError\nits matcherResult is an Object: false\nexpect is a Function: false\ntest is a Function: false\ndescribe is a Function: false\njest.fn() is a Function: false\nexpect.any(Number) is an Object: false\nexpect.objectContaining({}) is an Object: false\nexpect.arrayContaining([]) is an Object: false\nexpect.getState() is an Object: false\n",
-      "the runtime's own objects are made in the worker's realm: Jest evaluates expect, jest-circus and jest-mock in the file's context, so its thrown assertion error, `expect`, `test`, `describe`, the asymmetric matchers and `expect.getState()` are the file's classes, where Provino's `expect` and core's test API are one set of objects for every file of the worker (re-rooting them per file is a change to `@provino/expect` and `@provino/core`); and the error's class is `@provino/expect`'s `MatcherResultError` at every tier, where Jest's is `JestAssertionError`",
-    ),
-  ],
+  ['realm/expect-values', {}],
   ['realm/mock-values', {}],
   ['realm/automock-values', {}],
   ['realm/external-values', {}],

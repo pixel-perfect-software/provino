@@ -45,6 +45,9 @@ export function jestExpectTable(): ExpectTable {
   // `toMatchFileSnapshot` is Vitest's; Jest has no such matcher.
   const snapshot = snapshotMatchers({ fileSnapshot: false })
   return {
+    // expect 30.5.2's `class JestAssertionError extends Error` (`build/index.js` L2085): a caught failure's
+    // `constructor.name` (`realm/expect-values`).
+    errorClassName: 'JestAssertionError',
     // The order Jest registers them in (`expect/src/index.ts` L459–L461), then jest-circus's
     // `expect.extend` of the snapshot matchers, then Jest 29's aliases.
     matchers: {

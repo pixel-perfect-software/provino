@@ -34,6 +34,7 @@ import type {
   TimersPolicy,
 } from '@provino/types'
 import { installExtractExpectedAssertionsErrors } from './expect-extract.ts'
+import { rootInFileRealm } from './realm-values.ts'
 import { installJestState, noteTimeout } from './timeout-symbols.ts'
 import { fileGlobal, useFileRealm } from './vendor/file-realm.ts'
 import { installWindowTimers } from './window-timers.ts'
@@ -737,9 +738,13 @@ export function jestModuleScope(
   // jest-environment-node put there for a Node global (`crypto`, `fetch`, `navigator`,
   // `structuredClone`, the timers) becomes a data property before the test reads it
   // (`realm/node-context-globals`).
+  // jest-runtime evaluates `expect` and jest-circus's globals in the context too: they take its
+  // built-ins (`./realm-values.ts`, `realm/expect-values`).
+  const rootGlobals = rootInFileRealm(() => jestGlobals(host))
   host.onFileRealm?.((global) => {
     if (circus) installJestState(host, global)
     clearMocksOnScope(host, global)
+    rootGlobals(global)
   })
   // One record of isolating registries for every module's `jest`, apart from the global's: the
   // file's module-mock registry refuses a nested isolation between the two (`nested-isolation`).
