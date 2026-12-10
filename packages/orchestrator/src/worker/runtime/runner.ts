@@ -939,11 +939,24 @@ export function createRuntimeRunner(): WorkerRunner {
 
     // Expect, in the order its docs give: the slot exists before any matcher module loads, and
     // `createExpect` registers the table's matchers. The registry snapshot comes last (below).
+    // At the `realm` tier, the global of the file running now (its environment's vm context): what
+    // `expect` makes a failure's error and its state of, and what the dialect reads
+    // (`RuntimeGlobalsHost.fileRealm`). Absent at every other tier, so `expect` asks nothing.
+    const fileGlobal =
+      tier === 'realm'
+        ? (): typeof globalThis | null => {
+            const global: unknown = (fileScope.getStore() ?? fallback)?.environment?.global
+            return typeof global === 'object' && global !== null
+              ? (global as typeof globalThis)
+              : null
+          }
+        : undefined
     const source = createStateSource(currentTest, {
       nameSeparator: policy.core.nameSeparator,
       expand: policy.expect.expand,
       outsideTestCounts: policy.expect.outsideTestCounts,
       lateAssertionCounts: policy.expect.lateAssertionCounts,
+      ...(fileGlobal === undefined ? {} : { realm: fileGlobal }),
     })
     parts.source = source
     const registry = createMatcherRegistry()
@@ -969,6 +982,7 @@ export function createRuntimeRunner(): WorkerRunner {
       // This package reads only its own slice, so the worker hands over the core leaf (T7.8).
       unawaited: policy.core.unawaitedAsyncAssertion,
       pollTimers: { advance: advanceFakeClock },
+      ...(fileGlobal === undefined ? {} : { realm: fileGlobal }),
     })
 
     // Setup files run inside core's collection, so the hooks they register belong to the file.
@@ -1254,11 +1268,7 @@ export function createRuntimeRunner(): WorkerRunner {
       runStarted: () => coreRuntime.runStarted(),
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
-      fileRealm: () => {
-        if (tier !== 'realm') return null
-        const global: unknown = (fileScope.getStore() ?? fallback)?.environment?.global
-        return typeof global === 'object' && global !== null ? (global as typeof globalThis) : null
-      },
+      fileRealm: fileGlobal ?? (() => null),
       onFileRealm: (listener) => {
         fileRealmListeners.push(listener)
       },
