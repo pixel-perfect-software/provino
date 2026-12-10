@@ -150,25 +150,61 @@ const REALM_AWARE: Readonly<Record<string, readonly [string, (original: never) =
 /** The exports objects already wrapped. */
 const patched = new WeakSet<object>()
 
+/** What `patchRealmAware` could not do, one line per package. */
+export type RealmPatchProblems = readonly string[]
+
 /**
  * Makes the copies of @jest/get-type and pretty-format that `load` finds realm-aware: their
  * `getType` and `format` exports become wrappers of their own, as above. jest-matcher-utils and
  * jest-diff read each export at the call (`(0, _getType.getType)(a)`), so their messages see the
  * file's built-ins too. Each wrapper calls the copy's own function, and does only that off the
- * `realm` tier. Each package's exports are a plain object a CommonJS build assigns; one that can't
- * be written is left as it is.
+ * `realm` tier. Each package's exports are a plain object a CommonJS build assigns. A package that
+ * can't be loaded, has no such function, or whose exports refuse the wrapper (frozen, or an ES
+ * module namespace) is left as it is and named in the result: off the `realm` tier that changes
+ * nothing, and at it the caller fails (`JestRealmPatchError`).
  */
-export function patchRealmAware(load: (name: string) => unknown): void {
+export function patchRealmAware(load: (name: string) => unknown): RealmPatchProblems {
+  const problems: string[] = []
   for (const [name, [key, wrap]] of Object.entries(REALM_AWARE)) {
     let exports: unknown
     try {
       exports = load(name)
-    } catch {
+    } catch (error) {
+      problems.push(`${name} could not be loaded (${error instanceof Error ? error.message : String(error)})`)
       continue
     }
-    if (typeof exports !== 'object' || exports === null || patched.has(exports)) continue
-    patched.add(exports)
+    if (typeof exports !== 'object' || exports === null) {
+      problems.push(`${name}'s exports are not an object`)
+      continue
+    }
+    if (patched.has(exports)) continue
     const original: unknown = Reflect.get(exports, key)
-    if (typeof original === 'function') Reflect.set(exports, key, wrap(original as never))
+    if (typeof original !== 'function') {
+      problems.push(`${name} has no ${key} function`)
+      continue
+    }
+    const wrapper = wrap(original as never)
+    if (!Reflect.set(exports, key, wrapper) || Reflect.get(exports, key) !== wrapper) {
+      problems.push(`${name}'s ${key} export can't be replaced (its exports are frozen or a module namespace)`)
+      continue
+    }
+    patched.add(exports)
+  }
+  return problems
+}
+
+/**
+ * The Jest dialect could not make the copies of @jest/get-type and pretty-format that
+ * jest-matcher-utils and jest-diff load see a test file's realm, so at the `realm` tier their
+ * failure messages would name the file's values wrongly (a regular expression as an object). Thrown
+ * for each file of a worker at that tier; no other tier asks.
+ */
+export class JestRealmPatchError extends Error {
+  readonly code = 'JEST_REALM_PATCH_FAILED'
+  constructor(problems: RealmPatchProblems) {
+    super(
+      `The Jest dialect can't make jest-matcher-utils and jest-diff read a test file's own built-ins at the realm isolation tier: ${problems.join('; ')}. Run the project at the registry tier, or install the versions the dialect pins.`,
+    )
+    this.name = 'JestRealmPatchError'
   }
 }
