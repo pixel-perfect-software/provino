@@ -279,7 +279,7 @@ class MockSlot implements DirtyMock {
     const own = (this.fn as MockFn).prototype as object | null | undefined
     if (own === null || own === undefined) return
     // Back to the default parent: the realm's `Object.prototype` for a mock moved into one.
-    const target = parent ?? REHOMED_OBJECT_PROTOTYPES.get(this.fn) ?? Object.prototype
+    const target = parent ?? REHOMED_OBJECT_PROTOTYPES.get(this.fn as MockFn) ?? Object.prototype
     if (own !== target && Object.getPrototypeOf(own) !== target) {
       Object.setPrototypeOf(own, target)
     }
