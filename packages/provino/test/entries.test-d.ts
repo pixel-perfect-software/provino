@@ -301,10 +301,11 @@ expectTypeOf<ProjectConfig['environment']>().toEqualTypeOf<
 defineConfig({ environment: 'happy-dom' })
 // @ts-expect-error a config names only a built-in environment
 defineConfig({ environment: 'my-env' })
-// `realm` is not built, so it is no tier a config can name.
-expectTypeOf<IsolationTier>().toEqualTypeOf<'none' | 'registry' | 'process'>()
-// @ts-expect-error the realm tier is not built
+// A config names any of the four tiers, `realm` included.
+expectTypeOf<IsolationTier>().toEqualTypeOf<'none' | 'registry' | 'realm' | 'process'>()
 defineConfig({ isolation: 'realm' })
+// @ts-expect-error not a tier
+defineConfig({ isolation: 'vm' })
 // @ts-expect-error `plugins` is gone: plugins are not built
 defineConfig({ plugins: [{ name: 'msw' }] })
 // @ts-expect-error `alsoServe` is gone

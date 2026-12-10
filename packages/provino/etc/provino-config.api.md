@@ -91,7 +91,7 @@ interface EnvironmentOptionsMap {
 }
 
 // @public
-export type IsolationTier = "none" | "registry" | "process";
+export type IsolationTier = "none" | "registry" | "realm" | "process";
 
 // @public
 type JsonValue = string | number | boolean | null | readonly JsonValue[] | {

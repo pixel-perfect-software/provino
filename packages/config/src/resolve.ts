@@ -33,14 +33,7 @@ import type {
 } from '@provino/types'
 import { ConfigError } from './errors.ts'
 import { dialectPolicy, dialectsFor, loadOnce, selectDialect } from './internal/dialect.ts'
-import {
-  assertBuiltTier,
-  describe,
-  isStringArray,
-  messageOf,
-  parseInput,
-  quoted,
-} from './internal/input.ts'
+import { describe, isStringArray, messageOf, parseInput, quoted } from './internal/input.ts'
 import { assertNativeRefs, assertWorkerConfig } from './internal/refs.ts'
 import { resolveSetupFiles } from './internal/setup-files.ts'
 import {
@@ -709,10 +702,8 @@ async function finishProject(
   const { isolationDefault } = policy.orchestrator
   const isolation =
     input.isolation ??
-    assertBuiltTier(
-      entry(isolationDefault.byEnvironment, environment) ?? isolationDefault.default,
-      environment,
-    )
+    entry(isolationDefault.byEnvironment, environment) ??
+    isolationDefault.default
 
   const globalsFactory = policy.core.injectGlobals
     ? (dialect?.globals?.factory ?? native?.globals ?? null)

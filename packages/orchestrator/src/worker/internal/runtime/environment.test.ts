@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createContext } from 'node:vm'
 import type { CoordinatorLoader } from '@provino/loader'
 import type { Environment, EnvironmentPrepareContext, EnvironmentRef } from '@provino/types'
 import { describe, expect, it } from 'provino'
@@ -72,6 +73,74 @@ describe('importEnvironment', () => {
   it('refuses an environment without the worker realm', async () => {
     await rejects(
       importEnvironment(ref('export const env = { name: "e", realms: ["context"], setup() {} }')),
+    )
+  })
+})
+
+describe('the realm an environment is needed in', () => {
+  const contextOnly = 'export const env = { name: "e", realms: ["context"], setup() {} }'
+
+  it('takes a context environment for the realm tier, naming both realms otherwise', async () => {
+    assert.equal((await importEnvironment(ref(contextOnly), 'context')).name, 'e')
+    await assert.rejects(
+      importEnvironment(ref(good), 'context'),
+      (error: unknown) =>
+        error instanceof WorkerError &&
+        error.code === 'ORCH_BAD_ENVIRONMENT' &&
+        error.message.includes('["worker"]') &&
+        error.message.includes("'context'") &&
+        error.message.includes("'realm'"),
+    )
+  })
+
+  it('prepares and sets up with the realm it is given', async () => {
+    const seen: string[] = []
+    const loaded = await prepareEnvironment(ref(contextOnly), noModules, 'context')
+    const environment = {
+      name: 'e',
+      realms: ['context'],
+      setup(context) {
+        seen.push(context.realm)
+        return { global: globalThis, context: createContext(), teardown() {} }
+      },
+    } satisfies Environment<string, EnvironmentRef['options']>
+    const setup = {
+      scope: 'file',
+      testPath: '/t.ts',
+      pragmas: {},
+      console,
+      signal: new AbortController().signal,
+    } as const
+    await setupEnvironment({ ...loaded, environment }, setup, 'context')
+    assert.deepEqual(seen, ['context'])
+  })
+
+  it('refuses a context instance without a context', async () => {
+    const loaded = {
+      environment: {
+        name: 'e',
+        realms: ['context'],
+        setup: () => ({ global: globalThis, teardown() {} }),
+      } satisfies Environment<string, EnvironmentRef['options']>,
+      options: {},
+      prepared: undefined,
+    }
+    await assert.rejects(
+      setupEnvironment(
+        loaded,
+        {
+          scope: 'file',
+          testPath: '/t.ts',
+          pragmas: {},
+          console,
+          signal: new AbortController().signal,
+        },
+        'context',
+      ),
+      (error: unknown) =>
+        error instanceof WorkerError &&
+        error.code === 'ORCH_BAD_ENVIRONMENT' &&
+        error.message.includes('without a vm context'),
     )
   })
 })

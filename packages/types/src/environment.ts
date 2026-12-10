@@ -87,6 +87,16 @@ export interface EnvironmentSetupContext<Options> {
 }
 
 /**
+ * The instance an environment returns when `setup` was given `realm: 'context'`: `context` is
+ * required.
+ * @public
+ */
+export interface ContextEnvironmentInstance<G extends object = typeof globalThis>
+  extends EnvironmentInstance<G> {
+  readonly context: Context
+}
+
+/**
  * What a `teardown` reports when it left something behind (decision D22): an unremovable global is
  * a warning, not a failure. The file passes; the worker warns and tells the coordinator, which
  * recycles the worker.
@@ -130,7 +140,10 @@ export interface GlobalReadWatch {
 export interface EnvironmentInstance<G extends object = typeof globalThis> {
   /** What test code sees as `globalThis`. */
   readonly global: G
-  /** Present exactly when the realm is `context`. */
+  /**
+   * The vm context `global` belongs to. Required when `setup` was given `realm: 'context'` (the
+   * worker refuses an instance without it); absent for the `worker` realm.
+   */
   readonly context?: Context
   /**
    * The globals this environment installed for the file as accessors, with a way to hear their

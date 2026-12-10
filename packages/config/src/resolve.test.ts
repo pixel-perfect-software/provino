@@ -655,20 +655,14 @@ describe('resolveProject', () => {
 
   describe('isolation', () => {
     test('is the config’s when it gives one', async () => {
-      for (const tier of ['none', 'registry', 'process'] as const) {
+      for (const tier of ['none', 'registry', 'realm', 'process'] as const) {
         assert.equal((await resolveWith({ isolation: tier })).isolation, tier)
       }
     })
 
-    test('`realm` is CONFIG_UNSUPPORTED before any worker starts: the tier is not built', async () => {
-      const error = await rejectsWith(
-        resolveWith({ isolation: 'realm' as never }),
-        'CONFIG_UNSUPPORTED',
-      )
-      assert.equal(
-        error.message,
-        'config key "isolation" can\'t be "realm" yet; use one of "none", "registry", "process"',
-      )
+    test('names the four tiers when the value is none of them', async () => {
+      const error = await rejectsWith(resolveWith({ isolation: 'vm' as never }), 'CONFIG_INVALID')
+      assert.match(error.message, /one of "none", "registry", "realm", "process"/)
     })
 
     test('is the policy’s per-environment default, else its default', async () => {
@@ -699,7 +693,7 @@ describe('resolveProject', () => {
       )
     })
 
-    test('a policy whose default is `realm` is CONFIG_UNSUPPORTED too, unless the config names a tier', async () => {
+    test('a policy whose default is `realm` resolves to it, and the config may name another tier', async () => {
       const realmDefault = defineDialect({
         name: 'realm-default',
         version: '1',
@@ -711,14 +705,8 @@ describe('resolveProject', () => {
       })
       const options = { dialects: [realmDefault] }
       const dialect = 'realm-default' as never
-      const error = await rejectsWith(
-        resolveWith({ dialect, environment: 'dom' as never }, options),
-        'CONFIG_UNSUPPORTED',
-      )
-      assert.equal(
-        error.message,
-        'the policy\'s isolation for environment "dom" is "realm", which isn\'t built yet; set config key "isolation" to one of "none", "registry", "process"',
-      )
+      const derived = await resolveWith({ dialect, environment: 'dom' as never }, options)
+      assert.equal(derived.isolation, 'realm')
       const named = await resolveWith(
         { dialect, environment: 'dom' as never, isolation: 'registry' },
         options,

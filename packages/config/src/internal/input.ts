@@ -6,7 +6,6 @@ import type {
   ConfigTimeouts,
   CoverageReporterName,
   Dialect,
-  IsolationTier,
   JsonValue,
   MetricThresholds,
   PoolKind,
@@ -16,8 +15,8 @@ import type {
 } from '@provino/types'
 import { ConfigError } from '../errors.ts'
 
-/** The tiers config may name (`realm` is `CONFIG_UNSUPPORTED`: not built yet). */
-const ISOLATION_TIERS: readonly ConfigIsolationTier[] = ['none', 'registry', 'process']
+/** The tiers config may name: every isolation tier. */
+const ISOLATION_TIERS: readonly ConfigIsolationTier[] = ['none', 'registry', 'realm', 'process']
 
 /** Each of `values` in double quotes, comma-separated, as a message lists them. */
 export function quoted(values: readonly string[]): string {
@@ -245,34 +244,11 @@ function isTier(value: unknown): value is ConfigIsolationTier {
   return ISOLATION_TIERS.some((candidate) => candidate === value)
 }
 
-/**
- * The `isolation` key: a tier a config may name, else `CONFIG_UNSUPPORTED` for `realm` (not built
- * yet) and `CONFIG_INVALID` for anything else.
- */
+/** The `isolation` key: a tier a config may name, else `CONFIG_INVALID`. */
 function parseIsolation(input: object): ConfigIsolationTier | undefined {
   const value: unknown = Reflect.get(input, 'isolation')
   if (value === undefined || isTier(value)) return value
-  if (value === 'realm') {
-    throw new ConfigError(
-      'CONFIG_UNSUPPORTED',
-      `config key "isolation" can't be "realm" yet; use one of ${QUOTED_TIERS}`,
-    )
-  }
   throw invalid('isolation', `one of ${QUOTED_TIERS}`, value)
-}
-
-/**
- * The tier a project resolved to, held to the ones a config may name: a policy whose isolation
- * default (`orchestrator.isolationDefault`) gives `realm` fails as the config loads, as an
- * explicit `isolation: 'realm'` does, never in each worker.
- * @internal
- */
-export function assertBuiltTier(tier: IsolationTier, environment: string): ConfigIsolationTier {
-  if (isTier(tier)) return tier
-  throw new ConfigError(
-    'CONFIG_UNSUPPORTED',
-    `the policy's isolation for environment "${environment}" is "${tier}", which isn't built yet; set config key "isolation" to one of ${QUOTED_TIERS}`,
-  )
 }
 
 function isBoolean(value: unknown): value is boolean {

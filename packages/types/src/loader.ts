@@ -2,6 +2,7 @@
 // worker, the runtime and coverage consume it. Track 2's own `Resolver`, `ResolveContext`,
 // `ResolvedModule` and `TransformedModule` are not here: the loader takes Track 3's resolver and
 // a `ModuleTransformer` that returns Track 3's transform record (see the package README).
+import type { Context } from 'node:vm'
 import type { Pragmas } from './environment.ts'
 import type { IsolationTier } from './isolation.ts'
 import type { FormatMapperMiss, ModulePolicy } from './policy/module.ts'
@@ -485,6 +486,13 @@ export interface FileRegistryOptions {
    * holds.
    */
   readonly fileProcess?: () => object | undefined
+  /**
+   * Under the `realm` tier, the file's vm context, read at each evaluation (the environment makes
+   * it after the registry exists, as with `fileProcess`). Only a `realm` registry reads it: with
+   * it, or while it answers `undefined`, a `registry` or `none` registry evaluates in the
+   * worker's own realm.
+   */
+  readonly context?: () => Context | undefined
 }
 
 /**
