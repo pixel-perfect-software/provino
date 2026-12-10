@@ -91,7 +91,7 @@ Every other builtin is shared by the worker (`Records.required`, the preloaded n
 
 ## The builtin `vm`
 
-`vm` is Node's own at every tier, shared like any builtin (D285 removed the outer-context facade and `ModulePolicy.vmThisContext`). At `realm` (the Jest default) `vm.runInThisContext` reaches the worker's main context, one realm with Node's internals, as Jest's does from a test's context; at `registry` or `none` it runs on the global the worker runs. A `node_modules` package Node loads natively and `process.getBuiltinModule('vm')` get the same. Tests: `builtin-vm.test.ts` (the `registry` tier), `realm.test.ts` (the `realm` tier); `provino`'s `jest-vm-outer-context.test.ts` holds `module/vm-outer-context` and `module/vm-outer-context-intrinsics` in band and forked.
+`vm` is Node's own at every tier, shared like any builtin (D285 removed the outer-context facade and `ModulePolicy.vmThisContext`). At `realm` (the Jest default) `vm.runInThisContext` reaches the worker's main context, one realm with Node's internals, as Jest's does from a test's context; at `registry` or `none` it runs on the global the worker runs. A `node_modules` package Node loads natively and `process.getBuiltinModule('vm')` get the same. Tests: `realm.test.ts` (the `realm` and `registry` tiers); `provino`'s `jest-vm-outer-context.test.ts` holds `module/vm-outer-context` and `module/vm-outer-context-intrinsics` in band and forked.
 
 ## Message codes (`src/internal/messages.ts`, Gap 4)
 
