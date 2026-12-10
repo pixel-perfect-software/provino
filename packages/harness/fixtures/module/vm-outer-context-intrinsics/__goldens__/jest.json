@@ -92,7 +92,7 @@
           "id": {
             "file": "intrinsics.test.ts",
             "path": [
-              "its Uint8Array is the test's: true, ArrayBuffer: true, Buffer: true, Int32Array: false, Error: false"
+              "its Uint8Array is the test's: true, Buffer: true, Int32Array: false, Error: false"
             ],
             "dupIndex": 0
           },
@@ -140,7 +140,7 @@
           "id": {
             "file": "intrinsics.test.ts",
             "path": [
-              "code run there makes WebAssembly memories (webassembly.txt)"
+              "code run there makes WebAssembly objects (webassembly.txt)"
             ],
             "dupIndex": 0
           },
@@ -148,7 +148,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 97,
+            "line": 92,
             "column": 1
           }
         },
@@ -164,7 +164,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 99,
+            "line": 102,
             "column": 1
           }
         }
@@ -192,8 +192,8 @@
     "exitCode": 0,
     "stderr": "Test Suites: 1 passed, 1 total\nTests:       10 passed, 10 total",
     "files": {
-      "mixed-realm.txt": "an Int32Array buffer is an ArrayBuffer: true\na Uint8Array is an Object: true\nInt8Array and Uint8Array share a parent: true\nWebAssembly.instantiate(bytes) is a Promise: true\nits result is an Object: true\nits instance is an Object: true\nModule.exports(module) is an Array: true\nModule.customSections(module, \"x\") is an Array: true\nits WebAssembly is the test's: false\n",
-      "webassembly.txt": "a constructed memory is a WebAssembly.Memory: true\na constructed memory buffer is an ArrayBuffer: true\nan exported memory is a WebAssembly.Memory: true\nan exported memory buffer is an ArrayBuffer: true\n"
+      "mixed-realm.txt": "a Uint8Array is an Object: true\nInt8Array and Uint8Array share a parent: true\nits ArrayBuffer is the test's: true\n",
+      "webassembly.txt": "a constructed memory is a WebAssembly.Memory: true\na constructed memory buffer is an ArrayBuffer: true\nan exported memory is a WebAssembly.Memory: true\nan exported memory buffer is an ArrayBuffer: true\nan exported function is a Function: true\na table entry is a Function: true\na table entry returns 42: true\nWebAssembly.instantiate(bytes) is a Promise: true\nits result is an Object: true\nits instance is an Object: true\nModule.exports(module) is an Array: true\nModule.customSections(module, \"x\") is an Array: true\nan Int32Array buffer is an ArrayBuffer: true\na new ArrayBuffer is an ArrayBuffer: true\nits WebAssembly is the test's: false\n"
     },
     "json": {
       ".harness-out/jest.json": {
@@ -330,7 +330,7 @@
                 "failing": false,
                 "failureDetails": [],
                 "failureMessages": [],
-                "fullName": "its Uint8Array is the test's: true, ArrayBuffer: true, Buffer: true, Int32Array: false, Error: false",
+                "fullName": "its Uint8Array is the test's: true, Buffer: true, Int32Array: false, Error: false",
                 "invocations": 1,
                 "location": {
                   "column": 1,
@@ -340,7 +340,7 @@
                 "retryMessages": [],
                 "retryReasons": [],
                 "status": "passed",
-                "title": "its Uint8Array is the test's: true, ArrayBuffer: true, Buffer: true, Int32Array: false, Error: false",
+                "title": "its Uint8Array is the test's: true, Buffer: true, Int32Array: false, Error: false",
                 "startAt": "<time>"
               },
               {
@@ -387,17 +387,17 @@
                 "failing": false,
                 "failureDetails": [],
                 "failureMessages": [],
-                "fullName": "code run there makes WebAssembly memories (webassembly.txt)",
+                "fullName": "code run there makes WebAssembly objects (webassembly.txt)",
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 97
+                  "line": 92
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
                 "retryReasons": [],
                 "status": "passed",
-                "title": "code run there makes WebAssembly memories (webassembly.txt)",
+                "title": "code run there makes WebAssembly objects (webassembly.txt)",
                 "startAt": "<time>"
               },
               {
@@ -410,7 +410,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 99
+                  "line": 102
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],

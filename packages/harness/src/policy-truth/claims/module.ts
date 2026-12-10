@@ -521,7 +521,7 @@ export const moduleClaims: Claims = {
             testIn(g, 'intrinsics.test.ts', title).status === 'passed'
           const outer =
             passed(
-              "its Uint8Array is the test's: true, ArrayBuffer: true, Buffer: true, Int32Array: false, Error: false",
+              "its Uint8Array is the test's: true, Buffer: true, Int32Array: false, Error: false",
             ) && passed("an Error made there is the test's Error: false")
           return outer ? 'outer' : 'current'
         },

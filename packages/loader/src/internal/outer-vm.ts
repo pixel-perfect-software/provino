@@ -25,25 +25,41 @@ const READ_ON_USE: ReadonlySet<string> = new Set(['localStorage', 'sessionStorag
  * The globals the outer context takes from the worker in place of its own. `ArrayBuffer` and
  * `Uint8Array`: jest-environment-node 30.5.2 gives a test's context its main context's (with
  * `Buffer`, which the outer context has no own copy of), so a `Uint8Array` crosses between the two
- * as one class. `WebAssembly` is Provino's own choice (`compat`): jest-environment-node never
- * shares it (V8 installs its own in every context), but Jest's main context is one realm, so a
- * `WebAssembly.Memory` made there has that realm's `ArrayBuffer`, which the test shares; taking the
- * worker's `WebAssembly` gives a memory made here the shared `ArrayBuffer` for its buffer too. Two
- * declared costs: what it returns (`instantiate`'s promise and result, its instance, the arrays of
- * `Module.exports` and `Module.customSections`) is a worker-realm object, so `instanceof` the
- * context's `Promise`, `Object` and `Array` is false there where Jest's is true, and
- * `vm.runInThisContext('WebAssembly')` is the test's `WebAssembly` where Jest's is not. The
- * context's other intrinsics stay its own, so code run there that mixes them (an `Int32Array`'s
- * buffer, a `Uint8Array` as an `Object`) sees two realms where Jest's main context is one: a
- * declared divergence (`module/vm-outer-context-intrinsics`, `mixed-realm.txt`). `console`, not an
- * intrinsic, is V8's in every context and Node's in its own.
+ * as one class. `ArrayBuffer` is wrapped (`sharedArrayBuffer`) so it also accepts the context's own
+ * array buffers: Jest's main context is one realm, so a `WebAssembly.Memory`'s buffer or an
+ * `Int32Array`'s there is an `ArrayBuffer` of the class the test shares. `WebAssembly` stays the
+ * context's own (as in Jest's main context), so what it returns (functions, promises, arrays) is
+ * that context's `Function`, `Promise` and `Array`. The context's other intrinsics stay its own, so
+ * code run there that mixes them with the worker's `Uint8Array` (as an `Object`) sees two realms
+ * where Jest's main context is one: a declared divergence
+ * (`module/vm-outer-context-intrinsics`, `mixed-realm.txt`). `console`, not an intrinsic, is V8's
+ * in every context and Node's in its own.
  */
-const FROM_WORKER: ReadonlySet<string> = new Set([
-  'console',
-  'ArrayBuffer',
-  'Uint8Array',
-  'WebAssembly',
-])
+const FROM_WORKER: ReadonlySet<string> = new Set(['console', 'ArrayBuffer', 'Uint8Array'])
+
+/**
+ * The worker's `ArrayBuffer`, with an `instanceof` that also accepts the context's own array
+ * buffers (`own`, read from the context before it is overridden). A proxy forwards everything else
+ * (`construct` with a `newTarget`, `isView`, `prototype`), so `new ArrayBuffer(n)` there is the
+ * worker's. The check is exact: a non-null object whose chain holds either prototype, never a
+ * primitive.
+ */
+function sharedArrayBuffer(own: unknown): unknown {
+  const worker = Reflect.get(globalThis, 'ArrayBuffer') as typeof ArrayBuffer
+  const ownPrototype: unknown = Reflect.get(Object(own), 'prototype')
+  const protoOf = Object.prototype.isPrototypeOf
+  const hasInstance = (value: unknown): boolean =>
+    value !== null &&
+    typeof value === 'object' &&
+    (protoOf.call(worker.prototype, value) ||
+      (typeof ownPrototype === 'object' &&
+        ownPrototype !== null &&
+        protoOf.call(ownPrototype, value)))
+  return new Proxy(worker, {
+    get: (target, key, receiver) =>
+      key === Symbol.hasInstance ? hasInstance : Reflect.get(target, key, receiver),
+  })
+}
 
 /**
  * The error classes whose outer copy also takes the worker's instances (`takeWorkerErrors`); one the
@@ -140,7 +156,13 @@ function makeOuterContext(seed: GlobalSeed): nodeVm.Context {
   const outerGlobal = nodeVm.runInContext('globalThis', context) as object
   for (const [key, descriptor] of seed) {
     if (key === 'global' || (!FROM_WORKER.has(key) && Object.hasOwn(outerGlobal, key))) continue
-    Object.defineProperty(outerGlobal, key, descriptor)
+    Object.defineProperty(
+      outerGlobal,
+      key,
+      key === 'ArrayBuffer' && 'value' in descriptor
+        ? { ...descriptor, value: sharedArrayBuffer(Reflect.get(outerGlobal, key)) }
+        : descriptor,
+    )
   }
   takeWorkerErrors(outerGlobal, seed)
   Object.defineProperty(outerGlobal, 'global', {

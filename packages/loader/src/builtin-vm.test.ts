@@ -133,7 +133,11 @@ describe('vmThisContext outer', () => {
     const { required } = await loadFile(root, loaderFor(root, 'outer'))
     const vm = required.bare
     expect(vm.runInThisContext('Uint8Array')).toBe(Uint8Array)
-    expect(vm.runInThisContext('ArrayBuffer')).toBe(ArrayBuffer)
+    // `ArrayBuffer` is a wrapper of the worker's (declared: not the test's itself): it constructs
+    // the worker's buffers and takes the test's as instances.
+    expect(new (vm.runInThisContext('ArrayBuffer') as typeof ArrayBuffer)(2)).toBeInstanceOf(
+      ArrayBuffer,
+    )
     expect(vm.runInThisContext('Buffer')).toBe(Buffer)
     // The other typed arrays and the error classes stay the context's own, as in Jest.
     expect(vm.runInThisContext('Int32Array')).not.toBe(Int32Array)
@@ -170,41 +174,82 @@ describe('vmThisContext outer', () => {
     expect(vm.runInThisContext('new Error("there")') instanceof Error).toBe(false)
   })
 
-  it("takes the worker's WebAssembly, so a memory made there has the worker's ArrayBuffer for a buffer", async () => {
+  it("keeps its own WebAssembly, whose results are the context's own and whose memories hold array buffers it accepts", async () => {
     const root = writeTree()
     const { required } = await loadFile(root, loaderFor(root, 'outer'))
     const vm = required.bare
-    // A module that exports one memory of one page, `mem`, instantiated there from bytes the test
-    // holds.
-    const bytes = new Uint8Array([
+    // A module with one exported memory of one page, `mem`.
+    const memory = new Uint8Array([
       0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07, 0x07,
       0x01, 0x03, 0x6d, 0x65, 0x6d, 0x02, 0x00,
     ])
-    const probe = vm.runInThisContext(`(async function (bytes) {
+    // A module with a function `f` returning 42, a funcref table `t` holding it at index 0.
+    const functions = new Uint8Array([
+      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,
+      0x03, 0x02, 0x01, 0x00, 0x04, 0x04, 0x01, 0x70, 0x00, 0x01, 0x07, 0x09, 0x02, 0x01, 0x66,
+      0x00, 0x00, 0x01, 0x74, 0x01, 0x00, 0x09, 0x07, 0x01, 0x00, 0x41, 0x00, 0x0b, 0x01, 0x00,
+      0x0a, 0x06, 0x01, 0x04, 0x00, 0x41, 0x2a, 0x0b,
+    ])
+    const probe =
+      vm.runInThisContext(`(async function (memoryBytes, functionBytes, testBuffer, testView) {
       const made = new WebAssembly.Memory({ initial: 1 })
-      const module = new WebAssembly.Module(bytes)
+      const module = new WebAssembly.Module(memoryBytes)
       const exported = new WebAssembly.Instance(module, {}).exports.mem
-      const pending = WebAssembly.instantiate(bytes)
+      const pending = WebAssembly.instantiate(memoryBytes)
       const instantiated = await pending
-      return [
-        made instanceof WebAssembly.Memory,
-        made.buffer instanceof ArrayBuffer,
-        exported instanceof WebAssembly.Memory,
-        exported.buffer instanceof ArrayBuffer,
-        pending instanceof Promise,
-        instantiated instanceof Object,
-        instantiated.instance instanceof Object,
-        WebAssembly.Module.exports(module) instanceof Array,
-        WebAssembly.Module.customSections(module, 'x') instanceof Array,
-      ]
-    })`) as (bytes: Uint8Array) => Promise<readonly boolean[]>
-    // The memories are the shared classes with an `ArrayBuffer` buffer, as in Jest. The last five,
-    // declared: what the worker's `WebAssembly` returns is a worker-realm object, so it is not an
-    // instance of that context's own `Promise`, `Object` or `Array`, where Jest's is.
-    expect(await probe(bytes)).toEqual([true, true, true, true, false, false, false, false, false])
-    // Provino's own choice, a declared difference from Jest (whose test context never shares
-    // `WebAssembly`, as the declared `Error` difference above): the outer context's is the worker's.
-    expect(vm.runInThisContext('WebAssembly') === Reflect.get(globalThis, 'WebAssembly')).toBe(true)
+      const { f, t } = new WebAssembly.Instance(new WebAssembly.Module(functionBytes), {}).exports
+      class Sub extends ArrayBuffer {}
+      return {
+        constructedBuffer: made.buffer instanceof ArrayBuffer,
+        exportedBuffer: exported.buffer instanceof ArrayBuffer,
+        exportedFunction: f instanceof Function,
+        tableFunction: t.get(0) instanceof Function,
+        called: t.get(0)(),
+        promise: pending instanceof Promise,
+        result: instantiated instanceof Object,
+        instance: instantiated.instance instanceof Object,
+        exports: WebAssembly.Module.exports(module) instanceof Array,
+        sections: WebAssembly.Module.customSections(module, 'x') instanceof Array,
+        viewBuffer: new Int32Array(2).buffer instanceof ArrayBuffer,
+        constructed: new ArrayBuffer(8) instanceof ArrayBuffer,
+        testBuffer: testBuffer instanceof ArrayBuffer,
+        testView: testView instanceof Uint8Array,
+        primitive: (1 instanceof ArrayBuffer) || (null instanceof ArrayBuffer),
+        isView: ArrayBuffer.isView(new Uint8Array(1)) && !ArrayBuffer.isView({}),
+        subclass: new Sub(4) instanceof Sub && new Sub(4) instanceof ArrayBuffer && new Sub(4).byteLength === 4,
+        made: new ArrayBuffer(4),
+      }
+    })`) as (...args: unknown[]) => Promise<Record<string, unknown>>
+    const seen = await probe(memory, functions, new ArrayBuffer(2), new Uint8Array(1))
+    // The test's `ArrayBuffer` is the shared one, so a buffer it made, and one made there by the
+    // context's own classes, are both array buffers there, and a function from the context's own
+    // `WebAssembly` is its `Function`.
+    expect({ ...seen, made: seen.made instanceof ArrayBuffer }).toEqual({
+      constructedBuffer: true,
+      exportedBuffer: true,
+      exportedFunction: true,
+      tableFunction: true,
+      called: 42,
+      promise: true,
+      result: true,
+      instance: true,
+      exports: true,
+      sections: true,
+      viewBuffer: true,
+      constructed: true,
+      testBuffer: true,
+      testView: true,
+      primitive: false,
+      isView: true,
+      subclass: true,
+      made: true,
+    })
+    // As Jest's test context, the outer context's `WebAssembly` is its own, not the test's.
+    expect(vm.runInThisContext('WebAssembly') === Reflect.get(globalThis, 'WebAssembly')).toBe(
+      false,
+    )
+    // Declared: its `ArrayBuffer` is a wrapper of the worker's, so it is not the test's (Jest's is).
+    expect(vm.runInThisContext('ArrayBuffer') === ArrayBuffer).toBe(false)
   })
 
   it('is one context for every file of the worker, and a new one for another loader', async () => {
