@@ -253,6 +253,8 @@ export interface RuntimeRun {
 export async function runJobs(options: {
   readonly pool?: PoolKind
   readonly isolation?: IsolationTier
+  /** `WorkerInit.processFileTier`, for a worker of isolation `process`. */
+  readonly processFileTier?: 'realm'
   readonly config: SerializedProjectConfig
   readonly jobs: readonly FileJob[]
   readonly trace?: string[]
@@ -264,6 +266,7 @@ export async function runJobs(options: {
   const init: WorkerInit = {
     ...initFor(pool),
     isolation: options.isolation ?? 'registry',
+    ...(options.processFileTier === undefined ? {} : { processFileTier: options.processFileTier }),
     config: options.config,
   }
   const events: WorkerEvent[] = []

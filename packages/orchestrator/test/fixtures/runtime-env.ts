@@ -8,9 +8,11 @@
 // `slowTeardown` makes it end later, after a macrotask and a file system round trip, as a teardown
 // that does real I/O would. `prepareGlobal: 'name'` makes `prepare` define that global. `window: true`
 // puts a `document` on the global for the file, so the worker takes the file for a window's.
+// `contextEnvironment` is its `realm` twin: a vm context per file, as the realm tier needs.
 import { stat } from 'node:fs/promises'
 import { setImmediate as macrotask } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { createContext, runInContext } from 'node:vm'
 import { MATCHERS_SLOT } from '@provino/expect'
 import type { Environment, LifecycleEvent } from '@provino/types'
 
@@ -99,5 +101,58 @@ export const contextOnlyEnvironment: Environment<'context-only', Record<string, 
   realms: ['context'],
   setup() {
     throw new Error('never set up')
+  },
+}
+
+/** What a `realm` file's context gets from the worker's global, when the worker has it. */
+const CONTEXT_GLOBALS = [
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'queueMicrotask',
+  'structuredClone',
+  'Buffer',
+  'process',
+  'performance',
+  // What a test hands its files: the trace and the realm probe's list.
+  '__trace',
+  '__realm',
+] as const
+
+type Realmed = typeof globalThis & { __contexts?: WeakRef<object>[] }
+
+/**
+ * The recording environment for both realms: the worker's own global under `worker`, and under
+ * `context` (the isolation tier `realm`) a new vm context per file with the worker's timers,
+ * `process` and `Buffer`, the file's console, and the test's `__trace` and `__realm` lists. Each
+ * context is noted weakly in `globalThis.__contexts` when a test set that list.
+ */
+export const contextEnvironment: Environment<
+  'context-recording',
+  { readonly [key: string]: string | number | boolean }
+> = {
+  name: 'context-recording',
+  realms: ['worker', 'context'],
+  setup(context, prepared) {
+    if (context.realm !== 'context') return recordingEnvironment.setup(context, prepared)
+    trace(`env:setup context ${context.testPath.split('/').at(-1)}`)
+    const vmContext = createContext()
+    const global = runInContext('globalThis', vmContext) as typeof globalThis
+    for (const key of CONTEXT_GLOBALS) {
+      if (key in globalThis) Reflect.set(global, key, Reflect.get(globalThis, key))
+    }
+    Reflect.set(global, 'global', global)
+    Reflect.set(global, 'console', context.console)
+    ;(globalThis as Realmed).__contexts?.push(new WeakRef(vmContext))
+    return {
+      global,
+      context: vmContext,
+      teardown() {
+        trace(`env:teardown context ${context.testPath.split('/').at(-1)}`)
+      },
+    }
   },
 }

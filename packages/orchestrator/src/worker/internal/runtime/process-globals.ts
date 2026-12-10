@@ -70,6 +70,22 @@ export function slotValues(target: object = globalThis): readonly unknown[] {
 }
 
 /**
+ * Puts each slot of `PROCESS_SLOTS` this worker's global holds on `target` too, with the same
+ * descriptor, unless `target` has one of its own: a `realm` file's global is a vm context's, and a
+ * package evaluated there (its own `expect`, a matcher library) reads the slots off it. The file's
+ * global goes with its file, so nothing is taken off again.
+ * @internal
+ */
+export function copySlotsTo(target: object): void {
+  if (target === globalThis) return
+  for (const key of PROCESS_SLOTS) {
+    if (Object.hasOwn(target, key)) continue
+    const descriptor = Reflect.getOwnPropertyDescriptor(globalThis, key)
+    if (descriptor !== undefined) Reflect.defineProperty(target, key, descriptor)
+  }
+}
+
+/**
  * Marks `values` (a worker's own slot values) as no one's to adopt: `setAsideOuterSlots` leaves
  * them in place and never puts one back.
  * @internal

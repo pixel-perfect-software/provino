@@ -1282,7 +1282,7 @@ describe('a config the worker cannot use', () => {
 })
 
 describe('isolation tiers', () => {
-  it('"realm" is LOADER_NOT_IMPLEMENTED on the file, with nothing set up', async () => {
+  it('"realm" refuses an environment with no context realm (ORCH_BAD_ENVIRONMENT) on each file, with nothing set up', async () => {
     const p = await project({ 'a.test.js': '', 'b.test.js': '' })
     const config = runtimeConfig(p.dir)
     const trace: string[] = []
@@ -1290,7 +1290,7 @@ describe('isolation tiers', () => {
     const run = await runJobs({ config, isolation: 'realm', trace, jobs })
     assert.deepEqual(
       eventsOf(run.events, 'unhandled-error').map((event) => [event.ownerId, event.error.code]),
-      jobs.map((job) => [job.fileId, 'LOADER_NOT_IMPLEMENTED']),
+      jobs.map((job) => [job.fileId, 'ORCH_BAD_ENVIRONMENT']),
     )
     assert.equal(run.done.length, 2)
     assert.deepEqual(

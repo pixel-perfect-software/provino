@@ -24,6 +24,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import process from 'node:process'
 import { clearImmediate as nodeClearImmediate, setImmediate as nodeSetImmediate } from 'node:timers'
+import type { Context } from 'node:vm'
 import { createRuntime, currentTest, type Runtime } from '@provino/core'
 import {
   createEndOfTest,
@@ -66,6 +67,7 @@ import { createFakeClock, type FakeClock, type FakeTimersConfig } from '@provino
 import type {
   CoverageCollector,
   EnvironmentInstance,
+  EnvironmentRealm,
   EnvironmentRef,
   EnvironmentResolver,
   EnvironmentScope,
@@ -130,6 +132,7 @@ import {
 import { drainNodeImmediates } from '../internal/runtime/node-immediates.ts'
 import { pragmaValue, readFilePragmas } from '../internal/runtime/pragmas.ts'
 import {
+  copySlotsTo,
   listenInPlaceOfOuter,
   markSlotsStopped,
   setAsideOuterSlots,
@@ -139,6 +142,7 @@ import {
 import { isRunnerFile } from '../internal/runtime/runner-files.ts'
 import { createSharedStateCheck, type SharedStateCheck } from '../internal/runtime/shared-state.ts'
 import { assertionCountSink } from '../internal/runtime/sink.ts'
+import { fileTierOf } from '../internal/runtime/tier.ts'
 import { setWorkerNumber } from '../internal/worker-number.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
 
@@ -334,8 +338,9 @@ async function sendCoverage(
   sink: { emit(event: WorkerEvent): void },
   fileId: TaskId | null,
   testFile?: string,
+  global?: object,
 ): Promise<void> {
-  const raw: RawCoverage = await collector.take(testFile)
+  const raw: RawCoverage = await collector.take(testFile, global)
   if (raw.kind === 'istanbul' && Object.keys(raw.data).length === 0) return
   sink.emit({
     type: 'coverage',
@@ -424,6 +429,7 @@ function openRegistries(
   job: FileJob,
   forMocks: MockRegistry,
   fileProcess?: FileProcess,
+  realmContext?: RealmContext,
 ): { registry: FileRegistry; moduleMocks: ModuleMockRegistry; pragmas: Pragmas } {
   // The file's bytes are read once: its docblock here, and the loader evaluates this text.
   const { pragmas, source } = readFilePragmas(job.file)
@@ -449,6 +455,7 @@ function openRegistries(
     ...(source === undefined ? {} : { entrySource: source }),
     ...(worker.moduleScope === undefined ? {} : { moduleScope: worker.moduleScope }),
     ...(fileProcess === undefined ? {} : { fileProcess: readFileProcess(fileProcess) }),
+    ...(realmContext === undefined ? {} : { context: readRealmContext(realmContext) }),
   })
   if (built.moduleMocks === undefined) {
     opened.dispose()
@@ -472,8 +479,8 @@ interface FileProcess {
  * The `process` the file's environment installed on the global, when it is not the worker's own
  * (an environment that installs no copy leaves the builtin the worker's).
  */
-function installedProcess(): object | undefined {
-  const installed: unknown = Reflect.get(globalThis, 'process')
+function installedProcess(global: object): object | undefined {
+  const installed: unknown = Reflect.get(global, 'process')
   return installed !== process && typeof installed === 'object' && installed !== null
     ? installed
     : undefined
@@ -482,6 +489,25 @@ function installedProcess(): object | undefined {
 /** The loader's reader of `holder`. Module-level, as `openRegistries` is, so it keeps only the holder. */
 function readFileProcess(holder: FileProcess): () => object | undefined {
   return () => holder.value
+}
+
+/**
+ * The `realm` tier's file context: empty until the file's environment made it, which happens after
+ * the registry exists; the loader reads it at each evaluation and refuses one while it is empty
+ * (`LOADER_NO_REALM_CONTEXT`).
+ */
+interface RealmContext {
+  value: Context | undefined
+}
+
+/** The loader's reader of `holder`; module-level, as `readFileProcess` is. */
+function readRealmContext(holder: RealmContext): () => Context | undefined {
+  return () => holder.value
+}
+
+/** The environment realm a tier's files run in: a vm context of their own under `realm`. */
+function realmOf(tier: Exclude<IsolationTier, 'process'>): EnvironmentRealm {
+  return tier === 'realm' ? 'context' : 'worker'
 }
 
 /** The slot values installed since `found` was taken (none when boot never began). */
@@ -501,7 +527,14 @@ function disposedScope(
   job: FileJob,
 ): Pick<FileScope, 'registry' | 'mocks' | 'moduleMocks' | 'installLateGlobals' | 'clock'> {
   const mocks = createMockRegistry()
-  const { registry, moduleMocks } = openRegistries(worker, job, mocks)
+  // Never evaluated: a `realm` stand-in gets an empty context, so a late load is refused.
+  const { registry, moduleMocks } = openRegistries(
+    worker,
+    job,
+    mocks,
+    undefined,
+    worker.tier === 'realm' ? { value: undefined } : undefined,
+  )
   moduleMocks.dispose()
   mocks.dispose()
   registry.dispose()
@@ -765,6 +798,13 @@ export function createRuntimeRunner(): WorkerRunner {
     const config = parseProjectConfig(context.init.config)
     // A SerializedPolicy is a Policy whose behaviour keys are all refs: nothing to deserialize.
     const policy: Policy = config.policy
+    // The tier first, once for the worker (`process` is the pool's business, a worker per file, and
+    // its file runs as `registry`, or as `realm` in a `realm` project): no file asks again.
+    const tier = fileTierOf(context.init)
+    // With `none` nothing is isolated, so the environment lives as long as the worker.
+    const scope: EnvironmentScope = tier === 'none' ? 'worker' : 'file'
+    parts.tier = tier
+    parts.scope = scope
     // The worker's number, in the variable the policy names, before any file or setup module loads.
     // A test file's `process.env` is a copy of this one, made after.
     const numberVariable = policy.orchestrator.workerIdVariable
@@ -773,9 +813,10 @@ export function createRuntimeRunner(): WorkerRunner {
       parts.restoreWorkerNumber = setWorkerNumber(numberVariable, workerNumber)
     }
     // Where the window-file timer wrappers go on: `installWindowWork`.
+    // Not under `realm` either: each file's window is in its own context, whose `close()` ends its
+    // timers.
     parts.tracksWindowWork =
-      policy.orchestrator.windowFileWork === 'drain-then-cancel' &&
-      context.init.isolation !== 'none'
+      policy.orchestrator.windowFileWork === 'drain-then-cancel' && tier === 'registry'
     // A worker in the coordinator's process shares Node's module cache with the workers before it
     // there, so a package a node project's worker loaded holds Node's own `setImmediate`: it takes
     // the wrappers now, before anything loads, and D127's baseline below reads them as its own.
@@ -830,7 +871,9 @@ export function createRuntimeRunner(): WorkerRunner {
       reads: policy.module.reevaluateHookingExternals,
       writes: policy.module.reevaluatePatchingExternals,
     }
-    reevaluates = reevaluatesExternals(policy.module)
+    // Under `realm` every evaluable external is the file's own from its first load: nothing to watch
+    // or learn, and no baseline of the worker's global to read.
+    reevaluates = reevaluatesExternals(policy.module) && tier !== 'realm'
     if (reevaluates) {
       // Only the reads compare with a baseline; writes alone take the descriptors at each window.
       const baseline: GlobalBaseline = triggers.reads ? readGlobalBaseline() : new Map()
@@ -847,12 +890,6 @@ export function createRuntimeRunner(): WorkerRunner {
       )
     }
 
-    // `process` is the pool's business (a new process per file) and runs as `registry`.
-    const tier = context.init.isolation === 'process' ? 'registry' : context.init.isolation
-    // With `none` nothing is isolated, so the environment lives as long as the worker.
-    const scope: EnvironmentScope = tier === 'none' ? 'worker' : 'file'
-    parts.tier = tier
-    parts.scope = scope
     // B29b: under `none` what a file writes to the shared global or modules reaches the next. Not
     // under the native engine: Node's own `import()` tells no one which modules a file loaded or
     // what a package's first load wrote, so every dependency that sets up a global would be named,
@@ -1146,7 +1183,7 @@ export function createRuntimeRunner(): WorkerRunner {
     )
     parts.environmentModules = environmentModules
     parts.environment = await adoptingGlobals(globalBaseline, () =>
-      prepareEnvironment(config.environment, environmentModules),
+      prepareEnvironment(config.environment, environmentModules, realmOf(tier)),
     )
     if (config.environmentResolver !== undefined) {
       parts.pragmaEnvironments = {
@@ -1278,17 +1315,21 @@ export function createRuntimeRunner(): WorkerRunner {
       const leaked = leakedGlobalsOf(await current.instance.teardown(), current.name)
       if (leaked.length > 0) context.sink.emit(workerLeakEvent(leaked))
     }
-    const instance = await setupEnvironment(environment, {
-      scope,
-      testPath: context.job.file,
-      pragmas,
-      console: context.console,
-      signal: scope === 'worker' ? workerLifetime.signal : context.signal,
-      // A copy of `process` for the file, or the worker's own (`orchestrator.processObject`).
-      processObject: worker.modules.policy.orchestrator.processObject,
-      // Whose built-ins a window's DOM classes end in (`orchestrator.windowIntrinsics`).
-      windowIntrinsics: worker.modules.policy.orchestrator.windowIntrinsics,
-    })
+    const instance = await setupEnvironment(
+      environment,
+      {
+        scope,
+        testPath: context.job.file,
+        pragmas,
+        console: context.console,
+        signal: scope === 'worker' ? workerLifetime.signal : context.signal,
+        // A copy of `process` for the file, or the worker's own (`orchestrator.processObject`).
+        processObject: worker.modules.policy.orchestrator.processObject,
+        // Whose built-ins a window's DOM classes end in (`orchestrator.windowIntrinsics`).
+        windowIntrinsics: worker.modules.policy.orchestrator.windowIntrinsics,
+      },
+      realmOf(worker.tier),
+    )
     const set = { instance, name: environment.environment.name, prepared: environment }
     if (scope === 'worker') worker.workerEnvironment = set
     return set
@@ -1344,7 +1385,7 @@ export function createRuntimeRunner(): WorkerRunner {
     let prepared = known.prepared.get(key)
     if (prepared === undefined) {
       prepared = await adoptingGlobals(globalBaseline, () =>
-        prepareEnvironment(ref, worker.environmentModules),
+        prepareEnvironment(ref, worker.environmentModules, realmOf(worker.tier)),
       )
       known.prepared.set(key, prepared)
     }
@@ -1389,14 +1430,22 @@ export function createRuntimeRunner(): WorkerRunner {
       // The worker owns the mock registry, not core: a new one per file, or (isolation `none`, where
       // everything is kept) the worker's own, made for the first file and disposed in `stop`.
       const mocks = worker.workerMocks ?? createMockRegistry()
-      // Throws for the tier `realm` (the loader's LOADER_NOT_IMPLEMENTED), with nothing set up yet.
       // Under `per-file` the loader serves the copy the environment installs as the builtin `process`;
       // under `shared` it hands none, so a stub of the global never reaches `import 'node:process'`.
       const fileProcess: FileProcess | undefined =
         worker.modules.policy.orchestrator.processObject === 'per-file'
           ? { value: undefined }
           : undefined
-      const { registry, moduleMocks, pragmas } = openRegistries(worker, job, mocks, fileProcess)
+      // The `realm` tier: the file's vm context, which its environment makes after the registry.
+      const realmContext: RealmContext | undefined =
+        worker.tier === 'realm' ? { value: undefined } : undefined
+      const { registry, moduleMocks, pragmas } = openRegistries(
+        worker,
+        job,
+        mocks,
+        fileProcess,
+        realmContext,
+      )
       if (worker.scope === 'worker') worker.workerMocks = mocks
       let instance: EnvironmentInstance | undefined
       const { globals } = worker
@@ -1427,7 +1476,20 @@ export function createRuntimeRunner(): WorkerRunner {
         if (traceLimit !== null) Error.stackTraceLimit = traceLimit
         const set = await setUpEnvironment(worker, context, pragmas)
         instance = set.instance
-        if (fileProcess !== undefined) fileProcess.value = installedProcess()
+        if (realmContext !== undefined) {
+          realmContext.value = instance.context
+          // The context has its own `Error`, whose limit is the policy's too (jest-environment-node
+          // 30.5.2 sets its context's to 100, L198).
+          const contextError: unknown = Reflect.get(instance.global, 'Error')
+          if (traceLimit !== null && typeof contextError === 'function') {
+            Reflect.set(contextError, 'stackTraceLimit', traceLimit)
+          }
+          // The process-wide slots (the matcher registry, the lazy runtime, the native API) live on
+          // the worker's global; code running in the context (a package's own `expect`) reads them
+          // off its own.
+          copySlotsTo(instance.global)
+        }
+        if (fileProcess !== undefined) fileProcess.value = installedProcess(instance.global)
         thisFile.environment = instance
         environmentName = set.name
         // A window (the wrappers are on the global once the worker's first window file, or its
@@ -1534,7 +1596,15 @@ export function createRuntimeRunner(): WorkerRunner {
       if (coverage !== undefined && coverage.provider === 'istanbul') {
         errors.push(
           ...(await runAll([
-            () => sendCoverage(coverage.collector, context.sink, job.fileId, job.file),
+            () =>
+              sendCoverage(
+                coverage.collector,
+                context.sink,
+                job.fileId,
+                job.file,
+                // A `realm` file's modules keep their counters on its own global.
+                worker.tier === 'realm' ? instance?.global : undefined,
+              ),
           ])),
         )
       }
@@ -1616,6 +1686,8 @@ export function createRuntimeRunner(): WorkerRunner {
               registry,
               ...(registry.leakTargets?.() ?? []),
               ...(instance === undefined ? [] : [instance]),
+              // The file's vm context (`realm`), which a leaked reference to its global holds.
+              ...(instance?.context === undefined ? [] : [instance.context]),
             ])
           : undefined
       // Shared modules the file left holding its own work (a timer of theirs its environment

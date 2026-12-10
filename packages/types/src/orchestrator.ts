@@ -189,6 +189,12 @@ export interface WorkerInit {
    * its own.
    */
   readonly sharesProcess?: true
+  /**
+   * For a worker of isolation `process` (one file of its own), the tier that file runs at inside
+   * it: `realm` when its project's tier is `realm`, so a file raised to `process` keeps a vm
+   * context of its own. Absent: `registry`.
+   */
+  readonly processFileTier?: 'realm'
 }
 
 /**

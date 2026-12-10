@@ -362,10 +362,12 @@ async function setUpJestRealm(
   let vmContext: Context | null
   try {
     if (typeof environment.getVmContext !== 'function') {
-      // jest-runner 30.5.2's `testWorker.js` L182-L183 prints this and exits the worker with 1;
-      // here the file fails with the text.
+      // jest-runner 30.5.2's `testWorker.js` L182-L183 prints this, naming the environment's
+      // module (`config.testEnvironment`), and exits the worker with 1; here the file fails with
+      // the text.
+      const named: unknown = Reflect.get(projectConfig, 'testEnvironment')
       throw new Error(
-        `Test environment found at "${context.testPath}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
+        `Test environment found at "${typeof named === 'string' ? named : context.testPath}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
       )
     }
     await environment.setup()

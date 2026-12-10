@@ -73,16 +73,17 @@ describe('the adapter at the realm tier', () => {
     })
   }
 
-  it("a class without getVmContext fails the file with Jest's text", async () => {
+  it("a class without getVmContext fails the file with Jest's text, naming the environment's module", async () => {
     class NoContext {
       readonly global = {}
       async setup(): Promise<void> {}
       async teardown(): Promise<void> {}
     }
-    const environment = fromJestEnvironment(NoContext as never)
+    const module = '/project/env-no-context.js'
+    const environment = fromJestEnvironment(NoContext as never, { testEnvironment: module })
     const context = { ...setupContext('no-context.test.js'), realm: 'context' } as const
     await expect(Promise.resolve(environment.setup(context, undefined))).rejects.toThrow(
-      `Test environment found at "${context.testPath}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
+      `Test environment found at "${module}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
     )
   })
 

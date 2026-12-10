@@ -3,7 +3,7 @@
 // keeps the scripts the loader compiled and the filter counts.
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
-import { runInThisContext } from 'node:vm'
+import { createContext, runInContext, runInThisContext } from 'node:vm'
 import type { IstanbulFileCoverageData } from '@provino/types'
 import { test } from 'provino'
 import { createIstanbulCollector } from './istanbul-collector.ts'
@@ -55,6 +55,32 @@ test('istanbul: a take copies the counters, zeroes them in place and sends the m
   } finally {
     Reflect.deleteProperty(globalThis, variable)
   }
+})
+
+test("istanbul: a take reads the global it is given, a realm file's own, and sends the maps once across them", async () => {
+  const variable = '__provino_test_coverage__'
+  const realmGlobal = (hits: number): object => {
+    const global = runInContext('globalThis', createContext()) as object
+    // Each file's context holds its own counters for the same module (its code ran there).
+    Reflect.set(global, variable, { '/p/a.ts': fileData('/p/a.ts', hits) })
+    return global
+  }
+  const collector = createIstanbulCollector({ workerId: 1, variable })
+  const first = await collector.take('/p/a.test.ts', realmGlobal(3))
+  assert.equal(first.kind, 'istanbul')
+  if (first.kind !== 'istanbul') return
+  const sent = first.data['/p/a.ts'] as IstanbulFileCoverageData
+  assert.deepEqual(sent.s, { '0': 3 })
+  assert.ok('statementMap' in sent)
+  // The next file's context: the same module's maps went out with the first, so counters only.
+  const second = await collector.take('/p/b.test.ts', realmGlobal(2))
+  assert.equal(second.kind, 'istanbul')
+  if (second.kind !== 'istanbul') return
+  const later = second.data['/p/a.ts'] as Record<string, unknown>
+  assert.equal('statementMap' in later, false)
+  assert.deepEqual(later.s, { '0': 2 })
+  // The worker's own global holds none of it.
+  assert.equal(Reflect.get(globalThis, variable), undefined)
 })
 
 test('istanbul: once a file has been sent, a take copies no map for it', async () => {
