@@ -729,6 +729,18 @@ async function finishProject(
       `the environment "${environment}" can't run at the isolation tier "realm": it runs in the worker's realm only, and the tier runs each file in a vm context its environment makes`,
     )
   }
+  // And the other way: one that runs a file only in a vm context of its own (a Jest environment
+  // class) has nothing to put on the worker's global, which every other tier runs files in.
+  if (
+    isolation !== 'realm' &&
+    environmentRef.realms !== undefined &&
+    !environmentRef.realms.includes('worker')
+  ) {
+    throw new ConfigError(
+      'CONFIG_UNSUPPORTED',
+      `the environment "${environment}" can't run at the isolation tier "${isolation}": it runs each file only in a vm context of its own, which the tier "realm" gives`,
+    )
+  }
 
   const globalsFactory = policy.core.injectGlobals
     ? (dialect?.globals?.factory ?? native?.globals ?? null)

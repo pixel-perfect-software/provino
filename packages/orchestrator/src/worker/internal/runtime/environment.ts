@@ -75,7 +75,7 @@ export async function importEnvironment(
     throw bad(
       ref,
       realm === 'worker'
-        ? `supports the realms ${JSON.stringify(environment.realms)}, not 'worker'; the worker runs files in its own realm`
+        ? `supports the realms ${JSON.stringify(environment.realms)}, not 'worker', which the isolation tiers 'none' and 'registry' run files in: it runs only at the isolation tier 'realm'`
         : `supports the realms ${JSON.stringify(environment.realms)}, not '${realm}', which the isolation tier 'realm' needs`,
     )
   }

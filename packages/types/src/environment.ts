@@ -189,7 +189,7 @@ export interface Environment<
   G extends object = typeof globalThis,
 > {
   readonly name: Name
-  /** The realms it supports. One that lists only `context` forces the `realm` tier. */
+  /** The realms it supports. One that lists only `context` runs only at the `realm` tier. */
   readonly realms: readonly EnvironmentRealm[]
   /** Export conditions it implies. */
   readonly conditions?: readonly string[]

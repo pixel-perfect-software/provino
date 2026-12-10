@@ -1401,9 +1401,20 @@ export function createRuntimeRunner(): WorkerRunner {
     const key = JSON.stringify([ref.module, ref.export, ref.options])
     let prepared = known.prepared.get(key)
     if (prepared === undefined) {
-      prepared = await adoptingGlobals(globalBaseline, () =>
-        prepareEnvironment(ref, worker.environmentModules, realmOf(worker.tier)),
-      )
+      try {
+        prepared = await adoptingGlobals(globalBaseline, () =>
+          prepareEnvironment(ref, worker.environmentModules, realmOf(worker.tier)),
+        )
+      } catch (error) {
+        // Name what the file asked for and the tier it runs at: the ref alone is a module path.
+        if (error instanceof WorkerError && error.code === 'ORCH_BAD_ENVIRONMENT') {
+          throw new WorkerError(
+            'ORCH_BAD_ENVIRONMENT',
+            `${file} asks for the environment "${name}" in its docblock, which can't run at the isolation tier '${worker.tier}': ${error.message}`,
+          )
+        }
+        throw error
+      }
       known.prepared.set(key, prepared)
     }
     known.requested.set(requestKey, prepared)
