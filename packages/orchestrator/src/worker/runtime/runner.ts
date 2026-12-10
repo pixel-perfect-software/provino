@@ -50,6 +50,7 @@ import {
   UNCOUNTED_SCRIPT_MARKER,
 } from '@provino/loader'
 import {
+  type AutomockIntrinsics,
   createMockRegistry,
   createModuleMockRegistry,
   createRootMockIndex,
@@ -446,6 +447,9 @@ function openRegistries(
       conditions: loaderContext.conditions,
       loadActual: loaderContext.loadActual,
       rootMocks,
+      // At the `realm` tier an automock is made of the file's own built-ins, as jest-mock's
+      // `ModuleMocker` is given the environment's global.
+      ...(realmContext === undefined ? {} : { intrinsics: readRealmIntrinsics(realmContext) }),
     })
     return built.moduleMocks
   }
@@ -498,11 +502,18 @@ function readFileProcess(holder: FileProcess): () => object | undefined {
  */
 interface RealmContext {
   value: Context | undefined
+  /** The context's global, set with `value`: whose built-ins an automock is made of. */
+  global: object | undefined
 }
 
 /** The loader's reader of `holder`; module-level, as `readFileProcess` is. */
 function readRealmContext(holder: RealmContext): () => Context | undefined {
   return () => holder.value
+}
+
+/** The module-mock registry's reader of the intrinsics of `holder`'s global; module-level too. */
+function readRealmIntrinsics(holder: RealmContext): () => AutomockIntrinsics | undefined {
+  return () => holder.global as AutomockIntrinsics | undefined
 }
 
 /** The environment realm a tier's files run in: a vm context of their own under `realm`. */
@@ -533,7 +544,7 @@ function disposedScope(
     job,
     mocks,
     undefined,
-    worker.tier === 'realm' ? { value: undefined } : undefined,
+    worker.tier === 'realm' ? { value: undefined, global: undefined } : undefined,
   )
   moduleMocks.dispose()
   mocks.dispose()
@@ -585,6 +596,20 @@ export interface RuntimeGlobalsHost extends GlobalsHost {
   readonly testTimeoutMs: number
   /** Core's `runStarted`: whether the running file's run has begun. */
   runStarted(): boolean
+  /**
+   * The global of the file running now when the worker runs its files at the `realm` tier (its
+   * environment's vm context), else `null`: what the dialect's own code checks a value's built-ins
+   * against, and the global it reads and writes for the file, where in its runner that code runs
+   * in the file's context. `null` too before the file's environment exists. Read it when the
+   * global is called.
+   */
+  fileRealm(): typeof globalThis | null
+  /**
+   * Calls `listener` with each file's global at the `realm` tier, once its environment is set up
+   * and before its setup files load: what the dialect's runner puts on, or reads from, a context it
+   * made. Never called at another tier. A listener that throws fails the file.
+   */
+  onFileRealm(listener: (global: typeof globalThis) => void): void
 }
 
 /** What a file's code finds through the host: its own registries, whoever runs when it asks. */
@@ -756,6 +781,8 @@ export function createRuntimeRunner(): WorkerRunner {
    * callback must still find the current file, or a green suite goes red.
    */
   let fallback: FileScope | undefined
+  /** What the dialect asked to hear of each `realm` file's global (`RuntimeGlobalsHost.onFileRealm`). */
+  const fileRealmListeners: Array<(global: typeof globalThis) => void> = []
   /** The snapshots of the file running now; the runtime's events pass through its lifecycle. */
   let openSnapshots: OpenSnapshots | undefined
   /**
@@ -1227,6 +1254,14 @@ export function createRuntimeRunner(): WorkerRunner {
       runStarted: () => coreRuntime.runStarted(),
       setDefaultRetry: (retry) => coreRuntime.setDefaultRetry(retry),
       setDescribeRetry: (retry) => coreRuntime.setDescribeRetry(retry),
+      fileRealm: () => {
+        if (tier !== 'realm') return null
+        const global: unknown = (fileScope.getStore() ?? fallback)?.environment?.global
+        return typeof global === 'object' && global !== null ? (global as typeof globalThis) : null
+      },
+      onFileRealm: (listener) => {
+        fileRealmListeners.push(listener)
+      },
     }
     // The dialect's legacy fake timers: the ref loads with the module that holds it (the Jest
     // dialect's runtime, already loaded for its globals); its implementation loads only when a
@@ -1438,7 +1473,7 @@ export function createRuntimeRunner(): WorkerRunner {
           : undefined
       // The `realm` tier: the file's vm context, which its environment makes after the registry.
       const realmContext: RealmContext | undefined =
-        worker.tier === 'realm' ? { value: undefined } : undefined
+        worker.tier === 'realm' ? { value: undefined, global: undefined } : undefined
       const { registry, moduleMocks, pragmas } = openRegistries(
         worker,
         job,
@@ -1478,6 +1513,7 @@ export function createRuntimeRunner(): WorkerRunner {
         instance = set.instance
         if (realmContext !== undefined) {
           realmContext.value = instance.context
+          realmContext.global = instance.global
           // The context has its own `Error`, whose limit is the policy's too (jest-environment-node
           // 30.5.2 sets its context's to 100, L198).
           const contextError: unknown = Reflect.get(instance.global, 'Error')
@@ -1492,6 +1528,10 @@ export function createRuntimeRunner(): WorkerRunner {
         if (fileProcess !== undefined) fileProcess.value = installedProcess(instance.global)
         thisFile.environment = instance
         environmentName = set.name
+        // What the dialect's runner does to a context it made, before any of the file's code runs.
+        if (realmContext !== undefined) {
+          for (const listener of fileRealmListeners) listener(instance.global as typeof globalThis)
+        }
         // A window (the wrappers are on the global once the worker's first window file, or its
         // boot in a shared process, installed them): what the file queues on the timers from now
         // on is noted, to be drained and cleared before it closes.

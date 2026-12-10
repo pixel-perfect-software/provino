@@ -55,6 +55,8 @@ declare const setDefaultRetry: RuntimeGlobalsHost['setDefaultRetry']
 declare const setDescribeRetry: RuntimeGlobalsHost['setDescribeRetry']
 declare const api: RuntimeGlobalsHost['api']
 declare const expectStatic: RuntimeGlobalsHost['expect']
+declare const fileRealm: RuntimeGlobalsHost['fileRealm']
+declare const onFileRealm: RuntimeGlobalsHost['onFileRealm']
 
 // A host with the wrong objects is not a `RuntimeGlobalsHost`, and so not what the dialect takes.
 // The parts each case keeps, so each case stays on the line its `@ts-expect-error` covers.
@@ -68,6 +70,8 @@ const tail = {
   runStarted,
   setDefaultRetry,
   setDescribeRetry,
+  fileRealm,
+  onFileRealm,
 }
 const rest = { mocks, moduleMocks, mockPolicy, timers, timersPolicy, ...tail }
 // @ts-expect-error `api` must be core's, not any object
@@ -139,6 +143,12 @@ const wrongRunStarted: RuntimeGlobalsHost = { ...core, ...rest, runStarted: () =
 const noDefaultRetry: RuntimeGlobalsHost = { ...core, ...rest, setDefaultRetry: undefined }
 // @ts-expect-error `setDescribeRetry` is part of the host (T5.10)
 const noDescribeRetry: RuntimeGlobalsHost = { ...core, ...rest, setDescribeRetry: undefined }
+// @ts-expect-error `fileRealm` is part of the worker's host: the Jest dialect reads the file's realm (B31)
+const noFileRealm: RuntimeGlobalsHost = { ...core, ...rest, fileRealm: undefined }
+// @ts-expect-error `onFileRealm` is part of the worker's host: the Jest dialect hears each realm file (B31)
+const noOnFileRealm: RuntimeGlobalsHost = { ...core, ...rest, onFileRealm: undefined }
+// @ts-expect-error `fileRealm` answers a global or `null`, not a string
+const wrongFileRealm: RuntimeGlobalsHost = { ...core, ...rest, fileRealm: () => 'realm' }
 const right: RuntimeGlobalsHost = { ...core, ...rest }
 
 // The Jest dialect's per-module bindings take the same host the worker builds.
@@ -151,10 +161,12 @@ export {
   noDefaultRetry,
   noDefaultTimeout,
   noDescribeRetry,
+  noFileRealm,
   noInjectValue,
   noMockPolicy,
   noMocks,
   noModuleMocks,
+  noOnFileRealm,
   noRegistry,
   noSeed,
   noTimers,
@@ -163,4 +175,5 @@ export {
   right,
   wrongApi,
   wrongExpect,
+  wrongFileRealm,
 }

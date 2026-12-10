@@ -495,6 +495,23 @@ describe('the globals', () => {
     )
   })
 
+  it('get no file realm off the realm tier: the realm is null and no file is told', async () => {
+    const p = await project({
+      'a.test.js':
+        "test('a', () => { __trace.push('realm ' + fileRealm(globalThis) + ' heard ' + globalThis.__heardRealm) })",
+    })
+    const config = runtimeConfig(p.dir)
+    for (const isolation of ['registry', 'none'] as const) {
+      const trace: string[] = []
+      await runJobs({ config, isolation, trace, jobs: [runtimeJob(config, p.path('a.test.js'))] })
+      assert.deepEqual(
+        trace.filter((step) => step.startsWith('realm')),
+        ['realm null heard undefined'],
+        isolation,
+      )
+    }
+  })
+
   it('are not installed when the policy injects none, and the factory never runs', async () => {
     const p = await project({
       'a.test.js': "__trace.push('describe is ' + typeof describe)",

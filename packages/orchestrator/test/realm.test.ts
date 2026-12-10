@@ -151,6 +151,21 @@ describe('the realm tier', () => {
     ])
   })
 
+  it("tells the dialect each file's global, once, before the file runs, and answers it as the file's realm", async () => {
+    const file = [
+      '__realm.push({ heard: globalThis.__heardRealm, atLoad: fileRealm(globalThis) })',
+      "test('t', () => { __realm.push({ inTest: fileRealm(globalThis) }) })",
+    ].join('\n')
+    const { probes, events } = await runRealm({ 'a.test.js': file, 'b.test.js': file })
+    assert.deepEqual(failures(events), [])
+    assert.deepEqual(plain(probes), [
+      { heard: 1, atLoad: 'self' },
+      { inTest: 'self' },
+      { heard: 1, atLoad: 'self' },
+      { inTest: 'self' },
+    ])
+  })
+
   it("puts the worker's process-wide slots on the file's global (the matcher registry, the lazy runtime)", async () => {
     const file = [
       'const { slotKeys, workerGlobal } = __realm',
