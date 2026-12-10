@@ -1,5 +1,5 @@
 {
-  "description": "Jest 30.5.2 in band (`-i`), one file taking the builtin as `require('vm')`. `vm`'s calls that default to the current context run in the worker's main context, and the test's context shares that context's `Buffer`, `ArrayBuffer` and `Uint8Array` (jest-environment-node), so a `Uint8Array` crosses both ways as one; the other typed arrays and `Array` stay the test context's own. A failed `require` throws an error the runner made in the main context, so code run there sees it as an `Error`; an error the main context's own code makes is one there and not in the test. Each title holds what a check gave. `mixed-realm.txt` holds what code run there gets when it mixes the shared classes with the context's other intrinsics (an `Int32Array`'s or a WebAssembly memory's buffer, a `Uint8Array` as an `Object`, the typed arrays' common parent): all one realm in Jest's main context. A black-box run, read by `provino`'s `jest-vm-outer-context.test.ts`.",
+  "description": "Jest 30.5.2 in band (`-i`), one file taking the builtin as `require('vm')`. `vm`'s calls that default to the current context run in the worker's main context, and the test's context shares that context's `Buffer`, `ArrayBuffer` and `Uint8Array` (jest-environment-node), so a `Uint8Array` crosses both ways as one; the other typed arrays and `Array` stay the test context's own. A failed `require` throws an error the runner made in the main context, so code run there sees it as an `Error`; an error the main context's own code makes is one there and not in the test. Each title holds what a check gave. `mixed-realm.txt` holds what code run there gets when it mixes the shared classes with the context's other intrinsics (an `Int32Array`'s buffer, a `Uint8Array` as an `Object`, the typed arrays' common parent): all one realm in Jest's main context. It also holds what code run there gets from what `WebAssembly` returns (`instantiate`'s promise and result, its instance, `Module.exports` and `Module.customSections`: the main context's own `Promise`, `Object` and `Array`), and whether the `WebAssembly` it reads is the test's: jest-environment-node shares only `Buffer`, `ArrayBuffer` and `Uint8Array`, so it is not. `webassembly.txt` holds what code run there gets from a `WebAssembly.Memory` it constructs and from one an instantiated module exports (a hand-written binary): the memory and its buffer are the main context's own classes. A black-box run, read by `provino`'s `jest-vm-outer-context.test.ts`.",
   "runners": ["jest"],
   "jestEsm": true,
   "config": {
@@ -11,7 +11,13 @@
     "argv": {
       "jest": ["-i", "--useStderr"]
     },
-    "capture": ["exitCode", "stderr", "file:mixed-realm.txt", "json:.harness-out/jest.json"],
+    "capture": [
+      "exitCode",
+      "stderr",
+      "file:mixed-realm.txt",
+      "file:webassembly.txt",
+      "json:.harness-out/jest.json"
+    ],
     "keepLines": "^(Tests|Test Suites):|^\\s*● ",
     "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
   }

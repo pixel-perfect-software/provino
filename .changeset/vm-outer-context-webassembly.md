@@ -1,0 +1,6 @@
+---
+"provino": patch
+"@provino/loader": patch
+---
+
+Under `provino jest`, code a test runs with `vm.runInThisContext` (or `vm.Script#runInThisContext`, or `vm.compileFunction` without a `parsingContext`) now uses the test's own `WebAssembly`. A `WebAssembly.Memory` made there, by the constructor or exported by a module it instantiates, passes `instanceof WebAssembly.Memory`, and its `buffer` passes `instanceof ArrayBuffer`, in the test and there, as in Jest, where the main context is one realm. Two differences from Jest, both declared: what `WebAssembly` returns there (`WebAssembly.instantiate(bytes)`'s promise and result, its `instance`, and the arrays from `WebAssembly.Module.exports` and `customSections`) is no longer an `instanceof` that context's `Promise`, `Object` or `Array` (`Array.isArray` still holds); and `vm.runInThisContext('WebAssembly')` is the test's `WebAssembly`, so a `jest.spyOn(WebAssembly, 'instantiate')` in the test reaches code run there, where Jest's does not. The other intrinsics stay the context's own, so code there that mixes them with the shared classes (an `Int32Array`'s buffer as an `ArrayBuffer`, a `Uint8Array` as an `Object`) still sees two realms where Jest's main context is one. Native and Vitest projects keep Node's `vm`.
