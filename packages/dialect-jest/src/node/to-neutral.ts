@@ -152,7 +152,8 @@ const LIGHT_RUNNER_POLICY = {
 /** The keys a project may set that nothing applies yet, each with whether this project set it. */
 function unappliedKeys(project: JestProjectConfig, profile: 'jest' | 'light'): readonly string[] {
   const keys: string[] = []
-  if (project.automock) keys.push('automock')
+  // jest-light-runner has no module registry to mock in: its projects still read `automock` and apply none.
+  if (project.automock && profile === 'light') keys.push('automock')
   if (project.resetModules) keys.push('resetModules')
   if ((project.unmockedModulePathPatterns ?? []).length > 0) keys.push('unmockedModulePathPatterns')
   if (project.errorOnDeprecated) keys.push('errorOnDeprecated')
@@ -438,7 +439,13 @@ export function jestProjectToNeutral(
             }),
     },
     mock,
-    ...(profile === 'light' ? { module: LIGHT_RUNNER_POLICY.module } : {}),
+    // jest-runtime sets `_shouldAutoMock` from `config.automock` as it is built, so every module a
+    // file or its setup files require is automocked unless unmocked (`module/automock-config`).
+    ...(profile === 'light'
+      ? { module: LIGHT_RUNNER_POLICY.module }
+      : project.automock
+        ? { module: { automock: true } }
+        : {}),
     // `--expand` is `globalConfig.expand`: Jest's `jestExpect.setState({ expand })` and circus's
     // `state.expand` (a failed `node:assert` call's diff) both read it.
     ...(globalConfig.expand ? { expect: { expand: true } } : {}),

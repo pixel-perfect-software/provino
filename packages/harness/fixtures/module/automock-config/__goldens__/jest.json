@@ -1,0 +1,307 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "module/automock-config",
+  "files": [
+    {
+      "file": "automocked.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "automocked.test.ts",
+            "path": [
+              "a required module is automocked by the config alone"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 5,
+          "location": {
+            "line": 9,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "automocked.test.ts",
+            "path": [
+              "a non-function value is kept and a nested function is mocked"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 3,
+          "location": {
+            "line": 19,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "automocked.test.ts",
+            "path": [
+              "createMockFromModule builds the same mock shape"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 3,
+          "location": {
+            "line": 25,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "automocked.test.ts",
+            "path": [
+              "requireActual gives the real module"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 32,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "automocked.test.ts",
+            "path": [
+              "a setup file that requires the module is automocked as well"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 38,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "unmocked.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "unmocked.test.ts",
+            "path": [
+              "jest.unmock gives the real module under the config"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 5,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "PASS ./automocked.test.ts\nPASS ./unmocked.test.ts\nTest Suites: 2 passed, 2 total\nTests:       6 passed, 6 total\nSnapshots:   0 total",
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 0,
+        "numFailedTests": 0,
+        "numPassedTestSuites": 2,
+        "numPassedTests": 6,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 0,
+        "numRuntimeErrorTestSuites": 0,
+        "numTodoTests": 0,
+        "numTotalTestSuites": 2,
+        "numTotalTests": 6,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": true,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a required module is automocked by the config alone",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 9
+                },
+                "numPassingAsserts": 5,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a required module is automocked by the config alone",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a non-function value is kept and a nested function is mocked",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 19
+                },
+                "numPassingAsserts": 3,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a non-function value is kept and a nested function is mocked",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "createMockFromModule builds the same mock shape",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 25
+                },
+                "numPassingAsserts": 3,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "createMockFromModule builds the same mock shape",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "requireActual gives the real module",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 32
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "requireActual gives the real module",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a setup file that requires the module is automocked as well",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 38
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a setup file that requires the module is automocked as well",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/automocked.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "jest.unmock gives the real module under the config",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 5
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "jest.unmock gives the real module under the config",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/unmocked.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}

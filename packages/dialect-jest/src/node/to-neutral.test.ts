@@ -565,6 +565,14 @@ test('fakeTimers: enableGlobally is the timers policy, the rest are the defaults
   assert.ok(!neutral.diagnostics.some((d) => d.message.includes('fakeTimers')))
 })
 
+test('automock: true is the module policy and warns of nothing; the default leaves it to the dialect', async () => {
+  const on = await readNeutral(tree({ 'jest.config.js': 'module.exports = { automock: true }\n' }))
+  assert.equal(on.neutral.value[0]?.policy.module?.automock, true)
+  assert.ok(!on.neutral.diagnostics.some((d) => d.key === 'automock'))
+  const off = await readNeutral(tree({ 'jest.config.js': 'module.exports = {}\n' }))
+  assert.equal(off.neutral.value[0]?.policy.module, undefined)
+})
+
 test('no fakeTimers key: the timers policy is left to the dialect and no defaults cross', async () => {
   const root = tree({ 'jest.config.js': 'module.exports = {}\n' })
   const { neutral } = await readNeutral(root)
