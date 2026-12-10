@@ -70,18 +70,23 @@ export function slotValues(target: object = globalThis): readonly unknown[] {
 }
 
 /**
- * Puts each slot of `PROCESS_SLOTS` this worker's global holds on `target` too, with the same
- * descriptor, unless `target` has one of its own: a `realm` file's global is a vm context's, and a
- * package evaluated there (its own `expect`, a matcher library) reads the slots off it. The file's
- * global goes with its file, so nothing is taken off again.
+ * Reads the descriptor of each slot of `PROCESS_SLOTS` this worker's global holds, once, and
+ * returns what puts them on a `target` too, unless `target` has one of its own: a `realm` file's
+ * global is a vm context's, and a package evaluated there (its own `expect`, a matcher library)
+ * reads the slots off it. The file's global goes with its file, so nothing is taken off again.
+ * Call it once the worker's slots are installed.
  * @internal
  */
-export function copySlotsTo(target: object): void {
-  if (target === globalThis) return
+export function slotsCopier(): (target: object) => void {
+  const slots: Array<readonly [symbol, PropertyDescriptor]> = []
   for (const key of PROCESS_SLOTS) {
-    if (Object.hasOwn(target, key)) continue
     const descriptor = Reflect.getOwnPropertyDescriptor(globalThis, key)
-    if (descriptor !== undefined) Reflect.defineProperty(target, key, descriptor)
+    if (descriptor !== undefined) slots.push([key, descriptor])
+  }
+  return (target) => {
+    for (const [key, descriptor] of slots) {
+      if (!Object.hasOwn(target, key)) Reflect.defineProperty(target, key, descriptor)
+    }
   }
 }
 

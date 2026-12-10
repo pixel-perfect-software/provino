@@ -24,7 +24,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import process from 'node:process'
 import { clearImmediate as nodeClearImmediate, setImmediate as nodeSetImmediate } from 'node:timers'
-import type { Context } from 'node:vm'
 import { createRuntime, currentTest, type Runtime } from '@provino/core'
 import {
   createEndOfTest,
@@ -50,7 +49,6 @@ import {
   UNCOUNTED_SCRIPT_MARKER,
 } from '@provino/loader'
 import {
-  type AutomockIntrinsics,
   createMockRegistry,
   createModuleMockRegistry,
   createRootMockIndex,
@@ -68,7 +66,6 @@ import { createFakeClock, type FakeClock, type FakeTimersConfig } from '@provino
 import type {
   CoverageCollector,
   EnvironmentInstance,
-  EnvironmentRealm,
   EnvironmentRef,
   EnvironmentResolver,
   EnvironmentScope,
@@ -77,7 +74,6 @@ import type {
   FileRealmEnvironment,
   FileRegistry,
   GlobalsHost,
-  IsolationTier,
   JsonValue,
   Loader,
   ModuleId,
@@ -134,13 +130,25 @@ import {
 import { drainNodeImmediates } from '../internal/runtime/node-immediates.ts'
 import { pragmaValue, readFilePragmas } from '../internal/runtime/pragmas.ts'
 import {
-  copySlotsTo,
   listenInPlaceOfOuter,
   markSlotsStopped,
   setAsideOuterSlots,
   setStackTraceLimit,
+  slotsCopier,
   slotValues,
 } from '../internal/runtime/process-globals.ts'
+import {
+  enterFileRealm,
+  type FileRealmListener,
+  type FileTier,
+  fileGlobalReader,
+  newRealmContext,
+  type RealmContext,
+  readRealmContext,
+  readRealmIntrinsics,
+  realmOf,
+  tellFileRealm,
+} from '../internal/runtime/realm.ts'
 import { isRunnerFile } from '../internal/runtime/runner-files.ts'
 import { createSharedStateCheck, type SharedStateCheck } from '../internal/runtime/shared-state.ts'
 import { assertionCountSink } from '../internal/runtime/sink.ts'
@@ -208,7 +216,7 @@ interface Booted {
       }
     | undefined
   /** The file registry tier: `process` is the pool's business and runs as `registry`. */
-  tier: Exclude<IsolationTier, 'process'>
+  tier: FileTier
   /**
    * Whether the worker notes a window file's one-shot work (`orchestrator.windowFileWork:
    * 'drain-then-cancel'` and isolation not `none`, `file-work.ts`): the wrappers go on at its
@@ -496,32 +504,6 @@ function readFileProcess(holder: FileProcess): () => object | undefined {
   return () => holder.value
 }
 
-/**
- * The `realm` tier's file context: empty until the file's environment made it, which happens after
- * the registry exists; the loader reads it at each evaluation and refuses one while it is empty
- * (`LOADER_NO_REALM_CONTEXT`).
- */
-interface RealmContext {
-  value: Context | undefined
-  /** The context's global, set with `value`: whose built-ins an automock is made of. */
-  global: object | undefined
-}
-
-/** The loader's reader of `holder`; module-level, as `readFileProcess` is. */
-function readRealmContext(holder: RealmContext): () => Context | undefined {
-  return () => holder.value
-}
-
-/** The module-mock registry's reader of the intrinsics of `holder`'s global; module-level too. */
-function readRealmIntrinsics(holder: RealmContext): () => AutomockIntrinsics | undefined {
-  return () => holder.global as AutomockIntrinsics | undefined
-}
-
-/** The environment realm a tier's files run in: a vm context of their own under `realm`. */
-function realmOf(tier: Exclude<IsolationTier, 'process'>): EnvironmentRealm {
-  return tier === 'realm' ? 'context' : 'worker'
-}
-
 /** The slot values installed since `found` was taken (none when boot never began). */
 function ownSlotValues(found: readonly unknown[] | undefined): readonly unknown[] {
   if (found === undefined) return []
@@ -545,7 +527,7 @@ function disposedScope(
     job,
     mocks,
     undefined,
-    worker.tier === 'realm' ? { value: undefined, global: undefined } : undefined,
+    newRealmContext(worker.tier),
   )
   moduleMocks.dispose()
   mocks.dispose()
@@ -630,7 +612,7 @@ interface FileScope {
    * timer) still makes its error of the file's realm, as long as that work, which is the context's
    * own code, keeps the context alive. `undefined` at every other tier.
    */
-  realmGlobal: WeakRef<object> | undefined
+  realmGlobal: WeakRef<typeof globalThis> | undefined
   /** The file's own copy of what the project was provided, made on its first read (not under `none`). */
   provided: Readonly<Record<string, unknown>> | undefined
   /**
@@ -781,9 +763,9 @@ export function createRuntimeRunner(): WorkerRunner {
    */
   let fallback: FileScope | undefined
   /** What the dialect asked to hear of each `realm` file's global (`RuntimeGlobalsHost.onFileRealm`). */
-  const fileRealmListeners: Array<
-    (global: typeof globalThis, environment: FileRealmEnvironment) => void
-  > = []
+  const fileRealmListeners: FileRealmListener[] = []
+  /** Puts the worker's slots on a `realm` file's global: made at the first such file. */
+  let copySlots: ((target: object) => void) | undefined
   /** The snapshots of the file running now; the runtime's events pass through its lifecycle. */
   let openSnapshots: OpenSnapshots | undefined
   /**
@@ -943,17 +925,7 @@ export function createRuntimeRunner(): WorkerRunner {
     // At the `realm` tier, the global of the file running now (its environment's vm context): what
     // `expect` makes a failure's error and its state of, and what the dialect reads
     // (`RuntimeGlobalsHost.fileRealm`). Absent at every other tier, so `expect` asks nothing.
-    const fileGlobal =
-      tier === 'realm'
-        ? (): typeof globalThis | null => {
-            const scope = fileScope.getStore() ?? fallback
-            // After the file's teardown, its realm's global for as long as the realm lives.
-            const global: unknown = scope?.environment?.global ?? scope?.realmGlobal?.deref()
-            return typeof global === 'object' && global !== null
-              ? (global as typeof globalThis)
-              : null
-          }
-        : undefined
+    const fileGlobal = fileGlobalReader(tier, () => fileScope.getStore() ?? fallback)
     const source = createStateSource(currentTest, {
       nameSeparator: policy.core.nameSeparator,
       expand: policy.expect.expand,
@@ -1482,8 +1454,7 @@ export function createRuntimeRunner(): WorkerRunner {
           ? { value: undefined }
           : undefined
       // The `realm` tier: the file's vm context, which its environment makes after the registry.
-      const realmContext: RealmContext | undefined =
-        worker.tier === 'realm' ? { value: undefined, global: undefined } : undefined
+      const realmContext = newRealmContext(worker.tier)
       const { registry, moduleMocks, pragmas } = openRegistries(
         worker,
         job,
@@ -1523,32 +1494,19 @@ export function createRuntimeRunner(): WorkerRunner {
         const set = await setUpEnvironment(worker, context, pragmas)
         instance = set.instance
         if (realmContext !== undefined) {
-          realmContext.value = instance.context
-          realmContext.global = instance.global
-          thisFile.realmGlobal = new WeakRef(instance.global)
-          // The context has its own `Error`, whose limit is the policy's too (jest-environment-node
-          // 30.5.2 sets its context's to 100, L198).
-          const contextError: unknown = Reflect.get(instance.global, 'Error')
-          if (traceLimit !== null && typeof contextError === 'function') {
-            Reflect.set(contextError, 'stackTraceLimit', traceLimit)
-          }
-          // The process-wide slots (the matcher registry, the lazy runtime, the native API) live on
-          // the worker's global; code running in the context (a package's own `expect`) reads them
-          // off its own.
-          copySlotsTo(instance.global)
+          copySlots ??= slotsCopier()
+          const global = enterFileRealm(realmContext, instance, traceLimit, copySlots)
+          thisFile.realmGlobal = new WeakRef(global)
         }
         if (fileProcess !== undefined) fileProcess.value = installedProcess(instance.global)
         thisFile.environment = instance
         environmentName = set.name
         // What the dialect's runner does to a context it made, before any of the file's code runs.
-        if (realmContext !== undefined) {
-          const environment: FileRealmEnvironment = {
+        if (realmContext?.global !== undefined) {
+          tellFileRealm(fileRealmListeners, realmContext.global, {
             name: set.name,
             options: set.prepared.options,
-          }
-          for (const listener of fileRealmListeners) {
-            listener(instance.global as typeof globalThis, environment)
-          }
+          })
         }
         // A window (the wrappers are on the global once the worker's first window file, or its
         // boot in a shared process, installed them): what the file queues on the timers from now
