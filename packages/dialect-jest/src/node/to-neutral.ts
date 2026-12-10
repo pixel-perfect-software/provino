@@ -127,7 +127,10 @@ const COMPATIBILITY_GAPS =
  * It imports the files into its worker as they are, so a file's `process` is the worker's own
  * (`orchestrator.processObject: 'shared'`: an env variable a test sets reaches Node's own colour
  * detection), and it installs no console capture, so what a file writes goes straight to the
- * worker's streams and no reporter hears of it (`orchestrator.console: 'pass-through'`). It skips
+ * worker's streams and no reporter hears of it (`orchestrator.console: 'pass-through'`). It reads
+ * no docblock, so a `@jest-environment` pragma changes nothing and the file runs in the worker's
+ * own Node global (`orchestrator.environmentPragmas: []`, `cli/light-runner-docblock`;
+ * jest-light-runner 0.8.2's `worker-runner.js` L142-L144 imports the file as it is). It skips
  * only a child whose mode is `skip`: a todo runs as jest-circus's empty function between the hooks
  * and passes (`core.collect.todo: 'empty-test'`), and a skipped describe is one pending result under
  * its own name, never walked into (`report.skippedSuite: 'one-result'`). Speed and compat agree
@@ -145,6 +148,7 @@ const LIGHT_RUNNER_POLICY = {
     isolationDefault: { default: 'none', byEnvironment: {} },
     processObject: 'shared',
     console: 'pass-through',
+    environmentPragmas: [],
   },
   report: { skippedSuite: 'one-result' },
 } as const satisfies PolicyOverrides
