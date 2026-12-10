@@ -64,8 +64,7 @@ function once<T>(load: () => T): () => T {
  * wrappers change nothing and at it `ensureRealmAware` has already failed the file.
  */
 function realmAwareFrom(path: string): RealmPatchProblems {
-  const load = createRequire(path)
-  return patchRealmAware((name) => load(name))
+  return patchRealmAware(createRequire(path))
 }
 
 /** Where `jest-matcher-utils` resolves `jest-diff`: the copy it and the snapshot printer use. */

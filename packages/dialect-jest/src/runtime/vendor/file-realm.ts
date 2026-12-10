@@ -12,8 +12,9 @@
 // own built-in first, so the native and `registry` paths do what they did, plus one call that
 // returns `null` where a check would have failed.
 //
-// The reader is the one module-level value here: the dialect's runtime loads once per worker, and
-// `jestModuleScope` sets it as the worker boots (`useFileRealm`), before any file. A worker inside
+// The host is the one module-level value here: the vendored matchers and the copies of
+// @jest/get-type and pretty-format patched below have no host to ask, the dialect's runtime loads
+// once per worker, and `jestModuleScope` sets it as the worker boots (`useFileRealm`), before any file. A worker inside
 // another worker's process sets its own; the outer worker never runs at the `realm` tier (it is the
 // one running Provino's own tests), so it reads `null` either way.
 import { getType as upstreamGetType } from '@jest/get-type'
@@ -24,17 +25,16 @@ export interface FileRealmHost {
   fileRealm?(): typeof globalThis | null
 }
 
-let reader: (() => typeof globalThis | null) | undefined
+let realmHost: FileRealmHost | undefined
 
 /** Makes `host` the one asked for the file's realm: called once, as the worker boots. */
 export function useFileRealm(host: FileRealmHost): void {
-  const { fileRealm } = host
-  reader = fileRealm === undefined ? undefined : () => fileRealm.call(host)
+  realmHost = host
 }
 
 /** The global of the file running now at the `realm` tier, else `null`. */
 export function fileRealm(): typeof globalThis | null {
-  return reader === undefined ? null : reader()
+  return realmHost?.fileRealm?.() ?? null
 }
 
 /** The global the file's code runs on: its realm's at the `realm` tier, else the worker's. */
@@ -48,14 +48,11 @@ export type IntrinsicName =
   | 'Array'
   | 'BigInt'
   | 'Boolean'
-  | 'Date'
   | 'Error'
   | 'Function'
-  | 'Map'
   | 'Number'
   | 'Object'
   | 'RegExp'
-  | 'Set'
   | 'String'
   | 'Symbol'
 
@@ -64,6 +61,40 @@ export function isIntrinsic(value: unknown, name: IntrinsicName): boolean {
   if (value === globalThis[name]) return true
   const realm = fileRealm()
   return realm !== null && value === realm[name]
+}
+
+/** The built-ins `expect.any` names a type for (asymmetricMatchers' `Any`). */
+export type AnyIntrinsicName =
+  | 'Array'
+  | 'BigInt'
+  | 'Boolean'
+  | 'Function'
+  | 'Number'
+  | 'Object'
+  | 'String'
+  | 'Symbol'
+
+const ANY_INTRINSICS: readonly AnyIntrinsicName[] = [
+  'String',
+  'Number',
+  'Function',
+  'Boolean',
+  'BigInt',
+  'Symbol',
+  'Object',
+  'Array',
+]
+
+/**
+ * Which of `expect.any`'s built-ins `value` is, the worker's or the file realm's, else
+ * `undefined`: one read of the file's realm for every name, where `isIntrinsic` reads it each time.
+ */
+export function intrinsicNameOf(value: unknown): AnyIntrinsicName | undefined {
+  for (const name of ANY_INTRINSICS) if (value === globalThis[name]) return name
+  const realm = fileRealm()
+  if (realm === null) return undefined
+  for (const name of ANY_INTRINSICS) if (value === realm[name]) return name
+  return undefined
 }
 
 /** What `instanceof` the built-in `N` says a value is. */
@@ -110,15 +141,23 @@ function realmGetType(original: GetType): GetType {
  */
 export const getType: GetType = realmGetType(upstreamGetType)
 
+/** The plugin `windowPlugin` made for each window, so a file's prints share one. */
+const windowPlugins = new WeakMap<object, Plugin>()
+
 /** pretty-format's `[Window]` (its `isWindow`), for a window that is the file's. */
 function windowPlugin(window: object): Plugin {
-  return {
-    test: (value: unknown) => value === window,
-    serialize: (value: { constructor?: { name?: unknown } }) => {
-      const name = value.constructor?.name
-      return `[${typeof name === 'string' && name !== '' ? name : 'Object'}]`
-    },
+  let plugin = windowPlugins.get(window)
+  if (plugin === undefined) {
+    plugin = {
+      test: (value: unknown) => value === window,
+      serialize: (value: { constructor?: { name?: unknown } }) => {
+        const name = value.constructor?.name
+        return `[${typeof name === 'string' && name !== '' ? name : 'Object'}]`
+      },
+    }
+    windowPlugins.set(window, plugin)
   }
+  return plugin
 }
 
 /** `original` (a copy of pretty-format's `format`), where the file realm's window is `[Window]` too. */
