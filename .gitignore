@@ -16,7 +16,10 @@ CLAUDE.local.md
 .claude/settings.local.json
 
 # Claude Code session state: one per checkout or worktree
-.claude/context/ai-context/handoff.md
+.claude/context/ai-context/handoff*.md
+# Claude Code plans and worktrees: local to each checkout
+.claude/plans/
+.claude/worktrees/
 
 # build output: tsc -b declarations, Turborepo cache
 .tsc/
@@ -42,3 +45,8 @@ packages/dialect-jest/oracle/presets/.work/
 # (the rest of a package's .impeccable/ is tracked: design.json and surfaces/)
 .playwright-mcp/
 **/.impeccable/questions/
+
+# the impeccable hook's local state
+.impeccable/hook.cache.json
+.impeccable/hook.pending.json
+.impeccable/config.local.json
