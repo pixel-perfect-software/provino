@@ -99,9 +99,9 @@ import type {
 import { WorkerError } from '../errors.ts'
 import { parseProjectConfig } from '../internal/runtime/config.ts'
 import {
+  docblockEnvironmentError,
   type PreparedEnvironment,
   type ProjectModules,
-  docblockEnvironmentError,
   prepareEnvironment,
   projectModules,
   setupEnvironment,
