@@ -120,7 +120,7 @@ const UNTOUCHED: Readonly<Record<string, string>> = {
 }
 
 /** The pairs the check ran and the snapshot tests in them, pinned so it cannot pass by running nothing. */
-const EXPECTED = { pairs: 63, evidenceOnly: 11, tests: 206, native: 29, nativeTests: 92 } as const
+const EXPECTED = { pairs: 64, evidenceOnly: 11, tests: 213, native: 30, nativeTests: 99 } as const
 
 const fixtures: Fixture[] = await Promise.all(
   (await findFixtures(path.join(defaultFixturesRoot(), 'snapshot'))).map((dir) => readFixture(dir)),
