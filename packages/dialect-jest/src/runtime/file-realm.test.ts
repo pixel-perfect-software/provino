@@ -1,8 +1,8 @@
 // The dialect's checks against the file's realm (`vendor/file-realm.ts`): off the realm tier the
 // worker's built-ins alone, at it the file context's too.
 import { createRequire } from 'node:module'
-import { createContext, runInContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'provino'
+import { contextGlobal } from './internal/test-support.ts'
 import {
   fileGlobal,
   fileRealm,
@@ -16,12 +16,6 @@ import {
 } from './vendor/file-realm.ts'
 import { any, anything } from './vendor/jest-expect/asymmetricMatchers.ts'
 import { ensureRealmAware } from './vendor/jest-expect/lazy-jest-packages.ts'
-
-/** A file's context, as the realm tier gives one, with a window that is its own global. */
-function contextGlobal(): typeof globalThis {
-  const context = createContext()
-  return runInContext('globalThis.window = globalThis; globalThis', context) as typeof globalThis
-}
 
 const realm = contextGlobal()
 const there = <T>(code: string): T => realm.eval(code) as T
