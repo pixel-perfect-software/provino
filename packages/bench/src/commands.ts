@@ -7,7 +7,7 @@ import { type CliCommand, parseCli, USAGE } from './cli-args.ts'
 import { readRunRef } from './environment.ts'
 import { BenchError } from './errors.ts'
 import type { ExecProcess } from './exec.ts'
-import type { ProvinoIsolation } from './generators/render.ts'
+import { NATIVE_ISOLATIONS, type ProvinoIsolation } from './generators/render.ts'
 import { instructionsCommand } from './instructions/command.ts'
 import { errorMessage } from './internal/guards.ts'
 import {
@@ -226,8 +226,8 @@ async function readRealParity(
   )
 }
 
-/** The tiers R6's isolation check compares: `realm` is no part of it. */
-const KILL_CHECK_ISOLATIONS: readonly ProvinoIsolation[] = ['registry', 'none']
+/** The tiers R6's isolation check compares, the native tree's (`registry`, `none`): `realm` is no part of it. */
+const KILL_CHECK_ISOLATIONS: readonly ProvinoIsolation[] = NATIVE_ISOLATIONS
 
 // One measured suite of the gate: Jest as the baseline, then Provino at `registry` (and at `none` on
 // `ISOLATION_SUITE`), or on a dry run Jest in Provino's place.
