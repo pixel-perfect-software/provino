@@ -217,12 +217,12 @@ export interface OrchestratorPolicy {
   // research: track-01 L231
   /** A test slower than this is reported as slow, in ms. Jest: 5000. Vitest: 300. */
   readonly slowTestThresholdMs: number
-  // research: track-01 L232, track-02 L455 DECISIONS D6.
+  // research: track-01 L232, track-02 L455 DECISIONS D6, D207, D283.
   /**
    * Isolation tier when config sets none: a default, plus overrides per environment name. It is a
    * scalar, widened to carry a per-environment default as data.
-   * Jest: `registry` (the research said `realm`). Vitest: `registry`. The neutral
-   * `byEnvironment` is empty.
+   * Jest: `realm`, with Provino's own `jsdom` and `happy-dom` at `registry`. Vitest: `registry`.
+   * The neutral `byEnvironment` is empty.
    */
   readonly isolationDefault: {
     readonly default: IsolationTier

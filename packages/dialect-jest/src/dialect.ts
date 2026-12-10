@@ -15,9 +15,8 @@
 // - The same as the neutral value, so there is nothing to override:
 //   core.orderHooks (`null`: `hookOrder` decides), snapshot.resolvePath (`null`: the default
 //   layout; Jest's is the user's `snapshotResolver`), snapshot.serializers (`[]`: Jest's is the user's list),
-//   core.retry.functionConditionWarning (Jest has no `retry.condition` to warn about),
-//   orchestrator.isolationDefault.byEnvironment (see there).
-import { defineDialect, moduleRef } from '@provino/policy'
+//   core.retry.functionConditionWarning (Jest has no `retry.condition` to warn about).
+import { DOM_ENVIRONMENTS_AT_REGISTRY, defineDialect, moduleRef } from '@provino/policy'
 import type {
   ChangedFilesProvider,
   DependencyExtractorFactory,
@@ -626,10 +625,7 @@ export const jestPolicy: PolicyOverrides = {
     // (`module/vm-outer-context`). `byEnvironment` is ours (D6, D207): Provino's own jsdom and
     // happy-dom run in the worker's realm only, so a project that names one by its native name
     // stays at `registry` (a Jest environment class is named by its path and runs at `realm`).
-    isolationDefault: {
-      default: 'realm',
-      byEnvironment: { jsdom: 'registry', 'happy-dom': 'registry' },
-    },
+    isolationDefault: { default: 'realm', byEnvironment: DOM_ENVIRONMENTS_AT_REGISTRY },
     // research: track-01 L232
     envDefault: 'node',
     // research: track-08 L515
