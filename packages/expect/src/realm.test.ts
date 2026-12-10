@@ -30,7 +30,8 @@ describe("a file's own realm", () => {
     })
     const error = thrownBy(() => expect(1).toBe(2)) as MatcherResultError
     assert.ok(error instanceof realm.Error)
-    assert.ok(!(error instanceof Error))
+    // Not `assert.ok(!…)`: its assertion signature would narrow `error` to `never` below.
+    assert.equal(error instanceof Error, false)
     assert.notEqual(error.constructor, realm.Error)
     assert.equal(Object.getPrototypeOf(error.constructor), realm.Error)
     assert.equal(error.constructor.name, 'NamedAssertionError')
