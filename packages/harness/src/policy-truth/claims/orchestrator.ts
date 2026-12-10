@@ -366,7 +366,7 @@ const DOM_ISOLATION = { jsdom: 'registry', 'happy-dom': 'registry' }
  * context per file), else `registry` (one realm, as `none`, `registry` and `process` all give).
  */
 const nodeContextTier = (g: Golden): string =>
-  capturedFile(g, 'globals.txt').includes("Array is the main context's: false\n")
+  capturedFile(g, 'globals.txt').split('\n').includes("Array is the main context's: false")
     ? 'realm'
     : 'registry'
 /**
@@ -375,10 +375,10 @@ const nodeContextTier = (g: Golden): string =>
  */
 const outerContextTier = (g: Golden): string => {
   const title = "its Array is the test's: false, its process: false, its globalThis: false"
-  const files = g.files.filter((file) =>
-    file.tests.some((t) => t.id.path.length === 1 && t.id.path[0] === title),
-  )
-  return files.length === g.files.length && files.length > 0 ? 'realm' : 'registry'
+  return g.files.length > 0 &&
+    g.files.every((file) => file.tests.some((t) => t.id.path.join(' ') === title))
+    ? 'realm'
+    : 'registry'
 }
 
 /**
@@ -732,7 +732,7 @@ export const orchestratorClaims: Claims = {
       'packages/dialect-vitest/src/dialect.test.ts',
       'isolationDefault',
       'registry',
-      'the tier is ours (D6 for Jest, the same for Vitest, its DOM environments included)',
+      'the tier is ours (D6): Vitest isolates each file in its own module graph',
     ),
   ),
   'orchestrator.isolationDefault.byEnvironment': each(
@@ -746,7 +746,7 @@ export const orchestratorClaims: Claims = {
       'packages/dialect-vitest/src/dialect.test.ts',
       'isolationDefault',
       DOM_ISOLATION,
-      'the tier is ours (D6 for Jest, the same for Vitest, its DOM environments included)',
+      "the tier is ours (D6): Vitest keeps its DOM environments on the worker's own global",
     ),
   ),
   'orchestrator.envDefault': golden('defaults'),
