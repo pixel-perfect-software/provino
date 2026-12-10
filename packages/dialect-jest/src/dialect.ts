@@ -626,9 +626,16 @@ export const jestPolicy: PolicyOverrides = {
     coverageReporters: ['json', 'text', 'lcov', 'clover'],
     // research: track-01 L231
     slowTestThresholdMs: 5000,
-    // `registry` is DECISIONS D6 (Track 1 L232 and Track 2 L455 said `realm`); an own key of ours,
-    // so it needs a test, not ground truth. `byEnvironment` is left to the neutral value (D207).
-    isolationDefault: { default: 'registry' },
+    // D283: each file runs in a vm context of its own, as on jest-environment-node 30.5.2: the
+    // test's `Array` is not the main context's while `Buffer` is (`realm/node-context-globals`),
+    // and `vm.runInThisContext` reaches a main context apart from the test's
+    // (`module/vm-outer-context`). `byEnvironment` is ours (D6, D207): Provino's own jsdom and
+    // happy-dom run in the worker's realm only, so a project that names one by its native name
+    // stays at `registry` (a Jest environment class is named by its path and runs at `realm`).
+    isolationDefault: {
+      default: 'realm',
+      byEnvironment: { jsdom: 'registry', 'happy-dom': 'registry' },
+    },
     // research: track-01 L232
     envDefault: 'node',
     // research: track-08 L515

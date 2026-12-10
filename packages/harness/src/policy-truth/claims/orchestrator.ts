@@ -356,12 +356,29 @@ const conditionsMatch = (g: Golden, value: unknown): boolean => {
   return test.id.path.join(' ').includes(`${predicted} variant`)
 }
 
-/** The isolation tiers both dialects' tests pin: `registry` (D6), and Jest takes the neutral `byEnvironment` (D207). */
-const ISOLATION = { default: 'registry', byEnvironment: {} }
-/** Vitest's DOM environments run on the worker's own global, so it names `registry` for them. */
-const VITEST_ISOLATION = {
-  default: 'registry',
-  byEnvironment: { jsdom: 'registry', 'happy-dom': 'registry' },
+/**
+ * Provino's own DOM environments run on the worker's own global, so both dialects name `registry`
+ * for them (D6, D207): a Jest environment class is named by its path, not by these names.
+ */
+const DOM_ISOLATION = { jsdom: 'registry', 'happy-dom': 'registry' }
+/**
+ * The tier a Jest run shows: `realm` when the test's `Array` is not the main context's (a vm
+ * context per file), else `registry` (one realm, as `none`, `registry` and `process` all give).
+ */
+const nodeContextTier = (g: Golden): string =>
+  capturedFile(g, 'globals.txt').includes("Array is the main context's: false\n")
+    ? 'realm'
+    : 'registry'
+/**
+ * The tier `vm.runInThisContext` shows: `realm` when the context it runs in is apart from the
+ * test's (another `Array`, `process` and `globalThis`), in both files, else `registry`.
+ */
+const outerContextTier = (g: Golden): string => {
+  const title = "its Array is the test's: false, its process: false, its globalThis: false"
+  const files = g.files.filter((file) =>
+    file.tests.some((t) => t.id.path.length === 1 && t.id.path[0] === title),
+  )
+  return files.length === g.files.length && files.length > 0 ? 'realm' : 'registry'
 }
 
 /**
@@ -705,17 +722,30 @@ export const orchestratorClaims: Claims = {
   'orchestrator.coverageProvider': golden('defaults'),
   'orchestrator.coverageReporters': golden('defaults'),
   'orchestrator.slowTestThresholdMs': golden('defaults'),
-  'orchestrator.isolationDefault': each(
+  // D283: Jest 30.5.2 runs each file in a vm context of its own; Vitest's tier is ours (D6).
+  'orchestrator.isolationDefault.default': each(
+    [
+      golden('realm/node-context-globals', { read: nodeContextTier }),
+      golden('module/vm-outer-context', { read: outerContextTier }),
+    ],
+    own(
+      'packages/dialect-vitest/src/dialect.test.ts',
+      'isolationDefault',
+      'registry',
+      'the tier is ours (D6 for Jest, the same for Vitest, its DOM environments included)',
+    ),
+  ),
+  'orchestrator.isolationDefault.byEnvironment': each(
     own(
       'packages/dialect-jest/src/dialect.test.ts',
       'isolationDefault',
-      ISOLATION,
-      'D6: the tier is ours',
+      DOM_ISOLATION,
+      "ours (D6, D207): Provino's DOM environments run in the worker's realm only",
     ),
     own(
       'packages/dialect-vitest/src/dialect.test.ts',
       'isolationDefault',
-      VITEST_ISOLATION,
+      DOM_ISOLATION,
       'the tier is ours (D6 for Jest, the same for Vitest, its DOM environments included)',
     ),
   ),
