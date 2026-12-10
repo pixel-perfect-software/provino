@@ -1,4 +1,4 @@
-// The `realm` tier (T2.8, D283): a test file's modules evaluated in the file's own vm context, as
+// The `realm` tier (D283): a test file's modules evaluated in the file's own vm context, as
 // jest-runtime runs each module's wrapper with `script.runInContext(environment.getVmContext())`.
 // The worker compiles one `vm.Script` per record and mode whatever the tier (records, transforms,
 // the transform cache and V8's code cache are unchanged: a script is bound to no context, and V8
@@ -7,8 +7,7 @@
 // file's context under `realm`. What else the tier changes is the registry's (`registry.ts`):
 // every evaluable external is inlined from its first load, a JSON module is parsed with the
 // context's `JSON`, and the builtin `vm` is Node's own.
-import type { Context, Script } from 'node:vm'
-import { runInContext } from 'node:vm'
+import { type Context, Script } from 'node:vm'
 import { LoaderError } from '../errors.ts'
 
 /** How a registry runs a record's wrapper script, chosen once per registry. */
@@ -52,8 +51,30 @@ export type ContextImport = (
   load: (specifier: string) => Promise<object>,
 ) => Promise<object>
 
-/** Each context's own `import()` helper, made once. */
-const contextImports = new WeakMap<Context, ContextImport>()
+/**
+ * A value `source` evaluates to in a context, made once per context: `source` is compiled once (one
+ * `vm.Script`, on first use) and run in each context that asks.
+ */
+function perContext<T>(source: string): (context: Context) => T {
+  let script: Script | undefined
+  const made = new WeakMap<Context, { readonly value: T }>()
+  return (context) => {
+    const known = made.get(context)
+    if (known !== undefined) return known.value
+    script ??= new Script(source)
+    const value: T = script.runInContext(context)
+    made.set(context, { value })
+    return value
+  }
+}
+
+/** Each context's own `import()` helper. */
+const contextImportOf = perContext<ContextImport>(
+  '(specifier, load) => new Promise((resolve) => { resolve(load(`${specifier}`)) })',
+)
+
+/** Each context's own `JSON`. */
+const contextJsonOf = perContext<JSON>('JSON')
 
 /**
  * `import()` made in the context: the specifier's ToString (a Symbol's `TypeError`) and the promise
@@ -62,20 +83,8 @@ const contextImports = new WeakMap<Context, ContextImport>()
  * The registry's load stays the worker's; the context's promise adopts it.
  */
 export function contextImport(context: ContextReader): ContextImport {
-  const current = currentContext(context)
-  let made = contextImports.get(current)
-  if (made === undefined) {
-    made = runInContext(
-      '(specifier, load) => new Promise((resolve) => { resolve(load(`${specifier}`)) })',
-      current,
-    ) as ContextImport
-    contextImports.set(current, made)
-  }
-  return made
+  return contextImportOf(currentContext(context))
 }
-
-/** Each context's own `JSON`, read once. */
-const contextJsons = new WeakMap<Context, JSON>()
 
 /**
  * The `JSON` a JSON module is parsed with: the context's own (jest-runtime's `requireModule` parses
@@ -83,12 +92,5 @@ const contextJsons = new WeakMap<Context, JSON>()
  * `JSON` outside the `realm` tier.
  */
 export function jsonFor(context: ContextReader | null): JSON {
-  if (context === null) return JSON
-  const current = currentContext(context)
-  let json = contextJsons.get(current)
-  if (json === undefined) {
-    json = runInContext('JSON', current) as JSON
-    contextJsons.set(current, json)
-  }
-  return json
+  return context === null ? JSON : contextJsonOf(currentContext(context))
 }
