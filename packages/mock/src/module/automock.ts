@@ -10,7 +10,7 @@
 // mock, so a call records on both (`protoMethodCalls: 1`). The constructor body never runs.
 import type { ModulePolicy } from '@provino/types'
 import { MockError } from '../errors.ts'
-import { rehomeMockFunction } from '../mock-fn.ts'
+import { realmMockPrototype, rehomeMockFunction } from '../mock-fn.ts'
 import type { CreateMockOptions, UnknownFunction } from '../types.ts'
 
 /**
@@ -47,38 +47,58 @@ const OBJECT_PROTOTYPE: object = Object.prototype
 const FUNCTION_PROTOTYPE: object = Function.prototype
 const REGEXP_PROTOTYPE: object = RegExp.prototype
 
-/** Where a walk up a value's prototypes stops: the worker's built-in prototypes, and a realm's. */
-const WORKER_STOPS: ReadonlySet<object> = new Set([
-  OBJECT_PROTOTYPE,
-  FUNCTION_PROTOTYPE,
-  REGEXP_PROTOTYPE,
-])
+/** A realm an automock's values belong to, built once per realm global (`REALMS`). */
+interface AutomockRealm {
+  readonly intrinsics: AutomockIntrinsics
+  /** Where a walk up a value's prototypes also stops: that realm's built-in prototypes. */
+  readonly stops: ReadonlySet<object>
+  /** The mock functions' prototype moved into the realm (`realmMockPrototype`). */
+  readonly mockPrototype: object
+  readonly objectPrototype: object
+}
 
 /** What one automock is built with: the maker, and the realm its values belong to. */
 interface Build {
   readonly mk: AutomockMaker
-  readonly stops: ReadonlySet<object>
+  /** The realm's extra stops; `undefined` in the worker's realm, where the walk compares three. */
+  readonly stops: ReadonlySet<object> | undefined
   readonly intrinsics: AutomockIntrinsics | undefined
+}
+
+/** Each realm's constructors, prototypes and stops, by its global: one build per realm, not per automock. */
+const REALMS = new WeakMap<AutomockIntrinsics, AutomockRealm>()
+
+function realmOf(intrinsics: AutomockIntrinsics): AutomockRealm {
+  let realm = REALMS.get(intrinsics)
+  if (realm === undefined) {
+    realm = {
+      intrinsics,
+      stops: new Set([
+        intrinsics.Object.prototype,
+        intrinsics.Function.prototype,
+        intrinsics.RegExp.prototype,
+      ]),
+      mockPrototype: realmMockPrototype(intrinsics.Function.prototype),
+      objectPrototype: intrinsics.Object.prototype,
+    }
+    REALMS.set(intrinsics, realm)
+  }
+  return realm
 }
 
 function buildFor(mk: AutomockMaker, intrinsics: AutomockIntrinsics | undefined): Build {
   if (intrinsics === undefined || intrinsics.Object === Object) {
-    return { mk, stops: WORKER_STOPS, intrinsics: undefined }
+    return { mk, stops: undefined, intrinsics: undefined }
   }
-  const realm = intrinsics
+  const realm = realmOf(intrinsics)
   return {
     mk: (options) => {
       const made = mk(options)
-      rehomeMockFunction(made, realm.Function.prototype, realm.Object.prototype)
+      rehomeMockFunction(made, realm.mockPrototype, realm.objectPrototype)
       return made
     },
-    stops: new Set([
-      ...WORKER_STOPS,
-      realm.Object.prototype,
-      realm.Function.prototype,
-      realm.RegExp.prototype,
-    ]),
-    intrinsics: realm,
+    stops: realm.stops,
+    intrinsics,
   }
 }
 
@@ -183,12 +203,23 @@ interface Slot {
 
 /**
  * Every own property of `object` and of its prototypes, up to (not including) `Object.prototype`,
- * `Function.prototype` and `RegExp.prototype`. The nearest descriptor wins.
+ * `Function.prototype` and `RegExp.prototype`, and the other realm's in `stops` when the module is
+ * that realm's. The nearest descriptor wins.
  */
-function collectSlots(object: object, symbols: boolean, stops: ReadonlySet<object>): Slot[] {
+function collectSlots(
+  object: object,
+  symbols: boolean,
+  stops: ReadonlySet<object> | undefined,
+): Slot[] {
   const seen = new Map<string | symbol, Slot>()
   let current: object | null = object
-  while (current !== null && !stops.has(current)) {
+  while (
+    current !== null &&
+    current !== OBJECT_PROTOTYPE &&
+    current !== FUNCTION_PROTOTYPE &&
+    current !== REGEXP_PROTOTYPE &&
+    (stops === undefined || !stops.has(current))
+  ) {
     const keys: Array<string | symbol> = Object.getOwnPropertyNames(current)
     if (symbols) keys.push(...Object.getOwnPropertySymbols(current))
     for (const key of keys) {
@@ -277,7 +308,7 @@ function instanceMethods(
 function functionKeys(
   prototype: object,
   symbols: boolean,
-  stops: ReadonlySet<object>,
+  stops: ReadonlySet<object> | undefined,
 ): Array<string | symbol> {
   const keys: Array<string | symbol> = []
   for (const { key, descriptor } of collectSlots(prototype, symbols, stops)) {
@@ -315,7 +346,7 @@ function metadataType(ref: unknown): MetadataType | null {
 }
 
 /** jest-mock's `_getSlots` (index.ts L557-L599): a getter is not a slot, unless the object is an ES module. */
-function metadataSlots(object: object, stops: ReadonlySet<object>): string[] {
+function metadataSlots(object: object, stops: ReadonlySet<object> | undefined): string[] {
   const esModule = (object as Bag).__esModule
   const slots: string[] = []
   for (const { key, descriptor } of collectSlots(object, false, stops)) {

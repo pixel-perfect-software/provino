@@ -3,7 +3,7 @@ import { createContext, runInContext } from 'node:vm'
 import type { ModulePolicy } from '@provino/types'
 import { describe, test } from 'provino'
 import { neutral } from '../internal/test-support.ts'
-import { createMockFn, isMockFunction, rehomeMockFunction } from '../mock-fn.ts'
+import { createMockFn, isMockFunction, realmMockPrototype, rehomeMockFunction } from '../mock-fn.ts'
 import { createMockRegistry } from '../registry.ts'
 import { type AutomockIntrinsics, type AutomockMode, automock } from './automock.ts'
 
@@ -451,7 +451,7 @@ describe('automock of a module another realm evaluated (intrinsics)', () => {
   test("chain-to-impl: a mock moved into a realm goes back to that realm's Object when its implementation goes", () => {
     const registry = createMockRegistry()
     const fn = createMockFn(neutral, registry)
-    rehomeMockFunction(fn, realm.Function.prototype, realm.Object.prototype)
+    rehomeMockFunction(fn, realmMockPrototype(realm.Function.prototype), realm.Object.prototype)
     assert.equal(Object.getPrototypeOf(fn.prototype), realm.Object.prototype)
     class Impl {}
     fn.mockImplementation(Impl as never)
