@@ -3,7 +3,7 @@ import { createContext, runInContext } from 'node:vm'
 import type { ModulePolicy } from '@provino/types'
 import { describe, test } from 'provino'
 import { neutral } from '../internal/test-support.ts'
-import { createMockFn, isMockFunction } from '../mock-fn.ts'
+import { createMockFn, isMockFunction, rehomeMockFunction } from '../mock-fn.ts'
 import { createMockRegistry } from '../registry.ts'
 import { type AutomockIntrinsics, type AutomockMode, automock } from './automock.ts'
 
@@ -423,6 +423,41 @@ describe('automock of a module another realm evaluated (intrinsics)', () => {
     ) as Bag
     assert.ok(out.shape.pattern instanceof realm.RegExp)
     assert.equal(out.shape.pattern.source, '(?:)')
+  })
+
+  test("chain-to-impl: a reset after an implementation chains the mock's prototype back to that realm's Object", () => {
+    const registry = createMockRegistry()
+    const out = automock(
+      source,
+      'metadata',
+      'automock',
+      (options) => createMockFn(neutral, registry, options),
+      realm,
+    ) as Bag
+    const Thing = out.Thing
+    assert.equal(Object.getPrototypeOf(Thing.prototype), realm.Object.prototype)
+    class Impl {
+      greet(): string {
+        return 'impl'
+      }
+    }
+    Thing.mockImplementation(Impl)
+    assert.equal(Object.getPrototypeOf(Thing.prototype), Impl.prototype)
+    Thing.mockReset()
+    assert.equal(Object.getPrototypeOf(Thing.prototype), realm.Object.prototype)
+    assert.ok(new Thing() instanceof realm.Object)
+  })
+
+  test("chain-to-impl: a mock moved into a realm goes back to that realm's Object when its implementation goes", () => {
+    const registry = createMockRegistry()
+    const fn = createMockFn(neutral, registry)
+    rehomeMockFunction(fn, realm.Function.prototype, realm.Object.prototype)
+    assert.equal(Object.getPrototypeOf(fn.prototype), realm.Object.prototype)
+    class Impl {}
+    fn.mockImplementation(Impl as never)
+    assert.equal(Object.getPrototypeOf(fn.prototype), Impl.prototype)
+    fn.mockReset()
+    assert.equal(Object.getPrototypeOf(fn.prototype), realm.Object.prototype)
   })
 
   test("without them, the mock is this realm's, as before", () => {
