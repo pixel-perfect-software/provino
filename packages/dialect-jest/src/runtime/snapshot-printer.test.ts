@@ -104,3 +104,29 @@ test('properties that don`t match show both objects', () => {
   assert.match(text, /Expected properties/)
   assert.match(text, /Received value/)
 })
+
+test('a multi-line string differing is diffed as lines, with the change counts in the header', () => {
+  const text = stripVTControlCharacters(
+    printer.messages.mismatch({
+      ...info,
+      expected: '"a\nb\nc"',
+      actual: '"a\nB\nc\nd"',
+      received: 'a\nB\nc\nd',
+    }),
+  )
+  assert.match(text, /^- Snapshot {2}- 1\n\+ Received {2}\+ 2\n/m)
+  assert.match(text, /^ {2}a\n- b\n\+ B\n {2}c\n\+ d$/m)
+})
+
+test('an object differing carries the change counts too, and a one-line string none', () => {
+  const object = stripVTControlCharacters(
+    printer.messages.mismatch({
+      ...info,
+      expected: '{\n  "id": 1,\n}',
+      actual: '{\n  "id": 2,\n}',
+      received: { id: 2 },
+    }),
+  )
+  assert.match(object, /- Snapshot {2}- 1\n\+ Received {2}\+ 1/)
+  assert.doesNotMatch(stripVTControlCharacters(printer.messages.mismatch(info)), /Snapshot {2}-/)
+})

@@ -1,0 +1,16 @@
+{
+  "description": "A `--ci` run where stored snapshots differ from the received values: a multi-line string, a string whose last line is empty, an object and a one-line string. Each failure shows Jest's diff, whose header carries the change counts (`- Snapshot  - 1`, `+ Received  + 2`), as the one-line string's two labelled lines carry none.",
+  "runners": ["jest"],
+  "files": {
+    "jest": {
+      "__snapshots__/diff-counts.test.ts.snap": "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\nexports[`a multi-line string 1`] = `\n\"alpha\nbeta\ngamma\ndelta\"\n`;\n\nexports[`a string whose last line is empty 1`] = `\n\"head\nbody\nmore\"\n`;\n\nexports[`an object 1`] = `\n{\n  \"id\": 1,\n  \"tags\": [\n    \"a\",\n  ],\n}\n`;\n\nexports[`one line 1`] = `\"old value\"`;\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["--ci"]
+    },
+    "capture": ["exitCode", "stderr"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    "
+  }
+}

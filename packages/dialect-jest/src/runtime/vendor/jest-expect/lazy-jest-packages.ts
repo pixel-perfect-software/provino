@@ -106,6 +106,28 @@ export const RECEIVED_COLOR: typeof MatcherUtils.RECEIVED_COLOR = lazyChalk('REC
 /** @internal */
 export const diff: typeof MatcherUtils.diff = matcher('diff')
 
+/** What of `jest-diff`'s options the snapshot printer passes (the names are `jest-diff`'s own). */
+interface SnapshotDiffOptions {
+  readonly aAnnotation: string
+  readonly bAnnotation: string
+  readonly emptyFirstOrLastLinePlaceholder: string
+  readonly expand: boolean
+  readonly includeChangeCounts: boolean
+}
+
+/** The two functions of `jest-diff` the snapshot printer calls. */
+interface JestDiff {
+  diffLinesUnified(a: string[], b: string[], options: SnapshotDiffOptions): string
+  diffStringsUnified(a: string, b: string, options: SnapshotDiffOptions): string
+}
+
+/**
+ * The real `jest-diff`, loaded on first use from where `jest-matcher-utils` resolves it: the one
+ * copy its own `diff` prints with, and no dependency of our own to name.
+ * @internal
+ */
+export const jestDiff: () => JestDiff = once(() => require(resolveFrom(matcherUtilsPath, 'jest-diff')))
+
 /** The Chalk `jest-matcher-utils` colours with (its path is resolved above), loaded on first use. */
 const chalkOfMatcherUtilsInstance: () => { readonly reset: (text: string) => string } = once(() =>
   require(chalkOfMatcherUtils),

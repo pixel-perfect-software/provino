@@ -2,11 +2,13 @@
 // `pretty-format` 30.5.1, and the words of its failed snapshot matchers. The pieces come from
 // `jest-snapshot` (`plugins.ts`, `utils.ts` `serialize`, `index.ts`'s messages); Provino does
 // not import `jest-snapshot` at runtime (T7.12's ban), so what it needs is here and in `vendor/`.
+
+import { getType, isPrimitive } from '@jest/get-type'
 import type { SnapshotMessageInfo, SnapshotMessages, SnapshotPrinter } from '@provino/types'
 import { format, type OptionsReceived, type Plugin, plugins } from 'pretty-format'
 import {
   BOLD_WEIGHT,
-  diff,
+  jestDiff,
   matcherHint,
   printDiffOrStringify,
   RECEIVED_COLOR,
@@ -97,16 +99,66 @@ function oneLineStrings(info: SnapshotMessageInfo): string | undefined {
   return `Snapshot: ${a}\nReceived: ${b}`
 }
 
+/** `printSnapshotAndReceived`'s `MAX_DIFF_STRING_LENGTH` (printSnapshot.ts L236). */
+const MAX_DIFF_STRING_LENGTH = 20_000
+
+/** `isLineDiffable` (printSnapshot.ts L128-L156): whether the received value is diffed by lines. */
+function isLineDiffable(received: unknown): boolean {
+  const receivedType = getType(received)
+  if (isPrimitive(received)) return typeof received === 'string'
+  if (receivedType === 'date' || receivedType === 'function' || receivedType === 'regexp') {
+    return false
+  }
+  if (received instanceof Error) return false
+  return !(
+    receivedType === 'object' &&
+    typeof (received as { asymmetricMatch?: unknown }).asymmetricMatch === 'function'
+  )
+}
+
+/** `deserializeString` (utils.ts L83-L84): the quotes off, `\"` and `\\` unescaped. */
+const deserializeString = (stringified: string): string =>
+  stringified.slice(1, -1).replaceAll(/\\("|\\)/g, '$1')
+
+/**
+ * `printSnapshotAndReceived` (printSnapshot.ts L238-L355), the text and not the colours: the diff
+ * header carries the change counts, a multi-line string that is pretty-format's default form is
+ * diffed as unquoted lines, and an empty first or last changed line shows `↵`. Left out: the
+ * dedented comparison for a serializer that ignores `indent` (it needs the value serialized
+ * again at indent 0, which the printer isn't asked for), so such a diff is the plain line diff.
+ */
+function snapshotAndReceived(info: SnapshotMessageInfo): string {
+  const options = {
+    aAnnotation: 'Snapshot',
+    bAnnotation: 'Received',
+    emptyFirstOrLastLinePlaceholder: '↵', // U+21B5
+    expand: info.expand,
+    includeChangeCounts: true,
+  }
+  const { diffLinesUnified, diffStringsUnified } = jestDiff()
+  let a = info.expected ?? ''
+  let b = info.actual
+  const { received } = info
+  if (typeof received === 'string') {
+    const oneLine = oneLineStrings(info)
+    if (oneLine !== undefined) return oneLine
+    if (a.length >= 2 && a.startsWith('"') && a.endsWith('"') && b === format(received)) {
+      // The snapshot looks like the default serialization of a string, and so does the received
+      // one: both are multi-line here, so they are shown unquoted.
+      a = deserializeString(a)
+      b = received
+    }
+    return a.length <= MAX_DIFF_STRING_LENGTH && b.length <= MAX_DIFF_STRING_LENGTH
+      ? diffStringsUnified(a, b, options)
+      : diffLinesUnified(a.split('\n'), b.split('\n'), options)
+  }
+  if (isLineDiffable(received)) return diffLinesUnified(a.split('\n'), b.split('\n'), options)
+  return `Snapshot: ${a}\nReceived: ${b}`
+}
+
 const messages: SnapshotMessages = {
   mismatch(info): string {
-    const difference =
-      oneLineStrings(info) ??
-      diff(info.expected ?? '', info.actual, {
-        aAnnotation: 'Snapshot',
-        bAnnotation: 'Received',
-        expand: info.expand,
-      }) ??
-      ''
+    const difference = snapshotAndReceived(info)
     return `${hintOf(info, true)}\n\n${snapshotName(info)}\n\n${difference}`
   },
   notWritten(info): string {
