@@ -84,40 +84,8 @@ describe('timers on a Jest window environment, against Jest 30.5.2', () => {
     })
   }
 
-  it('env/jsdom-timer-globals: the timers a test sees; setImmediate, clearImmediate and MessageChannel are absent as in Jest', async () => {
+  it('env/jsdom-timer-globals: the timers a test sees; setImmediate, clearImmediate and MessageChannel are absent and setTimeout returns a number, as in Jest', async () => {
     const id = 'env/jsdom-timer-globals'
-    const titles = (capture: unknown): unknown =>
-      (capture as { testResults: { assertionResults: { title: string }[] }[] }).testResults.flatMap(
-        (file) => file.assertionResults.map((test) => test.title),
-      )
-    const same = [
-      'typeof queueMicrotask is function',
-      "setTimeout is the window's: true",
-      "setInterval is the window's: true",
-      "clearTimeout is the window's: true",
-    ]
-    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }), {
-      declared: {
-        'json:.harness-out/jest.json': {
-          golden: [
-            'typeof setImmediate is undefined',
-            'typeof clearImmediate is undefined',
-            'typeof MessageChannel is undefined',
-            ...same,
-            'setTimeout returns a number',
-          ],
-          provino: [
-            'typeof setImmediate is undefined',
-            'typeof clearImmediate is undefined',
-            'typeof MessageChannel is undefined',
-            ...same,
-            'setTimeout returns a object',
-          ],
-          reason:
-            "the window is populated onto the worker's global, whose setTimeout returns Node's Timeout (it must stay the one the loader and the run use)",
-          view: titles,
-        },
-      },
-    })
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 })
