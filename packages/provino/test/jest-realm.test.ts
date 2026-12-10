@@ -12,9 +12,6 @@ import {
   provinoOn,
 } from './recorded-run.ts'
 
-/** The runtime's own values (expect, the test API, mocks) are still the worker's at the realm tier. */
-const RUNTIME_VALUES = "realm tier: Phase 7b (runtime values in the file's realm)"
-
 /** One file's capture, `golden` as Jest wrote it and `provino` as Provino does. */
 function capture(
   path: string,
@@ -25,40 +22,9 @@ function capture(
   return { [`file:${path}`]: { golden, provino, reason } }
 }
 
-/** `realm/node-context-globals`'s capture, as Jest wrote it. */
-const NODE_CONTEXT_GLOBALS =
-  "global is globalThis: true\nBuffer is the main context's: true\nArrayBuffer is the main context's: true\nUint8Array is the main context's: true\nArray is the main context's: false\nObject is the main context's: false\nError is the main context's: false\nPromise is the main context's: false\nFunction is the main context's: false\nprocess is the main context's: false\nsetTimeout is the main context's: true\nError.stackTraceLimit: 100\nthe main context's Error.stackTraceLimit: 100\nSymbol.dispose is a symbol: true\nSymbol.asyncDispose is a symbol: true\nthe global's prototype is Object.prototype: false\nthe global's prototype is the main context's Object.prototype: false\nthe global's tag: [object Object]\nAbortController: accessor configurable\nArray: data writable configurable\nBlob: accessor configurable\nBuffer: data writable configurable enumerable\nError: data writable configurable\nEventTarget: accessor configurable\nPromise: data writable configurable\nTextEncoder: accessor configurable\nURL: accessor configurable\nWebAssembly: data writable configurable\nclearImmediate: data writable configurable enumerable\nconsole: data writable configurable enumerable\ncrypto: data writable configurable enumerable\ndescribe: data writable configurable enumerable\nexpect: data writable configurable enumerable\nfetch: data writable configurable enumerable\nglobal: data writable configurable enumerable\nnavigator: data writable configurable enumerable\nperformance: data writable configurable enumerable\nprocess: data writable configurable\nqueueMicrotask: data writable configurable enumerable\nsetImmediate: data writable configurable enumerable\nsetTimeout: data writable configurable enumerable\nstructuredClone: data writable configurable enumerable\ntest: data writable configurable enumerable\n"
-
-/**
- * The four lazy globals jest-environment-node puts on its context as getters, which something of
- * Jest's evaluated in the context reads before the test (each getter then becomes a data property).
- * Provino's runtime runs in the worker's realm and reads none of them.
- */
-const LAZY_READ_BY_JEST = ['crypto', 'fetch', 'navigator', 'structuredClone'] as const
-
-/** What Provino writes for `realm/node-context-globals`: Jest's, with those four still getters. */
-function nodeContextGlobalsProvino(): string {
-  let text = NODE_CONTEXT_GLOBALS
-  for (const name of LAZY_READ_BY_JEST) {
-    text = text.replace(
-      `${name}: data writable configurable enumerable`,
-      `${name}: accessor configurable enumerable`,
-    )
-  }
-  return text
-}
-
 /** Each fixture whose files pass under Jest, and what Provino still writes differently. */
 const PASSING: readonly (readonly [id: string, declared: Record<string, DeclaredDifference>])[] = [
-  [
-    'realm/node-context-globals',
-    capture(
-      'globals.txt',
-      NODE_CONTEXT_GLOBALS,
-      nodeContextGlobalsProvino(),
-      `${RUNTIME_VALUES}: Jest's runtime, evaluated in the file's context, reads ${LAZY_READ_BY_JEST.join(', ')} before the test, which turns each lazy getter into a data property; which of its reads does it is not traced yet`,
-    ),
-  ],
+  ['realm/node-context-globals', {}],
   ['realm/intrinsics-per-file', {}],
   [
     'realm/expect-values',
@@ -66,19 +32,11 @@ const PASSING: readonly (readonly [id: string, declared: Record<string, Declared
       'expect-values.txt',
       "a thrown assertion error is an Error: true\nits constructor is Error: false\nits constructor's parent is Error: true\nits constructor name: JestAssertionError\nits matcherResult is an Object: true\nexpect is a Function: true\ntest is a Function: true\ndescribe is a Function: true\njest.fn() is a Function: false\nexpect.any(Number) is an Object: true\nexpect.objectContaining({}) is an Object: true\nexpect.arrayContaining([]) is an Object: true\nexpect.getState() is an Object: true\n",
       "a thrown assertion error is an Error: false\nits constructor is Error: false\nits constructor's parent is Error: false\nits constructor name: MatcherResultError\nits matcherResult is an Object: false\nexpect is a Function: false\ntest is a Function: false\ndescribe is a Function: false\njest.fn() is a Function: false\nexpect.any(Number) is an Object: false\nexpect.objectContaining({}) is an Object: false\nexpect.arrayContaining([]) is an Object: false\nexpect.getState() is an Object: false\n",
-      `${RUNTIME_VALUES}: expect, its errors and asymmetric matchers and the test API are made in the worker's realm`,
+      "the runtime's own objects are made in the worker's realm: Jest evaluates expect, jest-circus and jest-mock in the file's context, so its thrown assertion error, `expect`, `test`, `describe`, the asymmetric matchers and `expect.getState()` are the file's classes, where Provino's `expect` and core's test API are one set of objects for every file of the worker (re-rooting them per file is a change to `@provino/expect` and `@provino/core`); and the error's class is `@provino/expect`'s `MatcherResultError` at every tier, where Jest's is `JestAssertionError`",
     ),
   ],
   ['realm/mock-values', {}],
-  [
-    'realm/automock-values',
-    capture(
-      'automock-values.txt',
-      'an object is an Object: true\na nested object is an Object: true\nan array is an Array: true\nan array passes Array.isArray: true\na regular expression is a RegExp: true\na date is a Date: false\na method is a Function: true\na method is a mock: true\na class is a Function: true\nan instance is an Object: true\n',
-      'an object is an Object: false\na nested object is an Object: false\nan array is an Array: false\nan array passes Array.isArray: true\na regular expression is a RegExp: false\na date is a Date: false\na method is a Function: false\na method is a mock: true\na class is a Function: false\nan instance is an Object: false\n',
-      `${RUNTIME_VALUES}: the automock builds its values with the worker's intrinsics`,
-    ),
-  ],
+  ['realm/automock-values', {}],
   ['realm/external-values', {}],
   ['realm/json-values', {}],
   ['realm/builtin-values', {}],
@@ -110,8 +68,23 @@ const NO_VM_CONTEXT: Record<string, DeclaredDifference> = {
 }
 
 // Every fixture is held below with its declared differences; this block holds the group complete.
+/** The microtask-turn copies, held by `jest-microtask-turns.test.ts` with the recordings they copy. */
+const MICROTASK_TURNS: readonly string[] = [
+  'realm/microtask-turns',
+  'realm/microtask-turns-jsdom',
+  'realm/microtask-turns-skipped',
+  'realm/microtask-turns-describe',
+  'realm/microtask-turns-run-start',
+  'realm/microtask-turns-run-start-test',
+  'realm/microtask-turns-done',
+  'realm/microtask-turns-retry',
+  'realm/microtask-turns-handle-test-event',
+  'realm/microtask-turns-handle-test-event-await',
+  'realm/microtask-turns-handle-test-event-sync',
+]
+
 describeRecorded('provino jest: the realm fixtures, against Jest 30.5.2', 'realm/', [], {
-  leftOut: [...PASSING.map(([id]) => id), 'realm/no-vm-context'],
+  leftOut: [...PASSING.map(([id]) => id), 'realm/no-vm-context', ...MICROTASK_TURNS],
 })
 
 describe('provino jest: a file at the realm tier, against Jest 30.5.2', () => {

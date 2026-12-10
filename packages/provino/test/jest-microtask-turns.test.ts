@@ -4,7 +4,8 @@
 // 30.5.2) through the bin, in band (`-i`, and `-w 1`, which runs one file in band) and in a forked
 // worker (`workerIdleMemoryLimit` keeps a worker, as in Jest), and a repro of the shape real suites
 // hit: a chain of promise hops that writes into a module's log after `afterEach` cleared it, so the
-// next test saw it, against live Jest.
+// next test saw it, against live Jest. The `realm/microtask-turns*` copies hold the same counts at
+// the realm tier.
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -35,6 +36,20 @@ describe('the turns a promise chain gets between hooks and tests are Jest 30.5.2
     'env/microtask-turns-handle-test-event',
     'env/microtask-turns-handle-test-event-await',
     'env/microtask-turns-handle-test-event-sync',
+    // The same recordings, each test file opening with `@provino-isolate realm` (which Jest
+    // ignores): at the realm tier the file's code runs in its own vm context, so a promise the
+    // runtime hands back is the worker realm's and each await across the two takes a thenable job.
+    'realm/microtask-turns',
+    'realm/microtask-turns-jsdom',
+    'realm/microtask-turns-skipped',
+    'realm/microtask-turns-describe',
+    'realm/microtask-turns-run-start',
+    'realm/microtask-turns-run-start-test',
+    'realm/microtask-turns-done',
+    'realm/microtask-turns-retry',
+    'realm/microtask-turns-handle-test-event',
+    'realm/microtask-turns-handle-test-event-await',
+    'realm/microtask-turns-handle-test-event-sync',
   ]) {
     for (const [mode, flags] of MODES) {
       it(`${id}, ${mode}`, async () => {
