@@ -141,10 +141,17 @@ export function json(value: unknown): string {
 }
 
 /**
- * The isolation tiers Provino can be planned at: the two the kill-check compares (R6).
+ * The isolation tiers Provino can be planned at: the two the kill-check compares (R6), and
+ * `realm`, a measured tier of the Jest tree only (a vm context per test file).
  * @public
  */
-export type ProvinoIsolation = 'registry' | 'none'
+export type ProvinoIsolation = 'registry' | 'none' | 'realm'
+
+/**
+ * The tiers the native tree can be planned at: `realm` is the Jest dialect's.
+ * @public
+ */
+export type NativeIsolation = Exclude<ProvinoIsolation, 'realm'>
 
 /**
  * Each Provino tier's config file in the `jest/` tree.
@@ -153,6 +160,7 @@ export type ProvinoIsolation = 'registry' | 'none'
 export const PROVINO_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
   registry: 'provino.config.mjs',
   none: 'provino.none.config.mjs',
+  realm: 'provino.realm.config.mjs',
 }
 
 /**
@@ -160,7 +168,7 @@ export const PROVINO_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
  * loading it costs nothing.
  * @public
  */
-export const NATIVE_CONFIG: Readonly<Record<ProvinoIsolation, string>> = {
+export const NATIVE_CONFIG: Readonly<Record<NativeIsolation, string>> = {
   registry: 'provino.config.ts',
   none: 'provino.none.config.ts',
 }
@@ -183,6 +191,14 @@ const JSDOM_URL = 'http://localhost/'
 export const PROVINO_ISOLATIONS: readonly ProvinoIsolation[] = Object.keys(
   PROVINO_CONFIG,
 ) as ProvinoIsolation[]
+
+/**
+ * Every isolation tier the native tree has a config for, in config order.
+ * @public
+ */
+export const NATIVE_ISOLATIONS: readonly NativeIsolation[] = Object.keys(
+  NATIVE_CONFIG,
+) as NativeIsolation[]
 
 /**
  * The files every suite shares, per flavour: the package manifest, the runner config, the setup
@@ -250,7 +266,7 @@ export function commonFiles(
   const provinoConfig = (isolation: ProvinoIsolation): GeneratedFile => {
     const jest = flavour === 'cjs'
     return file(
-      (jest ? PROVINO_CONFIG : NATIVE_CONFIG)[isolation],
+      jest || isolation === 'realm' ? PROVINO_CONFIG[isolation] : NATIVE_CONFIG[isolation],
       lines([
         'export default {',
         ...(jest ? ["  dialect: 'jest',"] : []),
@@ -285,7 +301,7 @@ export function commonFiles(
   if (flavour === 'native') {
     return [
       file('package.json', json({ name: `bench-${suite}-native`, private: true, type: 'module' })),
-      ...PROVINO_ISOLATIONS.map(provinoConfig),
+      ...NATIVE_ISOLATIONS.map(provinoConfig),
       setup,
     ]
   }

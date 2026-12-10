@@ -7,7 +7,7 @@ import { type CliCommand, parseCli, USAGE } from './cli-args.ts'
 import { readRunRef } from './environment.ts'
 import { BenchError } from './errors.ts'
 import type { ExecProcess } from './exec.ts'
-import { PROVINO_ISOLATIONS, type ProvinoIsolation } from './generators/render.ts'
+import type { ProvinoIsolation } from './generators/render.ts'
 import { instructionsCommand } from './instructions/command.ts'
 import { errorMessage } from './internal/guards.ts'
 import {
@@ -226,6 +226,9 @@ async function readRealParity(
   )
 }
 
+/** The tiers R6's isolation check compares: `realm` is no part of it. */
+const KILL_CHECK_ISOLATIONS: readonly ProvinoIsolation[] = ['registry', 'none']
+
 // One measured suite of the gate: Jest as the baseline, then Provino at `registry` (and at `none` on
 // `ISOLATION_SUITE`), or on a dry run Jest in Provino's place.
 function planKillCheckSuite(
@@ -241,7 +244,7 @@ function planKillCheckSuite(
   const jest = planRunner(suite, 'jest', { paths })
   const baseline = toSubjectSpec(jest)
   const tiers: readonly ProvinoIsolation[] =
-    suite.name === ISOLATION_SUITE ? PROVINO_ISOLATIONS : ['registry']
+    suite.name === ISOLATION_SUITE ? KILL_CHECK_ISOLATIONS : ['registry']
   if (dryRun) {
     // Jest in Provino's place: the same argv, cwd, env, caches and command, with a runner id that
     // can never be taken for Provino's record.
