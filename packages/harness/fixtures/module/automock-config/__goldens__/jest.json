@@ -91,6 +91,76 @@
       ]
     },
     {
+      "file": "packages.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "packages.test.ts",
+            "path": [
+              "Node built-ins are never automocked"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 3,
+          "location": {
+            "line": 3,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "packages.test.ts",
+            "path": [
+              "a package under node_modules is automocked and requireActual gives the real one"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 5,
+          "location": {
+            "line": 12,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "packages.test.ts",
+            "path": [
+              "a package unmockedModulePathPatterns names stays real"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 22,
+            "column": 1
+          }
+        },
+        {
+          "id": {
+            "file": "packages.test.ts",
+            "path": [
+              "a setupFilesAfterEnv file that requires the module is automocked as well"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 28,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
       "file": "unmocked.test.ts",
       "status": "passed",
       "tests": [
@@ -132,19 +202,19 @@
   "success": true,
   "observed": {
     "exitCode": 0,
-    "stderr": "PASS ./automocked.test.ts\nPASS ./unmocked.test.ts\nTest Suites: 2 passed, 2 total\nTests:       6 passed, 6 total\nSnapshots:   0 total",
+    "stderr": "PASS ./automocked.test.ts\nPASS ./packages.test.ts\nPASS ./unmocked.test.ts\nTest Suites: 3 passed, 3 total\nTests:       10 passed, 10 total\nSnapshots:   0 total",
     "json": {
       ".harness-out/jest.json": {
         "numFailedTestSuites": 0,
         "numFailedTests": 0,
-        "numPassedTestSuites": 2,
-        "numPassedTests": 6,
+        "numPassedTestSuites": 3,
+        "numPassedTests": 10,
         "numPendingTestSuites": 0,
         "numPendingTests": 0,
         "numRuntimeErrorTestSuites": 0,
         "numTodoTests": 0,
-        "numTotalTestSuites": 2,
-        "numTotalTests": 6,
+        "numTotalTestSuites": 3,
+        "numTotalTests": 10,
         "openHandles": [],
         "snapshot": {
           "added": 0,
@@ -266,6 +336,92 @@
             "endTime": "<time>",
             "message": "",
             "name": "<root>/automocked.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "Node built-ins are never automocked",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 3
+                },
+                "numPassingAsserts": 3,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "Node built-ins are never automocked",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a package under node_modules is automocked and requireActual gives the real one",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 12
+                },
+                "numPassingAsserts": 5,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a package under node_modules is automocked and requireActual gives the real one",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a package unmockedModulePathPatterns names stays real",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 22
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a package unmockedModulePathPatterns names stays real",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a setupFilesAfterEnv file that requires the module is automocked as well",
+                "invocations": 1,
+                "location": {
+                  "column": 1,
+                  "line": 28
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a setupFilesAfterEnv file that requires the module is automocked as well",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/packages.test.ts",
             "startTime": "<time>",
             "status": "passed",
             "summary": ""

@@ -1,16 +1,23 @@
 {
-  "description": "A project config with `automock: true`: every module a test file requires is automocked unless it is unmocked, with no `jest.mock` or `jest.enableAutomock` call. One file requires a local module (a mock function that returns undefined, one a test configures, a kept non-function value, a mocked nested function), builds the same module with `jest.createMockFromModule`, and gets the real one from `jest.requireActual`; a second file `jest.unmock`s it and gets the real module. A setup file requires the module too, and the test reads what the setup file saw.",
+  "description": "A project config with `automock: true`: every module a test file requires is automocked unless it is unmocked, with no `jest.mock` or `jest.enableAutomock` call. One file requires a local module (a mock function that returns undefined, one a test configures, a kept non-function value, a mocked nested function), builds the same module with `jest.createMockFromModule`, and gets the real one from `jest.requireActual`; a second file `jest.unmock`s it and gets the real module. A setup file requires the module too, and the test reads what the setup file saw. A second file requires the Node built-ins `fs` and `node:path` (never automocked), a stub package under the fixture's own `node_modules` (automocked, `jest.requireActual` gives the real one) and a second stub package that `unmockedModulePathPatterns` exempts (real); a `setupFilesAfterEnv` file requires the local module too.",
   "runners": ["jest"],
   "files": {
     "jest": {
       "utils.cjs": "exports.authorize = function authorize() {\n  return 'real authorize'\n}\nexports.LIMIT = 5\nexports.nested = {\n  run() {\n    return 'real nested'\n  },\n}\n",
-      "setup.cjs": "// Requires the module as a setup file does, and notes what it got for the tests to read.\nconst utils = require('./utils.cjs')\nglobalThis.setupSaw = {\n  authorizeIsMock: jest.isMockFunction(utils.authorize),\n  authorize: utils.authorize(),\n  limit: utils.LIMIT,\n}\n"
+      "setup.cjs": "// Requires the module as a setup file does, and notes what it got for the tests to read.\nconst utils = require('./utils.cjs')\nglobalThis.setupSaw = {\n  authorizeIsMock: jest.isMockFunction(utils.authorize),\n  authorize: utils.authorize(),\n  limit: utils.LIMIT,\n}\n",
+      "node_modules/stub-auto/package.json": "{ \"name\": \"stub-auto\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n",
+      "node_modules/stub-auto/index.js": "exports.greet = function greet() {\n  return 'real auto'\n}\nexports.KIND = 'auto'\n",
+      "node_modules/stub-keep/package.json": "{ \"name\": \"stub-keep\", \"version\": \"1.0.0\", \"main\": \"index.js\" }\n",
+      "node_modules/stub-keep/index.js": "exports.greet = function greet() {\n  return 'real keep'\n}\nexports.KIND = 'keep'\n",
+      "setup-after-env.cjs": "// A setupFilesAfterEnv file requires the module too, and notes what it got.\nconst utils = require('./utils.cjs')\nglobalThis.afterEnvSaw = {\n  authorizeIsMock: jest.isMockFunction(utils.authorize),\n  limit: utils.LIMIT,\n}\n"
     }
   },
   "config": {
     "jest": {
       "automock": true,
-      "setupFiles": ["<rootDir>/setup.cjs"]
+      "setupFiles": ["<rootDir>/setup.cjs"],
+      "setupFilesAfterEnv": ["<rootDir>/setup-after-env.cjs"],
+      "unmockedModulePathPatterns": ["/node_modules/stub-keep/"]
     }
   },
   "run": {
