@@ -148,7 +148,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 79,
+            "line": 97,
             "column": 1
           }
         },
@@ -164,7 +164,7 @@
           "errors": [],
           "passingAssertions": 0,
           "location": {
-            "line": 81,
+            "line": 99,
             "column": 1
           }
         }
@@ -192,7 +192,7 @@
     "exitCode": 0,
     "stderr": "Test Suites: 1 passed, 1 total\nTests:       10 passed, 10 total",
     "files": {
-      "mixed-realm.txt": "an Int32Array buffer is an ArrayBuffer: true\na Uint8Array is an Object: true\nInt8Array and Uint8Array share a parent: true\n",
+      "mixed-realm.txt": "an Int32Array buffer is an ArrayBuffer: true\na Uint8Array is an Object: true\nInt8Array and Uint8Array share a parent: true\nWebAssembly.instantiate(bytes) is a Promise: true\nits result is an Object: true\nits instance is an Object: true\nModule.exports(module) is an Array: true\nModule.customSections(module, \"x\") is an Array: true\nits WebAssembly is the test's: false\n",
       "webassembly.txt": "a constructed memory is a WebAssembly.Memory: true\na constructed memory buffer is an ArrayBuffer: true\nan exported memory is a WebAssembly.Memory: true\nan exported memory buffer is an ArrayBuffer: true\n"
     },
     "json": {
@@ -391,7 +391,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 79
+                  "line": 97
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
@@ -410,7 +410,7 @@
                 "invocations": 1,
                 "location": {
                   "column": 1,
-                  "line": 81
+                  "line": 99
                 },
                 "numPassingAsserts": 0,
                 "retryMessages": [],
