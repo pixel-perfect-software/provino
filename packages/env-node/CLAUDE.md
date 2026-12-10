@@ -1,6 +1,6 @@
 # @provino/env-node
 
-The Node test environment (Track 8, T8.2's node part and T8.3). Runs in the worker; imports `@provino/types` only. `nodeEnvironment` (realm `worker`, no `prepare`) does not build a global: test code sees the worker's own `globalThis`, and `teardown` puts it back. Realm `context` needs the `realm` isolation tier (T2.8); `setup` throws `ENV_NODE_REALM_UNSUPPORTED` for it. jsdom and happy-dom are B17.
+The Node test environment (Track 8, T8.2's node part and T8.3). Runs in the worker; imports `@provino/types` only. `nodeEnvironment` (realms `worker` and `context`) in the `worker` realm does not build a global: test code sees the worker's own `globalThis`, and `teardown` puts it back. Realm `context` (the `realm` isolation tier, B31) builds a vm context of the file's own (below); an unknown realm is `ENV_NODE_REALM_UNSUPPORTED`. jsdom and happy-dom are B17.
 
 ## Map
 
@@ -8,7 +8,11 @@ The Node test environment (Track 8, T8.2's node part and T8.3). Runs in the work
 |---|---|
 | `src/environment.ts` | `nodeEnvironment`: `setup` snapshots `globalThis`, `teardown` restores it |
 | `@provino/env-shared`'s `src/restore.ts` | `snapshotProperties(target)` (moved there by D71, shared with the Jest adapter): `restore()` returns the keys it could not restore. Generic over any object, so tests plant a non-configurable property on a plain object instead of on the real global (it can never be removed again). The rules below describe it |
-| `src/errors.ts` | `NodeEnvironmentError` (`code`: only `ENV_NODE_REALM_UNSUPPORTED`) |
+| `src/errors.ts` | `NodeEnvironmentError` (`code`: only `ENV_NODE_REALM_UNSUPPORTED`, an unknown realm) |
+
+## Realm `context` (B31 Phase 5)
+
+`prepare` reads the worker's own global names once (`readNodeGlobals`: jest-environment-node 30.5.2 `build/index.js` L64-L78, every name but the deny list, with its descriptor; `setup` falls back to the same read when called without `prepare`). `setup` with `realm: 'context'` calls `createContext()` and populates it as the constructor does (L108-L194): each name the context lacks is a lazy getter that reads the worker's once and then settles as a plain property (configurable ones), a passthrough getter (`localStorage`, `sessionStorage`), or a non-configurable copy; `global`, `Buffer`, `ArrayBuffer`, `Uint8Array` are set as Jest sets them; `Symbol.asyncDispose`/`dispose` are Node's registered symbols when the context lacks them. Then the file's `process` (`createFileProcess()` under `per-file`, else the worker's) and `console` (jest-runner's `runTest` sets the file's). It returns `{ global, context, teardown }`; teardown restores nothing (the context goes with the file; Jest's deletion mode only if a recording shows it observable). Not done here, the worker's: `Error.stackTraceLimit = 100` on the context's `Error` (L198), and Jest's recording `GlobalProxy` (a vm context made from a plain `createContext()` instead, as the plan decides). Every value carries `// unverified: realm/node-context-globals` until the Phase 8 golden sweep.
 
 ## A file's own `process` (`orchestrator.processObject`)
 
@@ -28,4 +32,5 @@ With `processObject: 'per-file'` in the setup context (the policy's `orchestrato
 - `src/environment.test.ts`: the T8.2 done-when on the real global. Each case runs synchronously inside `guarded`, which puts the touched keys back from descriptors the test saved itself, and the checks run before it does, so a restore that does nothing fails them. Cases: new string and symbol keys, an overwritten and a deleted builtin, a getter over a value and the reverse, `Reflect.set` over `process`, `Buffer` and `performance` (`guardedValues` assigns the old values back in a `finally`, since a descriptor cannot undo a closure), a counting closure accessor (the getter is read once, and never on a no-op), `enumerable` and `writable` flipped, a self-replacing lazy global, all of it at once. Never set `configurable: false` on a real global here: it cannot be undone. The D22 case runs in a child process for that reason.
 - `@provino/env-shared`'s `src/restore.test.ts`: plain-object cases, including the unrestorable keys (returned, not thrown) and the setter wrappers (throwing getter, throwing setter, second restore).
 - `src/environment.test.ts` also holds `processObject`: twelve `per-file` files that each add an `exit` listener (one each, none on the worker's `process`, no `MaxListenersExceededWarning`), an `env` change that stays in its file, and `shared`/absent leaving the worker's `process` in place. End to end against Jest 30.5.2: `provino`'s `test/jest-process.test.ts` (the harness's `env/process-*` goldens).
+- `src/environment.test.ts` also holds the `context` realm: its own context per setup, the worker's names read through, writes and deletes staying in the context, the worker's global unchanged, the denied names, the per-file `process`, the dispose symbols.
 - `test/env-node.test-d.ts`: the public types.

@@ -1,9 +1,15 @@
 // Track 8 T8.2 (node part) and T8.3 (`@provino/env-node`, realm `worker`). The node environment
 // does not build a global: test code sees the worker's own, and the file's changes to it are
-// undone when the file ends. Realm `context` (a vm context with Node's globals) needs the `realm`
-// isolation tier, T2.8.
+// undone when the file ends. Realm `context` (the `realm` isolation tier) builds a vm context of
+// the file's own, populated as jest-environment-node 30.5.2 populates its own.
+import { createContext, runInContext } from 'node:vm'
 import { createFileProcess, leakReport, snapshotProperties } from '@provino/env-shared'
-import type { Environment, EnvironmentInstance, EnvironmentTeardownReport } from '@provino/types'
+import type {
+  Environment,
+  EnvironmentInstance,
+  EnvironmentSetupContext,
+  EnvironmentTeardownReport,
+} from '@provino/types'
 import { NodeEnvironmentError } from './errors.ts'
 
 /**
@@ -31,18 +37,31 @@ import { NodeEnvironmentError } from './errors.ts'
  * worker warns and tells the coordinator, which recycles the worker. A clean teardown returns
  * nothing. The isolation tier `realm` gives each file its own global.
  *
- * Call it once per file (scope `file`) or once per worker (scope `worker`). Only the `worker`
- * realm is supported: `setup` throws `ENV_NODE_REALM_UNSUPPORTED` for `context`.
+ * With realm `context` (the `realm` isolation tier) `setup` builds a vm context of the file's own
+ * instead, populated as jest-environment-node populates its own, and returns it as `context`. Its
+ * teardown restores nothing: the context goes with the file.
+ *
+ * Call it once per file (scope `file`) or once per worker (scope `worker`).
  * @public
  */
 export const nodeEnvironment: Environment<'node'> = {
   name: 'node',
-  realms: ['worker'],
-  setup(context): EnvironmentInstance {
+  realms: ['worker', 'context'],
+  // Once per worker, before its first file's modules load, as jest-environment-node 30.5.2 reads
+  // the global's names as the package loads (`build/index.js` L72-L78).
+  prepare(): ReadonlyMap<string, PropertyDescriptor> {
+    nodeGlobals ??= readNodeGlobals()
+    return nodeGlobals
+  },
+  setup(context, prepared): EnvironmentInstance {
+    if (context.realm === 'context') {
+      nodeGlobals ??= readNodeGlobals()
+      return setUpContext(context, isGlobals(prepared) ? prepared : nodeGlobals)
+    }
     if (context.realm !== 'worker') {
       throw new NodeEnvironmentError(
         'ENV_NODE_REALM_UNSUPPORTED',
-        `The node environment supports the 'worker' realm only, not '${context.realm}'. A vm-context global needs the 'realm' isolation tier, which is not built yet.`,
+        `The node environment supports the 'worker' and 'context' realms, not '${String(context.realm)}'.`,
       )
     }
     const snapshot = snapshotProperties(globalThis)
@@ -56,4 +75,125 @@ export const nodeEnvironment: Environment<'node'> = {
       },
     }
   },
+}
+
+type NodeGlobals = ReadonlyMap<string, PropertyDescriptor>
+
+/** The worker's global names for a context, read once per process. */
+let nodeGlobals: NodeGlobals | undefined
+
+function isGlobals(value: unknown): value is NodeGlobals {
+  return value instanceof Map
+}
+
+// unverified: realm/node-context-globals
+/** What jest-environment-node 30.5.2 leaves out of a context (`denyList`, `build/index.js` L64-L66). */
+const DENY_LIST: ReadonlySet<string> = new Set([
+  'GLOBAL',
+  'root',
+  'global',
+  'globalThis',
+  'Buffer',
+  'ArrayBuffer',
+  'Uint8Array',
+  'jest-symbol-do-not-touch',
+])
+
+// unverified: realm/node-context-globals
+/** Web Storage (Node 25+): passed through, never cached (`build/index.js` L67-L71, L122-L135). */
+const STORAGE_GLOBALS: ReadonlySet<string> = new Set(['localStorage', 'sessionStorage'])
+
+// unverified: realm/node-context-globals
+/** `build/index.js` L72-L78: every own name of the global but the denied ones, with its descriptor. */
+function readNodeGlobals(): NodeGlobals {
+  const globals = new Map<string, PropertyDescriptor>()
+  for (const key of Object.getOwnPropertyNames(globalThis)) {
+    if (DENY_LIST.has(key)) continue
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
+    if (descriptor !== undefined) globals.set(key, descriptor)
+  }
+  return globals
+}
+
+/**
+ * A vm context populated as jest-environment-node 30.5.2's constructor populates its own
+ * (`build/index.js` L108-L194; Jest hands `createContext` a recording proxy for its teardown's
+ * deletions, which this does without): each worker global the context lacks becomes a lazy getter
+ * that reads the worker's once (a configurable one), or is copied as it is (a non-configurable
+ * one, L163-L177); Web Storage reads through; `global` is the context's global (L180);
+ * `Buffer`, `ArrayBuffer` and `Uint8Array` are the worker's (L181-L186); `Symbol.asyncDispose`
+ * and `dispose` are Node's (L188-L194). Then the file's `process` (jest-util's
+ * `installCommonGlobals`, L187) and `console` (jest-runner 30.5.2's `runTest` sets the file's
+ * console on the global). `Error.stackTraceLimit` (L198) is the worker's to set.
+ */
+function setUpContext(
+  context: EnvironmentSetupContext<Record<string, never>>,
+  globals: NodeGlobals,
+): EnvironmentInstance {
+  const vmContext = createContext()
+  const global = runInContext('this', vmContext) as typeof globalThis
+  const contextGlobals = new Set(Object.getOwnPropertyNames(global))
+  for (const [key, descriptor] of globals) {
+    if (contextGlobals.has(key)) continue
+    const enumerable = descriptor.enumerable ?? false
+    const settle = (value: unknown): void => {
+      Object.defineProperty(global, key, { configurable: true, enumerable, value, writable: true })
+    }
+    if (STORAGE_GLOBALS.has(key)) {
+      Object.defineProperty(global, key, {
+        configurable: true,
+        enumerable,
+        get: () => Reflect.get(globalThis, key),
+        set: settle,
+      })
+    } else if (descriptor.configurable === true) {
+      Object.defineProperty(global, key, {
+        configurable: true,
+        enumerable,
+        get() {
+          const value: unknown = Reflect.get(globalThis, key)
+          settle(value)
+          return value
+        },
+        set: settle,
+      })
+    } else if ('value' in descriptor) {
+      Object.defineProperty(global, key, {
+        configurable: false,
+        enumerable,
+        value: descriptor.value,
+        writable: descriptor.writable ?? false,
+      })
+    } else {
+      Object.defineProperty(global, key, {
+        configurable: false,
+        enumerable,
+        ...(descriptor.get === undefined ? {} : { get: descriptor.get }),
+        ...(descriptor.set === undefined ? {} : { set: descriptor.set }),
+      })
+    }
+  }
+  const target = global as unknown as Record<string, unknown>
+  target.global = global
+  target.Buffer = Buffer
+  target.ArrayBuffer = ArrayBuffer
+  target.Uint8Array = Uint8Array
+  target.process = context.processObject === 'per-file' ? createFileProcess() : process
+  target.console = context.console
+  const contextSymbol = target.Symbol as {
+    for(key: string): symbol
+    asyncDispose?: symbol
+    dispose?: symbol
+  }
+  if ('asyncDispose' in Symbol && contextSymbol.asyncDispose === undefined) {
+    contextSymbol.asyncDispose = contextSymbol.for('nodejs.asyncDispose')
+    contextSymbol.dispose = contextSymbol.for('nodejs.dispose')
+  }
+  return {
+    global,
+    context: vmContext,
+    teardown(): undefined {
+      return undefined
+    },
+  }
 }

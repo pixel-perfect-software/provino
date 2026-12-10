@@ -8,7 +8,9 @@
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
+import worker from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import type { Context } from 'node:vm'
 import {
   callerFileName,
   leakReport,
@@ -59,6 +61,8 @@ interface JestEnvironmentLike {
   setup(): Promise<void>
   teardown(): Promise<void>
   exportConditions?(): readonly string[]
+  /** Jest 27+'s mandatory method: the vm context the test file runs in. */
+  getVmContext?(): Context | null
   /** Jest's per-event hook: called with circus's event and state (T8.5). */
   handleTestEvent?: HandleTestEvent
 }
@@ -337,12 +341,78 @@ function isOwnWindow(global: object): boolean {
   return Reflect.get(global, 'window') === global
 }
 
+/**
+ * The `realm` tier: the class's own vm context is the file's, as jest-runner 30.5.2 runs a file in
+ * `environment.getVmContext()` (`build/testWorker.js` L182-L187, `runTest`). Nothing is populated
+ * onto the worker's global and nothing is restored: no `populateGlobal`, window linking, hidden
+ * Node scheduling or fetch, carried keys or window-timer tracking (a window's `close()` cancels
+ * its own timers, as in Jest). The class's `teardown` ends the context.
+ */
+// unverified: realm/node-context-globals
+async function setUpJestRealm(
+  context: EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>,
+  EnvironmentClass: JestEnvironmentClass,
+  projectConfig: object,
+  globalConfig: object,
+): Promise<EnvironmentInstance> {
+  const environment = new EnvironmentClass(
+    { globalConfig, projectConfig },
+    { console: context.console, docblockPragmas: context.pragmas, testPath: context.testPath },
+  )
+  let vmContext: Context | null
+  try {
+    if (typeof environment.getVmContext !== 'function') {
+      // jest-runner 30.5.2's `testWorker.js` L182-L183 prints this and exits the worker with 1;
+      // here the file fails with the text.
+      throw new Error(
+        `Test environment found at "${context.testPath}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
+      )
+    }
+    await environment.setup()
+    vmContext = environment.getVmContext()
+    if (vmContext === null) throw new Error('The test environment has no vm context after setup.')
+  } catch (error) {
+    try {
+      await environment.teardown()
+    } catch {
+      // The setup's error is the one the file fails with.
+    }
+    throw error
+  }
+  // `setGlobal(environment.global, 'console', testConsole, 'retain')` (L187).
+  Reflect.set(environment.global, 'console', context.console)
+  // The classes install jest-util's per-file `process` themselves (`installCommonGlobals`); a
+  // policy of `shared` puts the worker's own there.
+  if (context.processObject !== 'per-file') Reflect.set(environment.global, 'process', worker)
+  const listener =
+    typeof environment.handleTestEvent === 'function'
+      ? createCircusMirror(
+          (event, state) => environment.handleTestEvent?.(event, state),
+          circusConfigOf(globalConfig),
+        )
+      : undefined
+  return {
+    global: environment.global as typeof globalThis,
+    context: vmContext,
+    ...(listener === undefined
+      ? {}
+      : { onTestEvent: listener, registrationTarget: listener.registrationTarget }),
+    async teardown(): Promise<undefined> {
+      await environment.teardown()
+      return undefined
+    },
+  }
+}
+
 async function setUpJest(
   context: EnvironmentSetupContext<{ readonly [key: string]: JsonValue }>,
   EnvironmentClass: JestEnvironmentClass,
   projectConfig: object,
   globalConfig: object = {},
 ): Promise<EnvironmentInstance> {
+  if (context.realm === 'context') {
+    return setUpJestRealm(context, EnvironmentClass, projectConfig, globalConfig)
+  }
   // Before the snapshot, so its restore keeps them: they are the worker's (`window-timers.ts`).
   const timers = installWindowTimers()
   // Jest's fresh vm context per file makes a restore unnecessary there; the worker's own global is
@@ -480,7 +550,7 @@ async function setUpJest(
  */
 export const jestEnvironment: Environment<'jest-environment', JestEnvironmentOptions> = {
   name: 'jest-environment',
-  realms: ['worker'],
+  realms: ['worker', 'context'],
   async prepare(options, context) {
     const { module } = optionsOf(options)
     // The timer wrappers, for a worker the Jest dialect did not boot (`window-timers.ts`).
@@ -516,7 +586,7 @@ export function fromJestEnvironment(
 ): Environment<'jest-environment', { readonly [key: string]: JsonValue }> {
   return {
     name: 'jest-environment',
-    realms: ['worker'],
+    realms: ['worker', 'context'],
     // The timer wrappers, for a worker the Jest dialect did not boot (`window-timers.ts`).
     prepare: () => {
       installWindowTimers()

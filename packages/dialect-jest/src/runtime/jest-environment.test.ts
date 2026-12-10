@@ -1,7 +1,8 @@
 // T8.5: the five Jest environment packages the adapter must run with no source change, each
 // through a 3-observation smoke (`internal/environment-smoke.ts`, in a child process): the global
 // is what the package builds, a DOM write reads back, and teardown puts the worker's global back.
-// They run under isolation `registry` (the worker's realm); realm `context` waits for T2.8.
+// They run under isolation `registry` (the worker's realm); realm `context` is
+// `jest-environment-context.test.ts`.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createRequire } from 'node:module'
