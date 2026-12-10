@@ -29,6 +29,40 @@ export interface PreparedEnvironment {
   readonly realm: EnvironmentRealm
 }
 
+/**
+ * An environment that doesn't support the realm the worker's isolation tier needs. Kept apart from
+ * the other `ORCH_BAD_ENVIRONMENT` failures so a docblock's error can say which tier refused it.
+ * @internal
+ */
+export class EnvironmentRealmError extends WorkerError {
+  /** What is wrong, to follow "the environment <ref>": the realms it supports and the one needed. */
+  readonly problem: string
+
+  constructor(message: string, problem: string) {
+    super('ORCH_BAD_ENVIRONMENT', message)
+    this.problem = problem
+  }
+}
+
+/**
+ * The error for a file whose docblock asks for an environment that failed to load or run: the
+ * file, and for a realm mismatch the name it asked for and the tier it runs at. Any other failure
+ * keeps its own message, with the file in front. The original error is always the `cause`.
+ * @internal
+ */
+export function docblockEnvironmentError(
+  file: string,
+  name: string,
+  tier: string,
+  error: WorkerError,
+): WorkerError {
+  const message =
+    error instanceof EnvironmentRealmError
+      ? `${file} asks for the environment "${name}" in its docblock, which can't run at the isolation tier '${tier}': it ${error.problem}`
+      : `${file}: ${error.message}`
+  return new WorkerError('ORCH_BAD_ENVIRONMENT', message, { cause: error })
+}
+
 function bad(ref: EnvironmentRef, problem: string, options?: ErrorOptions): WorkerError {
   return new WorkerError(
     'ORCH_BAD_ENVIRONMENT',
@@ -72,11 +106,13 @@ export async function importEnvironment(
     )
   }
   if (!environment.realms.includes(realm)) {
-    throw bad(
-      ref,
+    const problem =
       realm === 'worker'
         ? `supports the realms ${JSON.stringify(environment.realms)}, not 'worker', which the isolation tiers 'none' and 'registry' run files in: it runs only at the isolation tier 'realm'`
-        : `supports the realms ${JSON.stringify(environment.realms)}, not '${realm}', which the isolation tier 'realm' needs`,
+        : `supports the realms ${JSON.stringify(environment.realms)}, not '${realm}', which the isolation tier 'realm' needs`
+    throw new EnvironmentRealmError(
+      `The environment ${ref.module}#${ref.export} ${problem}`,
+      problem,
     )
   }
   return environment

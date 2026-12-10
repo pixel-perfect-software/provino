@@ -101,6 +101,7 @@ import { parseProjectConfig } from '../internal/runtime/config.ts'
 import {
   type PreparedEnvironment,
   type ProjectModules,
+  docblockEnvironmentError,
   prepareEnvironment,
   projectModules,
   setupEnvironment,
@@ -1406,12 +1407,9 @@ export function createRuntimeRunner(): WorkerRunner {
           prepareEnvironment(ref, worker.environmentModules, realmOf(worker.tier)),
         )
       } catch (error) {
-        // Name what the file asked for and the tier it runs at: the ref alone is a module path.
+        // Name the file, and for a realm mismatch what it asked for and the tier it runs at.
         if (error instanceof WorkerError && error.code === 'ORCH_BAD_ENVIRONMENT') {
-          throw new WorkerError(
-            'ORCH_BAD_ENVIRONMENT',
-            `${file} asks for the environment "${name}" in its docblock, which can't run at the isolation tier '${worker.tier}': ${error.message}`,
-          )
+          throw docblockEnvironmentError(file, name, worker.tier, error)
         }
         throw error
       }
