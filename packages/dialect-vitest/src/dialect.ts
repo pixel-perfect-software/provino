@@ -9,7 +9,7 @@
 // corpus check whose flipped value fails, our own key with its test, or a `pending` entry naming
 // the bundle that builds it. `policy-truth.test.ts` fails when a value and its evidence disagree.
 // A comment here says why a value is what it is where that isn't obvious.
-import { defineDialect, moduleRef } from '@provino/policy'
+import { DOM_ENVIRONMENTS_AT_REGISTRY, defineDialect, moduleRef } from '@provino/policy'
 import type {
   Dialect,
   EnvironmentConditions,
@@ -286,14 +286,11 @@ export const vitestPolicy: PolicyOverrides = {
     coverageProvider: 'v8',
     coverageReporters: ['text', 'html', 'clover', 'json'],
     slowTestThresholdMs: 300,
-    // Ours (D6 for Jest; Vitest isolates each file in its own module graph, as `registry` does).
+    // Ours (D6; Vitest isolates each file in its own module graph, as `registry` does).
     // A DOM environment too: Vitest 5.0.5's `jsdom` and `happy-dom` set up on the worker's own
     // global (`populateGlobal`), and only a `vm*` pool gives them a context of their own, so they
     // stay on `registry`; the neutral value names none (D207).
-    isolationDefault: {
-      default: 'registry',
-      byEnvironment: { jsdom: 'registry', 'happy-dom': 'registry' },
-    },
+    isolationDefault: { default: 'registry', byEnvironment: DOM_ENVIRONMENTS_AT_REGISTRY },
     envDefault: 'node',
     environmentPragmas: ['vitest-environment', 'jest-environment'],
     pool: { default: 'forks' },

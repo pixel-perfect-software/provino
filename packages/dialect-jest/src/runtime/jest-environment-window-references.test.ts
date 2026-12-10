@@ -2,8 +2,10 @@
 // the window Jest hands the test (recorded: `env/window-self-references`). Run against the
 // project's own `jest-environment-jsdom` (29.7, jsdom 20, whose four are all configurable getters
 // with no setter) through the adapter. This matches jest-environment-jsdom 29, not Jest 30.5's
-// jsdom 26, whose `window` and `top` are not configurable (divergence DV239: ours stay
-// configurable, so the global is restored). The descriptor shape itself is `populate.test.ts`'s.
+// jsdom 26, whose `window` and `top` are not configurable (divergence DV239 under an explicit
+// `registry` run, the adapter's worker path tested here: ours stay configurable, so the global is
+// restored; at the default `realm` tier the test reads the window itself). The descriptor shape
+// itself is `populate.test.ts`'s.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { spyOn, test } from 'provino'

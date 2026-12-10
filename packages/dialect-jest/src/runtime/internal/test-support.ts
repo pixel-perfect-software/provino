@@ -1,9 +1,10 @@
 // Test helpers (not a test file): spike E's interleaved tests (Track 7 §Spikes E), run through
-// core's real runtime so `test.concurrent` and the current-test lookup are the worker's own, and
-// `requireFromJest`, the oracle packages Jest installs.
+// core's real runtime so `test.concurrent` and the current-test lookup are the worker's own,
+// `requireFromJest`, the oracle packages Jest installs, and `contextGlobal`, a realm file's context.
 import { createRequire } from 'node:module'
 import type { TestContext } from 'node:test'
 import { clearImmediate as nodeClearImmediate, setImmediate as nodeSetImmediate } from 'node:timers'
+import { createContext, runInContext } from 'node:vm'
 import { createRuntime, currentTest, type RuntimeApi, type RuntimeOptions } from '@provino/core'
 import {
   createExpect,
@@ -19,6 +20,12 @@ import { jestPolicy } from '../../dialect.ts'
 import { jestExpectPolicy } from '../../expect-policy.ts'
 import { jestExpectTable } from '../expect-table.ts'
 import type { JestGlobalsHost } from '../globals.ts'
+
+/** A file's context, as the realm tier gives one, with a window that is its own global. */
+export function contextGlobal(): typeof globalThis {
+  const context = createContext()
+  return runInContext('globalThis.window = globalThis; globalThis', context) as typeof globalThis
+}
 
 /**
  * Loads one of Jest 30.5.2's own packages as an oracle, as Jest's runner reaches it: through

@@ -628,7 +628,8 @@ test('the neutral project resolves to a worker config through @provino/config', 
   })
   assert.equal(resolved.dialect, jestNodeDialect)
   assert.equal(resolved.environment, 'node')
-  assert.equal(resolved.isolation, 'registry')
+  // D283: a Jest project runs each file in a vm context of its own.
+  assert.equal(resolved.isolation, 'realm')
   assert.deepEqual(resolved.config.setupFiles, [join(root, 'before.js')])
   assert.deepEqual(resolved.config.setupFilesAfterEnv, [join(root, 'after.js')])
   // One shape for every environment: the options live under `projectConfig`.

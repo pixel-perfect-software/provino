@@ -262,7 +262,6 @@ test('values that equal the neutral ones are not divergences', () => {
     'core.maxConcurrency',
     'snapshot.dirName',
     'orchestrator.unhandledErrors',
-    'orchestrator.isolationDefault.default',
     'orchestrator.envDefault',
   ]) {
     assert.equal(paths.has(path), false, path)
@@ -281,10 +280,10 @@ test('windowIntrinsics is worker: a jsdom node ends in the test’s Object, as i
   assert.equal(resolved.orchestrator.windowIntrinsics, 'worker')
 })
 
-test('the default isolation tier is registry (DECISIONS D6), the DOM environments included (D207)', () => {
+test('the default isolation tier is realm (D283); Provino’s own DOM environments stay at registry (D6, D207)', () => {
   assert.deepEqual(resolved.orchestrator.isolationDefault, {
-    default: 'registry',
-    byEnvironment: {},
+    default: 'realm',
+    byEnvironment: { jsdom: 'registry', 'happy-dom': 'registry' },
   })
 })
 
@@ -342,7 +341,6 @@ test('the keys the dialect leaves to the neutral policy are the ones listed in d
       'core.retry.functionConditionWarning',
       'snapshot.serializers',
       'snapshot.resolvePath',
-      'orchestrator.isolationDefault.byEnvironment',
     ].sort(),
   )
   assert.deepEqual(

@@ -52,9 +52,9 @@ const TRACK_1_DIVERGENCES: readonly string[] = [
   'orchestrator.coverageProvider',
   'orchestrator.coverageReporters',
   'orchestrator.slowTestThresholdMs',
-  // Differs again since #151, by `byEnvironment` only: D6 gives both dialects `registry`, Vitest names
-  // its DOM environments and Jest takes the neutral value (D207). The claim is the `own` pair in
-  // `claims/orchestrator.ts` (`ISOLATION` and `VITEST_ISOLATION`, pinned by each `dialect.test.ts`).
+  // Differs by `default` (D283): Jest's is `realm`, Vitest's `registry` (D6); both name Provino's
+  // DOM environments at `registry` (D207). The claims are in `claims/orchestrator.ts`: Jest's
+  // recorded goldens, and the `own` pins in each `dialect.test.ts`.
   'orchestrator.isolationDefault',
   'report.displaySeparator',
   'report.failureTitleBullet',

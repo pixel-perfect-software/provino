@@ -1,9 +1,9 @@
 // A stack read while code has cleared `Error.prepareStackTrace` for a moment, as a UI library's
 // development build does around its component-stack read. Real Jest 30.5.2 maps those frames to the
 // file as written (`env/realm-stack-prepare-reset`: the test's context has no formatter then, and
-// Node formats with the one the runner installed in its own context). Provino runs test code in
-// the worker's own realm, so it must keep its mapping when the formatter is cleared: each test of
-// the fixture has the status Jest gave it.
+// Node formats with the one the runner installed in its own context). At the realm tier the file's
+// context has no formatter of its own either and Node falls back to the worker's, which keeps its
+// mapping when code clears the property: each test of the fixture has the status Jest gave it.
 import assert from 'node:assert/strict'
 import { describe, it } from 'provino'
 import { provinoRun, sorted } from './live-jest.ts'

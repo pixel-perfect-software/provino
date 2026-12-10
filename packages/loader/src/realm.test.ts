@@ -75,7 +75,8 @@ const FILES = {
   'json.cjs': "module.exports = require('./data.json')\n",
   'vm.cjs':
     "const vm = require('vm')\n" +
-    "module.exports = { vm, thisContext: vm.runInThisContext('globalThis'), own: globalThis }\n",
+    "module.exports = { vm, prefixed: require('node:vm'), thisContext: vm.runInThisContext('globalThis'), own: globalThis }\n",
+  'vm-imported.ts': "import byDefault from 'node:vm'\nexport { byDefault }\n",
   'dynamic.cjs':
     "module.exports = { pending: import(Symbol('specifier')), loaded: import('./counter.ts') }\n",
   'builtins.cjs': "module.exports = { path: require('path'), events: require('node:events') }\n",
@@ -254,16 +255,36 @@ test("a JSON module is parsed with the context's JSON", () => {
   expect(data.list.constructor).toBe(realm.Array)
 })
 
-test("the builtin vm is Node's own, whatever vmThisContext says: its this-context is the worker's", () => {
-  for (const vmThisContext of ['current', 'outer'] as const) {
-    const { root, loader } = setup({ vmThisContext })
-    const [registry, realm] = realmFile(loader, root)
-    const seen = registry.require<{ vm: object; thisContext: object; own: object }>(
-      join(root, 'vm.cjs'),
-    )
-    expect(seen.vm).toBe(createRequire(import.meta.url)('node:vm'))
-    expect(seen.thisContext).toBe(globalThis)
-    expect(seen.own).toBe(realm.global)
+interface SeenVm {
+  readonly vm: object
+  readonly prefixed: object
+  readonly thisContext: object
+  readonly own: object
+}
+
+test("the builtin vm is Node's own at every tier: its this-context is the worker's", async () => {
+  const nodeVm = createRequire(import.meta.url)('node:vm') as object
+  const { root, loader } = setup()
+  const [inRealm, realm] = realmFile(loader, root)
+  const seen = inRealm.require<SeenVm>(join(root, 'vm.cjs'))
+  expect(seen.vm).toBe(nodeVm)
+  expect(seen.prefixed).toBe(nodeVm)
+  expect(seen.thisContext).toBe(globalThis)
+  expect(seen.own).toBe(realm.global)
+
+  // At `registry` there is no context of the file's own: the same `vm`, by `require` and by
+  // `import`, runs on the global the worker runs, in one realm.
+  const inRegistry = loader.createFileRegistry(join(root, 'b.test.ts'), { tier: 'registry' })
+  try {
+    const required = inRegistry.require<SeenVm>(join(root, 'vm.cjs'))
+    expect(required.vm).toBe(nodeVm)
+    expect(required.prefixed).toBe(nodeVm)
+    expect(required.thisContext).toBe(globalThis)
+    expect(required.own).toBe(globalThis)
+    const imported = await inRegistry.import<{ byDefault: object }>(join(root, 'vm-imported.ts'))
+    expect(imported.byDefault).toBe(nodeVm)
+  } finally {
+    await inRegistry.dispose()
   }
 })
 

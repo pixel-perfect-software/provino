@@ -278,12 +278,52 @@ export function replayCommand(
   }
 }
 
+/** The Node major this process runs on. */
+const NODE_MAJOR: number = Number.parseInt(process.versions.node, 10)
+
+/**
+ * Why the fixture's Jest golden is not checked on `nodeMajor` (its manifest's `nodeMajors`), in
+ * the harness's wording (`notCheckedOnNodeReason` in `fixture.ts`; `provino` may not import the
+ * harness), or `false` when it is checked here.
+ */
+export function notCheckedOnNode(
+  manifest: RecordedManifest,
+  nodeMajor: number = NODE_MAJOR,
+): string | false {
+  const majors = manifest.nodeMajors?.jest
+  if (majors === undefined || majors.includes(nodeMajor)) return false
+  return `checked on Node ${majors.join(', ')} only (this is ${nodeMajor})`
+}
+
+/**
+ * Whether the test must not compare this fixture on this Node: a golden pinned to other majors is
+ * skipped (`t.skip(reason)`, which node:test and Provino both report as skipped) and the caller
+ * returns, so it is never passed unchecked. `describeRecorded` asks it for every fixture of a
+ * group; a test that calls `provinoOn` on a pinned fixture asks it first, and `runFixture` throws
+ * for one that did not.
+ */
+export async function skippedOnThisNode(
+  t: { skip(note: string): unknown },
+  fixture: string | RecordedFixture,
+  nodeMajor: number = NODE_MAJOR,
+): Promise<boolean> {
+  const read = typeof fixture === 'string' ? await loadFixture(fixture) : fixture
+  const reason = notCheckedOnNode(read.manifest, nodeMajor)
+  if (reason === false) return false
+  t.skip(`${read.id}: ${reason}`)
+  return true
+}
+
 /** `provinoOn` for a fixture already read. */
 export async function runFixture(
   fixture: RecordedFixture,
   options: ProvinoOnOptions = {},
 ): Promise<RecordedRun> {
   const id = fixture.id
+  const pinned = notCheckedOnNode(fixture.manifest)
+  if (pinned !== false) {
+    throw new Error(`${id}: the golden is ${pinned}; ask skippedOnThisNode(t, …) before running it`)
+  }
   const spec = fixture.manifest.run
   if (fixture.manifest.scm !== undefined) {
     throw new Error(
@@ -528,7 +568,8 @@ export function describeRecorded(
       if (typeof group !== 'string') assert.deepEqual(named, [...group].toSorted())
     })
     for (const [id, shows] of entries) {
-      it(shows === '' ? `${id} gives Jest's results` : `${id}: ${shows}`, async () => {
+      it(shows === '' ? `${id} gives Jest's results` : `${id}: ${shows}`, async (t) => {
+        if (await skippedOnThisNode(t, id)) return
         assertMatchesGolden(id, await provinoOn(id, options.run))
       })
     }

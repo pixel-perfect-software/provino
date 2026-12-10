@@ -261,7 +261,6 @@ export const neutralPolicy: Policy = deepFreeze({
     requireResolvePaths: 'node',
     // Node's own `module` builtin (speed: nothing built per file).
     moduleBuiltin: 'node',
-    vmThisContext: 'current',
     automockShape: 'deep',
     unmockedPathPatterns: [],
     // Empty: `@provino/mock` falls back to its own neutral text for every module message code.
@@ -371,11 +370,11 @@ export const neutralPolicy: Policy = deepFreeze({
     coverageProvider: 'v8',
     coverageReporters: ['text', 'html', 'json'],
     slowTestThresholdMs: 300,
-    // D207: `registry` for every environment, the DOM ones included, until the `realm` tier is
-    // built (T2.8). The environment's exact global restore (`populateGlobal`, `@provino/env-shared`)
-    // keeps DOM globals from leaking between files under `registry`. `jsdom` and `happy-dom` get
-    // `realm` back here when that tier ships. A dialect that sets no `byEnvironment` (Jest) inherits
-    // this.
+    // D207: `registry` for every environment, the DOM ones included. The environment's exact
+    // global restore (`populateGlobal`, `@provino/env-shared`) keeps DOM globals from leaking
+    // between files under `registry`. Each dialect sets its own: Jest's default is `realm` (D283)
+    // with Provino's own `jsdom` and `happy-dom` at `registry` (`DOM_ENVIRONMENTS_AT_REGISTRY`),
+    // Vitest's `registry`.
     isolationDefault: { default: 'registry', byEnvironment: {} },
     envDefault: 'node',
     environmentPragmas: ['provino-environment'],

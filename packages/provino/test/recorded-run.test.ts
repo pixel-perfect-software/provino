@@ -22,6 +22,7 @@ import {
   replayCommand,
   replayEnv,
   runFixture,
+  skippedOnThisNode,
 } from './recorded-run.ts'
 
 const made: string[] = []
@@ -129,6 +130,40 @@ describe('provinoOn refuses what it does not build', () => {
       const fixture = await fixtureOf({ run: EXACT }, '', { [file]: text })
       await assert.rejects(runFixture(fixture), new RegExp(file.replace('.', '\\.')))
     }
+  })
+})
+
+describe('a golden pinned to other Node majors', () => {
+  const major = Number.parseInt(process.versions.node, 10)
+  const skips = (): { notes: string[]; skip(note: string): void } => {
+    const notes: string[] = []
+    return { notes, skip: (note) => void notes.push(note) }
+  }
+
+  it('is skipped with the reason, and never run', async () => {
+    const other = major === 24 ? 26 : 24
+    const fixture = await fixtureOf({ run: EXACT, nodeMajors: { jest: [other] } }, '')
+    const t = skips()
+    assert.equal(await skippedOnThisNode(t, fixture), true)
+    assert.deepEqual(t.notes, [`inline/probe: checked on Node ${other} only (this is ${major})`])
+    await assert.rejects(runFixture(fixture), /skippedOnThisNode/)
+  })
+
+  it('runs when it lists the current major, or has no pin', async () => {
+    for (const pin of [{ nodeMajors: { jest: [major, major + 100] } }, {}]) {
+      const fixture = await fixtureOf({ run: EXACT, ...pin }, '')
+      const t = skips()
+      assert.equal(await skippedOnThisNode(t, fixture), false)
+      assert.deepEqual(t.notes, [])
+    }
+  })
+
+  it('names every pinned major, against an explicit Node major', async () => {
+    const fixture = await fixtureOf({ run: EXACT, nodeMajors: { jest: [24, 26] } }, '')
+    const t = skips()
+    assert.equal(await skippedOnThisNode(t, fixture, 22), true)
+    assert.match(t.notes.join(), /checked on Node 24, 26 only \(this is 22\)/)
+    assert.equal(await skippedOnThisNode(skips(), fixture, 26), false)
   })
 })
 

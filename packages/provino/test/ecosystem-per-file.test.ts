@@ -2,8 +2,9 @@
 // (`ecosystem/per-file-registry`): a package evaluated per file because it imports one that reads
 // the environment's `document` at load (D129) registers an entry into a module-level registry it
 // reaches through a re-export, so the registry is evaluated per file with it, and the entry is
-// registered once in each of three files on one worker. A dependency it shares with a package
-// that reads nothing per file stays shared per worker: the one declared difference.
+// registered once in each of three files on one worker. At the realm tier (D283) every package is
+// evaluated per file, as in Jest, so a dependency it shares with a package that reads nothing per
+// file is evaluated per file too.
 // A module of a per-file package that requires a sibling file of its own package by a computed
 // path gets that file's copy of the sibling too (`ecosystem/per-file-dynamic-sibling`), so state the
 // sibling keeps never splits from the per-file objects beside it.
@@ -14,7 +15,13 @@
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, it } from 'provino'
-import { assertMatchesGolden, linkEnvironments, provinoOn, WORK } from './recorded-run.ts'
+import {
+  assertMatchesGolden,
+  linkEnvironments,
+  provinoOn,
+  skippedOnThisNode,
+  WORK,
+} from './recorded-run.ts'
 
 /** A directory of this file's own under `.work/`, whose `node_modules` holds the environments. */
 const PARENT = join(WORK, 'ecosystem-per-file')
@@ -25,18 +32,9 @@ afterAll(async () => {
 })
 
 describe('packages evaluated per file take what only they import (D132), against Jest 30.5.2', () => {
-  it('ecosystem/per-file-registry: one registration per file, one shared core-lib per worker', async () => {
+  it('ecosystem/per-file-registry: one registration and one core-lib per file', async () => {
     const id = 'ecosystem/per-file-registry'
-    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }), {
-      declared: {
-        'file:core-lib-loads.txt': {
-          golden: 'evaluated\nevaluated\nevaluated\n',
-          provino: 'evaluated\n',
-          reason:
-            'Jest evaluates every module per file; core-lib is imported by a package that reads nothing per file too, so it stays shared per worker (D132)',
-        },
-      },
-    })
+    assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 
   it('ecosystem/per-file-registry-cycle: a registry whose files import each other is per file with the plugin', async () => {
@@ -56,8 +54,11 @@ describe('packages that write the global as they load are per file (B23f), again
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT }))
   })
 
-  it('ecosystem/msw-setup-file: a setup file’s server intercepts in both files, and passes through', async () => {
+  it('ecosystem/msw-setup-file: a setup file’s server intercepts in both files, and passes through', async (t) => {
     const id = 'ecosystem/msw-setup-file'
+    // msw 3 is ES-module only: on Node 22.15, which lacks `vm.SourceTextModule.prototype.hasAsyncGraph`
+    // that Jest's own require(esm) gate needs, Jest fails the same way, so the golden is pinned.
+    if (await skippedOnThisNode(t, id)) return
     // Before B23f the second file's unhandled fetch looped for good; the deadline ends it fast.
     assertMatchesGolden(id, await provinoOn(id, { parent: PARENT, deadlineMs: 60_000 }))
   })
