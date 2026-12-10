@@ -30,11 +30,6 @@ import type { MatcherContext } from './context.ts'
 import { equalityTesters } from './equality.ts'
 import { ExpectError } from './errors.ts'
 import { awaitable } from './internal/awaitable.ts'
-import { framesOf, restack } from './internal/restack.ts'
-import { policyMessages } from './policy-messages.ts'
-import { createPoll, type PollTimers } from './poll.ts'
-import { createMatcherRegistry, type MatcherRegistry } from './slot.ts'
-import { addSnapshotSerializer } from './snapshot-matchers.ts'
 import {
   type ExpectRealm,
   type MatcherErrorClass,
@@ -42,6 +37,11 @@ import {
   realmFailures,
   rootedIn,
 } from './internal/realm-errors.ts'
+import { framesOf, restack } from './internal/restack.ts'
+import { policyMessages } from './policy-messages.ts'
+import { createPoll, type PollTimers } from './poll.ts'
+import { createMatcherRegistry, type MatcherRegistry } from './slot.ts'
+import { addSnapshotSerializer } from './snapshot-matchers.ts'
 import type { StateSource } from './state.ts'
 import { equals } from './vendor/expect-utils/index.ts'
 
@@ -217,7 +217,7 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
   }
   /** Whether `error` is a failure this `expect` made (in whichever realm). */
   const isOwnError = (error: object): boolean =>
-    error instanceof MatcherResultError || (realms !== undefined && realms.has(error))
+    error instanceof MatcherResultError || realms?.has(error) === true
   /** A failure's `matcherResult`, an object of the file's realm when it has one of its own. */
   const resultOf = <T extends object>(result: T, realm = fileRealm()): T =>
     realm === null || realms === undefined
