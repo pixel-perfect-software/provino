@@ -130,3 +130,29 @@ test('an object differing carries the change counts too, and a one-line string n
   assert.match(object, /- Snapshot {2}- 1\n\+ Received {2}\+ 1/)
   assert.doesNotMatch(stripVTControlCharacters(printer.messages.mismatch(info)), /Snapshot {2}-/)
 })
+
+test('an object whose nesting changed is compared dedented, as Jest does', () => {
+  const received = { a: { b: 1 } }
+  printer.serialize(received, options())
+  const text = stripVTControlCharacters(
+    printer.messages.mismatch({
+      ...info,
+      expected: '{\n  "b": 1,\n}',
+      actual: printer.serialize(received, options()),
+      received,
+    }),
+  )
+  assert.match(text, /- Snapshot {2}- 0\n\+ Received {2}\+ 2\n/)
+})
+
+test('an unchanged empty first line shows the placeholder', () => {
+  const text = stripVTControlCharacters(
+    printer.messages.mismatch({
+      ...info,
+      expected: '"\nfoo"',
+      actual: '"\nbar"',
+      received: '\nbar',
+    }),
+  )
+  assert.match(text, /^ {2}↵\n- foo\n\+ bar$/m)
+})
