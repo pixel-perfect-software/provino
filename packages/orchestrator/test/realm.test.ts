@@ -328,6 +328,41 @@ describe('the realm tier', () => {
     })
   }
 
+  for (const pool of ['forks', 'threads'] as const) {
+    it(`captures a file's stream writes and console on ${pool}, leaving the worker's console alone`, async () => {
+      const p = await project({
+        'a.test.js': [
+          "const vm = require('vm')",
+          "test('writes', () => {",
+          "  process.stdout.write('raw out\\n')",
+          "  process.stderr.write('raw err\\n')",
+          "  console.log('from the context')",
+          "  expect(vm.runInThisContext('console') === console).toBe(false)",
+          '})',
+        ].join('\n'),
+      })
+      const config = realmConfig(p.dir)
+      const run = await runJobs({
+        pool,
+        config,
+        isolation: 'realm',
+        jobs: [runtimeJob(config, p.path('a.test.js'))],
+      })
+      assert.deepEqual(failures(run.events), [])
+      const logged = eventsOf(run.events, 'console').map((event) => ({
+        stream: event.stream,
+        text: event.text,
+        level: event.level,
+        inTest: event.taskId !== null,
+      }))
+      assert.deepEqual(logged, [
+        { stream: 'stdout', text: 'raw out\n', level: null, inTest: true },
+        { stream: 'stderr', text: 'raw err\n', level: null, inTest: true },
+        { stream: 'stdout', text: 'from the context\n', level: 'log', inTest: true },
+      ])
+    })
+  }
+
   it("runs a file raised to process at its project's realm tier", async () => {
     const p = await project({
       'a.test.js':
