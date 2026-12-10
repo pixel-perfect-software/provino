@@ -371,6 +371,9 @@ async function setUpJestRealm(
         `Test environment found at "${typeof named === 'string' ? named : context.testPath}" does not export a "getVmContext" method, which is mandatory from Jest 27. This method is a replacement for "runScript".`,
       )
     }
+    // `setGlobal(environment.global, 'console', testConsole, 'retain')` (L187), before `setup()`
+    // (L241): a class that logs through `this.global.console` as it sets up writes to the file's.
+    Reflect.set(environment.global, 'console', context.console)
     await environment.setup()
     vmContext = environment.getVmContext()
     if (vmContext === null) throw new Error('The test environment has no vm context after setup.')
@@ -382,8 +385,6 @@ async function setUpJestRealm(
     }
     throw error
   }
-  // `setGlobal(environment.global, 'console', testConsole, 'retain')` (L187).
-  Reflect.set(environment.global, 'console', context.console)
   // The classes install jest-util's per-file `process` themselves (`installCommonGlobals`); a
   // policy of `shared` puts the worker's own there.
   if (context.processObject !== 'per-file') Reflect.set(environment.global, 'process', worker)

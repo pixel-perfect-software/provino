@@ -1,5 +1,6 @@
 // The dialect's checks against the file's realm (`vendor/file-realm.ts`): off the realm tier the
 // worker's built-ins alone, at it the file context's too.
+import { createRequire } from 'node:module'
 import { createContext, runInContext } from 'node:vm'
 import { afterEach, describe, expect, it } from 'provino'
 import {
@@ -9,10 +10,12 @@ import {
   getType,
   isInstanceOf,
   isIntrinsic,
+  JestRealmPatchError,
   patchRealmAware,
   useFileRealm,
 } from './vendor/file-realm.ts'
 import { any, anything } from './vendor/jest-expect/asymmetricMatchers.ts'
+import { ensureRealmAware } from './vendor/jest-expect/lazy-jest-packages.ts'
 
 /** A file's context, as the realm tier gives one, with a window that is its own global. */
 function contextGlobal(): typeof globalThis {
@@ -120,11 +123,57 @@ describe('patchRealmAware', () => {
     expect(calls).toEqual(['getType', 'getType', 'format'])
   })
 
-  it('leaves a package it cannot load alone', () => {
-    expect(() =>
-      patchRealmAware(() => {
-        throw new Error('not installed')
-      }),
-    ).not.toThrow()
+  it('leaves a package it cannot load alone, and names it', () => {
+    const problems = patchRealmAware(() => {
+      throw new Error('not installed')
+    })
+    expect(problems).toEqual([
+      '@jest/get-type could not be loaded (not installed)',
+      'pretty-format could not be loaded (not installed)',
+    ])
+  })
+
+  it('names exports that refuse the wrapper, frozen or a module namespace, and leaves them as they are', () => {
+    const getType = (): string => 'object'
+    const frozen = Object.freeze({ getType })
+    // A module namespace's export is a non-writable property, as here.
+    const namespace = Object.defineProperty({}, 'format', {
+      value: (): string => 'f',
+      enumerable: true,
+      writable: false,
+    })
+    const problems = patchRealmAware((name) => (name === '@jest/get-type' ? frozen : namespace))
+    expect(problems).toEqual([
+      "@jest/get-type's getType export can't be replaced (its exports are frozen or a module namespace)",
+      "pretty-format's format export can't be replaced (its exports are frozen or a module namespace)",
+    ])
+    expect(frozen.getType).toBe(getType)
+    // Tried again on the next call, not taken as done.
+    expect(
+      patchRealmAware((name) => (name === '@jest/get-type' ? frozen : namespace)),
+    ).toHaveLength(2)
+  })
+
+  it('names a package with no such function', () => {
+    expect(patchRealmAware(() => ({}))).toEqual([
+      '@jest/get-type has no getType function',
+      'pretty-format has no format function',
+    ])
+  })
+
+  it('JestRealmPatchError carries its code and every problem', () => {
+    const error = new JestRealmPatchError(['a', 'b'])
+    expect(error.code).toBe('JEST_REALM_PATCH_FAILED')
+    expect(error.name).toBe('JestRealmPatchError')
+    expect(error.message).toContain(': a; b.')
+  })
+
+  it('ensureRealmAware patches the installed copies jest-matcher-utils and jest-diff read, without loading either', () => {
+    const require = createRequire(import.meta.url)
+    const loaded = (name: string): boolean =>
+      Object.keys(require.cache).some((path) => path.includes(`/node_modules/${name}/`))
+    const before = [loaded('jest-matcher-utils'), loaded('jest-diff')]
+    expect(() => ensureRealmAware()).not.toThrow()
+    expect([loaded('jest-matcher-utils'), loaded('jest-diff')]).toEqual(before)
   })
 })

@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'provino'
-import { rootInFileRealm } from './realm-values.ts'
+import { assignEnvironmentOptions, rootInFileRealm, rootInWorkerRealm } from './realm-values.ts'
 import { any, objectContaining } from './vendor/jest-expect/asymmetricMatchers.ts'
 
 /** A fresh vm context's global. */
@@ -64,5 +64,142 @@ describe('rootInFileRealm', () => {
       root(globalThis)
     }
     expect(Object.getPrototypeOf(any(Number)) instanceof Object).toBe(true)
+  })
+})
+
+/** An `expect` stand-in whose `extend` adds asymmetric forms to it and to its `not`, as `@provino/expect`'s does. */
+function extendingExpect() {
+  const not: Record<string, unknown> = { any: (): void => {} }
+  const define = (owner: object, name: string, value: unknown): void => {
+    Object.defineProperty(owner, name, {
+      configurable: true,
+      enumerable: true,
+      value,
+      writable: true,
+    })
+  }
+  const expect = Object.assign((): void => {}, {
+    not,
+    extend: function extend(matchers: Record<string, unknown>): void {
+      for (const name of Object.keys(matchers)) {
+        if (typeof matchers[name] !== 'function') {
+          const error = new TypeError(`${name} is no matcher`)
+          Error.captureStackTrace(error, extend)
+          throw error
+        }
+        define(expect, name, (): object => ({ name }))
+        define(not, name, (): object => ({ name, not: true }))
+      }
+    },
+  })
+  return expect
+}
+
+describe('rootInFileRealm and expect', () => {
+  it("roots expect.not, and what expect.extend adds while the file runs, in that file's realm", () => {
+    const stand = extendingExpect()
+    const root = rootInFileRealm(() => ({ expect: stand }))
+    try {
+      const first = newRealm()
+      root(first)
+      expect(stand.not instanceof first.Object).toBe(true)
+      stand.extend({ toBeEven: () => ({ pass: true }) })
+      const forms = stand as unknown as Record<string, unknown>
+      expect(forms.toBeEven instanceof first.Function).toBe(true)
+      expect(stand.not.toBeEven instanceof first.Function).toBe(true)
+      expect(stand.extend instanceof first.Function).toBe(true)
+      // The next realm file: what the last one rooted is found again and takes its realm.
+      const second = newRealm()
+      root(second)
+      expect(stand.not instanceof second.Object).toBe(true)
+      expect(forms.toBeEven instanceof second.Function).toBe(true)
+      stand.extend({ toBeOdd: () => ({ pass: true }) })
+      expect(forms.toBeOdd instanceof second.Function).toBe(true)
+      expect(stand.not.toBeOdd instanceof second.Function).toBe(true)
+    } finally {
+      rootInWorkerRealm()
+    }
+    expect(stand.not instanceof Object).toBe(true)
+  })
+
+  it("keeps expect.extend's own failure, its stack starting at the caller", () => {
+    const stand = extendingExpect()
+    const root = rootInFileRealm(() => ({ expect: stand }))
+    try {
+      root(newRealm())
+      let thrown: unknown
+      try {
+        stand.extend({ bad: 1 })
+      } catch (error) {
+        thrown = error
+      }
+      expect(thrown).toBeInstanceOf(TypeError)
+      const frames = String((thrown as Error).stack)
+        .split('\n')
+        .slice(1)
+      expect(frames[0]).toContain('realm-values.test.ts')
+      expect(frames.join('\n')).not.toContain('realm-values.ts')
+    } finally {
+      rootInWorkerRealm()
+    }
+  })
+
+  it("rootInWorkerRealm puts every value back on the worker's prototypes", () => {
+    const { globals, each } = fakeGlobals()
+    const root = rootInFileRealm(() => globals)
+    const realm = newRealm()
+    root(realm)
+    rootInWorkerRealm()
+    expect(globals.test instanceof Function).toBe(true)
+    expect(each instanceof Function).toBe(true)
+    expect(globals.expect.not instanceof Object).toBe(true)
+    expect(any(Number) instanceof Object).toBe(true)
+    expect(any(Number) instanceof realm.Object).toBe(false)
+  })
+})
+
+describe('assignEnvironmentOptions', () => {
+  const nodeEnvironment = (testEnvironmentOptions: unknown) => ({
+    name: 'node',
+    options: { projectConfig: { testEnvironmentOptions } },
+  })
+
+  it("puts each option on the file's global as jest-environment-node's Object.assign does", () => {
+    const realm = newRealm()
+    const process = { title: 'file' }
+    Object.defineProperty(realm, 'process', {
+      configurable: true,
+      enumerable: false,
+      value: process,
+      writable: true,
+    })
+    const nested = { list: [1, 2] }
+    assignEnvironmentOptions(realm, nodeEnvironment({ answer: 42, nested, process: 'option' }))
+    const descriptor = (key: string) => Object.getOwnPropertyDescriptor(realm, key)
+    expect(descriptor('answer')).toEqual({
+      configurable: true,
+      enumerable: true,
+      value: 42,
+      writable: true,
+    })
+    expect(Reflect.get(realm, 'nested')).toBe(nested)
+    // `process` is installed after the options: the option leaves only the property's kind.
+    expect(descriptor('process')).toEqual({
+      configurable: true,
+      enumerable: true,
+      value: process,
+      writable: true,
+    })
+  })
+
+  it('leaves an environment the adapter runs alone: its class assigns them itself', () => {
+    const realm = newRealm()
+    assignEnvironmentOptions(realm, {
+      name: 'jest-environment',
+      options: { projectConfig: { testEnvironmentOptions: { answer: 42 } } },
+    })
+    expect(Reflect.has(realm, 'answer')).toBe(false)
+    assignEnvironmentOptions(realm, { name: 'node', options: {} })
+    expect(Reflect.has(realm, 'answer')).toBe(false)
   })
 })

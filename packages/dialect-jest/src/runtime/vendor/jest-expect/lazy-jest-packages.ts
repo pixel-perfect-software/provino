@@ -15,7 +15,7 @@ import { createRequire } from 'node:module'
 import type * as MatcherUtils from 'jest-matcher-utils'
 import type * as MessageUtil from 'jest-message-util'
 import type * as JestUtil from 'jest-util'
-import { patchRealmAware } from '../file-realm.ts'
+import { JestRealmPatchError, patchRealmAware, type RealmPatchProblems } from '../file-realm.ts'
 
 const require = createRequire(import.meta.url)
 
@@ -59,15 +59,41 @@ function once<T>(load: () => T): () => T {
 
 /**
  * The copies of `@jest/get-type` and `pretty-format` the package at `path` uses, made to see the
- * file's realm (`../file-realm.ts`), as Jest's own run in the test file's context.
+ * file's realm (`../file-realm.ts`), as Jest's own run in the test file's context. What could not be
+ * done is returned: as the packages load (below) it is dropped, since off the `realm` tier the
+ * wrappers change nothing and at it `ensureRealmAware` has already failed the file.
  */
-function realmAwareFrom(path: string): void {
+function realmAwareFrom(path: string): RealmPatchProblems {
   const load = createRequire(path)
-  patchRealmAware((name) => load(name))
+  return patchRealmAware((name) => load(name))
 }
 
 /** Where `jest-matcher-utils` resolves `jest-diff`: the copy it and the snapshot printer use. */
 const jestDiffPath = (): string => resolveFrom(matcherUtilsPath, 'jest-diff')
+
+/** The error `ensureRealmAware` throws, or `null` once the patch worked: decided once a worker. */
+let realmPatch: JestRealmPatchError | null | undefined
+
+/**
+ * Makes the copies jest-matcher-utils and jest-diff will read realm-aware now, without loading
+ * either package (only the two small ones they read, from where each resolves them), and throws
+ * `JestRealmPatchError` when that can't be done. Called for each file at the `realm` tier, before it
+ * runs (`jestModuleScope`'s `onFileRealm`): the patch is tried once, and a failure fails every
+ * such file with the same error. No other tier calls it.
+ * @internal
+ */
+export function ensureRealmAware(): void {
+  if (realmPatch === undefined) {
+    let problems: RealmPatchProblems
+    try {
+      problems = [...realmAwareFrom(matcherUtilsPath), ...realmAwareFrom(jestDiffPath())]
+    } catch (error) {
+      problems = [`jest-diff could not be found (${error instanceof Error ? error.message : String(error)})`]
+    }
+    realmPatch = problems.length === 0 ? null : new JestRealmPatchError(problems)
+  }
+  if (realmPatch !== null) throw realmPatch
+}
 
 /** The real `jest-matcher-utils`. */
 const matcherUtils: () => typeof MatcherUtils = once(() => {

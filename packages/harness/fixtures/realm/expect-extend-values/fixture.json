@@ -1,0 +1,18 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file on jest-environment-node: whether what `expect.extend` adds, and `expect.not` itself, are instances of the test's own classes. jest-runtime evaluates `expect` in the file's vm context, so its `not` object and the asymmetric forms `expect.extend` adds to `expect` and `expect.not` are the context's. `extend-values.txt`: `toBeOdd` extended in a `setupFilesAfterEnv` file and `toBeEven` in the test file, each form as a `Function`, `expect.not` as an `Object`, what each form returns as an `Object`, and that the forms still match. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1,
+      "setupFilesAfterEnv": ["<rootDir>/setup-extend.ts"]
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:extend-values.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

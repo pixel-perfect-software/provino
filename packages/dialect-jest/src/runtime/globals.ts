@@ -34,9 +34,15 @@ import type {
   TimersPolicy,
 } from '@provino/types'
 import { installExtractExpectedAssertionsErrors } from './expect-extract.ts'
-import { rootInFileRealm } from './realm-values.ts'
+import {
+  assignEnvironmentOptions,
+  type FileRealmEnvironment,
+  rootInFileRealm,
+  rootInWorkerRealm,
+} from './realm-values.ts'
 import { installJestState, noteTimeout } from './timeout-symbols.ts'
 import { fileGlobal, useFileRealm } from './vendor/file-realm.ts'
+import { ensureRealmAware } from './vendor/jest-expect/lazy-jest-packages.ts'
 import { installWindowTimers } from './window-timers.ts'
 
 /**
@@ -64,10 +70,13 @@ export interface JestGlobalsHost extends GlobalsHost {
    */
   fileRealm?(): typeof globalThis | null
   /**
-   * Hears each `realm` file's global once its environment is set up, before its setup files: what
-   * jest-runtime and jest-circus do to a test's context before it runs. Absent on a host with no tiers.
+   * Hears each `realm` file's global once its environment is set up, before its setup files, with
+   * the name and options of that environment: what jest-environment-node, jest-runtime and
+   * jest-circus do to a test's context before it runs. Absent on a host with no tiers.
    */
-  onFileRealm?(listener: (global: typeof globalThis) => void): void
+  onFileRealm?(
+    listener: (global: typeof globalThis, environment: FileRealmEnvironment) => void,
+  ): void
 }
 
 /**
@@ -740,8 +749,16 @@ export function jestModuleScope(
   // (`realm/node-context-globals`).
   // jest-runtime evaluates `expect` and jest-circus's globals in the context too: they take its
   // built-ins (`./realm-values.ts`, `realm/expect-values`).
+  // A worker that ran at another tier, or another worker in this process that ran at this one, may
+  // have left what an earlier realm file re-rooted: this worker starts from its own prototypes.
+  rootInWorkerRealm()
   const rootGlobals = rootInFileRealm(() => jestGlobals(host))
-  host.onFileRealm?.((global) => {
+  host.onFileRealm?.((global, environment) => {
+    // jest-environment-node's constructor puts the project's `testEnvironmentOptions` on the context
+    // first (`realm/node-environment-options`); Provino's built-in `node` environment knows none.
+    assignEnvironmentOptions(global, environment)
+    // jest-matcher-utils and jest-diff run in the test's context in Jest (`./vendor/file-realm.ts`).
+    ensureRealmAware()
     if (circus) installJestState(host, global)
     clearMocksOnScope(host, global)
     rootGlobals(global)

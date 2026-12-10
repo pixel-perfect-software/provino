@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "realm/node-environment-options",
+  "files": [
+    {
+      "file": "environment-options.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "environment-options.test.ts",
+            "path": [
+              "reads the environment options off the global (environment-options.txt)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 25,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "Test Suites: 1 passed, 1 total\nTests:       1 passed, 1 total",
+    "files": {
+      "environment-options.txt": "answer: data wec 42\nnested: data wec {\"list\":[1,2],\"label\":\"n\"}\nnested is an Object: false\nnested is a plain object: true\nshared: data wec \"from the globals config\"\nfetch: data wec string \"from the options\"\nprocess: data wec object\ncustomExportConditions: data wec [\"node\",\"node-addons\"]\nanswer is an own key: true\n"
+    }
+  }
+}

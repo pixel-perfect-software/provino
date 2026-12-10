@@ -25,8 +25,10 @@ function capture(
 /** Each fixture whose files pass under Jest, and what Provino still writes differently. */
 const PASSING: readonly (readonly [id: string, declared: Record<string, DeclaredDifference>])[] = [
   ['realm/node-context-globals', {}],
+  ['realm/node-environment-options', {}],
   ['realm/intrinsics-per-file', {}],
   ['realm/expect-values', {}],
+  ['realm/expect-extend-values', {}],
   ['realm/mock-values', {}],
   ['realm/automock-values', {}],
   ['realm/external-values', {}],

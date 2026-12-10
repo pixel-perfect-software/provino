@@ -607,9 +607,23 @@ export interface RuntimeGlobalsHost extends GlobalsHost {
   /**
    * Calls `listener` with each file's global at the `realm` tier, once its environment is set up
    * and before its setup files load: what the dialect's runner puts on, or reads from, a context it
-   * made. Never called at another tier. A listener that throws fails the file.
+   * made, with the name and options of the environment the file runs on (a docblock's, or the
+   * project's own). Never called at another tier. A listener that throws fails the file.
    */
-  onFileRealm(listener: (global: typeof globalThis) => void): void
+  onFileRealm(
+    listener: (global: typeof globalThis, environment: FileRealmEnvironment) => void,
+  ): void
+}
+
+/**
+ * The environment a `realm` file runs on, as `RuntimeGlobalsHost.onFileRealm` hears it.
+ * @beta
+ */
+export interface FileRealmEnvironment {
+  /** The environment's `name`. */
+  readonly name: string
+  /** The options its `setup` was given (`EnvironmentRef.options`). */
+  readonly options: EnvironmentRef['options']
 }
 
 /** What a file's code finds through the host: its own registries, whoever runs when it asks. */
@@ -789,7 +803,9 @@ export function createRuntimeRunner(): WorkerRunner {
    */
   let fallback: FileScope | undefined
   /** What the dialect asked to hear of each `realm` file's global (`RuntimeGlobalsHost.onFileRealm`). */
-  const fileRealmListeners: Array<(global: typeof globalThis) => void> = []
+  const fileRealmListeners: Array<
+    (global: typeof globalThis, environment: FileRealmEnvironment) => void
+  > = []
   /** The snapshots of the file running now; the runtime's events pass through its lifecycle. */
   let openSnapshots: OpenSnapshots | undefined
   /**
@@ -1551,7 +1567,13 @@ export function createRuntimeRunner(): WorkerRunner {
         environmentName = set.name
         // What the dialect's runner does to a context it made, before any of the file's code runs.
         if (realmContext !== undefined) {
-          for (const listener of fileRealmListeners) listener(instance.global as typeof globalThis)
+          const environment: FileRealmEnvironment = {
+            name: set.name,
+            options: set.prepared.options,
+          }
+          for (const listener of fileRealmListeners) {
+            listener(instance.global as typeof globalThis, environment)
+          }
         }
         // A window (the wrappers are on the global once the worker's first window file, or its
         // boot in a shared process, installed them): what the file queues on the timers from now
