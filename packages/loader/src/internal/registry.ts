@@ -49,6 +49,13 @@ import { MODULE_BUILTIN_ID, registryModuleClass } from './module-builtin.ts'
 import { urlOf } from './module-id.ts'
 import { withNodeLoader } from './node-loader.ts'
 import {
+  type ContextReader,
+  contextRunner,
+  jsonFor,
+  runInThisRealm,
+  type WrapperRunner,
+} from './realm.ts'
+import {
   type Compiled,
   compile,
   externalKey,
@@ -347,9 +354,18 @@ export class Registry {
   readonly #ownsModuleBuiltin: boolean
   /** That class, made on the first edge that asks for it. */
   #moduleClass: object | undefined
+  /**
+   * The `realm` tier's context reader (`FileRegistryOptions.context`), or `null` for a registry
+   * that evaluates in the worker's own realm (`registry`, `none`).
+   */
+  readonly #realm: ContextReader | null
+  /** How each wrapper script runs, chosen once: in the file's context under `realm`, else here. */
+  readonly #run: WrapperRunner
 
-  constructor(state: Records, sharedAcrossFiles = false) {
+  constructor(state: Records, sharedAcrossFiles = false, realm: ContextReader | null = null) {
     this.#state = state
+    this.#realm = realm
+    this.#run = realm === null ? runInThisRealm : contextRunner(realm)
     const policy = state.options.policy
     this.#awaitFactory = policy.awaitFactory
     this.#settlesSync = policy.awaitFactory && policy.syncMocks === 'settle'
@@ -358,7 +374,10 @@ export class Registry {
     this.#ownsModuleRequire = policy.moduleRequire === 'own'
     this.#ownsModuleBuiltin = policy.moduleBuiltin === 'registry'
     this.#maps = [new Map()]
-    this.#reevaluates = reevaluatesExternals(state.options.policy) && !sharedAcrossFiles
+    // Under `realm` every evaluable external is the file's own from its first load
+    // (`#freshExternals`): there is nothing for D127's watch to learn.
+    this.#reevaluates =
+      reevaluatesExternals(state.options.policy) && !sharedAcrossFiles && realm === null
     this.#resetReaches = policy.resetReachesExternals && !sharedAcrossFiles
     this.#freshWrappers = !sharedAcrossFiles
     this.#firstLoad = this.#reevaluates ? (path) => this.#watchedFirstLoad(path) : undefined
@@ -980,12 +999,14 @@ export class Registry {
 
   /**
    * A builtin this file has a value of its own for: its `process` (`fileProcessOf`), the worker's outer
-   * `vm` (`outerVmOf`), or under `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
+   * `vm` (`outerVmOf`, never under `realm`), or under `moduleBuiltin: 'registry'` the registry's `module` class; `undefined` for any other target.
    */
   #ownBuiltin(target: Found): object | undefined {
     const fileProcess = fileProcessOf(target, this.context)
     if (fileProcess !== undefined) return fileProcess
-    const outerVm = outerVmOf(target, this.#state)
+    // Under `realm` the file's `vm` is Node's own, whatever `vmThisContext` says: its this-context
+    // is the worker's main one, which is a realm apart from the file's.
+    const outerVm = this.#realm === null ? outerVmOf(target, this.#state) : undefined
     if (outerVm !== undefined) return outerVm
     if (!this.#ownsModuleBuiltin || target.kind !== 'builtin' || target.id !== MODULE_BUILTIN_ID) {
       return undefined
@@ -1093,6 +1114,10 @@ export class Registry {
 
   /** Whether an external is the file's own now: after a reset, and inside an isolated layer (D262). */
   #freshExternals(): boolean {
+    // Under `realm` from the first load: a package shared by the worker would read the worker's
+    // `globalThis` and hand the file worker-realm values (jest-runtime evaluates every
+    // `node_modules` package in the test file's context too).
+    if (this.#realm !== null) return true
     return this.#resetReaches && (this.#wasReset || this.#maps.length > 1)
   }
 
@@ -1303,7 +1328,7 @@ export class Registry {
       if (record.format === 'json') {
         Object.defineProperty(instance.exports, 'default', {
           enumerable: true,
-          value: JSON.parse(record.source),
+          value: jsonFor(this.#realm).parse(record.source),
         })
       } else if (record.format === 'cjs') {
         const module = instance.module
@@ -1391,7 +1416,7 @@ export class Registry {
 
   /** The record's wrapper for one evaluation in `mode`, with its scope bindings applied. */
   #wrapper(record: ModuleRecord, mode: Mode): Compiled {
-    const compiled = compile(this.#state, record, mode, this.#freshWrappers)
+    const compiled = compile(this.#state, record, mode, this.#freshWrappers, this.#run)
     const scope = scopeOf(this.#state, record)
     if (scope.length === 0) return compiled
     return compiled(...this.#scopeValues(record, scope)) as Compiled

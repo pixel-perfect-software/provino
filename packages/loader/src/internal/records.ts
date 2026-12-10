@@ -55,6 +55,7 @@ import {
 import { loaderMessage } from './messages.ts'
 import { DATA, fileOf, HOOKED_URL } from './module-id.ts'
 import { createOuterVm, readGlobalSeed } from './outer-vm.ts'
+import { runInThisRealm, type WrapperRunner } from './realm.ts'
 import { createReevaluateState, type ReevaluateState } from './reevaluate.ts'
 import { NEVER_SOURCE } from './require-esm.ts'
 import { blankHashbang, CJS_PARAMS, CJS_WRAPPER, dataSource } from './source.ts'
@@ -1607,15 +1608,17 @@ export function compile(
   record: ModuleRecord,
   mode: 'sync' | 'async',
   fresh: boolean,
+  run: WrapperRunner = runInThisRealm,
 ): Compiled {
   const wrapper = wrapperScript(state, record, mode)
-  if (fresh) return runWrapper(wrapper.script, record)
-  wrapper.shared ??= runWrapper(wrapper.script, record)
+  if (fresh) return runWrapper(wrapper.script, record, run)
+  wrapper.shared ??= runWrapper(wrapper.script, record, run)
   return wrapper.shared
 }
 
-function runWrapper(script: Script, record: ModuleRecord): Compiled {
-  const compiled: unknown = script.runInThisContext()
+/** One run of a wrapper script, by the registry's runner (`internal/realm.ts`): a new function. */
+function runWrapper(script: Script, record: ModuleRecord, run: WrapperRunner): Compiled {
+  const compiled: unknown = run(script)
   if (typeof compiled !== 'function')
     throw new Error(`the wrapper for ${record.path} is not a function`)
   return compiled as Compiled

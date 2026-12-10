@@ -149,6 +149,8 @@ export interface FileWithMocksOptions {
   /** The module-mock registry's policy: the loader's, given the same way. */
   readonly policy?: Partial<ModulePolicy>
   readonly wrap?: (registry: ModuleMockRegistry) => ModuleMockRegistry
+  /** The file's vm context under the `realm` tier (`FileRegistryOptions.context`). */
+  readonly context?: FileRegistryOptions['context']
 }
 
 /** A file registry whose modules get a `mocker` that registers through it, over a real registry. */
@@ -166,6 +168,7 @@ export function fileWithMocks(
   const wrap = options.wrap ?? ((registry: ModuleMockRegistry) => registry)
   files = loader.createFileRegistry(file, {
     tier: options.tier ?? 'registry',
+    ...(options.context === undefined ? {} : { context: options.context }),
     moduleMocks: (context) => {
       mocks = wrap(
         createModuleMockRegistry({
