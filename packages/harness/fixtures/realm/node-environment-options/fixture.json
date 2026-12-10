@@ -1,0 +1,31 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file on jest-environment-node with `testEnvironmentOptions` and `globals`: the environment's constructor assigns the options to its vm context before it populates it (`Object.assign(this.context, projectConfig.testEnvironmentOptions)`, `build/index.js` L110), so each option is a property of the test's global, then `global`, `Buffer` and the rest, `process` and the `globals` config are installed over it. `environment-options.txt`: each option's value and property kind on the global, whether an option object is an `Object` of the test's realm, an option named like a Node global (`fetch`) and one Jest installs later (`process`), and an option the `globals` config also names. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1,
+      "testEnvironmentOptions": {
+        "answer": 42,
+        "nested": {
+          "list": [1, 2],
+          "label": "n"
+        },
+        "shared": "from the options",
+        "fetch": "from the options",
+        "process": "from the options",
+        "customExportConditions": ["node", "node-addons"]
+      },
+      "globals": {
+        "shared": "from the globals config"
+      }
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:environment-options.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}
