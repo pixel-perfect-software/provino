@@ -46,6 +46,34 @@ export function contextRunner(context: ContextReader): WrapperRunner {
   return (script) => script.runInContext(currentContext(context))
 }
 
+/** `import()` as a context's code makes it: what `contextImport` returns. */
+export type ContextImport = (
+  specifier: unknown,
+  load: (specifier: string) => Promise<object>,
+) => Promise<object>
+
+/** Each context's own `import()` helper, made once. */
+const contextImports = new WeakMap<Context, ContextImport>()
+
+/**
+ * `import()` made in the context: the specifier's ToString (a Symbol's `TypeError`) and the promise
+ * the call returns are the context's own, as V8's `import()` in a module jest-runtime evaluates
+ * there makes them (`cli/dynamic-import-url-specifier`: `toBeInstanceOf(Promise)`, `rejects.toThrow(TypeError)`).
+ * The registry's load stays the worker's; the context's promise adopts it.
+ */
+export function contextImport(context: ContextReader): ContextImport {
+  const current = currentContext(context)
+  let made = contextImports.get(current)
+  if (made === undefined) {
+    made = runInContext(
+      '(specifier, load) => new Promise((resolve) => { resolve(load(`${specifier}`)) })',
+      current,
+    ) as ContextImport
+    contextImports.set(current, made)
+  }
+  return made
+}
+
 /** Each context's own `JSON`, read once. */
 const contextJsons = new WeakMap<Context, JSON>()
 

@@ -65,6 +65,8 @@ const FILES = {
   'vm.cjs':
     "const vm = require('vm')\n" +
     "module.exports = { vm, thisContext: vm.runInThisContext('globalThis'), own: globalThis }\n",
+  'dynamic.cjs':
+    "module.exports = { pending: import(Symbol('specifier')), loaded: import('./counter.ts') }\n",
   'builtins.cjs': "module.exports = { path: require('path'), events: require('node:events') }\n",
   'a.test.ts': '',
   'b.test.ts': '',
@@ -212,6 +214,24 @@ test('an ES module package under node interop is linked into the file, never pre
   expect(values.list.constructor).toBe(realm.Array)
   expect(realm.global.__esmPkgEvaluations).toBe(1)
   expect(Reflect.get(globalThis, '__esmPkgEvaluations')).toBeUndefined()
+})
+
+test("an import() a context module makes returns the context's promise, and a specifier's TypeError is the context's", async () => {
+  const { root, loader } = setup()
+  const [registry, realm] = realmFile(loader, root)
+  const { pending, loaded } = registry.require<{
+    pending: Promise<unknown>
+    loaded: Promise<object>
+  }>(join(root, 'dynamic.cjs'))
+  const ContextPromise = runInContext('Promise', realm.context)
+  expect(pending).toBeInstanceOf(ContextPromise)
+  expect(loaded).toBeInstanceOf(ContextPromise)
+  const error = await pending.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  )
+  expect(Object.getPrototypeOf(error)).toBe(runInContext('TypeError.prototype', realm.context))
+  expect(await loaded).toHaveProperty('bump')
 })
 
 test("a JSON module is parsed with the context's JSON", () => {

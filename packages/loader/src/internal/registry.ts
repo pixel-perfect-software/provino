@@ -26,9 +26,14 @@ import type {
   ResolveKind,
   SharedModule,
 } from '@provino/types'
-import { LoaderError, ModuleNotFoundError } from '../errors.ts'
+import { LoaderError, ModuleNotFoundError, type RequireEsmError } from '../errors.ts'
 import { reevaluatesExternals } from '../reevaluation.ts'
-import { claimedLoad, demoteOnParseFailure, isClaimedUserModule } from './claims.ts'
+import {
+  claimedLoad,
+  demoteOnParseFailure,
+  isClaimedUserModule,
+  isTakenByTransform,
+} from './claims.ts'
 import { edgeConditions, runsAsEsm } from './edge-kind.ts'
 import {
   claimedReach,
@@ -50,6 +55,7 @@ import { urlOf } from './module-id.ts'
 import { withNodeLoader } from './node-loader.ts'
 import {
   type ContextReader,
+  contextImport,
   contextRunner,
   jsonFor,
   runInThisRealm,
@@ -244,6 +250,37 @@ function sharedModuleOf(id: ModuleId, instance: Instance): SharedModule {
 }
 
 /** A `require()` of something that can only be loaded asynchronously. */
+/**
+ * Per worker, whether each `node_modules` file a `realm` file inlines is one the dialect refuses to
+ * run untransformed (`untransformedEsm`): read once, whichever file asks.
+ */
+const untransformedEsmByState = new WeakMap<Records, Map<string, boolean>>()
+
+/**
+ * The dialect's `require-esm` error for a `node_modules` file a `realm` registry inlines though no
+ * transform takes it, when it has ES module syntax (`requireEsmError`'s conditions); `undefined`
+ * for any other file. jest-runtime evaluates such a file in the test's context as written, as
+ * CommonJS, and its `CjsLoader` turns the `SyntaxError` into `Must use import to load ES Module`;
+ * the registry would otherwise strip and run it (`cli/transform-node-modules-ignored`).
+ */
+function untransformedEsm(state: Records, path: string): RequireEsmError | undefined {
+  let known = untransformedEsmByState.get(state)
+  if (known === undefined) {
+    known = new Map()
+    untransformedEsmByState.set(state, known)
+  }
+  const refused = known.get(path)
+  if (refused === false) return undefined
+  const error = requireEsmError(
+    state.options,
+    state.edgeKinds,
+    path,
+    new SyntaxError('Cannot use import statement outside a module'),
+  )
+  if (refused === undefined) known.set(path, error !== undefined)
+  return error
+}
+
 function requireError(what: string, why: string): LoaderError {
   return new LoaderError('ERR_REQUIRE_ASYNC_MODULE', `require() cannot load ${what}: ${why}`)
 }
@@ -359,6 +396,8 @@ export class Registry {
    * that evaluates in the worker's own realm (`registry`, `none`).
    */
   readonly #realm: ContextReader | null
+  /** `#inlinedHere` under `realm`, made once. */
+  #realmInlinedHere: InlinedHere | undefined
   /** How each wrapper script runs, chosen once: in the file's context under `realm`, else here. */
   readonly #run: WrapperRunner
 
@@ -857,10 +896,21 @@ export class Registry {
   #maybeInline(target: Found, runner = false): Found {
     if (target.kind !== 'external') return target
     const path = target.path
-    if (this.#inlines(path, runner) || this.#loadClaimedNatively(target)) {
+    if (this.#inlines(path, runner)) {
+      // A `realm` file's inlined package that no transform takes runs as written, as in Jest.
+      if (this.#realm !== null) this.#refuseUntransformedEsm(path)
       return { kind: 'user', id: toModuleId(path) }
     }
+    if (this.#loadClaimedNatively(target)) return { kind: 'user', id: toModuleId(path) }
     return target
+  }
+
+  /** Throws the `require-esm` error for an untransformed ES module a `realm` file inlines. */
+  #refuseUntransformedEsm(path: string): void {
+    const claims = this.#state.claims
+    if (claims !== null && isTakenByTransform(claims, path)) return
+    const error = untransformedEsm(this.#state, path)
+    if (error !== undefined) throw error
   }
 
   /**
@@ -1126,7 +1176,15 @@ export class Registry {
    * must not load them natively first; `undefined` when there are none.
    */
   #inlinedHere(): InlinedHere | undefined {
-    return this.#freshExternals() ? this.#state.evaluable : undefined
+    if (!this.#freshExternals()) return undefined
+    if (this.#realm === null) return this.#state.evaluable
+    // Under `realm` an untransformed ES module refuses as its edge is linked, as when it is taken.
+    this.#realmInlinedHere ??= (path) => {
+      if (!this.#state.evaluable(path)) return false
+      this.#refuseUntransformedEsm(path)
+      return true
+    }
+    return this.#realmInlinedHere
   }
 
   /**
@@ -1379,6 +1437,12 @@ export class Registry {
    * that has none (a Symbol) rejects the returned promise, never throws.
    */
   #importFor(record: ModuleRecord): (specifier: unknown) => Promise<object> {
+    const realm = this.#realm
+    if (realm !== null) {
+      // The promise and a ToString's `TypeError` are the file's context's own (`contextImport`).
+      const load = (specifier: string): Promise<object> => this.importFrom(specifier, record.path)
+      return (specifier) => contextImport(realm)(specifier, load)
+    }
     return async (specifier) => this.importFrom(`${specifier}`, record.path)
   }
 
