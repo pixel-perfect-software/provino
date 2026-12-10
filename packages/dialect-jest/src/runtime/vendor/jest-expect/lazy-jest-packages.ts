@@ -1,4 +1,5 @@
-// Jest's `jest-matcher-utils`, `jest-message-util` and `jest-util`, loaded on first use (T7.12).
+// Jest's `jest-matcher-utils`, `jest-message-util` and `jest-util`, loaded on first use (T7.12),
+// and `jest-diff` for the snapshot printer's diffs.
 //
 // The vendored matchers print their messages with these packages, but a passing assertion prints
 // nothing. Loaded at import, `jest-message-util` costs about 21 ms of a cold start and
@@ -106,10 +107,49 @@ export const RECEIVED_COLOR: typeof MatcherUtils.RECEIVED_COLOR = lazyChalk('REC
 /** @internal */
 export const diff: typeof MatcherUtils.diff = matcher('diff')
 
+/** What of `jest-diff`'s options the snapshot printer passes (the names are `jest-diff`'s own). */
+interface SnapshotDiffOptions {
+  readonly aAnnotation: string
+  readonly bAnnotation: string
+  readonly changeLineTrailingSpaceColor: (text: string) => string
+  readonly commonLineTrailingSpaceColor: (text: string) => string
+  readonly emptyFirstOrLastLinePlaceholder: string
+  readonly expand: boolean
+  readonly includeChangeCounts: boolean
+}
+
+/** The functions of `jest-diff` the snapshot printer calls. */
+interface JestDiff {
+  diffLinesUnified(a: string[], b: string[], options: SnapshotDiffOptions): string
+  diffLinesUnified2(
+    aLinesDisplay: string[],
+    bLinesDisplay: string[],
+    aLinesCompare: string[],
+    bLinesCompare: string[],
+    options: SnapshotDiffOptions,
+  ): string
+  diffStringsUnified(a: string, b: string, options: SnapshotDiffOptions): string
+}
+
+/**
+ * The real `jest-diff`, loaded on first use from where `jest-matcher-utils` resolves it: the one
+ * copy its own `diff` prints with, and no dependency of our own to name.
+ * @internal
+ */
+export const jestDiff: () => JestDiff = once(() => require(resolveFrom(matcherUtilsPath, 'jest-diff')))
+
 /** The Chalk `jest-matcher-utils` colours with (its path is resolved above), loaded on first use. */
-const chalkOfMatcherUtilsInstance: () => { readonly reset: (text: string) => string } = once(() =>
-  require(chalkOfMatcherUtils),
-)
+const chalkOfMatcherUtilsInstance: () => {
+  readonly reset: (text: string) => string
+  readonly bgYellow: (text: string) => string
+} = once(() => require(chalkOfMatcherUtils))
+
+/**
+ * `chalk.bgYellow` from the same Chalk, which `jest-snapshot` marks the trailing spaces of an
+ * unchanged diff line with.
+ * @internal
+ */
+export const BG_YELLOW = (text: string): string => chalkOfMatcherUtilsInstance().bgYellow(text)
 
 /**
  * `chalk.reset`, from the Chalk `jest-matcher-utils` uses, so it has the colour level of
