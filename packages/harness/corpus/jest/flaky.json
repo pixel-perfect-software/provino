@@ -1,6 +1,3 @@
 {
-  "keys": [],
-  "assertionCounts": [
-    "packages/diff-sequences/src/__tests__/index.property.test.ts::should have at most the same number of each character as its inputs (with seed=<masked>)#0"
-  ]
+  "keys": []
 }
