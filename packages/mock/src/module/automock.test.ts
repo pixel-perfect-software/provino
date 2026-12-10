@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
+import { createContext, runInContext } from 'node:vm'
 import type { ModulePolicy } from '@provino/types'
 import { describe, test } from 'provino'
 import { neutral } from '../internal/test-support.ts'
 import { createMockFn, isMockFunction } from '../mock-fn.ts'
 import { createMockRegistry } from '../registry.ts'
-import { type AutomockMode, automock } from './automock.ts'
+import { type AutomockIntrinsics, type AutomockMode, automock } from './automock.ts'
 
 // biome-ignore lint/suspicious/noExplicitAny: the mocked output is probed through chains of unknown members
 type Bag = Record<string, any>
@@ -366,5 +367,68 @@ describe('automock, deep shape only', () => {
     const key = Symbol('k')
     const out = run({ [key]: () => 1 }, 'deep')
     assert.ok(mocked(out[key as unknown as string]))
+  })
+})
+
+describe('automock of a module another realm evaluated (intrinsics)', () => {
+  // A module evaluated in a vm context, as a test file's modules are at the realm tier.
+  const context = createContext()
+  const realm = runInContext('globalThis', context) as AutomockIntrinsics & Bag
+  const source = runInContext(
+    `({
+      shape: { nested: {}, list: [1, 2], pattern: /x/g, call() { return 1 } },
+      Thing: class Thing { greet() { return 'hi' } },
+    })`,
+    context,
+  ) as Bag
+
+  // A mock's `prototype` its own (jest-mock's), so an instance inherits from the realm's Object.
+  const ownPrototype = { ...neutral, classMockPrototype: 'own' as const }
+
+  for (const shape of ['metadata', 'deep'] as const) {
+    test(`${shape}: the mock's objects, arrays and functions are that realm's`, () => {
+      const registry = createMockRegistry()
+      const out = automock(
+        source,
+        shape,
+        'automock',
+        (options) => createMockFn(ownPrototype, registry, options),
+        realm,
+      ) as Bag
+      assert.ok(out.shape instanceof realm.Object)
+      assert.ok(out.shape.nested instanceof realm.Object)
+      assert.ok(out.shape.list instanceof realm.Array)
+      assert.ok(out.shape.call instanceof realm.Function)
+      assert.ok(mocked(out.shape.call), 'a method is still a mock')
+      assert.equal(out.shape.call(), undefined)
+      assert.deepEqual(out.shape.call.mock.calls, [[]])
+      assert.ok(out.Thing instanceof realm.Function)
+      const instance = new out.Thing()
+      assert.ok(instance instanceof realm.Object)
+      assert.ok(mocked(instance.greet))
+      // The walk stops at that realm's prototypes: none of Object.prototype's methods is a member.
+      assert.equal(Object.hasOwn(out.shape, 'hasOwnProperty'), false)
+      assert.equal(Object.hasOwn(out.shape, 'toString'), false)
+    })
+  }
+
+  test("metadata: a regular expression is that realm's, emptied", () => {
+    const registry = createMockRegistry()
+    const out = automock(
+      source,
+      'metadata',
+      'automock',
+      (options) => createMockFn(neutral, registry, options),
+      realm,
+    ) as Bag
+    assert.ok(out.shape.pattern instanceof realm.RegExp)
+    assert.equal(out.shape.pattern.source, '(?:)')
+  })
+
+  test("without them, the mock is this realm's, as before", () => {
+    const out = run(source, 'metadata')
+    assert.ok(out.shape instanceof Object)
+    assert.equal(out.shape instanceof realm.Object, false)
+    assert.ok(out.shape.call instanceof Function)
   })
 })

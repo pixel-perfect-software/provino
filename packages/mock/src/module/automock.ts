@@ -10,6 +10,7 @@
 // mock, so a call records on both (`protoMethodCalls: 1`). The constructor body never runs.
 import type { ModulePolicy } from '@provino/types'
 import { MockError } from '../errors.ts'
+import { rehomeMockFunction } from '../mock-fn.ts'
 import type { CreateMockOptions, UnknownFunction } from '../types.ts'
 
 /**
@@ -25,11 +26,69 @@ export type AutomockMode = 'automock' | 'autospy'
  */
 export type AutomockMaker = (options: CreateMockOptions) => UnknownFunction
 
+/**
+ * The built-ins an automock is made of when the module it mocks was evaluated in another realm (a
+ * vm context: a test file at the `realm` tier): the context's global satisfies it. Its objects,
+ * arrays, regular expressions and mock functions are then that realm's, and the walk over the
+ * module's values stops at that realm's prototypes, as jest-mock's `ModuleMocker` does with the
+ * environment's global it is given.
+ * @public
+ */
+export interface AutomockIntrinsics {
+  readonly Object: ObjectConstructor
+  readonly Array: ArrayConstructor
+  readonly RegExp: RegExpConstructor
+  readonly Function: FunctionConstructor
+}
+
 type Bag = Record<PropertyKey, unknown>
 
 const OBJECT_PROTOTYPE: object = Object.prototype
 const FUNCTION_PROTOTYPE: object = Function.prototype
 const REGEXP_PROTOTYPE: object = RegExp.prototype
+
+/** Where a walk up a value's prototypes stops: the worker's built-in prototypes, and a realm's. */
+const WORKER_STOPS: ReadonlySet<object> = new Set([
+  OBJECT_PROTOTYPE,
+  FUNCTION_PROTOTYPE,
+  REGEXP_PROTOTYPE,
+])
+
+/** What one automock is built with: the maker, and the realm its values belong to. */
+interface Build {
+  readonly mk: AutomockMaker
+  readonly stops: ReadonlySet<object>
+  readonly intrinsics: AutomockIntrinsics | undefined
+}
+
+function buildFor(mk: AutomockMaker, intrinsics: AutomockIntrinsics | undefined): Build {
+  if (intrinsics === undefined || intrinsics.Object === Object) {
+    return { mk, stops: WORKER_STOPS, intrinsics: undefined }
+  }
+  const realm = intrinsics
+  return {
+    mk: (options) => {
+      const made = mk(options)
+      rehomeMockFunction(made, realm.Function.prototype, realm.Object.prototype)
+      return made
+    },
+    stops: new Set([
+      ...WORKER_STOPS,
+      realm.Object.prototype,
+      realm.Function.prototype,
+      realm.RegExp.prototype,
+    ]),
+    intrinsics: realm,
+  }
+}
+
+function newObject(build: Build): Bag {
+  return build.intrinsics === undefined ? {} : (new build.intrinsics.Object() as Bag)
+}
+
+function newArray(build: Build): unknown[] {
+  return build.intrinsics === undefined ? [] : new build.intrinsics.Array<unknown>()
+}
 
 const FUNCTION_NAME_RESERVED_PATTERN = /[\s!-/:-@[-`{-~]/
 const FUNCTION_NAME_RESERVED_REPLACE = /[\s!-/:-@[-`{-~]/g
@@ -126,15 +185,10 @@ interface Slot {
  * Every own property of `object` and of its prototypes, up to (not including) `Object.prototype`,
  * `Function.prototype` and `RegExp.prototype`. The nearest descriptor wins.
  */
-function collectSlots(object: object, symbols: boolean): Slot[] {
+function collectSlots(object: object, symbols: boolean, stops: ReadonlySet<object>): Slot[] {
   const seen = new Map<string | symbol, Slot>()
   let current: object | null = object
-  while (
-    current !== null &&
-    current !== OBJECT_PROTOTYPE &&
-    current !== FUNCTION_PROTOTYPE &&
-    current !== REGEXP_PROTOTYPE
-  ) {
+  while (current !== null && !stops.has(current)) {
     const keys: Array<string | symbol> = Object.getOwnPropertyNames(current)
     if (symbols) keys.push(...Object.getOwnPropertySymbols(current))
     for (const key of keys) {
@@ -215,9 +269,13 @@ function instanceMethods(
   }
 }
 
-function functionKeys(prototype: object, symbols: boolean): Array<string | symbol> {
+function functionKeys(
+  prototype: object,
+  symbols: boolean,
+  stops: ReadonlySet<object>,
+): Array<string | symbol> {
   const keys: Array<string | symbol> = []
-  for (const { key, descriptor } of collectSlots(prototype, symbols)) {
+  for (const { key, descriptor } of collectSlots(prototype, symbols, stops)) {
     if (key === 'constructor' || descriptor.get !== undefined) continue
     if (typeof descriptor.value === 'function') keys.push(key)
   }
@@ -252,10 +310,10 @@ function metadataType(ref: unknown): MetadataType | null {
 }
 
 /** jest-mock's `_getSlots` (index.ts L557-L599): a getter is not a slot, unless the object is an ES module. */
-function metadataSlots(object: object): string[] {
+function metadataSlots(object: object, stops: ReadonlySet<object>): string[] {
   const esModule = (object as Bag).__esModule
   const slots: string[] = []
-  for (const { key, descriptor } of collectSlots(object, false)) {
+  for (const { key, descriptor } of collectSlots(object, false, stops)) {
     if (typeof key !== 'string' || isReadonlyProp(object, key)) continue
     if (descriptor.get === undefined || esModule) slots.push(key)
   }
@@ -266,11 +324,12 @@ function isMockLike(value: unknown): boolean {
   return typeof value === 'function' && (value as unknown as Bag)._isMockFunction === true
 }
 
-function fromMetadata(root: unknown, mode: AutomockMode, mk: AutomockMaker): unknown {
+function fromMetadata(root: unknown, mode: AutomockMode, build: Build): unknown {
+  const { mk, stops } = build
   const made = new Map<unknown, unknown>()
   const backReferences: Array<() => void> = []
 
-  const build = (value: unknown): { readonly mock: unknown } | null => {
+  const buildValue = (value: unknown): { readonly mock: unknown } | null => {
     const type = metadataType(value)
     if (type === null) return null
     if (type === 'constant' || type === 'collection' || type === 'null' || type === 'undefined') {
@@ -281,10 +340,11 @@ function fromMetadata(root: unknown, mode: AutomockMode, mk: AutomockMaker): unk
     // Filled once the prototype is built, before any instance is made.
     const protoSlots: Array<string | symbol> = []
     const owner: { mock: UnknownFunction | null } = { mock: null }
-    if (type === 'object') mock = {}
-    else if (type === 'array') mock = []
-    else if (type === 'regexp') mock = /(?:)/
-    else {
+    if (type === 'object') mock = newObject(build)
+    else if (type === 'array') mock = newArray(build)
+    else if (type === 'regexp') {
+      mock = build.intrinsics === undefined ? /(?:)/ : new build.intrinsics.RegExp('')
+    } else {
       const original = value as UnknownFunction
       const name = metadataName(original.name)
       const base: CreateMockOptions = name === undefined ? {} : { name }
@@ -306,7 +366,7 @@ function fromMetadata(root: unknown, mode: AutomockMode, mk: AutomockMaker): unk
 
     if (type !== 'array') {
       const source = value as object
-      for (const slot of metadataSlots(source)) {
+      for (const slot of metadataSlots(source, stops)) {
         if (type === 'function' && isMockLike(source) && slot.startsWith('mock')) continue
         const got = read(source, slot)
         if (got === null) continue
@@ -320,7 +380,7 @@ function fromMetadata(root: unknown, mode: AutomockMode, mk: AutomockMaker): unk
           })
           continue
         }
-        const child = build(got.value)
+        const child = buildValue(got.value)
         if (child !== null) assign(mock as object, slot, child.mock)
       }
     }
@@ -329,14 +389,14 @@ function fromMetadata(root: unknown, mode: AutomockMode, mk: AutomockMaker): unk
       const proto = (mock as Bag).prototype
       if (proto !== null && typeof proto === 'object') {
         // The slots are fixed once the prototype is built; `constructor` is the mock itself below.
-        protoSlots.push(...functionKeys(proto, false))
+        protoSlots.push(...functionKeys(proto, false, stops))
         assign(proto, 'constructor', mock)
       }
     }
     return { mock }
   }
 
-  const result = build(root)
+  const result = buildValue(root)
   for (const link of backReferences) link()
   if (result === null) throw new MockError('automock-no-metadata', 'Failed to get mock metadata')
   const mock = result.mock
@@ -354,7 +414,8 @@ function fromMetadata(root: unknown, mode: AutomockMode, mk: AutomockMaker): unk
 
 // ---- the `deep` shape: @vitest/mocker ----
 
-function fromDeep(root: unknown, mode: AutomockMode, mk: AutomockMaker): unknown {
+function fromDeep(root: unknown, mode: AutomockMode, build: Build): unknown {
+  const { mk, stops } = build
   const finalizers: Array<() => void> = []
   const refs = new Map<unknown, unknown>()
 
@@ -363,7 +424,8 @@ function fromDeep(root: unknown, mode: AutomockMode, mk: AutomockMaker): unknown
     const proto: unknown = current.prototype
     const options: CreateMockOptions = name === '' ? {} : { name }
     if (mode === 'autospy') return mk({ ...options, original: current })
-    const members = proto !== null && typeof proto === 'object' ? functionKeys(proto, true) : []
+    const members =
+      proto !== null && typeof proto === 'object' ? functionKeys(proto, true, stops) : []
     if (members.length === 0) return mk(options)
     const owner: { mock: UnknownFunction | null } = { mock: null }
     const made = mk({
@@ -381,7 +443,7 @@ function fromDeep(root: unknown, mode: AutomockMode, mk: AutomockMaker): unknown
 
   const mockPropertiesOf = (container: object, target: object): void => {
     const isModule = tagOf(container) === 'Module' || Boolean((container as Bag).__esModule)
-    for (const { key, descriptor } of collectSlots(container, true)) {
+    for (const { key, descriptor } of collectSlots(container, true, stops)) {
       // Modules define their exports as getters. Those are read, not replaced.
       if (!isModule && descriptor.get !== undefined) {
         try {
@@ -416,17 +478,17 @@ function fromDeep(root: unknown, mode: AutomockMode, mk: AutomockMaker): unknown
 
       const tag = tagOf(value)
       if (Array.isArray(value)) {
-        if (mode === 'automock') assign(target, key, [])
+        if (mode === 'automock') assign(target, key, newArray(build))
         else {
           // The array and each object item are registered before recursing, so a cycle back
           // through them resolves to the copy (upstream overflows the stack; DIVERGENCES).
-          const copies: unknown[] = []
+          const copies: unknown[] = newArray(build)
           refs.set(value, copies)
           for (const item of value as unknown[]) {
             const known = refs.get(item)
             if (known !== undefined) copies.push(known)
             else if (item !== null && typeof item === 'object') {
-              const copy = {}
+              const copy = newObject(build)
               refs.set(item, copy)
               copies.push(copy)
               mockPropertiesOf(item, copy)
@@ -453,7 +515,9 @@ function fromDeep(root: unknown, mode: AutomockMode, mk: AutomockMaker): unknown
           writable: true,
         })
         if (!assign(target, key, namespace)) continue
-      } else if (!assign(target, key, isFunction || mode === 'autospy' ? value : {})) {
+      } else if (
+        !assign(target, key, isFunction || mode === 'autospy' ? value : newObject(build))
+      ) {
         continue
       }
 
@@ -468,9 +532,10 @@ function fromDeep(root: unknown, mode: AutomockMode, mk: AutomockMaker): unknown
   }
 
   if (root === null || (typeof root !== 'object' && typeof root !== 'function')) return root
-  if (Array.isArray(root)) return mode === 'automock' ? [] : root
+  if (Array.isArray(root)) return mode === 'automock' ? newArray(build) : root
   if (isMockLike(root)) return root
-  const mocked: object = typeof root === 'function' ? createMock(root as UnknownFunction) : {}
+  const mocked: object =
+    typeof root === 'function' ? createMock(root as UnknownFunction) : newObject(build)
   refs.set(root, mocked)
   mockPropertiesOf(root, mocked)
   for (const finalize of finalizers) finalize()
@@ -486,7 +551,8 @@ function fromDeep(root: unknown, mode: AutomockMode, mk: AutomockMaker): unknown
  * gets `__esModule`); `deep` is `@vitest/mocker`'s. `autospy` keeps the real behaviour.
  *
  * Throws `MockError` with code `automock-no-metadata` under `metadata` when the root has no
- * metadata, as `getMetadata` returning `null` does.
+ * metadata, as `getMetadata` returning `null` does. With `intrinsics` (a module evaluated in
+ * another realm) the mock is made of that realm's built-ins.
  * @public
  */
 export function automock(
@@ -494,6 +560,8 @@ export function automock(
   shape: ModulePolicy['automockShape'],
   mode: AutomockMode,
   mk: AutomockMaker,
+  intrinsics?: AutomockIntrinsics,
 ): unknown {
-  return shape === 'metadata' ? fromMetadata(value, mode, mk) : fromDeep(value, mode, mk)
+  const build = buildFor(mk, intrinsics)
+  return shape === 'metadata' ? fromMetadata(value, mode, build) : fromDeep(value, mode, build)
 }
