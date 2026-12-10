@@ -8,7 +8,8 @@
 /* eslint-disable unicorn/consistent-function-scoping */
 
 import {equals, iterableEquality} from '@jest/expect-utils';
-import {getType, isPrimitive} from '@jest/get-type';
+import {isPrimitive} from '@jest/get-type';
+import {getType, isInstanceOf} from '../file-realm.ts'; // provino: getType and the Error check see the file realm's built-ins too (realm tier)
 import type {MatcherHintOptions} from 'jest-matcher-utils';
 import {
   DIM_COLOR,
@@ -289,7 +290,7 @@ const isLineDiffableArg = (expected: unknown, received: unknown): boolean => {
     return false;
   }
 
-  if (expected instanceof Error && received instanceof Error) {
+  if (isInstanceOf(expected, 'Error') && isInstanceOf(received, 'Error')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
     return false;
   }
 

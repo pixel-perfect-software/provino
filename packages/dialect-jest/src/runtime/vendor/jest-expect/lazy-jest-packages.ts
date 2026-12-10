@@ -15,6 +15,7 @@ import { createRequire } from 'node:module'
 import type * as MatcherUtils from 'jest-matcher-utils'
 import type * as MessageUtil from 'jest-message-util'
 import type * as JestUtil from 'jest-util'
+import { patchRealmAware } from '../file-realm.ts'
 
 const require = createRequire(import.meta.url)
 
@@ -56,8 +57,25 @@ function once<T>(load: () => T): () => T {
   }
 }
 
+/**
+ * The copies of `@jest/get-type` and `pretty-format` the package at `path` uses, made to see the
+ * file's realm (`../file-realm.ts`), as Jest's own run in the test file's context.
+ */
+function realmAwareFrom(path: string): void {
+  const load = createRequire(path)
+  patchRealmAware((name) => load(name))
+}
+
+/** Where `jest-matcher-utils` resolves `jest-diff`: the copy it and the snapshot printer use. */
+const jestDiffPath = (): string => resolveFrom(matcherUtilsPath, 'jest-diff')
+
 /** The real `jest-matcher-utils`. */
-const matcherUtils: () => typeof MatcherUtils = once(() => require('jest-matcher-utils'))
+const matcherUtils: () => typeof MatcherUtils = once(() => {
+  const loaded = require('jest-matcher-utils') as typeof MatcherUtils
+  realmAwareFrom(matcherUtilsPath)
+  realmAwareFrom(jestDiffPath())
+  return loaded
+})
 
 /** The real `jest-message-util`. */
 const messageUtil: () => typeof MessageUtil = once(() => require('jest-message-util'))
@@ -136,7 +154,11 @@ interface JestDiff {
  * copy its own `diff` prints with, and no dependency of our own to name.
  * @internal
  */
-export const jestDiff: () => JestDiff = once(() => require(resolveFrom(matcherUtilsPath, 'jest-diff')))
+export const jestDiff: () => JestDiff = once(() => {
+  const path = jestDiffPath()
+  realmAwareFrom(path)
+  return require(path) as JestDiff
+})
 
 /** The Chalk `jest-matcher-utils` colours with (its path is resolved above), loaded on first use. */
 const chalkOfMatcherUtilsInstance: () => {

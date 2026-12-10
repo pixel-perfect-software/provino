@@ -7,8 +7,11 @@
 // call made after that, from a hook or a test, moves the symbol and not the state. The state is the
 // mirror's (`createState`), one per file, and only `testTimeout` is filled in beyond circus's
 // defaults. A native run pays nothing: only the Jest dialect's module scope calls `installJestState`.
+// "The global" is the file's (`fileGlobal`): the worker's, or at the `realm` tier the file's own
+// context, where jest-runtime writes the symbol and circus leaves its state.
 import type { GlobalsHost } from '@provino/types'
 import { type CircusState, createState } from './circus-mirror.ts'
+import { fileGlobal } from './vendor/file-realm.ts'
 
 /** The registered symbol `jest.setTimeout` writes. */
 export const TEST_TIMEOUT_SYMBOL: unique symbol = Symbol.for('TEST_TIMEOUT_SYMBOL')
@@ -49,7 +52,7 @@ function keyOf(host: TimeoutSymbolsHost): object {
 }
 
 function symbolValue(): number | undefined {
-  const value: unknown = Reflect.get(globalThis, TEST_TIMEOUT_SYMBOL)
+  const value: unknown = Reflect.get(fileGlobal(), TEST_TIMEOUT_SYMBOL)
   return typeof value === 'number' ? value : undefined
 }
 
@@ -89,13 +92,14 @@ function entryFor(host: TimeoutSymbolsHost): Entry {
 }
 
 /**
- * Puts circus's state on the worker's global under its own symbol, one state per file (the file's
- * registry says which). Called once, as the worker boots, so the property is part of the baseline
- * the environment's restore keeps.
+ * Puts circus's state on `target` under its own symbol, one state per file (the file's registry
+ * says which). Called once on the worker's global, as the worker boots, so the property is part of
+ * the baseline the environment's restore keeps; and at the `realm` tier on each file's own global,
+ * before the file runs.
  */
-export function installJestState(host: TimeoutSymbolsHost): void {
+export function installJestState(host: TimeoutSymbolsHost, target: object = globalThis): void {
   installed.add(host)
-  Object.defineProperty(globalThis, JEST_STATE_SYMBOL, {
+  Object.defineProperty(target, JEST_STATE_SYMBOL, {
     get: () => entryFor(host).state,
     set(value: CircusState) {
       entries.set(keyOf(host), { state: value, latched: undefined, read: () => value.testTimeout })
@@ -112,5 +116,5 @@ export function installJestState(host: TimeoutSymbolsHost): void {
  */
 export function noteTimeout(host: TimeoutSymbolsHost, timeout: number): void {
   if (installed.has(host) && host.runStarted?.() === true) entryFor(host).read()
-  Reflect.set(globalThis, TEST_TIMEOUT_SYMBOL, timeout)
+  Reflect.set(fileGlobal(), TEST_TIMEOUT_SYMBOL, timeout)
 }

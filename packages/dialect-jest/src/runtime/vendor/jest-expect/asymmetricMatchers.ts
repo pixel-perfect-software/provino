@@ -13,6 +13,7 @@ import {
   iterableEquality,
   subsetEquality,
 } from '@jest/expect-utils';
+import {isInstanceOf, isIntrinsic} from '../file-realm.ts'; // provino: checks against the file realm's built-ins too (realm tier)
 import {lazyUtils, pluralize} from './lazy-jest-packages.ts'; // provino: loaded on first use (T7.12), same package and version: see ./lazy-jest-packages.ts
 import {getCustomEqualityTesters, getState} from './jestMatchersObject.ts'; // provino: .ts extension (Node ESM)
 import type {
@@ -96,41 +97,41 @@ class Any extends AsymmetricMatcher<any> {
   }
 
   asymmetricMatch(other: unknown): boolean { // provino: return type (isolatedDeclarations)
-    if (this.sample === String) {
+    if (isIntrinsic(this.sample, 'String')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'string' || other instanceof String;
+      return typeof other === 'string' || isInstanceOf(other, 'String'); // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
     }
 
-    if (this.sample === Number) {
+    if (isIntrinsic(this.sample, 'Number')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'number' || other instanceof Number;
+      return typeof other === 'number' || isInstanceOf(other, 'Number'); // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
     }
 
-    if (this.sample === Function) {
+    if (isIntrinsic(this.sample, 'Function')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'function' || other instanceof Function;
+      return typeof other === 'function' || isInstanceOf(other, 'Function'); // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
     }
 
-    if (this.sample === Boolean) {
+    if (isIntrinsic(this.sample, 'Boolean')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'boolean' || other instanceof Boolean;
+      return typeof other === 'boolean' || isInstanceOf(other, 'Boolean'); // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
     }
 
-    if (this.sample === BigInt) {
+    if (isIntrinsic(this.sample, 'BigInt')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'bigint' || other instanceof BigInt;
+      return typeof other === 'bigint' || isInstanceOf(other, 'BigInt'); // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
     }
 
-    if (this.sample === Symbol) {
+    if (isIntrinsic(this.sample, 'Symbol')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       // eslint-disable-next-line unicorn/no-instanceof-builtins
-      return typeof other === 'symbol' || other instanceof Symbol;
+      return typeof other === 'symbol' || isInstanceOf(other, 'Symbol'); // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
     }
 
-    if (this.sample === Object) {
+    if (isIntrinsic(this.sample, 'Object')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return typeof other === 'object';
     }
 
-    if (this.sample === Array) {
+    if (isIntrinsic(this.sample, 'Array')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return Array.isArray(other);
     }
 
@@ -142,27 +143,27 @@ class Any extends AsymmetricMatcher<any> {
   }
 
   override getExpectedType(): string { // provino: return type (isolatedDeclarations)
-    if (this.sample === String) {
+    if (isIntrinsic(this.sample, 'String')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return 'string';
     }
 
-    if (this.sample === Number) {
+    if (isIntrinsic(this.sample, 'Number')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return 'number';
     }
 
-    if (this.sample === Function) {
+    if (isIntrinsic(this.sample, 'Function')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return 'function';
     }
 
-    if (this.sample === Object) {
+    if (isIntrinsic(this.sample, 'Object')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return 'object';
     }
 
-    if (this.sample === Boolean) {
+    if (isIntrinsic(this.sample, 'Boolean')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return 'boolean';
     }
 
-    if (this.sample === Array) {
+    if (isIntrinsic(this.sample, 'Array')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return 'array';
     }
 

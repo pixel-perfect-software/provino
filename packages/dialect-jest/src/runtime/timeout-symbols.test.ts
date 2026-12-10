@@ -1,3 +1,4 @@
+import { createContext, runInContext } from 'node:vm'
 import { createMockRegistry } from '@provino/mock'
 import { resolvePolicy } from '@provino/policy'
 import { afterEach, describe, expect, it } from 'provino'
@@ -11,6 +12,7 @@ import {
   TEST_TIMEOUT_SYMBOL,
   type TimeoutSymbolsHost,
 } from './timeout-symbols.ts'
+import { useFileRealm } from './vendor/file-realm.ts'
 
 /** A host with one registry per "file" and a flag for circus's `run_start`. */
 function fakeHost(testTimeoutMs?: number): {
@@ -167,5 +169,24 @@ describe('jestModuleScope and the state symbol', () => {
   it('defines none for a runner that applies no per-call timeouts', () => {
     jestModuleScope(hostWith('ignore'))
     expect(Object.getOwnPropertySymbols(globalThis)).not.toContain(JEST_STATE_SYMBOL)
+  })
+})
+
+describe('at the realm tier: the file context is the global', () => {
+  afterEach(() => {
+    useFileRealm({})
+  })
+
+  it("puts the state on the file's own global and writes the symbol there", () => {
+    const realm = runInContext('globalThis', createContext()) as typeof globalThis
+    const { host } = fakeHost(7000)
+    useFileRealm({ fileRealm: () => realm })
+    installJestState(host, realm)
+    expect((Reflect.get(realm, JEST_STATE_SYMBOL) as { testTimeout: number }).testTimeout).toBe(
+      7000,
+    )
+    noteTimeout(host, 12345)
+    expect(Reflect.get(realm, TEST_TIMEOUT_SYMBOL)).toBe(12345)
+    expect(Reflect.get(globalThis, TEST_TIMEOUT_SYMBOL)).toBeUndefined()
   })
 })

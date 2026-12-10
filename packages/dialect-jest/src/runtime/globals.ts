@@ -35,6 +35,7 @@ import type {
 } from '@provino/types'
 import { installExtractExpectedAssertionsErrors } from './expect-extract.ts'
 import { installJestState, noteTimeout } from './timeout-symbols.ts'
+import { fileGlobal, useFileRealm } from './vendor/file-realm.ts'
 import { installWindowTimers } from './window-timers.ts'
 
 /**
@@ -55,6 +56,17 @@ export interface JestGlobalsHost extends GlobalsHost {
   timers(): FakeClock
   /** The `timers` slice of the policy: what the timer members follow. */
   readonly timersPolicy: TimersPolicy
+  /**
+   * The file's own global when the worker runs files at the `realm` tier (a vm context, as Jest's
+   * test files run in), else `null`: where `jest` reads and writes "the global", and whose
+   * built-ins the matchers also accept. Absent on a host with no tiers.
+   */
+  fileRealm?(): typeof globalThis | null
+  /**
+   * Hears each `realm` file's global once its environment is set up, before its setup files: what
+   * jest-runtime and jest-circus do to a test's context before it runs. Absent on a host with no tiers.
+   */
+  onFileRealm?(listener: (global: typeof globalThis) => void): void
 }
 
 /**
@@ -368,17 +380,17 @@ function jestDefaultRetry(numRetries: number, options: JestRetryOptions | undefi
  * these are for code outside the runner that reads them: jest-image-snapshot 6.5.2 reads
  * `Symbol.for('RETRY_TIMES')` (`parseInt(..., 10) || 0`) to refuse a retried image with no
  * `customSnapshotIdentifier` and to count a mismatch once (`ecosystem/image-snapshot-retry`).
- * They go on the worker's `globalThis`, which is the global a test file's code runs in: the node
- * and jsdom environments and the Jest environment adapter all populate it and hand it back as
- * their `global`, and no isolation tier built gives a file a realm of its own (`realm` is T2.8's,
- * which would need the host's global here). The environment's restore removes them when the file
- * ends, as it removes any key a file added.
+ * They go on the global a test file's code runs on: the worker's `globalThis` at the `none` and
+ * `registry` tiers (the node and jsdom environments and the Jest environment adapter all populate
+ * it and hand it back as their `global`, and its restore removes them when the file ends, as it
+ * removes any key a file added), the file's own context at the `realm` tier (`fileGlobal`).
  */
 function publishRetryGlobals(numRetries: number, options: JestRetryOptions | undefined): void {
-  Reflect.set(globalThis, Symbol.for('RETRY_TIMES'), numRetries)
-  Reflect.set(globalThis, Symbol.for('LOG_ERRORS_BEFORE_RETRY'), options?.logErrorsBeforeRetry)
-  Reflect.set(globalThis, Symbol.for('WAIT_BEFORE_RETRY'), options?.waitBeforeRetry)
-  Reflect.set(globalThis, Symbol.for('RETRY_IMMEDIATELY'), options?.retryImmediately)
+  const global = fileGlobal()
+  Reflect.set(global, Symbol.for('RETRY_TIMES'), numRetries)
+  Reflect.set(global, Symbol.for('LOG_ERRORS_BEFORE_RETRY'), options?.logErrorsBeforeRetry)
+  Reflect.set(global, Symbol.for('WAIT_BEFORE_RETRY'), options?.waitBeforeRetry)
+  Reflect.set(global, Symbol.for('RETRY_IMMEDIATELY'), options?.retryImmediately)
 }
 
 /** `jest`'s timer members over the clock of the file running now. */
@@ -459,7 +471,7 @@ function sharedMembers<J>(
       host.registry().resetModules()
       // jest-runtime 30.5.2 `index.js` `resetModules`: after the registries, `clearMocksOnScope(global)`,
       // then the legacy fake timers' `clearAllTimers()` (recorded: `facade/reset-modules-*`).
-      clearMocksOnScope(host, globalThis)
+      clearMocksOnScope(host, fileGlobal())
       host.timers().madeLegacy()?.clearAll()
       // jest-runtime 30.5.2 `JestGlobals.ts` L263-L266 returns `jestObject` (recorded: `policy/jest-object-returns`)
       return self()
@@ -710,9 +722,25 @@ export function jestModuleScope(
   // `expect.extractExpectedAssertionsErrors` is on the `expect` the globals and `@jest/expect`
   // share; set now, before the worker's registry snapshot, so a file's restore keeps it.
   installExtractExpectedAssertionsErrors(host.expect)
+  // The file's realm (`./vendor/file-realm.ts`): what the matchers check a value's built-ins against,
+  // and where `jest` finds the global, at the `realm` tier.
+  useFileRealm(host)
   // circus's state on the global, as `jestAdapterInit` leaves it for each file (a runner with no
   // per-call timeouts, jest-light-runner, has no circus).
-  if (host.perCallTimeouts !== 'ignore') installJestState(host)
+  const circus = host.perCallTimeouts !== 'ignore'
+  if (circus) installJestState(host)
+  // At the `realm` tier each file's global is a context of its own, which the two lines above never
+  // reach: what jest-runtime and jest-circus do to a test's context before the file runs is done
+  // there. jest-runtime 30.5.2's constructor ends with `this.resetModules()` (`build/index.js`
+  // L4911), whose `clearMocksOnScope(this._environment.global)` (L5161) reads every enumerable own
+  // key of the global (jest-mock 30.5.2 `build/index.js` L856-L857): each lazy getter
+  // jest-environment-node put there for a Node global (`crypto`, `fetch`, `navigator`,
+  // `structuredClone`, the timers) becomes a data property before the test reads it
+  // (`realm/node-context-globals`).
+  host.onFileRealm?.((global) => {
+    if (circus) installJestState(host, global)
+    clearMocksOnScope(host, global)
+  })
   // One record of isolating registries for every module's `jest`, apart from the global's: the
   // file's module-mock registry refuses a nested isolation between the two (`nested-isolation`).
   const isolating: Isolating = new WeakSet()

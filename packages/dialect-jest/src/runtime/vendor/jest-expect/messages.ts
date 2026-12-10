@@ -9,7 +9,7 @@
 // provino: the text expect/src/index.ts and jestMatchersObject.ts print for failures that are
 // not a matcher's, as functions the engine calls. Each expression is Jest's, with the line it
 // comes from.
-import {getType} from '@jest/get-type';
+import {getType} from '../file-realm.ts'; // provino: getType sees the file realm's built-ins too (realm tier)
 import {matcherUtilsNamespace as matcherUtils} from './lazy-jest-packages.ts'; // provino: loaded on first use (T7.12), same package and version: see ./lazy-jest-packages.ts
 
 type Call = {

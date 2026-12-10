@@ -7,6 +7,7 @@
  */
 
 import {isError} from '@jest/expect-utils';
+import {isInstanceOf} from '../file-realm.ts'; // provino: checks against the file realm's built-ins too (realm tier)
 import type {MatcherHintOptions} from 'jest-matcher-utils';
 import {
   EXPECTED_COLOR,
@@ -227,7 +228,7 @@ const toThrowExpectedObject = (
   const expectedMessageAndCause = createMessageAndCause(expected);
   const thrownMessageAndCause =
     thrown === null ? null : createMessageAndCause(thrown.value);
-  const isCompareErrorInstance = thrown?.isError && expected instanceof Error;
+  const isCompareErrorInstance = thrown?.isError && isInstanceOf(expected, 'Error'); // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
   const isExpectedCustomErrorInstance =
     expected.constructor.name !== Error.name;
 
@@ -427,7 +428,7 @@ const formatReceived = (
           )
         }\n`;
       }
-    } else if (expected instanceof RegExp) {
+    } else if (isInstanceOf(expected, 'RegExp')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return `${
         label +
         printReceivedStringContainExpectedResult(
@@ -464,7 +465,7 @@ const formatStack = (thrown: Thrown | null) => {
     const options = {
       noStackTrace: false,
     };
-    if (thrown.value instanceof AggregateError) {
+    if (isInstanceOf(thrown.value, 'AggregateError')) { // provino: the file realm's built-in too (realm tier): see ../file-realm.ts
       return formatExecError(thrown.value, config, options);
     } else {
       return formatStackTrace(
