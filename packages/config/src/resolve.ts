@@ -12,6 +12,7 @@ import type {
   ConfigResolve,
   ConfigTimeouts,
   Dialect,
+  EnvironmentRealm,
   EnvironmentRef,
   IsolationTier,
   JsonValue,
@@ -64,9 +65,21 @@ export interface ResolveProjectOptions {
    * is `CONFIG_LOAD_FAILED`, the same error for each project that needed it.
    */
   readonly loadDialects?: () => Promise<readonly Dialect[]>
-  /** Each environment by name, as an absolute ref the worker can import. */
+  /**
+   * Each environment by name, as an absolute ref the worker can import, with the realms it runs
+   * in when the caller knows them without importing it (`Environment.realms`): a project at the
+   * isolation tier `realm` whose environment lists no `context` is then refused at load
+   * (`CONFIG_UNSUPPORTED`). Without them the worker refuses it as it boots.
+   */
   readonly environments: Readonly<
-    Record<string, { readonly module: string; readonly export: string }>
+    Record<
+      string,
+      {
+        readonly module: string
+        readonly export: string
+        readonly realms?: readonly EnvironmentRealm[] | undefined
+      }
+    >
   >
   /** Whether this is a CI run (`allowOnly: 'not-in-ci'`). */
   readonly ci: boolean
@@ -704,6 +717,18 @@ async function finishProject(
     input.isolation ??
     entry(isolationDefault.byEnvironment, environment) ??
     isolationDefault.default
+  // A file's vm context is its environment's to make: one that runs only in the worker's realm
+  // (a native jsdom or happy-dom) would fail every worker as it boots.
+  if (
+    isolation === 'realm' &&
+    environmentRef.realms !== undefined &&
+    !environmentRef.realms.includes('context')
+  ) {
+    throw new ConfigError(
+      'CONFIG_UNSUPPORTED',
+      `the environment "${environment}" can't run at the isolation tier "realm": it runs in the worker's realm only, and the tier runs each file in a vm context its environment makes`,
+    )
+  }
 
   const globalsFactory = policy.core.injectGlobals
     ? (dialect?.globals?.factory ?? native?.globals ?? null)

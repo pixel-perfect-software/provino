@@ -714,6 +714,49 @@ describe('resolveProject', () => {
       assert.equal(named.isolation, 'registry')
     })
 
+    test('refuses the realm tier at load for an environment that lists no context realm', async () => {
+      const options = {
+        environments: {
+          node: { ...NODE_ENV, realms: ['worker', 'context'] as const },
+          dom: { ...DOM_ENV, realms: ['worker'] as const },
+        },
+      }
+      const error = await rejectsWith(
+        resolveWith({ environment: 'dom' as never, isolation: 'realm' }, options),
+        'CONFIG_UNSUPPORTED',
+      )
+      assert.match(error.message, /environment "dom".*isolation tier "realm"/)
+      // A policy default that derives the tier is refused the same way.
+      const realmDefault = defineDialect({
+        name: 'realm-everywhere',
+        version: '1',
+        policy: { orchestrator: { isolationDefault: { default: 'realm' } } },
+      })
+      await rejectsWith(
+        resolveWith(
+          { dialect: 'realm-everywhere' as never, environment: 'dom' as never },
+          { ...options, dialects: [realmDefault] },
+        ),
+        'CONFIG_UNSUPPORTED',
+      )
+      // One that lists it resolves; so does one whose realms the caller doesn't know.
+      assert.equal(
+        (await resolveWith({ environment: 'node' as never, isolation: 'realm' }, options))
+          .isolation,
+        'realm',
+      )
+      assert.equal(
+        (await resolveWith({ environment: 'dom' as never, isolation: 'realm' })).isolation,
+        'realm',
+      )
+      // Another tier never asks.
+      assert.equal(
+        (await resolveWith({ environment: 'dom' as never, isolation: 'registry' }, options))
+          .isolation,
+        'registry',
+      )
+    })
+
     test('doesn’t take an inherited property of byEnvironment for an entry', async () => {
       const project = await resolveWith(
         { environment: 'constructor' as never },

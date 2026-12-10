@@ -2,16 +2,21 @@ import { nativeHoistPolicy } from '@provino/policy'
 import type {
   BuiltinEnvironmentName,
   Dialect,
+  EnvironmentRealm,
   EnvironmentRef,
   NativeRuntimeRefs,
 } from '@provino/types'
 import { addOnFailure, addOnSpecifier } from './add-on.ts'
 
 /**
- * Where a worker finds an environment: an `EnvironmentRef` without the options a project adds.
+ * Where a worker finds an environment: an `EnvironmentRef` without the options a project adds,
+ * and, for one `provino` ships, the realms it runs in (its `Environment.realms`, written here so
+ * config can refuse the isolation tier `realm` for it without importing it).
  * @internal
  */
-export type EnvironmentModule = Omit<EnvironmentRef, 'options'>
+export type EnvironmentModule = Omit<EnvironmentRef, 'options'> & {
+  readonly realms?: readonly EnvironmentRealm[]
+}
 
 /**
  * The Node environment, which every project may name.
@@ -20,6 +25,7 @@ export type EnvironmentModule = Omit<EnvironmentRef, 'options'>
 export const NODE_ENVIRONMENT: EnvironmentModule = {
   module: import.meta.resolve('@provino/env-node'),
   export: 'nodeEnvironment',
+  realms: ['worker', 'context'],
 }
 
 /**
@@ -28,11 +34,16 @@ export const NODE_ENVIRONMENT: EnvironmentModule = {
  */
 export const ENVIRONMENTS: Readonly<Record<BuiltinEnvironmentName, EnvironmentModule>> = {
   node: NODE_ENVIRONMENT,
-  jsdom: { module: import.meta.resolve('@provino/env-jsdom'), export: 'jsdomEnvironment' },
+  jsdom: {
+    module: import.meta.resolve('@provino/env-jsdom'),
+    export: 'jsdomEnvironment',
+    realms: ['worker'],
+  },
   // Opt-in (D232): a native project names it; jsdom stays the default DOM.
   'happy-dom': {
     module: import.meta.resolve('@provino/env-happy-dom'),
     export: 'happyDomEnvironment',
+    realms: ['worker'],
   },
 }
 
