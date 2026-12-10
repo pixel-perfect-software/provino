@@ -109,4 +109,30 @@ describe('the adapter at the realm tier', () => {
     )
     expect(calls).toEqual(['setup', 'teardown'])
   })
+
+  it("a class that logs through this.global.console in setup() writes to the file's console, as jest-runner sets it first", async () => {
+    const lines: string[] = []
+    const fileConsole = { log: (line: string) => lines.push(line) } as unknown as Console
+    class LogsInSetup {
+      readonly global: { console?: Console } = {}
+      readonly context = {}
+      getVmContext(): object {
+        return this.context
+      }
+      async setup(): Promise<void> {
+        this.global.console?.log('set up')
+      }
+      async teardown(): Promise<void> {}
+    }
+    const environment = fromJestEnvironment(LogsInSetup as never)
+    const context = {
+      ...setupContext('logs.test.js'),
+      realm: 'context',
+      console: fileConsole,
+    } as const
+    const instance = await environment.setup(context, undefined)
+    expect(lines).toEqual(['set up'])
+    expect(Reflect.get(instance.global, 'console')).toBe(fileConsole)
+    await instance.teardown()
+  })
 })
