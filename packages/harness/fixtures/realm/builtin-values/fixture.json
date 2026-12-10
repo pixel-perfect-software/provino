@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file: whether what Node's builtins and Node's globals return are the test's classes. Builtins load in the main context, so an `fs` error, an `EventEmitter` and a `path.parse` result are that context's; `structuredClone` is the main context's function; `TextEncoder` and `Buffer` give the shared `Uint8Array` (`builtin-values.txt`). Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:builtin-values.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● "
+  }
+}

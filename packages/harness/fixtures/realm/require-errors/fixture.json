@@ -1,0 +1,22 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file: what a failed `require` throws, as the test sees it (`require-errors.txt`): a module that does not exist and a TypeScript file the transformer can't parse (written by the fixture's `files`, so the checkout holds no broken source). For each: `instanceof Error`, `instanceof SyntaxError`, its `name`, its `code`, and whether its constructor is the test's `Error`. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "files": {
+    "jest": {
+      "broken.ts": "export const broken = ;\n"
+    }
+  },
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:require-errors.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● "
+  }
+}

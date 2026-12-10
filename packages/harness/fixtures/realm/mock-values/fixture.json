@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file: whether a mock function's records are the test's `Array` and `Object`. `mock-values.txt`: `mock.calls`, a call, `mock.results`, a result, `mock.contexts`, `mock.instances` and `mock` itself; a spy as a `Function`; and whether `toStrictEqual(fn.mock.calls, [[1]])` passes. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:mock-values.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● "
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "realm/require-errors",
+  "files": [
+    {
+      "file": "require-errors.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "require-errors.test.ts",
+            "path": [
+              "reads what a failed require throws (require-errors.txt)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 35,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "Test Suites: 1 passed, 1 total\nTests:       1 passed, 1 total",
+    "files": {
+      "require-errors.txt": "a missing module: Error false, SyntaxError false, name Error, code MODULE_NOT_FOUND, constructor is Error false\na file that does not parse: Error false, SyntaxError false, name SyntaxError, code ERR_INVALID_TYPESCRIPT_SYNTAX, constructor is Error false\n"
+    }
+  }
+}

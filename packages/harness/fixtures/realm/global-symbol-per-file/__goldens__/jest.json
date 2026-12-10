@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "realm/global-symbol-per-file",
+  "files": [
+    {
+      "file": "first.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "first.test.ts",
+            "path": [
+              "reads, then sets, a Symbol.for key of the global (first.txt)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 1
+          }
+        }
+      ]
+    },
+    {
+      "file": "second.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "second.test.ts",
+            "path": [
+              "reads, then sets, a Symbol.for key of the global (second.txt)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 22,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "Test Suites: 2 passed, 2 total\nTests:       2 passed, 2 total",
+    "files": {
+      "first.txt": "another file's value under the key: false\nSymbol.for is one registry with the main context: true\n",
+      "second.txt": "another file's value under the key: false\nSymbol.for is one registry with the main context: true\n"
+    }
+  }
+}

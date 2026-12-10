@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "realm/json-values",
+  "files": [
+    {
+      "file": "json-values.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "json-values.test.ts",
+            "path": [
+              "reads a required JSON module (json-values.txt)"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 0,
+          "location": {
+            "line": 15,
+            "column": 1
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "stderr": "Test Suites: 1 passed, 1 total\nTests:       1 passed, 1 total",
+    "files": {
+      "json-values.txt": "the module is an Object: true\nan array in it is an Array: true\nan object in it is an Object: true\nits prototype is the test's Object.prototype: true\n"
+    }
+  }
+}
