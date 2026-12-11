@@ -16,6 +16,7 @@ import {
 import {intrinsicNameOf, isInstanceOf} from '../file-realm.ts'; // provino: realm tier (patch 8)
 import {lazyUtils, pluralize} from './lazy-jest-packages.ts'; // provino: loaded on first use (T7.12), same package and version: see ./lazy-jest-packages.ts
 import {getCustomEqualityTesters, getState} from './jestMatchersObject.ts'; // provino: .ts extension (Node ESM)
+import {fileGlobal} from '../file-realm.ts'; // provino: realm tier (patch 8)
 import type {
   AsymmetricMatcher as AsymmetricMatcherInterface,
   MatcherContext,
@@ -328,7 +329,7 @@ class StringMatching extends AsymmetricMatcher<RegExp> {
     if (!isA('String', sample) && !isA('RegExp', sample)) {
       throw new Error('Expected is not a String or a RegExp');
     }
-    super(new RegExp(sample), inverse);
+    super(new (fileGlobal().RegExp)(sample), inverse); // provino: realm tier (patch 8)
   }
 
   asymmetricMatch(other: unknown): boolean { // provino: return type (isolatedDeclarations)

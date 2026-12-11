@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`, `--ci=false`), one file of two tests that each write a snapshot: the second calls `clear` on `expect.getState().snapshotState` with a test the state took no snapshot for, as jest-circus 30.5 does for each test of a describe block it retries. `snapshot-state-clear.txt`: `clear` is a function, the call returns, and the four counts are the same before and after it; the run writes both snapshots. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr", "--ci=false"]
+    },
+    "capture": ["exitCode", "stderr", "file:snapshot-state-clear.txt"],
+    "keepLines": "^(Tests|Test Suites|Snapshots):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

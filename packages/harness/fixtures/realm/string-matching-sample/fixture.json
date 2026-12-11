@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), one file: the regular expression `expect.stringMatching` keeps as its `sample`, from a RegExp and from a string. `string-matching-sample.txt`: each is an instance of the test's own `RegExp`, its constructor is the test's `RegExp` (`new RegExp(sample)` in the file's context), and a copy that keeps the test's own built-ins (as jest-matcher-utils' `deepCyclicCopyReplaceable` does in a diff) keeps it a regular expression. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr", "file:string-matching-sample.txt"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |getVmContext"
+  }
+}

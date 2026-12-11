@@ -47,6 +47,8 @@ const PASSING: readonly (readonly [id: string, declared: Record<string, Declared
   ['realm/global-symbol-per-file', {}],
   ['realm/vm-wasm-table', {}],
   ['realm/node-teardown-globals', {}],
+  ['realm/string-matching-sample', {}],
+  ['realm/snapshot-state-clear', {}],
 ]
 
 /** `realm/no-vm-context`: a custom environment class with no `getVmContext`. */

@@ -6,7 +6,9 @@
 //   reads `_updateSnapshot`, and writes the four counts back (`merge(state, { added: added + 1 })`);
 // - a custom matcher calls jest-snapshot's own matchers on it, as Jest documents
 //   (`toMatchSnapshot.call(this, received, hint)`), which call `match`, `fail`, and read `expand`,
-//   `snapshotFormat` and `snapshotPath` (index.ts `_toMatchSnapshot`, `_toThrowErrorMatchingSnapshot`).
+//   `snapshotFormat` and `snapshotPath` (index.ts `_toMatchSnapshot`, `_toThrowErrorMatchingSnapshot`);
+// - jest-circus 30.5 calls `clear(test)` on the matcher state's `snapshotState` for each test of a
+//   describe block it retries (run.ts), which a project that runs circus inside a test reaches.
 // The view gives every public member of Jest's state a matcher can use over Provino's state, so a
 // count written or a snapshot taken through it is the one the file's report and the Snapshot
 // Summary add up, and a snapshot taken through it belongs to the running test attempt, which a
@@ -79,6 +81,12 @@ export interface JestSnapshotStateView {
   getUncheckedCount(): number
   /** The keys of those snapshots. */
   getUncheckedKeys(): string[]
+  /**
+   * Takes back what a test did to the file's snapshots. Nothing is recorded against a test passed
+   * here, so nothing is taken back, as Jest's state does for a test it took no snapshot for; a
+   * retried test's snapshots are taken back by the runner.
+   */
+  clear(testIdentity?: object): void
 }
 
 /**
@@ -160,5 +168,12 @@ export function jestSnapshotStateView(state: SnapshotViewSource): JestSnapshotSt
     getUncheckedKeys() {
       return state.getUncheckedKeys()
     },
+    // jest-snapshot's `clear(testIdentity)` (State.ts L235-L294) takes back what its state recorded
+    // against that test. The view records nothing against a Jest test: `match` and `fail` record
+    // against the running attempt (`currentTestId`), and the runner takes a retried attempt back
+    // by its id. So every test passed here is one with no record, for which Jest's state returns
+    // at once (L250-L253). The form with no test, jest-snapshot's whole-file reset that no Jest 30
+    // caller uses, does nothing either: the file's counts and snapshots are the runner's.
+    clear() {},
   }
 }

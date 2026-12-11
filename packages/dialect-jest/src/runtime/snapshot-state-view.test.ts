@@ -34,8 +34,6 @@ const jestSnapshot = requireFromJest('jest-snapshot') as {
 const NOT_CARRIED: Readonly<Record<string, string>> = {
   constructor: 'not a member a matcher uses',
   save: 'the runner saves at the end of the file (`finish`); a matcher saving mid-file would write a half-checked file',
-  clear:
-    "the runner takes a retried attempt back itself (`clearTest`, by the test's id), and what a matcher takes through `match` and `fail` is the attempt's (`currentTestId`): a matcher clearing would take back its own test's other snapshots mid-attempt",
   removeUncheckedKeys: 'the runner removes obsolete snapshots at the end of the file',
   _dirty: 'private: whether the file must be written',
   _snapshotData: "private: the file's stored snapshots, which `match` reads",
@@ -327,6 +325,21 @@ describe('jestSnapshotStateView', () => {
     ])
     assert.equal(view.getUncheckedCount(), 3)
     assert.deepEqual(view.getUncheckedKeys(), ['old 1', 'old 2', 'old 3'])
+  })
+
+  // jest-circus 30.5 calls `clear(test)` for each test of a describe block it retries (run.ts);
+  // the view records nothing against a Jest test, so there is nothing to take back
+  // (`realm/snapshot-state-clear`, held by `provino`'s `jest-realm.test.ts`).
+  test('clear takes nothing back: no snapshot is recorded against a Jest test', () => {
+    const { state, calls } = source()
+    state.added = 1
+    state.liveCounters.set('t', 1)
+    const view = jestSnapshotStateView(state)
+    view.clear({ name: 't' })
+    view.clear()
+    assert.deepEqual(calls, [])
+    assert.deepEqual([state.added, state.matched, state.unmatched, state.updated], [1, 0, 0, 0])
+    assert.deepEqual([...state.liveCounters], [['t', 1]])
   })
 
   test('_counters, _updateSnapshot, snapshotFormat and snapshotPath can`t be replaced', () => {
