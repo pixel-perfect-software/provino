@@ -16,6 +16,12 @@ import { wallStats } from './stats.ts'
 
 const APP: readonly KillCheckSuite[] = [{ name: 'app-500' }]
 
+// R6's list with the five corpus suites pending, as a run that can reach only the synthetic ones
+// would list them: how the gate treats a pending suite is held here.
+const WITH_PENDING: readonly KillCheckSuite[] = R6_SUITES.map((suite) =>
+  suite.source === 'corpus' ? { ...suite, pending: 'corpus repo: not installed here' } : suite,
+)
+
 type Wall = number | readonly number[]
 
 interface Walls {
@@ -140,14 +146,29 @@ test('the criterion is D5 and R2, as fixed numbers', () => {
       'styled-components',
     ],
   )
+  assert.ok(
+    R6_SUITES.every((suite) => suite.pending === undefined),
+    'every suite is measured',
+  )
   assert.deepEqual(
-    R6_SUITES.filter((suite) => suite.pending === undefined).map((suite) => suite.name),
-    ['app-500', 'mock-heavy-500'],
+    R6_SUITES.filter((suite) => suite.source === 'corpus').map((suite) => suite.name),
+    ['jest-extended', 'react-hook-form', 'mobx', 'swr', 'styled-components'],
   )
 })
 
-test('passing synthetic suites are GO, provisional because five suites are pending', () => {
+test('the synthetic suites alone are NO-GO now that the five corpus suites are measured: no result never passes', () => {
   const verdict = verdictOf(passingSynthetic(), { suites: R6_SUITES, parity: SYNTHETIC_PARITY })
+  assert.equal(verdict.outcome, 'NO-GO')
+  assert.equal(measuredOf(verdict).length, 7)
+  const failures = verdict.failures.join('\n')
+  for (const name of ['jest-extended', 'react-hook-form', 'mobx', 'swr', 'styled-components']) {
+    assert.match(failures, new RegExp(`${name} warm: no Provino realm result`))
+    assert.match(failures, new RegExp(`${name} parity: no parity was read`))
+  }
+})
+
+test('passing synthetic suites are GO, provisional while five suites are pending', () => {
+  const verdict = verdictOf(passingSynthetic(), { suites: WITH_PENDING, parity: SYNTHETIC_PARITY })
   assert.equal(verdict.outcome, 'GO')
   assert.deepEqual(verdict.failures, [])
   assert.equal(verdict.provisional, true)
@@ -296,7 +317,7 @@ test('a dry run skips parity and never fails on it', () => {
 })
 
 test('pending suites are listed and never measured', () => {
-  const verdict = verdictOf(passingSynthetic(), { suites: R6_SUITES, parity: SYNTHETIC_PARITY })
+  const verdict = verdictOf(passingSynthetic(), { suites: WITH_PENDING, parity: SYNTHETIC_PARITY })
   const pending = verdict.suites.filter((suite) => 'pending' in suite)
   assert.equal(pending.length, 5)
   for (const suite of pending) {
@@ -322,7 +343,7 @@ test('provisional unless pinned, complete and not a dry run', () => {
     assert.equal(verdictOf(passing(), { label, suites: R6_SUITES }).provisional, true, label)
     assert.equal(verdictOf(everything(), { label, suites: all, parity }).provisional, true, label)
   }
-  assert.equal(verdictOf(passing(), { label: 'pinned', suites: R6_SUITES }).provisional, true)
+  assert.equal(verdictOf(passing(), { label: 'pinned', suites: WITH_PENDING }).provisional, true)
   assert.equal(
     verdictOf(everything(), { label: 'pinned', suites: all, parity, dryRun: true }).provisional,
     true,
@@ -393,6 +414,20 @@ test('provisional is judged against the seven R6 suites, not the caller list', (
   const final = pinned(everyResults(), EVERY, everyParity)
   assert.equal(final.outcome, 'GO')
   assert.equal(final.provisional, false)
+
+  // The real list: all seven measured and pinned decides, and a corpus suite with no result is a
+  // NO-GO, never a pass.
+  const real = pinned(everyResults(), R6_SUITES, everyParity)
+  assert.equal(real.outcome, 'GO')
+  assert.equal(real.provisional, false)
+  assert.match(formatKillCheck(real).join('\n'), /\[pinned\] VERDICT: GO$/m)
+  const lost = pinned(
+    everyResults().filter((entry) => entry.benchId !== 'swr'),
+    R6_SUITES,
+    everyParity,
+  )
+  assert.equal(lost.outcome, 'NO-GO')
+  assert.match(lost.failures.join('\n'), /swr warm: no Provino realm result/)
 })
 
 test('the speed check reads the realm tier: a realm leg over the warm limit is NO-GO although registry passes', () => {
@@ -554,7 +589,7 @@ test('a ratio of 1.0 is NO-GO', () => {
 
 test('the report has the literal strings, three decimals, and the label on every line', () => {
   const lines = formatKillCheck(
-    verdictOf(passingSynthetic(), { suites: R6_SUITES, parity: SYNTHETIC_PARITY }),
+    verdictOf(passingSynthetic(), { suites: WITH_PENDING, parity: SYNTHETIC_PARITY }),
   )
   assert.ok(lines.length > 8)
   assert.ok(

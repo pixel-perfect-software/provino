@@ -41,31 +41,31 @@ export const KILL_CRITERION: KillCriterion = {
 }
 
 /**
- * One suite of the gate. `pending` says why it can't run yet; a pending suite is listed, never
+ * One suite of the gate. `source` says where it comes from: a `synthetic` suite the bench generates
+ * (the default), or a `corpus` repository, whose subject marked for R6 in the corpus manifest runs
+ * from its installed tree. `pending` says why it can't run yet; a pending suite is listed, never
  * measured, and keeps the verdict provisional.
  * @public
  */
 export interface KillCheckSuite {
   readonly name: string
+  readonly source?: 'synthetic' | 'corpus'
   readonly pending?: string
 }
 
-const CORPUS_PENDING =
-  'corpus repo: needs the corpus pilot (B16) and the Jest config reader (T11.6, B14)'
-
 /**
- * R6's seven suites: the two synthetic ones and the five corpus repos. The two synthetic ones run
- * today (`mock-heavy-500` from B13c, which gave the loader `jest.mock`).
+ * R6's seven suites: the two synthetic ones and the five corpus repositories, each named by its
+ * corpus repository id. Every one is measured.
  * @public
  */
 export const R6_SUITES: readonly KillCheckSuite[] = [
   { name: 'app-500' },
   { name: 'mock-heavy-500' },
-  { name: 'jest-extended', pending: CORPUS_PENDING },
-  { name: 'react-hook-form', pending: CORPUS_PENDING },
-  { name: 'mobx', pending: CORPUS_PENDING },
-  { name: 'swr', pending: CORPUS_PENDING },
-  { name: 'styled-components', pending: CORPUS_PENDING },
+  { name: 'jest-extended', source: 'corpus' },
+  { name: 'react-hook-form', source: 'corpus' },
+  { name: 'mobx', source: 'corpus' },
+  { name: 'swr', source: 'corpus' },
+  { name: 'styled-components', source: 'corpus' },
 ]
 
 /**

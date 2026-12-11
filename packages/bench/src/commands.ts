@@ -4,6 +4,12 @@ import { HarnessError, readRunEnvironment } from '@provino/harness'
 import type { BenchLabel, BenchResult, BenchTuning, NormalizedRun, RunRef } from '@provino/types'
 import { type CheckResult, checkRunner } from './check.ts'
 import { type CliCommand, parseCli, USAGE } from './cli-args.ts'
+import {
+  type CorpusHost,
+  corpusRun,
+  defaultCorpusHost,
+  measureCorpusSuite,
+} from './corpus-suite.ts'
 import { readRunRef } from './environment.ts'
 import { BenchError } from './errors.ts'
 import type { ExecProcess } from './exec.ts'
@@ -84,6 +90,8 @@ export interface CliDeps {
   readonly now?: () => Date
   /** The machine's tuning (`undefined` off Linux). Default: read from `/sys` and `/proc`. */
   readonly readTuning?: () => BenchTuning | undefined
+  /** The kill-check's corpus suites: the manifest, installs, probe, candidate, read and held trees. */
+  readonly corpus?: CorpusHost
 }
 
 // The machine's tuning as it is right now.
@@ -297,14 +305,16 @@ async function killCheckCommand(
     paths,
   )
 
-  const planned = R6_SUITES.filter((entry) => entry.pending === undefined).map((entry) =>
-    planKillCheckSuite(entry, dryRun, paths),
-  )
-  // Only what actually runs is named: a dry run's record claims no Provino version.
-  const environment = readRunEnvironment(
-    Object.fromEntries(
-      planned.flatMap(({ plans }) => plans.map((plan) => [plan.runner, plan.version])),
-    ),
+  const measured = R6_SUITES.filter((entry) => entry.pending === undefined)
+  const planned = measured
+    .filter((entry) => entry.source !== 'corpus')
+    .map((entry) => planKillCheckSuite(entry, dryRun, paths))
+  const corpusSuites = measured.filter((entry) => entry.source === 'corpus')
+  // Only what actually runs is named: a dry run's record claims no Provino version. A corpus suite
+  // adds its own Jest's version (`jest@<suite>`) and the packed candidate's version and install key
+  // as it runs.
+  const runners: Record<string, string> = Object.fromEntries(
+    planned.flatMap(({ plans }) => plans.map((plan) => [plan.runner, plan.version])),
   )
 
   const readParity =
@@ -312,10 +322,19 @@ async function killCheckCommand(
   const parity = new Map<string, StatusParity>()
   const results: BenchResult[] = []
   const progress = progressReporter(io, label)
+  // A suite that throws (its suite can't be written, a cache can't be cleared, a corpus repository
+  // that isn't installed or a sandbox that fails its probe) keeps no result, so every check of it
+  // fails for lack of data, and the suites before and after it keep theirs in the record (B13c
+  // Gap 10).
+  const failed = (suite: string, error: unknown): void => {
+    if (!(error instanceof Error)) throw error
+    const reason =
+      error instanceof BenchError ? `${error.code}: ${error.message}` : errorMessage(error)
+    io.err(
+      `[${label}] ${suite} FAILED before its runs were recorded: ${reason}. Its checks fail with no result; the other suites keep theirs.`,
+    )
+  }
   for (const { suite, subjects } of planned) {
-    // A suite that throws (its suite can't be written, a cache can't be cleared) keeps no result,
-    // so every check of it fails for lack of data, and the suites before and after it keep theirs
-    // in the record (B13c Gap 10).
     try {
       await generated(suite, io, paths.suitesRoot)
       if (!dryRun) {
@@ -334,16 +353,39 @@ async function killCheckCommand(
         })),
       )
     } catch (error) {
-      if (!(error instanceof Error)) throw error
-      const reason =
-        error instanceof BenchError ? `${error.code}: ${error.message}` : errorMessage(error)
-      io.err(
-        `[${label}] ${suite.name} FAILED before its runs were recorded: ${reason}. Its checks fail with no result; the other suites keep theirs.`,
-      )
+      failed(suite.name, error)
     } finally {
       progress.flush()
     }
   }
+  // The corpus suites share one sandbox probe and one packed candidate for the whole command.
+  const corpus =
+    corpusSuites.length === 0 ? undefined : corpusRun(deps.corpus ?? defaultCorpusHost())
+  for (const entry of corpusSuites) {
+    if (corpus === undefined) break
+    try {
+      const measuredSuite = await measureCorpusSuite(entry.name, {
+        run: corpus,
+        dryRun,
+        repoRoot: paths.repoRoot,
+        timeoutMs: command.timeoutMs,
+        ...(deps.exec === undefined ? {} : { exec: deps.exec }),
+        onRun: progress.onRun,
+        onParity: (read) => {
+          parity.set(entry.name, read)
+          for (const line of parityLines(read)) io.err(`[${label}] ${entry.name} ${line}`)
+        },
+        log: (line) => io.err(`[${label}] ${entry.name} ${line}`),
+      })
+      results.push(...measuredSuite.results)
+      Object.assign(runners, measuredSuite.runners)
+    } catch (error) {
+      failed(entry.name, error)
+    } finally {
+      progress.flush()
+    }
+  }
+  const environment = readRunEnvironment(runners)
 
   const record = buildRecord({
     label,
