@@ -293,7 +293,9 @@ export interface OrchestratorPolicy {
    * are still there; what is still pending after the bound runs later, as it does under `leave`.
    * `leave`: nothing is done. Jest: `drain`
    * (a test context keeps its globals until it is dropped, so such a callback finds them); Vitest
-   * and neutral: `leave`. Not applied under isolation `none`, where nothing is put back per file.
+   * and neutral: `leave`. Not applied under isolation `none`, where nothing is put back per file,
+   * nor at the realm tier, where the file's context keeps its globals and a late immediate runs
+   * after the environment's teardown.
    */
   readonly nodeImmediatesAtTeardown: 'drain' | 'leave'
   // T11.16 records the Vitest value.
