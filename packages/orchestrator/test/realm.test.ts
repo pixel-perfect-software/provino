@@ -408,4 +408,41 @@ describe('the realm tier', () => {
       ['pass'],
     )
   })
+
+  describe('a Node immediate a file leaves pending, under nodeImmediatesAtTeardown drain', () => {
+    // `node:timers`' own `setImmediate`, which no wrapper on the file's global sees.
+    const late = [
+      "import { setImmediate as later } from 'node:timers'",
+      "later(() => __trace.push('immediate'))",
+      "test('t', () => {})",
+    ].join('\n')
+    const drain = (): SerializedProjectConfig['policy'] =>
+      runtimePolicy({ orchestrator: { nodeImmediatesAtTeardown: 'drain' } })
+
+    it("runs after the environment's teardown at realm, as the late immediate does in Jest", async () => {
+      const { trace, events } = await runRealm({ 'a.test.js': late }, () => ({ policy: drain() }))
+      assert.deepEqual(failures(events), [])
+      assert.deepEqual(
+        trace.filter((step) => step.startsWith('env:teardown') || step === 'immediate'),
+        ['env:teardown context a.test.js', 'immediate'],
+      )
+    })
+
+    it("still runs before the environment's teardown at registry", async () => {
+      const p = await project({ 'a.test.js': late })
+      const config = runtimeConfig(p.dir, { policy: drain() })
+      const trace: string[] = []
+      const run = await runJobs({
+        config,
+        isolation: 'registry',
+        trace,
+        jobs: [runtimeJob(config, p.path('a.test.js'))],
+      })
+      assert.deepEqual(failures(run.events), [])
+      assert.deepEqual(
+        trace.filter((step) => step.startsWith('env:teardown') || step === 'immediate'),
+        ['immediate', trace.find((step) => step.startsWith('env:teardown'))],
+      )
+    })
+  })
 })
