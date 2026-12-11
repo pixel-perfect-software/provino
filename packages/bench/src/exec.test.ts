@@ -130,6 +130,37 @@ test('the default exec passes the exit code through and applies cwd and env', as
   assert.equal(cwd.exitCode, 0)
 })
 
+test('envOnly makes env the whole environment, with nothing of the bench process', async () => {
+  const program =
+    'process.exit(process.env.BENCH_PROBE === "yes" && process.env.HOME === undefined && process.env.PATH === undefined ? 0 : 1)'
+  const only = await execProcess({
+    argv: [process.execPath, '-e', program],
+    cwd: process.cwd(),
+    env: { BENCH_PROBE: 'yes' },
+    envOnly: true,
+  })
+  assert.equal(only.exitCode, 0)
+  const added = await execProcess({
+    argv: [process.execPath, '-e', program],
+    cwd: process.cwd(),
+    env: { BENCH_PROBE: 'yes' },
+  })
+  assert.equal(added.exitCode, 1, "without it the bench's own PATH reaches the run")
+})
+
+test('onGroup hears the process group of every run as it starts', async () => {
+  const groups: number[] = []
+  const outcome = await execProcess({
+    argv: [process.execPath, '-e', ''],
+    cwd: process.cwd(),
+    env: {},
+    onGroup: (pgid) => groups.push(pgid),
+  })
+  assert.equal(outcome.exitCode, 0)
+  assert.equal(groups.length, 1)
+  assert.ok(Number.isInteger(groups[0]) && (groups[0] ?? 0) > 0)
+})
+
 test('a command that is not found exits non-zero rather than throwing', async () => {
   const outcome = await execProcess({
     argv: ['/nonexistent/bench-probe'],

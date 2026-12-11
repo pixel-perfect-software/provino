@@ -25,10 +25,17 @@ import { isNotFound, isRecord, readIfExists } from '../internal/guards.ts'
 import { createWorkDirRegistry, type WorkDirRegistry } from '../internal/work-dirs.ts'
 import { countTests } from '../parse-normalized-run.ts'
 import type { CommandWrap } from '../run-process.ts'
-import { runSubject, type SubjectOptions, type SubjectResult } from '../run-subject.ts'
+import {
+  provinoNodeArgs,
+  runSubject,
+  type SubjectOptions,
+  type SubjectResult,
+  spawnTarget,
+} from '../run-subject.ts'
+import { resolveRunnerPackage } from '../runner-package.ts'
 import { parseSidecar } from '../sidecar.ts'
 import { corepackCommand } from './corepack.ts'
-import { type CorpusDeps, defaultDeps, exitText, tailOf } from './deps.ts'
+import { type CorpusDeps, defaultDeps, exitText, type RunCommand, tailOf } from './deps.ts'
 import {
   type CorpusRepo,
   type CorpusSubject,
@@ -36,11 +43,13 @@ import {
   type PrepareStep,
 } from './manifest.ts'
 import {
+  benchRunDir,
   candidateRunDir,
   homeDir,
   type RepoPaths,
   repoPaths,
   runDir,
+  type SubjectTree,
   subjectTree,
 } from './paths.ts'
 import { type IsolationHost, isolationWrap, sandboxEnv, systemTmpRoot } from './sandbox.ts'
@@ -334,17 +343,17 @@ export function linksIntoCache(listing: string, src: string, cache: string): str
  * copied byte for byte, once per run.
  *
  * A cache that is gone while the install's listing has links into it fails the run, since the run
- * would otherwise fail later as a missing runner. `listing` is `install.files.txt`'s text, when it
- * exists.
+ * would otherwise fail later as a missing runner. The listing, `install.files.txt`, is read only
+ * then.
  */
 export async function provideCache(
   at: string,
-  paths: Pick<RepoPaths, 'cache' | 'src'>,
+  paths: Pick<RepoPaths, 'cache' | 'src' | 'installFiles'>,
   mode: 'link' | 'clone',
-  listing: string | undefined,
   deps: CorpusDeps = defaultDeps,
 ): Promise<void> {
   if (!existsSync(paths.cache)) {
+    const listing = await readIfExists(paths.installFiles)
     const linked = listing === undefined ? [] : linksIntoCache(listing, paths.src, paths.cache)
     if (linked.length === 0) return
     throw new HarnessError(
@@ -487,6 +496,209 @@ export function candidateArgv(
 }
 
 /**
+ * Runs one untimed command of a tree (a `prepare` step, `--showConfig`) and throws
+ * `HARNESS_CORPUS_RUN_FAILED` naming it (`what`) when it fails or times out.
+ */
+async function runChecked(
+  run: RunCommand,
+  target: { readonly command: string; readonly args: readonly string[] },
+  options: Parameters<RunCommand>[2],
+  what: string,
+): Promise<Awaited<ReturnType<RunCommand>>> {
+  const result = await run(target.command, target.args, options)
+  if (result.exitCode !== 0 || result.timedOut) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_RUN_FAILED',
+      `${what} ${exitText(result)}:\n${tailOf(result, 1500)}`,
+    )
+  }
+  return result
+}
+
+/** What `setUpTree` leaves ready for a runner: the clone, its wrap and the runner's environment. */
+interface TreeSetUp {
+  readonly wrap: CommandWrap | undefined
+  /** The runner's environment: the sandbox's, with the manager shim only under `managerOnPath`. */
+  readonly runnerEnv: Readonly<Record<string, string>>
+  /** The clone's real path, when it differs from `tree` (the runners print real paths). */
+  readonly extraRoots: readonly string[]
+  readonly cloneMs: number
+  readonly prepareMs: number
+}
+
+/**
+ * Clones the installed tree into the subject's fixed location (held by the caller's lock), gives
+ * it the cache, builds the run's environment and runs the `prepare` steps, all under the run's
+ * wrap. `what` names the run in a failed step's message. The one place a subject's tree and
+ * environment are made, for a reference run, a candidate run and a held tree alike.
+ */
+async function setUpTree(context: {
+  readonly repo: CorpusRepo
+  readonly subject: CorpusSubject
+  readonly paths: RepoPaths
+  readonly where: SubjectTree
+  /** The run's directory: `HOME`, the shim and the profile's copy go here. */
+  readonly dir: string
+  readonly tmp: string
+  readonly what: string
+  readonly deps: CorpusDeps
+  readonly options: Pick<RunReferenceOptions, 'unsandboxed' | 'isolation' | 'workRoot'>
+  readonly onGroup: (pgid: number) => void
+}): Promise<TreeSetUp> {
+  const { repo, subject, paths, where, dir, tmp, deps, options, onGroup } = context
+  const { tree } = where
+  const cloneStart = performance.now()
+  const wrap: CommandWrap | undefined =
+    options.unsandboxed === true
+      ? undefined
+      : await isolationWrap({
+          runDir: dir,
+          workRoot: options.workRoot,
+          tmp,
+          tree,
+          ...options.isolation,
+        })
+  await cloneTree(paths.src, tree, deps)
+  await provideCache(where.cache, paths, wrap === undefined ? 'clone' : 'link', deps)
+  const cloneMs = Math.round(performance.now() - cloneStart)
+
+  const env = sandboxEnv({
+    runDir: dir,
+    tmp,
+    pathPrefix: [
+      path.join(tree, subject.cwd, 'node_modules', '.bin'),
+      path.join(tree, 'node_modules', '.bin'),
+    ],
+    extra: withPnpmNodePath(tree, subject.env),
+  })
+
+  const prepareStart = performance.now()
+  // The repository's own package manager is not on the run's PATH. A prepare step that names it
+  // runs a shim in `<run>/bin` that execs the pinned version through corepack, and that directory
+  // leads `PATH` for every prepare step, so a script that calls the manager by name gets the same
+  // pinned, offline one. The subject's runner does not see the shim unless `managerOnPath`.
+  const steps = subject.prepare ?? []
+  let prepareEnv = env
+  let runnerEnv = env
+  let shim: string | undefined
+  if (subject.managerOnPath === true || steps.some((step) => step.command === repo.install.name)) {
+    const binDir = path.join(dir, 'bin')
+    shim = path.join(binDir, repo.install.name)
+    await mkdir(binDir, { recursive: true })
+    await writeFile(
+      shim,
+      managerShim(
+        corepackCommand(await deps.resolveCorepack(), [
+          `${repo.install.name}@${repo.install.version}`,
+        ]),
+      ),
+    )
+    await chmod(shim, 0o755)
+    prepareEnv = {
+      ...env,
+      ...corepackEnv(where.cache),
+      ...(repo.install.name === 'pnpm' ? NO_PNPM_DEPS_CHECK : {}),
+      PATH: [binDir, env.PATH].join(path.delimiter),
+    }
+    // Opt-in (`managerOnPath`): a subject whose tests spawn the manager by name gets the same
+    // shim and variables; every other runner stays without them.
+    if (subject.managerOnPath === true) runnerEnv = prepareEnv
+  }
+  for (const step of steps) {
+    const invocation =
+      shim !== undefined && step.command === repo.install.name
+        ? { command: shim, args: step.args }
+        : { command: resolvePrepareCommand(step, tree, existsSync), args: step.args }
+    await runChecked(
+      deps.run,
+      wrap === undefined ? invocation : wrap(invocation.command, invocation.args),
+      {
+        cwd: path.join(tree, step.cwd ?? '.'),
+        env: prepareEnv,
+        timeoutMs: PREPARE_TIMEOUT_MS,
+        tailChars: 3_000,
+        onGroup,
+      },
+      `${subject.id} ${context.what}: prepare "${step.command} ${step.args.join(' ')}"`,
+    )
+  }
+  const prepareMs = Math.round(performance.now() - prepareStart)
+
+  const real = await realpath(tree)
+  // The runners print real paths, so a root with a symlink in it is known by both names.
+  const extraRoots = real === tree ? [] : [real]
+  return { wrap, runnerEnv, extraRoots, cloneMs, prepareMs }
+}
+
+/** A subject's fixed tree location, claimed and emptied, with what a run in it needs. */
+interface AcquiredTree {
+  readonly where: SubjectTree
+  /** The run's directory, emptied, with `HOME` made in it. */
+  readonly dir: string
+  /** The run's short `TMPDIR`. */
+  readonly tmp: string
+  /** Writes a process group the run starts into the lock. */
+  readonly onGroup: (pgid: number) => void
+  /** Empties the location and lets go of the lock and the temp directory. Runs once. */
+  readonly release: () => Promise<void>
+}
+
+/**
+ * Takes the subject's tree lock and gets everything ready for a run in its fixed location: the
+ * run's directory and `HOME` made fresh, whatever an earlier run left in the location (a signal
+ * ends a run before its cleanup) removed, and a short temp directory made. Each process group the
+ * run starts goes into the lock (`onGroup`), so a run that finds this lock after a signal killed
+ * this process ends the group before it takes the tree. A failure here releases what was taken and
+ * rethrows.
+ */
+async function acquireTree(
+  paths: RepoPaths,
+  subjectId: string,
+  dir: string,
+  options: Pick<
+    RunReferenceOptions,
+    'keepTree' | 'tmpRoot' | 'tmpDirs' | 'treeLocks' | 'treeLockHost'
+  >,
+): Promise<AcquiredTree> {
+  const where = subjectTree(paths, subjectId)
+  const treeLocks = options.treeLocks ?? runTreeLocks
+  const tmpDirs = options.tmpDirs ?? runTmpDirs
+  await claimTree(where, subjectId, { ...defaultTreeLockHost, ...options.treeLockHost })
+  treeLocks.track(where.lock)
+  let tmp: string | undefined
+  let released: Promise<void> | undefined
+  const release = (): Promise<void> => {
+    released ??= releaseTree({
+      where,
+      dir,
+      keepTree: options.keepTree === true,
+      treeLocks,
+      tmp,
+      tmpDirs,
+    })
+    return released
+  }
+  try {
+    await rm(dir, { recursive: true, force: true })
+    await mkdir(homeDir(dir), { recursive: true })
+    await rm(where.tree, { recursive: true, force: true })
+    await rm(where.cache, { recursive: true, force: true })
+    tmp = await makeRunTmp(options.tmpRoot ?? systemTmpRoot())
+    tmpDirs.track(tmp)
+    return {
+      where,
+      dir,
+      tmp,
+      onGroup: (pgid) => recordTreeGroup(where.lock, pgid),
+      release,
+    }
+  } catch (error) {
+    await release()
+    throw error
+  }
+}
+
+/**
  * One reference run: a fresh clone of the installed tree at the subject's fixed tree location
  * (`subjectTree`, emptied first and held by a lock for the run), `prepare` steps, then the subject
  * through `runSubject`, both inside the sandbox. A `HARNESS_*` error from the conversion fails the
@@ -509,119 +721,28 @@ export async function runReference(
       `${subject.id} is a ${subject.runner} subject: \`provino jest\` runs Jest projects only`,
     )
   }
-  const dir =
-    candidate === undefined ? runDir(paths, subject.id, n) : candidateRunDir(paths, subject.id, n)
-  const where = subjectTree(paths, subject.id)
-  const { tree } = where
-  const treeLocks = options.treeLocks ?? runTreeLocks
-  await claimTree(where, subject.id, { ...defaultTreeLockHost, ...options.treeLockHost })
-  treeLocks.track(where.lock)
-  // Each process group the run starts goes into the lock, so a run that finds this lock after a
-  // signal killed this process ends the group before it takes the tree.
-  const onGroup = (pgid: number): void => recordTreeGroup(where.lock, pgid)
   const startedAt = (options.now ?? (() => new Date()))()
-  const tmpDirs = options.tmpDirs ?? runTmpDirs
-  let tmp: string | undefined
-
+  const acquired = await acquireTree(
+    paths,
+    subject.id,
+    candidate === undefined ? runDir(paths, subject.id, n) : candidateRunDir(paths, subject.id, n),
+    options,
+  )
+  const { where, dir, tmp, onGroup } = acquired
+  const { tree } = where
   try {
-    await rm(dir, { recursive: true, force: true })
-    await mkdir(homeDir(dir), { recursive: true })
-    // Whatever an earlier run left in the fixed location (a signal ends a run before its cleanup).
-    await rm(tree, { recursive: true, force: true })
-    await rm(where.cache, { recursive: true, force: true })
-    tmp = await makeRunTmp(options.tmpRoot ?? systemTmpRoot())
-    tmpDirs.track(tmp)
-    const cloneStart = performance.now()
-    const wrap: CommandWrap | undefined =
-      options.unsandboxed === true
-        ? undefined
-        : await isolationWrap({
-            runDir: dir,
-            workRoot: options.workRoot,
-            tmp,
-            tree,
-            ...options.isolation,
-          })
-    await cloneTree(paths.src, tree, deps)
-    await provideCache(
-      where.cache,
+    const { wrap, runnerEnv, extraRoots, cloneMs, prepareMs } = await setUpTree({
+      repo,
+      subject,
       paths,
-      wrap === undefined ? 'clone' : 'link',
-      await readIfExists(paths.installFiles),
-      deps,
-    )
-    const cloneMs = Math.round(performance.now() - cloneStart)
-
-    const env = sandboxEnv({
-      runDir: dir,
+      where,
+      dir,
       tmp,
-      pathPrefix: [
-        path.join(tree, subject.cwd, 'node_modules', '.bin'),
-        path.join(tree, 'node_modules', '.bin'),
-      ],
-      extra: withPnpmNodePath(tree, subject.env),
+      what: `run ${n}`,
+      deps,
+      options,
+      onGroup,
     })
-
-    const prepareStart = performance.now()
-    // The repository's own package manager is not on the run's PATH. A prepare step that names it
-    // runs a shim in `<run>/bin` that execs the pinned version through corepack, and that directory
-    // leads `PATH` for every prepare step, so a script that calls the manager by name gets the same
-    // pinned, offline one. The subject's runner does not see the shim unless `managerOnPath`.
-    const steps = subject.prepare ?? []
-    let prepareEnv = env
-    let runnerEnv = env
-    let shim: string | undefined
-    if (
-      subject.managerOnPath === true ||
-      steps.some((step) => step.command === repo.install.name)
-    ) {
-      const binDir = path.join(dir, 'bin')
-      shim = path.join(binDir, repo.install.name)
-      await mkdir(binDir, { recursive: true })
-      await writeFile(
-        shim,
-        managerShim(
-          corepackCommand(await deps.resolveCorepack(), [
-            `${repo.install.name}@${repo.install.version}`,
-          ]),
-        ),
-      )
-      await chmod(shim, 0o755)
-      prepareEnv = {
-        ...env,
-        ...corepackEnv(where.cache),
-        ...(repo.install.name === 'pnpm' ? NO_PNPM_DEPS_CHECK : {}),
-        PATH: [binDir, env.PATH].filter((part) => part !== undefined).join(path.delimiter),
-      }
-      // Opt-in (`managerOnPath`): a subject whose tests spawn the manager by name gets the same
-      // shim and variables; every other runner stays without them.
-      if (subject.managerOnPath === true) runnerEnv = prepareEnv
-    }
-    for (const step of steps) {
-      const invocation =
-        shim !== undefined && step.command === repo.install.name
-          ? { command: shim, args: step.args }
-          : { command: resolvePrepareCommand(step, tree, existsSync), args: step.args }
-      const target = wrap === undefined ? invocation : wrap(invocation.command, invocation.args)
-      const result = await deps.run(target.command, target.args, {
-        cwd: path.join(tree, step.cwd ?? '.'),
-        env: prepareEnv,
-        timeoutMs: PREPARE_TIMEOUT_MS,
-        tailChars: 3_000,
-        onGroup,
-      })
-      if (result.exitCode !== 0 || result.timedOut) {
-        throw new HarnessError(
-          'HARNESS_CORPUS_RUN_FAILED',
-          `${subject.id} run ${n}: prepare "${step.command} ${step.args.join(' ')}" ${exitText(result)}:\n${tailOf(result, 1500)}`,
-        )
-      }
-    }
-    const prepareMs = Math.round(performance.now() - prepareStart)
-
-    const real = await realpath(tree)
-    // The runners print real paths, so a root with a symlink in it is known by both names.
-    const extraRoots = real === tree ? [] : [real]
     const fired = new Set<string>()
     const outDir = path.join(dir, 'out')
     const result = await run({
@@ -634,7 +755,7 @@ export async function runReference(
       env: runnerEnv,
       suite: subject.id,
       outDir,
-      timeoutMs: subject.timeoutMs ?? DEFAULT_SUBJECT_TIMEOUT_MS,
+      timeoutMs: subjectTimeoutMs(subject),
       fired,
       onGroup,
       ...(wrap === undefined ? {} : { wrap }),
@@ -670,28 +791,270 @@ export async function runReference(
     await writeFile(path.join(dir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`)
     return meta
   } finally {
-    // A failed run leaves no clone (with its node_modules) behind either, and `keepTree` moves it
-    // with its cache into the run's directory, where the tree's relative links into `../cache`
-    // still resolve; the fixed location is empty for the next run. A failed cleanup must not
-    // replace the run's own error.
-    for (const [from, kept] of [
-      [tree, 'tree'],
-      [where.cache, 'cache'],
-    ] as const) {
-      const done =
-        options.keepTree === true
-          ? rename(from, path.join(dir, kept)).catch((error: unknown) =>
-              isNotFound(error) ? undefined : rm(from, { recursive: true, force: true }),
-            )
-          : rm(from, { recursive: true, force: true })
-      await done.catch(() => undefined)
+    await acquired.release()
+  }
+}
+
+/** How long one run of the subject's runner may take: the manifest's `timeoutMs`, else the default. */
+function subjectTimeoutMs(subject: Pick<CorpusSubject, 'timeoutMs'>): number {
+  return subject.timeoutMs ?? DEFAULT_SUBJECT_TIMEOUT_MS
+}
+
+/**
+ * Empties the subject's fixed location after a run and lets go of its lock and temp directory. A
+ * failed run leaves no clone (with its node_modules) behind either, and `keepTree` moves it with
+ * its cache into the run's directory, where the tree's relative links into `../cache` still
+ * resolve; the fixed location is empty for the next run. The tree, the cache and the temp
+ * directory go at once, and the lock last, so no other run can take the location while anything
+ * of this one is still in it. A failed cleanup must not replace the run's own error.
+ */
+async function releaseTree(held: {
+  readonly where: SubjectTree
+  readonly dir: string
+  readonly keepTree: boolean
+  readonly treeLocks: WorkDirRegistry
+  readonly tmp: string | undefined
+  readonly tmpDirs: WorkDirRegistry
+}): Promise<void> {
+  const { where, dir, treeLocks, tmp, tmpDirs } = held
+  const removeOrKeep = (from: string, kept: string): Promise<unknown> =>
+    held.keepTree
+      ? rename(from, path.join(dir, kept)).catch((error: unknown) =>
+          isNotFound(error) ? undefined : rm(from, { recursive: true, force: true }),
+        )
+      : rm(from, { recursive: true, force: true })
+  await Promise.all(
+    [
+      removeOrKeep(where.tree, 'tree'),
+      removeOrKeep(where.cache, 'cache'),
+      ...(tmp === undefined ? [] : [rm(tmp, { recursive: true, force: true })]),
+    ].map((done) => done.catch(() => undefined)),
+  )
+  if (tmp !== undefined) tmpDirs.forget(tmp)
+  await rm(where.lock, { force: true }).catch(() => undefined)
+  treeLocks.forget(where.lock)
+}
+
+/**
+ * One installed runner's command line in a held tree: Node with the bin and its arguments, inside
+ * the run's wrap (`argv`), and its pieces without the wrap (`nodeArgs`, `bin`, `args`), for a
+ * record.
+ * @public
+ */
+export interface HeldCommand {
+  /** What to spawn: the wrap's command and arguments around `node <nodeArgs> <bin> <args>`. */
+  readonly argv: readonly string[]
+  /** Node's own arguments, before the bin. */
+  readonly nodeArgs: readonly string[]
+  /** The runner's bin script, absolute. */
+  readonly bin: string
+  /** The bin's arguments. */
+  readonly args: readonly string[]
+  readonly version: string
+}
+
+/**
+ * One project of the subject as its own Jest resolves it (`--showConfig`).
+ * @public
+ */
+export interface JestProjectDirs {
+  readonly rootDir: string
+  /** Jest's `cacheDirectory`: the config's, else Jest's default under the run's `TMPDIR`. */
+  readonly cacheDirectory: string
+}
+
+/**
+ * A subject's tree held for many runs (the kill-check's timed runs): cloned and prepared once, at
+ * the subject's fixed tree location under its lock, with one `HOME` and one `TMPDIR` for its
+ * whole life, so a run sees the caches the run before it left. `release` empties the location and
+ * lets go of the lock; until then no reference or candidate run of the subject can start.
+ * @public
+ */
+export interface HeldTree {
+  readonly subject: string
+  /** The clone: `runs/<subject>/tree`. */
+  readonly tree: string
+  /** Where the runner runs: the subject's `cwd` in the clone. */
+  readonly cwd: string
+  /** The runner's whole environment (the sandbox's allowlist, as a reference run gets it). */
+  readonly env: Readonly<Record<string, string>>
+  /** How long one run may take as the subject's reference run would: its manifest's `timeoutMs`, else the default. */
+  readonly timeoutMs: number
+  /** `local`: milliseconds. */
+  readonly cloneMs: number
+  readonly prepareMs: number
+  /** The subject's own Jest with its own `argv`. */
+  readonly jest: HeldCommand
+  /** `provino jest` with the subject's `argv` less `provinoRefuses`, when a candidate was given. */
+  readonly provino?: HeldCommand
+  /**
+   * Writes a process group a caller started in the tree into the tree's lock, as every group the
+   * harness starts there is, so a run that finds the lock after this process was killed ends the
+   * group before it takes the tree. Call it for every run, as the group starts.
+   */
+  recordGroup(pgid: number): void
+  /**
+   * Runs the subject's Jest once with `--showConfig` (untimed, wrapped like every run) and returns
+   * each project's root and cache directory, so a caller can list every cache the runners read.
+   */
+  jestProjects(): Promise<readonly JestProjectDirs[]>
+  /** Removes the clone and the cache beside it and frees the lock. Runs once. */
+  release(): Promise<void>
+}
+
+/**
+ * What `holdSubjectTree` takes: `runReference`'s options that make a tree, and the candidate
+ * whose `provino jest` command it builds.
+ */
+type HoldTreeOptions = Pick<
+  RunReferenceOptions,
+  | 'workRoot'
+  | 'deps'
+  | 'unsandboxed'
+  | 'isolation'
+  | 'candidate'
+  | 'parseCli'
+  | 'tmpRoot'
+  | 'tmpDirs'
+  | 'treeLocks'
+  | 'treeLockHost'
+>
+
+/** How long `--showConfig` may take. */
+const SHOW_CONFIG_TIMEOUT_MS = 5 * 60_000
+
+/** `node <nodeArgs> <bin> <args>` inside `wrap`, with its pieces for a record. */
+function heldCommand(
+  install: { readonly bin: string; readonly version: string },
+  nodeArgs: readonly string[],
+  args: readonly string[],
+  wrap: CommandWrap | undefined,
+): HeldCommand {
+  const target = spawnTarget(install, nodeArgs, args, wrap)
+  return {
+    argv: [target.command, ...target.args],
+    nodeArgs,
+    bin: install.bin,
+    args,
+    version: install.version,
+  }
+}
+
+/**
+ * Each project's `rootDir` and `cacheDirectory` from Jest's `--showConfig` output, which prints
+ * `{ configs, globalConfig, version }` to stdout; anything a config printed before it is skipped.
+ * `HARNESS_CORPUS_RUN_FAILED` when there is no such document.
+ * @internal
+ */
+export function parseShowConfig(stdout: string, subjectId: string): JestProjectDirs[] {
+  const start = stdout.search(/^\{\s*"configs"/m)
+  let value: unknown
+  try {
+    value = start < 0 ? undefined : JSON.parse(stdout.slice(start))
+  } catch {
+    value = undefined
+  }
+  const configs = isRecord(value) && Array.isArray(value.configs) ? value.configs : []
+  const projects = configs.flatMap((config: unknown) =>
+    isRecord(config) &&
+    typeof config.rootDir === 'string' &&
+    typeof config.cacheDirectory === 'string'
+      ? [{ rootDir: config.rootDir, cacheDirectory: config.cacheDirectory }]
+      : [],
+  )
+  if (projects.length === 0 || projects.length !== configs.length) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_RUN_FAILED',
+      `${subjectId}: jest --showConfig printed no project with a rootDir and a cacheDirectory:\n${stdout.slice(0, 1500)}`,
+    )
+  }
+  return projects
+}
+
+/**
+ * Clones and prepares a subject's tree once and holds it (`HeldTree`) for runs a caller times
+ * itself. It is made exactly as a reference run's is (`acquireTree` and `setUpTree`: the lock, the
+ * clone, the cache, the wrap, the environment, the manager shim and the `prepare` steps), in
+ * `runs/<subject>/bench/` for `HOME` and the profile's copy, so the timed runs see what a
+ * reference run sees. A failure while it is made releases the tree before it throws. Jest subjects
+ * only.
+ * @public
+ */
+export async function holdSubjectTree(
+  repo: CorpusRepo,
+  subject: CorpusSubject,
+  options: HoldTreeOptions,
+): Promise<HeldTree> {
+  if (subject.runner !== 'jest') {
+    throw new HarnessError(
+      'HARNESS_CORPUS_RUN_FAILED',
+      `${subject.id} is a ${subject.runner} subject: a tree is held for Jest subjects only`,
+    )
+  }
+  const deps = options.deps ?? defaultDeps
+  const paths = repoPaths(options.workRoot, repo)
+  const acquired = await acquireTree(paths, subject.id, benchRunDir(paths, subject.id), options)
+  const { where, dir, tmp, onGroup, release } = acquired
+  try {
+    const setUp = await setUpTree({
+      repo,
+      subject,
+      paths,
+      where,
+      dir,
+      tmp,
+      what: 'held tree',
+      deps,
+      options,
+      onGroup,
+    })
+    const cwd = path.join(where.tree, subject.cwd)
+    const env = setUp.runnerEnv
+    const jestInstall = resolveRunnerPackage('jest', cwd)
+    const jest = heldCommand(jestInstall, [], subject.argv, setUp.wrap)
+    let provino: HeldCommand | undefined
+    if (options.candidate !== undefined) {
+      const install = resolveRunnerPackage('provino', options.candidate.from)
+      provino = heldCommand(
+        install,
+        provinoNodeArgs(install),
+        ['jest', ...candidateArgv(subject, options.parseCli)],
+        setUp.wrap,
+      )
     }
-    await rm(where.lock, { force: true }).catch(() => undefined)
-    treeLocks.forget(where.lock)
-    if (tmp !== undefined) {
-      await rm(tmp, { recursive: true, force: true }).catch(() => undefined)
-      tmpDirs.forget(tmp)
+    const jestProjects = async (): Promise<readonly JestProjectDirs[]> => {
+      const result = await runChecked(
+        deps.run,
+        spawnTarget(jestInstall, [], [...subject.argv, '--showConfig'], setUp.wrap),
+        {
+          cwd,
+          env,
+          timeoutMs: SHOW_CONFIG_TIMEOUT_MS,
+          tailChars: 3_000,
+          keepStreams: true,
+          onGroup,
+        },
+        `${subject.id}: jest --showConfig`,
+      )
+      return parseShowConfig(result.streams?.stdout ?? result.output, subject.id)
     }
+    return {
+      subject: subject.id,
+      tree: where.tree,
+      cwd,
+      env,
+      timeoutMs: subjectTimeoutMs(subject),
+      cloneMs: setUp.cloneMs,
+      prepareMs: setUp.prepareMs,
+      jest,
+      ...(provino === undefined ? {} : { provino }),
+      recordGroup: onGroup,
+      jestProjects,
+      release,
+    }
+  } catch (error) {
+    await release()
+    throw error
   }
 }
 
@@ -801,6 +1164,23 @@ export async function hasRun(
   kind: RunKind = 'reference',
 ): Promise<boolean> {
   return existsSync(path.join(dirOf(paths, subjectId, n, kind), 'meta.json'))
+}
+
+/**
+ * Whether a run is on disk and current: any finished run when `installKey` is not given, else
+ * only one made from the candidate install with that key (`RunMeta.installKey`). The one rule for
+ * keeping a stored candidate run.
+ * @public
+ */
+export async function hasCurrentRun(
+  paths: RepoPaths,
+  subjectId: string,
+  n: number,
+  kind: RunKind,
+  installKey: string | undefined,
+): Promise<boolean> {
+  if (installKey === undefined) return hasRun(paths, subjectId, n, kind)
+  return (await readRunMeta(paths, subjectId, n, kind))?.installKey === installKey
 }
 
 /**

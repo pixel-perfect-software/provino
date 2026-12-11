@@ -32,13 +32,19 @@ export const TIMEOUT_EXIT_CODE = 124
 export const TAIL_CHARS = 6000
 
 /**
- * One process to run. `env` is added on top of the bench process's own environment.
+ * One process to run. `env` is added on top of the bench process's own environment, or is the whole
+ * environment with `envOnly`.
  * @public
  */
 export interface ExecRequest {
   readonly argv: readonly string[]
   readonly cwd: string
   readonly env: Readonly<Record<string, string>>
+  /**
+   * `env` is the process's whole environment, with nothing of the bench's own: a corpus run's
+   * sandbox allowlist, which must not gain the caller's variables.
+   */
+  readonly envOnly?: boolean
   /**
    * A run that lasts longer is killed with its whole process group and reported as exit
    * `TIMEOUT_EXIT_CODE`. A whole number of milliseconds from 1 to `MAX_RUN_TIMEOUT_MS`. Default
@@ -50,6 +56,11 @@ export interface ExecRequest {
    * Default 2000.
    */
   readonly killGraceMs?: number
+  /**
+   * Called with the run's process group id (the group leader's pid) as soon as it is spawned, so a
+   * caller can record it (a corpus suite writes it into its held tree's lock).
+   */
+  readonly onGroup?: (pgid: number) => void
 }
 
 /**
@@ -182,11 +193,12 @@ export const execProcess: ExecProcess = async (request) => {
   const startedAt = performance.now()
   const { child, exited } = spawnInGroup('/bin/sh', ['-c', TIMES_WRAPPER, 'sh', ...request.argv], {
     cwd: request.cwd,
-    env: { ...process.env, ...request.env },
+    env: request.envOnly === true ? request.env : { ...process.env, ...request.env },
     stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
     timeoutMs,
     ...(request.killGraceMs === undefined ? {} : { killGraceMs: request.killGraceMs }),
   })
+  if (child.pid !== undefined) request.onGroup?.(child.pid)
   const sampler = child.pid === undefined ? undefined : startRssSampler(child.pid)
 
   let measured: [GroupExit, string]

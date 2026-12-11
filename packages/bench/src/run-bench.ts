@@ -63,10 +63,14 @@ export interface BenchSubjectSpec {
   /** The command and its arguments. No shell parsing happens. */
   readonly argv: readonly string[]
   readonly cwd: string
-  /** Added on top of the bench process's environment. */
+  /** Added on top of the bench process's environment, or the whole of it with `envOnly`. */
   readonly env?: Readonly<Record<string, string>>
+  /** `env` is the run's whole environment (a corpus subject's sandbox allowlist). */
+  readonly envOnly?: boolean
   /** Deleted before each cold run. At least one is needed. */
   readonly caches: readonly CacheDir[]
+  /** Called with each run's process group as it starts (`ExecRequest.onGroup`). */
+  readonly onGroup?: (pgid: number) => void
 }
 
 /**
@@ -247,7 +251,7 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
   const cold = spec.subjects.map((): ExecOutcome[] => [])
 
   const run = async (
-    { subject, argv, cwd, env }: BenchSubjectSpec,
+    { subject, caches: _caches, ...request }: BenchSubjectSpec,
     phase: RunPhase,
     round: number,
     rounds: number,
@@ -255,7 +259,7 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
     const startedAt = performance.now()
     let outcome: ExecOutcome
     try {
-      outcome = await exec({ argv, cwd, env: env ?? {}, timeoutMs })
+      outcome = await exec({ ...request, env: request.env ?? {}, timeoutMs })
     } catch (error) {
       if (!(error instanceof BenchError) || error.code !== 'BENCH_EXEC_FAILED') throw error
       const reason = error.cause instanceof Error ? `: ${error.cause.message}` : ''

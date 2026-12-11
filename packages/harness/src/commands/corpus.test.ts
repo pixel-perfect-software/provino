@@ -12,7 +12,14 @@ import { subjectFiles, writeSubjectFlaky } from '../corpus/files.ts'
 import { type CorpusRepo, defaultManifestPath, readCorpusManifest } from '../corpus/manifest.ts'
 import { candidateRunDir, repoPaths } from '../corpus/paths.ts'
 import { readRunMeta, runReference } from '../corpus/run.ts'
-import { fakeDeps, finished, makeRule, tempDir, writeTree } from '../corpus/test-support.ts'
+import {
+  fakeDeps,
+  finished,
+  makeRule,
+  makeRunMeta,
+  tempDir,
+  writeTree,
+} from '../corpus/test-support.ts'
 import { HarnessError } from '../errors.ts'
 import { parseCommandLine } from '../internal/cli-args.ts'
 import { runProcess } from '../run-process.ts'
@@ -211,7 +218,10 @@ test('run probes once for the command, however many repositories, and refuses on
   assert.equal(await h.run('run', REPO), 1)
   assert.equal(probes, 1)
   assert.deepEqual(h.started, [])
-  assert.match(text(h.err), /not installed at \w+ .*run "corpus install jest-extended" first/)
+  assert.match(
+    text(h.err),
+    /not installed at \w+ .*run "corpus fetch jest-extended" and "corpus install jest-extended" first/,
+  )
 })
 
 test('run probes once for a pilot of several repositories, and the clone check runs once too', async () => {
@@ -259,23 +269,13 @@ test('run on one subject runs only that subject, even with --force, and not its 
   const ran: string[] = []
   h.env.runReference = async (r, subject, n) => {
     ran.push(`${subject.id}#${n}`)
-    return {
+    return makeRunMeta({
       repo: r.id,
       subject: subject.id,
       n,
-      startedAt: '2026-11-12T10:00:00.000Z',
       runner: subject.runner,
       runnerVersion: subject.runnerVersion,
-      cloneMs: 1,
-      prepareMs: 1,
-      runMs: 1,
-      exitCode: 0,
-      tests: 1,
-      files: 1,
-      statuses: { passed: 1 },
-      fired: [],
-      sidecar: { files: 0, withConsole: 0, missing: [] },
-    }
+    })
   }
   assert.equal(await h.run('run', 'styled-components-native', '--force'), 0)
   assert.deepEqual(ran, [
@@ -743,6 +743,26 @@ test('--candidate provino installs the packed Provino once per command, before a
   expect(text(h.out)).toContain(
     `reuse provino 0.1.0, packed from this checkout, in ${FAKE_INSTALL.dir}`,
   )
+})
+
+test('candidate packs and installs Provino alone, runs nothing, and fails when the install cannot be made', async () => {
+  const h = await setupRead()
+  const prepared: string[] = []
+  h.env.prepareCandidate = async (workRoot) => {
+    prepared.push(workRoot)
+    return FAKE_INSTALL
+  }
+  assert.equal(await h.run('candidate'), 0, text(h.err))
+  expect(prepared).toEqual([h.work])
+  expect(h.started).toEqual([])
+  expect(text(h.out)).toContain(
+    `provino 0.1.0, packed from this checkout, in ${FAKE_INSTALL.dir} (install key ${FAKE_INSTALL.key})`,
+  )
+  h.env.prepareCandidate = async () => {
+    throw new HarnessError('HARNESS_CORPUS_RUN_FAILED', 'provino has no dist: run pnpm build first')
+  }
+  assert.equal(await h.run('candidate'), 1)
+  expect(text(h.err)).toContain('run pnpm build first')
 })
 
 test('--candidate provino stops before any run when the packed install cannot be made', async () => {

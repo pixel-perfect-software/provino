@@ -141,7 +141,7 @@ export function baseEnv(options: {
   readonly tmp: string
   readonly nodeDir?: string | undefined
   readonly pathPrefix?: readonly string[] | undefined
-}): NodeJS.ProcessEnv {
+}): Record<string, string> {
   const nodeDir = options.nodeDir ?? path.dirname(process.execPath)
   return {
     PATH: [...(options.pathPrefix ?? []), nodeDir, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(
@@ -175,7 +175,7 @@ export function sandboxEnv(options: {
   readonly extra?: Readonly<Record<string, string>>
   /** The node binary's directory, so `node` resolves to the one running the harness. */
   readonly nodeDir?: string
-}): NodeJS.ProcessEnv {
+}): Record<string, string> {
   return {
     ...baseEnv({
       home: homeDir(options.runDir),

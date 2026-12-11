@@ -6,7 +6,7 @@ import type { ExclusionRule, ParityReport } from '../diff.ts'
  * R2's cap: the largest share of a reference's tests that exclusion rules and the flaky list may
  * remove (Track 12 R2; DECISIONS D65). `--max-excluded`'s default, the corpus self-diff's bar and
  * G0's all read it from here.
- * @internal
+ * @public
  */
 export const R2_MAX_EXCLUDED_SHARE = 0.02
 

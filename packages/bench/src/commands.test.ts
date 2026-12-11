@@ -4,8 +4,10 @@ import { join } from 'node:path'
 import type { BenchRecord, BenchTuning } from '@provino/types'
 import { test } from 'provino'
 import { type CliDeps, runCli } from './commands.ts'
+import type { CorpusHost } from './corpus-suite.ts'
 import { BenchError } from './errors.ts'
 import type { ExecOutcome, ExecRequest } from './exec.ts'
+import { fakeCorpusHost, fakeReport } from './internal/fake-corpus.ts'
 import {
   assertBenchRecord,
   parityOf,
@@ -17,6 +19,14 @@ import { makeRepo } from './internal/test-repo.ts'
 import type { StatusParity } from './parity.ts'
 
 const START = Date.UTC(2026, 10, 2, 10, 11, 12)
+
+// Timed runs a kill-check makes, each subject 1 warm-up + 10 warm + 5 cold: app-500 has 4 subjects
+// (Jest, then Provino at realm, registry and none), mock-heavy-500 has 2, and each of the five
+// corpus suites 2 (its own Jest, then the candidate).
+const APP_500_CALLS = 64
+const SYNTHETIC_CALLS = 96
+const CORPUS_CALLS = 32
+const ALL_CALLS = SYNTHETIC_CALLS + 5 * CORPUS_CALLS
 
 interface Setup {
   readonly dir: string
@@ -39,6 +49,8 @@ async function setup(
     readonly tuning?: BenchTuning | undefined
     /** Reads that differ from one call to the next (the check, then the record's own). */
     readonly readTuning?: () => BenchTuning | undefined
+    /** The kill-check's corpus. Default: a fake one where everything works (`fakeCorpusHost`). */
+    readonly corpus?: (dir: string) => CorpusHost
     readonly onRun?: (
       index: number,
       paths: { readonly dir: string; readonly out: string },
@@ -62,6 +74,7 @@ async function setup(
         : {}
       : { readTuning: options.readTuning }),
     paths: { repoRoot, suitesRoot: join(dir, 'suites'), resultsDir: join(dir, 'results') },
+    corpus: options?.corpus?.(dir) ?? fakeCorpusHost(dir),
     now: () => new Date(START + 1000 * clockReads++),
     exec: async (request) => {
       const index = calls.length
@@ -283,7 +296,7 @@ test('run takes provino: its subject is provino:jest at registry, with its resul
 // ---- kill-check ----
 
 const isProvino = (call: ExecRequest): boolean =>
-  call.argv.some((arg) => arg.endsWith('provino/src/cli.ts'))
+  call.argv.some((arg) => arg.endsWith('provino/src/cli.ts') || arg.endsWith('provino/dist/cli.js'))
 const configOf = (call: ExecRequest): string | undefined =>
   call.argv[call.argv.indexOf('--config') + 1]
 
@@ -309,17 +322,25 @@ test('kill-check --dry-run runs Jest for every subject, reads no parity, and is 
   const stdout = bench.stdout.join('\n')
   assert.match(stdout, /NO-GO/)
   assert.match(stdout, /1\.000/)
-  assert.equal(stdout.match(/ {2}PENDING:/g)?.length, 5)
+  assert.doesNotMatch(stdout, /PENDING/)
   assert.match(stdout, /PROVISIONAL \(local\)/)
   assert.match(stdout, /DRY RUN/)
   // app-500: 4 subjects (Jest, then realm, registry and none stand-ins); mock-heavy-500: 2 (Jest,
-  // realm stand-in); each 1 warm-up + 10 warm + 5 cold.
-  assert.equal(bench.calls.length, 96)
+  // realm stand-in); each corpus suite: 2 (its own Jest, then a realm stand-in); each 1 warm-up +
+  // 10 warm + 5 cold.
+  assert.equal(bench.calls.length, ALL_CALLS)
   assert.ok(
     bench.calls.every((call) => !isProvino(call)),
     'every argv is Jest',
   )
-  assert.ok(bench.calls.every((call) => configOf(call) === 'jest.config.json'))
+  assert.ok(
+    bench.calls.slice(0, SYNTHETIC_CALLS).every((call) => configOf(call) === 'jest.config.json'),
+  )
+  assert.ok(
+    bench.calls
+      .slice(SYNTHETIC_CALLS)
+      .every((call) => call.argv.some((arg) => arg.endsWith('jest/bin/jest.js'))),
+  )
   assert.deepEqual(reads, [], 'a dry run reads no parity')
   const record = await readRecord(bench.out)
   assertBenchRecord(record)
@@ -357,11 +378,15 @@ test('kill-check measures Provino at realm, and at registry and none for isolati
     stdout,
     /mock-heavy-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
   )
+  assert.match(
+    stdout,
+    /swr +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+  )
   assert.match(stdout, /VERDICT: GO, PROVISIONAL \(local\)/)
-  assert.match(stdout, /2 of 7 suites measured, 5 PENDING/)
+  assert.match(stdout, /all 7 suites measured, but only a pinned run decides GO/)
   assert.match(stdout, /app-500 provino:jest \(none\)\/jest cold: median ratio 0\.150/)
   assert.deepEqual(reads, ['app-500', 'mock-heavy-500'])
-  assert.equal(bench.calls.length, 96)
+  assert.equal(bench.calls.length, ALL_CALLS)
 
   const record = await readRecord(bench.out)
   assertBenchRecord(record)
@@ -375,13 +400,23 @@ test('kill-check measures Provino at realm, and at registry and none for isolati
     'app-500 provino:jest/none',
     'app-500 provino:jest/realm',
     'app-500 provino:jest/registry',
+    'jest-extended jest/runner-default',
+    'jest-extended provino:jest/realm',
+    'mobx jest/runner-default',
+    'mobx provino:jest/realm',
     'mock-heavy-500 jest/runner-default',
     'mock-heavy-500 provino:jest/realm',
+    'react-hook-form jest/runner-default',
+    'react-hook-form provino:jest/realm',
+    'styled-components jest/runner-default',
+    'styled-components provino:jest/realm',
+    'swr jest/runner-default',
+    'swr provino:jest/realm',
   ])
-  assert.equal(record.results.length, 12)
+  assert.equal(record.results.length, 32)
 
   const provino = bench.calls.filter(isProvino)
-  assert.equal(provino.length, 64)
+  assert.equal(provino.length, 64 + 5 * 16)
   assert.ok(
     provino.every((call) => !call.argv.includes('--no-cache')),
     'the results cache is kept (D19)',
@@ -407,11 +442,18 @@ test('a suite that throws keeps no result and fails its checks; the other suite 
   assert.match(stdout, /NO-GO: mock-heavy-500 parity: no parity was read/)
   assert.match(stdout, /VERDICT: NO-GO, PROVISIONAL \(local\)/)
   assert.deepEqual(reads, ['app-500'])
-  assert.equal(bench.calls.length, 64, "app-500's runs all happen")
+  assert.equal(
+    bench.calls.length,
+    APP_500_CALLS + 5 * CORPUS_CALLS,
+    "app-500's and the corpus suites' runs all happen",
+  )
   const record = await readRecord(bench.out)
   assertBenchRecord(record)
-  assert.deepEqual([...new Set(record.results.map((entry) => entry.benchId))], ['app-500'])
-  assert.equal(record.results.length, 8)
+  assert.deepEqual(
+    [...new Set(record.results.map((entry) => entry.benchId))],
+    ['app-500', 'jest-extended', 'react-hook-form', 'mobx', 'swr', 'styled-components'],
+  )
+  assert.equal(record.results.length, 28)
 })
 
 test('kill-check keeps measuring when parity is low, and says NO-GO', async (t) => {
@@ -421,8 +463,8 @@ test('kill-check keeps measuring when parity is low, and says NO-GO', async (t) 
   const stdout = bench.stdout.join('\n')
   assert.match(stdout, /NO-GO: app-500 parity: 3000\/4000/)
   assert.match(stdout, /VERDICT: NO-GO, PROVISIONAL \(local\)/)
-  assert.equal(bench.calls.length, 96, 'every timed run still happens')
-  assert.equal((await readRecord(bench.out)).results.length, 12)
+  assert.equal(bench.calls.length, ALL_CALLS, 'every timed run still happens')
+  assert.equal((await readRecord(bench.out)).results.length, 32)
 })
 
 test('a parity read that cannot compare, or throws, fails the gate closed', async (t) => {
@@ -435,7 +477,7 @@ test('a parity read that cannot compare, or throws, fails the gate closed', asyn
     unreadable.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: provino wrote no valid report/,
   )
-  assert.equal(unreadable.calls.length, 96)
+  assert.equal(unreadable.calls.length, ALL_CALLS)
 
   const thrown = await setup(t, { onRun: bySubject })
   withParity(thrown, async () => {
@@ -446,7 +488,7 @@ test('a parity read that cannot compare, or throws, fails the gate closed', asyn
     thrown.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: BENCH_EXEC_FAILED/,
   )
-  assert.equal(thrown.calls.length, 96)
+  assert.equal(thrown.calls.length, ALL_CALLS)
 })
 
 test('kill-check is NO-GO when Provino is not fast enough, and exits 1', async (t) => {
@@ -535,8 +577,181 @@ test('a parity read that throws a plain Error fails the gate closed with its mes
     bench.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: .*ENOENT: no such file/,
   )
-  assert.equal(bench.calls.length, 96, 'every timed run still happens')
+  assert.equal(bench.calls.length, ALL_CALLS, 'every timed run still happens')
   assertBenchRecord(await readRecord(bench.out))
+})
+
+test('kill-check times every corpus suite against its own Jest, and records each Jest and the packed candidate', async (t) => {
+  let corpus: ReturnType<typeof fakeCorpusHost> | undefined
+  const bench = await setup(t, {
+    onRun: bySubject,
+    corpus: (dir) => {
+      corpus = fakeCorpusHost(dir)
+      return corpus
+    },
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 0)
+  // One probe and one candidate for the command; per suite one read, then one held tree.
+  assert.deepEqual(corpus?.events.slice(0, 7), [
+    'probe',
+    'candidate',
+    'read jest-extended',
+    'hold jest-extended',
+    'projects jest-extended',
+    'release jest-extended',
+    'read react-hook-form',
+  ])
+  assert.equal(corpus?.events.filter((event) => event === 'probe').length, 1)
+  assert.equal(corpus?.events.filter((event) => event.startsWith('hold ')).length, 5)
+  const record = await readRecord(bench.out)
+  assertBenchRecord(record)
+  assert.equal(record.machine.runners['jest@swr'], '30.2.0')
+  assert.equal(record.machine.runners['provino-packed'], '0.1.0-rc.9')
+  assert.equal(record.machine.runners['provino-packed-key'], 'k1')
+  const swr = record.results.filter((entry) => entry.benchId === 'swr')
+  assert.deepEqual(
+    swr.map((entry) => [
+      entry.subject.runner,
+      entry.subject.version,
+      entry.subject.isolation,
+      entry.cache,
+    ]),
+    [
+      ['jest', '30.2.0', 'runner-default', 'warm'],
+      ['jest', '30.2.0', 'runner-default', 'cold'],
+      ['provino:jest', '0.1.0-rc.9', 'realm', 'warm'],
+      ['provino:jest', '0.1.0-rc.9', 'realm', 'cold'],
+    ],
+  )
+  assert.match(swr[2]?.subject.command ?? '', /provino\/dist\/cli\.js jest --ci\)$/)
+  assert.ok(
+    bench.calls.slice(SYNTHETIC_CALLS).every((call) => call.envOnly === true),
+    "a corpus run gets the sandbox's environment and nothing of the bench's",
+  )
+})
+
+test('a corpus suite that fails is reported alone: its checks fail, every other suite keeps its runs', async (t) => {
+  const bench = await setup(t, {
+    onRun: bySubject,
+    corpus: (dir) =>
+      fakeCorpusHost(dir, {
+        hold: (name) => {
+          if (name === 'mobx') throw new Error('mobx: prepare "rollup" exited 1')
+        },
+      }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  assert.match(
+    bench.stderr.join('\n'),
+    /\[local\] mobx FAILED before its runs were recorded: mobx: prepare "rollup" exited 1/,
+  )
+  const stdout = bench.stdout.join('\n')
+  assert.match(stdout, /NO-GO: mobx warm: no Provino realm result/)
+  assert.doesNotMatch(stdout, /NO-GO: (swr|app-500)/)
+  const record = await readRecord(bench.out)
+  assert.equal(record.results.length, 28)
+  assert.ok(!record.results.some((entry) => entry.benchId === 'mobx'))
+})
+
+test('the packed candidate is recorded once for the command, even when every corpus suite fails after its read', async (t) => {
+  const bench = await setup(t, {
+    onRun: bySubject,
+    corpus: (dir) =>
+      fakeCorpusHost(dir, {
+        hold: (name) => {
+          throw new Error(`${name}: prepare exited 1`)
+        },
+      }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  // Each suite's parity read was stored before its tree failed, so the build it read must be named.
+  assert.match(bench.stderr.join('\n'), /\] swr PASS status parity \(provino\)/)
+  const record = await readRecord(bench.out)
+  assert.equal(record.machine.runners['provino-packed'], '0.1.0-rc.9')
+  assert.equal(record.machine.runners['provino-packed-key'], 'k1')
+  assert.equal(record.machine.runners['jest@swr'], undefined, 'no suite timed its Jest')
+})
+
+test('a sandbox probe that fails fails every corpus suite, never a synthetic one', async (t) => {
+  const bench = await setup(t, {
+    onRun: bySubject,
+    corpus: (dir) =>
+      fakeCorpusHost(dir, {
+        probe: async () => {
+          throw new Error('HARNESS_CORPUS_SANDBOX_LEAK: tcp reached the network')
+        },
+      }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  const stderr = bench.stderr.join('\n')
+  for (const name of ['jest-extended', 'react-hook-form', 'mobx', 'swr', 'styled-components']) {
+    assert.match(
+      stderr,
+      new RegExp(`\\] ${name} FAILED before its runs were recorded: .*tcp reached`),
+    )
+    assert.match(bench.stdout.join('\n'), new RegExp(`NO-GO: ${name} parity: no parity was read`))
+  }
+  assert.equal(bench.calls.length, SYNTHETIC_CALLS)
+  const record = await readRecord(bench.out)
+  assert.deepEqual(
+    [...new Set(record.results.map((entry) => entry.benchId))],
+    ['app-500', 'mock-heavy-500'],
+  )
+})
+
+test('a corpus read below 90% or one that compared nothing fails parity, and the runs still happen', async (t) => {
+  const bench = await setup(t, {
+    onRun: bySubject,
+    corpus: (dir) =>
+      fakeCorpusHost(dir, {
+        read: async (name) =>
+          name === 'swr'
+            ? fakeReport(80, 100)
+            : name === 'mobx'
+              ? fakeReport(0, 0, 50)
+              : fakeReport(9, 10),
+      }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  const stdout = bench.stdout.join('\n')
+  assert.match(stdout, /NO-GO: swr parity: 80\/100 tests have Jest's status \(80\.0%\), below 90%/)
+  assert.match(stdout, /NO-GO: mobx parity: Jest reported no tests to compare/)
+  assert.doesNotMatch(stdout, /NO-GO: jest-extended parity/)
+  assert.match(
+    bench.stderr.join('\n'),
+    /\] swr FAIL status parity \(provino\): 80\/100 compared tests/,
+  )
+  assert.equal(bench.calls.length, ALL_CALLS)
+})
+
+test("a corpus read that leaves out more of the reference's tests than R2's cap fails parity, however well the rest matches", async (t) => {
+  const bench = await setup(t, {
+    onRun: bySubject,
+    corpus: (dir) =>
+      fakeCorpusHost(dir, {
+        read: async (name) => (name === 'swr' ? fakeReport(97, 97, 100) : fakeReport(98, 98, 100)),
+      }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  const stdout = bench.stdout.join('\n')
+  assert.match(
+    stdout,
+    /NO-GO: swr parity: 3 of 100 reference tests were left out of the comparison \(3\.0%\), over R2's cap of 2%/,
+  )
+  // 2 of 100 is the cap itself, which passes.
+  assert.doesNotMatch(stdout, /NO-GO: mobx parity/)
+  const stderr = bench.stderr.join('\n')
+  assert.match(
+    stderr,
+    /\] swr FAIL status parity \(provino\): 97\/97 compared tests have the same status \(3 of 100 reference tests excluded, 0 of them flaky\)/,
+  )
+  assert.match(stderr, /\] swr {3}excluded 3\.0% of the reference's tests, over R2's cap of 2%/)
 })
 
 test('run holds one Provino runner at both tiers and a pool, each labelled in the record and summary', async (t) => {

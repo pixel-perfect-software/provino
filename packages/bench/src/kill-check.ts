@@ -7,10 +7,10 @@
 // no parity field: the speed and isolation verdict is a pure function of `record.results` (so
 // anyone can re-derive it from the file), and parity is printed, because `BenchRecord` doesn't
 // hold it and `@provino/types` is not ours to change here.
-import type { BenchLabel, BenchRecord, BenchResult } from '@provino/types'
+import type { BenchLabel, BenchRecord, BenchResult, BenchSubject } from '@provino/types'
 import { BenchError } from './errors.ts'
 import { pastLimit } from './internal/limits.ts'
-import type { StatusParity } from './parity.ts'
+import { excludedPercent, overExcludedCap, type StatusParity } from './parity.ts'
 import { formatRatio, table } from './report.ts'
 import { type RatioInterval, ratioCi } from './stats.ts'
 
@@ -41,31 +41,31 @@ export const KILL_CRITERION: KillCriterion = {
 }
 
 /**
- * One suite of the gate. `pending` says why it can't run yet; a pending suite is listed, never
+ * One suite of the gate. `source` says where it comes from: a `synthetic` suite the bench generates
+ * (the default), or a `corpus` repository, whose subject marked for R6 in the corpus manifest runs
+ * from its installed tree. `pending` says why it can't run yet; a pending suite is listed, never
  * measured, and keeps the verdict provisional.
  * @public
  */
 export interface KillCheckSuite {
   readonly name: string
+  readonly source?: 'synthetic' | 'corpus'
   readonly pending?: string
 }
 
-const CORPUS_PENDING =
-  'corpus repo: needs the corpus pilot (B16) and the Jest config reader (T11.6, B14)'
-
 /**
- * R6's seven suites: the two synthetic ones and the five corpus repos. The two synthetic ones run
- * today (`mock-heavy-500` from B13c, which gave the loader `jest.mock`).
+ * R6's seven suites: the two synthetic ones and the five corpus repositories, each named by its
+ * corpus repository id. Every one is measured.
  * @public
  */
 export const R6_SUITES: readonly KillCheckSuite[] = [
   { name: 'app-500' },
   { name: 'mock-heavy-500' },
-  { name: 'jest-extended', pending: CORPUS_PENDING },
-  { name: 'react-hook-form', pending: CORPUS_PENDING },
-  { name: 'mobx', pending: CORPUS_PENDING },
-  { name: 'swr', pending: CORPUS_PENDING },
-  { name: 'styled-components', pending: CORPUS_PENDING },
+  { name: 'jest-extended', source: 'corpus' },
+  { name: 'react-hook-form', source: 'corpus' },
+  { name: 'mobx', source: 'corpus' },
+  { name: 'swr', source: 'corpus' },
+  { name: 'styled-components', source: 'corpus' },
 ]
 
 /**
@@ -80,6 +80,18 @@ export const ISOLATION_SUITE = 'app-500'
  * @public
  */
 export const DRY_RUN_RUNNER = 'jest-as-provino'
+
+/**
+ * A dry run's stand-in for Provino at `isolation`: Jest's own subject (the same argv, cwd, env,
+ * caches and command) under `DRY_RUN_RUNNER`, so its record can never be taken for Provino's.
+ * @public
+ */
+export function dryRunStandIn<T extends { readonly subject: BenchSubject }>(
+  spec: T,
+  isolation: BenchSubject['isolation'],
+): T {
+  return { ...spec, subject: { ...spec.subject, runner: DRY_RUN_RUNNER, isolation } }
+}
 
 type Cache = 'warm' | 'cold'
 
@@ -309,6 +321,18 @@ function parityOf(
   const share = read.statusMatched / read.referenceTests
   const counts = `${read.statusMatched}/${read.referenceTests}`
   const minimum = `${MIN_PARITY_PERCENT.toFixed(0)}%`
+  // R2's T is the compared tests, so a read that leaves out too many could pass on what is left.
+  const { leftOut } = read
+  if (leftOut !== undefined && overExcludedCap(leftOut)) {
+    return {
+      ...fail(
+        `${leftOut.tests} of ${leftOut.referenceTotal} reference tests were left out of the comparison (${excludedPercent(leftOut)}), over R2's cap of ${(leftOut.maxShare * 100).toFixed(0)}%`,
+        read.statusMatched,
+        read.referenceTests,
+      ),
+      share,
+    }
+  }
   if (share < KILL_CRITERION.minStatusParity) {
     return {
       ...fail(

@@ -32,8 +32,10 @@ import {
   cloneTree,
   cloneUnsupportedReason,
   hasRun,
+  holdSubjectTree,
   listRuns,
   managerShim,
+  parseShowConfig,
   readRunMeta,
   resolvePrepareCommand,
   runFile,
@@ -1592,4 +1594,204 @@ test('a stale lock whose process group cannot be ended refuses the run and names
     [],
     'no pending lock or takeover marker is left behind',
   )
+})
+
+// ---- a tree held for timed runs (the kill-check) ----
+
+const JEST_PACKAGE = {
+  'node_modules/jest/package.json': JSON.stringify({
+    version: '30.2.0',
+    bin: { jest: 'bin/jest.js' },
+  }),
+  'node_modules/jest/bin/jest.js': '',
+}
+
+/** A directory where `provino` resolves, as a packed install's does. */
+async function candidateInstall(): Promise<string> {
+  const dir = await tempDir('held-candidate')
+  await writeTree(dir, {
+    'node_modules/provino/package.json': JSON.stringify({
+      version: '0.1.0-rc.9',
+      bin: { provino: 'dist/cli.js' },
+    }),
+    'node_modules/provino/dist/cli.js': '',
+  })
+  return dir
+}
+
+function showConfig(projects: readonly { rootDir: string; cacheDirectory: string }[]): string {
+  return `a config printed this\n${JSON.stringify({ configs: projects, globalConfig: {}, version: '30.2.0' }, null, '  ')}\n`
+}
+
+test("holdSubjectTree clones and prepares once, and builds both runners' commands in the one tree", async () => {
+  const { repo, work, paths } = await workWithTree(JEST_PACKAGE)
+  const from = await candidateInstall()
+  const subject = makeSubject({
+    argv: ['--ci', '--watchAll'],
+    provinoRefuses: [{ flag: '--watchAll', reason: 'no watch' }],
+    prepare: [{ command: 'gulp', args: ['build'] }],
+  })
+  const deps = fakeDeps((call) => {
+    if (call.command === 'gulp') return finished(0)
+    if (call.args.includes('--showConfig')) {
+      return finished(0, showConfig([{ rootDir: '/r', cacheDirectory: '/c' }]))
+    }
+    return undefined
+  }, REAL)
+  const held = await holdSubjectTree(repo, subject, {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps,
+    unsandboxed: true,
+    candidate: { from, key: 'k1' },
+    parseCli: refusing('watchAll'),
+  })
+  let tmp: string | undefined
+  try {
+    const tree = path.join(paths.runs, 'demo', 'tree')
+    assert.equal(held.tree, tree)
+    assert.equal(held.cwd, tree)
+    assert.equal(deps.calls.filter((call) => call.command === 'gulp').length, 1)
+    assert.deepEqual(held.jest.argv, [
+      process.execPath,
+      path.join(await realpath(tree), 'node_modules/jest/bin/jest.js'),
+      '--ci',
+      '--watchAll',
+    ])
+    assert.equal(held.jest.version, '30.2.0')
+    assert.deepEqual(held.provino?.argv, [
+      process.execPath,
+      path.join(await realpath(from), 'node_modules/provino/dist/cli.js'),
+      'jest',
+      '--ci',
+    ])
+    assert.equal(held.provino?.version, '0.1.0-rc.9')
+    // A built bin needs no Node argument, and the bin's own arguments stay apart from Node's.
+    assert.deepEqual(held.provino?.nodeArgs, [])
+    assert.deepEqual(held.provino?.args, ['jest', '--ci'])
+    // One HOME and one TMPDIR for the tree's whole life, so a cache under TMPDIR stays put.
+    tmp = held.env.TMPDIR
+    assert.ok(tmp?.includes('pvc-'))
+    assert.equal(held.env.HOME, path.join(paths.runs, 'demo', 'bench', 'home'))
+    assert.deepEqual(await held.jestProjects(), [{ rootDir: '/r', cacheDirectory: '/c' }])
+    const shown = deps.calls.find((call) => call.args.includes('--showConfig'))
+    assert.equal(shown?.options.cwd, tree)
+    assert.equal(shown?.options.env?.TMPDIR, tmp)
+    // The tree is the held one's until it is released.
+    await assert.rejects(
+      runReference(repo, makeSubject(), 1, {
+        tmpRoot: SHORT_TMP_ROOT,
+        workRoot: work,
+        deps,
+        unsandboxed: true,
+        runSubject: async () => subjectResult(),
+      }),
+      hasCode('HARNESS_CORPUS_RUN_FAILED'),
+    )
+    assert.deepEqual(await listRuns(paths, 'demo'), [], 'the held tree is no numbered run')
+  } finally {
+    await held.release()
+    await held.release()
+  }
+  await assert.rejects(stat(held.tree), 'the clone is gone')
+  await assert.rejects(stat(tmp ?? ''), 'the temp directory is gone')
+  await assert.rejects(stat(path.join(paths.runs, 'demo', 'tree.lock')), 'the lock is free')
+})
+
+test("a held tree writes a caller's process groups into its lock and keeps the subject's own run timeout", async () => {
+  const { repo, work, paths } = await workWithTree(JEST_PACKAGE)
+  const held = await holdSubjectTree(repo, makeSubject({ timeoutMs: 45 * 60_000 }), {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+  })
+  try {
+    held.recordGroup(424242)
+    const lock = await readFile(path.join(paths.runs, 'demo', 'tree.lock'), 'utf8')
+    assert.match(
+      lock,
+      /^group 424242$/m,
+      'a timed run killed with the bench is ended by the next claim',
+    )
+    assert.equal(held.timeoutMs, 45 * 60_000)
+  } finally {
+    await held.release()
+  }
+  const defaulted = await holdSubjectTree(repo, makeSubject(), {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+  })
+  try {
+    assert.equal(defaulted.timeoutMs, DEFAULT_SUBJECT_TIMEOUT_MS)
+  } finally {
+    await defaulted.release()
+  }
+})
+
+test('holdSubjectTree wraps every command in the sandbox, the showConfig run too', async () => {
+  const { repo, work } = await workWithTree(JEST_PACKAGE)
+  const deps = fakeDeps(
+    (call) =>
+      call.args.includes('--showConfig')
+        ? finished(0, showConfig([{ rootDir: '/r', cacheDirectory: '/c' }]))
+        : undefined,
+    REAL,
+  )
+  const held = await holdSubjectTree(repo, makeSubject(), {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps,
+    isolation: SEATBELT_HOST,
+  })
+  try {
+    assert.equal(held.jest.argv[0], '/usr/bin/sandbox-exec')
+    assert.equal(held.jest.argv[1], '-p')
+    assert.equal(held.provino, undefined, 'no candidate, no provino command')
+    await held.jestProjects()
+    const shown = deps.calls.find((call) => call.args.includes('--showConfig'))
+    assert.equal(shown?.command, '/usr/bin/sandbox-exec')
+  } finally {
+    await held.release()
+  }
+})
+
+test('a held tree whose prepare step fails is released before the error', async () => {
+  const { repo, work, paths } = await workWithTree(JEST_PACKAGE)
+  const subject = makeSubject({ prepare: [{ command: 'gulp', args: [] }] })
+  await assert.rejects(
+    holdSubjectTree(repo, subject, {
+      tmpRoot: SHORT_TMP_ROOT,
+      workRoot: work,
+      deps: fakeDeps((call) => (call.command === 'gulp' ? finished(2) : undefined), REAL),
+      unsandboxed: true,
+    }),
+    (error: unknown) =>
+      error instanceof HarnessError &&
+      error.code === 'HARNESS_CORPUS_RUN_FAILED' &&
+      /demo held tree: prepare "gulp "/.test(error.message),
+  )
+  await assert.rejects(stat(path.join(paths.runs, 'demo', 'tree')))
+  await assert.rejects(stat(path.join(paths.runs, 'demo', 'tree.lock')))
+})
+
+test('parseShowConfig reads every project, and refuses output with none', () => {
+  assert.deepEqual(
+    parseShowConfig(
+      showConfig([
+        { rootDir: '/a', cacheDirectory: '/tmp/jest_1' },
+        { rootDir: '/b', cacheDirectory: '/b/.cache' },
+      ]),
+      'demo',
+    ),
+    [
+      { rootDir: '/a', cacheDirectory: '/tmp/jest_1' },
+      { rootDir: '/b', cacheDirectory: '/b/.cache' },
+    ],
+  )
+  for (const text of ['', 'not json', JSON.stringify({ configs: [{ rootDir: '/a' }] })]) {
+    assert.throws(() => parseShowConfig(text, 'demo'), hasCode('HARNESS_CORPUS_RUN_FAILED'))
+  }
 })

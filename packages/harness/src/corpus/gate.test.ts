@@ -18,7 +18,7 @@ import {
 import type { InstallRecord } from './install.ts'
 import type { RunMeta } from './run.ts'
 import { selfDiff } from './self-diff.ts'
-import { CORPUS, makeRepo, makeRule, makeSubject, numbersFor } from './test-support.ts'
+import { CORPUS, makeRepo, makeRule, makeRunMeta, makeSubject, numbersFor } from './test-support.ts'
 
 const TODAY = '2026-11-12'
 
@@ -35,24 +35,16 @@ function run(count: number, override: Record<string, 'failed' | 'skipped'> = {})
 }
 
 function meta(n: number, overrides: Partial<RunMeta> = {}): RunMeta {
-  return {
-    repo: 'demo',
-    subject: 'demo',
+  return makeRunMeta({
     n,
-    startedAt: '2026-11-12T10:00:00.000Z',
-    runner: 'jest',
-    runnerVersion: '30.5.2',
     cloneMs: 10,
     prepareMs: 5,
     runMs: 1000 * n,
-    exitCode: 0,
     tests: 100,
-    files: 1,
     statuses: { passed: 100 },
-    fired: [],
     sidecar: { files: 2, withConsole: 2, missing: [] },
     ...overrides,
-  }
+  })
 }
 
 const OFFLINE = {

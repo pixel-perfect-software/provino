@@ -1,5 +1,7 @@
 // `@provino/harness/corpus`: the pinned corpus of Track 12 F5 (T12.9) and its reference runs
 // (T12.10). Dev-only; the commands are `provino-harness corpus <action>`.
+export type { CandidateInstall } from './candidate.ts'
+export { candidateRef, prepareCandidate } from './candidate.ts'
 export type { CorepackLookup } from './corepack.ts'
 export { resolveCorepack } from './corepack.ts'
 export type { CorpusDeps, RunCommand } from './deps.ts'
@@ -39,6 +41,7 @@ export {
   installPlan,
   installRepo,
   lockRepo,
+  notInstalledMessage,
   readInstallRecord,
   reinstallOffline,
 } from './install.ts'
@@ -58,6 +61,7 @@ export {
   DEFAULT_SUBJECT_TIMEOUT_MS,
   defaultManifestPath,
   parseCorpusManifest,
+  r6Subject,
   readCorpusManifest,
   selectRepos,
   selectSubjects,
@@ -66,8 +70,25 @@ export type { RepoPaths } from './paths.ts'
 export { CORPUS_DIR_ENV, corpusWorkRoot, repoPaths, runDir } from './paths.ts'
 export type { PinChange, PinFailure, ResolvedCommit } from './pin.ts'
 export { pinManifest, resolveCommit } from './pin.ts'
-export type { CloneMethod, RunMeta, RunReferenceOptions, SidecarCheck } from './run.ts'
-export { checkSidecar, cloneTree, cloneUnsupportedReason, listRuns, runReference } from './run.ts'
+export type { CandidateParity } from './r6-read.ts'
+export { readCandidate } from './r6-read.ts'
+export type {
+  CloneMethod,
+  HeldCommand,
+  HeldTree,
+  JestProjectDirs,
+  RunMeta,
+  RunReferenceOptions,
+  SidecarCheck,
+} from './run.ts'
+export {
+  checkSidecar,
+  cloneTree,
+  cloneUnsupportedReason,
+  holdSubjectTree,
+  listRuns,
+  runReference,
+} from './run.ts'
 export type {
   ProbeAttempt,
   ProbeMode,

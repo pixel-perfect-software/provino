@@ -5,9 +5,9 @@ import { describe, expect, test } from 'provino'
 import { makeFile, makeRun, makeTest } from '../test-support.ts'
 import { subjectFiles, writeSubjectFlaky } from './files.ts'
 import { repoPaths } from './paths.ts'
-import { candidateParity, type SavedParity } from './r6-read.ts'
-import { runFile } from './run.ts'
-import { makeRepo, makeRule, tempDir } from './test-support.ts'
+import { candidateParity, readCandidate, type SavedParity } from './r6-read.ts'
+import { type RunMeta, runFile } from './run.ts'
+import { makeRepo, makeRule, makeRunMeta, makeSubject, tempDir } from './test-support.ts'
 
 const TODAY = '2026-11-15'
 const SUBJECT = 'demo'
@@ -172,5 +172,80 @@ describe('the console figure of a candidate read', () => {
     expect(saved.diffs).toEqual([])
     expect(saved.counts.statusMatched).toBe(1)
     expect(saved.console.diffs.map((diff) => diff.kind)).toEqual(['console'])
+  })
+})
+
+describe('readCandidate, the R6 read of one subject', () => {
+  const meta = (installKey: string): RunMeta =>
+    makeRunMeta({ subject: SUBJECT, runner: 'provino', runnerVersion: '0.1.0', installKey })
+  const files = [makeFile('a.test.js', [makeTest('a.test.js', ['t'])])]
+
+  async function setUp(options: { reference?: boolean; flaky?: boolean; candidateKey?: string }) {
+    const work = await tempDir('r6-candidate')
+    const corpusDir = await tempDir('r6-candidate-corpus')
+    const repo = makeRepo()
+    const paths = repoPaths(work, repo)
+    if (options.flaky !== false) await writeSubjectFlaky(SUBJECT, [], { workRoot: work, corpusDir })
+    const put = async (file: string, run: NormalizedRun, key?: string) => {
+      await mkdir(path.dirname(file), { recursive: true })
+      await writeFile(file, JSON.stringify(run))
+      await writeFile(
+        path.join(path.dirname(file), 'meta.json'),
+        key === undefined ? '{}' : JSON.stringify(meta(key)),
+      )
+    }
+    if (options.reference !== false) await put(runFile(paths, SUBJECT, 1), makeRun(files))
+    if (options.candidateKey !== undefined) {
+      await put(
+        runFile(paths, SUBJECT, 1, 'provino'),
+        makeRun(files, { runner: 'provino:jest' }),
+        options.candidateKey,
+      )
+    }
+    const runs: number[] = []
+    const read = () =>
+      readCandidate(repo, makeSubject(), {
+        workRoot: work,
+        corpusDir,
+        today: TODAY,
+        candidate: { from: '/install', key: 'k1' },
+        runReference: async (_repo, _subject, n, runOptions) => {
+          expect(runOptions.candidate).toEqual({ from: '/install', key: 'k1' })
+          runs.push(n)
+          await put(
+            runFile(paths, SUBJECT, n, 'provino'),
+            makeRun(files, { runner: 'provino:jest' }),
+            'k1',
+          )
+          return meta('k1')
+        },
+      })
+    return { read, runs }
+  }
+
+  test('keeps a candidate run of this install and reads it against reference run 1', async () => {
+    const { read, runs } = await setUp({ candidateKey: 'k1' })
+    const result = await read()
+    expect(runs).toEqual([])
+    expect(result.ran).toBe(false)
+    expect(result.report.counts.statusMatched).toBe(1)
+    expect(result.report.counts.comparedTests).toBe(1)
+  })
+
+  test('runs the candidate again when its run is from another install or missing', async () => {
+    for (const candidateKey of ['k0', undefined]) {
+      const { read, runs } = await setUp(candidateKey === undefined ? {} : { candidateKey })
+      const result = await read()
+      expect(runs).toEqual([1])
+      expect(result.ran).toBe(true)
+    }
+  })
+
+  test('a missing reference run or flaky list fails before any candidate run', async () => {
+    for (const missing of [{ reference: false }, { flaky: false }]) {
+      const { read, runs } = await setUp(missing)
+      await expect(read()).rejects.toMatchObject({ code: 'HARNESS_CORPUS_GATE_INPUT' })
+      expect(runs).toEqual([])
+    }
   })
 })
