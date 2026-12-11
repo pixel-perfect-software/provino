@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), two files: each statically requires `./helper.ts` (a one-line `require` wrapper), writes `<tmp>/proj/jest.config.js`, mocks that absolute path with a virtual `jest.doMock` factory, loads it through the helper and deletes the directory. The second file loads although the first file's run-time edge names a file that is gone: Jest checks the mock first and links nothing ahead. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |ENOENT"
+  }
+}

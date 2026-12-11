@@ -1428,7 +1428,10 @@ export async function linkAsync(
 /**
  * `linkAsync`'s step for a record linked before: its user deps go on `stack`, and an ES module's
  * edge to an external `inlinedHere` takes is linked as that edge will take it, so a graph that
- * awaits behind it marks this module (`dirtyIfAwaiting`).
+ * awaits behind it marks this module (`dirtyIfAwaiting`). Only the static deps, as the first link
+ * walked them: an edge a run-time `require` resolved since may name a file a mock answered and a
+ * test deleted, or one that never transformed, and fails only if it runs again. A static dep it
+ * can't build is recorded `failed`, as `linkDep` records it.
  */
 async function relinkInlined(
   state: Records,
@@ -1437,9 +1440,15 @@ async function relinkInlined(
   firstLoad: FirstLoad | undefined,
   inlinedHere: InlinedHere,
 ): Promise<void> {
-  for (const target of record.resolved.values()) {
+  for (const specifier of record.deps) {
+    const target = record.resolved.get(specifier)
+    if (target === undefined) continue
     if (target.kind === 'user') {
-      stack.push(recordFor(state, target.id, false))
+      try {
+        stack.push(recordFor(state, target.id, false))
+      } catch (error) {
+        setResolved(state, record, specifier, { kind: 'failed', id: target.id, error })
+      }
     } else if (record.format === 'esm' && target.kind === 'external' && inlinedHere(target.path)) {
       await linkInlinedExternal(state, target.path, firstLoad, inlinedHere)
       dirtyIfAwaiting(state, record, target)

@@ -3712,3 +3712,47 @@ test('transformPatterns: each pattern is tested on its own, so a numbered backre
   await importFrom<{ value: number }>(loader, root, 'a.test.ts')
   assert.equal(roles.get('/yy.js'), 'source')
 })
+
+test('resetReachesExternals: an import after a reset links a module whose run-time require reached a mocked file that is gone since', async () => {
+  const root = writeTree({
+    'lib/load.cjs': 'module.exports = (p) => require(p)\n',
+    'a.test.cjs': '',
+  })
+  const gone = join(root, 'tmp/x.js')
+  mkdirSync(dirname(gone), { recursive: true })
+  writeFileSync(gone, 'module.exports = { real: true }\n')
+  const fail = (): never => {
+    throw new Error('not part of the test')
+  }
+  const mocked = { mocked: true }
+  const mocks: ModuleMockRegistry = {
+    register: fail,
+    decide: (id) => (id === gone ? { mocked: true, id } : { mocked: false }),
+    decideUnresolved: () => ({ mocked: false }),
+    active: () => true,
+    generation: () => 0,
+    materialize: () => mocked,
+    mockFor: fail,
+    createMockFromModule: fail,
+    onResetModules: () => {},
+    setAutomock: fail,
+    onGenerateMock: fail,
+    enterIsolation: fail,
+    exitIsolation: fail,
+    dispose: () => {},
+  }
+  const registry = loaderFor(root, { resetReachesExternals: true }).createFileRegistry(
+    join(root, 'a.test.cjs'),
+    { tier: 'registry', moduleMocks: () => mocks },
+  )
+  try {
+    const load = registry.require<(path: string) => unknown>(join(root, 'lib/load.cjs'))
+    assert.equal(load(gone), mocked)
+    rmSync(gone)
+    registry.resetModules()
+    const again = await registry.import<{ default: unknown }>(join(root, 'lib/load.cjs'))
+    assert.equal(typeof again.default, 'function')
+  } finally {
+    registry.dispose()
+  }
+})
