@@ -121,13 +121,29 @@ podman run --rm --network none -v provino-corpus:/corpus --entrypoint pnpm provi
 
 On macOS the corpus is isolated by a `sandbox-exec` profile. Inside this container there is no profile to apply, so `probe` shows that the container itself holds. It makes the same attempts (TCP, DNS, HTTPS, a host socket, the planted canary and ssh files) and refuses to pass unless: each network attempt failed **and** the network namespace holds nothing but loopback; no well-known host socket (the container engine's, the system bus, the ssh agent) connected (this check is best-effort: it tries those paths only, and the verdict line says so); and the two root-only files could not be read as the unprivileged user (a denial, not just "no such file"). Every other `corpus` command that runs third-party code repeats the probe first and stops on a failure. Offline reinstalls and runs use `--network none` and, for timed runs, the same `--cpuset-cpus` as above.
 
+The kill-check reads each R6 repository's parity against its first reference run and its committed flaky list, so the five need their reference runs, made in this container (a Mac's runs are not in the volume):
+
+```
+podman run --rm --network none -v provino-corpus:/corpus --entrypoint pnpm provino-bench provino-harness corpus run jest-extended react-hook-form mobx swr styled-components
+```
+
+The kill-check times Provino as a user installs it: packed from the image's build and installed under the corpus volume (`/corpus/_provino/`). That install may reach the registry for Provino's own dependencies, so make it first in a container that has the network; it runs no repository's code. Give it and the kill-check the same volume for pnpm's store, so the install's links into the store still resolve with the network off:
+
+```
+podman run --rm -v provino-corpus:/corpus -v provino-pnpm-store:/home/node/.local/share/pnpm --entrypoint pnpm provino-bench provino-harness corpus candidate
+```
+
+The kill-check reuses an install of the same build and makes it again only when the build changed (a new image).
+
 ## 9. The kill-check
 
 Only after the 3-day check passes, on a day the machine is tuned (steps 3 and 5):
 
 ```
-podman run --rm --network none --cpuset-cpus=2-5 --cpuset-mems=0 --cap-drop=ALL --security-opt no-new-privileges -v provino-bench-results:/work/packages/bench/.results provino-bench kill-check --label pinned
+podman run --rm --network none --cpuset-cpus=2-5 --cpuset-mems=0 --cap-drop=ALL --security-opt no-new-privileges -v provino-bench-results:/work/packages/bench/.results -v provino-corpus:/corpus -v provino-pnpm-store:/home/node/.local/share/pnpm provino-bench kill-check --label pinned
 ```
+
+It measures all seven R6 suites: the two generated ones, and the five corpus repositories from step 8, each against its own installed Jest in one prepared tree, with the probe run first (it stops every corpus suite on a failure). Each corpus suite is reported on its own: one that isn't installed, has no reference run or fails to prepare fails its checks, and the others keep their results. The five corpus suites take about half an hour or more on top of the generated ones.
 
 The verdict is the R6 gate's, unchanged: it is provisional unless the label is `pinned` and every suite ran. The record goes to the volume (`podman volume inspect provino-bench-results` shows where, or run `podman run --rm -v provino-bench-results:/r --entrypoint cat provino-bench /r/<file>`).
 
