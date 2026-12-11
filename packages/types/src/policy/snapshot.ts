@@ -278,6 +278,12 @@ export interface SnapshotViewSource {
   fail(testName: string, testId?: string, key?: string): string
   /** Marks a test's stored snapshots as checked, so they are not reported obsolete. */
   markCheckedForTest(testName: string): void
+  /**
+   * Takes back what was recorded under an attempt id passed to `match` and `fail`: its counts, the
+   * snapshots it wrote, the keys it checked and its counters. An id nothing was recorded under
+   * takes nothing back.
+   */
+  clearTest(testId: string): void
   /** How many stored snapshots no test has checked yet. */
   getUncheckedCount(): number
   /** The keys of those snapshots. */

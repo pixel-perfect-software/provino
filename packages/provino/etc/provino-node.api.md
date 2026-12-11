@@ -1781,6 +1781,7 @@ interface SnapshotViewMatchResult {
 // @public
 interface SnapshotViewSource {
     added: number;
+    clearTest(testId: string): void;
     currentTestId(): string | undefined;
     expand: boolean;
     fail(testName: string, testId?: string, key?: string): string;

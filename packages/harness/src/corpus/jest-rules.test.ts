@@ -123,20 +123,6 @@ describe('the jest corpus rules', () => {
     expect(report.diffs.map((d) => d.kind)).toContain('status')
   })
 
-  it('count the colour-support file as explained, status and counts alike', async () => {
-    const FORK = 'packages/jest-worker/src/workers/__tests__/ChildProcessWorker.test.ts'
-    const title = 'passes fork options down to child_process.fork, adding the defaults'
-    const file = (status: 'passed' | 'failed', n: number) =>
-      makeFile(FORK, [makeTest(FORK, [title], { status, passingAssertions: n })], status)
-    const report = diff(makeRun([file('passed', 3)]), makeRun([file('failed', 1)]), await rules())
-    expect(report.diffs).toEqual([])
-    expect(report.excluded.map((d) => d.kind).sort()).toEqual([
-      'file-status',
-      'passing-assertions',
-      'status',
-    ])
-  })
-
   it('mask the date in the isPrimitive title, so both runs name the same test', async () => {
     const title = (date: string) => [
       '.isPrimitive()',

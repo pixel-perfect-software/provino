@@ -1,0 +1,27 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`) under `--ci`, one file whose `.snap` holds the test's one snapshot: the test names an object as the matcher state's `currentTestIdentity`, matches the stored snapshot, calls `clear` on `expect.getState().snapshotState` with that object (as jest-circus does for each test of a describe block it retries), and matches it again. `snapshot-state-clear-identity-ci.txt`: the counts and the counter after each step; the second match reads the same key, so it matches and the run passes under `--ci`. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "files": {
+    "jest": {
+      "__snapshots__/snapshot-state-clear-identity-ci.test.ts.snap": "// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing\n\nexports[`matches a stored snapshot as an inner test, clears it, matches it again (snapshot-state-clear-identity-ci.txt) 1`] = `\"inner\"`;\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr", "--ci"]
+    },
+    "capture": [
+      "exitCode",
+      "stderr",
+      "file:snapshot-state-clear-identity-ci.txt",
+      "file:__snapshots__/snapshot-state-clear-identity-ci.test.ts.snap"
+    ],
+    "keepLines": "^(Tests|Test Suites|Snapshots):|^\\s*● |^\\s+\\w*Error: "
+  }
+}
