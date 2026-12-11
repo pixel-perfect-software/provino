@@ -272,7 +272,7 @@ test('nodeImmediatesAtTeardown is drain: a file’s late Node immediates run bef
   assert.equal(resolved.orchestrator.nodeImmediatesAtTeardown, 'drain')
 })
 
-test('windowFileWork is outlives-file: the dialect cancels a window file’s timers itself (#227)', () => {
+test('windowFileWork is outlives-file: a Jest environment class’s window ends its own timers at realm (#227)', () => {
   assert.equal(resolved.orchestrator.windowFileWork, 'outlives-file')
 })
 

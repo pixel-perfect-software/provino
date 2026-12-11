@@ -211,6 +211,11 @@ describe('a Jest config with runner: jest-light-runner, against the light runner
     assertLightRunnerFields(id, await provinoOn(id, { parent: PARENT }))
   })
 
+  it("cli/light-runner-docblock: a @jest-environment docblock is not read, so the file runs in the worker's Node global", async () => {
+    const id = 'cli/light-runner-docblock'
+    assertLightRunnerFields(id, await provinoOn(id, { parent: PARENT }))
+  })
+
   it('cli/light-runner-todo: a todo runs as an empty test between the hooks and passes', async () => {
     const id = 'cli/light-runner-todo'
     const run = await provinoOn(id, { parent: PARENT })

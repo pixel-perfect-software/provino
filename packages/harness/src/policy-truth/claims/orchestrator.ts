@@ -632,14 +632,15 @@ export const orchestratorClaims: Claims = {
     pending('T11.16', 'no Vitest fixture reads Error.stackTraceLimit'),
   ),
   // Ours (#227): what a window file's queued work does when its window closes. Neither dialect's
-  // window reaches the worker's settling (a Jest project's is its own class, whose timers the
-  // dialect cancels; Vitest's keeps its value from before the key).
+  // window reaches the worker's settling (a Jest project's is its own class, which runs only at
+  // `realm`, where its window's `close()` ends its timers; Vitest's keeps its value from before
+  // the key).
   'orchestrator.windowFileWork': each(
     own(
       'packages/dialect-jest/src/dialect.test.ts',
       'windowFileWork',
       'outlives-file',
-      'the key is ours: the Jest dialect cancels a window file’s timers itself (window-timers.ts)',
+      'the key is ours: a Jest environment class runs only at realm, where its window’s close() ends its timers',
     ),
     own(
       'packages/dialect-vitest/src/dialect.test.ts',

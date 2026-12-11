@@ -595,12 +595,16 @@ export const jestPolicy: PolicyOverrides = {
     // The test runs inside the window's vm context, so a jsdom node is an instance of the test's
     // `Object` and a `DOMException` of its `Error` (`env/realm-instanceof`, `env/realm-domexception`).
     windowIntrinsics: 'worker',
-    // Ours (#227): a Jest project's window is its own environment class (D44), whose timers the
-    // dialect cancels with the window itself (`runtime/window-timers.ts`).
+    // Ours (#227): a Jest project's window is its own environment class (D44), which runs only at
+    // `realm`, in a context whose `close()` ends its timers. The value is read only at `registry`,
+    // which a Jest-dialect `provino.config` reaches with Provino's own jsdom: its queued work
+    // outlives the file, as before the key.
     windowFileWork: 'outlives-file',
     // Jest's test context keeps its globals after the last test, so a callback Node's own
-    // `setImmediate` runs late still finds them (`env/node-immediates-before-restore`); here the
-    // worker's global is put back per file, so the callbacks run first.
+    // `setImmediate` runs late still finds them (`env/node-immediates-before-restore`). At `none`
+    // and `registry` (a Jest-dialect `provino.config` on the built-in `node` environment) the
+    // worker's global is put back per file, so the callbacks run first; at `realm` the file's
+    // context outlives them either way.
     nodeImmediatesAtTeardown: 'drain',
     // jest-runner sets `Error.stackTraceLimit` to 100 in every test file's process (`cli/stack-runner-frames`).
     stackTraceLimit: 100,

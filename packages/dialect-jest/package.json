@@ -91,7 +91,6 @@
     "@jest/test-result": "catalog:",
     "@provino/config": "workspace:*",
     "@provino/core": "workspace:*",
-    "@provino/env-shared": "workspace:*",
     "@provino/expect": "workspace:*",
     "@provino/mock": "workspace:*",
     "@provino/policy": "workspace:*",

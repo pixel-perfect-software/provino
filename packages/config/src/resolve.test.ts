@@ -757,6 +757,43 @@ describe('resolveProject', () => {
       )
     })
 
+    test('refuses the none and registry tiers at load for an environment that lists only the context realm', async () => {
+      const options = {
+        environments: {
+          node: { ...NODE_ENV, realms: ['worker', 'context'] as const },
+          contextOnly: { ...DOM_ENV, realms: ['context'] as const },
+        },
+      }
+      for (const isolation of ['none', 'registry'] as const) {
+        const error = await rejectsWith(
+          resolveWith({ environment: 'contextOnly' as never, isolation }, options),
+          'CONFIG_UNSUPPORTED',
+        )
+        assert.match(
+          error.message,
+          new RegExp(
+            `environment "contextOnly" can't run at the isolation tier "${isolation}".*"realm"`,
+          ),
+        )
+      }
+      // The process tier is no vm context's either, and the message names it.
+      const processError = await rejectsWith(
+        resolveWith({ environment: 'contextOnly' as never, isolation: 'process' }, options),
+        'CONFIG_UNSUPPORTED',
+      )
+      assert.match(processError.message, /isolation tier "process"/)
+      // The realm tier takes it, and an environment that lists the worker realm takes the others.
+      assert.equal(
+        (await resolveWith({ environment: 'contextOnly' as never, isolation: 'realm' }, options))
+          .isolation,
+        'realm',
+      )
+      assert.equal(
+        (await resolveWith({ environment: 'node' as never, isolation: 'none' }, options)).isolation,
+        'none',
+      )
+    })
+
     test('doesn’t take an inherited property of byEnvironment for an entry', async () => {
       const project = await resolveWith(
         { environment: 'constructor' as never },

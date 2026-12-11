@@ -17,7 +17,6 @@ import type { PackageManifest } from './package-json.ts'
 export const INTERNAL_ENTRIES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   '@provino/dialect-jest': {
     '@provino/core': 'provino/internal/jest-runtime',
-    '@provino/env-shared': 'provino/internal/jest-runtime',
     '@provino/expect': 'provino/internal/jest-runtime',
     '@provino/mock': 'provino/internal/jest-runtime',
     '@provino/policy': 'provino/internal/jest-runtime',

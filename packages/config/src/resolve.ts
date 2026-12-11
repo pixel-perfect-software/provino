@@ -717,16 +717,17 @@ async function finishProject(
     input.isolation ??
     entry(isolationDefault.byEnvironment, environment) ??
     isolationDefault.default
-  // A file's vm context is its environment's to make: one that runs only in the worker's realm
-  // (a native jsdom or happy-dom) would fail every worker as it boots.
-  if (
-    isolation === 'realm' &&
-    environmentRef.realms !== undefined &&
-    !environmentRef.realms.includes('context')
-  ) {
+  // The tier `realm` runs each file in a vm context its environment makes: one that runs only in
+  // the worker's realm (a native jsdom or happy-dom) would fail every worker as it boots. Every
+  // other tier runs files in the worker's own global: an environment that makes a vm context only
+  // (a Jest environment class) has nothing to put there.
+  const needs = isolation === 'realm' ? 'context' : 'worker'
+  if (environmentRef.realms !== undefined && !environmentRef.realms.includes(needs)) {
     throw new ConfigError(
       'CONFIG_UNSUPPORTED',
-      `the environment "${environment}" can't run at the isolation tier "realm": it runs in the worker's realm only, and the tier runs each file in a vm context its environment makes`,
+      needs === 'context'
+        ? `the environment "${environment}" can't run at the isolation tier "realm": it runs in the worker's realm only, and the tier runs each file in a vm context its environment makes`
+        : `the environment "${environment}" can't run at the isolation tier "${isolation}": it runs each file only in a vm context of its own, which the tier "realm" gives`,
     )
   }
 

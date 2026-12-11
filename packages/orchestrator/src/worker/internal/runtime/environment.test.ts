@@ -8,6 +8,7 @@ import type { Environment, EnvironmentPrepareContext, EnvironmentRef } from '@pr
 import { describe, expect, it } from 'provino'
 import { WorkerError } from '../../errors.ts'
 import {
+  docblockEnvironmentError,
   importEnvironment,
   prepareEnvironment,
   projectModules,
@@ -400,5 +401,38 @@ describe('projectModules', () => {
     const modules = projectModules(() => Promise.reject(new Error('no transform')))
     await assert.rejects(modules.importProjectModule('/p/env.js'), /no transform/)
     await modules.dispose()
+  })
+})
+
+describe('the error for a docblock environment', () => {
+  const contextOnly = 'export const env = { name: "e", realms: ["context"], setup() {} }'
+  const failure = async (source: string, realm: 'worker' | 'context'): Promise<WorkerError> => {
+    try {
+      await importEnvironment(ref(source), realm)
+    } catch (error) {
+      if (error instanceof WorkerError) return error
+    }
+    throw new Error('expected a WorkerError')
+  }
+
+  it('words a realm mismatch with the file, the name and the tier, once', async () => {
+    const error = await failure(contextOnly, 'worker')
+    const wrapped = docblockEnvironmentError('/t/a.test.ts', 'node', 'registry', error)
+    assert.equal(wrapped.code, 'ORCH_BAD_ENVIRONMENT')
+    assert.equal(wrapped.cause, error)
+    assert.ok(
+      wrapped.message.startsWith('/t/a.test.ts asks for the environment "node" in its docblock'),
+    )
+    assert.ok(wrapped.message.includes("isolation tier 'registry'"))
+    assert.equal(wrapped.message.split('nvironment ').length - 1, 1)
+  })
+
+  it('keeps the message of any other failure, naming the file, with the cause', async () => {
+    const error = await failure('throw new Error("boom")', 'worker')
+    const wrapped = docblockEnvironmentError('/t/a.test.ts', 'node', 'registry', error)
+    assert.equal(wrapped.message, `/t/a.test.ts: ${error.message}`)
+    assert.ok(!wrapped.message.includes('asks for'))
+    assert.equal(wrapped.cause, error)
+    assert.equal((wrapped.cause as Error).cause instanceof Error, true)
   })
 })

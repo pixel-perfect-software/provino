@@ -1,43 +1,42 @@
 // Isolation `none` keeps one environment for a worker, and a docblock that names another kind
-// switches it for that file (B17c): the files below run in one worker, in path order, and each sees
-// the environment its docblock (or the project's default) names, with the previous one gone from
-// the global.
-import assert from 'node:assert/strict'
-import { mkdir, symlink } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+// switches it for that file: the files below run in one worker, in path order, and each sees the
+// environment its docblock (or the project's default) names, with the previous one gone from the
+// global. A Vitest project (`isolate: false`) whose docblock environments are Provino's own jsdom
+// and node, never a Jest environment class, which runs at the `realm` tier only.
+import { mkdir, realpath, symlink } from 'node:fs/promises'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { describe, it } from 'provino'
+import { describe, expect, it } from 'provino'
 import { spawnCli, trackedProjects } from './support.ts'
 
 const makeProject = trackedProjects()
 
-const require = createRequire(fileURLToPath(new URL('../../harness/package.json', import.meta.url)))
+const DIALECT_MODULES = fileURLToPath(
+  new URL('../../dialect-vitest/node_modules/', import.meta.url),
+)
 
 const isDom = (expected: boolean, docblock = ''): string =>
   `${docblock}test('document is ${expected ? 'defined' : 'undefined'}', () => {\n  expect(typeof document).toBe('${expected ? 'object' : 'undefined'}')\n})\n`
 
+const JSDOM = '/**\n * @vitest-environment jsdom\n */\n'
+
 describe('a docblock under isolation none', () => {
   it('switches the worker environment for the file that names it, and back', async () => {
-    const project = await makeProject(
-      {
-        'tests/a.test.js': isDom(false),
-        'tests/b.test.js': isDom(true, '/**\n * @jest-environment jsdom\n */\n'),
-        'tests/c.test.js': isDom(false),
-        'tests/d.test.js': isDom(true, '/**\n * @jest-environment jsdom\n */\n'),
-        'tests/e.test.js': isDom(true, '/**\n * @jest-environment jsdom\n */\n'),
-      },
-      "export default { dialect: 'jest', include: ['tests/**/*.test.js'], isolation: 'none', environment: 'node' }\n",
-    )
-    await mkdir(join(project.dir, 'node_modules'), { recursive: true })
-    await symlink(
-      dirname(require.resolve('jest-environment-jsdom/package.json')),
-      join(project.dir, 'node_modules', 'jest-environment-jsdom'),
-    )
-    const ended = await spawnCli(['run', '--config', project.config, '--maxWorkers', '1'], {
-      cwd: project.dir,
+    const project = await makeProject({
+      'tests/a.test.js': isDom(false),
+      'tests/b.test.js': isDom(true, JSDOM),
+      'tests/c.test.js': isDom(false),
+      'tests/d.test.js': isDom(true, JSDOM),
+      'tests/e.test.js': isDom(true, JSDOM),
+      'vitest.config.mjs':
+        "export default { test: { globals: true, isolate: false, environment: 'node', include: ['tests/**/*.test.js'] } }\n",
     })
-    assert.equal(ended.code, 0, `${ended.stdout}\n${ended.stderr}`)
-    assert.match(`${ended.stdout}${ended.stderr}`, /5 passed/)
+    const target = join(project.dir, 'node_modules', 'jsdom')
+    await mkdir(join(target, '..'), { recursive: true })
+    await symlink(await realpath(join(DIALECT_MODULES, 'jsdom')), target, 'dir')
+    const ended = await spawnCli(['vitest', 'run', '--maxWorkers=1'], { cwd: project.dir })
+    const output = `${ended.stdout}\n${ended.stderr}`
+    expect(ended.code, output).toBe(0)
+    expect(output).toMatch(/5 passed/)
   })
 })

@@ -940,9 +940,6 @@ importers:
       '@provino/core':
         specifier: workspace:*
         version: link:../core
-      '@provino/env-shared':
-        specifier: workspace:*
-        version: link:../env-shared
       '@provino/expect':
         specifier: workspace:*
         version: link:../expect

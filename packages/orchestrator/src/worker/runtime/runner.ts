@@ -99,6 +99,7 @@ import type {
 import { WorkerError } from '../errors.ts'
 import { parseProjectConfig } from '../internal/runtime/config.ts'
 import {
+  docblockEnvironmentError,
   type PreparedEnvironment,
   type ProjectModules,
   prepareEnvironment,
@@ -1401,9 +1402,17 @@ export function createRuntimeRunner(): WorkerRunner {
     const key = JSON.stringify([ref.module, ref.export, ref.options])
     let prepared = known.prepared.get(key)
     if (prepared === undefined) {
-      prepared = await adoptingGlobals(globalBaseline, () =>
-        prepareEnvironment(ref, worker.environmentModules, realmOf(worker.tier)),
-      )
+      try {
+        prepared = await adoptingGlobals(globalBaseline, () =>
+          prepareEnvironment(ref, worker.environmentModules, realmOf(worker.tier)),
+        )
+      } catch (error) {
+        // Name the file, and for a realm mismatch what it asked for and the tier it runs at.
+        if (error instanceof WorkerError && error.code === 'ORCH_BAD_ENVIRONMENT') {
+          throw docblockEnvironmentError(file, name, worker.tier, error)
+        }
+        throw error
+      }
       known.prepared.set(key, prepared)
     }
     known.requested.set(requestKey, prepared)
