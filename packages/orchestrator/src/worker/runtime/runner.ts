@@ -125,7 +125,6 @@ import {
   fileLeakEvent,
   heapUsedBytes,
   leakedGlobalsOf,
-  perFileModulesOf,
   workerLeakEvent,
 } from '../internal/runtime/leaks.ts'
 import { drainNodeImmediates } from '../internal/runtime/node-immediates.ts'
@@ -645,13 +644,6 @@ interface OpenSnapshots {
   readonly lifecycle: SnapshotLifecycle
 }
 
-/** A file that checked, wrote and left no snapshot has nothing to tell the coordinator. */
-/** What the loader learned, then the environment's modules it did not name (each once). */
-function withLearned(learned: readonly string[], more: readonly string[]): readonly string[] {
-  if (more.length === 0) return learned
-  return [...new Set([...learned, ...more])]
-}
-
 /**
  * The text `loader` read a file from, which a frame in it is mapped back to: the one source of
  * the map it compiled the module with. `undefined` for a module it didn't compile, a map with no
@@ -671,6 +663,7 @@ function loadedSourceOf(loader: Loader): (file: string) => string | undefined {
   }
 }
 
+/** A file that checked, wrote and left no snapshot has nothing to tell the coordinator. */
 function isEmptyReport(report: SnapshotFileReport): boolean {
   return (
     report.file === null &&
@@ -1634,13 +1627,11 @@ export function createRuntimeRunner(): WorkerRunner {
         )
       }
       let leaked: readonly string[] = []
-      let perFile: readonly string[] = []
       const teardownEnvironment = async (): Promise<void> => {
         // The environment reports a global it couldn't remove instead of throwing (D22).
         if (instance === undefined) return
         const report = await instance.teardown()
         leaked = leakedGlobalsOf(report, environmentName)
-        perFile = perFileModulesOf(report, environmentName)
       }
       const restoreMatchers = () => worker.snapshot.restore()
       // Under `none`, after the rest of the teardown: what the file changed in the shared state
@@ -1668,7 +1659,13 @@ export function createRuntimeRunner(): WorkerRunner {
       // `orchestrator.nodeImmediatesAtTeardown: 'drain'`: the Node immediates the file left pending
       // (`node:timers`' own, which no wrapper sees) run while its globals are still there.
       const drainImmediates = async (): Promise<void> => {
-        if (worker.modules.policy.orchestrator.nodeImmediatesAtTeardown === 'drain') {
+        // Not at the `realm` tier: there the runtime's teardown and the environment's come first
+        // and only then does the worker wait one real `setImmediate` (`nextMacrotask` after
+        // `runFile`), so a late immediate runs after the environment's teardown, as in Jest.
+        if (
+          worker.tier !== 'realm' &&
+          worker.modules.policy.orchestrator.nodeImmediatesAtTeardown === 'drain'
+        ) {
           await drainNodeImmediates()
         }
       }
@@ -1717,13 +1714,8 @@ export function createRuntimeRunner(): WorkerRunner {
               ...(instance === undefined ? [] : [instance]),
             ])
           : undefined
-      // Shared modules the file left holding its own work (a timer of theirs its environment
-      // cancelled): every later file gets its own copy (D127), as when a load reads a per-file
-      // global. Only where the policy evaluates externals per file.
-      const learnedNow = perFile.length > 0 && reevaluates ? perFile : []
-      if (learnedNow.length > 0) worker.loader.reevaluateExternals(learnedNow)
       // What the loader learned while this file ran (D127), for the coordinator's results cache.
-      const reevaluated = withLearned(worker.loader.takeLearnedExternals(), learnedNow)
+      const reevaluated = worker.loader.takeLearnedExternals()
       return {
         deps,
         ...(reevaluated.length === 0 ? {} : { reevaluated }),

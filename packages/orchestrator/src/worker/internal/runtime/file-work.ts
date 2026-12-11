@@ -28,7 +28,7 @@
 // break the package for the rest of the worker.
 //
 // Work a library queues on `node:timers`' own `setImmediate` is not seen by these wrappers at all;
-// `node-immediates.ts` runs it before the file's globals are put back, under the Jest dialect.
+// `node-immediates.ts` runs it before the file's globals are put back, under the Jest dialect, below the realm tier.
 //
 // **Clears the wrappers don't see.** A tracked timeout cleared by its numeric id
 // (`clearTimeout(+handle)`, which Node accepts once `Symbol.toPrimitive` gave the id) is found
