@@ -1,17 +1,18 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { convertJest, HarnessError, readRunEnvironment } from '@provino/harness'
+import { convertJest, HarnessError, type ProcessResult, readRunEnvironment } from '@provino/harness'
+import type { BenchExpectedExit, RunRef } from '@provino/types'
 import { readParsedReport, reportArgs } from '../check.ts'
 import type { CliCommand } from '../cli-args.ts'
 import type { CliIo } from '../commands.ts'
 import { readRunRef } from '../environment.ts'
 import { BenchError } from '../errors.ts'
-import { exitCodeOf, runPlanned, TIMEOUT_EXIT_CODE } from '../exec.ts'
+import { exitCodeOf, processExitCode, runPlanned } from '../exec.ts'
 import { errorMessage } from '../internal/guards.ts'
 import { prepareOutput } from '../output.ts'
 import { stampOf } from '../report.ts'
-import { cacheDirProblem, clearCache } from '../run-bench.ts'
+import { assertClearableCaches, clearCaches, passed } from '../run-bench.ts'
 import {
   type BenchPaths,
   DEFAULT_PATHS,
@@ -22,9 +23,10 @@ import {
   writeSuite,
 } from '../suites.ts'
 import { parseCpuProfile } from './cpuprofile.ts'
+import { evaluationRuleFor } from './evaluation.ts'
 import type { ProfileRunner } from './options.ts'
 import type { PhaseRoots } from './phases.ts'
-import { readRegions, regionNotes, writeRegions } from './regions.ts'
+import { readRegions, regionNotes, structuralRuleNotes, writeRegions } from './regions.ts'
 import {
   digestProfile,
   factsOfRun,
@@ -149,34 +151,25 @@ function profiled(launch: Launch, cpuDir: string, intervalUs: number): Launch {
   }
 }
 
-/**
- * Every `.cpuprofile` in `cpuDir`, digested one at a time: each is parsed, digested and dropped, so
- * a run's profiles (tens of megabytes each for a long run) are never all in memory together. A Jest
- * run (`runner`) has its module evaluation read too.
- * @public
- */
-export async function digestProfiles(
+// Every `.cpuprofile` in `cpuDir`, digested one at a time: each is parsed, digested and dropped, so
+// a run's profiles (tens of megabytes each for a long run) are never all in memory together.
+async function digestProfiles(
   cpuDir: string,
-  roots: PhaseRoots | undefined,
-  repoRoot: string,
-  runner?: 'jest',
+  context: Pick<ProfileMeta, 'roots' | 'repoRoot' | 'evaluation'>,
 ): Promise<readonly ProfileDigest[]> {
   const names = (await readdir(cpuDir)).filter((name) => name.endsWith('.cpuprofile')).sort()
   const digests: ProfileDigest[] = []
   for (const name of names) {
     const profile = parseCpuProfile(await readFile(join(cpuDir, name), 'utf8'), name)
-    digests.push(digestProfile(profile, roots, repoRoot, runner))
+    digests.push(digestProfile(profile, context))
   }
   return digests
 }
 
-/**
- * What the run's own report says. Provino's is its `NormalizedRun`; Jest's JSON (Jest's own run,
- * or `provino jest`'s) is converted to one (rooted at the suite's tree), so all give the same facts.
- * `undefined` when the report is missing or unreadable.
- * @public
- */
-export async function readFacts(
+// What the run's own report says. Provino's is its `NormalizedRun`; Jest's JSON (Jest's own run, or
+// `provino jest`'s) is converted to one (rooted at the suite's tree), so all give the same facts.
+// `undefined` when the report is missing or unreadable.
+async function readFacts(
   runner: ProfileRunner,
   path: string,
   viaJest: boolean,
@@ -198,6 +191,120 @@ export async function readFacts(
     if (error instanceof HarnessError) return undefined
     throw error
   }
+}
+
+/**
+ * Where a profile goes without `--out`: `.results/profiles/<time>-<parts…>-<sha7>`.
+ * @public
+ */
+export function defaultProfileDir(
+  paths: Pick<BenchPaths, 'resultsDir'>,
+  ref: RunRef,
+  parts: readonly string[],
+): string {
+  return join(
+    paths.resultsDir,
+    'profiles',
+    `${stampOf(ref)}-${parts.join('-')}-${ref.sha.slice(0, 7)}`,
+  )
+}
+
+/**
+ * The profiled run's report, as `finishProfile` reads it (`readFacts`).
+ * @public
+ */
+export interface ProfiledReport {
+  readonly runner: ProfileRunner
+  readonly path: string
+  /** The report is Jest's JSON (Jest's own run, or `provino jest`'s). */
+  readonly viaJest: boolean
+  readonly jest: { readonly rootDir: string; readonly suite: string; readonly version: string }
+}
+
+/**
+ * The end every `profile` shares, after its one profiled run: digests every profile in `cpuDir`
+ * and reads the run's report, judges the run (a timeout; an exit that is not 0 and does not match
+ * `expectedExit`, `passed`; no readable report; a report of failure the exit didn't explain),
+ * merges the summary, and writes `summary.json`, `summary.txt` and the region map into `outDir`
+ * before printing it. A run that wrote no profile, or (with phase roots) no worker profile, is
+ * `BENCH_PROFILE_INVALID`; a summary that can't be written is `BENCH_OUT_WRITE_FAILED`. Returns 0
+ * when the run passed, 1 when it did not (the summary names why).
+ * @public
+ */
+export async function finishProfile(input: {
+  readonly io: CliIo
+  readonly outDir: string
+  readonly cpuDir: string
+  readonly run: ProcessResult
+  readonly timeoutMs: number
+  readonly report: ProfiledReport
+  readonly meta: Omit<ProfileMeta, 'failure'>
+  readonly expectedExit?: BenchExpectedExit
+}): Promise<number> {
+  const { io, outDir, cpuDir, run, meta, report } = input
+  const exitCode = processExitCode(run)
+  const [digests, facts] = await Promise.all([
+    digestProfiles(cpuDir, meta),
+    readFacts(report.runner, report.path, report.viaJest, report.jest),
+  ])
+  if (digests.length === 0) {
+    throw new BenchError(
+      'BENCH_PROFILE_INVALID',
+      run.timedOut
+        ? `the run timed out after ${input.timeoutMs} ms, so no profile was flushed in ${cpuDir}. Output tail:\n${run.output}`
+        : `the run wrote no .cpuprofile in ${cpuDir}: --cpu-prof was not applied (exit ${exitCode}). Output tail:\n${run.output}`,
+    )
+  }
+  const accepted = passed({ exitCode, outputTail: run.output }, input.expectedExit)
+  const problems: string[] = []
+  if (run.timedOut) problems.push('timed out and was killed')
+  else if (!accepted) problems.push(`exited ${exitCode}`)
+  if (facts === undefined) problems.push('wrote no readable report')
+  // A run that matched the stored run of its build reports that run's explained failures.
+  else if (!facts.success && !(accepted && exitCode !== 0)) problems.push('reported failure')
+  const summary = mergeDigests(digests, facts, run.wallMs, {
+    ...meta,
+    failure: problems.length === 0 ? undefined : problems.join('; '),
+  })
+  if (meta.roots !== undefined && summary.workers === 0) {
+    throw new BenchError(
+      'BENCH_PROFILE_INVALID',
+      `the run wrote no worker profile (${digests.length} profile files): the workers did not take --cpu-prof from the coordinator's execArgv, or no file ran`,
+    )
+  }
+  const lines = formatProfileSummary(summary)
+  const regions = meta.roots?.regions
+  try {
+    await Promise.all([
+      writeFile(join(outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`),
+      writeFile(join(outDir, 'summary.txt'), `${lines.join('\n')}\n`),
+      ...(regions === undefined ? [] : [writeRegions(outDir, regions)]),
+    ])
+  } catch (cause) {
+    throw new BenchError(
+      'BENCH_OUT_WRITE_FAILED',
+      `could not write the summary in ${outDir}: ${errorMessage(cause)}`,
+      { cause },
+    )
+  }
+  for (const line of lines) io.out(line)
+  io.out(`wrote ${outDir}`)
+  return problems.length === 0 ? 0 : 1
+}
+
+/**
+ * The notes of a build's region map: `regionNotes`, and on a packed build the loading rows whose
+ * rules match nothing in it (`structuralRuleNotes`).
+ * @public
+ */
+export async function buildNotes(roots: PhaseRoots): Promise<readonly string[]> {
+  if (roots.kind === 'source') return []
+  return [
+    ...regionNotes(roots.regions),
+    ...(roots.kind === 'built' && roots.regions !== undefined
+      ? await structuralRuleNotes(roots.root, roots.regions)
+      : []),
+  ]
 }
 
 /**
@@ -233,14 +340,14 @@ export async function profileCommand(
   // The name's bin is the summary's: `n/a` for Jest (no `/` in a directory name).
   const binName = self ? 'self' : runner === 'jest' ? 'n-a' : target.bin
   const isolation = target.kind === 'suite' ? target.isolation : undefined
-  const tier = isolation === undefined ? '' : `-${isolation}`
   const outDir = resolve(
     command.out ??
-      join(
-        paths.resultsDir,
-        'profiles',
-        `${stampOf(ref)}-${name}-${runner}${tier}-${binName}-${ref.sha.slice(0, 7)}`,
-      ),
+      defaultProfileDir(paths, ref, [
+        name,
+        runner,
+        ...(isolation === undefined ? [] : [isolation]),
+        binName,
+      ]),
   )
   const reportPath = join(outDir, 'report.json')
   const cpuDir = join(outDir, 'cpu')
@@ -274,14 +381,7 @@ export async function profileCommand(
     launch = { argv: planned.argv, cwd: planned.cwd, env: planned.env }
     caches = planned.caches
     versionOf = planned.version
-    if (target.cache === 'cold') {
-      for (const { path } of caches) {
-        const problem = cacheDirProblem(path, { cwd: planned.cwd })
-        if (problem !== undefined) {
-          throw new BenchError('BENCH_CACHE_CLEAR_FAILED', `cache dir ${path} ${problem}`)
-        }
-      }
-    }
+    if (target.cache === 'cold') assertClearableCaches(caches, planned.cwd)
     if (target.cache === 'warm') {
       const warm = plan(join(outDir, 'warmup-report.json'))
       warmup = { argv: warm.argv, cwd: warm.cwd, env: warm.env }
@@ -295,9 +395,8 @@ export async function profileCommand(
   // The region map is read once, from the build the run uses, and saved with the summary: the
   // digest below and a later summary of this profile place frames by the same map.
   if (roots !== undefined && roots.kind !== 'source') {
-    const regions = await readRegions(roots.root)
-    roots = { ...roots, regions }
-    notes.push(...regionNotes(regions))
+    roots = { ...roots, regions: await readRegions(roots.root) }
+    notes.push(...(await buildNotes(roots)))
   }
   if (target.kind === 'suite' && runner === 'jest' && target.maxWorkers === undefined) {
     notes.push(
@@ -306,9 +405,7 @@ export async function profileCommand(
   }
   if (target.kind === 'suite') {
     io.err(describeWrite(target.suite, await writeSuite(target.suite, paths.suitesRoot)))
-    if (target.cache === 'cold') {
-      for (const { path } of caches) await clearCache(path)
-    }
+    if (target.cache === 'cold') await clearCaches(caches)
   }
   if (warmup !== undefined) {
     const warm = await runPlanned(warmup, command.timeoutMs)
@@ -318,68 +415,31 @@ export async function profileCommand(
   }
 
   const run = await runPlanned(profiled(launch, cpuDir, command.intervalUs), command.timeoutMs)
-  const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
-  const [digests, facts] = await Promise.all([
-    digestProfiles(cpuDir, roots, paths.repoRoot, runner === 'jest' ? 'jest' : undefined),
-    readFacts(runner, reportPath, target.kind === 'suite' && runsViaJest(target), {
-      rootDir: launch.cwd,
-      suite: name,
-      version: versionOf,
-    }),
-  ])
-  if (digests.length === 0) {
-    if (run.timedOut) {
-      throw new BenchError(
-        'BENCH_PROFILE_INVALID',
-        `the run timed out after ${command.timeoutMs} ms, so no profile was flushed in ${cpuDir}. Output tail:\n${run.output}`,
-      )
-    }
-    throw new BenchError(
-      'BENCH_PROFILE_INVALID',
-      `the run wrote no .cpuprofile in ${cpuDir}: --cpu-prof was not applied (exit ${exitCode}). Output tail:\n${run.output}`,
-    )
-  }
-  const problems: string[] = []
-  if (run.timedOut) problems.push('timed out and was killed')
-  else if (exitCode !== 0) problems.push(`exited ${exitCode}`)
-  if (facts === undefined) problems.push('wrote no readable report')
-  else if (!facts.success) problems.push('reported failure')
-  const meta: ProfileMeta = {
-    environment: readRunEnvironment({}),
-    ref,
-    target: name,
-    runner: self ? 'provino (self)' : runner,
-    bin,
-    cache: self || runner === 'jest' ? 'n/a' : target.kind === 'suite' ? target.cache : 'n/a',
-    pool: target.kind === 'suite' ? profiledPool(target) : 'config',
-    intervalUs: command.intervalUs,
-    roots,
-    repoRoot: paths.repoRoot,
-    failure: problems.length === 0 ? undefined : problems.join('; '),
-    notes,
-  }
-  const summary = mergeDigests(digests, facts, run.wallMs, meta)
-  if (roots !== undefined && summary.workers === 0) {
-    throw new BenchError(
-      'BENCH_PROFILE_INVALID',
-      `the run wrote no worker profile (${digests.length} profile files): the workers did not take --cpu-prof from the coordinator's execArgv, or no file ran`,
-    )
-  }
-  const lines = formatProfileSummary(summary)
-  try {
-    await Promise.all([
-      writeFile(join(outDir, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`),
-      writeFile(join(outDir, 'summary.txt'), `${lines.join('\n')}\n`),
-      ...(roots?.regions === undefined ? [] : [writeRegions(outDir, roots.regions)]),
-    ])
-  } catch (cause) {
-    throw new BenchError(
-      'BENCH_OUT_WRITE_FAILED',
-      `could not write the summary in ${outDir}: ${errorMessage(cause)}`,
-      { cause },
-    )
-  }
-  for (const line of lines) io.out(line)
-  io.out(`wrote ${outDir}`)
-  return problems.length === 0 ? 0 : 1
+  return finishProfile({
+    io,
+    outDir,
+    cpuDir,
+    run,
+    timeoutMs: command.timeoutMs,
+    report: {
+      runner,
+      path: reportPath,
+      viaJest: target.kind === 'suite' && runsViaJest(target),
+      jest: { rootDir: launch.cwd, suite: name, version: versionOf },
+    },
+    meta: {
+      environment: readRunEnvironment({}),
+      ref,
+      target: name,
+      runner: self ? 'provino (self)' : runner,
+      bin,
+      cache: self || runner === 'jest' ? 'n/a' : target.kind === 'suite' ? target.cache : 'n/a',
+      pool: target.kind === 'suite' ? profiledPool(target) : 'config',
+      intervalUs: command.intervalUs,
+      roots,
+      evaluation: evaluationRuleFor(runner === 'jest' ? 'jest' : 'provino', roots),
+      repoRoot: paths.repoRoot,
+      notes,
+    },
+  })
 }

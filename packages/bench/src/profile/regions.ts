@@ -1,6 +1,12 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { chunksWithoutRegions, parseRegions, type Region, type RegionMap } from './phases.ts'
+import {
+  chunksWithoutRegions,
+  LOADING_RULES,
+  parseRegions,
+  type Region,
+  type RegionMap,
+} from './phases.ts'
 
 /**
  * The file beside `summary.json` that holds the region map a built profile was taken against.
@@ -78,4 +84,34 @@ export function regionNotes(regions: RegionMap | undefined): readonly string[] {
     (chunk) =>
       `built chunk ${chunk} yields no region comments (missing, or the bundler's comment format changed): its frames are placed by chunk name`,
   )
+}
+
+/**
+ * The summary's notes about the loading rows on a packed build (`root`, its `dist`, with its region
+ * map): one for each row whose rule matches nothing in it (none of its function names in any
+ * chunk, or no region from its source file), so that row's 0 reads as not measured, never as no
+ * cost.
+ * @public
+ */
+export async function structuralRuleNotes(
+  root: string,
+  regions: RegionMap,
+): Promise<readonly string[]> {
+  const texts = await Promise.all(
+    [...regions.keys()].map((chunk) => readFile(join(root, chunk), 'utf8')),
+  )
+  const sources = [...regions.values()].flat().map((region) => region.source)
+  return LOADING_RULES.flatMap(({ row, functions, source }) => {
+    const named = functions.some((name) =>
+      texts.some((text) => new RegExp(`\\b${name}\\b`).test(text)),
+    )
+    const placed = source === undefined || sources.some((each) => source.test(each))
+    if (named && placed) return []
+    const what = named
+      ? `no region comment from ${String(source)}`
+      : `none of ${functions.join(', ')} by name`
+    return [
+      `the ${row} row's rule matches nothing in this build (${what}): its rows are not measured, and an absent ${row} row is no reading of its cost`,
+    ]
+  })
 }

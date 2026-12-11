@@ -255,6 +255,16 @@ type OptionName = keyof typeof options
 
 // Which options each command reads (`profile` by its target: --self, Jest, or a Provino runner).
 // Anything else on the command line is an error, not ignored.
+// What `profile` takes for Jest and for a corpus subject: one runner, and no bin, tier or pool.
+const PROFILE_RUNNER_OPTIONS: readonly OptionName[] = [
+  'runner',
+  'cache',
+  'maxWorkers',
+  'interval',
+  'out',
+  'timeout',
+]
+
 const COMMAND_OPTIONS: Readonly<
   Record<
     | 'generate'
@@ -300,9 +310,9 @@ const COMMAND_OPTIONS: Readonly<
     'out',
     'timeout',
   ],
-  'profile jest': ['runner', 'cache', 'maxWorkers', 'interval', 'out', 'timeout'],
+  'profile jest': PROFILE_RUNNER_OPTIONS,
   'profile --self': ['self', 'interval', 'out', 'timeout'],
-  'a corpus profile': ['runner', 'cache', 'maxWorkers', 'interval', 'out', 'timeout'],
+  'a corpus profile': PROFILE_RUNNER_OPTIONS,
   'kill-check': ['label', 'dry-run', 'out', 'machine-id', 'timeout'],
   instructions: [
     'legs',
@@ -430,6 +440,25 @@ function runners<Allowed extends RunnerName>(
 }
 
 // What both forms of `profile` share: the sampling interval, the output directory and the timeout.
+// `profile` takes exactly one --runner, whatever it profiles.
+function oneRunner(values: { readonly runner?: readonly string[] | undefined }): string {
+  const [runner, ...more] = values.runner ?? []
+  if (runner === undefined || more.length > 0) throw usage('profile takes exactly one --runner')
+  return runner
+}
+
+// The cache state and workers of a profiled run, for a suite and a corpus subject alike.
+function profileRunOptions(values: {
+  readonly cache?: string | undefined
+  readonly maxWorkers?: string | undefined
+}): { readonly cache: ProfileCache; readonly maxWorkers: number | undefined } {
+  return {
+    cache: oneOf(values.cache, PROFILE_CACHES, '--cache') ?? 'warm',
+    maxWorkers:
+      values.maxWorkers === undefined ? undefined : count(values.maxWorkers, 1, '--maxWorkers'),
+  }
+}
+
 function profileOptions(values: {
   readonly interval?: string | undefined
   readonly out?: string | undefined
@@ -478,14 +507,7 @@ function parseCorpusProfile(
   repo: string,
   values: ReturnType<typeof read>['values'],
 ): Extract<CliCommand, { readonly command: 'profile' }> {
-  const [runner, ...more] = values.runner ?? []
-  if (runner === undefined || more.length > 0) throw usage('profile takes exactly one --runner')
-  const chosen = CORPUS_PROFILE_RUNNERS.find((candidate) => candidate === runner)
-  if (chosen === undefined) {
-    throw usage(
-      `a corpus subject is profiled under --runner provino (provino jest, the packed build) or jest (the repository's own); got --runner ${runner}`,
-    )
-  }
+  const chosen = oneOf(oneRunner(values), CORPUS_PROFILE_RUNNERS, '--runner')
   for (const flag of ['bin', 'isolation', 'pool'] as const) {
     if (values[flag] !== undefined) {
       throw usage(
@@ -500,9 +522,7 @@ function parseCorpusProfile(
       kind: 'corpus',
       repo,
       runner: chosen,
-      cache: oneOf(values.cache, PROFILE_CACHES, '--cache') ?? 'warm',
-      maxWorkers:
-        values.maxWorkers === undefined ? undefined : count(values.maxWorkers, 1, '--maxWorkers'),
+      ...profileRunOptions(values),
     },
     ...profileOptions(values),
   }
@@ -626,8 +646,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
       }
     }
     case 'profile': {
-      const [runner, ...more] = values.runner ?? []
-      if (runner === undefined || more.length > 0) throw usage('profile takes exactly one --runner')
+      const runner = oneRunner(values)
       for (const flag of ['isolation', 'pool'] as const) {
         if ((values[flag]?.length ?? 0) > 1) throw usage(`profile takes at most one --${flag}`)
       }
@@ -644,13 +663,9 @@ export function parseCli(argv: readonly string[]): CliCommand {
           suite,
           runner: only,
           bin: binKind(values.bin),
-          cache: oneOf(values.cache, PROFILE_CACHES, '--cache') ?? 'warm',
           pool,
           isolation,
-          maxWorkers:
-            values.maxWorkers === undefined
-              ? undefined
-              : count(values.maxWorkers, 1, '--maxWorkers'),
+          ...profileRunOptions(values),
         },
         ...profileOptions(values),
       }

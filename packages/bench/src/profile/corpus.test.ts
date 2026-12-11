@@ -2,20 +2,24 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ProcessResult } from '@provino/harness'
-import type { HeldCommand } from '@provino/harness/corpus'
 import { describe, expect, test } from 'provino'
 import { parseCli } from '../cli-args.ts'
 import { runCli } from '../commands.ts'
 import { BenchError } from '../errors.ts'
-import { type FakeCorpus, fakeCorpusHost, fakeTree } from '../internal/fake-corpus.ts'
+import {
+  FAKE_CANDIDATE,
+  type FakeCorpus,
+  fakeCommand,
+  fakeCorpusHost,
+  fakeTree,
+} from '../internal/fake-corpus.ts'
 import { scratch } from '../internal/test-helpers.ts'
 import { makeRepo } from '../internal/test-repo.ts'
 import {
   type CorpusProfileDeps,
-  corpusWorkerArgs,
-  corpusWorkersMode,
+  checkAddedFlags,
+  corpusWorkers,
   profileCorpusCommand,
-  withNodeArgs,
 } from './corpus.ts'
 import type { ProfileSummary } from './summary.ts'
 import { fakeProfileText, type Spec } from './test-support.ts'
@@ -41,14 +45,15 @@ const command = (
   timeoutMs: 60_000,
 })
 
-/** A Jest `--json` report of one passing file, as both runners write it. */
-function jestReport(cwd: string): string {
+/** A Jest `--json` report of one file, as both runners write it: its test passed, or failed. */
+function jestReport(cwd: string, exitCode = 0): string {
+  const failed = exitCode !== 0
   return JSON.stringify({
     startTime: 0,
-    success: true,
+    success: !failed,
     numTotalTests: 1,
-    numPassedTests: 1,
-    numFailedTests: 0,
+    numPassedTests: failed ? 0 : 1,
+    numFailedTests: failed ? 1 : 0,
     numPendingTests: 0,
     numTodoTests: 0,
     numTotalTestSuites: 1,
@@ -61,7 +66,7 @@ function jestReport(cwd: string): string {
     testResults: [
       {
         name: join(cwd, 'a.test.js'),
-        status: 'passed',
+        status: failed ? 'failed' : 'passed',
         message: '',
         startTime: 0,
         endTime: 5,
@@ -70,8 +75,8 @@ function jestReport(cwd: string): string {
             ancestorTitles: [],
             title: 't',
             fullName: 't',
-            status: 'passed',
-            failureMessages: [],
+            status: failed ? 'failed' : 'passed',
+            failureMessages: failed ? ['Error: the declared failure'] : [],
             duration: 1,
           },
         ],
@@ -91,6 +96,15 @@ async function setUp(
     /** The profiles the profiled run writes, given the dist and the tree. */
     readonly profiles?: (dist: string, tree: string) => readonly string[]
     readonly onRun?: (argv: readonly string[]) => void
+    /** The profiled run's exit code and output. Default 0 and none. */
+    readonly result?: { readonly exitCode: number; readonly output: string }
+    /** The stored candidate run the R6 read keeps: its exit code and test counts. */
+    readonly stored?: {
+      readonly exitCode: number | null
+      readonly tests: { readonly total: number; readonly failed: number }
+    }
+    /** The R6 read throws. */
+    readonly readFails?: boolean
   } = {},
 ) {
   const dir = await scratch(t, 'corpus-profile-')
@@ -100,12 +114,29 @@ async function setUp(
   const distDir = join(candidateDir, 'node_modules', 'provino', 'dist')
   await mkdir(distDir, { recursive: true })
   await writeFile(join(distDir, 'cli.js'), '')
-  await writeFile(join(distDir, 'loading.js'), '// ../loader/src/internal/registry.ts\n')
+  // The bundle keeps the link walk's name and nothing of the other loading rows' rules.
+  await writeFile(
+    join(distDir, 'loading.js'),
+    '// ../loader/src/internal/registry.ts\nfunction linkAsync() {}\n',
+  )
   await writeFile(join(distDir, 'shared.js'), '// ../core/src/index.ts\n')
   const dist = await realpath(distDir)
-  const { cwd, jestCache } = fakeTree(dir, 'mobx')
+  const { cwd, jestCache, runDir } = fakeTree(dir, 'mobx')
   await mkdir(cwd, { recursive: true })
-  const corpus: FakeCorpus = fakeCorpusHost(dir, { candidateDir })
+  const { stored } = options
+  const corpus: FakeCorpus = fakeCorpusHost(dir, {
+    candidate: async () => ({ ...FAKE_CANDIDATE, dir: candidateDir }),
+    ...(stored === undefined
+      ? {}
+      : { candidateExit: () => stored.exitCode, candidateTests: () => stored.tests }),
+    ...(options.readFails === true
+      ? {
+          read: async () => {
+            throw new Error('no reference run 1')
+          },
+        }
+      : {}),
+  })
   const runs: { argv: readonly string[]; envOnly: boolean | undefined; cwd: string }[] = []
   const run: NonNullable<CorpusProfileDeps['run']> = async (request) => {
     runs.push({ argv: request.argv, envOnly: request.envOnly, cwd: request.cwd })
@@ -119,13 +150,16 @@ async function setUp(
         await writeFile(join(cpuDir, `CPU.${index}.cpuprofile`), text)
       }
     }
-    if (report !== undefined) await writeFile(report, jestReport(cwd))
+    const profiledRun = cpuDir !== undefined
+    if (report !== undefined) {
+      await writeFile(report, jestReport(cwd, (profiledRun ? options.result?.exitCode : 0) ?? 0))
+    }
     await mkdir(jestCache, { recursive: true })
     const result: ProcessResult = {
-      exitCode: 0,
+      exitCode: (profiledRun ? options.result?.exitCode : 0) ?? 0,
       signal: null,
       timedOut: false,
-      output: '',
+      output: (profiledRun ? options.result?.output : '') ?? '',
       wallMs: 50,
     } as ProcessResult
     return result
@@ -138,7 +172,7 @@ async function setUp(
     corpus,
     run,
   }
-  return { dir, cwd, jestCache, dist, corpus, runs, stdout, stderr, io, deps }
+  return { dir, cwd, jestCache, runDir, dist, corpus, runs, stdout, stderr, io, deps }
 }
 
 // Provino's coordinator and one worker, in the packed dist: the worker's file run evaluates the
@@ -211,18 +245,19 @@ describe('profile of an R6 corpus subject', () => {
     const out = join(bench.dir, 'out')
     const code = await profileCorpusCommand(command('provino', out), bench.io, bench.deps)
     expect(code, bench.stderr.join('\n')).toBe(0)
+    // The R6 read before the hold, and no --showConfig: a warm profile clears no cache.
     expect(bench.corpus.events).toEqual([
       'probe',
       'candidate',
+      'read mobx',
       'hold mobx',
-      'projects mobx',
       'release mobx',
     ])
     expect(bench.stderr[0]).toBe('probe: the sandbox holds')
     // The warm-up has no profiling flags; the profiled run gives Node its flags before the bin.
     expect(bench.runs.length).toBe(2)
     const [warm, profiled] = bench.runs
-    const runDir = join(bench.dir, 'corpus', 'mobx', 'runs', 'mobx', 'bench')
+    const { runDir } = bench
     const bin = join(bench.dir, '_provino', 'k1', 'node_modules/provino/dist/cli.js')
     expect(warm?.argv).toEqual(['/node', bin, 'jest', '--ci'])
     expect(profiled?.argv).toEqual([
@@ -259,6 +294,9 @@ describe('profile of an R6 corpus subject', () => {
     expect(summary.evaluation?.byPackage).toEqual([{ name: 'react', ms: 2 }])
     expect(summary.workerStructural.map((row) => row.name)).toContain('link')
     expect(summary.notes.some((note) => note.includes('at its default tier (realm)'))).toBe(true)
+    // Both runners' evaluation over the same denominator: every process's CPU, the coordinator's
+    // too (its one sample lasts to the profile's end).
+    expect(summary.evaluation?.cpuMs).toBe(12)
     expect(bench.stdout.at(-1)).toBe(`wrote ${out}`)
   })
 
@@ -289,60 +327,107 @@ describe('profile of an R6 corpus subject', () => {
     expect(summary.pool).toBe('--maxWorkers=1')
     expect(summary.evaluation?.rule).toBe('jest-runtime')
     expect(summary.evaluation?.byPackage).toEqual([{ name: 'mobx', ms: 2 }])
+    expect(summary.evaluation?.cpuMs).toBe(3)
     expect(summary.workerPhases).toEqual([])
   })
 
   test('a run that wrote no profile is refused, and the tree is still released and its profile directory removed', async (t) => {
     const bench = await setUp(t)
-    const error = await profileCorpusCommand(
-      command('provino', join(bench.dir, 'out')),
-      bench.io,
-      bench.deps,
-    ).catch((cause: unknown) => cause)
+    const out = join(bench.dir, 'out')
+    const error = await profileCorpusCommand(command('provino', out), bench.io, bench.deps).catch(
+      (cause: unknown) => cause,
+    )
     expect(error).toBeInstanceOf(BenchError)
     expect((error as BenchError).code).toBe('BENCH_PROFILE_INVALID')
     expect(bench.corpus.events.at(-1)).toBe('release mobx')
-    expect(existsSync(join(bench.dir, 'corpus', 'mobx', 'runs', 'mobx', 'bench', 'profile'))).toBe(
-      false,
+    expect(existsSync(join(bench.runDir, 'profile'))).toBe(false)
+    // The half-filled output directory goes too, so the same --out works the next time.
+    expect(existsSync(out)).toBe(false)
+  })
+
+  test("provino: a run that exits as this build's stored candidate run did, with its test counts, passes; one that dies before its summary does not", async (t) => {
+    const stored = { exitCode: 1, tests: { total: 1, failed: 1 } }
+    const matched = await setUp(t, {
+      profiles: provinoProfiles,
+      stored,
+      result: { exitCode: 1, output: 'FAIL a.test.js\nTests:       1 failed, 1 total' },
+    })
+    const out = join(matched.dir, 'out')
+    expect(await profileCorpusCommand(command('provino', out), matched.io, matched.deps)).toBe(0)
+    const summary = JSON.parse(await readFile(join(out, 'summary.json'), 'utf8')) as ProfileSummary
+    expect(summary.failure).toBeUndefined()
+    expect(summary.notes).toContain(
+      "provino jest's timed runs count when they exit 0, or exit 1 with 1 failed of 1 tests as this build's stored candidate run did (the R6 read); any other run voids the suite",
+    )
+
+    const died = await setUp(t, {
+      profiles: provinoProfiles,
+      stored,
+      result: { exitCode: 1, output: 'Error: an unknown option' },
+    })
+    const diedOut = join(died.dir, 'out')
+    expect(await profileCorpusCommand(command('provino', diedOut), died.io, died.deps)).toBe(1)
+    const failed = JSON.parse(
+      await readFile(join(diedOut, 'summary.json'), 'utf8'),
+    ) as ProfileSummary
+    expect(failed.failure).toBe('exited 1; reported failure')
+  })
+
+  test('provino: a stored run that cannot be read leaves the plain rule, and says why', async (t) => {
+    const bench = await setUp(t, {
+      profiles: provinoProfiles,
+      readFails: true,
+      result: { exitCode: 1, output: 'Tests:       1 failed, 1 total' },
+    })
+    const out = join(bench.dir, 'out')
+    expect(await profileCorpusCommand(command('provino', out), bench.io, bench.deps)).toBe(1)
+    const summary = JSON.parse(await readFile(join(out, 'summary.json'), 'utf8')) as ProfileSummary
+    expect(summary.notes).toContain(
+      'the stored candidate run of this build could not be read (no reference run 1), so the profiled run must exit 0',
     )
   })
 
-  test('Node flags go to Node inside the wrap, before its own arguments and the bin', () => {
-    const held: HeldCommand = {
-      argv: [
-        '/usr/bin/sandbox-exec',
-        '-p',
-        '(version 1)',
-        '/node',
-        '--conditions=x',
-        '/b/cli.js',
-        'jest',
-      ],
-      nodeArgs: ['--conditions=x'],
-      bin: '/b/cli.js',
-      args: ['jest'],
-      version: '1',
-    }
-    expect(withNodeArgs(held, ['--cpu-prof'])).toEqual([
-      '/usr/bin/sandbox-exec',
-      '-p',
-      '(version 1)',
-      '/node',
-      '--cpu-prof',
-      '--conditions=x',
-      '/b/cli.js',
-      'jest',
+  test('on a packed build, a loading row whose rule matches nothing in it is noted, so its 0 never reads as no cost', async (t) => {
+    const bench = await setUp(t, { profiles: provinoProfiles })
+    const out = join(bench.dir, 'out')
+    expect(await profileCorpusCommand(command('provino', out), bench.io, bench.deps)).toBe(0)
+    const summary = JSON.parse(await readFile(join(out, 'summary.json'), 'utf8')) as ProfileSummary
+    const unmatched = summary.notes.filter((note) => note.includes('matches nothing in this build'))
+    expect(unmatched.map((note) => /^the (\S+) row/.exec(note)?.[1])).toEqual([
+      'record-build',
+      'transform-cache-read',
+      'context-create',
     ])
-    expect(() => withNodeArgs({ ...held, bin: '/elsewhere.js' }, [])).toThrow(BenchError)
+  })
+
+  test('refuses a subject whose own argv sets a flag the profiled run adds', () => {
+    for (const arg of [
+      '--json',
+      '--outputFile=x.json',
+      '--maxWorkers=2',
+      '-w',
+      '--runInBand',
+      '-i',
+    ]) {
+      const command = fakeCommand('/b/cli.js', ['--ci', arg], '1')
+      expect(() => checkAddedFlags(command, 'mobx'), arg).toThrow(BenchError)
+    }
+    expect(() =>
+      checkAddedFlags(fakeCommand('/b/cli.js', ['--ci', '--color=true'], '1'), 'x'),
+    ).not.toThrow()
   })
 
   test('the comparable pair: the same --maxWorkers gives both runners the same flag; without it Jest runs in band', () => {
-    expect(corpusWorkerArgs('jest', undefined)).toEqual(['--runInBand'])
-    expect(corpusWorkerArgs('provino', undefined)).toEqual([])
-    expect(corpusWorkerArgs('jest', 1)).toEqual(['--maxWorkers=1'])
-    expect(corpusWorkerArgs('provino', 1)).toEqual(['--maxWorkers=1'])
-    expect(corpusWorkersMode('jest', undefined)).toBe('in band (1 process)')
-    expect(corpusWorkersMode('provino', undefined)).toBe('default workers')
+    expect(corpusWorkers('jest', undefined)).toEqual({
+      args: ['--runInBand'],
+      label: 'in band (1 process)',
+    })
+    expect(corpusWorkers('provino', undefined)).toEqual({ args: [], label: 'default workers' })
+    expect(corpusWorkers('jest', 1)).toEqual({ args: ['--maxWorkers=1'], label: '--maxWorkers=1' })
+    expect(corpusWorkers('provino', 1)).toEqual({
+      args: ['--maxWorkers=1'],
+      label: '--maxWorkers=1',
+    })
   })
 })
 

@@ -426,6 +426,23 @@ const RECORD_FUNCTIONS = ['recordFor'] as const
 const CONTEXT_FUNCTIONS = ['setUpContext', 'createDom'] as const
 const TRANSFORM_CACHE_FILE = /^transform\/src\/cache\/store\.ts$/
 
+/**
+ * The loading rows' rules, which a bundle can defeat: a function name the bundler renames, or (the
+ * transform cache's read) a region comment it stops writing. `structuralRuleNotes` checks each
+ * against a packed build.
+ * @public
+ */
+export const LOADING_RULES: readonly {
+  readonly row: Structural
+  readonly functions: readonly string[]
+  readonly source?: RegExp
+}[] = [
+  { row: 'link', functions: LINK_FUNCTIONS },
+  { row: 'record-build', functions: RECORD_FUNCTIONS },
+  { row: 'transform-cache-read', functions: ['get'], source: TRANSFORM_CACHE_FILE },
+  { row: 'context-create', functions: CONTEXT_FUNCTIONS },
+]
+
 const STRUCTURAL_FUNCTIONS: readonly (readonly [RegExp, Structural, file?: RegExp])[] = [
   [/^createFileProcess$/, 'process-copy'],
   [/^fileRegistry$/, 'file-registry'],
@@ -435,6 +452,30 @@ const STRUCTURAL_FUNCTIONS: readonly (readonly [RegExp, Structural, file?: RegEx
   [/^get$/, 'transform-cache-read', TRANSFORM_CACHE_FILE],
   [named(CONTEXT_FUNCTIONS), 'context-create'],
 ]
+
+// The structural rows a runner-owned frame's function names, once per frame and roots: a frame is
+// shared by every sample under its call-tree node.
+const STRUCTURAL_NAMES = new WeakMap<PhaseRoots, WeakMap<CpuFrame, readonly Structural[]>>()
+
+function structuralNamesOf(
+  frame: CpuFrame,
+  owned: OwnedFrame,
+  roots: PhaseRoots,
+): readonly Structural[] {
+  let frames = STRUCTURAL_NAMES.get(roots)
+  if (frames === undefined) {
+    frames = new WeakMap()
+    STRUCTURAL_NAMES.set(roots, frames)
+  }
+  const known = frames.get(frame)
+  if (known !== undefined) return known
+  const names = STRUCTURAL_FUNCTIONS.filter(
+    ([pattern, , file]) =>
+      pattern.test(owned.fn) && (file === undefined || file.test(owned.source ?? owned.where)),
+  ).map(([, name]) => name)
+  frames.set(frame, names)
+  return names
+}
 
 /**
  * Every function name the rules above read, which a test holds to the packages' sources: a rename
@@ -500,12 +541,10 @@ export function classifySample(
   const special = SPECIAL.get(stack[0]?.functionName ?? '')
   const owned = stack.map((frame) => ownedOf(frame, roots))
   const structural = new Set<Structural>()
-  for (const frame of owned) {
-    if (frame === undefined) continue
-    for (const [pattern, name, file] of STRUCTURAL_FUNCTIONS) {
-      if (pattern.test(frame.fn) && (file === undefined || file.test(frame.source ?? frame.where)))
-        structural.add(name)
-    }
+  for (const [depth, frame] of owned.entries()) {
+    const raw = stack[depth]
+    if (frame === undefined || raw === undefined) continue
+    for (const name of structuralNamesOf(raw, frame, roots)) structural.add(name)
     if (inWindow && (BOOTSTRAP_FILE.test(frame.where) || frame.fn === START_FUNCTION)) {
       structural.add('fork-start')
     }

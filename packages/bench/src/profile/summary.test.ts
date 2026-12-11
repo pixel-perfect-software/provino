@@ -35,6 +35,7 @@ const meta: ProfileMeta = {
   pool: 'forks',
   intervalUs: 1000,
   roots: ROOTS,
+  evaluation: 'runner-phases',
   repoRoot: '/repo',
   failure: undefined,
   notes: [],
@@ -196,7 +197,11 @@ test('the top table is by self time and names the phase; a worker with no file i
 })
 
 test('a runner with no phase rows is summarized by package only', () => {
-  const summary = summarizeProfiles([worker()], undefined, 1, { ...meta, roots: undefined })
+  const summary = summarizeProfiles([worker()], undefined, 1, {
+    ...meta,
+    roots: undefined,
+    evaluation: undefined,
+  })
   expect(summary.workerPhases).toEqual([])
   expect(summary.coordinatorPhases).toEqual([])
   expect(summary.processes[0]?.role).toBe('other')
@@ -307,21 +312,23 @@ describe('module evaluation, by the package the runner entered', () => {
     expect(summary.evaluation?.byPackage).toEqual([
       { name: 'react', ms: 2 },
       { name: 'user code', ms: 1 },
-      { name: '(node internals)', ms: 1 },
+      { name: 'runner (no user frame)', ms: 1 },
     ])
     expect(summary.evaluation?.totalMs).toBe(4)
     expect(summary.evaluation?.meanMsPerFile).toBe(2)
-    expect(summary.evaluation?.share).toBe(4 / 6)
+    // Over every process's CPU, as Jest's is: the worker's 6 ms and the coordinator's 2.
+    expect(summary.evaluation?.cpuMs).toBe(8)
+    expect(summary.evaluation?.share).toBe(4 / 8)
     const link = summary.workerStructural.find((row) => row.name === 'link')
     expect(link).toEqual({ name: 'link', totalMs: 1, share: 1 / 6, meanMsPerFile: 0.5 })
     const lines = formatProfileSummary(summary)
     expect(lines).toContain(
-      'module evaluation (the module-evaluate phase, in the workers): 4.0 ms, 66.7% of that CPU, 2.0 ms a test file',
+      'module evaluation (the module-evaluate phase, in the workers): 4.0 ms, 50.0% of 8.0 ms CPU in every process (idle left out), 2.0 ms a test file',
     )
     expect(lines).toContain('        2.0 ms    50.0%  react')
   })
 
-  test("Jest's is the code jest-runtime runs that is not Jest's own; Jest's other work is not", () => {
+  test("Jest's is what jest-runtime runs innermost of Jest's packages, its own work in the same no-user-frame row as Provino's; Jest's other work is not", () => {
     const RUNTIME: Spec = [
       'requireModuleOrMock',
       'tree/node_modules/.pnpm/jest-runtime@30/node_modules/jest-runtime/build/index.js',
@@ -352,18 +359,25 @@ describe('module evaluation, by the package the runner entered', () => {
         [6, 1000],
       ],
     })
-    const summary = summarizeProfiles([profile], facts, 10, { ...meta, roots: undefined }, 'jest')
+    const summary = summarizeProfiles([profile], facts, 10, {
+      ...meta,
+      roots: undefined,
+      evaluation: 'jest-runtime',
+    })
     expect(summary.evaluation?.rule).toBe('jest-runtime')
     expect(summary.evaluation?.byPackage).toEqual([
       { name: 'mobx', ms: 1 },
       { name: 'react', ms: 1 },
       { name: 'user code', ms: 1 },
+      { name: 'runner (no user frame)', ms: 1 },
     ])
-    // Of the 6 ms that were not idle.
-    expect(summary.evaluation?.share).toBe(0.5)
+    // Of the 6 ms that were not idle, in every process.
+    expect(summary.evaluation?.cpuMs).toBe(6)
+    expect(summary.evaluation?.share).toBe(4 / 6)
     // Without the rule (a runner with no phases that is not Jest) there is none.
     expect(
-      summarizeProfiles([profile], facts, 10, { ...meta, roots: undefined }).evaluation,
+      summarizeProfiles([profile], facts, 10, { ...meta, roots: undefined, evaluation: undefined })
+        .evaluation,
     ).toBeUndefined()
   })
 })
