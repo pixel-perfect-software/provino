@@ -90,6 +90,8 @@ export type CliCommand =
             readonly cache: ProfileCache
             readonly pool: ProfilePool | undefined
             readonly maxWorkers: number | undefined
+            /** The Provino runner's isolation tier; `undefined` runs the suite's default config. */
+            readonly isolation: ProvinoIsolation | undefined
           }
         | { readonly kind: 'self' }
       /** V8's sampling interval, in microseconds. */
@@ -120,8 +122,8 @@ Usage:
   provino-bench tuning
   provino-bench pinned-days <record.json> <record.json> <record.json> [...]
   provino-bench profile <suite> --runner provino|provino-native|jest [--bin source|built]
-                    [--cache warm|cold] [--pool forks|threads] [--maxWorkers n]
-                    [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+                    [--cache warm|cold] [--pool forks|threads] [--isolation registry|none|realm]
+                    [--maxWorkers n] [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
   provino-bench profile --self [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
   provino-bench list-tests <project dir>
   provino-bench instructions [--legs a,b] [--baseline <record>] [--out <file>] [--runs 1]
@@ -157,8 +159,11 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
   this repository's own test run (pnpm test:provino's command; needs pnpm build) and takes no suite
   or --runner. --runner jest is summarized by package only, and runs in band (one process, no
   worker profiles) unless --maxWorkers is given: its forked workers can hang under --cpu-prof.
+  --isolation (once, Provino runners only, as for run: realm is --runner provino's) picks the
+  tier's config, provino.realm.config.mjs for realm; without it the suite's default config runs.
   The profiler slows the run: compare shares, never its ms with a timed run. It is never a result.
-  Default --out is .results/profiles/<time>-<suite>-<runner>-<bin>-<sha7>/ and must not exist.
+  Default --out is .results/profiles/<time>-<suite>-<runner>[-<tier>]-<bin>-<sha7>/ and must not
+  exist.
 list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\` in a project directory
   (its own Jest when it has one), compared as sets. Exit 0 when they are the same set, 1 when not.
 kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, warm and cold, with the 10 warm and
@@ -262,7 +267,17 @@ const COMMAND_OPTIONS: Readonly<
     'machine-id',
     'timeout',
   ],
-  profile: ['runner', 'bin', 'cache', 'pool', 'maxWorkers', 'interval', 'out', 'timeout'],
+  profile: [
+    'runner',
+    'bin',
+    'cache',
+    'pool',
+    'isolation',
+    'maxWorkers',
+    'interval',
+    'out',
+    'timeout',
+  ],
   'profile jest': ['runner', 'cache', 'maxWorkers', 'interval', 'out', 'timeout'],
   'profile --self': ['self', 'interval', 'out', 'timeout'],
   'kill-check': ['label', 'dry-run', 'out', 'machine-id', 'timeout'],
@@ -541,6 +556,8 @@ export function parseCli(argv: readonly string[]): CliCommand {
       if (morePools.length > 0) throw usage('profile takes at most one --pool')
       const only = oneOf(runner, PROFILE_RUNNERS, '--runner')
       onlyOptions(only === 'jest' ? 'profile jest' : 'profile', values)
+      const [isolation, ...moreIsolations] = provinoChoices(values, [only]).isolations
+      if (moreIsolations.length > 0) throw usage('profile takes at most one --isolation')
       return {
         command,
         target: {
@@ -550,6 +567,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
           bin: binKind(values.bin),
           cache: oneOf(values.cache, PROFILE_CACHES, '--cache') ?? 'warm',
           pool: oneOf(pool, PROFILE_POOLS, '--pool'),
+          isolation,
           maxWorkers:
             values.maxWorkers === undefined
               ? undefined

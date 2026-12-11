@@ -5,7 +5,7 @@ import { BenchError } from '../errors.ts'
 import { scratch, scratchSuites } from '../internal/test-helpers.ts'
 import { makeRepo } from '../internal/test-repo.ts'
 import { type BenchPaths, DEFAULT_PATHS, parseSuiteName } from '../suites.ts'
-import { profileCommand, profiledArgs, profiledPool, selfCommand } from './run.ts'
+import { profileCommand, profiledArgs, profiledPlan, profiledPool, selfCommand } from './run.ts'
 import type { ProfileSummary } from './summary.ts'
 
 test('profile runs a native suite through the source bin and summarizes the coordinator and a worker', async (t) => {
@@ -25,6 +25,7 @@ test('profile runs a native suite through the source bin and summarizes the coor
         cache: 'cold',
         pool: undefined,
         maxWorkers: 1,
+        isolation: undefined,
       },
       intervalUs: 100,
       out,
@@ -78,6 +79,7 @@ const suiteCommand = (
       cache: 'cold',
       pool: undefined,
       maxWorkers: 1,
+      isolation: undefined,
     },
     intervalUs: 1000,
     ...extra,
@@ -162,6 +164,7 @@ test('Jest is profiled in band unless --maxWorkers asks for workers; Provino kee
       cache: 'warm',
       pool: 'threads',
       maxWorkers,
+      isolation: undefined,
     }) as const
   // V8's CPU sampler deadlocks some of Jest's forked workers when --cpu-prof reaches them, so a
   // default profile of Jest keeps no worker processes.
@@ -178,4 +181,25 @@ test('Jest is profiled in band unless --maxWorkers asks for workers; Provino kee
   expect(profiledPool(target('jest', undefined))).toBe('in band (1 process)')
   expect(profiledPool(target('jest', 4))).toBe('threads')
   expect(profiledPool(target('provino-native', undefined))).toBe('threads')
+})
+
+test('--isolation picks the tier config the profiled run uses; without it the suite default runs', () => {
+  const target = (isolation: 'realm' | 'none' | undefined) =>
+    ({
+      kind: 'suite',
+      suite: parseSuiteName('app-2'),
+      runner: 'provino',
+      bin: 'source',
+      cache: 'warm',
+      pool: undefined,
+      maxWorkers: undefined,
+      isolation,
+    }) as const
+  const configOf = (isolation: 'realm' | 'none' | undefined) => {
+    const { argv } = profiledPlan(target(isolation), DEFAULT_PATHS, 'report.json')
+    return argv[argv.indexOf('--config') + 1]
+  }
+  expect(configOf('realm')).toBe('provino.realm.config.mjs')
+  expect(configOf('none')).toBe('provino.none.config.mjs')
+  expect(configOf(undefined)).toBe('provino.config.mjs')
 })

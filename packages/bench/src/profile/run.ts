@@ -109,6 +109,24 @@ export function profiledPool(
   return command.pool ?? 'runner default'
 }
 
+/**
+ * The plan of a profiled suite run: the runner's own plan, with the report and profiling flags, at
+ * the isolation tier `--isolation` chose (its config file; the suite's default without it).
+ * @public
+ */
+export function profiledPlan(
+  target: Extract<ProfileCommand['target'], { kind: 'suite' }>,
+  paths: BenchPaths,
+  reportPath: string,
+): RunnerPlan {
+  return planRunner(target.suite, target.runner, {
+    paths,
+    bin: target.bin,
+    extraArgs: [...reportArgs(target.runner, reportPath), ...profiledArgs(target)],
+    ...(target.isolation === undefined ? {} : { isolation: target.isolation }),
+  })
+}
+
 type Launch = Pick<RunnerPlan, 'argv' | 'cwd' | 'env'>
 
 function profiled(launch: Launch, cpuDir: string, intervalUs: number): Launch {
@@ -200,12 +218,14 @@ export async function profileCommand(
   let versionOf = ''
   // The name's bin is the summary's: `n/a` for Jest (no `/` in a directory name).
   const binName = self ? 'self' : runner === 'jest' ? 'n-a' : target.bin
+  const isolation = target.kind === 'suite' ? target.isolation : undefined
+  const subject = self ? 'self' : isolation === undefined ? runner : `${runner}-${isolation}`
   const outDir = resolve(
     command.out ??
       join(
         paths.resultsDir,
         'profiles',
-        `${stampOf(ref)}-${name}-${self ? 'self' : runner}-${binName}-${ref.sha.slice(0, 7)}`,
+        `${stampOf(ref)}-${name}-${subject}-${binName}-${ref.sha.slice(0, 7)}`,
       ),
   )
   const reportPath = join(outDir, 'report.json')
@@ -227,12 +247,7 @@ export async function profileCommand(
       env: {},
     }
   } else {
-    const plan = (file: string) =>
-      planRunner(target.suite, runner, {
-        paths,
-        bin: target.bin,
-        extraArgs: [...reportArgs(runner, file), ...profiledArgs(target)],
-      })
+    const plan = (file: string) => profiledPlan(target, paths, file)
     const planned = plan(reportPath)
     bin = runner === 'jest' ? 'n/a' : planned.bin
     if (runner !== 'jest') {
@@ -262,6 +277,7 @@ export async function profileCommand(
   await prepareOutput(outDir, 'directory')
   await mkdir(cpuDir, { recursive: true })
   const notes: string[] = []
+  if (isolation !== undefined) notes.push(`isolation ${isolation} (--isolation)`)
   // The region map is read once, from the build the run uses, and saved with the summary: the
   // digest below and a later summary of this profile place frames by the same map.
   if (roots !== undefined && roots.kind !== 'source') {
