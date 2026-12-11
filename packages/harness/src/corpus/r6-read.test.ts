@@ -183,6 +183,8 @@ describe('readCandidate, the R6 read of one subject', () => {
       runnerVersion: '0.1.0',
       installKey,
       exitCode,
+      tests: 3,
+      statuses: { passed: 2, failed: 1 },
     })
   const files = [makeFile('a.test.js', [makeTest('a.test.js', ['t'])])]
 
@@ -190,8 +192,10 @@ describe('readCandidate, the R6 read of one subject', () => {
     reference?: boolean
     flaky?: boolean
     candidateKey?: string
-    /** The stored candidate run's exit code; `null` writes a meta.json that records none. */
-    storedExit?: number | null
+    /** The stored candidate run's exit code (`null`: a signal ended it); `absent` records none. */
+    storedExit?: number | null | 'absent'
+    /** The stored candidate run's meta.json text, instead of a valid one. */
+    storedMeta?: string
     /** The exit code of a candidate run made now. */
     ranExit?: number
   }) {
@@ -204,16 +208,17 @@ describe('readCandidate, the R6 read of one subject', () => {
       file: string,
       run: NormalizedRun,
       key?: string,
-      exitCode?: number | null,
+      exitCode: number | null | 'absent' = 0,
+      text?: string,
     ) => {
       await mkdir(path.dirname(file), { recursive: true })
       await writeFile(file, JSON.stringify(run))
       const written: Record<string, unknown> | undefined =
-        key === undefined ? undefined : { ...meta(key, exitCode ?? 0) }
-      if (written !== undefined && exitCode === null) delete written.exitCode
+        key === undefined ? undefined : { ...meta(key, exitCode === 'absent' ? 0 : exitCode) }
+      if (written !== undefined && exitCode === 'absent') delete written.exitCode
       await writeFile(
         path.join(path.dirname(file), 'meta.json'),
-        written === undefined ? '{}' : JSON.stringify(written),
+        text ?? (written === undefined ? '{}' : JSON.stringify(written)),
       )
     }
     if (options.reference !== false) await put(runFile(paths, SUBJECT, 1), makeRun(files))
@@ -223,6 +228,7 @@ describe('readCandidate, the R6 read of one subject', () => {
         makeRun(files, { runner: 'provino:jest' }),
         options.candidateKey,
         options.storedExit,
+        options.storedMeta,
       )
     }
     const runs: number[] = []
@@ -263,8 +269,30 @@ describe('readCandidate, the R6 read of one subject', () => {
     expect(result.exitCode).toBe(1)
   })
 
+  test("says the kept run's test counts, total and failed", async () => {
+    const { read } = await setUp({ candidateKey: 'k1', storedExit: 1 })
+    const result = await read()
+    expect(result.tests).toEqual({ total: 3, failed: 1 })
+  })
+
+  test('keeps a stored run a signal ended, and says its exit is null', async () => {
+    const { read, runs } = await setUp({ candidateKey: 'k1', storedExit: null })
+    const result = await read()
+    expect(runs).toEqual([])
+    expect(result.ran).toBe(false)
+    expect(result.exitCode).toBeNull()
+  })
+
+  test('a malformed stored meta.json is an error, not a missing run', async () => {
+    for (const storedMeta of ['{"subject":"demo"}', 'not json']) {
+      const { read, runs } = await setUp({ candidateKey: 'k1', storedMeta })
+      await expect(read()).rejects.toMatchObject({ code: 'HARNESS_RESULT_INVALID' })
+      expect(runs).toEqual([])
+    }
+  })
+
   test('runs the candidate again when its stored run records no exit code, and says the new one', async () => {
-    const { read, runs } = await setUp({ candidateKey: 'k1', storedExit: null, ranExit: 1 })
+    const { read, runs } = await setUp({ candidateKey: 'k1', storedExit: 'absent', ranExit: 1 })
     const result = await read()
     expect(runs).toEqual([1])
     expect(result.ran).toBe(true)

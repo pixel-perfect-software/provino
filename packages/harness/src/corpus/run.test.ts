@@ -1669,6 +1669,17 @@ test("holdSubjectTree clones and prepares once, and builds both runners' command
     // A built bin needs no Node argument, and the bin's own arguments stay apart from Node's.
     assert.deepEqual(held.provino?.nodeArgs, [])
     assert.deepEqual(held.provino?.args, ['jest', '--ci'])
+    // Other pieces go to the right process: Node's before the bin, the bin's after it.
+    assert.deepEqual(
+      held.provino?.argvWith({ nodeArgs: ['--cpu-prof'], args: ['jest', '--json'] }),
+      [
+        process.execPath,
+        '--cpu-prof',
+        path.join(await realpath(from), 'node_modules/provino/dist/cli.js'),
+        'jest',
+        '--json',
+      ],
+    )
     // One HOME and one TMPDIR for the tree's whole life, so a cache under TMPDIR stays put.
     tmp = held.env.TMPDIR
     assert.ok(tmp?.includes('pvc-'))
@@ -1752,6 +1763,9 @@ test('holdSubjectTree wraps every command in the sandbox, the showConfig run too
     assert.equal(held.jest.argv[0], '/usr/bin/sandbox-exec')
     assert.equal(held.jest.argv[1], '-p')
     assert.equal(held.provino, undefined, 'no candidate, no provino command')
+    const withFlag = held.jest.argvWith({ nodeArgs: ['--cpu-prof'] })
+    assert.equal(withFlag[0], '/usr/bin/sandbox-exec', 'argvWith keeps the wrap')
+    assert.ok(withFlag.indexOf('--cpu-prof') < withFlag.indexOf(held.jest.bin))
     await held.jestProjects()
     const shown = deps.calls.find((call) => call.args.includes('--showConfig'))
     assert.equal(shown?.command, '/usr/bin/sandbox-exec')

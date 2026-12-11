@@ -87,7 +87,11 @@ export interface RunMeta {
   readonly cloneMs: number
   readonly prepareMs: number
   readonly runMs: number
-  readonly exitCode: number | null
+  /**
+   * The runner's exit code: `null` when a signal ended the run, absent in a `meta.json` written
+   * before exit codes were recorded.
+   */
+  readonly exitCode?: number | null
   readonly tests: number
   readonly files: number
   readonly statuses: Readonly<Partial<Record<TestStatus, number>>>
@@ -851,6 +855,15 @@ export interface HeldCommand {
   /** The bin's arguments. */
   readonly args: readonly string[]
   readonly version: string
+  /**
+   * The same command with other pieces, wrapped as `argv` is: `nodeArgs` for Node's own
+   * arguments and `args` for the bin's (each replaces this command's), so a caller adds a flag to
+   * the right process without parsing `argv`.
+   */
+  argvWith(parts: {
+    readonly nodeArgs?: readonly string[]
+    readonly args?: readonly string[]
+  }): readonly string[]
 }
 
 /**
@@ -936,13 +949,17 @@ function heldCommand(
   args: readonly string[],
   wrap: CommandWrap | undefined,
 ): HeldCommand {
-  const target = spawnTarget(install, nodeArgs, args, wrap)
+  const argvOf = (node: readonly string[], bin: readonly string[]): readonly string[] => {
+    const target = spawnTarget(install, node, bin, wrap)
+    return [target.command, ...target.args]
+  }
   return {
-    argv: [target.command, ...target.args],
+    argv: argvOf(nodeArgs, args),
     nodeArgs,
     bin: install.bin,
     args,
     version: install.version,
+    argvWith: (parts) => argvOf(parts.nodeArgs ?? nodeArgs, parts.args ?? args),
   }
 }
 
@@ -1121,7 +1138,9 @@ function asRunMeta(value: Record<string, unknown>): RunMeta | undefined {
     cloneMs: value.cloneMs,
     prepareMs: value.prepareMs,
     runMs: value.runMs,
-    exitCode: typeof value.exitCode === 'number' ? value.exitCode : null,
+    ...(typeof value.exitCode === 'number' || value.exitCode === null
+      ? { exitCode: value.exitCode }
+      : {}),
     tests: value.tests,
     files: value.files,
     statuses,
@@ -1174,9 +1193,45 @@ export async function hasRun(
 }
 
 /**
- * Whether a run is on disk and current: any finished run when `installKey` is not given, else
- * only one made from the candidate install with that key (`RunMeta.installKey`). The one rule for
- * keeping a stored candidate run.
+ * The `meta.json` of a run that is on disk and current: any finished run when `installKey` is not
+ * given, else only one made from the candidate install with that key (`RunMeta.installKey`).
+ * `undefined` when there is no such run. A `meta.json` that is not a run's (unparsable, or a field
+ * missing) is `HARNESS_RESULT_INVALID`, never "no run". The one rule for keeping a stored run.
+ * @public
+ */
+export async function currentRunMeta(
+  paths: RepoPaths,
+  subjectId: string,
+  n: number,
+  kind: RunKind,
+  installKey: string | undefined,
+): Promise<RunMeta | undefined> {
+  const file = path.join(dirOf(paths, subjectId, n, kind), 'meta.json')
+  const text = await readIfExists(file)
+  if (text === undefined) return undefined
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch (cause) {
+    throw new HarnessError('HARNESS_RESULT_INVALID', `${file} is not valid JSON`, {
+      path: file,
+      cause,
+    })
+  }
+  const meta = isRecord(value) ? asRunMeta(value) : undefined
+  if (meta === undefined) {
+    throw new HarnessError(
+      'HARNESS_RESULT_INVALID',
+      `${file} is not a run's meta.json (a field is missing or of the wrong type)`,
+      { path: file },
+    )
+  }
+  return installKey === undefined || meta.installKey === installKey ? meta : undefined
+}
+
+/**
+ * Whether a run is on disk and current: any finished run when `installKey` is not given (its
+ * `meta.json` exists), else `currentRunMeta`'s rule. The rule `corpus run` skips a run by.
  * @public
  */
 export async function hasCurrentRun(
@@ -1187,7 +1242,7 @@ export async function hasCurrentRun(
   installKey: string | undefined,
 ): Promise<boolean> {
   if (installKey === undefined) return hasRun(paths, subjectId, n, kind)
-  return (await readRunMeta(paths, subjectId, n, kind))?.installKey === installKey
+  return (await currentRunMeta(paths, subjectId, n, kind, installKey)) !== undefined
 }
 
 /**
