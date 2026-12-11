@@ -93,21 +93,6 @@
         "provino:jest"
       ],
       "expires": "2027-03-01"
-    },
-    {
-      "id": "frame-scheduling-delete-window",
-      "reason": "The test does `delete global.window`, which Jest's jsdom environment (jsdom 26.1.0 under the reference's Jest 30.4.2) refuses because `window` is non-configurable (`TypeError: Cannot delete property 'window' of #<Window>`), so the reference fails; Provino's configurable self-references let it pass. A declared divergence (DV239), reference noise by D282.",
-      "kinds": [
-        "file-status",
-        "status",
-        "passing-assertions"
-      ],
-      "keyGlob": "packages/shared/__tests__/ReactDOMFrameScheduling-test.js*",
-      "pair": [
-        "jest",
-        "provino:jest"
-      ],
-      "expires": "2027-03-01"
     }
   ]
 }
