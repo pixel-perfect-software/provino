@@ -1,0 +1,45 @@
+{
+  "rules": [
+    {
+      "id": "older-jest-registerhooks/file-status",
+      "reason": "D295 / DV259: Jest before 30.5 gives code Node's real registerHooks; Provino throws as Jest 30.5 does. This subject's installed Jest is 30.4.2, and an ES module package under node_modules (a bundler's module runner) calls module.registerHooks.",
+      "kinds": [
+        "file-status"
+      ],
+      "keyGlob": "packages/react-router-dev/__tests__/typegen-startup-test.ts",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "older-jest-registerhooks/test",
+      "reason": "D295 / DV259: Jest before 30.5 gives code Node's real registerHooks; Provino throws as Jest 30.5 does. This subject's installed Jest is 30.4.2, and an ES module package under node_modules (a bundler's module runner) calls module.registerHooks.",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/react-router-dev/__tests__/typegen-startup-test.ts::uses the latest routes after waiting for the startup lock (rsc=false)#0",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    },
+    {
+      "id": "older-jest-registerhooks/test-rsc",
+      "reason": "D295 / DV259: Jest before 30.5 gives code Node's real registerHooks; Provino throws as Jest 30.5 does. This subject's installed Jest is 30.4.2, and an ES module package under node_modules (a bundler's module runner) calls module.registerHooks.",
+      "kinds": [
+        "status",
+        "passing-assertions"
+      ],
+      "keyGlob": "packages/react-router-dev/__tests__/typegen-startup-test.ts::uses the latest routes after waiting for the startup lock (rsc=true)#0",
+      "pair": [
+        "jest",
+        "provino:jest"
+      ],
+      "expires": "2027-03-01"
+    }
+  ]
+}

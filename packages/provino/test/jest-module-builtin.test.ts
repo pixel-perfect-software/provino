@@ -16,4 +16,9 @@ describe("provino jest: require('module')", () => {
     const id = 'module/create-require-from-esm'
     assertMatchesGolden(id, await provinoOn(id))
   })
+
+  it('module/module-hooks-esm-import: an ES module package gets the throwing register and registerHooks', async () => {
+    const id = 'module/module-hooks-esm-import'
+    assertMatchesGolden(id, await provinoOn(id))
+  })
 })

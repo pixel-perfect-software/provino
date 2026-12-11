@@ -1,0 +1,25 @@
+{
+  "description": "What an ES module package under `node_modules` gets from `import('node:module')` and `import { Module } from 'node:module'` in a test file Jest runs as an ES module (`extensionsToTreatAsEsm: ['.ts']`, Node with `--experimental-vm-modules`): in Jest 30.5.2 the namespace's `Module` is the test file's own class, and `Module.register` and `Module.registerHooks` throw `module.registerHooks() is not supported in Jest…` (Jest before 30.5 handed such code Node's real functions: D295 / DV259). Each observation is written to `observations.txt`; the test passes (exit 0). A black-box run, read by `provino`'s `jest-module-builtin.test.ts`.",
+  "runners": ["jest"],
+  "nodeFlags": ["--experimental-vm-modules"],
+  "config": {
+    "jest": {
+      "testEnvironment": "node",
+      "extensionsToTreatAsEsm": [".ts"]
+    }
+  },
+  "packages": {
+    "probe": {
+      "package.json": "{\"name\":\"probe\",\"version\":\"1.0.0\",\"type\":\"module\",\"exports\":{\".\":\"./index.js\"}}\n",
+      "index.js": "import { Module as staticModule } from 'node:module'\n\nconst outcome = (run) => {\n  try {\n    return `returned ${typeof run()}`\n  } catch (thrown) {\n    return `${thrown.name}: ${thrown.message}`\n  }\n}\n\nconst probeOf = (Module, same) => [\n  `Module === default: ${same}`,\n  `typeof registerHooks: ${typeof Module.registerHooks}`,\n  `registerHooks: ${outcome(() => Module.registerHooks({ resolve: (s, c, n) => n(s, c) }))}`,\n  `register: ${outcome(() => Module.register('data:text/javascript,'))}`,\n]\n\nexport async function probe() {\n  const ns = await import('node:module')\n  return [\n    ...probeOf(ns.Module, ns.Module === ns.default).map((line) => `dynamic import: ${line}`),\n    ...probeOf(staticModule, staticModule === ns.default).map((line) => `static import: ${line}`),\n  ]\n}\n"
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-w", "1"]
+    },
+    "capture": ["exitCode", "stderr", "file:observations.txt", "json:.harness-out/jest.json"],
+    "keepLines": "^(PASS|FAIL) |^(Test Suites|Tests|Snapshots):|^ +● |^    [A-Z]",
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
