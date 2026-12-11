@@ -602,7 +602,10 @@ export function planRunner(
   const toolCache = join(
     root,
     cacheKind === 'provino'
-      ? join(tree, 'node_modules', '.cache', 'provino')
+      ? // `provino jest` keeps its caches under the Jest config's cacheDirectory, `<suite>/.cache/jest`.
+        via === 'jest'
+        ? join('.cache', 'jest', 'provino')
+        : join(tree, 'node_modules', '.cache', 'provino')
       : join('.cache', cacheKind),
   )
 

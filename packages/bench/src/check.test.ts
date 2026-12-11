@@ -14,6 +14,7 @@ import {
 } from './check.ts'
 import { commonFiles } from './generators/render.ts'
 import { code, execPlan, scratch, scratchSuites } from './internal/test-helpers.ts'
+import { checkStatusParity } from './parity.ts'
 import {
   DEFAULT_PATHS,
   expectedTests,
@@ -287,6 +288,43 @@ test('Provino runs a generated suite as a black box and passes it, with its work
   const run = parseNormalizedRun(await readFile(reportPath, 'utf8'), reportPath)
   assert.equal(run.runner, 'provino:jest')
   assert.equal(run.files.length, 2)
+})
+
+test("the realm leg of a jsdom suite runs through provino jest, and parity reads its own report, never another tier's file", async (t) => {
+  const root = await scratchSuites(t)
+  const spec = parseSuiteName('jsdom-2')
+  await writeSuite(spec, root)
+  const paths = { ...DEFAULT_PATHS, suitesRoot: root }
+  // a report another tier left behind: parity must not read it for the realm leg
+  const checkDir = join(suiteDir(spec, root), 'check')
+  await mkdir(checkDir, { recursive: true })
+  await writeFile(join(checkDir, 'provino.json'), 'not a report')
+  const jest = await checkRunner(spec, 'jest', { paths })
+  const realm = await checkRunner(spec, 'provino', { paths, isolation: 'realm' })
+  assert.deepEqual(realm.problems, [])
+  assert.equal(realm.ok, true)
+  assert.deepEqual(realm.summary, { total: 12, passed: 12, failed: 0, success: true })
+  assert.equal(realm.viaJest, true)
+  assert.equal(realm.parityUnavailable, undefined)
+  assert.equal(realm.parsed?.provino?.files.length, 2)
+  assert.ok(realm.notes.some((note) => /^provino jest: the report is Jest's --json/.test(note)))
+  assert.ok(!realm.notes.some((note) => /normalized-json: schema valid/.test(note)))
+  // the report is written under the variant's own name
+  assert.match(await readFile(join(checkDir, 'provino-realm.json'), 'utf8'), /"numTotalTests"/)
+  const { jest: jestVersion } = { jest: jest.version }
+  const parity = await checkStatusParity(
+    spec,
+    { jest: jestVersion, provino: realm.version },
+    {
+      paths,
+      ...(jest.parsed?.jest === undefined || realm.parsed?.provino === undefined
+        ? {}
+        : { reports: { jest: jest.parsed.jest, provino: realm.parsed.provino } }),
+    },
+  )
+  assert.equal(parity.unavailable, undefined)
+  assert.equal(parity.ok, true)
+  assert.equal(parity.statusMatched, 12)
 })
 
 test('a Provino run with a failing test fails the check and names the test', async (t) => {

@@ -611,6 +611,15 @@ test("a jsdom suite plans provino at realm through provino jest on the tree's Je
   assert.deepEqual(realm.argv.slice(3), ['jest', '--ci', '--config', 'jest.config.json'])
   assert.equal(realm.configPath, 'packages/bench/.suites/jsdom-5/jest/jest.config.json')
   assert.equal(realm.isolation, 'realm')
+  // `provino jest` keeps its caches under the Jest config's cacheDirectory, which a cold run clears
+  const dir = join(realm.cwd, '..')
+  assert.deepEqual(
+    realm.caches.map((cache) => ({ kind: cache.kind, path: cache.path })),
+    [
+      { kind: 'provino', path: join(dir, '.cache', 'jest', 'provino') },
+      { kind: 'node-compile', path: join(dir, '.cache', 'node-provino') },
+    ],
+  )
   const threads = planRunner(suite('jsdom-5'), 'provino', { isolation: 'realm', pool: 'threads' })
   assert.deepEqual(threads.argv.slice(3), [
     'jest',
