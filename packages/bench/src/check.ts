@@ -31,6 +31,7 @@ import {
   planVariant,
   type RunnerName,
   type RunnerVariant,
+  runsAsJest,
   type SuiteSpec,
   suiteDir,
   variantName,
@@ -162,9 +163,11 @@ interface ReportRead {
   readonly invalid?: string
 }
 
-async function loadReport(runner: RunnerName, path: string): Promise<ReportRead> {
+async function loadReport(runner: RunnerName, path: string, viaJest = false): Promise<ReportRead> {
   try {
-    return REPORTERS[runner].parse(await readFile(path, 'utf8'), path)
+    const read = REPORTERS[viaJest ? 'jest' : runner].parse(await readFile(path, 'utf8'), path)
+    // Jest's JSON of a `provino jest` run is the candidate's report, never the reference's.
+    return viaJest ? { report: read.report } : read
   } catch (error) {
     if (hasCode(error, 'ENOENT')) return {}
     if (hasCode(error, 'HARNESS_RESULT_INVALID')) return { invalid: errorMessage(error) }
@@ -186,8 +189,12 @@ export function sidecarFileOf(reportPath: string): string {
  * reads. Provino is asked for both reporters; the check adds `--no-cache` of its own.
  * @public
  */
-export function reportArgs(runner: RunnerName, outputFile: string): readonly string[] {
-  return REPORTERS[runner].args(outputFile)
+export function reportArgs(
+  runner: RunnerName,
+  outputFile: string,
+  viaJest = false,
+): readonly string[] {
+  return REPORTERS[viaJest ? 'jest' : runner].args(outputFile)
 }
 
 /**
@@ -349,11 +356,13 @@ export async function checkRunner(
   // One report a variant: `provino-native-none-threads.json`.
   const reportName = [runner, variant.isolation, variant.pool].filter(Boolean).join('-')
   const reportPath = join(suiteDir(spec, paths.suitesRoot), 'check', `${reportName}.json`)
+  // `provino jest` (the realm leg of a jsdom suite) writes Jest's JSON, not `normalized-json`.
+  const viaJest = runsAsJest(spec, runner, options?.isolation ?? 'registry')
   const plan = planVariant(spec, variant, {
     paths,
     // A check always runs every file, in the order it computes, from scratch: no results cache.
     extraArgs: [
-      ...reportArgs(runner, reportPath),
+      ...reportArgs(runner, reportPath, viaJest),
       ...(isProvinoRunner(runner) ? ['--no-cache'] : []),
       // Jest also writes the sidecar, whose project marks let `referenceRun` pair the results of a
       // file declared twice by project, not by finish order.
@@ -374,7 +383,7 @@ export async function checkRunner(
   )
 
   const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
-  const { report, parsed, invalid } = await loadReport(runner, reportPath)
+  const { report, parsed, invalid } = await loadReport(runner, reportPath, viaJest)
   const summary = report === undefined ? undefined : summarize(report)
   const problems = [...checkProblems(exitCode, summary, expectedTests(spec))]
   if (run.timedOut) problems.push(`timed out after ${describeDuration(timeoutMs)} and was killed`)
@@ -400,7 +409,7 @@ export async function checkRunner(
     notes: isProvinoRunner(runner)
       ? [
           ...(plan.bin === 'built' ? ['bin: built (dist/cli.js, no source condition)'] : []),
-          ...provinoNotes(report !== undefined),
+          ...provinoNotes(report !== undefined && !viaJest),
         ]
       : [],
     ...(parsed === undefined ? {} : { parsed }),

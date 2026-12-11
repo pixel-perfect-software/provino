@@ -605,6 +605,32 @@ test('provino plans realm from its own config; provino-native has no realm tier'
   )
 })
 
+test("a jsdom suite plans provino at realm through provino jest on the tree's Jest config", () => {
+  const realm = planRunner(suite('jsdom-5'), 'provino', { isolation: 'realm' })
+  assert.equal(realm.via, 'jest')
+  assert.deepEqual(realm.argv.slice(3), ['jest', '--ci', '--config', 'jest.config.json'])
+  assert.equal(realm.configPath, 'packages/bench/.suites/jsdom-5/jest/jest.config.json')
+  assert.equal(realm.isolation, 'realm')
+  const threads = planRunner(suite('jsdom-5'), 'provino', { isolation: 'realm', pool: 'threads' })
+  assert.deepEqual(threads.argv.slice(3), [
+    'jest',
+    '--ci',
+    '--config',
+    'jest.config.json',
+    '--workerThreads',
+  ])
+  // every other leg stays on `provino run`: node suites at realm, jsdom at the worker tiers
+  for (const [name, isolation] of [
+    ['app-5', 'realm'],
+    ['jsdom-5', 'registry'],
+    ['jsdom-5', 'none'],
+  ] as const) {
+    const plan = planRunner(suite(name), 'provino', { isolation })
+    assert.equal(plan.via, 'run')
+    assert.equal(plan.argv[3], 'run')
+  }
+})
+
 test('jest and vitest ignore the isolation option and run at their defaults', () => {
   for (const runner of ['jest', 'vitest'] as const) {
     const plain = planRunner(suite('app-5'), runner)
