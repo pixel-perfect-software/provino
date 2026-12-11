@@ -558,11 +558,17 @@ export async function runCli(
         return await killCheckCommand(command, io, deps, paths)
       case 'profile': {
         // The profile reader loads the runner's own packages' names (core) and is only for this command.
+        const { target } = command
+        const seams = { paths, ...(deps.now === undefined ? {} : { now: deps.now }) }
+        if (target.kind === 'corpus') {
+          const { profileCorpusCommand } = await import('./profile/corpus.ts')
+          return await profileCorpusCommand({ ...command, target }, io, {
+            ...seams,
+            ...(deps.corpus === undefined ? {} : { corpus: deps.corpus }),
+          })
+        }
         const { profileCommand } = await import('./profile/run.ts')
-        return await profileCommand(command, io, {
-          paths,
-          ...(deps.now === undefined ? {} : { now: deps.now }),
-        })
+        return await profileCommand({ ...command, target }, io, seams)
       }
       case 'instructions':
         return await instructionsCommand(command, io)

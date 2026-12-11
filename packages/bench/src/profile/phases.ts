@@ -31,8 +31,10 @@ export const PHASES = [
 export type Phase = (typeof PHASES)[number]
 
 /**
- * The structural differences from Jest that get a row of their own. A sample can count to one of
- * these and to its phase: they say how much of a phase one named function accounts for.
+ * The structural differences from Jest, and the runner's own loading work around a module's
+ * evaluation (linking, building a module's record, reading the transform cache, making a file's
+ * context), that get a row of their own. A sample can count to one of these and to its phase: they
+ * say how much of a phase one named function accounts for.
  * @public
  */
 export const STRUCTURAL = [
@@ -40,6 +42,10 @@ export const STRUCTURAL = [
   'process-copy',
   'file-registry',
   'wrapper-compile',
+  'link',
+  'record-build',
+  'transform-cache-read',
+  'context-create',
 ] as const
 
 /**
@@ -412,10 +418,22 @@ const SPECIAL: ReadonlyMap<string, Phase> = new Map<string, Phase>([
 
 const FILE_RUN_FUNCTION = 'runFile'
 const START_FUNCTION = 'startWorker'
-const STRUCTURAL_FUNCTIONS: readonly (readonly [RegExp, Structural])[] = [
+// The loader's graph walks; the one function that builds a module's record (it reads, transforms or
+// takes the cached transform, and resolves); the transform cache's read (a method named `get`, so
+// held to its file); the environments' making of a file's context.
+const LINK_FUNCTIONS = ['linkAsync', 'linkSync', 'linkInlinedExternal', 'relinkInlined'] as const
+const RECORD_FUNCTIONS = ['recordFor'] as const
+const CONTEXT_FUNCTIONS = ['setUpContext', 'createDom'] as const
+const TRANSFORM_CACHE_FILE = /^transform\/src\/cache\/store\.ts$/
+
+const STRUCTURAL_FUNCTIONS: readonly (readonly [RegExp, Structural, file?: RegExp])[] = [
   [/^createFileProcess$/, 'process-copy'],
   [/^fileRegistry$/, 'file-registry'],
   [/^(?:wrapperScript|runWrapper)$/, 'wrapper-compile'],
+  [named(LINK_FUNCTIONS), 'link'],
+  [named(RECORD_FUNCTIONS), 'record-build'],
+  [/^get$/, 'transform-cache-read', TRANSFORM_CACHE_FILE],
+  [named(CONTEXT_FUNCTIONS), 'context-create'],
 ]
 
 /**
@@ -433,6 +451,9 @@ export const RULE_FUNCTIONS: readonly string[] = [
   'fileRegistry',
   'wrapperScript',
   'runWrapper',
+  ...LINK_FUNCTIONS,
+  ...RECORD_FUNCTIONS,
+  ...CONTEXT_FUNCTIONS,
   FILE_RUN_FUNCTION,
   START_FUNCTION,
 ]
@@ -481,8 +502,9 @@ export function classifySample(
   const structural = new Set<Structural>()
   for (const frame of owned) {
     if (frame === undefined) continue
-    for (const [pattern, name] of STRUCTURAL_FUNCTIONS) {
-      if (pattern.test(frame.fn)) structural.add(name)
+    for (const [pattern, name, file] of STRUCTURAL_FUNCTIONS) {
+      if (pattern.test(frame.fn) && (file === undefined || file.test(frame.source ?? frame.where)))
+        structural.add(name)
     }
     if (inWindow && (BOOTSTRAP_FILE.test(frame.where) || frame.fn === START_FUNCTION)) {
       structural.add('fork-start')

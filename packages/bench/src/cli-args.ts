@@ -7,6 +7,9 @@ import { PROVINO_ISOLATIONS, type ProvinoIsolation } from './generators/render.t
 import { DEFAULT_WORK_DIR, type InstructionsCommand, parseLegs } from './instructions/command.ts'
 import { errorMessage } from './internal/guards.ts'
 import {
+  CORPUS_PROFILE_RUNNERS,
+  CORPUS_PROFILE_SUBJECTS,
+  type CorpusProfileRunner,
   PROFILE_CACHES,
   PROFILE_RUNNERS,
   type ProfileCache,
@@ -93,6 +96,15 @@ export type CliCommand =
             readonly isolation: ProvinoIsolation | undefined
           }
         | { readonly kind: 'self' }
+        | {
+            /** An R6 corpus subject, profiled in a held tree under the harness's isolation. */
+            readonly kind: 'corpus'
+            /** The corpus repository id (one of `CORPUS_PROFILE_SUBJECTS`). */
+            readonly repo: string
+            readonly runner: CorpusProfileRunner
+            readonly cache: ProfileCache
+            readonly maxWorkers: number | undefined
+          }
       /** V8's sampling interval, in microseconds. */
       readonly intervalUs: number
       /** The directory the profiles and summary go to. */
@@ -124,6 +136,8 @@ Usage:
                     [--cache warm|cold] [--pool forks|threads] [--isolation registry|none|realm]
                     [--maxWorkers n] [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
   provino-bench profile --self [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
+  provino-bench profile <r6 repo> --runner provino|jest [--cache warm|cold] [--maxWorkers n]
+                    [--interval <us>] [--out <dir>] [--timeout ${DEFAULT_RUN_TIMEOUT_MS / 60_000}]
   provino-bench list-tests <project dir>
   provino-bench instructions [--legs a,b] [--baseline <record>] [--out <file>] [--runs 1]
                     [--wall-runs 5] [--plant] [--no-cachegrind] [--no-signals] [--no-build]
@@ -164,6 +178,12 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
   The profiler slows the run: compare shares, never its ms with a timed run. It is never a result.
   Default --out is .results/profiles/<time>-<suite>-<runner>[-<tier>]-<bin>-<sha7>/ and must not
   exist.
+  A corpus subject (${CORPUS_PROFILE_SUBJECTS.join(', ')}) runs in a tree held as the kill-check
+  holds it, under the harness's sandbox (from your own terminal, after the sandbox probe):
+  --runner provino is provino jest from the packed build (pnpm build first) at its default tier,
+  realm; --runner jest is the repository's own Jest. Both write Jest's JSON report. Jest runs in band
+  unless --maxWorkers; give both the same --maxWorkers to compare them. --bin, --isolation and --pool
+  are refused. The summary adds module evaluation by package.
 list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\` in a project directory
   (its own Jest when it has one), compared as sets. Exit 0 when they are the same set, 1 when not.
 kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, warm and cold, with the 10 warm and
@@ -247,7 +267,8 @@ const COMMAND_OPTIONS: Readonly<
     | 'instructions'
     | 'profile'
     | 'profile jest'
-    | 'profile --self',
+    | 'profile --self'
+    | 'a corpus profile',
     readonly OptionName[]
   >
 > = {
@@ -281,6 +302,7 @@ const COMMAND_OPTIONS: Readonly<
   ],
   'profile jest': ['runner', 'cache', 'maxWorkers', 'interval', 'out', 'timeout'],
   'profile --self': ['self', 'interval', 'out', 'timeout'],
+  'a corpus profile': ['runner', 'cache', 'maxWorkers', 'interval', 'out', 'timeout'],
   'kill-check': ['label', 'dry-run', 'out', 'machine-id', 'timeout'],
   instructions: [
     'legs',
@@ -436,6 +458,56 @@ function recordOptions(
   }
 }
 
+// A generated suite by name; `profile` also names the corpus subjects it takes when it is none.
+function suiteOf(command: string, name: string): SuiteSpec {
+  try {
+    return parseSuiteName(name)
+  } catch (error) {
+    if (command !== 'profile' || !(error instanceof BenchError)) throw error
+    throw new BenchError(
+      error.code,
+      `${error.message}, or an R6 corpus repository (${CORPUS_PROFILE_SUBJECTS.join(', ')})`,
+      { cause: error },
+    )
+  }
+}
+
+// `profile <corpus repository id>`: one runner, Provino (the packed build at its default tier) or
+// the repository's own Jest, so the flags that pick a bin, a tier or a pool are refused.
+function parseCorpusProfile(
+  repo: string,
+  values: ReturnType<typeof read>['values'],
+): Extract<CliCommand, { readonly command: 'profile' }> {
+  const [runner, ...more] = values.runner ?? []
+  if (runner === undefined || more.length > 0) throw usage('profile takes exactly one --runner')
+  const chosen = CORPUS_PROFILE_RUNNERS.find((candidate) => candidate === runner)
+  if (chosen === undefined) {
+    throw usage(
+      `a corpus subject is profiled under --runner provino (provino jest, the packed build) or jest (the repository's own); got --runner ${runner}`,
+    )
+  }
+  for (const flag of ['bin', 'isolation', 'pool'] as const) {
+    if (values[flag] !== undefined) {
+      throw usage(
+        `--${flag} does not apply to a corpus subject: provino runs the packed build at its default tier (realm) and its default pool, jest is the repository's own`,
+      )
+    }
+  }
+  onlyOptions('a corpus profile', values)
+  return {
+    command: 'profile',
+    target: {
+      kind: 'corpus',
+      repo,
+      runner: chosen,
+      cache: oneOf(values.cache, PROFILE_CACHES, '--cache') ?? 'warm',
+      maxWorkers:
+        values.maxWorkers === undefined ? undefined : count(values.maxWorkers, 1, '--maxWorkers'),
+    },
+    ...profileOptions(values),
+  }
+}
+
 /**
  * Parses the arguments after `node cli.ts`.
  * @public
@@ -513,7 +585,10 @@ export function parseCli(argv: readonly string[]): CliCommand {
   }
   if (suiteName === undefined) throw usage(`${command} needs a suite`)
   if (extra.length > 0) throw usage(`unexpected argument ${extra[0]}`)
-  const suite = parseSuiteName(suiteName)
+  if (command === 'profile' && CORPUS_PROFILE_SUBJECTS.includes(suiteName)) {
+    return parseCorpusProfile(suiteName, values)
+  }
+  const suite = suiteOf(command, suiteName)
   switch (command) {
     case 'generate':
       onlyOptions(command, values)

@@ -817,10 +817,7 @@ test("any other exit voids a corpus suite, and a failed run's output tail is kep
   )
   assert.equal(await readFile(styledLog, 'utf8'), 'run 3\nTypeError: boom\n')
   const swrLog = join(bench.dir, 'records', 'run.swr.provino-jest-realm.cold-3.log')
-  assert.match(
-    stderr,
-    new RegExp(`swr provino:jest \\(realm\\) cold 3/5: \\d+ ms, exit 1 \\(output tail: `),
-  )
+  assert.match(stderr, /swr provino:jest \(realm\) cold 3\/5: \d+ ms, exit 1 \(output tail: /)
   assert.equal(await readFile(swrLog, 'utf8'), 'swr run 14\n')
   // Only the two failed runs left a file.
   assert.deepEqual((await readdir(join(bench.dir, 'records'))).toSorted(), [

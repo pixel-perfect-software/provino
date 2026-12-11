@@ -149,6 +149,43 @@ test('a worker is running a file when runFile is on its stack', () => {
   expect(isFileRun(dist('worker/main.js', 'runFile$1'), BUILT)).toBe(true)
 })
 
+test("the loading rows count linking, record building, the transform cache's reads and context creation, inclusive", () => {
+  const structural = (stack: CpuFrame[], roots: PhaseRoots = SOURCE) =>
+    classifySample(stack, roots, { worker: true }).structural
+  const records = (fn: string) => src('loader/src/internal/records.ts', fn)
+  expect(structural([user, records('linkAsync')])).toEqual(['link'])
+  expect(structural([records('linkSync')])).toEqual(['link'])
+  expect(structural([records('linkInlinedExternal'), records('linkAsync')])).toEqual(['link'])
+  const read = src('transform/src/cache/store.ts', 'get')
+  // A transform cache read is inside a record's building, so both rows count it.
+  expect(
+    structural([read, src('transform/src/pipeline.ts', 'transform'), records('recordFor')]),
+  ).toEqual(['record-build', 'transform-cache-read'])
+  // `get` anywhere else is not a cache read.
+  expect(structural([src('loader/src/internal/registry.ts', 'get')])).toEqual([])
+  expect(structural([src('env-node/src/environment.ts', 'setUpContext')])).toEqual([
+    'context-create',
+  ])
+  expect(structural([src('env-jsdom/src/window.ts', 'createDom')])).toEqual(['context-create'])
+  // In a built chunk the cache read is held to its region's source file.
+  const chunk = 'loading.js'
+  const regions: PhaseRoots = {
+    ...BUILT,
+    regions: new Map([
+      [
+        chunk,
+        [
+          { line: 0, source: 'loader/src/internal/records.ts' },
+          { line: 100, source: 'transform/src/cache/store.ts' },
+        ],
+      ],
+    ]),
+  }
+  const at = (fn: string, line: number): CpuFrame => ({ ...dist(chunk, fn), lineNumber: line })
+  expect(structural([at('get', 120)], regions)).toEqual(['transform-cache-read'])
+  expect(structural([at('get', 20)], regions)).toEqual([])
+})
+
 test('a runner frame no rule places is the coordinator in the coordinator and unattributed in a worker', () => {
   const stack = [src('config/src/load.ts', 'load')]
   expect(classifySample(stack, SOURCE).phase).toBe('coordinator')

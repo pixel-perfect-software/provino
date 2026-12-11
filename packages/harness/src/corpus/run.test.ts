@@ -1673,6 +1673,8 @@ test("holdSubjectTree clones and prepares once, and builds both runners' command
     tmp = held.env.TMPDIR
     assert.ok(tmp?.includes('pvc-'))
     assert.equal(held.env.HOME, path.join(paths.runs, 'demo', 'bench', 'home'))
+    // The run directory beside the tree, which every run may write (a profile goes there).
+    assert.equal(held.runDir, path.join(paths.runs, 'demo', 'bench'))
     assert.deepEqual(await held.jestProjects(), [{ rootDir: '/r', cacheDirectory: '/c' }])
     const shown = deps.calls.find((call) => call.args.includes('--showConfig'))
     assert.equal(shown?.options.cwd, tree)

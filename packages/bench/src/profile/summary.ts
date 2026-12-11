@@ -147,6 +147,33 @@ export interface StructuralRow {
   readonly name: Structural
   readonly totalMs: number
   readonly share: number
+  /** `totalMs` over the files the run ran, when the report says how many. */
+  readonly meanMsPerFile?: number
+}
+
+/**
+ * Which samples are a module's evaluation. `runner-phases`: Provino's `module-evaluate` phase (the
+ * code a module's top level runs, under the loader's evaluation), in its workers. `jest-runtime`: a
+ * sample whose innermost frame of Jest's own packages is `jest-runtime`'s, with code that is not
+ * Jest's inside it (a module's top level, or a mock factory, that Jest's module registry runs).
+ * @public
+ */
+export type EvaluationRule = 'runner-phases' | 'jest-runtime'
+
+/**
+ * The time spent evaluating modules, and by package: the package whose code the runner entered,
+ * so a module's `require` of another (which goes back through the runner) counts to the one
+ * required, not to the one requiring it.
+ * @public
+ */
+export interface EvaluationSummary {
+  readonly rule: EvaluationRule
+  readonly totalMs: number
+  /** Of the CPU the rule reads: the workers' for Provino, every process's for Jest (idle left out). */
+  readonly share: number | undefined
+  readonly meanMsPerFile: number | undefined
+  /** By `node_modules` package, `user code`, or `(node internals)` when only those are inside it. */
+  readonly byPackage: readonly GroupRow[]
 }
 
 /**
@@ -214,10 +241,99 @@ export interface ProfileSummary extends ProfileIdentity {
   readonly offsetsNote: string | undefined
   readonly topSelf: readonly SelfRow[]
   readonly byGroup: readonly GroupRow[]
+  /** Absent for a runner neither rule reads (`EvaluationRule`). */
+  readonly evaluation?: EvaluationSummary
 }
 
 const TOP_SELF = 25
 const TOP_GROUPS = 15
+const TOP_EVALUATED = 25
+
+/**
+ * Jest's own packages, as a corpus repository installs them: a frame in one is the runner's. A
+ * repository's own package named `jest-*` (an extension of `expect`) is not listed, so its code is
+ * the user's.
+ */
+const JEST_PACKAGES: ReadonlySet<string> = new Set([
+  'jest',
+  'jest-cli',
+  'jest-config',
+  'jest-runtime',
+  'jest-runner',
+  'jest-circus',
+  'jest-environment-node',
+  'jest-environment-jsdom',
+  'jest-resolve',
+  'jest-resolve-dependencies',
+  'jest-haste-map',
+  'jest-worker',
+  'jest-util',
+  'jest-message-util',
+  'jest-snapshot',
+  'jest-mock',
+  'jest-each',
+  'jest-matcher-utils',
+  'jest-diff',
+  'jest-regex-util',
+  'jest-validate',
+  'jest-watcher',
+  'jest-docblock',
+  'jest-leak-detector',
+  'jest-changed-files',
+  'jest-pnp-resolver',
+  'babel-jest',
+  'babel-plugin-jest-hoist',
+  'babel-preset-jest',
+  'expect',
+  'pretty-format',
+])
+
+/** The package a frame under `node_modules` is in (`@scope/name` or `name`), else `undefined`. */
+function packageOf(frame: CpuFrame): string | undefined {
+  const path = pathOf(frame.url)
+  if (path === undefined) return undefined
+  const modules = path.lastIndexOf('/node_modules/')
+  if (modules < 0) return undefined
+  const rest = path.slice(modules + '/node_modules/'.length).split('/')
+  return rest.slice(0, rest[0]?.startsWith('@') === true ? 2 : 1).join('/')
+}
+
+function isJestFrame(frame: CpuFrame): boolean {
+  const name = packageOf(frame)
+  return name !== undefined && (JEST_PACKAGES.has(name) || name.startsWith('@jest/'))
+}
+
+/** `node:` internals and V8's own frames: they carry no package, so they are looked through. */
+function isPlumbing(frame: CpuFrame): boolean {
+  return frame.url === '' || frame.url.startsWith('node:')
+}
+
+/**
+ * Walks a stack (innermost first) out to the first runner frame: the outermost code that is
+ * neither the runner's nor plumbing before it is where the runner entered (`entry`).
+ */
+function entryOf(
+  stack: readonly CpuFrame[],
+  isRunner: (frame: CpuFrame) => boolean,
+): { readonly entry: CpuFrame | undefined; readonly runner: CpuFrame | undefined } {
+  let entry: CpuFrame | undefined
+  for (const frame of stack) {
+    if (isRunner(frame)) return { entry, runner: frame }
+    if (!isPlumbing(frame)) entry = frame
+  }
+  return { entry, runner: undefined }
+}
+
+/** The evaluation's part of one profile. */
+interface EvaluationDigest {
+  readonly rule: EvaluationRule
+  ms: number
+  cpuMs: number
+  readonly byPackage: Map<string, number>
+}
+
+/** An evaluation sample with only Node's internals and V8's own frames inside the runner's. */
+const PLUMBING_ONLY = '(node internals)'
 
 function fileStats(facts: RunFacts | undefined): ProfileSummary['fileDuration'] {
   const timed = (facts?.files ?? []).flatMap((file) =>
@@ -393,6 +509,8 @@ interface SelfEntry {
 export interface ProfileDigest {
   readonly source: string
   readonly role: ProfileRole
+  /** The module evaluation it saw, when a rule reads this runner. */
+  readonly evaluation: EvaluationDigest | undefined
   /** V8's microseconds. */
   readonly startTime: number
   readonly endTime: number
@@ -415,6 +533,8 @@ export function digestProfile(
   profile: CpuProfile,
   roots: PhaseRoots | undefined,
   repoRoot: string,
+  /** With no roots, `jest` reads Jest's module evaluation (`jest-runtime`); else none is read. */
+  runner?: 'jest',
 ): ProfileDigest {
   const role = roleOf(profile, roots)
   const worker = isWorkerRole(role)
@@ -434,6 +554,10 @@ export function digestProfile(
 
   const totals = emptyTotals()
   const counted = role === 'coordinator' || worker
+  const rule: EvaluationRule | undefined =
+    roots !== undefined ? 'runner-phases' : runner === 'jest' ? 'jest-runtime' : undefined
+  const evaluation: EvaluationDigest | undefined =
+    rule === undefined ? undefined : { rule, ms: 0, cpuMs: 0, byPackage: new Map() }
   const groups = new Map<string, number>()
   const self = new Map<string, SelfEntry>()
   const sort = (inStartWindow: boolean) => (id: number, ms: number) => {
@@ -452,17 +576,45 @@ export function digestProfile(
     }
     // Idle is a row of its own; it is no function and no package, whatever the runner.
     if (frame.functionName === '(idle)') return
+    if (evaluation !== undefined) evaluate(evaluation, stack, phase, ms)
     tally(groups, groupOf(frame, repoRoot), ms)
     const key = `${frame.functionName}|${frame.url}|${frame.lineNumber}|${phase ?? ''}`
     const entry = self.get(key)
     if (entry === undefined) self.set(key, { frame, phase, ms })
     else entry.ms += ms
   }
+  // Provino's evaluation is read in its workers; Jest's in every process (in band, the one).
+  const evaluate = (
+    into: EvaluationDigest,
+    stack: readonly CpuFrame[],
+    phase: Phase | undefined,
+    ms: number,
+  ): void => {
+    let evaluated: CpuFrame | undefined
+    if (into.rule === 'runner-phases' && roots !== undefined) {
+      if (!worker) return
+      into.cpuMs += ms
+      if (phase !== 'module-evaluate') return
+      evaluated = entryOf(stack, (each) => ownedOf(each, roots) !== undefined).entry
+    } else {
+      into.cpuMs += ms
+      const { entry, runner: inner } = entryOf(stack, isJestFrame)
+      if (entry === undefined || inner === undefined || packageOf(inner) !== 'jest-runtime') return
+      evaluated = entry
+    }
+    into.ms += ms
+    tally(
+      into.byPackage,
+      evaluated === undefined ? PLUMBING_ONLY : groupOf(evaluated, repoRoot),
+      ms,
+    )
+  }
   inWindow.each(sort(true))
   afterWindow.each(sort(false))
   return {
     source: profile.source,
     role,
+    evaluation,
     startTime: profile.startTime,
     endTime: profile.endTime,
     bootToFirstFileMs: startEnd === undefined ? undefined : (startEnd - profile.startTime) / 1000,
@@ -488,6 +640,7 @@ export function mergeDigests(
   const coordinatorTotals = emptyTotals()
   const groups = new Map<string, number>()
   const self = new Map<string, SelfEntry>()
+  let evaluation: EvaluationDigest | undefined
   const coordinator = digests.find((digest) => digest.role === 'coordinator')
   const workerSpans = digests.filter((digest) => isWorkerRole(digest.role))
   let offsetsNote: string | undefined
@@ -522,6 +675,13 @@ export function mergeDigests(
       into.cpuMs += digest.totals.cpuMs
     }
     for (const [name, total] of digest.groups) tally(groups, name, total)
+    if (digest.evaluation !== undefined) {
+      evaluation ??= { rule: digest.evaluation.rule, ms: 0, cpuMs: 0, byPackage: new Map() }
+      evaluation.ms += digest.evaluation.ms
+      evaluation.cpuMs += digest.evaluation.cpuMs
+      for (const [name, total] of digest.evaluation.byPackage)
+        tally(evaluation.byPackage, name, total)
+    }
     for (const [key, entry] of digest.self) {
       const known = self.get(key)
       if (known === undefined) self.set(key, { ...entry })
@@ -555,7 +715,14 @@ export function mergeDigests(
     const totalMs = workerTotals.structural.get(name) ?? 0
     return totalMs === 0
       ? []
-      : [{ name, totalMs, share: workerTotals.cpuMs === 0 ? 0 : totalMs / workerTotals.cpuMs }]
+      : [
+          {
+            name,
+            totalMs,
+            share: workerTotals.cpuMs === 0 ? 0 : totalMs / workerTotals.cpuMs,
+            ...(files.length === 0 ? {} : { meanMsPerFile: totalMs / files.length }),
+          },
+        ]
   })
   return {
     label: 'local',
@@ -586,6 +753,20 @@ export function mergeDigests(
       .sort((a, b) => b[1] - a[1])
       .slice(0, TOP_GROUPS)
       .map(([name, ms]) => ({ name, ms })),
+    ...(evaluation === undefined
+      ? {}
+      : {
+          evaluation: {
+            rule: evaluation.rule,
+            totalMs: evaluation.ms,
+            share: evaluation.cpuMs === 0 ? undefined : evaluation.ms / evaluation.cpuMs,
+            meanMsPerFile: files.length === 0 ? undefined : evaluation.ms / files.length,
+            byPackage: [...evaluation.byPackage.entries()]
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, TOP_EVALUATED)
+              .map(([name, ms]) => ({ name, ms })),
+          },
+        }),
   }
 }
 
@@ -599,9 +780,10 @@ export function summarizeProfiles(
   facts: RunFacts | undefined,
   wallMs: number,
   meta: ProfileMeta,
+  runner?: 'jest',
 ): ProfileSummary {
   return mergeDigests(
-    profiles.map((profile) => digestProfile(profile, meta.roots, meta.repoRoot)),
+    profiles.map((profile) => digestProfile(profile, meta.roots, meta.repoRoot, runner)),
     facts,
     wallMs,
     meta,
@@ -658,9 +840,29 @@ export function formatProfileSummary(summary: ProfileSummary): readonly string[]
   if (summary.workerStructural.length > 0) {
     lines.push('', 'structural rows (inside the phases above, not extra)')
     for (const row of summary.workerStructural) {
+      const mean = row.meanMsPerFile === undefined ? '' : ms(row.meanMsPerFile)
       lines.push(
-        `  ${row.name.padEnd(18)} ${ms(row.totalMs).padStart(12)} ${percent(row.share).padStart(8)}`,
+        `  ${row.name.padEnd(20)} ${ms(row.totalMs).padStart(12)} ${percent(row.share).padStart(8)}  ${mean.padStart(10)}`,
       )
+    }
+  }
+  const { evaluation } = summary
+  if (evaluation !== undefined) {
+    const rule =
+      evaluation.rule === 'runner-phases'
+        ? 'the module-evaluate phase, in the workers'
+        : "code jest-runtime runs that is not Jest's own, in every process"
+    const per =
+      evaluation.meanMsPerFile === undefined ? '' : `, ${ms(evaluation.meanMsPerFile)} a test file`
+    const share = evaluation.share === undefined ? '' : `, ${percent(evaluation.share)} of that CPU`
+    lines.push(
+      '',
+      `module evaluation (${rule}): ${ms(evaluation.totalMs)}${share}${per}`,
+      '  by package: where the runner entered its code (a require inside it counts to the package required)',
+    )
+    for (const row of evaluation.byPackage) {
+      const part = evaluation.totalMs === 0 ? undefined : row.ms / evaluation.totalMs
+      lines.push(`  ${ms(row.ms).padStart(12)} ${percent(part).padStart(8)}  ${row.name}`)
     }
   }
   table('coordinator phases', summary.coordinatorPhases)

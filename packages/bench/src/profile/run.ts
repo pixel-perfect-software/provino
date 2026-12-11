@@ -49,6 +49,7 @@ const SELF_SCRIPT = 'test:provino'
 
 type ProfileCommand = Extract<CliCommand, { readonly command: 'profile' }>
 type SuiteTarget = Extract<ProfileCommand['target'], { kind: 'suite' }>
+type OwnTarget = Exclude<ProfileCommand['target'], { kind: 'corpus' }>
 
 /**
  * The command `profile --self` runs: the root `package.json`'s `test:provino` script
@@ -148,18 +149,23 @@ function profiled(launch: Launch, cpuDir: string, intervalUs: number): Launch {
   }
 }
 
-// One profile at a time: each is parsed, digested and dropped, so a run's profiles (tens of
-// megabytes each for a long run) are never all in memory together.
-async function digestProfiles(
+/**
+ * Every `.cpuprofile` in `cpuDir`, digested one at a time: each is parsed, digested and dropped, so
+ * a run's profiles (tens of megabytes each for a long run) are never all in memory together. A Jest
+ * run (`runner`) has its module evaluation read too.
+ * @public
+ */
+export async function digestProfiles(
   cpuDir: string,
   roots: PhaseRoots | undefined,
   repoRoot: string,
+  runner?: 'jest',
 ): Promise<readonly ProfileDigest[]> {
   const names = (await readdir(cpuDir)).filter((name) => name.endsWith('.cpuprofile')).sort()
   const digests: ProfileDigest[] = []
   for (const name of names) {
     const profile = parseCpuProfile(await readFile(join(cpuDir, name), 'utf8'), name)
-    digests.push(digestProfile(profile, roots, repoRoot))
+    digests.push(digestProfile(profile, roots, repoRoot, runner))
   }
   return digests
 }
@@ -167,8 +173,10 @@ async function digestProfiles(
 /**
  * What the run's own report says. Provino's is its `NormalizedRun`; Jest's JSON (Jest's own run,
  * or `provino jest`'s) is converted to one (rooted at the suite's tree), so all give the same facts.
+ * `undefined` when the report is missing or unreadable.
+ * @public
  */
-async function readFacts(
+export async function readFacts(
   runner: ProfileRunner,
   path: string,
   viaJest: boolean,
@@ -204,7 +212,7 @@ async function readFacts(
  * @public
  */
 export async function profileCommand(
-  command: ProfileCommand,
+  command: ProfileCommand & { readonly target: OwnTarget },
   io: CliIo,
   deps: ProfileDeps = {},
 ): Promise<number> {
@@ -312,7 +320,7 @@ export async function profileCommand(
   const run = await runPlanned(profiled(launch, cpuDir, command.intervalUs), command.timeoutMs)
   const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
   const [digests, facts] = await Promise.all([
-    digestProfiles(cpuDir, roots, paths.repoRoot),
+    digestProfiles(cpuDir, roots, paths.repoRoot, runner === 'jest' ? 'jest' : undefined),
     readFacts(runner, reportPath, target.kind === 'suite' && runsViaJest(target), {
       rootDir: launch.cwd,
       suite: name,

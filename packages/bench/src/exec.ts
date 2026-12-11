@@ -312,11 +312,12 @@ export const execProcess: ExecProcess = async (request) => {
 /**
  * Runs a planned process to its end, untimed and unmeasured (the check and the profile read its
  * report, not its numbers): the process group is killed after `timeoutMs`, and the last
- * `tailChars` of its output are kept. A process that can't be started is `BENCH_EXEC_FAILED`.
+ * `tailChars` of its output are kept. `envOnly` and `onGroup` work as for `execProcess`. A process
+ * that can't be started is `BENCH_EXEC_FAILED`.
  * @public
  */
 export async function runPlanned(
-  request: Pick<ExecRequest, 'argv' | 'cwd' | 'env'>,
+  request: Pick<ExecRequest, 'argv' | 'cwd' | 'env' | 'envOnly' | 'onGroup'>,
   timeoutMs: number,
   tailChars: number = TAIL_CHARS,
 ): Promise<ProcessResult> {
@@ -325,9 +326,10 @@ export async function runPlanned(
   try {
     return await runProcess(command, args, {
       cwd: request.cwd,
-      env: { ...process.env, ...request.env },
+      env: request.envOnly === true ? request.env : { ...process.env, ...request.env },
       timeoutMs,
       tailChars,
+      ...(request.onGroup === undefined ? {} : { onGroup: request.onGroup }),
     })
   } catch (cause) {
     throw new BenchError('BENCH_EXEC_FAILED', `could not run ${command}`, { cause })
