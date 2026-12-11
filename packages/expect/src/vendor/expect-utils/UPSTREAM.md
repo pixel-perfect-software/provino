@@ -18,3 +18,4 @@ Not copied: `__tests__/`. `equals.test.ts` (in `../../`) holds the copy to the r
 
 1. **`.ts` on relative imports** (Node ESM resolution). Not marked line by line.
 2. **`isPrimitive`** from `@jest/get-type` 30.5.0 (`Object(value) !== value`) is defined in `utils.ts`, marked `// provino:`.
+3. **Realm-aware `instanceof`** (D289): `jasmineUtils.ts` adds `useRealmReader` and `isRealmInstance`, which try the worker's `Error`, `Date`, `Set` or `Map` and then the file realm's (Jest evaluates expect-utils in the file's own context, so its plain `instanceof` already does this). Used in `equals` (the Error shortcut), `getObjectSubset` (Date), `isObjectWithKeys` (Error, Date, Set, Map) and `isError`, each marked `// provino:`. With no reader set the only extra work is one `undefined` check.

@@ -42,8 +42,13 @@ export {
 export {
   arrayBufferEquality,
   equals,
+  getObjectKeys,
+  getObjectSubset,
   getPath,
+  isA,
+  isError,
   iterableEquality,
+  pathAsArray,
   sparseArrayEquality,
   subsetEquality,
   typeEquality,

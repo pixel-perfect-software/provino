@@ -44,6 +44,7 @@ import { createMatcherRegistry, type MatcherRegistry } from './slot.ts'
 import { addSnapshotSerializer } from './snapshot-matchers.ts'
 import type { StateSource } from './state.ts'
 import { equals } from './vendor/expect-utils/index.ts'
+import { useRealmReader } from './vendor/expect-utils/jasmineUtils.ts'
 
 /**
  * The error a failed assertion throws under `errorShape: 'matcher-result'`: an `Error` whose text
@@ -199,6 +200,8 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
   const realmOf = options.realm
   /** Each file realm's class (named as `OwnError` is), `Error` and `Object.prototype`. */
   const realms = realmOf === undefined ? undefined : realmFailures(OwnError.name)
+  // The vendored equality asks the file's realm too (its `instanceof Error` and the like).
+  if (realmOf !== undefined) useRealmReader(realmOf)
   /** A failure's error in the worker's realm. */
   const ownError = (message?: string): MatcherResultError => new OwnError(message)
   /** The file's realm, `null` when it has none of its own: one read per failure or capture. */

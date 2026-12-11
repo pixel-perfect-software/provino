@@ -3,10 +3,12 @@
 // changes. The realm is a real vm context, as the worker's `realm` tier gives a file.
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
-import { describe, test } from 'provino'
+import { describe, expect, test } from 'provino'
 import { MatcherResultError } from './expect.ts'
 import { testEngine, testTable, testTask } from './internal/test-support.ts'
 import type { ExpectRealm } from './state.ts'
+import { equals } from './vendor/expect-utils/index.ts'
+import { useRealmReader } from './vendor/expect-utils/jasmineUtils.ts'
 
 /** A fresh vm context's global. */
 const newRealm = (): ExpectRealm => runInNewContext('globalThis') as ExpectRealm
@@ -81,6 +83,53 @@ describe("a file's own realm", () => {
     current.enter(testTask('a', ['a']))
     assert.ok(expect.getState() instanceof realm.Object)
     assert.equal(expect.getState().currentTestName, 'a')
+  })
+})
+
+describe("equality in a file's own realm", () => {
+  /** An Error of `realm` with extra own enumerable properties. */
+  const inRealm = (realm: ExpectRealm, message: string, extra = false): Error => {
+    const made = new realm.Error(message)
+    return extra ? Object.assign(made, { digest: 'd', environmentName: 'Server' }) : made
+  }
+
+  test("two Errors of the file's realm are equal by message, whatever their own properties", () => {
+    const realm = newRealm()
+    useRealmReader(() => realm)
+    try {
+      expect(equals(inRealm(realm, 'boom', true), inRealm(realm, 'boom'))).toBe(true)
+      expect(equals(inRealm(realm, 'boom', true), inRealm(realm, 'bang'))).toBe(false)
+      // The worker's Error against the file's: each is accepted, as the worker's own are.
+      expect(equals(inRealm(realm, 'boom', true), new Error('boom'))).toBe(true)
+    } finally {
+      useRealmReader(undefined)
+    }
+  })
+
+  test('without a reader a file-realm Error falls through to the own-property comparison', () => {
+    const realm = newRealm()
+    expect(equals(inRealm(realm, 'boom', true), inRealm(realm, 'boom'))).toBe(false)
+  })
+
+  test('plain objects still compare by their keys', () => {
+    const realm = newRealm()
+    useRealmReader(() => realm)
+    try {
+      expect(equals({ a: 1, b: 2 }, { a: 1 })).toBe(false)
+      expect(equals({ a: 1 }, { a: 1 })).toBe(true)
+    } finally {
+      useRealmReader(undefined)
+    }
+  })
+
+  test("createExpect's realm option wires the reader", () => {
+    const realm = newRealm()
+    try {
+      const { expect: engineExpect } = testEngine({ realm: () => realm })
+      engineExpect(inRealm(realm, 'boom', true)).toEqual(inRealm(realm, 'boom'))
+    } finally {
+      useRealmReader(undefined)
+    }
   })
 })
 

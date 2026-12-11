@@ -24,6 +24,36 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 import type {Tester, TesterContext} from './types.ts';
 
+// provino: at the `realm` tier a test file's values are made of the file's own built-ins, but this
+// copy runs in the worker's realm (Jest evaluates expect-utils in the file's), so `instanceof Error`
+// is false for a file's Error. `useRealmReader` hands the file's realm; each check then also asks it.
+// A worker's value passes as before; with no reader (native, Vitest) nothing changes.
+export type RealmIntrinsics = object;
+
+let realmReader: (() => RealmIntrinsics | null) | undefined;
+
+/** Sets where the file's realm comes from (`createExpect`'s `realm` option); `undefined` clears it. */
+export function useRealmReader(
+  read: (() => RealmIntrinsics | null) | undefined,
+): void {
+  realmReader = read;
+}
+
+type RealmClassName = 'Date' | 'Error' | 'Map' | 'Set';
+
+/** `value instanceof <name>`: of the worker's built-in, else of the file realm's. */
+export function isRealmInstance(value: unknown, name: RealmClassName): boolean {
+  if (value instanceof (globalThis[name] as abstract new () => unknown)) {
+    return true;
+  }
+  const realm = realmReader?.();
+  if (realm == null) {
+    return false;
+  }
+  const other = (realm as Partial<Record<RealmClassName, unknown>>)[name];
+  return typeof other === 'function' && value instanceof other;
+}
+
 export type EqualsFunction = (
   a: unknown,
   b: unknown,
@@ -83,7 +113,8 @@ function eq(
     }
   }
 
-  if (a instanceof Error && b instanceof Error) {
+  // provino: realm-aware (see `useRealmReader`)
+  if (isRealmInstance(a, 'Error') && isRealmInstance(b, 'Error')) {
     return a.message === b.message;
   }
 
