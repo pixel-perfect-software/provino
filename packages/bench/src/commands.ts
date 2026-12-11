@@ -202,7 +202,8 @@ async function readRealParity(
   timeoutMs: number,
 ): Promise<StatusParity> {
   const jest = await checkRunner(suite, 'jest', { paths, timeoutMs })
-  const provino = await checkRunner(suite, 'provino', { paths, timeoutMs })
+  // The tier the speed leg measures, so the report read is the one the timed runs stand for.
+  const provino = await checkRunner(suite, 'provino', { paths, timeoutMs, isolation: 'realm' })
   for (const result of [jest, provino]) {
     const { summary } = result
     const counts =
@@ -226,11 +227,12 @@ async function readRealParity(
   )
 }
 
-/** The tiers R6's isolation check compares, the native tree's (`registry`, `none`): `realm` is no part of it. */
-const KILL_CHECK_ISOLATIONS: readonly ProvinoIsolation[] = NATIVE_ISOLATIONS
+/** The tiers R6's isolation check compares (`registry`, `none`), planned beside `realm` on its suite. */
+const KILL_CHECK_ISOLATIONS: readonly ProvinoIsolation[] = ['realm', ...NATIVE_ISOLATIONS]
 
-// One measured suite of the gate: Jest as the baseline, then Provino at `registry` (and at `none` on
-// `ISOLATION_SUITE`), or on a dry run Jest in Provino's place.
+// One measured suite of the gate: Jest as the baseline, then Provino at `realm`, the tier `provino jest`
+// runs a project at and the one the speed check reads (and, on `ISOLATION_SUITE`, at `registry` and
+// `none`, which the isolation check compares), or on a dry run Jest in Provino's place.
 function planKillCheckSuite(
   entry: KillCheckSuite,
   dryRun: boolean,
@@ -244,7 +246,7 @@ function planKillCheckSuite(
   const jest = planRunner(suite, 'jest', { paths })
   const baseline = toSubjectSpec(jest)
   const tiers: readonly ProvinoIsolation[] =
-    suite.name === ISOLATION_SUITE ? KILL_CHECK_ISOLATIONS : ['registry']
+    suite.name === ISOLATION_SUITE ? KILL_CHECK_ISOLATIONS : ['realm']
   if (dryRun) {
     // Jest in Provino's place: the same argv, cwd, env, caches and command, with a runner id that
     // can never be taken for Provino's record.

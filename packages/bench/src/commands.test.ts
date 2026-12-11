@@ -312,9 +312,9 @@ test('kill-check --dry-run runs Jest for every subject, reads no parity, and is 
   assert.equal(stdout.match(/ {2}PENDING:/g)?.length, 5)
   assert.match(stdout, /PROVISIONAL \(local\)/)
   assert.match(stdout, /DRY RUN/)
-  // app-500: 3 subjects (Jest, registry stand-in, none stand-in); mock-heavy-500: 2 (Jest, registry
-  // stand-in); each 1 warm-up + 10 warm + 5 cold.
-  assert.equal(bench.calls.length, 80)
+  // app-500: 4 subjects (Jest, then realm, registry and none stand-ins); mock-heavy-500: 2 (Jest,
+  // realm stand-in); each 1 warm-up + 10 warm + 5 cold.
+  assert.equal(bench.calls.length, 96)
   assert.ok(
     bench.calls.every((call) => !isProvino(call)),
     'every argv is Jest',
@@ -329,6 +329,7 @@ test('kill-check --dry-run runs Jest for every subject, reads no parity, and is 
   ])
   assert.deepEqual([...new Set(record.results.map((entry) => entry.subject.isolation))].sort(), [
     'none',
+    'realm',
     'registry',
     'runner-default',
   ])
@@ -342,7 +343,7 @@ test('kill-check names its default record for a dry run apart from a real one', 
   assert.match(names[0] ?? '', /-kill-check-dry-run-[0-9a-f]{7}\.json$/)
 })
 
-test('kill-check measures Provino at both tiers against Jest and is a provisional GO when it is fast enough', async (t) => {
+test('kill-check measures Provino at realm, and at registry and none for isolation, against Jest and is a provisional GO when it is fast enough', async (t) => {
   const bench = await setup(t, { onRun: bySubject })
   const reads = withParity(bench, async () => parityOf(4000, 4000))
   assert.equal(await bench.run(['kill-check', '--out', bench.out]), 0)
@@ -360,7 +361,7 @@ test('kill-check measures Provino at both tiers against Jest and is a provisiona
   assert.match(stdout, /2 of 7 suites measured, 5 PENDING/)
   assert.match(stdout, /app-500 provino:jest \(none\)\/jest cold: median ratio 0\.150/)
   assert.deepEqual(reads, ['app-500', 'mock-heavy-500'])
-  assert.equal(bench.calls.length, 80)
+  assert.equal(bench.calls.length, 96)
 
   const record = await readRecord(bench.out)
   assertBenchRecord(record)
@@ -372,19 +373,21 @@ test('kill-check measures Provino at both tiers against Jest and is a provisiona
   assert.deepEqual([...subjects].sort(), [
     'app-500 jest/runner-default',
     'app-500 provino:jest/none',
+    'app-500 provino:jest/realm',
     'app-500 provino:jest/registry',
     'mock-heavy-500 jest/runner-default',
-    'mock-heavy-500 provino:jest/registry',
+    'mock-heavy-500 provino:jest/realm',
   ])
-  assert.equal(record.results.length, 10)
+  assert.equal(record.results.length, 12)
 
   const provino = bench.calls.filter(isProvino)
-  assert.equal(provino.length, 48)
+  assert.equal(provino.length, 64)
   assert.ok(
     provino.every((call) => !call.argv.includes('--no-cache')),
     'the results cache is kept (D19)',
   )
-  assert.equal(provino.filter((call) => configOf(call) === 'provino.config.mjs').length, 32)
+  assert.equal(provino.filter((call) => configOf(call) === 'provino.realm.config.mjs').length, 32)
+  assert.equal(provino.filter((call) => configOf(call) === 'provino.config.mjs').length, 16)
   assert.equal(provino.filter((call) => configOf(call) === 'provino.none.config.mjs').length, 16)
 })
 
@@ -404,11 +407,11 @@ test('a suite that throws keeps no result and fails its checks; the other suite 
   assert.match(stdout, /NO-GO: mock-heavy-500 parity: no parity was read/)
   assert.match(stdout, /VERDICT: NO-GO, PROVISIONAL \(local\)/)
   assert.deepEqual(reads, ['app-500'])
-  assert.equal(bench.calls.length, 48, "app-500's runs all happen")
+  assert.equal(bench.calls.length, 64, "app-500's runs all happen")
   const record = await readRecord(bench.out)
   assertBenchRecord(record)
   assert.deepEqual([...new Set(record.results.map((entry) => entry.benchId))], ['app-500'])
-  assert.equal(record.results.length, 6)
+  assert.equal(record.results.length, 8)
 })
 
 test('kill-check keeps measuring when parity is low, and says NO-GO', async (t) => {
@@ -418,8 +421,8 @@ test('kill-check keeps measuring when parity is low, and says NO-GO', async (t) 
   const stdout = bench.stdout.join('\n')
   assert.match(stdout, /NO-GO: app-500 parity: 3000\/4000/)
   assert.match(stdout, /VERDICT: NO-GO, PROVISIONAL \(local\)/)
-  assert.equal(bench.calls.length, 80, 'every timed run still happens')
-  assert.equal((await readRecord(bench.out)).results.length, 10)
+  assert.equal(bench.calls.length, 96, 'every timed run still happens')
+  assert.equal((await readRecord(bench.out)).results.length, 12)
 })
 
 test('a parity read that cannot compare, or throws, fails the gate closed', async (t) => {
@@ -432,7 +435,7 @@ test('a parity read that cannot compare, or throws, fails the gate closed', asyn
     unreadable.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: provino wrote no valid report/,
   )
-  assert.equal(unreadable.calls.length, 80)
+  assert.equal(unreadable.calls.length, 96)
 
   const thrown = await setup(t, { onRun: bySubject })
   withParity(thrown, async () => {
@@ -443,7 +446,7 @@ test('a parity read that cannot compare, or throws, fails the gate closed', asyn
     thrown.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: BENCH_EXEC_FAILED/,
   )
-  assert.equal(thrown.calls.length, 80)
+  assert.equal(thrown.calls.length, 96)
 })
 
 test('kill-check is NO-GO when Provino is not fast enough, and exits 1', async (t) => {
@@ -532,7 +535,7 @@ test('a parity read that throws a plain Error fails the gate closed with its mes
     bench.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: .*ENOENT: no such file/,
   )
-  assert.equal(bench.calls.length, 80, 'every timed run still happens')
+  assert.equal(bench.calls.length, 96, 'every timed run still happens')
   assertBenchRecord(await readRecord(bench.out))
 })
 

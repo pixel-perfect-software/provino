@@ -20,6 +20,8 @@ type Wall = number | readonly number[]
 
 interface Walls {
   readonly jest?: Wall
+  /** The tier the speed check reads; it takes `registry`'s wall unless given. */
+  readonly realm?: Wall
   readonly registry?: Wall
   readonly none?: Wall
 }
@@ -60,6 +62,8 @@ function suiteResults(
     if (walls.jest !== undefined) {
       out.push(result(bench, 'jest', 'runner-default', cache, walls.jest))
     }
+    const realm = walls.realm ?? walls.registry
+    if (realm !== undefined) out.push(result(bench, runner, 'realm', cache, realm))
     if (walls.registry !== undefined) {
       out.push(result(bench, runner, 'registry', cache, walls.registry))
     }
@@ -154,8 +158,8 @@ test('passing synthetic suites are GO, provisional because five suites are pendi
 test('a measured mock-heavy-500 with no result, or no parity, is NO-GO: no data never passes', () => {
   const missing = verdictOf(passing(), { suites: R6_SUITES, parity: SYNTHETIC_PARITY })
   assert.equal(missing.outcome, 'NO-GO')
-  assert.match(missing.failures.join('\n'), /mock-heavy-500 warm: no Provino registry result/)
-  assert.match(missing.failures.join('\n'), /mock-heavy-500 cold: no Provino registry result/)
+  assert.match(missing.failures.join('\n'), /mock-heavy-500 warm: no Provino realm result/)
+  assert.match(missing.failures.join('\n'), /mock-heavy-500 cold: no Provino realm result/)
   const unread = verdictOf(passingSynthetic(), { suites: R6_SUITES })
   assert.equal(unread.outcome, 'NO-GO')
   assert.match(unread.failures.join('\n'), /mock-heavy-500 parity: no parity was read/)
@@ -198,16 +202,14 @@ test('a median ratio under the limit with an upper bound over it is NO-GO', () =
 
 test('a failing run or a missing result fails with no ratio', () => {
   const failed = passing().map((entry) =>
-    entry.cache === 'warm' && entry.subject.isolation === 'registry'
-      ? { ...entry, ok: false }
-      : entry,
+    entry.cache === 'warm' && entry.subject.isolation === 'realm' ? { ...entry, ok: false } : entry,
   )
   const failedVerdict = verdictOf(failed)
   assert.equal(measuredOf(failedVerdict)[0]?.warm.ok, false)
   assert.equal(measuredOf(failedVerdict)[0]?.warm.ratio, undefined)
   assert.match(
     failedVerdict.failures.join('\n'),
-    /app-500 warm: the Provino registry result has a failing run/,
+    /app-500 warm: the Provino realm result has a failing run/,
   )
   assert.equal(failedVerdict.outcome, 'NO-GO')
 
@@ -391,6 +393,46 @@ test('provisional is judged against the seven R6 suites, not the caller list', (
   const final = pinned(everyResults(), EVERY, everyParity)
   assert.equal(final.outcome, 'GO')
   assert.equal(final.provisional, false)
+})
+
+test('the speed check reads the realm tier: a realm leg over the warm limit is NO-GO although registry passes', () => {
+  const verdict = verdictOf(
+    suiteResults(
+      'app-500',
+      { jest: 100, realm: 60, registry: 30, none: 20 },
+      { jest: 100, realm: 40, registry: 40, none: 30 },
+    ),
+  )
+  assert.equal(verdict.outcome, 'NO-GO')
+  assert.match(
+    verdict.failures.join('\n'),
+    /app-500 warm: the 95% CI's upper bound 0\.6.* is above 0\.50/,
+  )
+  assert.equal(measuredOf(verdict)[0]?.cold.ok, true)
+})
+
+test('a passing realm leg is a GO, and a record with no realm leg is NO-GO whatever registry did', () => {
+  const walls = (): BenchResult[] =>
+    suiteResults(
+      'app-500',
+      { jest: 100, realm: 45, registry: 30, none: 20 },
+      { jest: 100, realm: 70, registry: 40, none: 30 },
+    )
+  assert.equal(verdictOf(walls()).outcome, 'GO')
+  const noRealm = verdictOf(walls().filter((entry) => entry.subject.isolation !== 'realm'))
+  assert.equal(noRealm.outcome, 'NO-GO')
+  assert.match(noRealm.failures.join('\n'), /app-500 warm: no Provino realm result/)
+})
+
+test('the isolation check keeps reading registry over none, whatever realm did', () => {
+  const verdict = verdictOf(
+    suiteResults('app-500', { jest: 1000, realm: 100, registry: 400, none: 100 }, FINE_COLD),
+  )
+  assert.equal(verdict.outcome, 'NO-GO')
+  assert.match(
+    verdict.failures.join('\n'),
+    /isolation app-500 warm: registry\/none median ratio 4\.000/,
+  )
 })
 
 test('redesign counts only a real speed miss, never a missing result or a dry run', () => {

@@ -172,13 +172,16 @@ export interface KillCheckVerdict {
   readonly speedFailedSuites: number
 }
 
-// The result a role stands for: `baseline` is Jest, `candidate` is the tier R6 fixes (`registry`),
-// and `none` is the same runner with no isolation.
+type Role = 'baseline' | 'candidate' | 'registry' | 'none'
+
+// The result a role stands for: `baseline` is Jest, `candidate` is the tier the speed check reads
+// (`realm`, which `provino jest` runs every project at), `registry` and `none` are the same runner
+// at those tiers, which the isolation check compares.
 function find(
   record: BenchRecord,
   suite: string,
   cache: Cache,
-  role: 'baseline' | 'candidate' | 'none',
+  role: Role,
 ): BenchResult | undefined {
   return record.results.find(
     ({ benchId, subject, cache: resultCache }) =>
@@ -186,7 +189,7 @@ function find(
       resultCache === cache &&
       (role === 'baseline'
         ? subject.runner === 'jest'
-        : subject.isolation === (role === 'candidate' ? 'registry' : 'none')),
+        : subject.isolation === (role === 'candidate' ? 'realm' : role)),
   )
 }
 
@@ -216,6 +219,7 @@ function ratioOf(
 function gate(
   record: BenchRecord,
   where: { readonly suite: string; readonly cache: Cache; readonly prefix: string },
+  of: { readonly role: 'candidate' | 'registry'; readonly name: string },
   against: { readonly role: 'baseline' | 'none'; readonly name: string },
   limit: number,
   held: (ratio: RatioInterval) => number,
@@ -223,8 +227,8 @@ function gate(
 ): Omit<SpeedCheck, 'cache'> {
   const { suite, cache, prefix } = where
   const got = ratioOf(
-    find(record, suite, cache, 'candidate'),
-    'Provino registry',
+    find(record, suite, cache, of.role),
+    of.name,
     find(record, suite, cache, against.role),
     against.name,
   )
@@ -248,6 +252,7 @@ function speed(record: BenchRecord, suite: string, cache: Cache): SpeedCheck {
     ...gate(
       record,
       { suite, cache, prefix: `${suite} ${cache}` },
+      { role: 'candidate', name: 'Provino realm' },
       { role: 'baseline', name: 'Jest' },
       limit,
       // The upper bound, not the median: exactly at the limit passes.
@@ -270,6 +275,7 @@ function isolation(record: BenchRecord, cache: Cache): IsolationCheck {
     ...gate(
       record,
       { suite, cache, prefix: `isolation ${suite} ${cache}` },
+      { role: 'registry', name: 'Provino registry' },
       { role: 'none', name: 'Provino none' },
       limit,
       (ratio) => ratio.ratio,
@@ -318,8 +324,9 @@ function parityOf(
 
 /**
  * Applies R6 to a record. It reads `record.results` only, finding each result by suite
- * (`benchId`), cache state and role: Jest is the baseline, Provino at `registry` the candidate and
- * at `none` the no-isolation subject.
+ * (`benchId`), cache state and role: Jest is the baseline, Provino at `realm` the candidate (the
+ * tier `provino jest` runs a project at) and, for the isolation check, Provino at `registry` and
+ * at `none`.
  *
  * - Speed, per measured suite, warm and cold: the upper bound of the 95% CI of the candidate/Jest
  *   median ratio is at most the threshold. A missing result or a failing run fails with no ratio.
