@@ -1646,6 +1646,7 @@ test("holdSubjectTree clones and prepares once, and builds both runners' command
     candidate: { from, key: 'k1' },
     parseCli: refusing('watchAll'),
   })
+  let tmp: string | undefined
   try {
     const tree = path.join(paths.runs, 'demo', 'tree')
     assert.equal(held.tree, tree)
@@ -1665,13 +1666,17 @@ test("holdSubjectTree clones and prepares once, and builds both runners' command
       '--ci',
     ])
     assert.equal(held.provino?.version, '0.1.0-rc.9')
+    // A built bin needs no Node argument, and the bin's own arguments stay apart from Node's.
+    assert.deepEqual(held.provino?.nodeArgs, [])
+    assert.deepEqual(held.provino?.args, ['jest', '--ci'])
     // One HOME and one TMPDIR for the tree's whole life, so a cache under TMPDIR stays put.
-    assert.equal(held.env.TMPDIR, held.tmp)
+    tmp = held.env.TMPDIR
+    assert.ok(tmp?.includes('pvc-'))
     assert.equal(held.env.HOME, path.join(paths.runs, 'demo', 'bench', 'home'))
     assert.deepEqual(await held.jestProjects(), [{ rootDir: '/r', cacheDirectory: '/c' }])
     const shown = deps.calls.find((call) => call.args.includes('--showConfig'))
     assert.equal(shown?.options.cwd, tree)
-    assert.equal(shown?.options.env?.TMPDIR, held.tmp)
+    assert.equal(shown?.options.env?.TMPDIR, tmp)
     // The tree is the held one's until it is released.
     await assert.rejects(
       runReference(repo, makeSubject(), 1, {
@@ -1689,8 +1694,41 @@ test("holdSubjectTree clones and prepares once, and builds both runners' command
     await held.release()
   }
   await assert.rejects(stat(held.tree), 'the clone is gone')
-  await assert.rejects(stat(held.tmp), 'the temp directory is gone')
+  await assert.rejects(stat(tmp ?? ''), 'the temp directory is gone')
   await assert.rejects(stat(path.join(paths.runs, 'demo', 'tree.lock')), 'the lock is free')
+})
+
+test("a held tree writes a caller's process groups into its lock and keeps the subject's own run timeout", async () => {
+  const { repo, work, paths } = await workWithTree(JEST_PACKAGE)
+  const held = await holdSubjectTree(repo, makeSubject({ timeoutMs: 45 * 60_000 }), {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+  })
+  try {
+    held.recordGroup(424242)
+    const lock = await readFile(path.join(paths.runs, 'demo', 'tree.lock'), 'utf8')
+    assert.match(
+      lock,
+      /^group 424242$/m,
+      'a timed run killed with the bench is ended by the next claim',
+    )
+    assert.equal(held.timeoutMs, 45 * 60_000)
+  } finally {
+    await held.release()
+  }
+  const defaulted = await holdSubjectTree(repo, makeSubject(), {
+    tmpRoot: SHORT_TMP_ROOT,
+    workRoot: work,
+    deps: fakeDeps(() => undefined, REAL),
+    unsandboxed: true,
+  })
+  try {
+    assert.equal(defaulted.timeoutMs, DEFAULT_SUBJECT_TIMEOUT_MS)
+  } finally {
+    await defaulted.release()
+  }
 })
 
 test('holdSubjectTree wraps every command in the sandbox, the showConfig run too', async () => {

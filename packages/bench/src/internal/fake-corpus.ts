@@ -3,14 +3,16 @@
 // applied; the timed runs go to the test's fake `exec`.
 import { join } from 'node:path'
 import type { ParityReport } from '@provino/harness'
-import type {
-  CandidateInstall,
-  CorpusRepo,
-  CorpusSubject,
-  HeldTree,
-  JestProjectDirs,
+import {
+  type CandidateInstall,
+  type CorpusRepo,
+  type CorpusSubject,
+  type HeldTree,
+  type JestProjectDirs,
+  notInstalledMessage,
 } from '@provino/harness/corpus'
 import type { CorpusHost } from '../corpus-suite.ts'
+import { BenchError } from '../errors.ts'
 
 /**
  * What a fake corpus did, in order: `probe`, `candidate`, `read <suite>`, `hold <suite>`,
@@ -19,6 +21,8 @@ import type { CorpusHost } from '../corpus-suite.ts'
  */
 export interface FakeCorpus extends CorpusHost {
   readonly events: string[]
+  /** The process groups the timed runs wrote into each held tree's lock, by suite. */
+  readonly groups: Map<string, number[]>
 }
 
 /**
@@ -105,9 +109,12 @@ export function fakeCorpusHost(
     /** Called as a tree is held: throw to fail the hold. */
     readonly hold?: (name: string) => void
     readonly projects?: (name: string) => readonly JestProjectDirs[]
+    /** The subject's own run timeout. Default: one minute. */
+    readonly timeoutMs?: number
   } = {},
 ): FakeCorpus {
   const events: string[] = []
+  const groups = new Map<string, number[]>()
   const subject = (name: string): CorpusSubject => ({
     id: name,
     cwd: '.',
@@ -133,8 +140,13 @@ export function fakeCorpusHost(
   })
   return {
     events,
+    groups,
     subject: async (name) => ({ repo: repo(name), subject: subject(name) }),
-    installed: async (entry) => options.installed?.(entry.id) ?? true,
+    requireInstalled: async (entry) => {
+      if (!(options.installed?.(entry.id) ?? true)) {
+        throw new BenchError('BENCH_INVALID_SPEC', notInstalledMessage(entry))
+      }
+    },
     probe: async () => {
       events.push('probe')
       return (await options.probe?.()) ?? ['the sandbox holds']
@@ -165,12 +177,12 @@ export function fakeCorpusHost(
         tree: cwd,
         cwd,
         env: { PATH: '/bin', TMPDIR: join(dir, 'corpus-tmp', name) },
-        tmp: join(dir, 'corpus-tmp', name),
+        timeoutMs: options.timeoutMs ?? 60_000,
         cloneMs: 1,
         prepareMs: 2,
         jest: {
           argv: ['/node', jestBin, '--ci'],
-          node: '/node',
+          nodeArgs: [],
           bin: jestBin,
           args: ['--ci'],
           version: '30.2.0',
@@ -185,12 +197,15 @@ export function fakeCorpusHost(
                   'jest',
                   '--ci',
                 ],
-                node: '/node',
+                nodeArgs: [],
                 bin: join(candidate.dir, 'node_modules/provino/dist/cli.js'),
                 args: ['jest', '--ci'],
                 version: candidate.version,
               },
             }),
+        recordGroup: (pgid) => {
+          groups.set(name, [...(groups.get(name) ?? []), pgid])
+        },
         jestProjects: async () => {
           events.push(`projects ${name}`)
           return options.projects?.(name) ?? [{ rootDir: cwd, cacheDirectory: jestCache }]

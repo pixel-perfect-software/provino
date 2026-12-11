@@ -915,6 +915,15 @@ export async function reinstallOffline(
 }
 
 /**
+ * Why a repository with no install record (`readInstallRecord` gave `undefined`) can't run, and
+ * what to do: one message for every command that needs the install.
+ * @public
+ */
+export function notInstalledMessage(repo: Pick<CorpusRepo, 'id' | 'sha'>): string {
+  return `${repo.id}: not installed at ${repo.sha.slice(0, 12)} in the corpus work directory ($PROVINO_CORPUS_DIR, else .refs/corpus; no install record for this commit); run "corpus fetch ${repo.id}" and "corpus install ${repo.id}" first`
+}
+
+/**
  * Reads a repository's `install.json`, or `undefined` if it has none, it is malformed, or it is
  * not of the pinned commit: a record whose `sha` differs from the manifest's, or whose extracted
  * tree (`src.sha`) is another commit's, describes a tree that is gone, so the repository counts

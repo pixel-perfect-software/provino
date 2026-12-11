@@ -56,6 +56,11 @@ export interface ExecRequest {
    * Default 2000.
    */
   readonly killGraceMs?: number
+  /**
+   * Called with the run's process group id (the group leader's pid) as soon as it is spawned, so a
+   * caller can record it (a corpus suite writes it into its held tree's lock).
+   */
+  readonly onGroup?: (pgid: number) => void
 }
 
 /**
@@ -188,11 +193,12 @@ export const execProcess: ExecProcess = async (request) => {
   const startedAt = performance.now()
   const { child, exited } = spawnInGroup('/bin/sh', ['-c', TIMES_WRAPPER, 'sh', ...request.argv], {
     cwd: request.cwd,
-    env: request.envOnly === true ? { ...request.env } : { ...process.env, ...request.env },
+    env: request.envOnly === true ? request.env : { ...process.env, ...request.env },
     stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
     timeoutMs,
     ...(request.killGraceMs === undefined ? {} : { killGraceMs: request.killGraceMs }),
   })
+  if (child.pid !== undefined) request.onGroup?.(child.pid)
   const sampler = child.pid === undefined ? undefined : startRssSampler(child.pid)
 
   let measured: [GroupExit, string]

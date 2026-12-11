@@ -63,6 +63,27 @@ export interface CandidateInstall {
 }
 
 /**
+ * The line a command prints for a candidate install: whether it was reused or installed, the
+ * version and where.
+ * @internal
+ */
+export function describeInstall(install: CandidateInstall): string {
+  return `${install.reused ? 'reuse' : 'installed'} provino ${install.version}, packed from this checkout, in ${install.dir}`
+}
+
+/**
+ * A candidate install as a run takes it (`RunReferenceOptions.candidate`): the directory its
+ * `provino` bin resolves from and its install key.
+ * @public
+ */
+export function candidateRef(install: CandidateInstall): {
+  readonly from: string
+  readonly key: string
+} {
+  return { from: install.dir, key: install.key }
+}
+
+/**
  * What `prepareCandidate` needs.
  * @internal
  */

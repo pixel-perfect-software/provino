@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { HarnessError } from '@provino/harness'
+import { HarnessError, type ParityDiff, type ParityReport } from '@provino/harness'
 import type { BenchResult } from '@provino/types'
 import { describe, expect, test } from 'provino'
 import {
@@ -16,7 +16,7 @@ import type { ExecRequest } from './exec.ts'
 import { fakeCorpusHost, fakeReport, fakeTree } from './internal/fake-corpus.ts'
 import { scratch } from './internal/test-helpers.ts'
 import { DRY_RUN_RUNNER } from './kill-check.ts'
-import type { StatusParity } from './parity.ts'
+import { parityLines, type StatusParity } from './parity.ts'
 
 describe('the caches a corpus suite lists', () => {
   test("Jest's are each project's cacheDirectory; Provino's are its results, transform and compile caches, none of them Jest's", () => {
@@ -60,7 +60,7 @@ describe('the subjects of a corpus suite', () => {
     const subjects = planCorpusSuite(tree, projects, {
       configPath: 'jest.config.js',
       dryRun: false,
-      repoRoot: '/',
+      repo: 'swr',
     })
     expect(subjects.map((entry) => [entry.subject.runner, entry.subject.isolation])).toEqual([
       ['jest', 'runner-default'],
@@ -74,11 +74,44 @@ describe('the subjects of a corpus suite', () => {
     expect(jest?.subject.version).toBe('30.2.0')
     expect(provino?.subject.version).toBe('0.1.0-rc.9')
     expect(provino?.subject.configPath).toBe('jest.config.js')
-    expect(provino?.subject.command).toMatch(/&& node .*provino\/dist\/cli\.js jest --ci\)$/)
+    // The record's command lines name no path of this machine.
+    expect(jest?.subject.command).toBe(
+      '(cd <corpus>/swr/runs/swr/tree && node <corpus>/swr/runs/swr/tree/node_modules/jest/bin/jest.js --ci)',
+    )
+    expect(provino?.subject.command).toBe(
+      '(cd <corpus>/swr/runs/swr/tree && node <candidate>/node_modules/provino/dist/cli.js jest --ci)',
+    )
     // Default workers: nothing the subject didn't pass.
     expect(subjects.some((entry) => entry.argv.some((arg) => /^(-w|--maxWorkers)/.test(arg)))).toBe(
       false,
     )
+  })
+
+  test("record a real path, a subdirectory, the cache beside the tree and Node's own arguments by the same stable labels", async (t) => {
+    const { tree, projects } = await held(t, false)
+    const real = '/private/var/folders/x/corpus/swr/runs/swr'
+    const subjects = planCorpusSuite(
+      {
+        ...tree,
+        cwd: `${real}/tree/packages/core`,
+        jest: { ...tree.jest, bin: `${real}/cache/store/jest/bin/jest.js` },
+        ...(tree.provino === undefined
+          ? {}
+          : {
+              provino: {
+                ...tree.provino,
+                nodeArgs: ['--conditions=provino-source'],
+                bin: '/Users/me/elsewhere/_provino/k1/node_modules/provino/src/cli.ts',
+              },
+            }),
+      },
+      projects,
+      { configPath: undefined, dryRun: false, repo: 'swr' },
+    )
+    expect(subjects.map((entry) => entry.subject.command)).toEqual([
+      '(cd <corpus>/swr/runs/swr/tree/packages/core && node <corpus>/swr/runs/swr/cache/store/jest/bin/jest.js --ci)',
+      '(cd <corpus>/swr/runs/swr/tree/packages/core && node --conditions=provino-source <candidate>/node_modules/provino/src/cli.ts jest --ci)',
+    ])
   })
 
   test('on a dry run are Jest twice, the second under the stand-in runner id at realm', async (t) => {
@@ -86,7 +119,7 @@ describe('the subjects of a corpus suite', () => {
     const subjects = planCorpusSuite(tree, projects, {
       configPath: undefined,
       dryRun: true,
-      repoRoot: '/',
+      repo: 'swr',
     })
     expect(subjects.map((entry) => [entry.subject.runner, entry.subject.isolation])).toEqual([
       ['jest', 'runner-default'],
@@ -98,7 +131,7 @@ describe('the subjects of a corpus suite', () => {
   test('without a candidate a real run is refused', async (t) => {
     const { tree, projects } = await held(t, true)
     expect(() =>
-      planCorpusSuite(tree, projects, { configPath: undefined, dryRun: false, repoRoot: '/' }),
+      planCorpusSuite(tree, projects, { configPath: undefined, dryRun: false, repo: 'swr' }),
     ).toThrow(/no provino command/)
   })
 })
@@ -112,18 +145,57 @@ describe('the parity a corpus suite reads', () => {
     expect(corpusStatusParity(fakeReport(5, 5)).ok).toBe(true)
     expect(corpusStatusParity(fakeReport(0, 0, 10)).ok).toBe(false)
   })
+
+  test('fails on any diff but passing assertions, as a synthetic read does, and never prints PASS above one', () => {
+    const diff = (kind: ParityDiff['kind']): ParityReport => ({
+      ...fakeReport(5, 5),
+      diffs: [{ key: 'a.test.js > t#0', kind, cand: 'passed' }],
+    })
+    for (const kind of ['missing-in-reference', 'file-status', 'snapshot'] as const) {
+      const parity = corpusStatusParity(diff(kind))
+      expect(parity.ok).toBe(false)
+      expect(parityLines(parity)[0]).toMatch(/^FAIL status parity/)
+    }
+    const assertions = corpusStatusParity(diff('passing-assertions'))
+    expect(assertions.ok).toBe(true)
+    expect(assertions.assertionDiffs.length).toBe(1)
+  })
+
+  test("says what it compared: the tests left out, the flaky ones among them, and the reference's total; over R2's cap it fails", () => {
+    const report = fakeReport(98, 98, 100)
+    const flaky = { ...report, counts: { ...report.counts, flaky: 1 } }
+    const atCap = corpusStatusParity(flaky)
+    expect(atCap.ok).toBe(true)
+    expect(atCap.leftOut).toEqual({ tests: 2, flaky: 1, referenceTotal: 100, maxShare: 0.02 })
+    expect(parityLines(atCap)[0]).toBe(
+      'PASS status parity (provino): 98/98 compared tests have the same status (2 of 100 reference tests excluded, 1 of them flaky); 1/1 files; 0 candidate-only tests',
+    )
+    const over = corpusStatusParity(fakeReport(97, 97, 100))
+    expect(over.ok).toBe(false)
+    expect(parityLines(over).slice(0, 2)).toEqual([
+      'FAIL status parity (provino): 97/97 compared tests have the same status (3 of 100 reference tests excluded, 0 of them flaky); 1/1 files; 0 candidate-only tests',
+      "  excluded 3.0% of the reference's tests, over R2's cap of 2%",
+    ])
+  })
 })
 
 /** Measures one corpus suite on a fake corpus and a fake exec that makes each runner's caches as it runs. */
 async function measure(
   t: Parameters<typeof scratch>[0],
   host: (dir: string) => CorpusHost,
-  options: { readonly dryRun?: boolean; readonly name?: string } = {},
+  options: {
+    readonly dryRun?: boolean
+    readonly name?: string
+    readonly timeoutMs?: number
+    /** Where the fake Provino writes its cache. Default: `<cwd>/node_modules/.cache/provino`. */
+    readonly provinoCache?: (tree: { cwd: string; jestCache: string }) => string
+  } = {},
 ) {
   const dir = await scratch(t, 'corpus-measure-')
   const name = options.name ?? 'swr'
   const { cwd, jestCache } = fakeTree(dir, name)
-  const provinoCache = join(cwd, 'node_modules', '.cache', 'provino')
+  const provinoCache =
+    options.provinoCache?.({ cwd, jestCache }) ?? join(cwd, 'node_modules', '.cache', 'provino')
   const isProvino = (call: ExecRequest) =>
     call.argv.some((arg) => arg.endsWith('provino/dist/cli.js'))
   const calls: ExecRequest[] = []
@@ -139,10 +211,10 @@ async function measure(
     outcome = await measureCorpusSuite(name, {
       run,
       dryRun: options.dryRun ?? false,
-      repoRoot: dir,
-      timeoutMs: 60_000,
+      timeoutMs: options.timeoutMs ?? 60_000,
       exec: async (call) => {
         calls.push(call)
+        call.onGroup?.(1000 + calls.length)
         const provino = isProvino(call)
         const [own, other] = provino ? [provinoCache, jestCache] : [jestCache, provinoCache]
         seen.push({
@@ -192,11 +264,27 @@ describe('a corpus suite measured', () => {
       'provino:jest warm',
       'provino:jest cold',
     ])
-    expect(outcome?.runners).toEqual({
-      'provino-packed': '0.1.0-rc.9',
-      'provino-packed-key': 'k1',
-      'jest@swr': '30.2.0',
+    // The packed candidate is the command's to record, once; a suite names only its own Jest.
+    expect(outcome?.runners).toEqual({ 'jest@swr': '30.2.0' })
+  })
+
+  test("writes every timed run's process group into the held tree's lock", async (t) => {
+    let fake: ReturnType<typeof fakeCorpusHost> | undefined
+    const { calls } = await measure(t, (dir) => {
+      fake = fakeCorpusHost(dir)
+      return fake
     })
+    expect(calls.every((call) => call.onGroup !== undefined)).toBe(true)
+    expect(fake?.groups.get('swr')).toEqual(calls.map((_, index) => 1001 + index))
+  })
+
+  test("gives a timed run the longer of the command's timeout and the subject's own", async (t) => {
+    const longer = await measure(t, (dir) => fakeCorpusHost(dir, { timeoutMs: 90 * 60_000 }))
+    expect(longer.calls.length).toBe(32)
+    expect(longer.calls.every((call) => call.timeoutMs === 90 * 60_000)).toBe(true)
+    const shorter = await measure(t, (dir) => fakeCorpusHost(dir, { timeoutMs: 30_000 }))
+    expect(shorter.calls.length).toBe(32)
+    expect(shorter.calls.every((call) => call.timeoutMs === 60_000)).toBe(true)
   })
 
   test("a cold run deletes exactly its own runner's caches; a warm run keeps them", async (t) => {
@@ -205,6 +293,26 @@ describe('a corpus suite measured', () => {
     expect(seen.slice(0, 2).map((entry) => entry.own)).toEqual([false, false])
     expect(seen.slice(2, 22).every((entry) => entry.own && entry.other)).toBe(true)
     expect(seen.slice(22).every((entry) => !entry.own && entry.other)).toBe(true)
+  })
+
+  test("with an explicit cacheDirectory Provino's cache sits inside Jest's, and still no warm run follows a cold clear", async (t) => {
+    const { seen } = await measure(
+      t,
+      (dir) =>
+        fakeCorpusHost(dir, {
+          projects: (name) => {
+            const { cwd, jestCache } = fakeTree(dir, name)
+            return [{ rootDir: cwd, cacheDirectory: jestCache }]
+          },
+        }),
+      { provinoCache: ({ jestCache }) => join(jestCache, 'provino') },
+    )
+    expect(seen.length).toBe(32)
+    // Every warm run (2-21) finds its own cache: Jest's cold clear, which also deletes Provino's
+    // nested one, only comes after the last warm round.
+    expect(seen.slice(2, 22).every((entry) => entry.own)).toBe(true)
+    // Every cold run (22-31) starts without its own cache.
+    expect(seen.slice(22).every((entry) => !entry.own)).toBe(true)
   })
 
   test('the R6 read is the parity: a pass, a fail, and a read that throws fails closed while the runs still happen', async (t) => {
@@ -262,7 +370,9 @@ describe('a corpus suite measured', () => {
 
   test('a repository that is not installed, a probe that fails or a tree that cannot be held fails the suite, and a held tree is always released', async (t) => {
     const notInstalled = await measure(t, (dir) => fakeCorpusHost(dir, { installed: () => false }))
-    expect(String(notInstalled.error)).toMatch(/swr is not installed .*corpus install swr/)
+    expect(String(notInstalled.error)).toMatch(
+      /swr: not installed at \w+ .*run "corpus fetch swr" and "corpus install swr" first/,
+    )
     expect(notInstalled.calls.length).toBe(0)
 
     const leak = await measure(t, (dir) =>

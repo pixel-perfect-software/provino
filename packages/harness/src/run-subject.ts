@@ -8,7 +8,7 @@ import { convertRunnerJson } from './internal/convert-runner.ts'
 import { SIDECAR_ENV } from './internal/sidecar-format.ts'
 import { collectSnapshotFiles, TIMEOUT_MS } from './record.ts'
 import { type CommandWrap, type ProcessResult, runProcess } from './run-process.ts'
-import { resolveRunnerPackage } from './runner-package.ts'
+import { type RunnerPackage, resolveRunnerPackage } from './runner-package.ts'
 import { parseSidecar, parseSidecarProjects, sidecarReporterPath } from './sidecar.ts'
 
 /**
@@ -149,15 +149,35 @@ export function subjectArgs(
 // The workspace's `provino` bin is its TypeScript source, and its packages point their exports at
 // `src/` under this condition only (DECISIONS S1); the bench runs it the same way. A packed,
 // installed `provino` (the R6 read, D272) has a built bin and runs with no condition.
-/** @internal */
-export const PROVINO_NODE_ARGS: readonly string[] = ['--conditions=provino-source']
+const PROVINO_NODE_ARGS: readonly string[] = ['--conditions=provino-source']
+
+/** Whether a resolved bin is TypeScript source, which only the `provino-source` condition runs. */
+function isSourceBin(binInPackage: string): boolean {
+  return /\.[cm]?ts$/.test(binInPackage)
+}
 
 /**
- * Whether a resolved bin is TypeScript source, which only the `provino-source` condition runs.
+ * The Node arguments an installed `provino` bin needs: the source condition for the workspace's
+ * TypeScript bin, nothing for a built one.
  * @internal
  */
-export function isSourceBin(binInPackage: string): boolean {
-  return /\.[cm]?ts$/.test(binInPackage)
+export function provinoNodeArgs(install: Pick<RunnerPackage, 'binInPackage'>): readonly string[] {
+  return isSourceBin(install.binInPackage) ? PROVINO_NODE_ARGS : []
+}
+
+/**
+ * What to spawn for an installed runner: this process's Node with `nodeArgs`, the bin and `args`,
+ * inside `wrap` when there is one. The one place a runner's command line is put together.
+ * @internal
+ */
+export function spawnTarget(
+  install: Pick<RunnerPackage, 'bin'>,
+  nodeArgs: readonly string[],
+  args: readonly string[],
+  wrap: CommandWrap | undefined,
+): { readonly command: string; readonly args: readonly string[] } {
+  const plain = { command: process.execPath, args: [...nodeArgs, install.bin, ...args] }
+  return wrap === undefined ? plain : wrap(plain.command, plain.args)
 }
 
 async function readOutput(
@@ -203,14 +223,14 @@ export async function runSubject(options: SubjectOptions): Promise<SubjectResult
   // An earlier run's files in a reused `outDir` would pass for this run's if this one wrote none
   // (it failed to start, crashed or was killed first), so they go before it starts.
   await Promise.all([rm(files.raw, { force: true }), rm(files.sidecar, { force: true })])
-  const nodeArgs = provinoBin && isSourceBin(install.binInPackage) ? PROVINO_NODE_ARGS : []
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS
   let result: ProcessResult
-  const spawned = {
-    command: process.execPath,
-    args: [...nodeArgs, install.bin, ...subjectArgs(runner, options.argv, files)],
-  }
-  const target = options.wrap === undefined ? spawned : options.wrap(spawned.command, spawned.args)
+  const target = spawnTarget(
+    install,
+    provinoBin ? provinoNodeArgs(install) : [],
+    subjectArgs(runner, options.argv, files),
+    options.wrap,
+  )
   try {
     result = await runProcess(target.command, target.args, {
       cwd,

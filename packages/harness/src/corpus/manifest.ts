@@ -768,6 +768,20 @@ export function selectRepos(
 }
 
 /**
+ * The repository with this id and its one subject marked `r6` (the subject the kill-check times),
+ * or `undefined` when the manifest has no such repository or it marks no subject.
+ * @public
+ */
+export function r6Subject(
+  manifest: CorpusManifest,
+  id: string,
+): { readonly repo: CorpusRepo; readonly subject: CorpusSubject } | undefined {
+  const repo = manifest.repos.find((entry) => entry.id === id)
+  const subject = repo?.subjects.find((entry) => entry.r6)
+  return repo === undefined || subject === undefined ? undefined : { repo, subject }
+}
+
+/**
  * The subjects of the repositories a selection names. An id that names a subject selects only
  * that subject; a repository id selects all its subjects.
  * @public

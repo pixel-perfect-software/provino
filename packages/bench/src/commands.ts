@@ -15,9 +15,10 @@ import { BenchError } from './errors.ts'
 import type { ExecProcess } from './exec.ts'
 import { NATIVE_ISOLATIONS, type ProvinoIsolation } from './generators/render.ts'
 import { instructionsCommand } from './instructions/command.ts'
+import { failureReason } from './internal/failure-reason.ts'
 import { errorMessage } from './internal/guards.ts'
 import {
-  DRY_RUN_RUNNER,
+  dryRunStandIn,
   evaluateKillCheck,
   formatKillCheck,
   ISOLATION_SUITE,
@@ -29,6 +30,7 @@ import { persistRecord, prepareOutput } from './output.ts'
 import {
   checkStatusParity,
   parityLines,
+  parityOrUnavailable,
   referenceRun,
   type StatusParity,
   unavailableParity,
@@ -58,7 +60,6 @@ import {
   parseSuiteName,
   planRunner,
   planVariant,
-  type RunnerName,
   type RunnerPlan,
   type SuiteSpec,
   toSubjectSpec,
@@ -256,32 +257,11 @@ function planKillCheckSuite(
   const tiers: readonly ProvinoIsolation[] =
     suite.name === ISOLATION_SUITE ? KILL_CHECK_ISOLATIONS : ['realm']
   if (dryRun) {
-    // Jest in Provino's place: the same argv, cwd, env, caches and command, with a runner id that
-    // can never be taken for Provino's record.
-    const standIns: BenchSubjectSpec[] = tiers.map((isolation) => ({
-      ...baseline,
-      subject: { ...baseline.subject, runner: DRY_RUN_RUNNER, isolation },
-    }))
+    const standIns = tiers.map((isolation) => dryRunStandIn(baseline, isolation))
     return { suite, plans: [jest], subjects: [baseline, ...standIns] }
   }
   const provino = tiers.map((isolation) => planRunner(suite, 'provino', { paths, isolation }))
   return { suite, plans: [jest, ...provino], subjects: [baseline, ...provino.map(toSubjectSpec)] }
-}
-
-// A parity read that throws fails the gate closed rather than ending the run: the timed runs still
-// happen and the record is still saved.
-async function readParityOrFail(
-  readParity: (suite: SuiteSpec) => Promise<StatusParity>,
-  suite: SuiteSpec,
-): Promise<StatusParity> {
-  try {
-    return await readParity(suite)
-  } catch (error) {
-    if (!(error instanceof Error)) throw error
-    return unavailableParity(
-      error instanceof BenchError ? `${error.code}: ${error.message}` : errorMessage(error),
-    )
-  }
 }
 
 // The `kill-check` command (Track 12 R6, T12.15, provisional). Like `run`, everything that can fail
@@ -311,8 +291,8 @@ async function killCheckCommand(
     .map((entry) => planKillCheckSuite(entry, dryRun, paths))
   const corpusSuites = measured.filter((entry) => entry.source === 'corpus')
   // Only what actually runs is named: a dry run's record claims no Provino version. A corpus suite
-  // adds its own Jest's version (`jest@<suite>`) and the packed candidate's version and install key
-  // as it runs.
+  // adds its own Jest's version (`jest@<suite>`) as it runs, and the packed candidate's version and
+  // install key are added once for the command below.
   const runners: Record<string, string> = Object.fromEntries(
     planned.flatMap(({ plans }) => plans.map((plan) => [plan.runner, plan.version])),
   )
@@ -322,26 +302,30 @@ async function killCheckCommand(
   const parity = new Map<string, StatusParity>()
   const results: BenchResult[] = []
   const progress = progressReporter(io, label)
+  const recordParity = (suite: string, read: StatusParity): void => {
+    parity.set(suite, read)
+    for (const line of parityLines(read)) io.err(`[${label}] ${suite} ${line}`)
+  }
   // A suite that throws (its suite can't be written, a cache can't be cleared, a corpus repository
   // that isn't installed or a sandbox that fails its probe) keeps no result, so every check of it
   // fails for lack of data, and the suites before and after it keep theirs in the record (B13c
   // Gap 10).
-  const failed = (suite: string, error: unknown): void => {
-    if (!(error instanceof Error)) throw error
-    const reason =
-      error instanceof BenchError ? `${error.code}: ${error.message}` : errorMessage(error)
-    io.err(
-      `[${label}] ${suite} FAILED before its runs were recorded: ${reason}. Its checks fail with no result; the other suites keep theirs.`,
-    )
+  const guarded = async (suite: string, work: () => Promise<void>): Promise<void> => {
+    try {
+      await work()
+    } catch (error) {
+      if (!(error instanceof Error)) throw error
+      io.err(
+        `[${label}] ${suite} FAILED before its runs were recorded: ${failureReason(error)}. Its checks fail with no result; the other suites keep theirs.`,
+      )
+    } finally {
+      progress.flush()
+    }
   }
   for (const { suite, subjects } of planned) {
-    try {
+    await guarded(suite.name, async () => {
       await generated(suite, io, paths.suitesRoot)
-      if (!dryRun) {
-        const read = await readParityOrFail(readParity, suite)
-        parity.set(suite.name, read)
-        for (const line of parityLines(read)) io.err(`[${label}] ${suite.name} ${line}`)
-      }
+      if (!dryRun) recordParity(suite.name, await parityOrUnavailable(() => readParity(suite)))
       // R6 fixes 10 warm and 5 cold runs, so the defaults are used and no count is passed.
       results.push(
         ...(await runBench({
@@ -352,38 +336,31 @@ async function killCheckCommand(
           onRun: progress.onRun,
         })),
       )
-    } catch (error) {
-      failed(suite.name, error)
-    } finally {
-      progress.flush()
-    }
+    })
   }
   // The corpus suites share one sandbox probe and one packed candidate for the whole command.
-  const corpus =
-    corpusSuites.length === 0 ? undefined : corpusRun(deps.corpus ?? defaultCorpusHost())
+  const corpus = corpusRun(deps.corpus ?? defaultCorpusHost())
   for (const entry of corpusSuites) {
-    if (corpus === undefined) break
-    try {
+    await guarded(entry.name, async () => {
       const measuredSuite = await measureCorpusSuite(entry.name, {
         run: corpus,
         dryRun,
-        repoRoot: paths.repoRoot,
         timeoutMs: command.timeoutMs,
         ...(deps.exec === undefined ? {} : { exec: deps.exec }),
         onRun: progress.onRun,
-        onParity: (read) => {
-          parity.set(entry.name, read)
-          for (const line of parityLines(read)) io.err(`[${label}] ${entry.name} ${line}`)
-        },
+        onParity: (read) => recordParity(entry.name, read),
         log: (line) => io.err(`[${label}] ${entry.name} ${line}`),
       })
       results.push(...measuredSuite.results)
       Object.assign(runners, measuredSuite.runners)
-    } catch (error) {
-      failed(entry.name, error)
-    } finally {
-      progress.flush()
-    }
+    })
+  }
+  // The build every corpus read and timed run used, named once for the command: a suite that
+  // failed after its read was stored still leaves its read tied to this build.
+  const packed = corpus.packed()
+  if (packed !== undefined) {
+    runners['provino-packed'] = packed.version
+    runners['provino-packed-key'] = packed.key
   }
   const environment = readRunEnvironment(runners)
 

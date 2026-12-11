@@ -4,7 +4,13 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { NormalizedRun } from '@provino/types'
-import { type CandidateInstall, INSTALLS_DIR, prepareCandidate } from '../corpus/candidate.ts'
+import {
+  type CandidateInstall,
+  candidateRef,
+  describeInstall,
+  INSTALLS_DIR,
+  prepareCandidate,
+} from '../corpus/candidate.ts'
 import { type CorpusDeps, defaultDeps } from '../corpus/deps.ts'
 import { digestFile, type FetchResult, fetchRepo } from '../corpus/fetch.ts'
 import {
@@ -22,7 +28,13 @@ import {
   gateSubject,
   referenceKeys,
 } from '../corpus/gate.ts'
-import { installRepo, lockRepo, readInstallRecord, reinstallOffline } from '../corpus/install.ts'
+import {
+  installRepo,
+  lockRepo,
+  notInstalledMessage,
+  readInstallRecord,
+  reinstallOffline,
+} from '../corpus/install.ts'
 import {
   type CorpusManifest,
   type CorpusRepo,
@@ -32,14 +44,13 @@ import {
   selectRepos,
   selectSubjects,
 } from '../corpus/manifest.ts'
-import { corpusWorkRoot, type RepoPaths, repoPaths } from '../corpus/paths.ts'
+import { corpusWorkRoot, repoPaths } from '../corpus/paths.ts'
 import { pinManifest } from '../corpus/pin.ts'
-import { candidateParity, REFERENCE_RUN } from '../corpus/r6-read.ts'
+import { candidateParity, requireReadInputs } from '../corpus/r6-read.ts'
 import {
   cloneUnsupportedReason,
-  hasRun,
+  hasCurrentRun,
   listRuns,
-  type RunKind,
   type RunMeta,
   readRunMeta,
   runFile,
@@ -286,18 +297,6 @@ async function requireProbe(io: CommandIo, env: CorpusEnvironment): Promise<void
   for (const line of verdict.lines) io.out(`  ${line}\n`)
 }
 
-/** A finished run, which for a candidate run was made from the install with this key. */
-async function hasCurrentRun(
-  paths: RepoPaths,
-  subjectId: string,
-  n: number,
-  kind: RunKind,
-  installKey: string | undefined,
-): Promise<boolean> {
-  if (installKey === undefined) return hasRun(paths, subjectId, n, kind)
-  return (await readRunMeta(paths, subjectId, n, kind))?.installKey === installKey
-}
-
 /** The selected subjects, grouped by their repository, in manifest order. */
 function subjectsByRepo(
   manifest: CorpusManifest,
@@ -335,9 +334,7 @@ async function run(
   let prepared: Promise<CandidateInstall> | undefined
   const prepare = (): Promise<CandidateInstall> => {
     prepared ??= env.prepareCandidate(env.workRoot, env.deps).then((install) => {
-      io.out(
-        `${install.reused ? 'reuse' : 'installed'} provino ${install.version}, packed from this checkout, in ${install.dir}\n`,
-      )
+      io.out(`${describeInstall(install)}\n`)
       return install
     })
     return prepared
@@ -347,9 +344,7 @@ async function run(
     const paths = repoPaths(env.workRoot, repo)
     const record = await readInstallRecord(repo, env.workRoot)
     if (record === undefined) {
-      io.err(
-        `${repo.id}: not installed at ${repo.sha.slice(0, 12)} (no install record for this commit); run "corpus install ${repo.id}" first\n`,
-      )
+      io.err(`${notInstalledMessage(repo)}\n`)
       failures++
       continue
     }
@@ -365,17 +360,13 @@ async function run(
           )
           continue
         }
-        if (!(await hasRun(paths, subject.id, REFERENCE_RUN))) {
-          failures++
-          io.out(`FAIL ${subject.id} provino\n`)
-          io.err(
-            `${subject.id}: reference run ${REFERENCE_RUN} is missing; run "corpus run ${subject.id}" (or --force to redo all three)\n`,
-          )
-          continue
-        }
         try {
-          // The read needs the subject's inputs; fail before any candidate run starts.
-          await readSubjectInputs(subject, today({}, env.now), env.corpusDir)
+          // The read needs reference run 1 and the subject's inputs; fail before any candidate run starts.
+          await requireReadInputs(paths, subject, {
+            today: today({}, env.now),
+            corpusDir: env.corpusDir,
+            hint: `run "corpus run ${subject.id}" (or --force to redo all three)`,
+          })
         } catch (error) {
           if (!(error instanceof HarnessError)) throw error
           failures++
@@ -403,9 +394,7 @@ async function run(
               workRoot: env.workRoot,
               deps: env.deps,
               keepTree: command.keepTree,
-              ...(candidate === undefined
-                ? {}
-                : { candidate: { from: candidate.dir, key: candidate.key } }),
+              ...(candidate === undefined ? {} : { candidate: candidateRef(candidate) }),
             })
             io.out(
               `ran  ${subject.id} ${label}${n}: ${meta.tests} tests (${countList(meta.statuses)}), run ${seconds(meta.runMs)}, prepare ${seconds(meta.prepareMs)}, sidecar ${meta.sidecar.missing.length === 0 ? 'ok' : `MISSING ${meta.sidecar.missing.length}`} (local)\n`,
@@ -672,9 +661,7 @@ export async function corpusCommand(
     if (command.action === 'pin') return await pin(command, io, env)
     if (command.action === 'candidate') {
       const install = await env.prepareCandidate(env.workRoot, env.deps)
-      io.out(
-        `${install.reused ? 'reuse' : 'installed'} provino ${install.version}, packed from this checkout, in ${install.dir} (install key ${install.key})\n`,
-      )
+      io.out(`${describeInstall(install)} (install key ${install.key})\n`)
       return 0
     }
     const manifest: CorpusManifest = await readCorpusManifest(env.manifestPath)

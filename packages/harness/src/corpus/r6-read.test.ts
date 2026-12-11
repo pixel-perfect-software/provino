@@ -7,7 +7,7 @@ import { subjectFiles, writeSubjectFlaky } from './files.ts'
 import { repoPaths } from './paths.ts'
 import { candidateParity, readCandidate, type SavedParity } from './r6-read.ts'
 import { type RunMeta, runFile } from './run.ts'
-import { makeRepo, makeRule, makeSubject, tempDir } from './test-support.ts'
+import { makeRepo, makeRule, makeRunMeta, makeSubject, tempDir } from './test-support.ts'
 
 const TODAY = '2026-11-15'
 const SUBJECT = 'demo'
@@ -176,24 +176,8 @@ describe('the console figure of a candidate read', () => {
 })
 
 describe('readCandidate, the R6 read of one subject', () => {
-  const meta = (installKey: string): RunMeta => ({
-    repo: 'demo',
-    subject: SUBJECT,
-    n: 1,
-    startedAt: '2026-11-15T00:00:00.000Z',
-    runner: 'provino',
-    runnerVersion: '0.1.0',
-    cloneMs: 0,
-    prepareMs: 0,
-    runMs: 0,
-    exitCode: 0,
-    tests: 1,
-    files: 1,
-    statuses: { passed: 1 },
-    fired: [],
-    sidecar: { files: 0, withConsole: 0, missing: [] },
-    installKey,
-  })
+  const meta = (installKey: string): RunMeta =>
+    makeRunMeta({ subject: SUBJECT, runner: 'provino', runnerVersion: '0.1.0', installKey })
   const files = [makeFile('a.test.js', [makeTest('a.test.js', ['t'])])]
 
   async function setUp(options: { reference?: boolean; flaky?: boolean; candidateKey?: string }) {

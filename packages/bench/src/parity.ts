@@ -12,7 +12,9 @@ import {
 } from '@provino/harness'
 import type { NormalizedRun } from '@provino/types'
 import { sidecarFileOf } from './check.ts'
+import { failureReason } from './internal/failure-reason.ts'
 import { hasCode } from './internal/guards.ts'
+import { pastLimit } from './internal/limits.ts'
 import {
   type BenchPaths,
   DEFAULT_PATHS,
@@ -49,8 +51,69 @@ export interface StatusParity {
   readonly failing: readonly ParityDiff[]
   /** The `passing-assertions` diffs: reported, never failing (the check is on statuses). */
   readonly assertionDiffs: readonly ParityDiff[]
+  /**
+   * A read with exclusions (a corpus subject's committed rules and flaky list): the reference tests
+   * left out of the comparison, so `referenceTests` counts the compared ones only. Absent when every
+   * reference test was compared.
+   */
+  readonly leftOut?: ExcludedTests
   /** Set when the two reports could not be compared at all, with the reason. */
   readonly unavailable?: string
+}
+
+/**
+ * The reference tests a read left out of its comparison, against the reference's whole count.
+ * @public
+ */
+export interface ExcludedTests {
+  /** Left out by an exclusion rule or as flaky. */
+  readonly tests: number
+  /** Of those, the ones left out as flaky. */
+  readonly flaky: number
+  /** Every test the reference ran, compared or not. */
+  readonly referenceTotal: number
+  /** The largest share of `referenceTotal` that may be left out (R2's cap); over it, the read fails. */
+  readonly maxShare: number
+}
+
+/**
+ * Whether a read left out more of the reference's tests than its cap allows.
+ * @public
+ */
+export function overExcludedCap(excluded: ExcludedTests): boolean {
+  return excluded.referenceTotal > 0 && excluded.tests / excluded.referenceTotal > excluded.maxShare
+}
+
+/**
+ * A comparison's diffs in one pass: those that fail the check (every kind but
+ * `passing-assertions`) and the `passing-assertions` ones, which are only reported.
+ * @public
+ */
+export function splitParityDiffs(diffs: readonly ParityDiff[]): {
+  readonly failing: readonly ParityDiff[]
+  readonly assertionDiffs: readonly ParityDiff[]
+} {
+  const failing: ParityDiff[] = []
+  const assertionDiffs: ParityDiff[] = []
+  for (const diff of diffs)
+    (diff.kind === 'passing-assertions' ? assertionDiffs : failing).push(diff)
+  return { failing, assertionDiffs }
+}
+
+/**
+ * A parity read that throws becomes an unavailable parity, which fails the gate closed, rather
+ * than ending the run: the timed runs still happen and the record is still saved.
+ * @public
+ */
+export async function parityOrUnavailable(
+  read: () => Promise<StatusParity>,
+): Promise<StatusParity> {
+  try {
+    return await read()
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    return unavailableParity(failureReason(error))
+  }
 }
 
 /** What an unavailable comparison reports in place of counts. */
@@ -158,20 +221,24 @@ export async function checkStatusParity(
       compareTrace: false,
       exclusions: [],
     })
-    const failing = report.diffs.filter((diff) => diff.kind !== 'passing-assertions')
-    return {
-      candidate,
-      ok: failing.length === 0,
-      ...report.counts,
-      failing,
-      assertionDiffs: report.diffs.filter((diff) => diff.kind === 'passing-assertions'),
-    }
+    const { failing, assertionDiffs } = splitParityDiffs(report.diffs)
+    return { candidate, ok: failing.length === 0, ...report.counts, failing, assertionDiffs }
   } catch (error) {
     // A report the check already read can still fail the converter or the diff (a repeated test
     // key, say). That is a failed comparison, not a crash of the bench.
     if (!(error instanceof HarnessError)) throw error
     return unavailableParity(`${error.code}: ${error.message}`, candidate)
   }
+}
+
+/**
+ * The excluded share as a percentage, with enough decimals that a share over the cap never prints
+ * as the cap.
+ * @public
+ */
+export function excludedPercent(excluded: ExcludedTests): string {
+  const share = excluded.referenceTotal === 0 ? 0 : (excluded.tests / excluded.referenceTotal) * 100
+  return `${pastLimit(share, excluded.maxShare * 100, 1)}%`
 }
 
 function describeDiff(diff: ParityDiff, candidate: ParityCandidate): string {
@@ -188,9 +255,19 @@ export function parityLines(parity: StatusParity, limit = 3): readonly string[] 
   if (parity.unavailable !== undefined) {
     return [`FAIL status parity: could not compare jest and ${candidate}: ${parity.unavailable}`]
   }
+  const excluded = parity.leftOut
+  const compared =
+    excluded === undefined
+      ? `${parity.statusMatched}/${parity.referenceTests} reference tests have the same status`
+      : `${parity.statusMatched}/${parity.referenceTests} compared tests have the same status (${excluded.tests} of ${excluded.referenceTotal} reference tests excluded, ${excluded.flaky} of them flaky)`
   const lines = [
-    `${parity.ok ? 'PASS' : 'FAIL'} status parity (${candidate}): ${parity.statusMatched}/${parity.referenceTests} reference tests have the same status; ${parity.filesMatched}/${parity.files} files; ${parity.candidateOnlyTests} candidate-only tests`,
+    `${parity.ok ? 'PASS' : 'FAIL'} status parity (${candidate}): ${compared}; ${parity.filesMatched}/${parity.files} files; ${parity.candidateOnlyTests} candidate-only tests`,
   ]
+  if (excluded !== undefined && overExcludedCap(excluded)) {
+    lines.push(
+      `  excluded ${excludedPercent(excluded)} of the reference's tests, over R2's cap of ${(excluded.maxShare * 100).toFixed(0)}%`,
+    )
+  }
   for (const diff of parity.failing.slice(0, limit))
     lines.push(`  ${describeDiff(diff, candidate)}`)
   if (parity.failing.length > limit) lines.push(`  ... and ${parity.failing.length - limit} more`)

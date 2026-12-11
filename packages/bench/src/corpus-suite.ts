@@ -3,8 +3,8 @@
 // its own config and argv. The harness owns everything that touches the repository (the manifest,
 // the install record, the sandbox probe, the packed candidate, the R6 read and the held tree); this
 // file plans the timed runs over what it hands back and lists the caches a cold run deletes.
-import { join, relative } from 'node:path'
-import type { ParityReport } from '@provino/harness'
+import { basename } from 'node:path'
+import { type ParityReport, R2_MAX_EXCLUDED_SHARE } from '@provino/harness'
 import type {
   CandidateInstall,
   CandidateParity,
@@ -14,11 +14,17 @@ import type {
   HeldTree,
   JestProjectDirs,
 } from '@provino/harness/corpus'
+import { defaultCacheDir } from '@provino/orchestrator'
 import type { BenchResult, BenchSubject } from '@provino/types'
 import { BenchError } from './errors.ts'
 import type { ExecProcess } from './exec.ts'
-import { DRY_RUN_RUNNER } from './kill-check.ts'
-import { type StatusParity, unavailableParity } from './parity.ts'
+import { dryRunStandIn } from './kill-check.ts'
+import {
+  overExcludedCap,
+  parityOrUnavailable,
+  type StatusParity,
+  splitParityDiffs,
+} from './parity.ts'
 import { type BenchSubjectSpec, type CacheDir, type RunEvent, runBench } from './run-bench.ts'
 
 /**
@@ -29,8 +35,8 @@ import { type BenchSubjectSpec, type CacheDir, type RunEvent, runBench } from '.
 export interface CorpusHost {
   /** The repository a suite names and its one subject marked `r6` in the manifest. */
   subject(name: string): Promise<{ readonly repo: CorpusRepo; readonly subject: CorpusSubject }>
-  /** Whether the repository is installed at its pin. */
-  installed(repo: CorpusRepo): Promise<boolean>
+  /** Throws, saying what to run, unless the repository is installed at its pin. */
+  requireInstalled(repo: CorpusRepo): Promise<void>
   /** The sandbox probe: its lines when the sandbox holds; it throws when it does not. */
   probe(): Promise<readonly string[]>
   /** Packs this checkout's build and installs it (or reuses the install of the same tarballs). */
@@ -63,42 +69,45 @@ export function defaultCorpusHost(env: NodeJS.ProcessEnv = process.env): CorpusH
   const root = once(async () => (await harness()).corpusWorkRoot(env))
   return {
     subject: async (name) => {
-      const { repos } = await manifest()
-      const repo = repos.find((entry) => entry.id === name)
-      const subject = repo?.subjects.find((entry) => entry.r6)
-      if (repo === undefined || subject === undefined) {
+      const found = (await harness()).r6Subject(await manifest(), name)
+      if (found === undefined) {
         throw new BenchError(
           'BENCH_INVALID_SPEC',
           `the corpus manifest has no repository ${name} with a subject marked r6`,
         )
       }
-      return { repo, subject }
+      return found
     },
-    installed: async (repo) =>
-      (await (await harness()).readInstallRecord(repo, await root())) !== undefined,
+    requireInstalled: async (repo) => {
+      const corpus = await harness()
+      if ((await corpus.readInstallRecord(repo, await root())) === undefined) {
+        throw new BenchError('BENCH_INVALID_SPEC', corpus.notInstalledMessage(repo))
+      }
+    },
     probe: async () => (await (await harness()).runProbe({ workRoot: await root() })).lines,
     prepareCandidate: async () => {
       const corpus = await harness()
       return corpus.prepareCandidate({ workRoot: await root(), deps: corpus.defaultDeps })
     },
-    readCandidate: async (repo, subject, candidate) =>
-      (await harness()).readCandidate(repo, subject, {
+    readCandidate: async (repo, subject, candidate) => {
+      const corpus = await harness()
+      return corpus.readCandidate(repo, subject, {
         workRoot: await root(),
-        candidate: { from: candidate.dir, key: candidate.key },
-        today: new Date().toISOString().slice(0, 10),
-      }),
-    hold: async (repo, subject, candidate) =>
-      (await harness()).holdSubjectTree(repo, subject, {
+        candidate: corpus.candidateRef(candidate),
+      })
+    },
+    hold: async (repo, subject, candidate) => {
+      const corpus = await harness()
+      return corpus.holdSubjectTree(repo, subject, {
         workRoot: await root(),
-        ...(candidate === undefined
-          ? {}
-          : { candidate: { from: candidate.dir, key: candidate.key } }),
-      }),
+        ...(candidate === undefined ? {} : { candidate: corpus.candidateRef(candidate) }),
+      })
+    },
   }
 }
 
 /** Runs `make` once; every later call gets the same promise, a rejection included. */
-export function once<T>(make: () => Promise<T>): () => Promise<T> {
+function once<T>(make: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | undefined
   return () => {
     pending ??= make()
@@ -112,14 +121,18 @@ export function once<T>(make: () => Promise<T>): () => Promise<T> {
  *
  * - Jest: each project's `cacheDirectory` (the config's, else Jest's default under the tree's
  *   `TMPDIR`, which the held tree keeps for all its runs). Its haste map and transform cache live there.
- * - Provino (`provino jest`): each project's results and transform caches, which are
- *   `<rootDir>/node_modules/.cache/provino` when the config names no `cacheDirectory` and
- *   `<cacheDirectory>/provino` when it does (both are listed, since a resolved config doesn't say
- *   which it was, and deleting one that was never made costs nothing), and the bin's Node compile
- *   cache, `<cwd>/node_modules/.cache/provino/compile`, inside the listed `<cwd>` one.
+ * - Provino (`provino jest`): each project's results and transform caches, where the orchestrator
+ *   puts them (`defaultCacheDir`): `<rootDir>/node_modules/.cache/provino` when the config names no
+ *   `cacheDirectory` and `<cacheDirectory>/provino` when it does (both are listed, since a resolved
+ *   config doesn't say which it was, and deleting one that was never made costs nothing), and the
+ *   bin's Node compile cache, `<cwd>/node_modules/.cache/provino/compile`, inside the listed `<cwd>` one.
  *
- * The two lists share no directory, so a cold run of one runner never empties the other's warm
- * cache, and neither runner reads the other's. A directory listed twice is listed once.
+ * No path is in both lists, and neither runner reads the other's caches. Provino's may be nested
+ * inside Jest's: with an explicit `cacheDirectory`, `<cacheDirectory>/provino` is inside Jest's
+ * `cacheDirectory`, so a cold Jest run deletes it too. That is harmless only because of the
+ * protocol's order (`runBench`): every warm round comes before the first cold one, and each runner
+ * deletes its own caches right before its cold run, so no warm run ever follows a cold clear.
+ * `corpus-suite.test.ts` pins that order. A directory listed twice is listed once.
  * @public
  */
 export function corpusCaches(
@@ -135,10 +148,10 @@ export function corpusCaches(
     ),
     provino: unique(
       [
-        join(cwd, 'node_modules', '.cache', 'provino'),
+        defaultCacheDir(cwd),
         ...projects.flatMap((project) => [
-          join(project.rootDir, 'node_modules', '.cache', 'provino'),
-          join(project.cacheDirectory, 'provino'),
+          defaultCacheDir(project.rootDir),
+          defaultCacheDir(project.rootDir, project.cacheDirectory),
         ]),
       ],
       'provino',
@@ -147,19 +160,38 @@ export function corpusCaches(
 }
 
 /**
- * The record's command for a held runner: its working directory relative to the repository root
- * and Node with the bin and arguments, without the sandbox's wrap (whose profile is a few kilobytes
- * of text and names this machine's paths).
+ * A path in a held tree's command line as a label that is the same on every machine: anything
+ * under the subject's runs directory (the tree, the cache beside it) as
+ * `<corpus>/<repo>/runs/<subject>/…`, the packed candidate's `provino` as
+ * `<candidate>/node_modules/provino/…`, and anything else by its base name. Real paths and the
+ * work root's own spelling both read the same way.
  */
-function commandLine(command: HeldCommand, cwd: string, repoRoot: string): string {
-  return `(cd ${relative(repoRoot, cwd) || '.'} && node ${relative(cwd, command.bin)}${command.args.length === 0 ? '' : ` ${command.args.join(' ')}`})`
+function stableLabel(path: string, repo: string, subject: string): string {
+  const slashed = `${path}/`
+  const runs = slashed.indexOf(`/runs/${subject}/`)
+  if (runs >= 0) return `<corpus>/${repo}${slashed.slice(runs, -1)}`
+  const provino = slashed.indexOf('/node_modules/provino/')
+  if (provino >= 0) return `<candidate>${slashed.slice(provino, -1)}`
+  return `<elsewhere>/${basename(path)}`
+}
+
+/**
+ * The record's command for a held runner: its working directory, then Node with its own arguments,
+ * the bin and the bin's arguments, every path a stable label (`stableLabel`), without the sandbox's
+ * wrap (whose profile is a few kilobytes of text and names this machine's paths).
+ */
+function commandLine(command: HeldCommand, held: HeldTree, repo: string): string {
+  const label = (path: string) => stableLabel(path, repo, held.subject)
+  const words = ['node', ...command.nodeArgs, label(command.bin), ...command.args]
+  return `(cd ${label(held.cwd)} && ${words.join(' ')})`
 }
 
 /**
  * The timed subjects of a corpus suite in a held tree: the subject's own Jest as the baseline, then
  * `provino jest` at the tier it runs a project at (`realm`, no flag), each with its own caches and
- * the tree's whole environment; on a dry run Jest again in Provino's place, under `DRY_RUN_RUNNER`.
- * No `-w` is added: each runner keeps its default workers unless the subject's own argv sets them.
+ * the tree's whole environment, and every run's process group written into the tree's lock; on a
+ * dry run Jest again in Provino's place (`dryRunStandIn`). No `-w` is added: each runner keeps
+ * its default workers unless the subject's own argv sets them.
  * @public
  */
 export function planCorpusSuite(
@@ -168,7 +200,8 @@ export function planCorpusSuite(
   options: {
     readonly configPath: string | undefined
     readonly dryRun: boolean
-    readonly repoRoot: string
+    /** The corpus repository's id, for the record's command lines. */
+    readonly repo: string
   },
 ): readonly BenchSubjectSpec[] {
   const caches = corpusCaches(projects, held.cwd)
@@ -180,7 +213,7 @@ export function planCorpusSuite(
     subject: {
       ...subject,
       version: command.version,
-      command: commandLine(command, held.cwd, options.repoRoot),
+      command: commandLine(command, held, options.repo),
       ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
     },
     argv: command.argv,
@@ -188,14 +221,10 @@ export function planCorpusSuite(
     env: held.env,
     envOnly: true,
     caches: cacheDirs,
+    onGroup: (pgid) => held.recordGroup(pgid),
   })
   const jest = spec(held.jest, { runner: 'jest', isolation: 'runner-default' }, caches.jest)
-  if (options.dryRun) {
-    return [
-      jest,
-      { ...jest, subject: { ...jest.subject, runner: DRY_RUN_RUNNER, isolation: 'realm' } },
-    ]
-  }
+  if (options.dryRun) return [jest, dryRunStandIn(jest, 'realm')]
   if (held.provino === undefined) {
     throw new BenchError(
       'BENCH_INVALID_SPEC',
@@ -206,25 +235,40 @@ export function planCorpusSuite(
 }
 
 /**
- * The R6 read's report as the gate's status parity. The share is the read's own, status parity
- * over the compared tests: the subject's committed exclusions and flaky list leave tests out of the
- * comparison exactly as the R6 read leaves them out, and nothing else does. A read that compared
- * nothing fails the gate (no reference test to compare).
+ * The R6 read's report as the gate's status parity, by the same rule as a synthetic suite's: it
+ * passes when no diff but `passing-assertions` remains (statuses, files and snapshots agree, and no
+ * test is in one run only; every compared test's status matched) and something was compared. The share the gate reads is the read's
+ * own, over the compared tests (R2's T, as the R6 read and `diff --min` define it): the subject's
+ * committed exclusions and flaky list leave tests out exactly as the R6 read leaves them out. So
+ * that a read can't pass on what little is left, the tests left out (`leftOut`, with the flaky
+ * ones among them and the reference's total) are carried along, and a share over R2's cap fails,
+ * the rule G0's gate already holds the committed lists to.
  * @public
  */
 export function corpusStatusParity(report: ParityReport): StatusParity {
   const { counts } = report
-  const failing = report.diffs.filter((diff) => diff.kind !== 'passing-assertions')
+  const { failing, assertionDiffs } = splitParityDiffs(report.diffs)
+  const leftOut = {
+    tests: counts.excluded,
+    flaky: counts.flaky,
+    referenceTotal: counts.referenceTests,
+    maxShare: R2_MAX_EXCLUDED_SHARE,
+  }
   return {
     candidate: 'provino',
-    ok: counts.statusMatched === counts.comparedTests && counts.comparedTests > 0,
+    ok:
+      failing.length === 0 &&
+      counts.statusMatched === counts.comparedTests &&
+      counts.comparedTests > 0 &&
+      !overExcludedCap(leftOut),
     referenceTests: counts.comparedTests,
     statusMatched: counts.statusMatched,
     candidateOnlyTests: counts.candidateOnlyTests,
     files: counts.files,
     filesMatched: counts.filesMatched,
     failing,
-    assertionDiffs: report.diffs.filter((diff) => diff.kind === 'passing-assertions'),
+    assertionDiffs,
+    leftOut,
   }
 }
 
@@ -238,6 +282,8 @@ export interface CorpusRun {
   readonly host: CorpusHost
   readonly probe: () => Promise<readonly string[]>
   readonly candidate: () => Promise<CandidateInstall>
+  /** The candidate install once `candidate` has made it, for the record; else `undefined`. */
+  readonly packed: () => CandidateInstall | undefined
 }
 
 /**
@@ -245,7 +291,37 @@ export interface CorpusRun {
  * @public
  */
 export function corpusRun(host: CorpusHost): CorpusRun {
-  return { host, probe: once(() => host.probe()), candidate: once(() => host.prepareCandidate()) }
+  let packed: CandidateInstall | undefined
+  return {
+    host,
+    probe: once(() => host.probe()),
+    candidate: once(async () => {
+      packed = await host.prepareCandidate()
+      return packed
+    }),
+    packed: () => packed,
+  }
+}
+
+/**
+ * The R6 read of a subject as the gate's parity, with the read's own line and warnings logged. A
+ * read that throws is an unavailable parity, which fails the gate closed.
+ */
+function readCorpusParity(
+  run: CorpusRun,
+  repo: CorpusRepo,
+  subject: CorpusSubject,
+  candidate: CandidateInstall,
+  log: (line: string) => void,
+): Promise<StatusParity> {
+  return parityOrUnavailable(async () => {
+    const read = await run.host.readCandidate(repo, subject, candidate)
+    log(
+      `R6 read (${read.ran ? 'ran the candidate' : 'kept the candidate run of this build'}): ${read.line}`,
+    )
+    for (const warning of read.warnings) log(warning)
+    return corpusStatusParity(read.report)
+  })
 }
 
 /**
@@ -254,8 +330,9 @@ export function corpusRun(host: CorpusHost): CorpusRun {
  * timed run (`--showConfig` first, untimed, for the cache list), released afterwards whatever
  * happened. On a dry run there is no candidate and no read. The read is handed to `onParity` as
  * soon as it exists, so a suite whose runs then fail keeps it; a read that throws is an unavailable
- * parity, which fails the gate closed, and the runs still happen. Anything else that fails throws,
- * and the caller reports the suite as failed.
+ * parity, which fails the gate closed, and the runs still happen. A timed run may take the longer
+ * of the command's `timeoutMs` and the subject's own run timeout (`HeldTree.timeoutMs`, what its
+ * reference runs get). Anything else that fails throws, and the caller reports the suite as failed.
  * @public
  */
 export async function measureCorpusSuite(
@@ -263,7 +340,6 @@ export async function measureCorpusSuite(
   context: {
     readonly run: CorpusRun
     readonly dryRun: boolean
-    readonly repoRoot: string
     readonly timeoutMs: number
     readonly exec?: ExecProcess
     readonly onRun: (event: RunEvent) => void
@@ -272,40 +348,17 @@ export async function measureCorpusSuite(
   },
 ): Promise<{
   readonly results: readonly BenchResult[]
-  /** The versions run, for the record's `machine.runners`. */
+  /** This suite's Jest version as `jest@<suite>`, for the record's `machine.runners`. */
   readonly runners: Readonly<Record<string, string>>
 }> {
   const { run, dryRun, log } = context
   const { repo, subject } = await run.host.subject(name)
-  if (!(await run.host.installed(repo))) {
-    throw new BenchError(
-      'BENCH_INVALID_SPEC',
-      `${repo.id} is not installed at ${repo.sha.slice(0, 12)} in the corpus work directory ($PROVINO_CORPUS_DIR, else .refs/corpus): run "pnpm provino-harness corpus fetch ${repo.id}" and "corpus install ${repo.id}" first`,
-    )
-  }
+  await run.host.requireInstalled(repo)
   for (const line of await run.probe()) log(`probe: ${line}`)
   let candidate: CandidateInstall | undefined
-  const runners: Record<string, string> = {}
   if (!dryRun) {
     candidate = await run.candidate()
-    runners['provino-packed'] = candidate.version
-    runners['provino-packed-key'] = candidate.key
-    let parity: StatusParity
-    try {
-      const read = await run.host.readCandidate(repo, subject, candidate)
-      log(
-        `R6 read (${read.ran ? 'ran the candidate' : 'kept the candidate run of this build'}): ${read.line}`,
-      )
-      for (const warning of read.warnings) log(warning)
-      parity = corpusStatusParity(read.report)
-    } catch (error) {
-      if (!(error instanceof Error)) throw error
-      const code = Reflect.get(error, 'code')
-      parity = unavailableParity(
-        typeof code === 'string' ? `${code}: ${error.message}` : error.message,
-      )
-    }
-    context.onParity(parity)
+    context.onParity(await readCorpusParity(run, repo, subject, candidate, log))
   }
   const held = await run.host.hold(repo, subject, candidate)
   try {
@@ -316,18 +369,17 @@ export async function measureCorpusSuite(
     const subjects = planCorpusSuite(held, projects, {
       configPath: subject.config[0],
       dryRun,
-      repoRoot: context.repoRoot,
+      repo: repo.id,
     })
-    runners[`jest@${name}`] = held.jest.version
     // R6 fixes 10 warm and 5 cold runs, so the defaults are used and no count is passed.
     const results = await runBench({
       benchId: name,
       subjects,
-      timeoutMs: context.timeoutMs,
+      timeoutMs: Math.max(context.timeoutMs, held.timeoutMs),
       ...(context.exec === undefined ? {} : { exec: context.exec }),
       onRun: context.onRun,
     })
-    return { results, runners }
+    return { results, runners: { [`jest@${name}`]: held.jest.version } }
   } finally {
     await held.release()
   }

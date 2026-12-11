@@ -8,6 +8,7 @@ import type { ExclusionRule } from '../diff.ts'
 import type { ProcessOptions, ProcessResult } from '../run-process.ts'
 import type { CorpusDeps } from './deps.ts'
 import type { CorpusRepo, CorpusSubject } from './manifest.ts'
+import type { RunMeta } from './run.ts'
 import { CONTAINER_ENV, type IsolationHost } from './sandbox.ts'
 
 /** A subject that runs Jest in the repository root. */
@@ -21,6 +22,28 @@ export function makeSubject(overrides: Partial<CorpusSubject> = {}): CorpusSubje
     argv: ['--ci'],
     env: {},
     r6: false,
+    ...overrides,
+  }
+}
+
+/** A finished run's `meta.json`: reference run 1 of the `demo` subject, one passing test. */
+export function makeRunMeta(overrides: Partial<RunMeta> = {}): RunMeta {
+  return {
+    repo: 'demo',
+    subject: 'demo',
+    n: 1,
+    startedAt: '2026-11-12T10:00:00.000Z',
+    runner: 'jest',
+    runnerVersion: '30.5.2',
+    cloneMs: 1,
+    prepareMs: 1,
+    runMs: 1,
+    exitCode: 0,
+    tests: 1,
+    files: 1,
+    statuses: { passed: 1 },
+    fired: [],
+    sidecar: { files: 0, withConsole: 0, missing: [] },
     ...overrides,
   }
 }

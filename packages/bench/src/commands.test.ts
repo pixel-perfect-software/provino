@@ -20,6 +20,14 @@ import type { StatusParity } from './parity.ts'
 
 const START = Date.UTC(2026, 10, 2, 10, 11, 12)
 
+// Timed runs a kill-check makes, each subject 1 warm-up + 10 warm + 5 cold: app-500 has 4 subjects
+// (Jest, then Provino at realm, registry and none), mock-heavy-500 has 2, and each of the five
+// corpus suites 2 (its own Jest, then the candidate).
+const APP_500_CALLS = 64
+const SYNTHETIC_CALLS = 96
+const CORPUS_CALLS = 32
+const ALL_CALLS = SYNTHETIC_CALLS + 5 * CORPUS_CALLS
+
 interface Setup {
   readonly dir: string
   readonly out: string
@@ -320,15 +328,17 @@ test('kill-check --dry-run runs Jest for every subject, reads no parity, and is 
   // app-500: 4 subjects (Jest, then realm, registry and none stand-ins); mock-heavy-500: 2 (Jest,
   // realm stand-in); each corpus suite: 2 (its own Jest, then a realm stand-in); each 1 warm-up +
   // 10 warm + 5 cold.
-  assert.equal(bench.calls.length, 96 + 5 * 32)
+  assert.equal(bench.calls.length, ALL_CALLS)
   assert.ok(
     bench.calls.every((call) => !isProvino(call)),
     'every argv is Jest',
   )
-  assert.ok(bench.calls.slice(0, 96).every((call) => configOf(call) === 'jest.config.json'))
+  assert.ok(
+    bench.calls.slice(0, SYNTHETIC_CALLS).every((call) => configOf(call) === 'jest.config.json'),
+  )
   assert.ok(
     bench.calls
-      .slice(96)
+      .slice(SYNTHETIC_CALLS)
       .every((call) => call.argv.some((arg) => arg.endsWith('jest/bin/jest.js'))),
   )
   assert.deepEqual(reads, [], 'a dry run reads no parity')
@@ -376,7 +386,7 @@ test('kill-check measures Provino at realm, and at registry and none for isolati
   assert.match(stdout, /all 7 suites measured, but only a pinned run decides GO/)
   assert.match(stdout, /app-500 provino:jest \(none\)\/jest cold: median ratio 0\.150/)
   assert.deepEqual(reads, ['app-500', 'mock-heavy-500'])
-  assert.equal(bench.calls.length, 96 + 5 * 32)
+  assert.equal(bench.calls.length, ALL_CALLS)
 
   const record = await readRecord(bench.out)
   assertBenchRecord(record)
@@ -432,7 +442,11 @@ test('a suite that throws keeps no result and fails its checks; the other suite 
   assert.match(stdout, /NO-GO: mock-heavy-500 parity: no parity was read/)
   assert.match(stdout, /VERDICT: NO-GO, PROVISIONAL \(local\)/)
   assert.deepEqual(reads, ['app-500'])
-  assert.equal(bench.calls.length, 64 + 5 * 32, "app-500's and the corpus suites' runs all happen")
+  assert.equal(
+    bench.calls.length,
+    APP_500_CALLS + 5 * CORPUS_CALLS,
+    "app-500's and the corpus suites' runs all happen",
+  )
   const record = await readRecord(bench.out)
   assertBenchRecord(record)
   assert.deepEqual(
@@ -449,7 +463,7 @@ test('kill-check keeps measuring when parity is low, and says NO-GO', async (t) 
   const stdout = bench.stdout.join('\n')
   assert.match(stdout, /NO-GO: app-500 parity: 3000\/4000/)
   assert.match(stdout, /VERDICT: NO-GO, PROVISIONAL \(local\)/)
-  assert.equal(bench.calls.length, 256, 'every timed run still happens')
+  assert.equal(bench.calls.length, ALL_CALLS, 'every timed run still happens')
   assert.equal((await readRecord(bench.out)).results.length, 32)
 })
 
@@ -463,7 +477,7 @@ test('a parity read that cannot compare, or throws, fails the gate closed', asyn
     unreadable.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: provino wrote no valid report/,
   )
-  assert.equal(unreadable.calls.length, 256)
+  assert.equal(unreadable.calls.length, ALL_CALLS)
 
   const thrown = await setup(t, { onRun: bySubject })
   withParity(thrown, async () => {
@@ -474,7 +488,7 @@ test('a parity read that cannot compare, or throws, fails the gate closed', asyn
     thrown.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: BENCH_EXEC_FAILED/,
   )
-  assert.equal(thrown.calls.length, 256)
+  assert.equal(thrown.calls.length, ALL_CALLS)
 })
 
 test('kill-check is NO-GO when Provino is not fast enough, and exits 1', async (t) => {
@@ -563,7 +577,7 @@ test('a parity read that throws a plain Error fails the gate closed with its mes
     bench.stdout.join('\n'),
     /NO-GO: app-500 parity: could not compare: .*ENOENT: no such file/,
   )
-  assert.equal(bench.calls.length, 256, 'every timed run still happens')
+  assert.equal(bench.calls.length, ALL_CALLS, 'every timed run still happens')
   assertBenchRecord(await readRecord(bench.out))
 })
 
@@ -612,7 +626,7 @@ test('kill-check times every corpus suite against its own Jest, and records each
   )
   assert.match(swr[2]?.subject.command ?? '', /provino\/dist\/cli\.js jest --ci\)$/)
   assert.ok(
-    bench.calls.slice(96).every((call) => call.envOnly === true),
+    bench.calls.slice(SYNTHETIC_CALLS).every((call) => call.envOnly === true),
     "a corpus run gets the sandbox's environment and nothing of the bench's",
   )
 })
@@ -641,6 +655,26 @@ test('a corpus suite that fails is reported alone: its checks fail, every other 
   assert.ok(!record.results.some((entry) => entry.benchId === 'mobx'))
 })
 
+test('the packed candidate is recorded once for the command, even when every corpus suite fails after its read', async (t) => {
+  const bench = await setup(t, {
+    onRun: bySubject,
+    corpus: (dir) =>
+      fakeCorpusHost(dir, {
+        hold: (name) => {
+          throw new Error(`${name}: prepare exited 1`)
+        },
+      }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  // Each suite's parity read was stored before its tree failed, so the build it read must be named.
+  assert.match(bench.stderr.join('\n'), /\] swr PASS status parity \(provino\)/)
+  const record = await readRecord(bench.out)
+  assert.equal(record.machine.runners['provino-packed'], '0.1.0-rc.9')
+  assert.equal(record.machine.runners['provino-packed-key'], 'k1')
+  assert.equal(record.machine.runners['jest@swr'], undefined, 'no suite timed its Jest')
+})
+
 test('a sandbox probe that fails fails every corpus suite, never a synthetic one', async (t) => {
   const bench = await setup(t, {
     onRun: bySubject,
@@ -661,7 +695,7 @@ test('a sandbox probe that fails fails every corpus suite, never a synthetic one
     )
     assert.match(bench.stdout.join('\n'), new RegExp(`NO-GO: ${name} parity: no parity was read`))
   }
-  assert.equal(bench.calls.length, 96)
+  assert.equal(bench.calls.length, SYNTHETIC_CALLS)
   const record = await readRecord(bench.out)
   assert.deepEqual(
     [...new Set(record.results.map((entry) => entry.benchId))],
@@ -688,7 +722,36 @@ test('a corpus read below 90% or one that compared nothing fails parity, and the
   assert.match(stdout, /NO-GO: swr parity: 80\/100 tests have Jest's status \(80\.0%\), below 90%/)
   assert.match(stdout, /NO-GO: mobx parity: Jest reported no tests to compare/)
   assert.doesNotMatch(stdout, /NO-GO: jest-extended parity/)
-  assert.equal(bench.calls.length, 256)
+  assert.match(
+    bench.stderr.join('\n'),
+    /\] swr FAIL status parity \(provino\): 80\/100 compared tests/,
+  )
+  assert.equal(bench.calls.length, ALL_CALLS)
+})
+
+test("a corpus read that leaves out more of the reference's tests than R2's cap fails parity, however well the rest matches", async (t) => {
+  const bench = await setup(t, {
+    onRun: bySubject,
+    corpus: (dir) =>
+      fakeCorpusHost(dir, {
+        read: async (name) => (name === 'swr' ? fakeReport(97, 97, 100) : fakeReport(98, 98, 100)),
+      }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  const stdout = bench.stdout.join('\n')
+  assert.match(
+    stdout,
+    /NO-GO: swr parity: 3 of 100 reference tests were left out of the comparison \(3\.0%\), over R2's cap of 2%/,
+  )
+  // 2 of 100 is the cap itself, which passes.
+  assert.doesNotMatch(stdout, /NO-GO: mobx parity/)
+  const stderr = bench.stderr.join('\n')
+  assert.match(
+    stderr,
+    /\] swr FAIL status parity \(provino\): 97\/97 compared tests have the same status \(3 of 100 reference tests excluded, 0 of them flaky\)/,
+  )
+  assert.match(stderr, /\] swr {3}excluded 3\.0% of the reference's tests, over R2's cap of 2%/)
 })
 
 test('run holds one Provino runner at both tiers and a pool, each labelled in the record and summary', async (t) => {

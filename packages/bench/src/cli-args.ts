@@ -162,8 +162,9 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
 list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\` in a project directory
   (its own Jest when it has one), compared as sets. Exit 0 when they are the same set, 1 when not.
 kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, warm and cold, with the 10 warm and
-  5 cold runs R6 fixes (so no --warm or --cold), plus registry/none on app-500. Suites that can't run
-  yet print PENDING. The verdict is PROVISIONAL unless the label is pinned and every suite ran. Exit
+  5 cold runs R6 fixes (so no --warm or --cold), plus registry/none on app-500, on app-500,
+  mock-heavy-500 and the five corpus repositories (each against its own installed Jest, under the
+  harness's sandbox). The verdict is PROVISIONAL unless the label is pinned and every suite ran. Exit
   0 when no measured check failed, which on a PROVISIONAL verdict is not a GO decision; 1 for NO-GO,
   or when no verdict was reached (a refusal or a failure: it prints an error and no VERDICT line).
   --dry-run runs Jest in Provino's place, so every ratio is about 1.0 and the verdict is NO-GO; it
