@@ -17,16 +17,7 @@ test('profile runs a native suite through the source bin and summarizes the coor
   const code = await profileCommand(
     {
       command: 'profile',
-      target: {
-        kind: 'suite',
-        suite: parseSuiteName('app-2'),
-        runner: 'provino-native',
-        bin: 'source',
-        cache: 'cold',
-        pool: undefined,
-        maxWorkers: 1,
-        isolation: undefined,
-      },
+      target: suiteTarget({ cache: 'cold', maxWorkers: 1 }),
       intervalUs: 100,
       out,
       timeoutMs: 5 * 60_000,
@@ -71,21 +62,25 @@ const suiteCommand = (
 ) =>
   ({
     command: 'profile',
-    target: {
-      kind: 'suite',
-      suite: parseSuiteName('app-2'),
-      runner,
-      bin: 'source',
-      cache: 'cold',
-      pool: undefined,
-      maxWorkers: 1,
-      isolation: undefined,
-    },
+    target: suiteTarget({ runner, cache: 'cold', maxWorkers: 1 }),
     intervalUs: 1000,
     ...extra,
   }) as const
 
 type ProfileCommand = Parameters<typeof profileCommand>[0]
+type SuiteTarget = Extract<ProfileCommand['target'], { kind: 'suite' }>
+
+const suiteTarget = (overrides: Partial<SuiteTarget>): SuiteTarget => ({
+  kind: 'suite',
+  suite: parseSuiteName('app-2'),
+  runner: 'provino-native',
+  bin: 'source',
+  cache: 'warm',
+  pool: undefined,
+  maxWorkers: undefined,
+  isolation: undefined,
+  ...overrides,
+})
 
 // What a profile run refuses with: its `BenchError`, with no output printed.
 async function refusal(command: ProfileCommand, paths: BenchPaths): Promise<BenchError> {
@@ -154,29 +149,20 @@ test('profile --self runs the root test:provino script: node, the runner bin, ru
 })
 
 test('Jest is profiled in band unless --maxWorkers asks for workers; Provino keeps its pool flags', () => {
-  const suite = parseSuiteName('app-2')
   const target = (runner: 'jest' | 'provino-native', maxWorkers: number | undefined) =>
-    ({
-      kind: 'suite',
-      suite,
-      runner,
-      bin: 'source',
-      cache: 'warm',
-      pool: 'threads',
-      maxWorkers,
-      isolation: undefined,
-    }) as const
+    suiteTarget({ runner, pool: 'threads', maxWorkers })
   // V8's CPU sampler deadlocks some of Jest's forked workers when --cpu-prof reaches them, so a
   // default profile of Jest keeps no worker processes.
   expect(profiledArgs(target('jest', undefined))).toEqual(['--runInBand'])
   expect(profiledArgs(target('jest', 4))).toEqual(['--maxWorkers=4'])
-  expect(profiledArgs(target('provino-native', undefined))).toEqual(['--pool', 'threads'])
-  expect(profiledArgs(target('provino-native', 2))).toEqual([
-    '--pool',
-    'threads',
-    '--maxWorkers',
-    '2',
-  ])
+  // The pool is the plan's to name, as the runner's command does.
+  expect(profiledArgs(target('provino-native', undefined))).toEqual([])
+  expect(profiledArgs(target('provino-native', 2))).toEqual(['--maxWorkers', '2'])
+  const poolOf = (runner: 'jest' | 'provino-native') => {
+    const { argv } = profiledPlan(target(runner, undefined), DEFAULT_PATHS, 'report.json')
+    return argv.slice(argv.indexOf('--pool'), argv.indexOf('--pool') + 2)
+  }
+  expect(poolOf('provino-native')).toEqual(['--pool', 'threads'])
   // The summary's header line says so, so the shares aren't read as a coordinator/worker split.
   expect(profiledPool(target('jest', undefined))).toBe('in band (1 process)')
   expect(profiledPool(target('jest', 4))).toBe('threads')
@@ -185,16 +171,7 @@ test('Jest is profiled in band unless --maxWorkers asks for workers; Provino kee
 
 test('--isolation picks the tier config the profiled run uses; without it the suite default runs', () => {
   const target = (isolation: 'realm' | 'none' | undefined) =>
-    ({
-      kind: 'suite',
-      suite: parseSuiteName('app-2'),
-      runner: 'provino',
-      bin: 'source',
-      cache: 'warm',
-      pool: undefined,
-      maxWorkers: undefined,
-      isolation,
-    }) as const
+    suiteTarget({ runner: 'provino', isolation })
   const configOf = (isolation: 'realm' | 'none' | undefined) => {
     const { argv } = profiledPlan(target(isolation), DEFAULT_PATHS, 'report.json')
     return argv[argv.indexOf('--config') + 1]
@@ -202,4 +179,35 @@ test('--isolation picks the tier config the profiled run uses; without it the su
   expect(configOf('realm')).toBe('provino.realm.config.mjs')
   expect(configOf('none')).toBe('provino.none.config.mjs')
   expect(configOf(undefined)).toBe('provino.config.mjs')
+})
+
+test('a jsdom suite at realm is profiled as provino jest: Jest flags, its pool and its JSON report', () => {
+  const target = suiteTarget({
+    suite: parseSuiteName('jsdom-2'),
+    runner: 'provino',
+    isolation: 'realm',
+    pool: 'threads',
+    maxWorkers: 2,
+  })
+  const { argv } = profiledPlan(target, DEFAULT_PATHS, 'report.json')
+  const jest = argv.indexOf('jest')
+  expect(argv[jest + 1]).toBe('--ci')
+  expect(argv[argv.indexOf('--config') + 1]).toBe('jest.config.json')
+  expect(argv).toContain('--json')
+  expect(argv).toContain('--outputFile=report.json')
+  expect(argv).not.toContain('--reporter')
+  expect(argv).not.toContain('--pool')
+  expect(argv).toContain('--workerThreads')
+  expect(argv.slice(argv.indexOf('--maxWorkers'), argv.indexOf('--maxWorkers') + 2)).toEqual([
+    '--maxWorkers',
+    '2',
+  ])
+  // An app suite at realm is still `provino run` with Provino's own reporter.
+  const app = profiledPlan(
+    suiteTarget({ runner: 'provino', isolation: 'realm' }),
+    DEFAULT_PATHS,
+    'r.json',
+  )
+  expect(app.argv).toContain('--reporter')
+  expect(app.argv).not.toContain('--json')
 })

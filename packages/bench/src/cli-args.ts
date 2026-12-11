@@ -8,7 +8,6 @@ import { DEFAULT_WORK_DIR, type InstructionsCommand, parseLegs } from './instruc
 import { errorMessage } from './internal/guards.ts'
 import {
   PROFILE_CACHES,
-  PROFILE_POOLS,
   PROFILE_RUNNERS,
   type ProfileCache,
   type ProfilePool,
@@ -160,7 +159,8 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
   or --runner. --runner jest is summarized by package only, and runs in band (one process, no
   worker profiles) unless --maxWorkers is given: its forked workers can hang under --cpu-prof.
   --isolation (once, Provino runners only, as for run: realm is --runner provino's) picks the
-  tier's config, provino.realm.config.mjs for realm; without it the suite's default config runs.
+  tier's config, provino.realm.config.mjs for realm (a jsdom suite at realm runs provino jest on
+  the tree's jest.config.json); without it the suite's default config runs.
   The profiler slows the run: compare shares, never its ms with a timed run. It is never a result.
   Default --out is .results/profiles/<time>-<suite>-<runner>[-<tier>]-<bin>-<sha7>/ and must not
   exist.
@@ -552,12 +552,15 @@ export function parseCli(argv: readonly string[]): CliCommand {
     case 'profile': {
       const [runner, ...more] = values.runner ?? []
       if (runner === undefined || more.length > 0) throw usage('profile takes exactly one --runner')
-      const [pool, ...morePools] = values.pool ?? []
-      if (morePools.length > 0) throw usage('profile takes at most one --pool')
+      for (const flag of ['isolation', 'pool'] as const) {
+        if ((values[flag]?.length ?? 0) > 1) throw usage(`profile takes at most one --${flag}`)
+      }
       const only = oneOf(runner, PROFILE_RUNNERS, '--runner')
       onlyOptions(only === 'jest' ? 'profile jest' : 'profile', values)
-      const [isolation, ...moreIsolations] = provinoChoices(values, [only]).isolations
-      if (moreIsolations.length > 0) throw usage('profile takes at most one --isolation')
+      const {
+        isolations: [isolation],
+        pools: [pool],
+      } = provinoChoices(values, [only])
       return {
         command,
         target: {
@@ -566,7 +569,7 @@ export function parseCli(argv: readonly string[]): CliCommand {
           runner: only,
           bin: binKind(values.bin),
           cache: oneOf(values.cache, PROFILE_CACHES, '--cache') ?? 'warm',
-          pool: oneOf(pool, PROFILE_POOLS, '--pool'),
+          pool,
           isolation,
           maxWorkers:
             values.maxWorkers === undefined

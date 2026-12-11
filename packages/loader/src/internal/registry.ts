@@ -53,6 +53,7 @@ import { loaderMessage } from './messages.ts'
 import { MODULE_BUILTIN_ID, registryModuleClass } from './module-builtin.ts'
 import { urlOf } from './module-id.ts'
 import { withNodeLoader } from './node-loader.ts'
+import { nodeModuleCache, nodeModuleExtensions } from './node-module-cache.ts'
 import {
   type ContextReader,
   contextImport,
@@ -101,12 +102,6 @@ type Inlined = false | 'mocks' | 'kept'
 
 /** The served modules of a dialect that serves none. */
 const NO_MODULES: readonly string[] = []
-
-/**
- * A `require` of Node's, for what every `require` Node makes shares: `cache` (`Module._cache`)
- * and `extensions` (`Module._extensions`), one object each per process.
- */
-const NODE_REQUIRE: NodeJS.Require = createRequire(import.meta.url)
 
 /** The builtin `process`, as both of its specifiers (`process`, `node:process`) resolve. */
 const PROCESS_ID = 'node:process'
@@ -375,6 +370,8 @@ export class Registry {
   readonly #interopsMocks: boolean
   /** `ModulePolicy.moduleRequire` is `own`: a CommonJS module's `module.require` is its own `require`, non-enumerable. */
   readonly #ownsModuleRequire: boolean
+  /** `ModulePolicy.requireResolvePaths` is `importer-relative`. */
+  readonly #resolvesFromImporter: boolean
   /** `ModulePolicy.moduleBuiltin` is `registry`: the `module` builtin is this registry's own class. */
   readonly #ownsModuleBuiltin: boolean
   /** That class, made on the first edge that asks for it. */
@@ -397,6 +394,7 @@ export class Registry {
     this.#importsValueFile = policy.factoryShape === 'namespace' && policy.syncMocks === 'settle'
     this.#interopsMocks = policy.factoryShape === 'module-value'
     this.#ownsModuleRequire = policy.moduleRequire === 'own'
+    this.#resolvesFromImporter = policy.requireResolvePaths === 'importer-relative'
     this.#ownsModuleBuiltin = policy.moduleBuiltin === 'registry'
     this.#maps = [new Map()]
     // Under `realm` every evaluable external is the file's own from its first load
@@ -1520,17 +1518,10 @@ export class Registry {
    * an ES module's `createRequire(import.meta.url)` gets a package's CommonJS build.
    */
   #requireAt(path: string, record: ModuleRecord | undefined): NodeJS.Require {
-    // Node's own `require` from `path` (a `Module` and its lookup paths) is made only when
-    // `resolve.paths` needs Node's answer, never per evaluation.
-    let made: NodeJS.Require | undefined
-    const native = (): NodeJS.Require => {
-      made ??= createRequire(path)
-      return made
-    }
     const exact = record === undefined
     const require = ((specifier: string) =>
       this.requireFrom(specifier, path, record, exact)) as NodeJS.Require
-    const fromImporter = this.#state.options.policy.requireResolvePaths === 'importer-relative'
+    const fromImporter = this.#resolvesFromImporter
     const resolve = ((specifier: string, options?: { readonly paths?: unknown }) => {
       const paths = options?.paths
       if (!fromImporter && paths !== undefined) {
@@ -1570,14 +1561,22 @@ export class Registry {
       }
       return target.kind === 'external' ? target.path : target.id
     }) as NodeJS.RequireResolve
-    resolve.paths = fromImporter
-      ? (specifier: string) => this.#lookupPaths(path, specifier, native)
-      : function paths(request: string): string[] | null {
-          return native().resolve.paths(request)
-        }
+    if (fromImporter) {
+      resolve.paths = (specifier: string) => this.#lookupPaths(path, specifier)
+    } else {
+      // Node's own `require` from `path` (a `Module` and its lookup paths) is made on the first
+      // call, never per evaluation. A named `function` of one parameter, as Node's `paths` is.
+      let made: NodeJS.Require | undefined
+      resolve.paths = function paths(request: string): string[] | null {
+        made ??= createRequire(path)
+        return made.resolve.paths(request)
+      }
+    }
     require.resolve = resolve
-    require.cache = NODE_REQUIRE.cache
-    require.extensions = NODE_REQUIRE.extensions
+    // Node's cache and extension table are read now, as `createRequire` reads them: user code may
+    // have reassigned either.
+    require.cache = nodeModuleCache()
+    require.extensions = nodeModuleExtensions()
     require.main = undefined
     return require
   }
@@ -1587,12 +1586,12 @@ export class Registry {
    * (`importerLookupPaths`). A missing or empty name throws the dialect's text for it, else what
    * Node's own `paths` throws.
    */
-  #lookupPaths(path: string, specifier: unknown, native: () => NodeJS.Require): string[] | null {
+  #lookupPaths(path: string, specifier: unknown): string[] | null {
     const policy = this.#state.options.policy
     if (specifier === null || specifier === undefined || specifier === '') {
       const code = specifier === '' ? 'resolve-paths-name-empty' : 'resolve-paths-name-missing'
       const message = loaderMessage(policy, code, {})
-      if (message === undefined) return native().resolve.paths(specifier as string)
+      if (message === undefined) return createRequire(path).resolve.paths(specifier as string)
       throw new Error(message)
     }
     return importerLookupPaths(

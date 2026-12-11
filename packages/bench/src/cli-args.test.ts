@@ -516,7 +516,17 @@ test('--isolation and --pool are refused for a run of only jest or vitest, and f
   }
   usageError(['kill-check', '--isolation', 'none'])
   usageError(['profile', 'app-5', '--runner', 'provino', '--pool', 'forks', '--pool', 'threads'])
-  usageError(['profile', 'app-5', '--runner', 'jest', '--isolation', 'none'])
+  usageError(['profile', 'app-5', '--runner', 'provino', '--pool', 'forks', '--pool', 'forks'])
+  usageError([
+    'profile',
+    'app-5',
+    '--runner',
+    'provino',
+    '--isolation',
+    'none',
+    '--isolation',
+    'none',
+  ])
 })
 
 test('tuning takes nothing, and pinned-days takes record files', () => {
