@@ -106,6 +106,10 @@ export function fakeCorpusHost(
     readonly probe?: () => Promise<readonly string[]>
     readonly candidate?: () => Promise<CandidateInstall>
     readonly read?: (name: string) => Promise<ParityReport>
+    /** The exit code of the candidate run the read kept. Default 0. */
+    readonly candidateExit?: (name: string) => number | null
+    /** The packed candidate's install directory. Default `FAKE_CANDIDATE`'s. */
+    readonly candidateDir?: string
     /** Called as a tree is held: throw to fail the hold. */
     readonly hold?: (name: string) => void
     readonly projects?: (name: string) => readonly JestProjectDirs[]
@@ -153,7 +157,12 @@ export function fakeCorpusHost(
     },
     prepareCandidate: async () => {
       events.push('candidate')
-      return (await options.candidate?.()) ?? FAKE_CANDIDATE
+      return (
+        (await options.candidate?.()) ??
+        (options.candidateDir === undefined
+          ? FAKE_CANDIDATE
+          : { ...FAKE_CANDIDATE, dir: options.candidateDir })
+      )
     },
     readCandidate: async (entry) => {
       events.push(`read ${entry.id}`)
@@ -164,6 +173,7 @@ export function fakeCorpusHost(
         line: `read ${entry.id}`,
         warnings: [],
         ran: false,
+        exitCode: options.candidateExit === undefined ? 0 : options.candidateExit(entry.id),
       }
     },
     hold: async (entry, _subject, candidate): Promise<HeldTree> => {
@@ -176,6 +186,7 @@ export function fakeCorpusHost(
         subject: name,
         tree: cwd,
         cwd,
+        runDir: join(dir, 'corpus', name, 'runs', name, 'bench'),
         env: { PATH: '/bin', TMPDIR: join(dir, 'corpus-tmp', name) },
         timeoutMs: options.timeoutMs ?? 60_000,
         cloneMs: 1,

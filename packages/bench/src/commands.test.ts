@@ -729,6 +729,107 @@ test('a corpus read below 90% or one that compared nothing fails parity, and the
   assert.equal(bench.calls.length, ALL_CALLS)
 })
 
+// The corpus suite a timed call runs in: its held tree is `<dir>/corpus/<suite>/runs/<suite>/tree`.
+const corpusSuiteOf = (request: ExecRequest): string | undefined =>
+  /\/corpus\/([^/]+)\/runs\//.exec(request.cwd)?.[1]
+
+test("a corpus suite's Provino runs count when they exit as this build's stored candidate run did, so a declared failure still gives a ratio", async (t) => {
+  const bench = await setup(t, {
+    onRun: async (index, paths, request) => ({
+      ...(await bySubject(index, paths, request)),
+      ...(isProvino(request) && corpusSuiteOf(request) === 'styled-components'
+        ? { exitCode: 1, outputTail: 'FAIL the one declared test' }
+        : {}),
+    }),
+    corpus: (dir) =>
+      fakeCorpusHost(dir, { candidateExit: (name) => (name === 'styled-components' ? 1 : 0) }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 0)
+  const stdout = bench.stdout.join('\n')
+  assert.match(
+    stdout,
+    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+  )
+  const record = await readRecord(bench.out)
+  const styled = record.results.filter((entry) => entry.benchId === 'styled-components')
+  assert.deepEqual(
+    styled.map((entry) => entry.ok),
+    [true, true, true, true],
+  )
+  assert.equal(record.machine.runners['provino-exit@styled-components'], '1')
+  assert.equal(record.machine.runners['provino-exit@swr'], '0')
+  const stderr = bench.stderr.join('\n')
+  assert.match(
+    stderr,
+    /\] styled-components provino jest's timed runs count when they exit 1, the exit of this build's stored candidate run/,
+  )
+  // A run that exited as expected keeps no output file.
+  assert.doesNotMatch(stderr, /output tail/)
+  assert.deepEqual(await readdir(join(bench.dir, 'records')), ['run.json'])
+})
+
+test("any other exit voids a corpus suite, and a failed run's output tail is kept beside the record and named in its line", async (t) => {
+  const bench = await setup(t, {
+    onRun: async (index, paths, request) => {
+      const suite = corpusSuiteOf(request)
+      const own = await bySubject(index, paths, request)
+      if (!isProvino(request)) return own
+      // styled-components' stored run exited 1; one timed run exits 2. swr's exited 0; one exits 1.
+      if (suite === 'styled-components') {
+        const seen = bench.calls.filter(
+          (call) => isProvino(call) && corpusSuiteOf(call) === 'styled-components',
+        ).length
+        return { ...own, exitCode: seen === 3 ? 2 : 1, outputTail: `run ${seen}\nTypeError: boom` }
+      }
+      if (suite === 'swr') {
+        const seen = bench.calls.filter(
+          (call) => isProvino(call) && corpusSuiteOf(call) === 'swr',
+        ).length
+        return { ...own, exitCode: seen === 14 ? 1 : 0, outputTail: `swr run ${seen}` }
+      }
+      return own
+    },
+    corpus: (dir) =>
+      fakeCorpusHost(dir, { candidateExit: (name) => (name === 'styled-components' ? 1 : 0) }),
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  const record = await readRecord(bench.out)
+  const okOf = (suite: string) =>
+    record.results
+      .filter((entry) => entry.benchId === suite && entry.subject.runner === 'provino:jest')
+      .map((entry) => `${entry.cache} ${entry.ok}`)
+  // Call 3 of styled-components' Provino is its 2nd warm run; call 14 of swr's its 3rd cold run.
+  assert.deepEqual(okOf('styled-components'), ['warm false', 'cold true'])
+  assert.deepEqual(okOf('swr'), ['warm true', 'cold false'])
+  const stderr = bench.stderr.join('\n')
+  const styledLog = join(
+    bench.dir,
+    'records',
+    'run.styled-components.provino-jest-realm.warm-2.log',
+  )
+  assert.match(
+    stderr,
+    new RegExp(
+      `styled-components provino:jest \\(realm\\) warm 2/10: \\d+ ms, exit 2 \\(expected 1; output tail: ${styledLog.replaceAll('.', '\\.')}\\)`,
+    ),
+  )
+  assert.equal(await readFile(styledLog, 'utf8'), 'run 3\nTypeError: boom\n')
+  const swrLog = join(bench.dir, 'records', 'run.swr.provino-jest-realm.cold-3.log')
+  assert.match(
+    stderr,
+    new RegExp(`swr provino:jest \\(realm\\) cold 3/5: \\d+ ms, exit 1 \\(output tail: `),
+  )
+  assert.equal(await readFile(swrLog, 'utf8'), 'swr run 14\n')
+  // Only the two failed runs left a file.
+  assert.deepEqual((await readdir(join(bench.dir, 'records'))).toSorted(), [
+    'run.json',
+    'run.styled-components.provino-jest-realm.warm-2.log',
+    'run.swr.provino-jest-realm.cold-3.log',
+  ])
+})
+
 test("a corpus read that leaves out more of the reference's tests than R2's cap fails parity, however well the rest matches", async (t) => {
   const bench = await setup(t, {
     onRun: bySubject,

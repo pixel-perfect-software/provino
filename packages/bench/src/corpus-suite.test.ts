@@ -264,8 +264,9 @@ describe('a corpus suite measured', () => {
       'provino:jest warm',
       'provino:jest cold',
     ])
-    // The packed candidate is the command's to record, once; a suite names only its own Jest.
-    expect(outcome?.runners).toEqual({ 'jest@swr': '30.2.0' })
+    // The packed candidate is the command's to record, once; a suite names only its own Jest,
+    // and the exit its Provino runs were held to (the read's candidate run's).
+    expect(outcome?.runners).toEqual({ 'jest@swr': '30.2.0', 'provino-exit@swr': '0' })
   })
 
   test("writes every timed run's process group into the held tree's lock", async (t) => {

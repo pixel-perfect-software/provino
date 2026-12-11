@@ -23,7 +23,7 @@ import type { CorpusDeps } from './deps.ts'
 import { readSubjectInputs } from './files.ts'
 import type { CorpusRepo, CorpusSubject } from './manifest.ts'
 import { candidateRunDir, type RepoPaths, repoPaths } from './paths.ts'
-import { hasCurrentRun, hasRun, runFile, runReference } from './run.ts'
+import { hasRun, readRunMeta, runFile, runReference } from './run.ts'
 import { readSubjectRun } from './title-masks.ts'
 
 /** The reference run a candidate is read against. */
@@ -264,7 +264,10 @@ const R6_CANDIDATE_RUN = 1
  * (`runReference` with the candidate) when it was not, then read against reference run 1 with the
  * subject's own `exclusions.json` and `flaky.json` (`candidateParity`). Reference run 1 and the
  * subject's inputs are checked before any run starts: a missing one is
- * `HARNESS_CORPUS_GATE_INPUT`. `ran` says whether the candidate ran now.
+ * `HARNESS_CORPUS_GATE_INPUT`. `ran` says whether the candidate ran now, and `exitCode` is that
+ * run's exit code from its `meta.json` (`null` when a signal ended it). A stored run with no exit
+ * code recorded is run again, so a caller holding timed runs to the build's known exit always has
+ * one to compare with when the run exited at all.
  * @public
  */
 export async function readCandidate(
@@ -280,7 +283,7 @@ export async function readCandidate(
     /** Default: the real `runReference` (tests pass a fake). */
     readonly runReference?: typeof runReference
   },
-): Promise<CandidateParity & { readonly ran: boolean }> {
+): Promise<CandidateParity & { readonly ran: boolean; readonly exitCode: number | null }> {
   const paths = repoPaths(options.workRoot, repo)
   const today = options.today ?? currentDate({})
   await requireReadInputs(paths, subject, {
@@ -289,14 +292,19 @@ export async function readCandidate(
     hint: `run "corpus run ${subject.id}" first`,
   })
   const n = R6_CANDIDATE_RUN
-  const kept = await hasCurrentRun(paths, subject.id, n, 'provino', options.candidate.key)
+  // The rule `hasCurrentRun` keeps a stored run by, and a run whose exit is not known says nothing
+  // a timed run can be held to, so it is made again.
+  const stored = await readRunMeta(paths, subject.id, n, 'provino')
+  let exitCode = stored?.installKey === options.candidate.key ? stored.exitCode : null
+  const kept = exitCode !== null
   if (!kept) {
-    await (options.runReference ?? runReference)(repo, subject, n, {
+    const meta = await (options.runReference ?? runReference)(repo, subject, n, {
       workRoot: options.workRoot,
       ...(options.deps === undefined ? {} : { deps: options.deps }),
       candidate: options.candidate,
     })
+    exitCode = meta.exitCode
   }
   const read = await candidateParity(paths, subject, n, today, options.corpusDir)
-  return { ...read, ran: !kept }
+  return { ...read, ran: !kept, exitCode }
 }

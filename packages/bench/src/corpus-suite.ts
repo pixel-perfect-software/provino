@@ -46,7 +46,7 @@ export interface CorpusHost {
     repo: CorpusRepo,
     subject: CorpusSubject,
     candidate: CandidateInstall,
-  ): Promise<CandidateParity & { readonly ran: boolean }>
+  ): Promise<CandidateParity & { readonly ran: boolean; readonly exitCode: number | null }>
   /** Clones and prepares the subject's tree once and holds it for the timed runs. */
   hold(
     repo: CorpusRepo,
@@ -191,7 +191,9 @@ function commandLine(command: HeldCommand, held: HeldTree, repo: string): string
  * `provino jest` at the tier it runs a project at (`realm`, no flag), each with its own caches and
  * the tree's whole environment, and every run's process group written into the tree's lock; on a
  * dry run Jest again in Provino's place (`dryRunStandIn`). No `-w` is added: each runner keeps
- * its default workers unless the subject's own argv sets them.
+ * its default workers unless the subject's own argv sets them. Jest's runs pass when they exit 0;
+ * Provino's when they exit `provinoExitCode`, the exit of the stored candidate run of the same build
+ * (default 0), whose failures the R6 read already explained.
  * @public
  */
 export function planCorpusSuite(
@@ -202,6 +204,8 @@ export function planCorpusSuite(
     readonly dryRun: boolean
     /** The corpus repository's id, for the record's command lines. */
     readonly repo: string
+    /** The exit code Provino's timed runs must have. Default 0. */
+    readonly provinoExitCode?: number
   },
 ): readonly BenchSubjectSpec[] {
   const caches = corpusCaches(projects, held.cwd)
@@ -231,7 +235,8 @@ export function planCorpusSuite(
       `${held.subject}: the held tree has no provino command, so there is no candidate to time`,
     )
   }
-  return [jest, spec(held.provino, { runner: 'provino:jest', isolation: 'realm' }, caches.provino)]
+  const provino = spec(held.provino, { runner: 'provino:jest', isolation: 'realm' }, caches.provino)
+  return [jest, { ...provino, expectedExitCode: options.provinoExitCode ?? 0 }]
 }
 
 /**
@@ -304,31 +309,54 @@ export function corpusRun(host: CorpusHost): CorpusRun {
 }
 
 /**
- * The R6 read of a subject as the gate's parity, with the read's own line and warnings logged. A
- * read that throws is an unavailable parity, which fails the gate closed.
+ * The R6 read of a subject as the gate's parity, with the read's own line and warnings logged, and
+ * the exit code of the candidate run it read (`undefined` when the read threw or the run's exit
+ * is not known). A read that throws is an unavailable parity, which fails the gate closed.
  */
-function readCorpusParity(
+async function readCorpusParity(
   run: CorpusRun,
   repo: CorpusRepo,
   subject: CorpusSubject,
   candidate: CandidateInstall,
   log: (line: string) => void,
-): Promise<StatusParity> {
-  return parityOrUnavailable(async () => {
+): Promise<{ readonly parity: StatusParity; readonly exitCode: number | undefined }> {
+  let exitCode: number | undefined
+  const parity = await parityOrUnavailable(async () => {
     const read = await run.host.readCandidate(repo, subject, candidate)
     log(
       `R6 read (${read.ran ? 'ran the candidate' : 'kept the candidate run of this build'}): ${read.line}`,
     )
     for (const warning of read.warnings) log(warning)
+    exitCode = read.exitCode ?? undefined
     return corpusStatusParity(read.report)
   })
+  return { parity, exitCode }
+}
+
+/**
+ * The exit Provino's timed runs are held to: the R6 read's candidate run's, said in a line. With no
+ * known exit (the read failed, or its run ended on a signal) they must exit 0, the plain rule, and
+ * the line says why.
+ */
+function provinoExitRule(exitCode: number | undefined, log: (line: string) => void): number {
+  if (exitCode === undefined) {
+    log(
+      "the exit code of this build's stored candidate run is not known, so provino jest's timed runs must exit 0",
+    )
+    return 0
+  }
+  log(
+    `provino jest's timed runs count when they exit ${exitCode}, the exit of this build's stored candidate run (the R6 read); any other exit voids the suite`,
+  )
+  return exitCode
 }
 
 /**
  * Measures one corpus suite: the subject (it must be installed), the sandbox probe (once per
  * command), the packed candidate (once per command) and the R6 read, then one held tree for every
  * timed run (`--showConfig` first, untimed, for the cache list), released afterwards whatever
- * happened. On a dry run there is no candidate and no read. The read is handed to `onParity` as
+ * happened. Provino's timed runs count when they exit as the read's candidate run did (exit 0 when
+ * that is not known). On a dry run there is no candidate and no read. The read is handed to `onParity` as
  * soon as it exists, so a suite whose runs then fail keeps it; a read that throws is an unavailable
  * parity, which fails the gate closed, and the runs still happen. A timed run may take the longer
  * of the command's `timeoutMs` and the subject's own run timeout (`HeldTree.timeoutMs`, what its
@@ -348,7 +376,10 @@ export async function measureCorpusSuite(
   },
 ): Promise<{
   readonly results: readonly BenchResult[]
-  /** This suite's Jest version as `jest@<suite>`, for the record's `machine.runners`. */
+  /**
+   * This suite's Jest version as `jest@<suite>` and, when Provino was timed, the exit its runs were
+   * held to as `provino-exit@<suite>`, for the record's `machine.runners`.
+   */
   readonly runners: Readonly<Record<string, string>>
 }> {
   const { run, dryRun, log } = context
@@ -356,9 +387,12 @@ export async function measureCorpusSuite(
   await run.host.requireInstalled(repo)
   for (const line of await run.probe()) log(`probe: ${line}`)
   let candidate: CandidateInstall | undefined
+  let provinoExitCode: number | undefined
   if (!dryRun) {
     candidate = await run.candidate()
-    context.onParity(await readCorpusParity(run, repo, subject, candidate, log))
+    const read = await readCorpusParity(run, repo, subject, candidate, log)
+    context.onParity(read.parity)
+    provinoExitCode = provinoExitRule(read.exitCode, log)
   }
   const held = await run.host.hold(repo, subject, candidate)
   try {
@@ -370,6 +404,7 @@ export async function measureCorpusSuite(
       configPath: subject.config[0],
       dryRun,
       repo: repo.id,
+      ...(provinoExitCode === undefined ? {} : { provinoExitCode }),
     })
     // R6 fixes 10 warm and 5 cold runs, so the defaults are used and no count is passed.
     const results = await runBench({
@@ -379,7 +414,15 @@ export async function measureCorpusSuite(
       ...(context.exec === undefined ? {} : { exec: context.exec }),
       onRun: context.onRun,
     })
-    return { results, runners: { [`jest@${name}`]: held.jest.version } }
+    return {
+      results,
+      runners: {
+        [`jest@${name}`]: held.jest.version,
+        ...(provinoExitCode === undefined
+          ? {}
+          : { [`provino-exit@${name}`]: String(provinoExitCode) }),
+      },
+    }
   } finally {
     await held.release()
   }

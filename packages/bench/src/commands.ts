@@ -1,5 +1,6 @@
+import { writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { basename, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { HarnessError, readRunEnvironment } from '@provino/harness'
 import type { BenchLabel, BenchResult, BenchTuning, NormalizedRun, RunRef } from '@provino/types'
 import { type CheckResult, checkRunner } from './check.ts'
@@ -113,17 +114,53 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`
 }
 
-// The progress line for each timed run, and the notes the runs raised (printed once, after).
+/**
+ * Where a failed run's output tail goes: beside the record `out`, named by the record, then the
+ * suite, the runner (with its tier), the phase (`warm-up`, `warm` or `cold`) and the run's number.
+ * @public
+ */
+export function failedRunLogPath(out: string, event: RunEvent): string {
+  const record = basename(out).replace(/\.json$/, '')
+  const runner = [event.subject.runner, event.subject.isolation]
+    .join('-')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+  return join(
+    dirname(out),
+    `${record}.${event.benchId}.${runner}.${event.phase}-${event.round}.log`,
+  )
+}
+
+// The progress line for each timed run, and the notes the runs raised (printed once, after). A run
+// that failed (an exit other than its subject's expected one) keeps its output tail in a file beside
+// the record, which its line names, so a one-off failure can be read afterwards.
 function progressReporter(
   io: CliIo,
   label: BenchLabel,
+  out: string,
 ): { readonly onRun: (event: RunEvent) => void; flush(): void } {
   const warnings = new Set<string>()
   return {
-    onRun: ({ benchId, subject, phase, round, rounds, outcome }) => {
+    onRun: (event) => {
+      const { benchId, subject, phase, round, rounds, outcome } = event
       for (const warning of outcome.warnings ?? []) warnings.add(warning)
+      let failed = ''
+      if (!event.ok) {
+        const expected = event.expectedExitCode === 0 ? '' : `expected ${event.expectedExitCode}; `
+        const path = failedRunLogPath(out, event)
+        try {
+          writeFileSync(
+            path,
+            outcome.outputTail === undefined
+              ? '(the run wrote no output)\n'
+              : `${outcome.outputTail}\n`,
+          )
+          failed = ` (${expected}output tail: ${path})`
+        } catch (error) {
+          failed = ` (${expected}its output tail could not be written to ${path}: ${errorMessage(error)})`
+        }
+      }
       io.err(
-        `[${label}] ${benchId} ${subjectName(subject)} ${phase} ${round}/${rounds}: ${outcome.wallMs.toFixed(0)} ms, exit ${outcome.exitCode}`,
+        `[${label}] ${benchId} ${subjectName(subject)} ${phase} ${round}/${rounds}: ${outcome.wallMs.toFixed(0)} ms, exit ${outcome.exitCode}${failed}`,
       )
     },
     flush: () => {
@@ -176,7 +213,7 @@ async function runCommand(
   )
   await generated(suite, io, paths.suitesRoot)
 
-  const progress = progressReporter(io, label)
+  const progress = progressReporter(io, label, out)
   const results = await runBench({
     benchId: suite.name,
     subjects: plans.map(toSubjectSpec),
@@ -301,7 +338,7 @@ async function killCheckCommand(
     deps.readParity ?? ((suite: SuiteSpec) => readRealParity(suite, io, paths, command.timeoutMs))
   const parity = new Map<string, StatusParity>()
   const results: BenchResult[] = []
-  const progress = progressReporter(io, label)
+  const progress = progressReporter(io, label, out)
   const recordParity = (suite: string, read: StatusParity): void => {
     parity.set(suite, read)
     for (const line of parityLines(read)) io.err(`[${label}] ${suite} ${line}`)

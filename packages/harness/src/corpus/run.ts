@@ -876,6 +876,12 @@ export interface HeldTree {
   readonly tree: string
   /** Where the runner runs: the subject's `cwd` in the clone. */
   readonly cwd: string
+  /**
+   * The held tree's own run directory (`runs/<subject>/bench`, which holds `HOME`): outside the
+   * clone, and one the isolation lets every run write, so a caller can have a run leave files there
+   * (a profile) and copy them out afterwards. Emptied when the tree is held; `release` leaves it.
+   */
+  readonly runDir: string
   /** The runner's whole environment (the sandbox's allowlist, as a reference run gets it). */
   readonly env: Readonly<Record<string, string>>
   /** How long one run may take as the subject's reference run would: its manifest's `timeoutMs`, else the default. */
@@ -1042,6 +1048,7 @@ export async function holdSubjectTree(
       subject: subject.id,
       tree: where.tree,
       cwd,
+      runDir: dir,
       env,
       timeoutMs: subjectTimeoutMs(subject),
       cloneMs: setUp.cloneMs,

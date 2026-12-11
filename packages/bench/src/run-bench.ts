@@ -71,6 +71,12 @@ export interface BenchSubjectSpec {
   readonly caches: readonly CacheDir[]
   /** Called with each run's process group as it starts (`ExecRequest.onGroup`). */
   readonly onGroup?: (pgid: number) => void
+  /**
+   * The exit code a run of this subject counts as passing with. Default 0. A corpus suite's Provino
+   * sets the exit of the stored candidate run of the same build, whose failures the parity read
+   * already explained; any other exit still fails the run.
+   */
+  readonly expectedExitCode?: number
 }
 
 /**
@@ -92,6 +98,10 @@ export interface RunEvent {
   readonly round: number
   readonly rounds: number
   readonly outcome: ExecOutcome
+  /** Whether the run exited as the subject must (`BenchSubjectSpec.expectedExitCode`). */
+  readonly ok: boolean
+  /** The exit code the run had to have. */
+  readonly expectedExitCode: number
 }
 
 /**
@@ -199,6 +209,7 @@ function summarize(
   subject: BenchSubject,
   cache: 'cold' | 'warm',
   outcomes: readonly ExecOutcome[],
+  expectedExitCode: number,
 ): BenchResult {
   const cpuUserMs = optionalNumber(outcomes, (o) => o.cpuUserMs, median)
   const cpuSysMs = optionalNumber(outcomes, (o) => o.cpuSysMs, median)
@@ -211,7 +222,7 @@ function summarize(
     ...(peakRssMb === undefined ? {} : { peakRssMb }),
     ...(cpuUserMs === undefined ? {} : { cpuUserMs }),
     ...(cpuSysMs === undefined ? {} : { cpuSysMs }),
-    ok: outcomes.every((outcome) => outcome.exitCode === 0),
+    ok: outcomes.every((outcome) => outcome.exitCode === expectedExitCode),
   }
 }
 
@@ -237,7 +248,7 @@ export async function clearCache(path: string): Promise<void> {
  * rounds with the subjects interleaved (A B A B ...) and their caches kept; then `coldRuns` rounds
  * interleaved, where each subject's cache dirs are deleted right before its own run. Every timed
  * run is kept, whether it passed or not: nothing is dropped or re-run, and `ok` is false if any
- * timed run exited non-zero. A run that can't be started (`BENCH_EXEC_FAILED`) is kept as a failed
+ * timed run exited with another code than the subject's `expectedExitCode` (0 unless it says). A run that can't be started (`BENCH_EXEC_FAILED`) is kept as a failed
  * run with exit `SPAWN_FAILED_EXIT_CODE` and a warning, and a run that outlasts `timeoutMs` is
  * killed and kept as exit 124, so one bad run never costs the session. A cache dir that can't be
  * deleted does throw (`BENCH_CACHE_CLEAR_FAILED`): the cold run after it would not be cold.
@@ -251,7 +262,7 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
   const cold = spec.subjects.map((): ExecOutcome[] => [])
 
   const run = async (
-    { subject, caches: _caches, ...request }: BenchSubjectSpec,
+    { subject, caches: _caches, expectedExitCode = 0, ...request }: BenchSubjectSpec,
     phase: RunPhase,
     round: number,
     rounds: number,
@@ -269,7 +280,16 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
         warnings: [`${error.message}${reason}`],
       }
     }
-    spec.onRun?.({ benchId: spec.benchId, subject, phase, round, rounds, outcome })
+    spec.onRun?.({
+      benchId: spec.benchId,
+      subject,
+      phase,
+      round,
+      rounds,
+      outcome,
+      ok: outcome.exitCode === expectedExitCode,
+      expectedExitCode,
+    })
     return outcome
   }
 
@@ -288,8 +308,8 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
     }
   }
 
-  return spec.subjects.flatMap(({ subject }, index) => [
-    summarize(spec.benchId, subject, 'warm', warm[index] ?? []),
-    summarize(spec.benchId, subject, 'cold', cold[index] ?? []),
+  return spec.subjects.flatMap(({ subject, expectedExitCode = 0 }, index) => [
+    summarize(spec.benchId, subject, 'warm', warm[index] ?? [], expectedExitCode),
+    summarize(spec.benchId, subject, 'cold', cold[index] ?? [], expectedExitCode),
   ])
 }

@@ -176,22 +176,44 @@ describe('the console figure of a candidate read', () => {
 })
 
 describe('readCandidate, the R6 read of one subject', () => {
-  const meta = (installKey: string): RunMeta =>
-    makeRunMeta({ subject: SUBJECT, runner: 'provino', runnerVersion: '0.1.0', installKey })
+  const meta = (installKey: string, exitCode: number | null = 0): RunMeta =>
+    makeRunMeta({
+      subject: SUBJECT,
+      runner: 'provino',
+      runnerVersion: '0.1.0',
+      installKey,
+      exitCode,
+    })
   const files = [makeFile('a.test.js', [makeTest('a.test.js', ['t'])])]
 
-  async function setUp(options: { reference?: boolean; flaky?: boolean; candidateKey?: string }) {
+  async function setUp(options: {
+    reference?: boolean
+    flaky?: boolean
+    candidateKey?: string
+    /** The stored candidate run's exit code; `null` writes a meta.json that records none. */
+    storedExit?: number | null
+    /** The exit code of a candidate run made now. */
+    ranExit?: number
+  }) {
     const work = await tempDir('r6-candidate')
     const corpusDir = await tempDir('r6-candidate-corpus')
     const repo = makeRepo()
     const paths = repoPaths(work, repo)
     if (options.flaky !== false) await writeSubjectFlaky(SUBJECT, [], { workRoot: work, corpusDir })
-    const put = async (file: string, run: NormalizedRun, key?: string) => {
+    const put = async (
+      file: string,
+      run: NormalizedRun,
+      key?: string,
+      exitCode?: number | null,
+    ) => {
       await mkdir(path.dirname(file), { recursive: true })
       await writeFile(file, JSON.stringify(run))
+      const written: Record<string, unknown> | undefined =
+        key === undefined ? undefined : { ...meta(key, exitCode ?? 0) }
+      if (written !== undefined && exitCode === null) delete written.exitCode
       await writeFile(
         path.join(path.dirname(file), 'meta.json'),
-        key === undefined ? '{}' : JSON.stringify(meta(key)),
+        written === undefined ? '{}' : JSON.stringify(written),
       )
     }
     if (options.reference !== false) await put(runFile(paths, SUBJECT, 1), makeRun(files))
@@ -200,6 +222,7 @@ describe('readCandidate, the R6 read of one subject', () => {
         runFile(paths, SUBJECT, 1, 'provino'),
         makeRun(files, { runner: 'provino:jest' }),
         options.candidateKey,
+        options.storedExit,
       )
     }
     const runs: number[] = []
@@ -216,8 +239,9 @@ describe('readCandidate, the R6 read of one subject', () => {
             runFile(paths, SUBJECT, n, 'provino'),
             makeRun(files, { runner: 'provino:jest' }),
             'k1',
+            options.ranExit ?? 0,
           )
-          return meta('k1')
+          return meta('k1', options.ranExit ?? 0)
         },
       })
     return { read, runs }
@@ -230,6 +254,21 @@ describe('readCandidate, the R6 read of one subject', () => {
     expect(result.ran).toBe(false)
     expect(result.report.counts.statusMatched).toBe(1)
     expect(result.report.counts.comparedTests).toBe(1)
+  })
+
+  test("says the kept run's exit code, which a timed run of the same build is held to", async () => {
+    const { read, runs } = await setUp({ candidateKey: 'k1', storedExit: 1 })
+    const result = await read()
+    expect(runs).toEqual([])
+    expect(result.exitCode).toBe(1)
+  })
+
+  test('runs the candidate again when its stored run records no exit code, and says the new one', async () => {
+    const { read, runs } = await setUp({ candidateKey: 'k1', storedExit: null, ranExit: 1 })
+    const result = await read()
+    expect(runs).toEqual([1])
+    expect(result.ran).toBe(true)
+    expect(result.exitCode).toBe(1)
   })
 
   test('runs the candidate again when its run is from another install or missing', async () => {

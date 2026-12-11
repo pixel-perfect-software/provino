@@ -9,6 +9,8 @@ import {
   exitCodeOf,
   isTimerMs,
   MAX_RUN_TIMEOUT_MS,
+  OUTPUT_TAIL_LINES,
+  outputTail,
   parseTimes,
 } from './exec.ts'
 import { hasCode } from './internal/guards.ts'
@@ -159,6 +161,36 @@ test('onGroup hears the process group of every run as it starts', async () => {
   assert.equal(outcome.exitCode, 0)
   assert.equal(groups.length, 1)
   assert.ok(Number.isInteger(groups[0]) && (groups[0] ?? 0) > 0)
+})
+
+test("the default exec keeps the last lines of a run's stdout and stderr together, and nothing for a silent run", async () => {
+  const program = `for (let i = 1; i <= ${OUTPUT_TAIL_LINES + 50}; i++) console.log('line ' + i); console.error('to stderr'); process.exit(3)`
+  const failed = await execProcess({
+    argv: [process.execPath, '-e', program],
+    cwd: process.cwd(),
+    env: {},
+  })
+  assert.equal(failed.exitCode, 3)
+  const lines = failed.outputTail?.split('\n') ?? []
+  assert.equal(lines.length, OUTPUT_TAIL_LINES)
+  assert.ok(lines.includes('to stderr'))
+  assert.ok(lines.includes(`line ${OUTPUT_TAIL_LINES + 50}`))
+  assert.ok(!lines.includes('line 1'))
+  const silent = await execProcess({
+    argv: [process.execPath, '-e', ''],
+    cwd: process.cwd(),
+    env: {},
+  })
+  assert.equal(silent.outputTail, undefined)
+})
+
+test('an output tail is bounded in lines and in characters while it is written', () => {
+  const tail = outputTail(3, 30)
+  for (let i = 1; i <= 10; i++) tail.add(`line ${i}\n`)
+  assert.equal(tail.text(), 'line 8\nline 9\nline 10')
+  const long = outputTail(5, 10)
+  long.add('x'.repeat(1000))
+  assert.equal(long.text(), 'x'.repeat(10))
 })
 
 test('a command that is not found exits non-zero rather than throwing', async () => {
