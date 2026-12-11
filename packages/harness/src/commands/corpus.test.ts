@@ -745,6 +745,26 @@ test('--candidate provino installs the packed Provino once per command, before a
   )
 })
 
+test('candidate packs and installs Provino alone, runs nothing, and fails when the install cannot be made', async () => {
+  const h = await setupRead()
+  const prepared: string[] = []
+  h.env.prepareCandidate = async (workRoot) => {
+    prepared.push(workRoot)
+    return FAKE_INSTALL
+  }
+  assert.equal(await h.run('candidate'), 0, text(h.err))
+  expect(prepared).toEqual([h.work])
+  expect(h.started).toEqual([])
+  expect(text(h.out)).toContain(
+    `provino 0.1.0, packed from this checkout, in ${FAKE_INSTALL.dir} (install key ${FAKE_INSTALL.key})`,
+  )
+  h.env.prepareCandidate = async () => {
+    throw new HarnessError('HARNESS_CORPUS_RUN_FAILED', 'provino has no dist: run pnpm build first')
+  }
+  assert.equal(await h.run('candidate'), 1)
+  expect(text(h.err)).toContain('run pnpm build first')
+})
+
 test('--candidate provino stops before any run when the packed install cannot be made', async () => {
   const h = await setupRead()
   assert.equal(await h.run('run', REPO), 0)

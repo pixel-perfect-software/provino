@@ -100,6 +100,7 @@ export type CorpusAction =
   | 'install'
   | 'lock'
   | 'probe'
+  | 'candidate'
   | 'run'
   | 'flaky'
   | 'self-diff'
@@ -113,7 +114,7 @@ export type CorpusAction =
 export interface CorpusCommand {
   readonly command: 'corpus'
   readonly action: CorpusAction
-  /** Which repositories (`probe` takes none). */
+  /** Which repositories (`probe` and `candidate` take none). */
   readonly selection: CorpusSelection
   /** `fetch`: check the tarball and its contents; extract nothing. */
   readonly verifyOnly: boolean
@@ -201,6 +202,10 @@ export const USAGE: string = `Usage: provino-harness <command> [options]
                 --before=<pinned commit's date>; needs the extracted tree, runs no package code.
            probe                       (Tyler's terminal) Prove the sandbox: a TCP connect, a DNS
                 lookup, an HTTPS fetch and a read under ~/.ssh must all fail; loopback must work.
+           candidate                   Pack this checkout's build (run pnpm build first) and install
+                it under the work dir as run --candidate and the kill-check do, reusing an install of
+                the same tarballs; runs no repository's code. The install may reach the registry,
+                so a container with no network gets it from this step, run where it has one.
            run [--runs 3] [--force] [--keep-tree] [--candidate provino]
                                        (Tyler's terminal) Reference runs of each subject in fresh
                 clones inside the sandbox; the probe runs first, before every repository.
@@ -422,6 +427,7 @@ const CORPUS_ACTIONS: readonly CorpusAction[] = [
   'install',
   'lock',
   'probe',
+  'candidate',
   'run',
   'flaky',
   'self-diff',
@@ -454,10 +460,11 @@ function parseCorpus(argv: readonly string[]): CorpusCommand {
   }
   const chosen = [values.pilot, values.all, ids.length > 0].filter(Boolean).length
   if (chosen > 1) throw usage('name repositories, or --pilot, or --all: not a mix')
-  if (action !== 'probe' && chosen === 0) {
+  const noRepositories = action === 'probe' || action === 'candidate'
+  if (!noRepositories && chosen === 0) {
     throw usage(`corpus ${action} needs repository ids, --pilot or --all`)
   }
-  if (action === 'probe' && chosen > 0) throw usage('corpus probe takes no repositories')
+  if (noRepositories && chosen > 0) throw usage(`corpus ${action} takes no repositories`)
   const selection: CorpusSelection = values.all
     ? { kind: 'all' }
     : values.pilot

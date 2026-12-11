@@ -38,6 +38,7 @@ test('repository ids select by name; probe takes none', () => {
     ids: ['swr', 'mobx'],
   })
   assert.equal(corpus('probe').action, 'probe')
+  assert.equal(corpus('candidate').action, 'candidate')
 })
 
 test('install --offline and gate --out', () => {
@@ -53,6 +54,8 @@ test('a command line that names nothing, or too much, or a flag for another acti
   usage('fetch', '--all', '--pilot')
   usage('fetch', '--pilot', 'swr')
   usage('probe', '--all')
+  usage('candidate', 'swr')
+  usage('candidate', '--candidate', 'provino')
   usage('fetch', '--all', '--offline')
   usage('install', '--all', '--verify-only')
   usage('run', '--pilot', '--runs', '1')

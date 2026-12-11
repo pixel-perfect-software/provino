@@ -670,6 +670,13 @@ export async function corpusCommand(
       return 0
     }
     if (command.action === 'pin') return await pin(command, io, env)
+    if (command.action === 'candidate') {
+      const install = await env.prepareCandidate(env.workRoot, env.deps)
+      io.out(
+        `${install.reused ? 'reuse' : 'installed'} provino ${install.version}, packed from this checkout, in ${install.dir} (install key ${install.key})\n`,
+      )
+      return 0
+    }
     const manifest: CorpusManifest = await readCorpusManifest(env.manifestPath)
     const repos = selectRepos(manifest, command.selection)
     // `lock` is what makes a committed lockfile, so it is the one action that runs without it.
