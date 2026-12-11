@@ -1,5 +1,5 @@
 {
-  "description": "Jest 30.5.2 in band (`-i`), one file: `toEqual` and `toStrictEqual` of two Errors made in the test's own context, one with extra own enumerable properties (`digest`, `environmentName`, `name`): Jest compares Errors by message alone, so they are equal, and an Error with another message is not. `error-equality.txt` holds each check's outcome. The test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "description": "Jest 30.5.2 in band (`-i`), one file: `toEqual` and `toStrictEqual` of two Errors made in the test's own context, one with extra own enumerable properties (`code`, `detail`, `name`): Jest compares Errors by message alone, so they are equal, and an Error with another message is not. `error-equality.txt` holds each check's outcome. The test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
   "runners": ["jest"],
   "jestEsm": true,
   "config": {

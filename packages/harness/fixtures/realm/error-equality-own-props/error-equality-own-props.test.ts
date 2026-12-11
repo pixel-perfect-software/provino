@@ -24,8 +24,8 @@ const throws = (fn: () => void): boolean => {
 
 test('compares Errors by message, whatever their own properties (error-equality.txt)', () => {
   const received = Object.assign(new Error('boom'), {
-    digest: 'test-error-digest',
-    environmentName: 'Server',
+    code: 'E_TEST',
+    detail: 'extra',
     name: 'Error',
   })
   const expected = new Error('boom')

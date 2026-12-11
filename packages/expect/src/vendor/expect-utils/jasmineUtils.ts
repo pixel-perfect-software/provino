@@ -26,9 +26,17 @@ import type {Tester, TesterContext} from './types.ts';
 
 // provino: at the `realm` tier a test file's values are made of the file's own built-ins, but this
 // copy runs in the worker's realm (Jest evaluates expect-utils in the file's), so `instanceof Error`
-// is false for a file's Error. `useRealmReader` hands the file's realm; each check then also asks it.
-// A worker's value passes as before; with no reader (native, Vitest) nothing changes.
+// would be false for a file's Error and true for a worker's. `useRealmReader` hands the file's realm and
+// `realmIntrinsic` returns the constructor each intrinsic check tests against: the FILE realm's when
+// there is one, else the worker's, exactly as upstream (native, Vitest and the registry tier).
 export type RealmIntrinsics = object;
+
+type Intrinsics = {
+  Date: DateConstructor;
+  Error: ErrorConstructor;
+  Map: MapConstructor;
+  Set: SetConstructor;
+};
 
 let realmReader: (() => RealmIntrinsics | null) | undefined;
 
@@ -39,19 +47,16 @@ export function useRealmReader(
   realmReader = read;
 }
 
-type RealmClassName = 'Date' | 'Error' | 'Map' | 'Set';
-
-/** `value instanceof <name>`: of the worker's built-in, else of the file realm's. */
-export function isRealmInstance(value: unknown, name: RealmClassName): boolean {
-  if (value instanceof (globalThis[name] as abstract new () => unknown)) {
-    return true;
-  }
-  const realm = realmReader?.();
-  if (realm == null) {
-    return false;
-  }
-  const other = (realm as Partial<Record<RealmClassName, unknown>>)[name];
-  return typeof other === 'function' && value instanceof other;
+/** The built-in `name` to test `instanceof` against: the file realm's when there is one, else the worker's. */
+export function realmIntrinsic<K extends keyof Intrinsics>(
+  name: K,
+): Intrinsics[K] {
+  const other = (realmReader?.() as Partial<Intrinsics> | null | undefined)?.[
+    name
+  ];
+  return typeof other === 'function'
+    ? (other as Intrinsics[K])
+    : (globalThis[name] as Intrinsics[K]);
 }
 
 export type EqualsFunction = (
@@ -113,8 +118,9 @@ function eq(
     }
   }
 
-  // provino: realm-aware (see `useRealmReader`)
-  if (isRealmInstance(a, 'Error') && isRealmInstance(b, 'Error')) {
+  // provino: the file realm's Error when there is one (see `realmIntrinsic`)
+  const ErrorClass = realmIntrinsic('Error');
+  if (a instanceof ErrorClass && b instanceof ErrorClass) {
     return a.message === b.message;
   }
 

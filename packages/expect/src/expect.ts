@@ -200,8 +200,9 @@ export function createExpect(options: CreateExpectOptions): ExpectStatic {
   const realmOf = options.realm
   /** Each file realm's class (named as `OwnError` is), `Error` and `Object.prototype`. */
   const realms = realmOf === undefined ? undefined : realmFailures(OwnError.name)
-  // The vendored equality asks the file's realm too (its `instanceof Error` and the like).
-  if (realmOf !== undefined) useRealmReader(realmOf)
+  // The vendored equality tests the file's realm's built-ins when there is one (its `instanceof Error`
+  // and the like). Set always: `undefined` clears a reader an earlier `createExpect` left installed.
+  useRealmReader(realmOf)
   /** A failure's error in the worker's realm. */
   const ownError = (message?: string): MatcherResultError => new OwnError(message)
   /** The file's realm, `null` when it has none of its own: one read per failure or capture. */
