@@ -7,7 +7,7 @@
 
 /* eslint-disable unicorn/consistent-function-scoping */
 
-import {equals, iterableEquality} from '@jest/expect-utils';
+import {equals, iterableEquality} from './expectUtils.ts';
 import {isPrimitive} from '@jest/get-type';
 import {getType, isInstanceOf} from '../file-realm.ts'; // provino: realm tier (patch 8)
 import type {MatcherHintOptions} from 'jest-matcher-utils';

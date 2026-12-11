@@ -6,7 +6,7 @@
  *
  */
 
-import {isError} from '@jest/expect-utils';
+import {isError} from './expectUtils.ts';
 import {isInstanceOf} from '../file-realm.ts'; // provino: realm tier (patch 8)
 import type {MatcherHintOptions} from 'jest-matcher-utils';
 import {

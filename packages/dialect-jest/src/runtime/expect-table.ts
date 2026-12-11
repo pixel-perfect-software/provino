@@ -6,8 +6,7 @@
 // Jest 30.5 throws V8's `expect(...).toBeCalled is not a function`. The four snapshot matchers are
 // `@provino/expect`'s (T7.10): they run over the file's snapshot state, whose printer and words are
 // this dialect's (`snapshot-printer.ts`).
-import { iterableEquality, subsetEquality } from '@jest/expect-utils'
-import { snapshotMatchers } from '@provino/expect'
+import { iterableEquality, snapshotMatchers, subsetEquality } from '@provino/expect'
 import type { ExpectTable } from '@provino/types'
 import { jest29AliasMatchers, jest29AliasPromiseMatchers } from './jest29-aliases.ts'
 import {
