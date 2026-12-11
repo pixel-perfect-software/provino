@@ -1,4 +1,6 @@
-import { constants } from 'node:os'
+import { type FileHandle, mkdtemp, open, rm } from 'node:fs/promises'
+import { constants, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { Readable } from 'node:stream'
 import { type GroupExit, type ProcessResult, runProcess, spawnInGroup } from '@provino/harness'
@@ -37,7 +39,7 @@ export const TAIL_CHARS = 6000
  */
 export const OUTPUT_TAIL_LINES = 200
 
-/** The most characters of output kept while a run goes, so a chatty run never grows the bench. */
+/** The most bytes of a run's output read back from its end, so a chatty run never grows the bench. */
 const OUTPUT_TAIL_CHARS = 64 * 1024
 
 /**
@@ -89,7 +91,8 @@ export interface ExecOutcome {
   readonly warnings?: readonly string[]
   /**
    * The last `OUTPUT_TAIL_LINES` lines of the run's stdout and stderr together, in the order they
-   * arrived, so a failed run can be diagnosed. Absent when the run wrote nothing.
+   * were written, so a failed run can be diagnosed and its summary line read. Absent when the run
+   * wrote nothing.
    */
   readonly outputTail?: string
 }
@@ -136,42 +139,56 @@ export function parseTimes(
 }
 
 /**
- * Keeps the end of what one or more streams write: at most `maxChars` while they write, then the
- * last `maxLines` lines of that.
+ * The last `maxLines` lines of `text` (a trailing newline is no line of its own).
  * @public
  */
-export function outputTail(
-  maxLines: number = OUTPUT_TAIL_LINES,
-  maxChars: number = OUTPUT_TAIL_CHARS,
-): { add(chunk: string): void; text(): string } {
-  let kept = ''
-  return {
-    add(chunk) {
-      kept += chunk
-      if (kept.length > maxChars * 2) kept = kept.slice(-maxChars)
-    },
-    text() {
-      const lines = kept.slice(-maxChars).split('\n')
-      if (lines.at(-1) === '') lines.pop()
-      return lines.slice(-maxLines).join('\n')
-    },
-  }
+export function lastLines(text: string, maxLines: number = OUTPUT_TAIL_LINES): string {
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  return lines.slice(-maxLines).join('\n')
 }
 
-/** How long a run's output pipes may stay open after its process group is gone. */
-const PIPE_GRACE_MS = 500
-
-// Reads a run's output into `tail` until the stream ends; `stop` gives up on one a stray process
-// outside the group still holds open.
-function collect(stream: unknown, tail: ReturnType<typeof outputTail>): Promise<void> {
-  if (!(stream instanceof Readable)) return Promise.resolve()
-  stream.setEncoding('utf8')
-  return new Promise((done) => {
-    stream.on('data', (chunk: string) => tail.add(chunk))
-    stream.on('close', () => done())
-    stream.on('end', () => done())
-    stream.on('error', () => done())
-  })
+/**
+ * Where a timed run's stdout and stderr go: one file, given to the child as both fds, so nothing
+ * is read or decoded while the run is timed. `tail` reads the end of it after the run (the last
+ * `OUTPUT_TAIL_CHARS` bytes, cut to whole lines, then `OUTPUT_TAIL_LINES` of them), and `dispose`
+ * closes and removes it.
+ */
+async function openCapture(): Promise<{
+  readonly fd: number
+  tail(): Promise<string>
+  dispose(): Promise<void>
+}> {
+  const dir = await mkdtemp(join(tmpdir(), 'provino-bench-out-'))
+  const path = join(dir, 'output')
+  let handle: FileHandle
+  try {
+    handle = await open(path, 'w+')
+  } catch (error) {
+    await rm(dir, { recursive: true, force: true })
+    throw error
+  }
+  let closed = false
+  return {
+    fd: handle.fd,
+    async tail() {
+      const { size } = await handle.stat()
+      const start = Math.max(0, size - OUTPUT_TAIL_CHARS)
+      const buffer = Buffer.alloc(size - start)
+      await handle.read(buffer, 0, buffer.length, start)
+      let text = buffer.toString('utf8')
+      // A read that starts inside the file starts inside a line: that partial line goes.
+      if (start > 0) text = text.slice(text.indexOf('\n') + 1)
+      return lastLines(text)
+    },
+    async dispose() {
+      if (!closed) {
+        closed = true
+        await handle.close().catch(() => undefined)
+      }
+      await rm(dir, { recursive: true, force: true })
+    },
+  }
 }
 
 async function readAll(stream: unknown): Promise<string> {
@@ -190,6 +207,17 @@ async function readAll(stream: unknown): Promise<string> {
 export function exitCodeOf(code: number | null, signal: NodeJS.Signals | null): number {
   if (code !== null) return code
   return 128 + (signal === null ? 1 : (constants.signals[signal] ?? 0))
+}
+
+/**
+ * The exit code to report for a finished `runPlanned` process: `TIMEOUT_EXIT_CODE` when it was
+ * killed for its time, else `exitCodeOf`.
+ * @public
+ */
+export function processExitCode(
+  result: Pick<ProcessResult, 'exitCode' | 'signal' | 'timedOut'>,
+): number {
+  return result.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(result.exitCode, result.signal)
 }
 
 /**
@@ -225,8 +253,8 @@ export function describeDuration(ms: number): string {
 /**
  * Runs the request under a POSIX `sh` wrapper and measures it: wall time from `performance.now()`
  * around the process, user and system CPU from the `times` builtin (written to a spare fd), and
- * peak tree RSS from a 25 ms sampler. Its stdout and stderr are read, and only their last
- * `OUTPUT_TAIL_LINES` lines kept (`outputTail`). Measurements that can't be taken are
+ * peak tree RSS from a 25 ms sampler. Its stdout and stderr both go to one temp file, read after
+ * the run for its last `OUTPUT_TAIL_LINES` lines and removed. Measurements that can't be taken are
  * left out and named in `warnings`; the process still runs. Not supported on Windows.
  *
  * The command runs in its own process group (`spawnInGroup`). A run that outlasts `timeoutMs` gets
@@ -244,41 +272,40 @@ export const execProcess: ExecProcess = async (request) => {
   checkMs(timeoutMs, 'timeoutMs', 1)
   if (request.killGraceMs !== undefined) checkMs(request.killGraceMs, 'killGraceMs', 0)
 
-  const startedAt = performance.now()
-  const { child, exited } = spawnInGroup('/bin/sh', ['-c', TIMES_WRAPPER, 'sh', ...request.argv], {
-    cwd: request.cwd,
-    env: request.envOnly === true ? request.env : { ...process.env, ...request.env },
-    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
-    timeoutMs,
-    ...(request.killGraceMs === undefined ? {} : { killGraceMs: request.killGraceMs }),
-  })
-  if (child.pid !== undefined) request.onGroup?.(child.pid)
-  const sampler = child.pid === undefined ? undefined : startRssSampler(child.pid)
-  // Both runners' output is read the same way, so the ratio holds what reading it costs.
-  const tail = outputTail()
-  const output = Promise.all([collect(child.stdout, tail), collect(child.stderr, tail)])
-
+  // The output file is made before the clock starts and read after the run: the child writes it
+  // directly, so the timed window holds no reading or decoding of either runner's output.
+  const capture = await openCapture()
   let measured: [GroupExit, string]
+  let sampler: ReturnType<typeof startRssSampler> | undefined
+  let text: string
+  let startedAt: number
   try {
-    measured = await Promise.all([exited, readAll(child.stdio[3])])
-  } catch (cause) {
-    await sampler?.stop()
-    child.stdout?.destroy()
-    child.stderr?.destroy()
-    throw new BenchError('BENCH_EXEC_FAILED', `could not run ${request.argv.join(' ')}`, { cause })
+    startedAt = performance.now()
+    const { child, exited } = spawnInGroup(
+      '/bin/sh',
+      ['-c', TIMES_WRAPPER, 'sh', ...request.argv],
+      {
+        cwd: request.cwd,
+        env: request.envOnly === true ? request.env : { ...process.env, ...request.env },
+        stdio: ['ignore', capture.fd, capture.fd, 'pipe'],
+        timeoutMs,
+        ...(request.killGraceMs === undefined ? {} : { killGraceMs: request.killGraceMs }),
+      },
+    )
+    if (child.pid !== undefined) request.onGroup?.(child.pid)
+    sampler = child.pid === undefined ? undefined : startRssSampler(child.pid)
+    try {
+      measured = await Promise.all([exited, readAll(child.stdio[3])])
+    } catch (cause) {
+      await sampler?.stop()
+      throw new BenchError('BENCH_EXEC_FAILED', `could not run ${request.argv.join(' ')}`, {
+        cause,
+      })
+    }
+    text = await capture.tail()
+  } finally {
+    await capture.dispose()
   }
-  // The group is gone, so the pipes close at once unless a process outside it holds them.
-  let grace: ReturnType<typeof setTimeout> | undefined
-  await Promise.race([
-    output,
-    new Promise<void>((done) => {
-      grace = setTimeout(done, PIPE_GRACE_MS)
-    }),
-  ])
-  clearTimeout(grace)
-  child.stdout?.destroy()
-  child.stderr?.destroy()
-  const text = tail.text()
   const rss = await sampler?.stop()
   const [exit, timesText] = measured
   const shellExitCode = exitCodeOf(exit.exitCode, exit.signal)

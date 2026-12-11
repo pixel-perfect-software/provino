@@ -211,6 +211,7 @@ export function assertBenchRecord(value: unknown): asserts value is BenchRecord 
         'cpuSysMs',
         'instructions',
         'ok',
+        'expectedExit',
       ],
       where,
     )
@@ -219,6 +220,15 @@ export function assertBenchRecord(value: unknown): asserts value is BenchRecord 
     bool(result, 'ok', where)
     for (const key of ['peakRssMb', 'cpuUserMs', 'cpuSysMs', 'instructions']) {
       num(result, key, where, true)
+    }
+    if (result.expectedExit !== undefined) {
+      const expected = object(result.expectedExit, `${where}.expectedExit`)
+      noExtra(expected, ['exitCode', 'tests'], `${where}.expectedExit`)
+      num(expected, 'exitCode', `${where}.expectedExit`)
+      const tests = object(expected.tests, `${where}.expectedExit.tests`)
+      noExtra(tests, ['total', 'failed'], `${where}.expectedExit.tests`)
+      num(tests, 'total', `${where}.expectedExit.tests`)
+      num(tests, 'failed', `${where}.expectedExit.tests`)
     }
 
     const subject = object(result.subject, `${where}.subject`)

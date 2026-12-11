@@ -114,12 +114,9 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`
 }
 
-/**
- * Where a failed run's output tail goes: beside the record `out`, named by the record, then the
- * suite, the runner (with its tier), the phase (`warm-up`, `warm` or `cold`) and the run's number.
- * @public
- */
-export function failedRunLogPath(out: string, event: RunEvent): string {
+// Where a failed run's output tail goes: beside the record `out`, named by the record, then the
+// suite, the runner (with its tier), the phase (`warm-up`, `warm` or `cold`) and the run's number.
+function failedRunLogPath(out: string, event: RunEvent): string {
   const record = basename(out).replace(/\.json$/, '')
   const runner = [event.subject.runner, event.subject.isolation]
     .join('-')
@@ -130,9 +127,28 @@ export function failedRunLogPath(out: string, event: RunEvent): string {
   )
 }
 
+// Writes a failed run's output tail beside the record and says where, or why it could not.
+function keepFailedRunLog(out: string, event: RunEvent): string {
+  const path = failedRunLogPath(out, event)
+  const tail = event.outcome.outputTail
+  try {
+    writeFileSync(path, tail === undefined ? '(the run wrote no output)\n' : `${tail}\n`)
+    return `output tail: ${path}`
+  } catch (error) {
+    return `its output tail could not be written to ${path}: ${errorMessage(error)}`
+  }
+}
+
+// What a failed run was held to, when it could pass other than by exiting 0.
+function expectedText(event: RunEvent): string {
+  const expected = event.expectedExit
+  if (expected === undefined || expected.exitCode === 0) return ''
+  return `expected exit 0, or ${expected.exitCode} with ${expected.tests.failed} failed of ${expected.tests.total} tests; `
+}
+
 // The progress line for each timed run, and the notes the runs raised (printed once, after). A run
-// that failed (an exit other than its subject's expected one) keeps its output tail in a file beside
-// the record, which its line names, so a one-off failure can be read afterwards.
+// that failed (`RunEvent.ok`) keeps its output tail in a file beside the record, which its line
+// names, so a one-off failure can be read afterwards.
 function progressReporter(
   io: CliIo,
   label: BenchLabel,
@@ -143,22 +159,7 @@ function progressReporter(
     onRun: (event) => {
       const { benchId, subject, phase, round, rounds, outcome } = event
       for (const warning of outcome.warnings ?? []) warnings.add(warning)
-      let failed = ''
-      if (!event.ok) {
-        const expected = event.expectedExitCode === 0 ? '' : `expected ${event.expectedExitCode}; `
-        const path = failedRunLogPath(out, event)
-        try {
-          writeFileSync(
-            path,
-            outcome.outputTail === undefined
-              ? '(the run wrote no output)\n'
-              : `${outcome.outputTail}\n`,
-          )
-          failed = ` (${expected}output tail: ${path})`
-        } catch (error) {
-          failed = ` (${expected}its output tail could not be written to ${path}: ${errorMessage(error)})`
-        }
-      }
+      const failed = event.ok ? '' : ` (${expectedText(event)}${keepFailedRunLog(out, event)})`
       io.err(
         `[${label}] ${benchId} ${subjectName(subject)} ${phase} ${round}/${rounds}: ${outcome.wallMs.toFixed(0)} ms, exit ${outcome.exitCode}${failed}`,
       )

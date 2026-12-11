@@ -1,6 +1,8 @@
 import type {
+  BenchExpectedExit,
   BenchLabel,
   BenchRecord,
+  BenchResult,
   BenchTuning,
   HarnessEvent,
   IsolationMode,
@@ -48,6 +50,16 @@ void ci
 expectTypeOf<BenchRecord['machine']['tuning']>().toEqualTypeOf<BenchTuning | undefined>()
 expectTypeOf<BenchTuning['turbo']>().toEqualTypeOf<'off' | 'on' | 'unknown'>()
 expectTypeOf<BenchTuning['smt']>().toEqualTypeOf<'off' | 'on' | 'unsupported' | 'unknown'>()
+
+// The exit a result's runs were held to besides 0 is typed on the result, not a runner version.
+expectTypeOf<BenchResult['expectedExit']>().toEqualTypeOf<BenchExpectedExit | undefined>()
+expectTypeOf<BenchExpectedExit['tests']>().toEqualTypeOf<{
+  readonly total: number
+  readonly failed: number
+}>()
+// @ts-expect-error an expected exit needs the stored run's test counts, not only its code
+const codeOnly: BenchExpectedExit = { exitCode: 1 }
+void codeOnly
 // @ts-expect-error turbo is off, on or unknown
 const turbo: BenchTuning['turbo'] = 'disabled'
 void turbo

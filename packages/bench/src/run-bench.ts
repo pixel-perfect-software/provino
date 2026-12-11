@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, parse, relative, resolve, sep } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import type { BenchResult, BenchSubject } from '@provino/types'
+import type { BenchExpectedExit, BenchResult, BenchSubject } from '@provino/types'
 import { BenchError } from './errors.ts'
 import {
   checkMs,
@@ -72,11 +72,11 @@ export interface BenchSubjectSpec {
   /** Called with each run's process group as it starts (`ExecRequest.onGroup`). */
   readonly onGroup?: (pgid: number) => void
   /**
-   * The exit code a run of this subject counts as passing with. Default 0. A corpus suite's Provino
-   * sets the exit of the stored candidate run of the same build, whose failures the parity read
-   * already explained; any other exit still fails the run.
+   * What a run that does not exit 0 may still pass by matching (`passed`): a corpus suite's
+   * Provino sets the stored candidate run of the same build, whose failures the parity read already
+   * explained. Absent: a run passes only by exiting 0.
    */
-  readonly expectedExitCode?: number
+  readonly expectedExit?: BenchExpectedExit
 }
 
 /**
@@ -98,10 +98,10 @@ export interface RunEvent {
   readonly round: number
   readonly rounds: number
   readonly outcome: ExecOutcome
-  /** Whether the run exited as the subject must (`BenchSubjectSpec.expectedExitCode`). */
+  /** Whether the run passed (`passed` with the subject's `expectedExit`). */
   readonly ok: boolean
-  /** The exit code the run had to have. */
-  readonly expectedExitCode: number
+  /** What else the run could have matched besides exit 0, when the subject sets it. */
+  readonly expectedExit: BenchExpectedExit | undefined
 }
 
 /**
@@ -124,6 +124,68 @@ export interface BenchSpec {
   /** The process runner. Default `execProcess`; tests pass a fake. */
   readonly exec?: ExecProcess
   readonly onRun?: (event: RunEvent) => void
+}
+
+/**
+ * The total and failed test counts of the last Jest-format `Tests:` summary line in a run's
+ * output (Jest and `provino jest` both print one: `Tests: 1 failed, 2 skipped, 9 passed, 12
+ * total`), colour codes ignored; `undefined` when there is no such line with a total.
+ * @public
+ */
+export function summaryTests(
+  output: string,
+): { readonly total: number; readonly failed: number } | undefined {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape that starts a colour code
+  const plain = output.replace(/\x1b\[[0-9;]*m/g, '')
+  const line = plain
+    .split('\n')
+    .map((each) => each.trim())
+    .findLast((each) => /^Tests:\s/.test(each))
+  if (line === undefined) return undefined
+  const count = (word: string): number | undefined => {
+    const found = new RegExp(`(\\d+) ${word}\\b`).exec(line)
+    return found?.[1] === undefined ? undefined : Number(found[1])
+  }
+  const total = count('total')
+  return total === undefined ? undefined : { total, failed: count('failed') ?? 0 }
+}
+
+/**
+ * Whether a timed run passed: it exited 0, or it exited with `expected`'s code and its output's
+ * summary line (`summaryTests`) reports `expected`'s total and failed counts. Exit 0 always
+ * passes, so a stored run that caught a flaky failure never voids runs that pass; a run that died
+ * before its summary (a refused flag, a broken install) never matches.
+ * @public
+ */
+export function passed(
+  outcome: Pick<ExecOutcome, 'exitCode' | 'outputTail'>,
+  expected: BenchExpectedExit | undefined,
+): boolean {
+  if (outcome.exitCode === 0) return true
+  if (expected === undefined || outcome.exitCode !== expected.exitCode) return false
+  const tests = summaryTests(outcome.outputTail ?? '')
+  return (
+    tests !== undefined &&
+    tests.total === expected.tests.total &&
+    tests.failed === expected.tests.failed
+  )
+}
+
+/**
+ * Throws `BENCH_CACHE_CLEAR_FAILED` for the first cache dir that must not be deleted
+ * (`cacheDirProblem`), before anything clears one.
+ * @public
+ */
+export function assertClearableCaches(
+  caches: readonly { readonly path: string }[],
+  cwd: string,
+): void {
+  for (const { path } of caches) {
+    const problem = cacheDirProblem(path, { cwd })
+    if (problem !== undefined) {
+      throw new BenchError('BENCH_CACHE_CLEAR_FAILED', `cache dir ${path} ${problem}`)
+    }
+  }
 }
 
 function invalid(message: string): BenchError {
@@ -209,7 +271,7 @@ function summarize(
   subject: BenchSubject,
   cache: 'cold' | 'warm',
   outcomes: readonly ExecOutcome[],
-  expectedExitCode: number,
+  expectedExit: BenchExpectedExit | undefined,
 ): BenchResult {
   const cpuUserMs = optionalNumber(outcomes, (o) => o.cpuUserMs, median)
   const cpuSysMs = optionalNumber(outcomes, (o) => o.cpuSysMs, median)
@@ -222,7 +284,8 @@ function summarize(
     ...(peakRssMb === undefined ? {} : { peakRssMb }),
     ...(cpuUserMs === undefined ? {} : { cpuUserMs }),
     ...(cpuSysMs === undefined ? {} : { cpuSysMs }),
-    ok: outcomes.every((outcome) => outcome.exitCode === expectedExitCode),
+    ok: outcomes.every((outcome) => passed(outcome, expectedExit)),
+    ...(expectedExit === undefined ? {} : { expectedExit }),
   }
 }
 
@@ -244,12 +307,20 @@ export async function clearCache(path: string): Promise<void> {
 }
 
 /**
+ * Deletes every cache dir at once (`clearCache` each).
+ * @public
+ */
+export async function clearCaches(caches: readonly { readonly path: string }[]): Promise<void> {
+  await Promise.all(caches.map(({ path }) => clearCache(path)))
+}
+
+/**
  * Runs the Track 12 R5 protocol. For each subject: one discarded warm-up run; then `warmRuns`
  * rounds with the subjects interleaved (A B A B ...) and their caches kept; then `coldRuns` rounds
  * interleaved, where each subject's cache dirs are deleted right before its own run. Every timed
  * run is kept, whether it passed or not: nothing is dropped or re-run, and `ok` is false if any
- * timed run exited with another code than the subject's `expectedExitCode` (0 unless it says). A run that can't be started (`BENCH_EXEC_FAILED`) is kept as a failed
- * run with exit `SPAWN_FAILED_EXIT_CODE` and a warning, and a run that outlasts `timeoutMs` is
+ * timed run did not pass (`passed`: exit 0, or a match of the subject's `expectedExit`). A run
+ * that can't be started (`BENCH_EXEC_FAILED`) is kept as a failed run with exit `SPAWN_FAILED_EXIT_CODE` and a warning, and a run that outlasts `timeoutMs` is
  * killed and kept as exit 124, so one bad run never costs the session. A cache dir that can't be
  * deleted does throw (`BENCH_CACHE_CLEAR_FAILED`): the cold run after it would not be cold.
  * Returns each subject's warm result and then its cold one.
@@ -262,7 +333,7 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
   const cold = spec.subjects.map((): ExecOutcome[] => [])
 
   const run = async (
-    { subject, caches: _caches, expectedExitCode = 0, ...request }: BenchSubjectSpec,
+    { subject, caches: _caches, expectedExit, ...request }: BenchSubjectSpec,
     phase: RunPhase,
     round: number,
     rounds: number,
@@ -287,8 +358,8 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
       round,
       rounds,
       outcome,
-      ok: outcome.exitCode === expectedExitCode,
-      expectedExitCode,
+      ok: passed(outcome, expectedExit),
+      expectedExit,
     })
     return outcome
   }
@@ -303,13 +374,13 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
 
   for (let round = 1; round <= coldRuns; round++) {
     for (const [index, subject] of spec.subjects.entries()) {
-      await Promise.all(subject.caches.map(({ path }) => clearCache(path)))
+      await clearCaches(subject.caches)
       cold[index]?.push(await run(subject, 'cold', round, coldRuns))
     }
   }
 
-  return spec.subjects.flatMap(({ subject, expectedExitCode = 0 }, index) => [
-    summarize(spec.benchId, subject, 'warm', warm[index] ?? [], expectedExitCode),
-    summarize(spec.benchId, subject, 'cold', cold[index] ?? [], expectedExitCode),
+  return spec.subjects.flatMap(({ subject, expectedExit }, index) => [
+    summarize(spec.benchId, subject, 'warm', warm[index] ?? [], expectedExit),
+    summarize(spec.benchId, subject, 'cold', cold[index] ?? [], expectedExit),
   ])
 }

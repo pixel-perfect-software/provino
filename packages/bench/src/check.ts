@@ -18,9 +18,8 @@ import {
   checkMs,
   DEFAULT_RUN_TIMEOUT_MS,
   describeDuration,
-  exitCodeOf,
+  processExitCode,
   runPlanned,
-  TIMEOUT_EXIT_CODE,
 } from './exec.ts'
 import type { ProvinoIsolation } from './generators/render.ts'
 import { errorMessage, hasCode } from './internal/guards.ts'
@@ -390,7 +389,7 @@ export async function checkRunner(
     timeoutMs,
   )
 
-  const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
+  const exitCode = processExitCode(run)
   const read = await loadReport(runner, reportPath, viaJest)
   const { report, invalid } = read
   let { parsed } = read

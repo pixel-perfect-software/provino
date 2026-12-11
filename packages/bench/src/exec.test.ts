@@ -8,10 +8,11 @@ import {
   execProcess,
   exitCodeOf,
   isTimerMs,
+  lastLines,
   MAX_RUN_TIMEOUT_MS,
   OUTPUT_TAIL_LINES,
-  outputTail,
   parseTimes,
+  processExitCode,
 } from './exec.ts'
 import { hasCode } from './internal/guards.ts'
 import { code, scratch } from './internal/test-helpers.ts'
@@ -184,13 +185,41 @@ test("the default exec keeps the last lines of a run's stdout and stderr togethe
   assert.equal(silent.outputTail, undefined)
 })
 
-test('an output tail is bounded in lines and in characters while it is written', () => {
-  const tail = outputTail(3, 30)
-  for (let i = 1; i <= 10; i++) tail.add(`line ${i}\n`)
-  assert.equal(tail.text(), 'line 8\nline 9\nline 10')
-  const long = outputTail(5, 10)
-  long.add('x'.repeat(1000))
-  assert.equal(long.text(), 'x'.repeat(10))
+test('a timed run writes its stdout and stderr straight to a file, not to a pipe the bench reads', async () => {
+  const program =
+    "const { fstatSync } = require('node:fs'); console.log(fstatSync(1).isFile(), fstatSync(2).isFile())"
+  const outcome = await execProcess({
+    argv: [process.execPath, '-e', program],
+    cwd: process.cwd(),
+    env: {},
+  })
+  assert.equal(outcome.exitCode, 0)
+  assert.equal(outcome.outputTail, 'true true')
+})
+
+test('a long run keeps only its last whole lines, read from the end of its output', async () => {
+  // Over the bytes read back, so the read starts inside a line, which is dropped.
+  const program = "for (let i = 1; i <= 20000; i++) console.log('line ' + i + ' ' + 'x'.repeat(10))"
+  const outcome = await execProcess({
+    argv: [process.execPath, '-e', program],
+    cwd: process.cwd(),
+    env: {},
+  })
+  const lines = outcome.outputTail?.split('\n') ?? []
+  assert.equal(lines.length, OUTPUT_TAIL_LINES)
+  assert.equal(lines.at(-1), `line 20000 ${'x'.repeat(10)}`)
+  assert.ok(lines.every((line) => /^line \d+ x{10}$/.test(line)))
+})
+
+test('lastLines keeps the last lines, a trailing newline being no line', () => {
+  assert.equal(lastLines('a\nb\nc\n', 2), 'b\nc')
+  assert.equal(lastLines('', 2), '')
+})
+
+test('processExitCode reports a timed-out process as 124 and a signalled one as 128 + n', () => {
+  assert.equal(processExitCode({ exitCode: 0, signal: null, timedOut: true }), 124)
+  assert.equal(processExitCode({ exitCode: null, signal: 'SIGKILL', timedOut: false }), 137)
+  assert.equal(processExitCode({ exitCode: 3, signal: null, timedOut: false }), 3)
 })
 
 test('a command that is not found exits non-zero rather than throwing', async () => {

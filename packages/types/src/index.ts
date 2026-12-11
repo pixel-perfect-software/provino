@@ -8,6 +8,7 @@ export type {
   DependencyExtractorFactory,
 } from './affected.ts'
 export type {
+  BenchExpectedExit,
   BenchLabel,
   BenchRecord,
   BenchResult,

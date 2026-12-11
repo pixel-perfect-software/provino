@@ -294,6 +294,13 @@ export function formatSummary(record: BenchRecord): string {
       )
     }
   }
+  for (const result of record.results) {
+    const expected = result.expectedExit
+    if (expected === undefined || expected.exitCode === 0) continue
+    out.push(
+      `${tag} ${result.benchId} ${subjectName(result.subject)} ${result.cache}: a run passed by exiting 0, or exiting ${expected.exitCode} with ${expected.tests.failed} failed of ${expected.tests.total} tests as the stored run of its build did`,
+    )
+  }
   const short = record.results.some(
     (result) =>
       result.wall.runs < (result.cache === 'warm' ? DEFAULT_WARM_RUNS : DEFAULT_COLD_RUNS),
