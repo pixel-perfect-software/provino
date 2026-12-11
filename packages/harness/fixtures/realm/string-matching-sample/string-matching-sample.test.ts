@@ -20,7 +20,8 @@ const copyUnlessBuiltIn = (value: object): object =>
     : Object.assign(Object.create(Object.getPrototypeOf(value) as object) as object, value)
 
 test('reads the regular expression expect.stringMatching holds (string-matching-sample.txt)', () => {
-  const fromRegExp = (expect.stringMatching(/^jest/) as unknown as { sample: RegExp }).sample
+  const given = /^jest/
+  const fromRegExp = (expect.stringMatching(given) as unknown as { sample: RegExp }).sample
   const fromString = (expect.stringMatching('^jest') as unknown as { sample: RegExp }).sample
   const copied = copyUnlessBuiltIn(fromRegExp) as RegExp
   let tested: unknown
@@ -32,7 +33,7 @@ test('reads the regular expression expect.stringMatching holds (string-matching-
   capture('string-matching-sample.txt', {
     'a RegExp sample is a RegExp': fromRegExp instanceof RegExp,
     "its constructor is the file's RegExp": fromRegExp.constructor === RegExp,
-    'it is not the one given': fromRegExp !== /^jest/,
+    'it is not the one given': fromRegExp !== given,
     'a string sample is a RegExp': fromString instanceof RegExp,
     "its constructor is the file's RegExp too": fromString.constructor === RegExp,
     "a copy that keeps the file's built-ins still tests": tested,

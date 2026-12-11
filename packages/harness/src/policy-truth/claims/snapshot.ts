@@ -60,6 +60,7 @@ type ProbeCall =
   | readonly ['match', Omit<SnapshotViewMatchOptions, 'stack'> & { readonly stack?: string }]
   | readonly ['fail', string, string | undefined, string | undefined]
   | readonly ['markCheckedForTest', string]
+  | readonly ['clearTest', string]
 
 /** What the probe state was asked. */
 type Probe = { readonly source: SnapshotViewSource; readonly calls: ProbeCall[] }
@@ -91,6 +92,7 @@ function probeSource(update: SnapshotViewSource['update']): Probe {
       return PROBE_FAIL_KEY
     },
     markCheckedForTest: (testName) => calls.push(['markCheckedForTest', testName]),
+    clearTest: (testId) => calls.push(['clearTest', testId]),
     getUncheckedCount: () => 0,
     getUncheckedKeys: () => [],
   }

@@ -12,12 +12,23 @@
 // The view gives every public member of Jest's state a matcher can use over Provino's state, so a
 // count written or a snapshot taken through it is the one the file's report and the Snapshot
 // Summary add up, and a snapshot taken through it belongs to the running test attempt, which a
-// retry takes back. What it leaves out, and why, is `NOT_CARRIED` in its test. Provino's own
+// retry takes back. A circus run inside a test names its own test as the matcher state's
+// `currentTestIdentity` (jest-circus 30.5.2 index.js L579); a snapshot taken under one, by
+// jest-snapshot's matchers through the view or by Provino's (`withTestIdentity`), belongs to an
+// attempt id the view keeps for that test object, so `clear(test)` takes it back as jest-snapshot's
+// state does (build/index.js L382-L431: counts, stored snapshots, checked keys, counters), through
+// the state's own `clearTest` (`realm/snapshot-state-clear-identity`, `-ci`). What it leaves out, and why, is `NOT_CARRIED` in its test. Provino's own
 // snapshot matchers work on the state underneath (`@provino/snapshot/runtime`'s
 // `unwrapMatcherSnapshotState`). The faster path, `null` (the state itself), is the neutral value;
 // this one is loaded only by the Jest dialect.
 import { matcherCallStack } from '@provino/expect'
-import type { SnapshotViewMatchResult, SnapshotViewSource } from '@provino/types'
+import type {
+  Matcher,
+  MatcherResult,
+  MatcherSet,
+  SnapshotViewMatchResult,
+  SnapshotViewSource,
+} from '@provino/types'
 
 /**
  * What jest-snapshot's matchers pass to `SnapshotState.match` (State.ts `SnapshotMatchOptions`).
@@ -27,9 +38,10 @@ export interface JestSnapshotMatchOptions {
   readonly testName: string
   /**
    * jest-circus's test, from the matcher's `currentTestIdentity` (jest-snapshot index.ts L294):
-   * Jest's state records the attempt's work against it, for `clear(test)` on a retry. Provino's
-   * matcher state has no `currentTestIdentity`, so jest-snapshot passes `undefined`; the view
-   * records the snapshot against the attempt the state names (`SnapshotViewSource.currentTestId`).
+   * the snapshot is recorded against it, for `clear(test)` on a retry. Provino's matcher state
+   * has no `currentTestIdentity` unless a circus run inside a test sets one, so jest-snapshot
+   * usually passes `undefined`, and the view records the snapshot against the attempt the state
+   * names (`SnapshotViewSource.currentTestId`).
    */
   readonly testIdentity?: object | undefined
   readonly received: unknown
@@ -82,19 +94,43 @@ export interface JestSnapshotStateView {
   /** The keys of those snapshots. */
   getUncheckedKeys(): string[]
   /**
-   * Takes back what a test did to the file's snapshots. Nothing is recorded against a test passed
-   * here, so nothing is taken back, as Jest's state does for a test it took no snapshot for; a
-   * retried test's snapshots are taken back by the runner.
+   * Takes back what was recorded against a test object (a test named as the matcher state's
+   * `currentTestIdentity`): its counts, the snapshots it wrote, the keys it checked and its
+   * counters. A test nothing was recorded against takes nothing back; Provino's own retried
+   * attempts are taken back by the runner. With no test it does nothing.
    */
   clear(testIdentity?: object): void
 }
+
+/** Where a view keeps the attempt id it gives a test object, for `withTestIdentity`. */
+const ATTEMPT_OF_IDENTITY: unique symbol = Symbol('provino.jestSnapshotAttemptOfIdentity')
+
+/** The id each view gives a test object starts with this, which no attempt id of the runner's has. */
+const IDENTITY_ATTEMPT_PREFIX = 'jest-test-identity '
+
+/** A value that can be a test object (jest-circus's test is a plain object). */
+const isIdentity = (value: unknown): value is object =>
+  (typeof value === 'object' && value !== null) || typeof value === 'function'
 
 /**
  * Builds Jest's view of a file's snapshot state (`snapshot.contextView`), once per test file.
  * @public
  */
 export function jestSnapshotStateView(state: SnapshotViewSource): JestSnapshotStateView {
-  return {
+  // Each test object a snapshot was taken under, to the attempt id its snapshots are recorded as.
+  const identities = new WeakMap<object, string>()
+  let made = 0
+  const attemptOf = (testIdentity: unknown): string | undefined => {
+    if (!isIdentity(testIdentity)) return state.currentTestId()
+    let attempt = identities.get(testIdentity)
+    if (attempt === undefined) {
+      made += 1
+      attempt = `${IDENTITY_ATTEMPT_PREFIX}${made}`
+      identities.set(testIdentity, attempt)
+    }
+    return attempt
+  }
+  const view: JestSnapshotStateView = {
     get _counters() {
       return state.liveCounters
     },
@@ -137,7 +173,7 @@ export function jestSnapshotStateView(state: SnapshotViewSource): JestSnapshotSt
     get snapshotPath() {
       return state.snapshotPath
     },
-    match({ testName, received, key, inlineSnapshot, isInline, error, testFailing }) {
+    match({ testName, testIdentity, received, key, inlineSnapshot, isInline, error, testFailing }) {
       const {
         actual,
         count,
@@ -146,7 +182,7 @@ export function jestSnapshotStateView(state: SnapshotViewSource): JestSnapshotSt
         pass,
       } = state.match({
         testName,
-        testId: state.currentTestId(),
+        testId: attemptOf(testIdentity),
         received,
         key,
         inlineSnapshot,
@@ -156,8 +192,8 @@ export function jestSnapshotStateView(state: SnapshotViewSource): JestSnapshotSt
       })
       return { actual, count, expected, key: stored, pass }
     },
-    fail(testName, _received, key) {
-      return state.fail(testName, state.currentTestId(), key)
+    fail(testName, _received, key, testIdentity) {
+      return state.fail(testName, attemptOf(testIdentity), key)
     },
     markSnapshotsAsCheckedForTest(testName) {
       state.markCheckedForTest(testName)
@@ -168,12 +204,56 @@ export function jestSnapshotStateView(state: SnapshotViewSource): JestSnapshotSt
     getUncheckedKeys() {
       return state.getUncheckedKeys()
     },
-    // jest-snapshot's `clear(testIdentity)` (State.ts L235-L294) takes back what its state recorded
-    // against that test. The view records nothing against a Jest test: `match` and `fail` record
-    // against the running attempt (`currentTestId`), and the runner takes a retried attempt back
-    // by its id. So every test passed here is one with no record, for which Jest's state returns
-    // at once (L250-L253). The form with no test, jest-snapshot's whole-file reset that no Jest 30
-    // caller uses, does nothing either: the file's counts and snapshots are the runner's.
-    clear() {},
+    // jest-snapshot's `clear(testIdentity)` (build/index.js L382-L431) takes back what its state
+    // recorded against that test; a test with no record returns at once (L397-L400). The form with
+    // no test, jest-snapshot's reset of the file's counters, counts, inline snapshots and records
+    // (L383-L395) that no Jest 30.5 caller makes, does nothing here: the state keeps its inline
+    // edits and attempt records to itself, and the file's counts and snapshots are the runner's.
+    clear(testIdentity) {
+      if (!isIdentity(testIdentity)) return
+      const attempt = identities.get(testIdentity)
+      if (attempt !== undefined) state.clearTest(attempt)
+    },
   }
+  Object.defineProperty(view, ATTEMPT_OF_IDENTITY, { value: attemptOf })
+  return view
+}
+
+/** The attempt id a view gives a test object, or `undefined` when `snapshotState` is no view. */
+function attemptOfIdentity(snapshotState: unknown, testIdentity: object): string | undefined {
+  if (!isIdentity(snapshotState)) return undefined
+  const attemptOf: unknown = Reflect.get(snapshotState, ATTEMPT_OF_IDENTITY)
+  return typeof attemptOf === 'function'
+    ? (attemptOf as (identity: object) => string | undefined)(testIdentity)
+    : undefined
+}
+
+/**
+ * Provino's snapshot matchers, each taking its snapshot under the test object the matcher state
+ * names as `currentTestIdentity` when there is one, as jest-snapshot's do: the snapshot is then
+ * recorded as that test's, which the view's `clear(test)` takes back. Without one (every test
+ * Provino runs) the matcher runs as it is.
+ * @public
+ */
+export function withTestIdentity(matchers: MatcherSet): MatcherSet {
+  const wrapped: Record<string, Matcher> = {}
+  for (const [name, matcher] of Object.entries(matchers)) {
+    wrapped[name] = function (
+      this: Record<string, unknown>,
+      ...args: unknown[]
+    ): MatcherResult | Promise<MatcherResult> {
+      const call = matcher as unknown as (
+        this: unknown,
+        ...args: unknown[]
+      ) => MatcherResult | Promise<MatcherResult>
+      const identityOf = this.currentTestIdentity
+      if (typeof identityOf !== 'function') return call.apply(this, args)
+      const identity: unknown = identityOf()
+      const attempt = isIdentity(identity)
+        ? attemptOfIdentity(this.snapshotState, identity)
+        : undefined
+      return call.apply(attempt === undefined ? this : { ...this, currentTestId: attempt }, args)
+    } as unknown as Matcher
+  }
+  return wrapped
 }

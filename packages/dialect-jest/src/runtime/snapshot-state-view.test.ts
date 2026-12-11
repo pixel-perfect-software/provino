@@ -18,7 +18,7 @@ import type {
 } from '@provino/types'
 import { jestPolicy } from '../dialect.ts'
 import { requireFromJest, setUpJestExpect } from './internal/test-support.ts'
-import { jestSnapshotStateView } from './snapshot-state-view.ts'
+import { jestSnapshotStateView, withTestIdentity } from './snapshot-state-view.ts'
 
 const jestSnapshot = requireFromJest('jest-snapshot') as {
   SnapshotState: new (
@@ -62,6 +62,7 @@ type Call =
   | readonly ['match', RecordedMatch]
   | readonly ['fail', string, string | undefined, string | undefined]
   | readonly ['markCheckedForTest', string]
+  | readonly ['clearTest', string]
 
 /**
  * A state with nothing behind it but its fields, which records the calls made to it. `running` is
@@ -102,6 +103,9 @@ function source(update: SnapshotViewSource['update'] = 'new', running = 'attempt
     },
     markCheckedForTest(testName) {
       calls.push(['markCheckedForTest', testName])
+    },
+    clearTest(testId) {
+      calls.push(['clearTest', testId])
     },
     getUncheckedCount: () => 3,
     getUncheckedKeys: () => ['old 1', 'old 2', 'old 3'],
@@ -200,7 +204,7 @@ describe('jestSnapshotStateView', () => {
       isInline: false,
       received: { a: 1 },
       testFailing: false,
-      testIdentity: {},
+      testIdentity: undefined,
       testName: 't: hint',
     })
     assert.deepEqual(Object.keys(matched).toSorted(), [
@@ -315,7 +319,7 @@ describe('jestSnapshotStateView', () => {
     const { state, calls } = source()
     const view = jestSnapshotStateView(state)
     // As `_toMatchSnapshot` calls it when the property matchers fail (index.ts L344-L349).
-    assert.equal(view.fail('u', { a: 1 }, undefined, {}), 'u 1')
+    assert.equal(view.fail('u', { a: 1 }, undefined, undefined), 'u 1')
     assert.equal(view.fail('u', { a: 1 }, 'u mine'), 'u 1')
     view.markSnapshotsAsCheckedForTest('v')
     assert.deepEqual(calls, [
@@ -327,19 +331,66 @@ describe('jestSnapshotStateView', () => {
     assert.deepEqual(view.getUncheckedKeys(), ['old 1', 'old 2', 'old 3'])
   })
 
-  // jest-circus 30.5 calls `clear(test)` for each test of a describe block it retries (run.ts);
-  // the view records nothing against a Jest test, so there is nothing to take back
-  // (`realm/snapshot-state-clear`, held by `provino`'s `jest-realm.test.ts`).
-  test('clear takes nothing back: no snapshot is recorded against a Jest test', () => {
+  // jest-circus 30.5 calls `clear(test)` for each test of a describe block it retries (run.ts); a
+  // test nothing was recorded against takes nothing back (`realm/snapshot-state-clear`), and the
+  // form with no test does nothing here (jest-snapshot's whole-file reset, which no Jest 30.5
+  // caller makes).
+  test('clear of a test nothing was recorded against, or of no test, takes nothing back', () => {
     const { state, calls } = source()
     state.added = 1
     state.liveCounters.set('t', 1)
     const view = jestSnapshotStateView(state)
+    view.match({ testName: 't', received: 1, isInline: false })
+    calls.length = 0
     view.clear({ name: 't' })
     view.clear()
     assert.deepEqual(calls, [])
     assert.deepEqual([state.added, state.matched, state.unmatched, state.updated], [1, 0, 0, 0])
     assert.deepEqual([...state.liveCounters], [['t', 1]])
+  })
+
+  // A circus run inside a test names its own test as `currentTestIdentity`, which jest-snapshot
+  // passes to `match` and `fail` (`realm/snapshot-state-clear-identity`, `-ci`).
+  test('a snapshot taken under a test object is that test`s, and clear(test) takes it back', () => {
+    const { state, calls } = source()
+    const view = jestSnapshotStateView(state)
+    const inner = { name: 'inner' }
+    const other = { name: 'other' }
+    view.match({ testName: 't', received: 1, isInline: false, testIdentity: inner })
+    view.fail('t', 1, undefined, inner)
+    view.match({ testName: 't', received: 1, isInline: false, testIdentity: other })
+    const [first, second, third] = calls
+    assert.ok(first?.[0] === 'match' && second?.[0] === 'fail' && third?.[0] === 'match')
+    const innerAttempt = first[1].testId
+    assert.ok(innerAttempt !== undefined && innerAttempt !== 'attempt-1')
+    assert.equal(second[2], innerAttempt, 'one test object, one attempt')
+    assert.notEqual(third[1].testId, innerAttempt, 'another test object, another attempt')
+    calls.length = 0
+    view.clear(inner)
+    assert.deepEqual(calls, [['clearTest', innerAttempt]])
+  })
+
+  test('withTestIdentity runs a matcher under the view`s attempt for currentTestIdentity', () => {
+    const { state } = source()
+    const view = jestSnapshotStateView(state)
+    const seen: unknown[] = []
+    const pass = { pass: true, message: () => '' }
+    const { probe } = withTestIdentity({
+      probe: function (this: Record<string, unknown>) {
+        seen.push(this.currentTestId)
+        return pass
+      } as never,
+    })
+    assert.ok(probe !== undefined)
+    const inner = { name: 'inner' }
+    const run = (context: Record<string, unknown>) =>
+      (probe as unknown as (this: unknown) => unknown).call(context)
+    run({ currentTestId: 'attempt-1', snapshotState: view })
+    run({ currentTestId: 'attempt-1', snapshotState: view, currentTestIdentity: () => inner })
+    run({ currentTestId: 'attempt-1', snapshotState: state, currentTestIdentity: () => inner })
+    assert.equal(seen[0], 'attempt-1', 'no identity: the running attempt')
+    assert.ok(seen[1] !== 'attempt-1' && typeof seen[1] === 'string')
+    assert.equal(seen[2], 'attempt-1', 'no view: the running attempt')
   })
 
   test('_counters, _updateSnapshot, snapshotFormat and snapshotPath can`t be replaced', () => {

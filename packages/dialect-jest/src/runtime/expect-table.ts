@@ -10,6 +10,7 @@ import { iterableEquality, subsetEquality } from '@jest/expect-utils'
 import { snapshotMatchers } from '@provino/expect'
 import type { ExpectTable } from '@provino/types'
 import { jest29AliasMatchers, jest29AliasPromiseMatchers } from './jest29-aliases.ts'
+import { withTestIdentity } from './snapshot-state-view.ts'
 import {
   any,
   anything,
@@ -54,7 +55,7 @@ export function jestExpectTable(): ExpectTable {
       ...matchers,
       ...spyMatchers,
       ...toThrowMatchers,
-      ...snapshot.matchers,
+      ...withTestIdentity(snapshot.matchers),
       ...jest29AliasMatchers(),
     },
     // `getPromiseMatcher` (index.ts L92–L103): under `.resolves`/`.rejects`, `toThrow` reads the
@@ -63,7 +64,7 @@ export function jestExpectTable(): ExpectTable {
     // Jest 29.7's `getPromiseMatcher` gave `toThrowError` the same form.
     promiseMatchers: {
       toThrow: createThrowMatcher('toThrow', true),
-      ...snapshot.promiseMatchers,
+      ...withTestIdentity(snapshot.promiseMatchers),
       ...jest29AliasPromiseMatchers(),
     },
     asymmetric: {

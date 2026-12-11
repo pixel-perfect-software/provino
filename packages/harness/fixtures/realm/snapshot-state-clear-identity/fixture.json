@@ -1,0 +1,22 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`, `--ci=false`), one file: a test names an object as the matcher state's `currentTestIdentity` (as jest-circus does for its own test, which a test runner that runs circus inside a test reaches), takes a snapshot, calls `clear` on `expect.getState().snapshotState` with that object (as circus does for each test of a describe block it retries), and takes the snapshot again; a later test takes its own. `snapshot-state-clear-identity.txt`: the four counts and the test name's counter after each step (`clear(test)` takes back the count and the counter), and the `.snap` holds one key for the test, not a numbered second one. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr", "--ci=false"]
+    },
+    "capture": [
+      "exitCode",
+      "stderr",
+      "file:snapshot-state-clear-identity.txt",
+      "file:__snapshots__/snapshot-state-clear-identity.test.ts.snap"
+    ],
+    "keepLines": "^(Tests|Test Suites|Snapshots):|^\\s*● |^\\s+\\w*Error: "
+  }
+}
