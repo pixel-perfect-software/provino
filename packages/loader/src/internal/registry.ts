@@ -102,6 +102,12 @@ type Inlined = false | 'mocks' | 'kept'
 /** The served modules of a dialect that serves none. */
 const NO_MODULES: readonly string[] = []
 
+/**
+ * A `require` of Node's, for what every `require` Node makes shares: `cache` (`Module._cache`)
+ * and `extensions` (`Module._extensions`), one object each per process.
+ */
+const NODE_REQUIRE: NodeJS.Require = createRequire(import.meta.url)
+
 /** The builtin `process`, as both of its specifiers (`process`, `node:process`) resolve. */
 const PROCESS_ID = 'node:process'
 
@@ -1514,7 +1520,13 @@ export class Registry {
    * an ES module's `createRequire(import.meta.url)` gets a package's CommonJS build.
    */
   #requireAt(path: string, record: ModuleRecord | undefined): NodeJS.Require {
-    const native = createRequire(path)
+    // Node's own `require` from `path` (a `Module` and its lookup paths) is made only when
+    // `resolve.paths` needs Node's answer, never per evaluation.
+    let made: NodeJS.Require | undefined
+    const native = (): NodeJS.Require => {
+      made ??= createRequire(path)
+      return made
+    }
     const exact = record === undefined
     const require = ((specifier: string) =>
       this.requireFrom(specifier, path, record, exact)) as NodeJS.Require
@@ -1560,10 +1572,12 @@ export class Registry {
     }) as NodeJS.RequireResolve
     resolve.paths = fromImporter
       ? (specifier: string) => this.#lookupPaths(path, specifier, native)
-      : native.resolve.paths
+      : function paths(request: string): string[] | null {
+          return native().resolve.paths(request)
+        }
     require.resolve = resolve
-    require.cache = native.cache
-    require.extensions = native.extensions
+    require.cache = NODE_REQUIRE.cache
+    require.extensions = NODE_REQUIRE.extensions
     require.main = undefined
     return require
   }
@@ -1573,12 +1587,12 @@ export class Registry {
    * (`importerLookupPaths`). A missing or empty name throws the dialect's text for it, else what
    * Node's own `paths` throws.
    */
-  #lookupPaths(path: string, specifier: unknown, native: NodeJS.Require): string[] | null {
+  #lookupPaths(path: string, specifier: unknown, native: () => NodeJS.Require): string[] | null {
     const policy = this.#state.options.policy
     if (specifier === null || specifier === undefined || specifier === '') {
       const code = specifier === '' ? 'resolve-paths-name-empty' : 'resolve-paths-name-missing'
       const message = loaderMessage(policy, code, {})
-      if (message === undefined) return native.resolve.paths(specifier as string)
+      if (message === undefined) return native().resolve.paths(specifier as string)
       throw new Error(message)
     }
     return importerLookupPaths(
