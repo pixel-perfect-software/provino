@@ -17,10 +17,11 @@
 // What imports such an external, and a dependency of one that only per-file files import (a
 // registry a per-file plugin writes into), are evaluated per file too (D132): `settlePerFile` keeps
 // that set over the part of the graph the worker knows.
-import { createRequire, registerHooks } from 'node:module'
+import { registerHooks } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import type { ExternalLoadWatcher } from '@provino/types'
 import { inGraph, packageDirOf } from '../graph/index.ts'
+import { nodeModuleCache } from './node-module-cache.ts'
 
 /** What a worker knows about the externals it evaluates per file. */
 export interface ReevaluateState {
@@ -529,7 +530,7 @@ export function activate(state: ReevaluateState, paths: Iterable<string>): void 
 export function seed(state: ReevaluateState, paths: Iterable<string>): void {
   for (const path of paths) {
     state.active.add(path)
-    if (nativeCache[path] !== undefined) publish(path)
+    if (nodeModuleCache()[path] !== undefined) publish(path)
   }
 }
 
@@ -583,7 +584,7 @@ let lastWorker = 0
 
 /** Charges what Node's cache gained since the last loader was made to that loader's worker. */
 function attributeNativeLoads(): number {
-  for (const file of Object.keys(nativeCache)) {
+  for (const file of Object.keys(nodeModuleCache())) {
     if (!evaluatedBy.has(file)) evaluatedBy.set(file, lastWorker)
   }
   lastWorker++
@@ -595,7 +596,7 @@ function attributeNativeLoads(): number {
  * of it now evaluates nothing, so no window can see what it reads or writes.
  */
 function evaluatedByAnother(state: ReevaluateState, path: string): boolean {
-  if (nativeCache[path] === undefined) return false
+  if (nodeModuleCache()[path] === undefined) return false
   const worker = evaluatedBy.get(path)
   return worker !== undefined && worker !== 0 && worker !== state.worker
 }
@@ -640,9 +641,6 @@ const NOTHING_LEARNED: readonly string[] = []
 export function takeLearned(state: ReevaluateState): readonly string[] {
   return state.learned.length === 0 ? NOTHING_LEARNED : state.learned.splice(0)
 }
-
-/** Node's own module cache: what a native `require` adds an entry to, in load order. */
-const nativeCache: NodeJS.Require['cache'] = createRequire(import.meta.url).cache
 
 /**
  * Notes, until the returned call removes it, the file of every module Node loads in this thread.
@@ -705,7 +703,7 @@ export function watchedLoad<T>(
       if (end !== null) ends.push(end)
     }
     if (ends.length > 0) {
-      before = Object.keys(nativeCache)
+      before = Object.keys(nodeModuleCache())
       foreign = evaluatedByAnother(state, path)
       stopNoting = noteLoads(loaded)
     }
@@ -733,7 +731,7 @@ export function watchedLoad<T>(
     if ((perFile || unwatchable) && before !== undefined) {
       const known = new Set(before)
       learnPackage(state, path, keep, ownPackage)
-      for (const file of Object.keys(nativeCache)) {
+      for (const file of Object.keys(nodeModuleCache())) {
         if (!known.has(file) && keep(file)) learn(state, file)
       }
       // An ES module's import of a CommonJS file Node had cached already goes through the hook too.

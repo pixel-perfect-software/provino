@@ -18,6 +18,7 @@ import {
   describeWrite,
   planRunner,
   type RunnerPlan,
+  runsAsJest,
   writeSuite,
 } from '../suites.ts'
 import { parseCpuProfile } from './cpuprofile.ts'
@@ -47,6 +48,7 @@ export interface ProfileDeps {
 const SELF_SCRIPT = 'test:provino'
 
 type ProfileCommand = Extract<CliCommand, { readonly command: 'profile' }>
+type SuiteTarget = Extract<ProfileCommand['target'], { kind: 'suite' }>
 
 /**
  * The command `profile --self` runs: the root `package.json`'s `test:provino` script
@@ -85,16 +87,11 @@ export function selfCommand(repoRoot: string): {
  * workers, because `--cpu-prof` can leave its forked workers stuck (see `NOTES.md`).
  * @public
  */
-export function profiledArgs(
-  command: Extract<ProfileCommand['target'], { kind: 'suite' }>,
-): readonly string[] {
-  const { runner, pool, maxWorkers } = command
+export function profiledArgs(command: SuiteTarget): readonly string[] {
+  const { runner, maxWorkers } = command
   if (runner === 'jest')
     return maxWorkers === undefined ? ['--runInBand'] : [`--maxWorkers=${maxWorkers}`]
-  return [
-    ...(pool === undefined ? [] : ['--pool', pool]),
-    ...(maxWorkers === undefined ? [] : ['--maxWorkers', String(maxWorkers)]),
-  ]
+  return [...(maxWorkers === undefined ? [] : ['--maxWorkers', String(maxWorkers)])]
 }
 
 /**
@@ -102,11 +99,37 @@ export function profiledArgs(
  * shares aren't read as a coordinator/worker split.
  * @public
  */
-export function profiledPool(
-  command: Extract<ProfileCommand['target'], { kind: 'suite' }>,
-): string {
+export function profiledPool(command: SuiteTarget): string {
   if (command.runner === 'jest' && command.maxWorkers === undefined) return 'in band (1 process)'
   return command.pool ?? 'runner default'
+}
+
+/**
+ * The plan of a profiled suite run: the runner's own plan, with the report and profiling flags, at
+ * the isolation tier `--isolation` chose (its config file; the suite's default without it).
+ * @public
+ */
+export function profiledPlan(
+  target: SuiteTarget,
+  paths: BenchPaths,
+  reportPath: string,
+): RunnerPlan {
+  return planRunner(target.suite, target.runner, {
+    paths,
+    bin: target.bin,
+    // The pool goes through the plan, which names it as the runner's command does.
+    extraArgs: [
+      ...reportArgs(target.runner, reportPath, runsViaJest(target)),
+      ...profiledArgs(target),
+    ],
+    ...(target.isolation === undefined ? {} : { isolation: target.isolation }),
+    ...(target.pool === undefined ? {} : { pool: target.pool }),
+  })
+}
+
+/** A jsdom suite at the realm tier runs `provino jest`, which writes Jest's JSON report. */
+function runsViaJest(target: SuiteTarget): boolean {
+  return runsAsJest(target.suite, target.runner, target.isolation ?? 'registry')
 }
 
 type Launch = Pick<RunnerPlan, 'argv' | 'cwd' | 'env'>
@@ -142,16 +165,17 @@ async function digestProfiles(
 }
 
 /**
- * What the run's own report says. Provino's is its `NormalizedRun`; Jest's JSON is converted to
- * one (rooted at the suite's tree), so both give the same facts.
+ * What the run's own report says. Provino's is its `NormalizedRun`; Jest's JSON (Jest's own run,
+ * or `provino jest`'s) is converted to one (rooted at the suite's tree), so all give the same facts.
  */
 async function readFacts(
   runner: ProfileRunner,
   path: string,
+  viaJest: boolean,
   jest: { readonly rootDir: string; readonly suite: string; readonly version: string },
 ): Promise<RunFacts | undefined> {
   try {
-    const parsed = await readParsedReport(runner, path)
+    const parsed = await readParsedReport(runner, path, viaJest)
     if (parsed?.provino !== undefined) return factsOfRun(parsed.provino)
     if (parsed?.jest === undefined) return undefined
     return factsOfRun(
@@ -200,12 +224,14 @@ export async function profileCommand(
   let versionOf = ''
   // The name's bin is the summary's: `n/a` for Jest (no `/` in a directory name).
   const binName = self ? 'self' : runner === 'jest' ? 'n-a' : target.bin
+  const isolation = target.kind === 'suite' ? target.isolation : undefined
+  const tier = isolation === undefined ? '' : `-${isolation}`
   const outDir = resolve(
     command.out ??
       join(
         paths.resultsDir,
         'profiles',
-        `${stampOf(ref)}-${name}-${self ? 'self' : runner}-${binName}-${ref.sha.slice(0, 7)}`,
+        `${stampOf(ref)}-${name}-${runner}${tier}-${binName}-${ref.sha.slice(0, 7)}`,
       ),
   )
   const reportPath = join(outDir, 'report.json')
@@ -227,12 +253,7 @@ export async function profileCommand(
       env: {},
     }
   } else {
-    const plan = (file: string) =>
-      planRunner(target.suite, runner, {
-        paths,
-        bin: target.bin,
-        extraArgs: [...reportArgs(runner, file), ...profiledArgs(target)],
-      })
+    const plan = (file: string) => profiledPlan(target, paths, file)
     const planned = plan(reportPath)
     bin = runner === 'jest' ? 'n/a' : planned.bin
     if (runner !== 'jest') {
@@ -262,6 +283,7 @@ export async function profileCommand(
   await prepareOutput(outDir, 'directory')
   await mkdir(cpuDir, { recursive: true })
   const notes: string[] = []
+  if (isolation !== undefined) notes.push(`isolation ${isolation} (--isolation)`)
   // The region map is read once, from the build the run uses, and saved with the summary: the
   // digest below and a later summary of this profile place frames by the same map.
   if (roots !== undefined && roots.kind !== 'source') {
@@ -291,7 +313,7 @@ export async function profileCommand(
   const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
   const [digests, facts] = await Promise.all([
     digestProfiles(cpuDir, roots, paths.repoRoot),
-    readFacts(runner, reportPath, {
+    readFacts(runner, reportPath, target.kind === 'suite' && runsViaJest(target), {
       rootDir: launch.cwd,
       suite: name,
       version: versionOf,

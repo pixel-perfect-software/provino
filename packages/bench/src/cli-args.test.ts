@@ -362,6 +362,8 @@ test('profile takes a suite, exactly one of its runners, and its own options', (
     'here',
     '--timeout',
     '3',
+    '--isolation',
+    'none',
   ])
   assert.deepEqual(parsed, {
     command: 'profile',
@@ -373,6 +375,7 @@ test('profile takes a suite, exactly one of its runners, and its own options', (
       cache: 'cold',
       pool: 'threads',
       maxWorkers: 2,
+      isolation: 'none',
     },
     intervalUs: 250,
     out: 'here',
@@ -380,6 +383,15 @@ test('profile takes a suite, exactly one of its runners, and its own options', (
   })
   const defaults = parseCli(['profile', 'app-5', '--runner', 'jest'])
   assert.equal(defaults.command === 'profile' && defaults.intervalUs, 1000)
+  assert.equal(
+    defaults.command === 'profile' && defaults.target.kind === 'suite' && defaults.target.isolation,
+    undefined,
+  )
+  const realm = parseCli(['profile', 'app-5', '--runner', 'provino', '--isolation', 'realm'])
+  assert.equal(
+    realm.command === 'profile' && realm.target.kind === 'suite' && realm.target.isolation,
+    'realm',
+  )
   assert.equal(
     defaults.command === 'profile' && defaults.target.kind === 'suite' && defaults.target.cache,
     'warm',
@@ -403,6 +415,7 @@ test('profile --self takes no suite, runner, bin, cache, pool or worker count', 
     ['profile', '--self', '--cache', 'cold'],
     ['profile', '--self', '--pool', 'forks'],
     ['profile', '--self', '--maxWorkers', '2'],
+    ['profile', '--self', '--isolation', 'realm'],
   ]) {
     usageError(argv)
   }
@@ -421,6 +434,10 @@ test('profile refuses what it cannot run', () => {
     ['profile', 'app-5', '--runner', 'provino', '--interval', '2000000'],
     ['profile', 'app-5', '--runner', 'provino', '--maxWorkers', 'many'],
     ['profile', 'app-5', '--runner', 'provino', '--label', 'local'],
+    ['profile', 'app-5', '--runner', 'jest', '--isolation', 'registry'],
+    ['profile', 'app-5', '--runner', 'provino-native', '--isolation', 'realm'],
+    ['profile', 'app-5', '--runner', 'provino', '--isolation', 'realm', '--isolation', 'none'],
+    ['profile', 'app-5', '--runner', 'provino', '--isolation', 'process'],
     ['profile'],
   ]) {
     usageError(argv)
@@ -499,7 +516,17 @@ test('--isolation and --pool are refused for a run of only jest or vitest, and f
   }
   usageError(['kill-check', '--isolation', 'none'])
   usageError(['profile', 'app-5', '--runner', 'provino', '--pool', 'forks', '--pool', 'threads'])
-  usageError(['profile', 'app-5', '--runner', 'provino', '--isolation', 'none'])
+  usageError(['profile', 'app-5', '--runner', 'provino', '--pool', 'forks', '--pool', 'forks'])
+  usageError([
+    'profile',
+    'app-5',
+    '--runner',
+    'provino',
+    '--isolation',
+    'none',
+    '--isolation',
+    'none',
+  ])
 })
 
 test('tuning takes nothing, and pinned-days takes record files', () => {
