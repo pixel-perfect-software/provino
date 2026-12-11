@@ -14,7 +14,7 @@ import {
   isImmutableUnorderedKeyed,
   isImmutableUnorderedSet,
 } from './immutableUtils.ts';
-import {equals, isA} from './jasmineUtils.ts';
+import {equals, isA, realmIntrinsic} from './jasmineUtils.ts';
 import type {Tester} from './types.ts';
 
 // provino: `isPrimitive` from @jest/get-type 30.5.0 (`src/index.ts`), inlined so the copy has no dependency.
@@ -132,7 +132,7 @@ export const getObjectSubset = (
         getObjectSubset(object[i], sub, customTesters),
       );
     }
-  } else if (object instanceof Date) {
+  } else if (object instanceof realmIntrinsic('Date')) {
     return object;
   } else if (isObject(object) && isObject(subset)) {
     if (
@@ -368,13 +368,14 @@ const entries = (obj: any) => {
 
 const isObject = (a: any) => a !== null && typeof a === 'object';
 
+// provino: the Error, Date, Set and Map checks below are realm-aware (`realmIntrinsic`).
 const isObjectWithKeys = (a: any) =>
   isObject(a) &&
-  !(a instanceof Error) &&
+  !(a instanceof realmIntrinsic('Error')) &&
   !Array.isArray(a) &&
-  !(a instanceof Date) &&
-  !(a instanceof Set) &&
-  !(a instanceof Map);
+  !(a instanceof realmIntrinsic('Date')) &&
+  !(a instanceof realmIntrinsic('Set')) &&
+  !(a instanceof realmIntrinsic('Map'));
 
 export const subsetEquality = (
   object: unknown,
@@ -568,7 +569,7 @@ export const isError = (value: unknown): value is Error => {
     case '[object DOMException]':
       return true;
     default:
-      return value instanceof Error;
+      return value instanceof realmIntrinsic('Error');
   }
 };
 

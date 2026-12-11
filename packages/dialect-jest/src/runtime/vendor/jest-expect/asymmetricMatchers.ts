@@ -12,7 +12,7 @@ import {
   isA,
   iterableEquality,
   subsetEquality,
-} from '@jest/expect-utils';
+} from './expectUtils.ts';
 import {intrinsicNameOf, isInstanceOf} from '../file-realm.ts'; // provino: realm tier (patch 8)
 import {lazyUtils, pluralize} from './lazy-jest-packages.ts'; // provino: loaded on first use (T7.12), same package and version: see ./lazy-jest-packages.ts
 import {getCustomEqualityTesters, getState} from './jestMatchersObject.ts'; // provino: .ts extension (Node ESM)

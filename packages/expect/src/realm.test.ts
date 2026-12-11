@@ -3,10 +3,17 @@
 // changes. The realm is a real vm context, as the worker's `realm` tier gives a file.
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
-import { describe, test } from 'provino'
+import { describe, expect, test } from 'provino'
 import { MatcherResultError } from './expect.ts'
 import { testEngine, testTable, testTask } from './internal/test-support.ts'
 import type { ExpectRealm } from './state.ts'
+import {
+  equals,
+  getObjectSubset,
+  iterableEquality,
+  subsetEquality,
+} from './vendor/expect-utils/index.ts'
+import { useRealmReader } from './vendor/expect-utils/jasmineUtils.ts'
 
 /** A fresh vm context's global. */
 const newRealm = (): ExpectRealm => runInNewContext('globalThis') as ExpectRealm
@@ -81,6 +88,107 @@ describe("a file's own realm", () => {
     current.enter(testTask('a', ['a']))
     assert.ok(expect.getState() instanceof realm.Object)
     assert.equal(expect.getState().currentTestName, 'a')
+  })
+})
+
+describe("equality in a file's own realm", () => {
+  /** An Error of `realm` with extra own enumerable properties. */
+  const inRealm = (realm: ExpectRealm, message: string, extra = false): Error => {
+    const made = new realm.Error(message)
+    return extra ? Object.assign(made, { code: 'E_TEST', detail: 'd' }) : made
+  }
+
+  /** Runs `fn` with the realm installed as the reader, then clears it. */
+  const withRealm = (realm: ExpectRealm, fn: () => void): void => {
+    useRealmReader(() => realm)
+    try {
+      fn()
+    } finally {
+      useRealmReader(undefined)
+    }
+  }
+
+  test("two Errors of the file's realm are equal by message, whatever their own properties", () => {
+    const realm = newRealm()
+    withRealm(realm, () => {
+      expect(equals(inRealm(realm, 'boom', true), inRealm(realm, 'boom'))).toBe(true)
+      expect(equals(inRealm(realm, 'boom', true), inRealm(realm, 'bang'))).toBe(false)
+    })
+  })
+
+  test("a worker's Error with own properties is not equal to the file's Error of the same message (as under .not in Jest)", () => {
+    const realm = newRealm()
+    const workerError = Object.assign(new Error('boom'), { code: 'E_TEST', detail: 'd' })
+    withRealm(realm, () => {
+      expect(equals(workerError, inRealm(realm, 'boom'))).toBe(false)
+      expect(equals(inRealm(realm, 'boom'), workerError)).toBe(false)
+      // The reader reaches the matcher: `.not` passes, as in Jest.
+      const { expect: engineExpect } = testEngine({ realm: () => realm })
+      engineExpect(workerError).not.toEqual(inRealm(realm, 'boom'))
+    })
+  })
+
+  test("two Sets and two Maps of the file's realm are not compared as objects with keys", () => {
+    const realm = newRealm()
+    const FileSet = (realm as unknown as { Set: SetConstructor }).Set
+    const FileMap = (realm as unknown as { Map: MapConstructor }).Map
+    withRealm(realm, () => {
+      expect(subsetEquality(new FileSet([1]), new FileSet([2]))).toBe(undefined)
+      expect(subsetEquality(new FileMap([[1, 1]]), new FileMap([[2, 2]]))).toBe(undefined)
+      expect(equals(new FileSet([1, 2]), new FileSet([1, 2]), [iterableEquality])).toBe(true)
+      expect(equals(new FileSet([1, 2]), new FileSet([1, 3]), [iterableEquality])).toBe(false)
+      expect(equals(new FileMap([[1, 'a']]), new FileMap([[1, 'a']]), [iterableEquality])).toBe(
+        true,
+      )
+      expect(equals(new FileMap([[1, 'a']]), new FileMap([[1, 'b']]), [iterableEquality])).toBe(
+        false,
+      )
+    })
+  })
+
+  test("a Date of the file's realm is returned whole by getObjectSubset (toMatchObject)", () => {
+    const realm = newRealm()
+    const date = new (realm as unknown as { Date: DateConstructor }).Date(0)
+    withRealm(realm, () => {
+      expect(getObjectSubset(date, {})).toBe(date)
+    })
+  })
+
+  test("with a file realm, a worker's built-ins are not the intrinsics (Jest's context sees them as plain objects)", () => {
+    const realm = newRealm()
+    withRealm(realm, () => {
+      expect(subsetEquality(new Set([1]), new Set([2]))).toBe(true)
+    })
+  })
+
+  test('without a reader the worker is used: its Errors compare by message, a file-realm Error by own properties', () => {
+    const realm = newRealm()
+    expect(equals(Object.assign(new Error('boom'), { code: 'E_TEST' }), new Error('boom'))).toBe(
+      true,
+    )
+    expect(subsetEquality(new Set([1]), new Set([2]))).toBe(undefined)
+    expect(equals(inRealm(realm, 'boom', true), inRealm(realm, 'boom'))).toBe(false)
+  })
+
+  test('plain objects still compare by their keys', () => {
+    const realm = newRealm()
+    withRealm(realm, () => {
+      expect(equals({ a: 1, b: 2 }, { a: 1 })).toBe(false)
+      expect(equals({ a: 1 }, { a: 1 })).toBe(true)
+    })
+  })
+
+  test("createExpect's realm option wires the reader, and a createExpect without one clears it", () => {
+    const realm = newRealm()
+    try {
+      const { expect: engineExpect } = testEngine({ realm: () => realm })
+      engineExpect(inRealm(realm, 'boom', true)).toEqual(inRealm(realm, 'boom'))
+      testEngine()
+      // The stale reader is gone: a file-realm Error compares by own properties again.
+      expect(equals(inRealm(realm, 'boom', true), inRealm(realm, 'boom'))).toBe(false)
+    } finally {
+      useRealmReader(undefined)
+    }
   })
 })
 

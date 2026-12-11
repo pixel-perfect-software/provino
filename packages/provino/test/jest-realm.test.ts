@@ -28,6 +28,7 @@ const PASSING: readonly (readonly [id: string, declared: Record<string, Declared
   ['realm/node-environment-options', {}],
   ['realm/intrinsics-per-file', {}],
   ['realm/expect-values', {}],
+  ['realm/error-equality-own-props', {}],
   ['realm/expect-extend-values', {}],
   ['realm/mock-values', {}],
   ['realm/automock-values', {}],

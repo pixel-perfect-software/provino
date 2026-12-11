@@ -24,6 +24,41 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 import type {Tester, TesterContext} from './types.ts';
 
+// provino: at the `realm` tier a test file's values are made of the file's own built-ins, but this
+// copy runs in the worker's realm (Jest evaluates expect-utils in the file's), so `instanceof Error`
+// would be false for a file's Error and true for a worker's. `useRealmReader` hands the file's realm and
+// `realmIntrinsic` returns the constructor each intrinsic check tests against: the FILE realm's when
+// there is one, else the worker's, exactly as upstream (native, Vitest and the registry tier).
+export type RealmIntrinsics = object;
+
+type Intrinsics = {
+  Date: DateConstructor;
+  Error: ErrorConstructor;
+  Map: MapConstructor;
+  Set: SetConstructor;
+};
+
+let realmReader: (() => RealmIntrinsics | null) | undefined;
+
+/** Sets where the file's realm comes from (`createExpect`'s `realm` option); `undefined` clears it. */
+export function useRealmReader(
+  read: (() => RealmIntrinsics | null) | undefined,
+): void {
+  realmReader = read;
+}
+
+/** The built-in `name` to test `instanceof` against: the file realm's when there is one, else the worker's. */
+export function realmIntrinsic<K extends keyof Intrinsics>(
+  name: K,
+): Intrinsics[K] {
+  const other = (realmReader?.() as Partial<Intrinsics> | null | undefined)?.[
+    name
+  ];
+  return typeof other === 'function'
+    ? (other as Intrinsics[K])
+    : (globalThis[name] as Intrinsics[K]);
+}
+
 export type EqualsFunction = (
   a: unknown,
   b: unknown,
@@ -83,7 +118,9 @@ function eq(
     }
   }
 
-  if (a instanceof Error && b instanceof Error) {
+  // provino: the file realm's Error when there is one (see `realmIntrinsic`)
+  const ErrorClass = realmIntrinsic('Error');
+  if (a instanceof ErrorClass && b instanceof ErrorClass) {
     return a.message === b.message;
   }
 

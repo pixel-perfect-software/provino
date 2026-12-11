@@ -15,7 +15,6 @@ function rules() {
 const FIZZ = 'packages/react-dom/src/__tests__/ReactDOMFizzServer-test.js'
 const SHELL = 'packages/react-dom/src/__tests__/ReactDOMFizzShellHydration-test.js'
 const PARTIAL = 'packages/react-dom/src/__tests__/ReactDOMServerPartialHydration-test.internal.js'
-const FRAME = 'packages/shared/__tests__/ReactDOMFrameScheduling-test.js'
 
 type Status = 'passed' | 'failed'
 
@@ -38,7 +37,6 @@ const GROUPS = [
     ],
     0,
   ],
-  [FRAME, ['ReactDOMFrameScheduling', 'can import findDOMNode in Node environment'], 1],
 ] as const
 
 function diff(
@@ -76,17 +74,17 @@ describe('the react corpus rules', () => {
     const { ref, cand } = noisy()
     const report = diff(ref, cand, [])
     expect(report.diffs.map((d) => d.kind).sort()).toEqual([
-      ...Array(4).fill('file-status'),
-      ...Array(4).fill('passing-assertions'),
-      ...Array(5).fill('status'),
+      ...Array(3).fill('file-status'),
+      ...Array(3).fill('passing-assertions'),
+      ...Array(4).fill('status'),
     ])
   })
 
-  it('explain the thirteen differences of the five reference-noise tests, and nothing else', async () => {
+  it('explain the ten differences of the four reference-noise tests, and nothing else', async () => {
     const { ref, cand } = noisy()
     const report = diff(ref, cand, await rules())
     expect(report.diffs).toEqual([])
-    expect(report.excluded).toHaveLength(13)
+    expect(report.excluded).toHaveLength(10)
   })
 
   it('keep another test of the same file that fails in Provino only', async () => {
@@ -103,11 +101,11 @@ describe('the react corpus rules', () => {
   it('keep a message difference on an excluded test', async () => {
     const failing = (message: string) =>
       makeFile(
-        FRAME,
+        FIZZ,
         [
           makeTest(
-            FRAME,
-            ['ReactDOMFrameScheduling', 'can import findDOMNode in Node environment'],
+            FIZZ,
+            ['ReactDOMFizzServer', 'can recover from very deep trees to avoid stack overflow'],
             {
               status: 'failed',
               errors: [{ message, raw: message }],
@@ -123,6 +121,6 @@ describe('the react corpus rules', () => {
   it('apply to the jest against provino:jest pair only', async () => {
     const { ref, cand } = noisy()
     const report = diff(ref, cand, await rules(), 'jest')
-    expect(report.diffs).toHaveLength(13)
+    expect(report.diffs).toHaveLength(10)
   })
 })

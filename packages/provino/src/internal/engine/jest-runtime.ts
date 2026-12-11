@@ -2,7 +2,22 @@
 // `@provino/policy` whole: the `slice-discipline` lint refuses its values by name in `provino`.
 export type * from '@provino/core'
 export type * from '@provino/expect'
-export { matcherCallStack, snapshotMatchers } from '@provino/expect'
+export {
+  arrayBufferEquality,
+  equals,
+  getObjectKeys,
+  getObjectSubset,
+  getPath,
+  isA,
+  isError,
+  iterableEquality,
+  matcherCallStack,
+  pathAsArray,
+  snapshotMatchers,
+  sparseArrayEquality,
+  subsetEquality,
+  typeEquality,
+} from '@provino/expect'
 export type * from '@provino/mock'
 export { createMockFn, isMockFunction, replaceProperty, spyOn } from '@provino/mock'
 export * from '@provino/policy'
