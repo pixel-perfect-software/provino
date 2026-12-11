@@ -443,17 +443,23 @@ async function checkCommand(
       }
     }
     // The report the run was judged on is compared, not read and validated again.
+    // A `provino jest` run has no report under its candidate's name: without its own it is never compared.
     const parity =
       typeof reference === 'string'
         ? unavailableParity(reference, candidate)
-        : await checkStatusParity(command.suite, versions, {
-            paths,
-            candidate,
-            reference,
-            ...(provino.parsed?.provino === undefined
-              ? {}
-              : { reports: { provino: provino.parsed.provino } }),
-          })
+        : provino.viaJest === true && provino.parsed?.provino === undefined
+          ? unavailableParity(
+              provino.parityUnavailable ?? `${provino.label} wrote no valid report`,
+              candidate,
+            )
+          : await checkStatusParity(command.suite, versions, {
+              paths,
+              candidate,
+              reference,
+              ...(provino.parsed?.provino === undefined
+                ? {}
+                : { reports: { provino: provino.parsed.provino } }),
+            })
     // Variants of one runner share its parity line's wording, so name the one it is about.
     if (provino.label !== candidate) io.out(`status parity for ${provino.label}:`)
     for (const line of parityLines(parity)) io.out(line)

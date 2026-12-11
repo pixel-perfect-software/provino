@@ -515,6 +515,20 @@ export interface RunnerPlan {
   readonly bin: BinKind
   /** The pool a Provino run was asked for with `--pool`; `undefined` is the config's default. */
   readonly pool: BenchPool | undefined
+  /** The Provino command: `run` over a `provino.*config`, or `jest` over the tree's `jest.config.json`. */
+  readonly via: 'run' | 'jest'
+}
+
+/**
+ * Whether a Provino plan runs through `provino jest` (on the tree's `jest.config.json`) rather
+ * than `provino run`: the realm tier of a jsdom suite. A `provino.config` names its environment
+ * from Provino's own table, whose jsdom runs in the worker's realm only and is refused at `realm`;
+ * a Jest project's `testEnvironment` runs through Jest's environment class in a context of its
+ * own, which is what `provino jest` does at `realm` by default and what that leg measures.
+ * @public
+ */
+export function runsAsJest(spec: SuiteSpec, runner: RunnerName, tier: ProvinoIsolation): boolean {
+  return runner === 'provino' && tier === 'realm' && spec.kind === 'jsdom'
 }
 
 /**
@@ -555,11 +569,14 @@ export function planRunner(
 ): RunnerPlan {
   const { repoRoot, suitesRoot } = options?.paths ?? DEFAULT_PATHS
   const setup = RUNNER_SETUP[runner]
-  const { args: leading, cacheKind, tree = runner, package: packageName = runner } = setup
+  const { cacheKind, tree = runner, package: packageName = runner } = setup
   const tier = options?.isolation ?? 'registry'
   const tiered = 'configs' in setup
   const isolation: IsolationMode = tiered ? tier : 'runner-default'
-  const config = tiered ? setup.configs[tier] : setup.config
+  const via = runsAsJest(spec, runner, tier) ? 'jest' : 'run'
+  // `provino jest --ci` reads the tree's Jest config; its pool is `--workerThreads`, not `--pool`.
+  const leading = via === 'jest' ? ['jest', '--ci'] : setup.args
+  const config = via === 'jest' ? 'jest.config.json' : tiered ? setup.configs[tier] : setup.config
   if (config === undefined) {
     throw new BenchError(
       'BENCH_USAGE',
@@ -578,14 +595,17 @@ export function planRunner(
     ...leading,
     '--config',
     config,
-    ...(pool === undefined ? [] : ['--pool', pool]),
+    ...(pool === undefined ? [] : via === 'jest' ? poolFlagsOfJest(pool) : ['--pool', pool]),
     ...(options?.extraArgs ?? []),
   ]
   const compileCache = join(root, '.cache', `node-${runner}`)
   const toolCache = join(
     root,
     cacheKind === 'provino'
-      ? join(tree, 'node_modules', '.cache', 'provino')
+      ? // `provino jest` keeps its caches under the Jest config's cacheDirectory, `<suite>/.cache/jest`.
+        via === 'jest'
+        ? join('.cache', 'jest', 'provino')
+        : join(tree, 'node_modules', '.cache', 'provino')
       : join('.cache', cacheKind),
   )
 
@@ -614,7 +634,12 @@ export function planRunner(
     isolation,
     bin,
     pool,
+    via,
   }
+}
+
+function poolFlagsOfJest(pool: BenchPool): readonly string[] {
+  return pool === 'threads' ? ['--workerThreads'] : []
 }
 
 /**

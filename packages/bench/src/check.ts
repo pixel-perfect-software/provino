@@ -1,11 +1,14 @@
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import {
+  convertJest,
+  HarnessError,
   parseJestJson,
   parseNormalizedRun,
   parseVitestJson,
+  readRunEnvironment,
   SIDECAR_ENV,
   sidecarReporterPath,
 } from '@provino/harness'
@@ -31,6 +34,7 @@ import {
   planVariant,
   type RunnerName,
   type RunnerVariant,
+  runsAsJest,
   type SuiteSpec,
   suiteDir,
   variantName,
@@ -162,9 +166,11 @@ interface ReportRead {
   readonly invalid?: string
 }
 
-async function loadReport(runner: RunnerName, path: string): Promise<ReportRead> {
+async function loadReport(runner: RunnerName, path: string, viaJest = false): Promise<ReportRead> {
   try {
-    return REPORTERS[runner].parse(await readFile(path, 'utf8'), path)
+    const read = REPORTERS[viaJest ? 'jest' : runner].parse(await readFile(path, 'utf8'), path)
+    // Jest's JSON of a `provino jest` run: `parsed.jest` is converted by the caller.
+    return read
   } catch (error) {
     if (hasCode(error, 'ENOENT')) return {}
     if (hasCode(error, 'HARNESS_RESULT_INVALID')) return { invalid: errorMessage(error) }
@@ -186,8 +192,12 @@ export function sidecarFileOf(reportPath: string): string {
  * reads. Provino is asked for both reporters; the check adds `--no-cache` of its own.
  * @public
  */
-export function reportArgs(runner: RunnerName, outputFile: string): readonly string[] {
-  return REPORTERS[runner].args(outputFile)
+export function reportArgs(
+  runner: RunnerName,
+  outputFile: string,
+  viaJest = false,
+): readonly string[] {
+  return REPORTERS[viaJest ? 'jest' : runner].args(outputFile)
 }
 
 /**
@@ -302,6 +312,10 @@ export interface CheckResult {
   readonly notes: readonly string[]
   /** The report as parsed, where the run wrote a valid one (for `checkStatusParity`). */
   readonly parsed?: ParsedReport
+  /** A `provino jest` run: its `parsed.provino` is Jest's JSON converted; parity never reads `<runner>.json` for it. */
+  readonly viaJest?: boolean
+  /** Why a `viaJest` run has no report to compare. */
+  readonly parityUnavailable?: string
 }
 
 /**
@@ -349,11 +363,13 @@ export async function checkRunner(
   // One report a variant: `provino-native-none-threads.json`.
   const reportName = [runner, variant.isolation, variant.pool].filter(Boolean).join('-')
   const reportPath = join(suiteDir(spec, paths.suitesRoot), 'check', `${reportName}.json`)
+  // `provino jest` (the realm leg of a jsdom suite) writes Jest's JSON, not `normalized-json`.
+  const viaJest = runsAsJest(spec, runner, options?.isolation ?? 'registry')
   const plan = planVariant(spec, variant, {
     paths,
     // A check always runs every file, in the order it computes, from scratch: no results cache.
     extraArgs: [
-      ...reportArgs(runner, reportPath),
+      ...reportArgs(runner, reportPath, viaJest),
       ...(isProvinoRunner(runner) ? ['--no-cache'] : []),
       // Jest also writes the sidecar, whose project marks let `referenceRun` pair the results of a
       // file declared twice by project, not by finish order.
@@ -374,7 +390,33 @@ export async function checkRunner(
   )
 
   const exitCode = run.timedOut ? TIMEOUT_EXIT_CODE : exitCodeOf(run.exitCode, run.signal)
-  const { report, parsed, invalid } = await loadReport(runner, reportPath)
+  const read = await loadReport(runner, reportPath, viaJest)
+  const { report, invalid } = read
+  let { parsed } = read
+  let parityUnavailable: string | undefined
+  if (viaJest) {
+    // The candidate's own report, converted as Jest's is, so parity compares Jest with this leg and
+    // never reads another tier's `provino.json`.
+    const jestJson = parsed?.jest
+    parsed = undefined
+    if (jestJson === undefined) {
+      parityUnavailable = `${label} wrote no valid report`
+    } else {
+      try {
+        parsed = {
+          provino: convertJest(jestJson, {
+            rootDir: await realpath(plan.cwd),
+            suite: spec.name,
+            runnerVersion: plan.version,
+            env: readRunEnvironment({ jest: plan.version, provino: plan.version }),
+          }),
+        }
+      } catch (error) {
+        if (!(error instanceof HarnessError)) throw error
+        parityUnavailable = `${error.code}: ${error.message}`
+      }
+    }
+  }
   const summary = report === undefined ? undefined : summarize(report)
   const problems = [...checkProblems(exitCode, summary, expectedTests(spec))]
   if (run.timedOut) problems.push(`timed out after ${describeDuration(timeoutMs)} and was killed`)
@@ -400,9 +442,15 @@ export async function checkRunner(
     notes: isProvinoRunner(runner)
       ? [
           ...(plan.bin === 'built' ? ['bin: built (dist/cli.js, no source condition)'] : []),
-          ...provinoNotes(report !== undefined),
+          ...(viaJest
+            ? [
+                "provino jest: the report is Jest's --json (normalized-json is not written); maxWorkers is Jest's normalized value (no --maxWorkers passed)",
+              ]
+            : provinoNotes(report !== undefined)),
         ]
       : [],
     ...(parsed === undefined ? {} : { parsed }),
+    ...(viaJest ? { viaJest } : {}),
+    ...(parityUnavailable === undefined ? {} : { parityUnavailable }),
   }
 }
