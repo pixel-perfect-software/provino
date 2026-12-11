@@ -218,8 +218,9 @@ export async function readReport(runner: RunnerName, path: string): Promise<Repo
 export async function readParsedReport(
   runner: RunnerName,
   path: string,
+  viaJest = false,
 ): Promise<ParsedReport | undefined> {
-  return (await loadReport(runner, path)).parsed
+  return (await loadReport(runner, path, viaJest)).parsed
 }
 
 /**
