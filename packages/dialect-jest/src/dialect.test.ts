@@ -268,7 +268,7 @@ test('values that equal the neutral ones are not divergences', () => {
   }
 })
 
-test('nodeImmediatesAtTeardown is drain: a file’s late Node immediates run before its globals go back', () => {
+test('nodeImmediatesAtTeardown is drain: a file’s late Node immediates run before its globals go back, below the realm tier', () => {
   assert.equal(resolved.orchestrator.nodeImmediatesAtTeardown, 'drain')
 })
 

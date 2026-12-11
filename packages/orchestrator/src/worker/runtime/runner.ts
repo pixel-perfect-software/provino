@@ -644,7 +644,6 @@ interface OpenSnapshots {
   readonly lifecycle: SnapshotLifecycle
 }
 
-/** A file that checked, wrote and left no snapshot has nothing to tell the coordinator. */
 /**
  * The text `loader` read a file from, which a frame in it is mapped back to: the one source of
  * the map it compiled the module with. `undefined` for a module it didn't compile, a map with no
@@ -664,6 +663,7 @@ function loadedSourceOf(loader: Loader): (file: string) => string | undefined {
   }
 }
 
+/** A file that checked, wrote and left no snapshot has nothing to tell the coordinator. */
 function isEmptyReport(report: SnapshotFileReport): boolean {
   return (
     report.file === null &&
