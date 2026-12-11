@@ -149,10 +149,14 @@ export function subjectArgs(
 // The workspace's `provino` bin is its TypeScript source, and its packages point their exports at
 // `src/` under this condition only (DECISIONS S1); the bench runs it the same way. A packed,
 // installed `provino` (the R6 read, D272) has a built bin and runs with no condition.
-const PROVINO_NODE_ARGS: readonly string[] = ['--conditions=provino-source']
+/** @internal */
+export const PROVINO_NODE_ARGS: readonly string[] = ['--conditions=provino-source']
 
-/** Whether a resolved bin is TypeScript source, which only the `provino-source` condition runs. */
-function isSourceBin(binInPackage: string): boolean {
+/**
+ * Whether a resolved bin is TypeScript source, which only the `provino-source` condition runs.
+ * @internal
+ */
+export function isSourceBin(binInPackage: string): boolean {
   return /\.[cm]?ts$/.test(binInPackage)
 }
 

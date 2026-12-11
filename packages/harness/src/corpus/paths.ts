@@ -94,6 +94,16 @@ export function candidateRunDir(paths: RepoPaths, subjectId: string, n: number):
 }
 
 /**
+ * The directory of a tree held for timed runs (`holdSubjectTree`, the kill-check):
+ * `<work>/<repo>/runs/<subject>/bench/`, with that tree's `HOME` and the profile's copy. It is not
+ * a numbered run, so `listRuns` never counts it.
+ * @public
+ */
+export function benchRunDir(paths: RepoPaths, subjectId: string): string {
+  return path.join(paths.runs, subjectId, 'bench')
+}
+
+/**
  * Where every run of a subject has its tree, reference and candidate alike, one run at a time:
  * `<work>/<repo>/runs/<subject>/tree`, with the repository's cache beside it (`cache`, which the
  * install's relative links reach from the tree's parent) and the lock a run holds while the tree is

@@ -18,10 +18,11 @@ import {
 import { HarnessError } from '../errors.ts'
 import { scopedTo, usedRuleIds } from '../internal/diff-bars.ts'
 import { testKey } from '../normalize.ts'
+import type { CorpusDeps } from './deps.ts'
 import { readSubjectInputs } from './files.ts'
-import type { CorpusSubject } from './manifest.ts'
-import { candidateRunDir, type RepoPaths } from './paths.ts'
-import { hasRun, runFile } from './run.ts'
+import type { CorpusRepo, CorpusSubject } from './manifest.ts'
+import { candidateRunDir, type RepoPaths, repoPaths } from './paths.ts'
+import { hasRun, readRunMeta, runFile, runReference } from './run.ts'
 import { readSubjectRun } from './title-masks.ts'
 
 /** The reference run a candidate is read against. */
@@ -217,4 +218,54 @@ export async function candidateParity(
       : `${who} expired on ${expires}, so it excluded nothing in ${subject.id} provino #${n}; review it or let it go`
   })
   return { report, reportPath, line: warned, warnings }
+}
+
+/**
+ * The candidate run the R6 read keeps for one build of Provino: run 1 (`provino-1`).
+ * @public
+ */
+export const R6_CANDIDATE_RUN = 1
+
+/**
+ * The R6 read of one subject, as `corpus run <id> --candidate provino` makes it: candidate run
+ * `R6_CANDIDATE_RUN` is kept when it was made from this install (`installKey`) and run again
+ * (`runReference` with the candidate) when it was not, then read against reference run 1 with the
+ * subject's own `exclusions.json` and `flaky.json` (`candidateParity`). Reference run 1 and the
+ * subject's inputs are checked before any run starts: a missing one is
+ * `HARNESS_CORPUS_GATE_INPUT`. `ran` says whether the candidate ran now.
+ * @public
+ */
+export async function readCandidate(
+  repo: CorpusRepo,
+  subject: CorpusSubject,
+  options: {
+    readonly workRoot: string
+    readonly candidate: { readonly from: string; readonly key: string }
+    readonly today: string
+    readonly corpusDir?: string
+    readonly deps?: CorpusDeps
+    /** Default: the real `runReference` (tests pass a fake). */
+    readonly runReference?: typeof runReference
+  },
+): Promise<CandidateParity & { readonly ran: boolean }> {
+  const paths = repoPaths(options.workRoot, repo)
+  if (!(await hasRun(paths, subject.id, REFERENCE_RUN))) {
+    throw new HarnessError(
+      'HARNESS_CORPUS_GATE_INPUT',
+      `${subject.id}: reference run ${REFERENCE_RUN} is missing; run "corpus run ${subject.id}" first`,
+    )
+  }
+  await readSubjectInputs(subject, options.today, options.corpusDir)
+  const n = R6_CANDIDATE_RUN
+  const kept =
+    (await readRunMeta(paths, subject.id, n, 'provino'))?.installKey === options.candidate.key
+  if (!kept) {
+    await (options.runReference ?? runReference)(repo, subject, n, {
+      workRoot: options.workRoot,
+      ...(options.deps === undefined ? {} : { deps: options.deps }),
+      candidate: options.candidate,
+    })
+  }
+  const read = await candidateParity(paths, subject, n, options.today, options.corpusDir)
+  return { ...read, ran: !kept }
 }
