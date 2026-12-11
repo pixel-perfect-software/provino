@@ -33,6 +33,7 @@ import type {
   HoistPolicy,
   Loader,
   LoaderOptions,
+  ModuleMockRegistry,
   ModulePolicy,
   Resolver,
   TransformClaims,
@@ -322,4 +323,27 @@ export const HOIST: HoistPolicy = {
     HOIST_EXPORTED: 'exported',
     HOIST_EXPORTED_VALUE: 'exported value',
   },
+}
+
+/** A module-mock registry that mocks one resolved id with `value`, as a virtual factory mock. */
+export function mocksFor(id: string, value: unknown): ModuleMockRegistry {
+  const fail = (): never => {
+    throw new Error('not part of the test')
+  }
+  return {
+    register: fail,
+    decide: (resolved) => (resolved === id ? { mocked: true, id } : { mocked: false }),
+    decideUnresolved: () => ({ mocked: false }),
+    active: () => true,
+    generation: () => 0,
+    materialize: () => value,
+    mockFor: fail,
+    createMockFromModule: fail,
+    onResetModules: () => {},
+    setAutomock: fail,
+    onGenerateMock: fail,
+    enterIsolation: fail,
+    exitIsolation: fail,
+    dispose: () => {},
+  }
 }

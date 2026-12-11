@@ -5,9 +5,8 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { ModuleMockRegistry } from '@provino/types'
 import { afterAll, test } from 'provino'
-import { loaderOptionsFor } from './internal/test-support.ts'
+import { loaderOptionsFor, mocksFor } from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
 
 const roots: string[] = []
@@ -124,25 +123,7 @@ test("under moduleRequire 'own' a module mocked for the file comes back mocked t
     { moduleRequire: 'own' },
   )
   const mocked = join(root, 'mocked.cjs')
-  const fail = (): never => {
-    throw new Error('not part of the test')
-  }
-  const mocks: ModuleMockRegistry = {
-    register: fail,
-    decide: (id) => (id === mocked ? { mocked: true, id } : { mocked: false }),
-    decideUnresolved: () => ({ mocked: false }),
-    active: () => true,
-    generation: () => 0,
-    materialize: () => ({ which: 'mocked' }),
-    mockFor: fail,
-    createMockFromModule: fail,
-    onResetModules: () => {},
-    setAutomock: fail,
-    onGenerateMock: fail,
-    enterIsolation: fail,
-    exitIsolation: fail,
-    dispose: () => {},
-  }
+  const mocks = mocksFor(mocked, { which: 'mocked' })
   const loader = createLoader(loaderOptionsFor(root, { policy: { moduleRequire: 'own' } }))
   const registry = loader.createFileRegistry(join(root, 'a.test.ts'), {
     tier: 'registry',

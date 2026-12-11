@@ -25,7 +25,7 @@ import { RequireEsmError } from './errors.ts'
 import type { RuntimeCapabilities } from './internal/edge-kind.ts'
 import { createRecords } from './internal/records.ts'
 import { Registry } from './internal/registry.ts'
-import { findInstalledAddon, loaderOptionsFor } from './internal/test-support.ts'
+import { findInstalledAddon, loaderOptionsFor, mocksFor } from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
 
 const roots: string[] = []
@@ -585,29 +585,6 @@ const RUNTIME_EDGES = {
   'bad.ts': 'export const = 1\n',
   'a.test.cjs': '',
   'b.test.cjs': "module.exports = require('./lib/load.cjs')\n",
-}
-
-/** A module-mock registry that mocks one resolved id with `value`, as a virtual factory mock. */
-function mocksFor(id: string, value: unknown): ModuleMockRegistry {
-  const fail = (): never => {
-    throw new Error('not part of the test')
-  }
-  return {
-    register: fail,
-    decide: (resolved) => (resolved === id ? { mocked: true, id } : { mocked: false }),
-    decideUnresolved: () => ({ mocked: false }),
-    active: () => true,
-    generation: () => 0,
-    materialize: () => value,
-    mockFor: fail,
-    createMockFromModule: fail,
-    onResetModules: () => {},
-    setAutomock: fail,
-    onGenerateMock: fail,
-    enterIsolation: fail,
-    exitIsolation: fail,
-    dispose: () => {},
-  }
 }
 
 test('a later file links a module whose run-time require reached a mocked file that is gone since', async () => {

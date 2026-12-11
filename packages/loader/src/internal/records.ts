@@ -1372,15 +1372,23 @@ function linkDep(
     record.path,
     record.format === 'cjs' ? 'require' : 'import',
   )
-  if (target.kind === 'user') {
-    try {
-      stack.push(recordFor(state, target.id, false))
-    } catch (error) {
-      target = { kind: 'failed', id: target.id, error }
-    }
-  }
+  if (target.kind === 'user') target = queueUser(state, stack, target.id)
   setResolved(state, record, specifier, target)
   return target
+}
+
+/**
+ * Queues the record of the user module `id` on `stack` and answers its `user` target, or, when it
+ * doesn't transform, the `failed` target that stands for it. The one place the `failed` shape is
+ * made at link time.
+ */
+function queueUser(state: Records, stack: ModuleRecord[], id: ModuleId): Target {
+  try {
+    stack.push(recordFor(state, id, false))
+  } catch (error) {
+    return { kind: 'failed', id, error }
+  }
+  return { kind: 'user', id }
 }
 
 /**
@@ -1398,7 +1406,7 @@ export async function linkAsync(
   const host = state.host
   const stack = [root]
   // Under `inlinedHere` a module linked before (by an earlier load, when its externals were
-  // shared) still has each edge to an external now inlined linked as the edge will take it.
+  // shared) still has each static edge to an external now inlined linked as the edge will take it.
   const relinked = inlinedHere === undefined ? null : new Set<ModuleRecord>()
   while (stack.length > 0) {
     const record = stack.pop()
@@ -1429,9 +1437,13 @@ export async function linkAsync(
  * `linkAsync`'s step for a record linked before: its user deps go on `stack`, and an ES module's
  * edge to an external `inlinedHere` takes is linked as that edge will take it, so a graph that
  * awaits behind it marks this module (`dirtyIfAwaiting`). Only the static deps, as the first link
- * walked them: an edge a run-time `require` resolved since may name a file a mock answered and a
- * test deleted, or one that never transformed, and fails only if it runs again. A static dep it
- * can't build is recorded `failed`, as `linkDep` records it.
+ * walked them: an edge a run-time `require` resolved since (cached in `resolved`, never walked
+ * here) may name a file a mock answered and a test deleted, or one that never transformed, and
+ * fails, if it does, when it runs again. A dep with no target yet is skipped: `linkAsync` marks a
+ * record linked before its loop, so a `preloadAsync` failure partway leaves later deps
+ * unresolved. A static dep that can't be built is recorded `failed`, as `linkDep` records it, and
+ * tried again at every later link, so a file fixed since (its record dropped, none ever made)
+ * links as soon as it builds.
  */
 async function relinkInlined(
   state: Records,
@@ -1443,12 +1455,10 @@ async function relinkInlined(
   for (const specifier of record.deps) {
     const target = record.resolved.get(specifier)
     if (target === undefined) continue
-    if (target.kind === 'user') {
-      try {
-        stack.push(recordFor(state, target.id, false))
-      } catch (error) {
-        setResolved(state, record, specifier, { kind: 'failed', id: target.id, error })
-      }
+    if (target.kind === 'user' || target.kind === 'failed') {
+      const next = queueUser(state, stack, target.id)
+      if (next.kind === 'failed' || target.kind === 'failed')
+        setResolved(state, record, specifier, next)
     } else if (record.format === 'esm' && target.kind === 'external' && inlinedHere(target.path)) {
       await linkInlinedExternal(state, target.path, firstLoad, inlinedHere)
       dirtyIfAwaiting(state, record, target)
