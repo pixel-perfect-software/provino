@@ -10,11 +10,11 @@ import {
 import { type EvaluationRule, evaluatedEntry, NO_USER_FRAME, packageInPath } from './evaluation.ts'
 import type { ProfileCache } from './options.ts'
 import {
-  BOOTSTRAP_FILE,
   COORDINATOR_FILE,
   classifySample,
   insideOf,
   isFileRun,
+  isWorkerFrame,
   ownedOf,
   PHASES,
   type Phase,
@@ -33,13 +33,14 @@ export const PROFILE_HEADER =
 
 /**
  * What a process was: the coordinator (a frame of the bin's `cli`), a worker (a frame of the
- * worker bootstrap), both in one process (`--pool inline`), or neither.
+ * worker's own files), both in one process (a run in band: an `inline` pool, or `provino jest`
+ * running its files in band), or neither.
  * @public
  */
 export type ProfileRole = 'coordinator' | 'worker' | 'inline' | 'other'
 
 /**
- * Whether a role is a worker's: a worker process, or the one process of `--pool inline`.
+ * Whether a role is a worker's: a worker process, or the one process of a run in band.
  * @public
  */
 export function isWorkerRole(role: ProfileRole): boolean {
@@ -56,9 +57,9 @@ export function roleOf(profile: CpuProfile, roots: PhaseRoots | undefined): Prof
   let worker = false
   for (const node of profile.nodes.values()) {
     const owned = ownedOf(node.frame, roots)
-    if (owned === undefined) continue
-    if (COORDINATOR_FILE.test(owned.where)) coordinator = true
-    if (BOOTSTRAP_FILE.test(owned.where)) worker = true
+    if (owned !== undefined && COORDINATOR_FILE.test(owned.where)) coordinator = true
+    // An in-band process has no bootstrap frame: it imports the worker entry itself.
+    if (isWorkerFrame(node.frame, roots)) worker = true
   }
   if (coordinator && worker) return 'inline'
   if (coordinator) return 'coordinator'
@@ -369,16 +370,15 @@ function nodeMs(profile: CpuProfile): NodeMs {
 }
 
 /**
- * When a worker's first test file started running (V8's microseconds): the time of its first sample
- * with `runFile` on the stack. Everything before it is the worker's start. `undefined` if the worker
- * ran no file.
+ * The time (V8's microseconds) of the first sample with a frame `matches` on its stack, or
+ * `undefined` when no sample has one.
  */
-function firstFileStart(
+function firstSampleUnder(
   profile: CpuProfile,
-  roots: PhaseRoots,
   times: Float64Array,
+  matches: (frame: CpuFrame) => boolean,
 ): number | undefined {
-  // Whether a node has `runFile` on its stack, read up the parents once per node.
+  // Whether a node has a matching frame on its stack, read up the parents once per node.
   const running = new Map<number, boolean>()
   const underFile = (id: number): boolean => {
     const path: number[] = []
@@ -392,7 +392,7 @@ function firstFileStart(
       const node = profile.nodes.get(next)
       if (node === undefined) break
       path.push(next)
-      if (isFileRun(node.frame, roots)) {
+      if (matches(node.frame)) {
         result = true
         break
       }
@@ -431,9 +431,14 @@ export interface ProfileDigest {
   /** V8's microseconds. */
   readonly startTime: number
   readonly endTime: number
+  /** When the worker started (V8's microseconds): a worker's first sample, an in-band process's worker's. */
+  readonly workerStartTime: number | undefined
   /** A worker's start to its first test file, `undefined` if it ran none. */
   readonly bootToFirstFileMs: number | undefined
+  /** The totals of the process's role: an in-band process's from its worker's start on. */
   readonly totals: Totals
+  /** An in-band process's samples before its worker started: the coordinator's start. */
+  readonly coordinatorStart: Totals | undefined
   readonly groups: ReadonlyMap<string, number>
   readonly self: ReadonlyMap<string, SelfEntry>
 }
@@ -441,7 +446,14 @@ export interface ProfileDigest {
 /**
  * Sorts one profile's samples into phases and totals them. A worker's start is the time from its
  * first sample to its first sample with a test file running (`runFile` on the stack); those
- * samples count to `worker-start` and nowhere else. A profile that is neither a coordinator nor a
+ * samples count to `worker-start` and nowhere else. An in-band process is the coordinator until its
+ * worker starts (its first sample with a frame of the worker's own files): those samples are the
+ * coordinator's, read as a coordinator's are. The worker graph's cold import (the entry's static
+ * dependencies, which Node evaluates with no worker frame on the stack, such as the loading chunk
+ * with the Oxc natives) falls before that sample, so an in-band profile counts it to the
+ * coordinator, in whatever phase it lands in, where a forked worker counts it to `worker-start`.
+ * An in-band `worker-start` and boot-to-first-file therefore leave it out: compare an in-band
+ * profile with an in-band one. A profile that is neither a coordinator nor a
  * worker is kept out of the phase totals. Time is summed per call-tree node first, and each node
  * is classified once.
  * @public
@@ -455,36 +467,60 @@ export function digestProfile(
   const worker = isWorkerRole(role)
   const times = sampleTimes(profile)
   const durations = sampleDurations(profile, times)
-  const startEnd = roots !== undefined && worker ? firstFileStart(profile, roots, times) : undefined
+  // A worker's first test file: its first sample with the worker's `runFile` on the stack.
+  const startEnd =
+    roots !== undefined && worker
+      ? firstSampleUnder(profile, times, (frame) => isFileRun(frame, roots))
+      : undefined
+  // When the worker started: a forked worker's first sample; an in-band process's first sample
+  // with a frame of the worker's own files.
+  const workerStart =
+    roots !== undefined && role === 'inline'
+      ? firstSampleUnder(profile, times, (frame) => isWorkerFrame(frame, roots))
+      : worker
+        ? profile.startTime
+        : undefined
   // The worker's start ends at its first sample with a file running; a worker that ran none is all
-  // start.
+  // start. An in-band process's samples before its worker started are the coordinator's.
+  const beforeWorker = role === 'inline' ? nodeMs(profile) : undefined
   const inWindow = nodeMs(profile)
   const afterWindow = nodeMs(profile)
   for (let sample = 0; sample < profile.samples.length; sample++) {
     const id = profile.samples[sample] ?? 0
     const ms = (durations[sample] ?? 0) / 1000
-    const starting = worker && (startEnd === undefined || (times[sample] ?? 0) < startEnd)
+    const time = times[sample] ?? 0
+    if (beforeWorker !== undefined && workerStart !== undefined && time < workerStart) {
+      beforeWorker.add(id, ms)
+      continue
+    }
+    const starting = worker && (startEnd === undefined || time < startEnd)
     ;(starting ? inWindow : afterWindow).add(id, ms)
   }
 
   const totals = emptyTotals()
+  const coordinatorStart = role === 'inline' ? emptyTotals() : undefined
   const counted = role === 'coordinator' || worker
   const evaluation: EvaluationDigest | undefined =
     rule === undefined ? undefined : { rule, ms: 0, cpuMs: 0, byPackage: new Map() }
   const groups = new Map<string, number>()
   const self = new Map<string, SelfEntry>()
-  const sort = (inStartWindow: boolean) => (id: number, ms: number) => {
+  const sort = (part: 'coordinator' | 'start' | 'files') => (id: number, ms: number) => {
     const stack = stackOfNode(profile, id)
     const frame = stack[0]
     if (frame === undefined) return
+    const asWorker = worker && part !== 'coordinator'
+    const into = part === 'coordinator' ? coordinatorStart : totals
     let phase: Phase | undefined
     if (roots !== undefined) {
-      const result = classifySample(stack, roots, { inStartWindow, worker: role === 'worker' })
+      const result = classifySample(stack, roots, {
+        inStartWindow: part === 'start',
+        worker: role === 'worker',
+      })
       phase = result.phase
-      if (counted) {
-        tally(totals.phases, phase, ms)
-        for (const name of result.structural) tally(totals.structural, name, ms)
-        if (phase !== 'idle') totals.cpuMs += ms
+      if (counted && into !== undefined) {
+        tally(into.phases, phase, ms)
+        for (const name of result.structural) tally(into.structural, name, ms)
+        if (phase !== 'idle') into.cpuMs += ms
       }
     }
     // Idle is a row of its own; it is no function and no package, whatever the runner.
@@ -492,7 +528,7 @@ export function digestProfile(
     if (evaluation !== undefined) {
       // One denominator for both rules: every process's CPU, idle left out.
       evaluation.cpuMs += ms
-      const evaluated = evaluatedEntry(evaluation.rule, { stack, phase, worker }, roots)
+      const evaluated = evaluatedEntry(evaluation.rule, { stack, phase, worker: asWorker }, roots)
       if (evaluated !== undefined) {
         evaluation.ms += ms
         const { entry } = evaluated
@@ -509,16 +545,20 @@ export function digestProfile(
     if (entry === undefined) self.set(key, { frame, phase, ms })
     else entry.ms += ms
   }
-  inWindow.each(sort(true))
-  afterWindow.each(sort(false))
+  beforeWorker?.each(sort('coordinator'))
+  inWindow.each(sort('start'))
+  afterWindow.each(sort('files'))
   return {
     source: profile.source,
     role,
     evaluation,
     startTime: profile.startTime,
     endTime: profile.endTime,
-    bootToFirstFileMs: startEnd === undefined ? undefined : (startEnd - profile.startTime) / 1000,
+    workerStartTime: workerStart,
+    bootToFirstFileMs:
+      startEnd === undefined ? undefined : (startEnd - (workerStart ?? profile.startTime)) / 1000,
     totals,
+    coordinatorStart,
     groups,
     self,
   }
@@ -543,10 +583,17 @@ export function mergeDigests(
   let evaluation: EvaluationDigest | undefined
   const coordinator = digests.find((digest) => digest.role === 'coordinator')
   const workerSpans = digests.filter((digest) => isWorkerRole(digest.role))
+  // A run in band is one process: its worker's start is placed against the process's own.
+  const inBand =
+    coordinator === undefined &&
+    workerSpans.length > 0 &&
+    workerSpans.every((digest) => digest.role === 'inline')
   let offsetsNote: string | undefined
   let offsetsValid = false
   if (roots === undefined) {
     offsetsNote = 'no phase rows for this runner, so the processes are not compared'
+  } else if (inBand) {
+    offsetsValid = true
   } else if (coordinator === undefined) {
     offsetsNote = 'no coordinator profile, so there is nothing to place the workers against'
   } else if (
@@ -574,6 +621,12 @@ export function mergeDigests(
       for (const [name, total] of digest.totals.structural) tally(into.structural, name, total)
       into.cpuMs += digest.totals.cpuMs
     }
+    const start = digest.coordinatorStart
+    if (start !== undefined) {
+      for (const [phase, total] of start.phases) tally(coordinatorTotals.phases, phase, total)
+      for (const [name, total] of start.structural) tally(coordinatorTotals.structural, name, total)
+      coordinatorTotals.cpuMs += start.cpuMs
+    }
     for (const [name, total] of digest.groups) tally(groups, name, total)
     if (digest.evaluation !== undefined) {
       evaluation ??= { rule: digest.evaluation.rule, ms: 0, cpuMs: 0, byPackage: new Map() }
@@ -589,16 +642,24 @@ export function mergeDigests(
     }
   }
 
+  // Where a process's worker started: an in-band process's own, a forked worker's against the coordinator's.
+  const startOffsetOf = (digest: ProfileDigest): number | undefined => {
+    if (inBand) {
+      return digest.workerStartTime === undefined
+        ? undefined
+        : (digest.workerStartTime - digest.startTime) / 1000
+    }
+    return coordinator !== undefined && isWorkerRole(digest.role)
+      ? (digest.startTime - coordinator.startTime) / 1000
+      : undefined
+  }
   const processes = digests.map(
     (digest): ProcessSummary => ({
       source: digest.source,
       role: digest.role,
       lifetimeMs: (digest.endTime - digest.startTime) / 1000,
       bootToFirstFileMs: digest.bootToFirstFileMs,
-      startOffsetMs:
-        offsetsValid && coordinator !== undefined && isWorkerRole(digest.role)
-          ? (digest.startTime - coordinator.startTime) / 1000
-          : undefined,
+      startOffsetMs: offsetsValid ? startOffsetOf(digest) : undefined,
     }),
   )
   const files = facts?.files ?? []
