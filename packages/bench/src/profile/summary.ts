@@ -14,6 +14,7 @@ import {
   classifySample,
   insideOf,
   isFileRun,
+  isWorkerFrame,
   ownedOf,
   PHASES,
   type Phase,
@@ -21,7 +22,6 @@ import {
   pathOf,
   STRUCTURAL,
   type Structural,
-  WORKER_FILE,
 } from './phases.ts'
 
 /**
@@ -57,10 +57,9 @@ export function roleOf(profile: CpuProfile, roots: PhaseRoots | undefined): Prof
   let worker = false
   for (const node of profile.nodes.values()) {
     const owned = ownedOf(node.frame, roots)
-    if (owned === undefined) continue
-    if (COORDINATOR_FILE.test(owned.where)) coordinator = true
+    if (owned !== undefined && COORDINATOR_FILE.test(owned.where)) coordinator = true
     // An in-band process has no bootstrap frame: it imports the worker entry itself.
-    if (WORKER_FILE.test(owned.where)) worker = true
+    if (isWorkerFrame(node.frame, roots)) worker = true
   }
   if (coordinator && worker) return 'inline'
   if (coordinator) return 'coordinator'
@@ -412,33 +411,6 @@ function firstSampleUnder(
   return undefined
 }
 
-/**
- * When a worker's first test file started running: its first sample with the worker's `runFile` on
- * the stack. Everything before it is the worker's start. `undefined` if the worker ran no file.
- */
-function firstFileStart(
-  profile: CpuProfile,
-  roots: PhaseRoots,
-  times: Float64Array,
-): number | undefined {
-  return firstSampleUnder(profile, times, (frame) => isFileRun(frame, roots))
-}
-
-/**
- * When an in-band process's worker started: its first sample with a frame of the worker's own
- * files on the stack. What the process ran before it is the coordinator's start.
- */
-function inBandWorkerStart(
-  profile: CpuProfile,
-  roots: PhaseRoots,
-  times: Float64Array,
-): number | undefined {
-  return firstSampleUnder(profile, times, (frame) => {
-    const owned = ownedOf(frame, roots)
-    return owned !== undefined && WORKER_FILE.test(owned.where)
-  })
-}
-
 interface SelfEntry {
   readonly frame: CpuFrame
   readonly phase: Phase | undefined
@@ -476,7 +448,12 @@ export interface ProfileDigest {
  * first sample to its first sample with a test file running (`runFile` on the stack); those
  * samples count to `worker-start` and nowhere else. An in-band process is the coordinator until its
  * worker starts (its first sample with a frame of the worker's own files): those samples are the
- * coordinator's, read as a coordinator's are. A profile that is neither a coordinator nor a
+ * coordinator's, read as a coordinator's are. The worker graph's cold import (the entry's static
+ * dependencies, which Node evaluates with no worker frame on the stack, such as the loading chunk
+ * with the Oxc natives) falls before that sample, so an in-band profile counts it to the
+ * coordinator, in whatever phase it lands in, where a forked worker counts it to `worker-start`.
+ * An in-band `worker-start` and boot-to-first-file therefore leave it out: compare an in-band
+ * profile with an in-band one. A profile that is neither a coordinator nor a
  * worker is kept out of the phase totals. Time is summed per call-tree node first, and each node
  * is classified once.
  * @public
@@ -490,23 +467,29 @@ export function digestProfile(
   const worker = isWorkerRole(role)
   const times = sampleTimes(profile)
   const durations = sampleDurations(profile, times)
-  const startEnd = roots !== undefined && worker ? firstFileStart(profile, roots, times) : undefined
+  // A worker's first test file: its first sample with the worker's `runFile` on the stack.
+  const startEnd =
+    roots !== undefined && worker
+      ? firstSampleUnder(profile, times, (frame) => isFileRun(frame, roots))
+      : undefined
+  // When the worker started: a forked worker's first sample; an in-band process's first sample
+  // with a frame of the worker's own files.
   const workerStart =
     roots !== undefined && role === 'inline'
-      ? inBandWorkerStart(profile, roots, times)
+      ? firstSampleUnder(profile, times, (frame) => isWorkerFrame(frame, roots))
       : worker
         ? profile.startTime
         : undefined
   // The worker's start ends at its first sample with a file running; a worker that ran none is all
   // start. An in-band process's samples before its worker started are the coordinator's.
-  const beforeWorker = nodeMs(profile)
+  const beforeWorker = role === 'inline' ? nodeMs(profile) : undefined
   const inWindow = nodeMs(profile)
   const afterWindow = nodeMs(profile)
   for (let sample = 0; sample < profile.samples.length; sample++) {
     const id = profile.samples[sample] ?? 0
     const ms = (durations[sample] ?? 0) / 1000
     const time = times[sample] ?? 0
-    if (role === 'inline' && workerStart !== undefined && time < workerStart) {
+    if (beforeWorker !== undefined && workerStart !== undefined && time < workerStart) {
       beforeWorker.add(id, ms)
       continue
     }
@@ -562,7 +545,7 @@ export function digestProfile(
     if (entry === undefined) self.set(key, { frame, phase, ms })
     else entry.ms += ms
   }
-  beforeWorker.each(sort('coordinator'))
+  beforeWorker?.each(sort('coordinator'))
   inWindow.each(sort('start'))
   afterWindow.each(sort('files'))
   return {
@@ -573,9 +556,7 @@ export function digestProfile(
     endTime: profile.endTime,
     workerStartTime: workerStart,
     bootToFirstFileMs:
-      startEnd === undefined || workerStart === undefined
-        ? undefined
-        : (startEnd - workerStart) / 1000,
+      startEnd === undefined ? undefined : (startEnd - (workerStart ?? profile.startTime)) / 1000,
     totals,
     coordinatorStart,
     groups,
@@ -661,21 +642,24 @@ export function mergeDigests(
     }
   }
 
+  // Where a process's worker started: an in-band process's own, a forked worker's against the coordinator's.
+  const startOffsetOf = (digest: ProfileDigest): number | undefined => {
+    if (inBand) {
+      return digest.workerStartTime === undefined
+        ? undefined
+        : (digest.workerStartTime - digest.startTime) / 1000
+    }
+    return coordinator !== undefined && isWorkerRole(digest.role)
+      ? (digest.startTime - coordinator.startTime) / 1000
+      : undefined
+  }
   const processes = digests.map(
     (digest): ProcessSummary => ({
       source: digest.source,
       role: digest.role,
       lifetimeMs: (digest.endTime - digest.startTime) / 1000,
       bootToFirstFileMs: digest.bootToFirstFileMs,
-      startOffsetMs: !offsetsValid
-        ? undefined
-        : inBand
-          ? digest.workerStartTime === undefined
-            ? undefined
-            : (digest.workerStartTime - digest.startTime) / 1000
-          : coordinator !== undefined && isWorkerRole(digest.role)
-            ? (digest.startTime - coordinator.startTime) / 1000
-            : undefined,
+      startOffsetMs: offsetsValid ? startOffsetOf(digest) : undefined,
     }),
   )
   const files = facts?.files ?? []

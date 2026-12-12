@@ -534,7 +534,17 @@ const COORDINATOR_CODE = /^(?:orchestrator\/src\/(?!worker\/)|coordinator\.js$)/
 export function isFileRun(frame: CpuFrame, roots: PhaseRoots): boolean {
   const owned = ownedOf(frame, roots)
   if (owned?.fn !== FILE_RUN_FUNCTION) return false
-  return !COORDINATOR_CODE.test(owned.where) && !COORDINATOR_CODE.test(owned.source ?? '')
+  return !COORDINATOR_CODE.test(owned.where)
+}
+
+/**
+ * Whether a frame is one of the worker side's own files (`WORKER_FILE`): what tells a worker's
+ * start in a process that also holds the coordinator.
+ * @public
+ */
+export function isWorkerFrame(frame: CpuFrame, roots: PhaseRoots): boolean {
+  const owned = ownedOf(frame, roots)
+  return owned !== undefined && WORKER_FILE.test(owned.where)
 }
 
 /**

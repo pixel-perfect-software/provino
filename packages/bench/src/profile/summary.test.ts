@@ -444,6 +444,32 @@ describe('a packed run in band (provino jest with --maxWorkers 1)', () => {
     expect(summary.offsetsValid).toBe(true)
   })
 
+  test("the worker graph's cold import, which has no worker frame, counts to the coordinator", () => {
+    // `loading.js` is evaluated by the entry's static imports, before `worker/main.js`'s body.
+    const early = fake({
+      source: 'early.cpuprofile',
+      start: 0,
+      end: 5000,
+      paths: [
+        [CLI_MAIN, at('runProject', 'coordinator.js')],
+        [at('run', 'loading.js')],
+        [at('startWorker', 'worker/main.js')],
+        [at('runFile', 'worker/main.js'), at('provinoUserCall', 'shared.js'), USER],
+      ],
+      samples: [
+        [0, 1000],
+        [1, 1000],
+        [2, 1000],
+        [3, 1000],
+      ],
+    })
+    const summary = summarizeProfiles([early], facts, 5, inBandMeta)
+    const coordinatorMs = summary.coordinatorPhases.reduce((sum, row) => sum + row.totalMs, 0)
+    expect(coordinatorMs).toBe(2)
+    expect(summary.workerPhases.find((row) => row.phase === 'worker-start')?.totalMs).toBe(1)
+    expect(summary.processes[0]).toMatchObject({ bootToFirstFileMs: 1, startOffsetMs: 3 })
+  })
+
   test("its module evaluation is the worker's, over the CPU of every sample in the process", () => {
     const summary = summarizeProfiles([inBand()], facts, 9, inBandMeta)
     expect(summary.evaluation?.byPackage).toEqual([{ name: 'react', ms: 2 }])

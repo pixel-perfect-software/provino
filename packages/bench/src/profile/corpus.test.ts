@@ -175,11 +175,21 @@ async function setUp(
   return { dir, cwd, jestCache, runDir, dist, corpus, runs, stdout, stderr, io, deps }
 }
 
+// A frame in the packed dist, and one in the held tree.
+function specsFor(
+  dist: string,
+  tree: string,
+): { at: (fn: string, file: string) => Spec; inTree: (fn: string, file: string) => Spec } {
+  return {
+    at: (fn, file) => [fn, `${dist.slice(1)}/${file}`],
+    inTree: (fn, file) => [fn, `${tree.slice(1)}/${file}`],
+  }
+}
+
 // Provino's coordinator and one worker, in the packed dist: the worker's file run evaluates the
 // tree's `react` through the loader, links, and runs a test body.
 function provinoProfiles(dist: string, tree: string): readonly string[] {
-  const at = (fn: string, file: string): Spec => [fn, `${dist.slice(1)}/${file}`]
-  const inTree = (fn: string, file: string): Spec => [fn, `${tree.slice(1)}/${file}`]
+  const { at, inTree } = specsFor(dist, tree)
   const coordinator = fakeProfileText({
     source: 'c',
     root: '',
@@ -213,8 +223,7 @@ function provinoProfiles(dist: string, tree: string): readonly string[] {
 // `provino jest --maxWorkers 1` in the packed dist: the files run in band, in the bin's own process.
 // Its inline pool imports `worker/main.js` itself, so the one profile has no `worker/bootstrap.js`.
 function provinoInBandProfiles(dist: string, tree: string): readonly string[] {
-  const at = (fn: string, file: string): Spec => [fn, `${dist.slice(1)}/${file}`]
-  const inTree = (fn: string, file: string): Spec => [fn, `${tree.slice(1)}/${file}`]
+  const { at, inTree } = specsFor(dist, tree)
   const main = at('main', 'cli.js')
   const runFile = at('runFile', 'worker/main.js')
   return [
@@ -242,7 +251,7 @@ function provinoInBandProfiles(dist: string, tree: string): readonly string[] {
 
 // Jest in band: jest-runtime evaluates mobx; jest-circus runs a test body.
 function jestProfiles(_dist: string, tree: string): readonly string[] {
-  const inTree = (fn: string, file: string): Spec => [fn, `${tree.slice(1)}/${file}`]
+  const { inTree } = specsFor(_dist, tree)
   return [
     fakeProfileText({
       source: 'j',
