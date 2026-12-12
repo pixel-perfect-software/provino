@@ -25,7 +25,7 @@ import { RequireEsmError } from './errors.ts'
 import type { RuntimeCapabilities } from './internal/edge-kind.ts'
 import { createRecords } from './internal/records.ts'
 import { Registry } from './internal/registry.ts'
-import { findInstalledAddon, loaderOptionsFor } from './internal/test-support.ts'
+import { findInstalledAddon, loaderOptionsFor, mocksFor } from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
 
 const roots: string[] = []
@@ -575,4 +575,51 @@ test('a mocked untransformed ES module package is never refused or loaded at the
     expect(loaded.name).toBe('mock')
     expect(decided).toContain(index)
   }
+})
+
+// A run-time `require` caches its edge on the requiring module's record. A later file's link walks
+// that module's static deps only, so an edge to a file that has gone since (a virtual mock's
+// target a test deleted) or that never transformed fails only if it runs again, as in Jest.
+const RUNTIME_EDGES = {
+  'lib/load.cjs': 'module.exports = (p) => require(p)\n',
+  'bad.ts': 'export const = 1\n',
+  'a.test.cjs': '',
+  'b.test.cjs': "module.exports = require('./lib/load.cjs')\n",
+}
+
+test('a later file links a module whose run-time require reached a mocked file that is gone since', async () => {
+  const root = writeTree(RUNTIME_EDGES)
+  const gone = join(tempDir('provino-realm-gone-'), 'x.js')
+  writeFileSync(gone, 'module.exports = { real: true }\n')
+  const loader = createLoader(loaderOptionsFor(root))
+  const mocked = { mocked: true }
+  const first = loader.createFileRegistry(join(root, 'a.test.cjs'), {
+    tier: 'realm',
+    context: () => newRealm().context,
+    moduleMocks: () => mocksFor(gone, mocked),
+  })
+  const load = first.require<(path: string) => unknown>(join(root, 'lib/load.cjs'))
+  expect(load(gone)).toBe(mocked)
+  first.dispose()
+  rmSync(gone)
+  const [second] = realmFile(loader, root, 'b.test.cjs')
+  const loaded = await second.import<{ default: (path: string) => unknown }>(
+    join(root, 'b.test.cjs'),
+  )
+  expect(typeof loaded.default).toBe('function')
+})
+
+test('a later file links a module whose run-time require reached a file that failed to transform', async () => {
+  const root = writeTree(RUNTIME_EDGES)
+  const loader = createLoader(loaderOptionsFor(root))
+  const [first] = realmFile(loader, root, 'a.test.cjs')
+  const load = first.require<(path: string) => unknown>(join(root, 'lib/load.cjs'))
+  expect(() => load(join(root, 'bad.ts'))).toThrow()
+  const [second] = realmFile(loader, root, 'b.test.cjs')
+  const loaded = await second.import<{ default: (path: string) => unknown }>(
+    join(root, 'b.test.cjs'),
+  )
+  expect(typeof loaded.default).toBe('function')
+  // The edge still fails when it runs again.
+  expect(() => loaded.default(join(root, 'bad.ts'))).toThrow()
 })

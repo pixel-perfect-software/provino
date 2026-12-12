@@ -13,14 +13,18 @@ import type {
   Loader,
   LoaderWarning,
   ModuleId,
-  ModuleMockRegistry,
   ModulePolicy,
   Resolver,
   TransformClaims,
 } from '@provino/types'
 import { afterAll, expect, test } from 'provino'
 import { RequireEsmError } from './errors.ts'
-import { HOIST, type LoaderOptionsExtra, loaderOptionsFor } from './internal/test-support.ts'
+import {
+  HOIST,
+  type LoaderOptionsExtra,
+  loaderOptionsFor,
+  mocksFor,
+} from './internal/test-support.ts'
 import { createLoader } from './loader.ts'
 import { tierFor } from './tier.ts'
 
@@ -2554,25 +2558,7 @@ test('transformClaims: a package made a user module meets the file’s mocks and
     'entry.test.ts': "export { marker, who } from 'esm-pkg'\n",
   })
   const dep = join(root, 'node_modules/dep/index.js')
-  const fail = (): never => {
-    throw new Error('not part of the test')
-  }
-  const mocks: ModuleMockRegistry = {
-    register: fail,
-    decide: (id) => (id === dep ? { mocked: true, id } : { mocked: false }),
-    decideUnresolved: () => ({ mocked: false }),
-    active: () => true,
-    generation: () => 0,
-    materialize: () => ({ who: 'mock' }),
-    mockFor: fail,
-    createMockFromModule: fail,
-    onResetModules: () => {},
-    setAutomock: fail,
-    onGenerateMock: fail,
-    enterIsolation: fail,
-    exitIsolation: fail,
-    dispose: () => {},
-  }
+  const mocks = mocksFor(dep, { who: 'mock' })
   const loader = loaderFor(
     root,
     {},
@@ -3711,4 +3697,60 @@ test('transformPatterns: each pattern is tested on its own, so a numbered backre
   })
   await importFrom<{ value: number }>(loader, root, 'a.test.ts')
   assert.equal(roles.get('/yy.js'), 'source')
+})
+
+test('resetReachesExternals: an import after a reset links a module whose run-time require reached a mocked file that is gone since', async () => {
+  const root = writeTree({
+    'lib/load.cjs': 'module.exports = (p) => require(p)\n',
+    'a.test.cjs': '',
+  })
+  const gone = join(root, 'tmp/x.js')
+  mkdirSync(dirname(gone), { recursive: true })
+  writeFileSync(gone, 'module.exports = { real: true }\n')
+  const mocked = { mocked: true }
+  const mocks = mocksFor(gone, mocked)
+  const registry = loaderFor(root, { resetReachesExternals: true }).createFileRegistry(
+    join(root, 'a.test.cjs'),
+    { tier: 'registry', moduleMocks: () => mocks },
+  )
+  try {
+    const load = registry.require<(path: string) => unknown>(join(root, 'lib/load.cjs'))
+    assert.equal(load(gone), mocked)
+    rmSync(gone)
+    registry.resetModules()
+    const again = await registry.import<{ default: unknown }>(join(root, 'lib/load.cjs'))
+    assert.equal(typeof again.default, 'function')
+  } finally {
+    registry.dispose()
+  }
+})
+
+test('resetReachesExternals: a static dep that failed to build at a later link links again once the file is fixed', async () => {
+  const root = writeTree({
+    'i.ts': "import { v } from './x.ts'\nexport { v }\n",
+    'x.ts': 'export const v = 1\n',
+    'a.test.ts': '',
+  })
+  const loader = loaderFor(root, { resetReachesExternals: true })
+  const registry = loader.createFileRegistry(join(root, 'a.test.ts'), { tier: 'registry' })
+  try {
+    const first = await registry.import<{ v: number }>(join(root, 'i.ts'))
+    assert.equal(first.v, 1)
+    // Watch: the user breaks x, which is dropped; the next link of i records the edge failed.
+    registry.resetModules()
+    writeFileSync(join(root, 'x.ts'), 'export const = 1\n')
+    loader.dropRecords([join(root, 'x.ts')])
+    await assert.rejects(registry.import(join(root, 'i.ts')))
+    // Still broken: the retry fails again, with x's error.
+    registry.resetModules()
+    await assert.rejects(registry.import(join(root, 'i.ts')))
+    // The user fixes x; no record of it exists to drop, and i links and evaluates again.
+    registry.resetModules()
+    writeFileSync(join(root, 'x.ts'), 'export const v = 2\n')
+    loader.dropRecords([join(root, 'x.ts')])
+    const fixed = await registry.import<{ v: number }>(join(root, 'i.ts'))
+    assert.equal(fixed.v, 2)
+  } finally {
+    registry.dispose()
+  }
 })

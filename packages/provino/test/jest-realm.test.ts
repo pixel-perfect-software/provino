@@ -52,6 +52,7 @@ const PASSING: readonly (readonly [id: string, declared: Record<string, Declared
   ['realm/snapshot-state-clear', {}],
   ['realm/snapshot-state-clear-identity', {}],
   ['realm/snapshot-state-clear-identity-ci', {}],
+  ['realm/runtime-require-deleted-mock', {}],
 ]
 
 /** `realm/no-vm-context`: a custom environment class with no `getVmContext`. */
