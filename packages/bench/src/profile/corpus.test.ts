@@ -327,6 +327,8 @@ describe('profile of an R6 corpus subject', () => {
     expect(summary.pool).toBe('--maxWorkers=1')
     // The run's facts come from the report, read after the tree is released.
     expect(summary.tests).toEqual({ passed: 1 })
+    // The report is read against a tree that no longer exists: the release deleted it.
+    expect(existsSync(bench.cwd)).toBe(false)
     expect(summary.evaluation?.rule).toBe('jest-runtime')
     expect(summary.evaluation?.byPackage).toEqual([{ name: 'mobx', ms: 2 }])
     expect(summary.evaluation?.cpuMs).toBe(3)

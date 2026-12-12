@@ -138,6 +138,8 @@ interface HeldOutcome {
   readonly reportPath: string
   readonly version: string
   readonly notes: readonly string[]
+  /** The tree's real path, taken before the run: the release removes the tree. */
+  readonly rootDir: string
 }
 
 /**
@@ -158,6 +160,7 @@ async function profileHeld(
   },
 ): Promise<HeldOutcome> {
   const { io, outDir } = options
+  const rootDir = await realpath(held.cwd)
   const command = RUNNERS[target.runner].command(held)
   checkAddedFlags(command, held.subject)
   io.err(
@@ -201,7 +204,7 @@ async function profileHeld(
   await cp(cpuIn, join(outDir, 'cpu'), { recursive: true })
   const reportPath = join(outDir, 'report.json')
   if (existsSync(reportIn)) await cp(reportIn, reportPath)
-  return { run, reportPath, version: command.version, notes }
+  return { run, reportPath, version: command.version, notes, rootDir }
 }
 
 /**
@@ -282,9 +285,6 @@ export async function profileCorpusCommand(
     const cleanupNotes: string[] = []
     let roots: PhaseRoots | undefined
     let outcome: HeldOutcome
-    // The tree's real path, taken while the tree exists: the report's files are read against it
-    // after the release has removed the clone.
-    let rootDir: string
     try {
       if (provino) roots = await packedRoots(held)
       outcome = await profileHeld(held, target, {
@@ -294,7 +294,6 @@ export async function profileCorpusCommand(
         run: deps.run ?? runPlanned,
         io,
       })
-      rootDir = await realpath(held.cwd)
     } finally {
       try {
         await rm(join(held.runDir, PROFILE_DIR), { recursive: true, force: true })
@@ -328,7 +327,7 @@ export async function profileCorpusCommand(
         runner: provino ? 'provino' : 'jest',
         path: outcome.reportPath,
         viaJest: true,
-        jest: { rootDir, suite: held.subject, version: outcome.version },
+        jest: { rootDir: outcome.rootDir, suite: held.subject, version: outcome.version },
       },
       meta: {
         environment: readRunEnvironment(
