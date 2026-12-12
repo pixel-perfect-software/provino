@@ -181,7 +181,7 @@ async function readFacts(
     if (parsed?.jest === undefined) return undefined
     return factsOfRun(
       convertJest(parsed.jest, {
-        rootDir: await realpath(jest.rootDir),
+        rootDir: jest.rootDir,
         suite: jest.suite,
         runnerVersion: jest.version,
         env: readRunEnvironment({ jest: jest.version }),
@@ -218,6 +218,7 @@ export interface ProfiledReport {
   readonly path: string
   /** The report is Jest's JSON (Jest's own run, or `provino jest`'s). */
   readonly viaJest: boolean
+  /** `rootDir` is the real path of the tree the run was in, taken while the tree still exists. */
   readonly jest: { readonly rootDir: string; readonly suite: string; readonly version: string }
 }
 
@@ -425,7 +426,7 @@ export async function profileCommand(
       runner,
       path: reportPath,
       viaJest: target.kind === 'suite' && runsViaJest(target),
-      jest: { rootDir: launch.cwd, suite: name, version: versionOf },
+      jest: { rootDir: await realpath(launch.cwd), suite: name, version: versionOf },
     },
     meta: {
       environment: readRunEnvironment({}),
