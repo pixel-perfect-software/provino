@@ -147,6 +147,9 @@ test('a worker is running a file when runFile is on its stack', () => {
   expect(isFileRun(src('core/src/runtime.ts', 'collect'), SOURCE)).toBe(false)
   expect(isFileRun(user, SOURCE)).toBe(false)
   expect(isFileRun(dist('worker/main.js', 'runFile$1'), BUILT)).toBe(true)
+  // The coordinator's own `runFile`, its dispatch of a file, which an in-band process holds too.
+  expect(isFileRun(src('orchestrator/src/run.ts', 'runFile'), SOURCE)).toBe(false)
+  expect(isFileRun(dist('coordinator.js', 'runFile$1'), BUILT)).toBe(false)
 })
 
 test("the loading rows count linking, record building, the transform cache's reads and context creation, inclusive", () => {
