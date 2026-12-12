@@ -1,5 +1,5 @@
 import type { RunEnvironment, RunRef } from '@provino/types'
-import { expect, test } from 'provino'
+import { describe, expect, test } from 'provino'
 import type { CpuProfile } from './cpuprofile.ts'
 import type { PhaseRoots } from './phases.ts'
 import {
@@ -35,6 +35,7 @@ const meta: ProfileMeta = {
   pool: 'forks',
   intervalUs: 1000,
   roots: ROOTS,
+  evaluation: 'runner-phases',
   repoRoot: '/repo',
   failure: undefined,
   notes: [],
@@ -126,7 +127,9 @@ test("the workers' phases are totalled, shared out of their CPU, and averaged ov
     meanMsPerFile: 0.5,
   })
   expect(row('idle')).toEqual({ phase: 'idle', totalMs: 1, share: undefined, meanMsPerFile: 0.5 })
-  expect(summary.workerStructural).toEqual([{ name: 'fork-start', totalMs: 2, share: 0.5 }])
+  expect(summary.workerStructural).toEqual([
+    { name: 'fork-start', totalMs: 2, share: 0.5, meanMsPerFile: 1 },
+  ])
   // The coordinator's rows are apart, and carry no mean per file.
   expect(summary.coordinatorPhases.find((entry) => entry.phase === 'coordinator')).toEqual({
     phase: 'coordinator',
@@ -194,7 +197,11 @@ test('the top table is by self time and names the phase; a worker with no file i
 })
 
 test('a runner with no phase rows is summarized by package only', () => {
-  const summary = summarizeProfiles([worker()], undefined, 1, { ...meta, roots: undefined })
+  const summary = summarizeProfiles([worker()], undefined, 1, {
+    ...meta,
+    roots: undefined,
+    evaluation: undefined,
+  })
   expect(summary.workerPhases).toEqual([])
   expect(summary.coordinatorPhases).toEqual([])
   expect(summary.processes[0]?.role).toBe('other')
@@ -265,4 +272,112 @@ test('node ids that are far apart give the same summary as dense ones', () => {
   const dense = summarizeProfiles([coordinator(), worker()], facts, 1, meta)
   const far = summarizeProfiles([sparse(coordinator()), sparse(worker())], facts, 1, meta)
   expect(far).toEqual(dense)
+})
+
+describe('module evaluation, by the package the runner entered', () => {
+  const LOADER_RUN: Spec = ['run', 'packages/loader/src/internal/registry.ts']
+  const LINK: Spec = ['linkAsync', 'packages/loader/src/internal/records.ts']
+  const REACT: Spec = ['', 'tree/node_modules/react/index.js']
+  const REACT_INNER: Spec = ['createElement', 'tree/node_modules/react/cjs/react.js']
+  const MOBX: Spec = ['', 'tree/node_modules/.pnpm/mobx@6/node_modules/mobx/dist/mobx.js']
+  const APP: Spec = ['', 'tree/src/app.js']
+  // No file: V8's and Node's own frames, which the walk looks through.
+  const VM: Spec = ['runInContext', '']
+
+  test("Provino's is its module-evaluate phase in the workers; a require through the loader counts to the module required", () => {
+    const profile = fake({
+      source: 'worker.cpuprofile',
+      start: 0,
+      end: 7000,
+      paths: [
+        [BOOT, RUN_FILE, LOADER_RUN, APP],
+        // The app requires react through the loader: react's own top level and what it calls.
+        [BOOT, RUN_FILE, LOADER_RUN, APP, LOADER_RUN, REACT, REACT_INNER],
+        [BOOT, RUN_FILE, LOADER_RUN, ['compileFunction', '']],
+        [BOOT, RUN_FILE, LINK],
+        [BOOT, RUN_FILE, CALL, USER],
+      ],
+      samples: [
+        [0, 1000],
+        [1, 1000],
+        [1, 1000],
+        [2, 1000],
+        [3, 1000],
+        [4, 1000],
+      ],
+    })
+    const summary = summarizeProfiles([coordinator(), profile], facts, 10, meta)
+    expect(summary.evaluation?.rule).toBe('runner-phases')
+    // The link and the test body are not evaluation.
+    expect(summary.evaluation?.byPackage).toEqual([
+      { name: 'react', ms: 2 },
+      { name: 'user code', ms: 1 },
+      { name: 'runner (no user frame)', ms: 1 },
+    ])
+    expect(summary.evaluation?.totalMs).toBe(4)
+    expect(summary.evaluation?.meanMsPerFile).toBe(2)
+    // Over every process's CPU, as Jest's is: the worker's 6 ms and the coordinator's 2.
+    expect(summary.evaluation?.cpuMs).toBe(8)
+    expect(summary.evaluation?.share).toBe(4 / 8)
+    const link = summary.workerStructural.find((row) => row.name === 'link')
+    expect(link).toEqual({ name: 'link', totalMs: 1, share: 1 / 6, meanMsPerFile: 0.5 })
+    const lines = formatProfileSummary(summary)
+    expect(lines).toContain(
+      'module evaluation (the module-evaluate phase, in the workers): 4.0 ms, 50.0% of 8.0 ms CPU in every process (idle left out), 2.0 ms a test file',
+    )
+    expect(lines).toContain('        2.0 ms    50.0%  react')
+  })
+
+  test("Jest's is what jest-runtime runs innermost of Jest's packages, its own work in the same no-user-frame row as Provino's; Jest's other work is not", () => {
+    const RUNTIME: Spec = [
+      'requireModuleOrMock',
+      'tree/node_modules/.pnpm/jest-runtime@30/node_modules/jest-runtime/build/index.js',
+    ]
+    const CIRCUS: Spec = ['callAsyncCircusFn', 'tree/node_modules/jest-circus/build/utils.js']
+    const TRANSFORM: Spec = ['transformSource', 'tree/node_modules/@jest/transform/build/index.js']
+    const BABEL: Spec = ['transform', 'tree/node_modules/@babel/core/lib/index.js']
+    const profile = fake({
+      source: 'jest.cpuprofile',
+      start: 0,
+      end: 7000,
+      paths: [
+        [RUNTIME, VM, MOBX],
+        [RUNTIME, VM, MOBX, RUNTIME, VM, REACT, REACT_INNER],
+        [RUNTIME, VM, APP],
+        [RUNTIME, TRANSFORM, BABEL],
+        [CIRCUS, APP],
+        [RUNTIME],
+        [IDLE],
+      ],
+      samples: [
+        [0, 1000],
+        [1, 1000],
+        [2, 1000],
+        [3, 1000],
+        [4, 1000],
+        [5, 1000],
+        [6, 1000],
+      ],
+    })
+    const summary = summarizeProfiles([profile], facts, 10, {
+      ...meta,
+      roots: undefined,
+      evaluation: 'jest-runtime',
+    })
+    expect(summary.evaluation?.rule).toBe('jest-runtime')
+    expect(summary.evaluation?.byPackage).toEqual([
+      { name: 'mobx', ms: 1 },
+      { name: 'react', ms: 1 },
+      { name: 'user code', ms: 1 },
+      { name: 'runner (no user frame)', ms: 1 },
+    ])
+    // Of the 6 ms that were not idle, in every process.
+    expect(summary.evaluation?.cpuMs).toBe(6)
+    expect(summary.evaluation?.share).toBe(4 / 6)
+    // Without the rule (a runner with no phases that is not Jest) there is none.
+    expect(
+      summarizeProfiles([profile], facts, 10, { ...meta, roots: undefined, evaluation: undefined })
+        .evaluation,
+    ).toBeUndefined()
+  })
 })

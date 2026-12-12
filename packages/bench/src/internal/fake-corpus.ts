@@ -7,6 +7,7 @@ import {
   type CandidateInstall,
   type CorpusRepo,
   type CorpusSubject,
+  type HeldCommand,
   type HeldTree,
   type JestProjectDirs,
   notInstalledMessage,
@@ -80,17 +81,39 @@ export function fakeReport(
 }
 
 /**
- * Where a fake corpus suite's held tree is: its runner's working directory and the cache directory
- * its one project reports.
+ * Where a fake corpus suite's held tree is: its runner's working directory, the cache directory
+ * its one project reports and the held tree's run directory.
  * @internal
  */
 export function fakeTree(
   dir: string,
   name: string,
-): { readonly cwd: string; readonly jestCache: string } {
+): { readonly cwd: string; readonly jestCache: string; readonly runDir: string } {
   return {
     cwd: join(dir, 'corpus', name, 'runs', name, 'tree'),
     jestCache: join(dir, 'corpus-tmp', name, 'jest_1'),
+    runDir: join(dir, 'corpus', name, 'runs', name, 'bench'),
+  }
+}
+
+/**
+ * A held command `/node <nodeArgs> <bin> <args>` with no wrap.
+ * @internal
+ */
+export function fakeCommand(bin: string, args: readonly string[], version: string): HeldCommand {
+  const argvOf = (node: readonly string[], own: readonly string[]) => [
+    '/node',
+    ...node,
+    bin,
+    ...own,
+  ]
+  return {
+    argv: argvOf([], args),
+    nodeArgs: [],
+    bin,
+    args,
+    version,
+    argvWith: (parts) => argvOf(parts.nodeArgs ?? [], parts.args ?? args),
   }
 }
 
@@ -106,6 +129,10 @@ export function fakeCorpusHost(
     readonly probe?: () => Promise<readonly string[]>
     readonly candidate?: () => Promise<CandidateInstall>
     readonly read?: (name: string) => Promise<ParityReport>
+    /** The exit code of the candidate run the read kept. Default 0. */
+    readonly candidateExit?: (name: string) => number | null
+    /** That run's test counts. Default 100 total, none failed. */
+    readonly candidateTests?: (name: string) => { readonly total: number; readonly failed: number }
     /** Called as a tree is held: throw to fail the hold. */
     readonly hold?: (name: string) => void
     readonly projects?: (name: string) => readonly JestProjectDirs[]
@@ -164,44 +191,34 @@ export function fakeCorpusHost(
         line: `read ${entry.id}`,
         warnings: [],
         ran: false,
+        exitCode: options.candidateExit === undefined ? 0 : options.candidateExit(entry.id),
+        tests: options.candidateTests?.(entry.id) ?? { total: 100, failed: 0 },
       }
     },
     hold: async (entry, _subject, candidate): Promise<HeldTree> => {
       const name = entry.id
       events.push(`hold ${name}`)
       options.hold?.(name)
-      const { cwd, jestCache } = fakeTree(dir, name)
+      const { cwd, jestCache, runDir } = fakeTree(dir, name)
       const jestBin = join(cwd, 'node_modules', 'jest', 'bin', 'jest.js')
       return {
         subject: name,
         tree: cwd,
         cwd,
+        runDir,
         env: { PATH: '/bin', TMPDIR: join(dir, 'corpus-tmp', name) },
         timeoutMs: options.timeoutMs ?? 60_000,
         cloneMs: 1,
         prepareMs: 2,
-        jest: {
-          argv: ['/node', jestBin, '--ci'],
-          nodeArgs: [],
-          bin: jestBin,
-          args: ['--ci'],
-          version: '30.2.0',
-        },
+        jest: fakeCommand(jestBin, ['--ci'], '30.2.0'),
         ...(candidate === undefined
           ? {}
           : {
-              provino: {
-                argv: [
-                  '/node',
-                  join(candidate.dir, 'node_modules/provino/dist/cli.js'),
-                  'jest',
-                  '--ci',
-                ],
-                nodeArgs: [],
-                bin: join(candidate.dir, 'node_modules/provino/dist/cli.js'),
-                args: ['jest', '--ci'],
-                version: candidate.version,
-              },
+              provino: fakeCommand(
+                join(candidate.dir, 'node_modules/provino/dist/cli.js'),
+                ['jest', '--ci'],
+                candidate.version,
+              ),
             }),
         recordGroup: (pgid) => {
           groups.set(name, [...(groups.get(name) ?? []), pgid])

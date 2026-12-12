@@ -87,6 +87,22 @@ export interface BenchResult {
   readonly instructions?: number
   /** False if any run failed. Failing runs are never charted as speed. */
   readonly ok: boolean
+  /**
+   * A run that did not exit 0 still passed when it matched this: a stored run of the same build
+   * whose failures were already explained, by its exit code and its test counts. Absent: a run
+   * passes only by exiting 0.
+   */
+  readonly expectedExit?: BenchExpectedExit
+}
+
+/**
+ * The stored run a timed run may match instead of exiting 0: its exit code, and the total and
+ * failed test counts its summary reported.
+ * @public
+ */
+export interface BenchExpectedExit {
+  readonly exitCode: number
+  readonly tests: { readonly total: number; readonly failed: number }
 }
 
 /**

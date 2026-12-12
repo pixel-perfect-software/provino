@@ -1,5 +1,6 @@
+import { writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { basename, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { HarnessError, readRunEnvironment } from '@provino/harness'
 import type { BenchLabel, BenchResult, BenchTuning, NormalizedRun, RunRef } from '@provino/types'
 import { type CheckResult, checkRunner } from './check.ts'
@@ -113,17 +114,54 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`
 }
 
-// The progress line for each timed run, and the notes the runs raised (printed once, after).
+// Where a failed run's output tail goes: beside the record `out`, named by the record, then the
+// suite, the runner (with its tier), the phase (`warm-up`, `warm` or `cold`) and the run's number.
+function failedRunLogPath(out: string, event: RunEvent): string {
+  const record = basename(out).replace(/\.json$/, '')
+  const runner = [event.subject.runner, event.subject.isolation]
+    .join('-')
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+  return join(
+    dirname(out),
+    `${record}.${event.benchId}.${runner}.${event.phase}-${event.round}.log`,
+  )
+}
+
+// Writes a failed run's output tail beside the record and says where, or why it could not.
+function keepFailedRunLog(out: string, event: RunEvent): string {
+  const path = failedRunLogPath(out, event)
+  const tail = event.outcome.outputTail
+  try {
+    writeFileSync(path, tail === undefined ? '(the run wrote no output)\n' : `${tail}\n`)
+    return `output tail: ${path}`
+  } catch (error) {
+    return `its output tail could not be written to ${path}: ${errorMessage(error)}`
+  }
+}
+
+// What a failed run was held to, when it could pass other than by exiting 0.
+function expectedText(event: RunEvent): string {
+  const expected = event.expectedExit
+  if (expected === undefined || expected.exitCode === 0) return ''
+  return `expected exit 0, or ${expected.exitCode} with ${expected.tests.failed} failed of ${expected.tests.total} tests; `
+}
+
+// The progress line for each timed run, and the notes the runs raised (printed once, after). A run
+// that failed (`RunEvent.ok`) keeps its output tail in a file beside the record, which its line
+// names, so a one-off failure can be read afterwards.
 function progressReporter(
   io: CliIo,
   label: BenchLabel,
+  out: string,
 ): { readonly onRun: (event: RunEvent) => void; flush(): void } {
   const warnings = new Set<string>()
   return {
-    onRun: ({ benchId, subject, phase, round, rounds, outcome }) => {
+    onRun: (event) => {
+      const { benchId, subject, phase, round, rounds, outcome } = event
       for (const warning of outcome.warnings ?? []) warnings.add(warning)
+      const failed = event.ok ? '' : ` (${expectedText(event)}${keepFailedRunLog(out, event)})`
       io.err(
-        `[${label}] ${benchId} ${subjectName(subject)} ${phase} ${round}/${rounds}: ${outcome.wallMs.toFixed(0)} ms, exit ${outcome.exitCode}`,
+        `[${label}] ${benchId} ${subjectName(subject)} ${phase} ${round}/${rounds}: ${outcome.wallMs.toFixed(0)} ms, exit ${outcome.exitCode}${failed}`,
       )
     },
     flush: () => {
@@ -176,7 +214,7 @@ async function runCommand(
   )
   await generated(suite, io, paths.suitesRoot)
 
-  const progress = progressReporter(io, label)
+  const progress = progressReporter(io, label, out)
   const results = await runBench({
     benchId: suite.name,
     subjects: plans.map(toSubjectSpec),
@@ -301,7 +339,7 @@ async function killCheckCommand(
     deps.readParity ?? ((suite: SuiteSpec) => readRealParity(suite, io, paths, command.timeoutMs))
   const parity = new Map<string, StatusParity>()
   const results: BenchResult[] = []
-  const progress = progressReporter(io, label)
+  const progress = progressReporter(io, label, out)
   const recordParity = (suite: string, read: StatusParity): void => {
     parity.set(suite, read)
     for (const line of parityLines(read)) io.err(`[${label}] ${suite} ${line}`)
@@ -521,11 +559,17 @@ export async function runCli(
         return await killCheckCommand(command, io, deps, paths)
       case 'profile': {
         // The profile reader loads the runner's own packages' names (core) and is only for this command.
+        const { target } = command
+        const seams = { paths, ...(deps.now === undefined ? {} : { now: deps.now }) }
+        if (target.kind === 'corpus') {
+          const { profileCorpusCommand } = await import('./profile/corpus.ts')
+          return await profileCorpusCommand({ ...command, target }, io, {
+            ...seams,
+            ...(deps.corpus === undefined ? {} : { corpus: deps.corpus }),
+          })
+        }
         const { profileCommand } = await import('./profile/run.ts')
-        return await profileCommand(command, io, {
-          paths,
-          ...(deps.now === undefined ? {} : { now: deps.now }),
-        })
+        return await profileCommand({ ...command, target }, io, seams)
       }
       case 'instructions':
         return await instructionsCommand(command, io)

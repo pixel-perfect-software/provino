@@ -23,7 +23,7 @@ import type { CorpusDeps } from './deps.ts'
 import { readSubjectInputs } from './files.ts'
 import type { CorpusRepo, CorpusSubject } from './manifest.ts'
 import { candidateRunDir, type RepoPaths, repoPaths } from './paths.ts'
-import { hasCurrentRun, hasRun, runFile, runReference } from './run.ts'
+import { currentRunMeta, hasRun, type RunMeta, runFile, runReference } from './run.ts'
 import { readSubjectRun } from './title-masks.ts'
 
 /** The reference run a candidate is read against. */
@@ -259,12 +259,35 @@ export async function candidateParity(
 const R6_CANDIDATE_RUN = 1
 
 /**
+ * What `readCandidate` says about the candidate run it read: whether it ran now, its exit code
+ * (`null` when a signal ended it) and its test counts.
+ * @public
+ */
+export interface CandidateRunFacts {
+  readonly ran: boolean
+  readonly exitCode: number | null
+  readonly tests: { readonly total: number; readonly failed: number }
+}
+
+function runFacts(meta: RunMeta): Omit<CandidateRunFacts, 'ran'> {
+  return {
+    exitCode: meta.exitCode ?? null,
+    tests: { total: meta.tests, failed: meta.statuses.failed ?? 0 },
+  }
+}
+
+/**
  * The R6 read of one subject, as `corpus run <id> --candidate provino` makes it: candidate run
  * `R6_CANDIDATE_RUN` is kept when it was made from this install (`installKey`) and run again
  * (`runReference` with the candidate) when it was not, then read against reference run 1 with the
  * subject's own `exclusions.json` and `flaky.json` (`candidateParity`). Reference run 1 and the
  * subject's inputs are checked before any run starts: a missing one is
- * `HARNESS_CORPUS_GATE_INPUT`. `ran` says whether the candidate ran now.
+ * `HARNESS_CORPUS_GATE_INPUT`. `ran` says whether the candidate ran now; `exitCode` is that run's
+ * exit code from its `meta.json` (`null` when a signal ended it) and `tests` its total and failed
+ * test counts, so a caller can hold later runs of the same build to them. A stored run of this
+ * install is kept (`currentRunMeta`, the rule `corpus run --candidate` keeps a run by), one a
+ * signal ended included; one whose `meta.json` records no exit code (written before they were
+ * recorded) is run again. A malformed stored `meta.json` is `HARNESS_RESULT_INVALID`.
  * @public
  */
 export async function readCandidate(
@@ -280,7 +303,7 @@ export async function readCandidate(
     /** Default: the real `runReference` (tests pass a fake). */
     readonly runReference?: typeof runReference
   },
-): Promise<CandidateParity & { readonly ran: boolean }> {
+): Promise<CandidateParity & CandidateRunFacts> {
   const paths = repoPaths(options.workRoot, repo)
   const today = options.today ?? currentDate({})
   await requireReadInputs(paths, subject, {
@@ -289,14 +312,16 @@ export async function readCandidate(
     hint: `run "corpus run ${subject.id}" first`,
   })
   const n = R6_CANDIDATE_RUN
-  const kept = await hasCurrentRun(paths, subject.id, n, 'provino', options.candidate.key)
-  if (!kept) {
-    await (options.runReference ?? runReference)(repo, subject, n, {
-      workRoot: options.workRoot,
-      ...(options.deps === undefined ? {} : { deps: options.deps }),
-      candidate: options.candidate,
-    })
-  }
+  // A run whose exit was never recorded says nothing a later run can be held to, so it is made again.
+  const stored = await currentRunMeta(paths, subject.id, n, 'provino', options.candidate.key)
+  const kept = stored !== undefined && stored.exitCode !== undefined
+  const meta = kept
+    ? stored
+    : await (options.runReference ?? runReference)(repo, subject, n, {
+        workRoot: options.workRoot,
+        ...(options.deps === undefined ? {} : { deps: options.deps }),
+        candidate: options.candidate,
+      })
   const read = await candidateParity(paths, subject, n, today, options.corpusDir)
-  return { ...read, ran: !kept }
+  return { ...read, ran: !kept, ...runFacts(meta) }
 }

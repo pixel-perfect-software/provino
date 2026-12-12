@@ -8,13 +8,17 @@ import { BenchError } from './errors.ts'
 import type { ExecOutcome, ExecRequest } from './exec.ts'
 import { code, scratch } from './internal/test-helpers.ts'
 import {
+  assertClearableCaches,
   type BenchSpec,
   type BenchSubjectSpec,
   cacheDirProblem,
+  clearCaches,
   DEFAULT_COLD_RUNS,
   DEFAULT_WARM_RUNS,
+  passed,
   type RunEvent,
   runBench,
+  summaryTests,
 } from './run-bench.ts'
 
 async function exists(path: string): Promise<boolean> {
@@ -478,4 +482,49 @@ test('each cache dir rule gives its own reason', () => {
 test('the home directory defaults to os.homedir()', () => {
   assert.match(cacheDirProblem(homedir(), { cwd: '/a/b/c/d' }) ?? '', /home directory|too close/)
   assert.match(cacheDirProblem(`${homedir()}/..`, { cwd: '/a/b/c/d' }) ?? '', /\.\. segment/)
+})
+
+test('summaryTests reads the last Jest-format Tests: line, colour codes ignored, and nothing without one', () => {
+  const colour =
+    '\x1b[1mTests:\x1b[22m       \x1b[1m\x1b[31m2 failed\x1b[39m\x1b[22m, 1 skipped, 7 passed, 10 total'
+  assert.deepEqual(summaryTests(`Tests: 1 passed, 1 total\n${colour}\nTime: 1 s`), {
+    total: 10,
+    failed: 2,
+  })
+  assert.deepEqual(summaryTests('Tests:       5 passed, 5 total'), { total: 5, failed: 0 })
+  assert.equal(summaryTests('Error: an unknown option\nexit'), undefined)
+  assert.equal(summaryTests('Tests: none'), undefined)
+})
+
+test('a run passes by exiting 0, or by matching the stored run in exit code and test counts', () => {
+  const stored = { exitCode: 1, tests: { total: 10, failed: 1 } }
+  const summary = 'Tests:       1 failed, 9 passed, 10 total'
+  assert.equal(passed({ exitCode: 0 }, undefined), true)
+  assert.equal(passed({ exitCode: 0 }, stored), true, 'a flaky stored run never voids a pass')
+  assert.equal(passed({ exitCode: 1, outputTail: summary }, stored), true)
+  assert.equal(passed({ exitCode: 1, outputTail: summary }, undefined), false)
+  assert.equal(passed({ exitCode: 1 }, stored), false, 'a run that died before its summary')
+  assert.equal(passed({ exitCode: 1, outputTail: 'Error: refused flag' }, stored), false)
+  assert.equal(
+    passed({ exitCode: 1, outputTail: 'Tests: 2 failed, 8 passed, 10 total' }, stored),
+    false,
+  )
+  assert.equal(
+    passed({ exitCode: 1, outputTail: 'Tests: 1 failed, 8 passed, 9 total' }, stored),
+    false,
+  )
+  assert.equal(passed({ exitCode: 2, outputTail: summary }, stored), false)
+})
+
+test('assertClearableCaches refuses a cache dir that must not be deleted, and clearCaches deletes each', async (t) => {
+  const dir = await scratch(t, 'bench-caches-')
+  const caches = [join(dir, 'a', 'cache'), join(dir, 'b', 'cache')].map((path) => ({ path }))
+  for (const { path } of caches) await mkdir(path, { recursive: true })
+  assert.doesNotThrow(() => assertClearableCaches(caches, join(dir, 'project')))
+  assert.throws(
+    () => assertClearableCaches([{ path: dir }], join(dir, 'project')),
+    code('BENCH_CACHE_CLEAR_FAILED'),
+  )
+  await clearCaches(caches)
+  for (const { path } of caches) assert.equal(await exists(path), false)
 })

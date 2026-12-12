@@ -70,7 +70,7 @@ export type { RepoPaths } from './paths.ts'
 export { CORPUS_DIR_ENV, corpusWorkRoot, repoPaths, runDir } from './paths.ts'
 export type { PinChange, PinFailure, ResolvedCommit } from './pin.ts'
 export { pinManifest, resolveCommit } from './pin.ts'
-export type { CandidateParity } from './r6-read.ts'
+export type { CandidateParity, CandidateRunFacts } from './r6-read.ts'
 export { readCandidate } from './r6-read.ts'
 export type {
   CloneMethod,

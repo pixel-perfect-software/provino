@@ -8,8 +8,11 @@ import {
   execProcess,
   exitCodeOf,
   isTimerMs,
+  lastLines,
   MAX_RUN_TIMEOUT_MS,
+  OUTPUT_TAIL_LINES,
   parseTimes,
+  processExitCode,
 } from './exec.ts'
 import { hasCode } from './internal/guards.ts'
 import { code, scratch } from './internal/test-helpers.ts'
@@ -159,6 +162,64 @@ test('onGroup hears the process group of every run as it starts', async () => {
   assert.equal(outcome.exitCode, 0)
   assert.equal(groups.length, 1)
   assert.ok(Number.isInteger(groups[0]) && (groups[0] ?? 0) > 0)
+})
+
+test("the default exec keeps the last lines of a run's stdout and stderr together, and nothing for a silent run", async () => {
+  const program = `for (let i = 1; i <= ${OUTPUT_TAIL_LINES + 50}; i++) console.log('line ' + i); console.error('to stderr'); process.exit(3)`
+  const failed = await execProcess({
+    argv: [process.execPath, '-e', program],
+    cwd: process.cwd(),
+    env: {},
+  })
+  assert.equal(failed.exitCode, 3)
+  const lines = failed.outputTail?.split('\n') ?? []
+  assert.equal(lines.length, OUTPUT_TAIL_LINES)
+  assert.ok(lines.includes('to stderr'))
+  assert.ok(lines.includes(`line ${OUTPUT_TAIL_LINES + 50}`))
+  assert.ok(!lines.includes('line 1'))
+  const silent = await execProcess({
+    argv: [process.execPath, '-e', ''],
+    cwd: process.cwd(),
+    env: {},
+  })
+  assert.equal(silent.outputTail, undefined)
+})
+
+test('a timed run writes its stdout and stderr straight to a file, not to a pipe the bench reads', async () => {
+  const program =
+    "const { fstatSync } = require('node:fs'); console.log(fstatSync(1).isFile(), fstatSync(2).isFile())"
+  const outcome = await execProcess({
+    argv: [process.execPath, '-e', program],
+    cwd: process.cwd(),
+    env: {},
+  })
+  assert.equal(outcome.exitCode, 0)
+  assert.equal(outcome.outputTail, 'true true')
+})
+
+test('a long run keeps only its last whole lines, read from the end of its output', async () => {
+  // Over the bytes read back, so the read starts inside a line, which is dropped.
+  const program = "for (let i = 1; i <= 20000; i++) console.log('line ' + i + ' ' + 'x'.repeat(10))"
+  const outcome = await execProcess({
+    argv: [process.execPath, '-e', program],
+    cwd: process.cwd(),
+    env: {},
+  })
+  const lines = outcome.outputTail?.split('\n') ?? []
+  assert.equal(lines.length, OUTPUT_TAIL_LINES)
+  assert.equal(lines.at(-1), `line 20000 ${'x'.repeat(10)}`)
+  assert.ok(lines.every((line) => /^line \d+ x{10}$/.test(line)))
+})
+
+test('lastLines keeps the last lines, a trailing newline being no line', () => {
+  assert.equal(lastLines('a\nb\nc\n', 2), 'b\nc')
+  assert.equal(lastLines('', 2), '')
+})
+
+test('processExitCode reports a timed-out process as 124 and a signalled one as 128 + n', () => {
+  assert.equal(processExitCode({ exitCode: 0, signal: null, timedOut: true }), 124)
+  assert.equal(processExitCode({ exitCode: null, signal: 'SIGKILL', timedOut: false }), 137)
+  assert.equal(processExitCode({ exitCode: 3, signal: null, timedOut: false }), 3)
 })
 
 test('a command that is not found exits non-zero rather than throwing', async () => {
