@@ -1,6 +1,7 @@
 // A corpus for the kill-check's tests: every R6 repository installed, a probe that holds, a packed
 // candidate, an R6 read and a held tree per suite, all made up. Nothing runs and no sandbox is
 // applied; the timed runs go to the test's fake `exec`.
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ParityReport } from '@provino/harness'
 import {
@@ -17,7 +18,7 @@ import { BenchError } from '../errors.ts'
 
 /**
  * What a fake corpus did, in order: `probe`, `candidate`, `read <suite>`, `hold <suite>`,
- * `projects <suite>` and `release <suite>`.
+ * `projects <suite>` and `release <suite>`. A release removes the held tree's directory.
  * @internal
  */
 export interface FakeCorpus extends CorpusHost {
@@ -229,6 +230,8 @@ export function fakeCorpusHost(
         },
         release: async () => {
           events.push(`release ${name}`)
+          // As the real hold: the clone is removed (the run directory stays).
+          await rm(cwd, { recursive: true, force: true })
         },
       }
     },

@@ -325,6 +325,8 @@ describe('profile of an R6 corpus subject', () => {
     expect(argv[1]).toBe('--cpu-prof')
     const summary = JSON.parse(await readFile(join(out, 'summary.json'), 'utf8')) as ProfileSummary
     expect(summary.pool).toBe('--maxWorkers=1')
+    // The run's facts come from the report, read after the tree is released.
+    expect(summary.tests).toEqual({ passed: 1 })
     expect(summary.evaluation?.rule).toBe('jest-runtime')
     expect(summary.evaluation?.byPackage).toEqual([{ name: 'mobx', ms: 2 }])
     expect(summary.evaluation?.cpuMs).toBe(3)
