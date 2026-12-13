@@ -28,6 +28,12 @@ import { changedProvided } from './provided.ts'
 import { createStaleModules, retirementFor } from './stale.ts'
 import { createWatcher } from './watcher.ts'
 
+/** Whether a worker that serves `served` serves any project of `identities`. */
+function overlaps(served: ReadonlySet<string>, identities: ReadonlySet<string>): boolean {
+  for (const identity of served) if (identities.has(identity)) return true
+  return false
+}
+
 /**
  * Where a session's changes come from: the file watcher by default, or whatever a caller (a test)
  * feeds `sink`. It returns something to close.
@@ -192,11 +198,20 @@ export async function createWatchSession(
   }
   const pool = createPool(poolOptions, {
     transport: () => tracked,
-    init: (key, workerId) => {
+    init: (key, workerId, project) => {
       if (current === undefined) {
         throw new OrchestratorError('ORCH_BAD_OPTION', 'A worker was asked for between runs.')
       }
-      return current.init(key, workerId)
+      return current.init(key, workerId, project)
+    },
+    // What a worker is sent with its first file of a project it did not start with: the current
+    // run's view of that project (a warm worker keeps what it booted; `onProvided` retires it when
+    // the values change).
+    project: (identity) => {
+      if (current?.project === undefined) {
+        throw new OrchestratorError('ORCH_BAD_OPTION', 'A project was asked for between runs.')
+      }
+      return current.project(identity)
     },
     methods: { readTimings: (file) => current?.methods.readTimings(file) },
     onIdleEvents: (workerId, events) => {
@@ -334,15 +349,13 @@ export async function createWatchSession(
       return stale.take(workerId)
     },
     stopWorkers: () => pool.retire(() => true),
-    retireProjects: (identities) =>
-      pool.retire((key) => key.project !== undefined && identities.has(key.project)),
+    retireProjects: (identities) => pool.retire((_key, served) => overlaps(served, identities)),
     onProvided: (values) => {
       // A warm worker keeps what its project was provided when it booted: new values need new
       // workers, for that project alone.
       const changed = changedProvided(provided, values)
-      if (changed.size > 0) {
-        void pool.retire((key) => key.project !== undefined && changed.has(key.project))
-      }
+      // A worker at `realm` serves several projects: one that booted a changed one goes.
+      if (changed.size > 0) void pool.retire((_key, served) => overlaps(served, changed))
     },
     openRecordedGraph: (path) => {
       let graph = graphs.get(path)

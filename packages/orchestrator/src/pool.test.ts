@@ -54,8 +54,11 @@ interface Fake {
    * signal sent to the process group, say). Also what ends one that `unkillable` kept alive.
    */
   readonly end: (workerId: number, exit?: WorkerExit) => void
-  /** Every job a worker was sent, with the id of that worker. */
-  readonly jobs: { readonly workerId: number; readonly job: FileJob }[]
+  /**
+   * Every job a worker was sent, with the id of that worker, and the identity of the project sent
+   * with it (`WorkerProject`), when one was.
+   */
+  readonly jobs: { readonly workerId: number; readonly job: FileJob; readonly project?: string }[]
   /** The init each worker was started with, in the order the factory was asked. */
   readonly inits: WorkerInit[]
 }
@@ -136,7 +139,11 @@ function fake(
           running++
           peak = Math.max(peak, running)
           ran.set(init.workerId, [...(ran.get(init.workerId) ?? []), job.file])
-          jobs.push({ workerId: init.workerId, job })
+          jobs.push({
+            workerId: init.workerId,
+            job,
+            ...(message.project === undefined ? {} : { project: message.project.identity }),
+          })
           const behaviour = plan(job.file)
           if (behaviour === 'done-while-killed') {
             finishInFlight = () => {
@@ -1375,5 +1382,163 @@ describe('a pool kept across runs (B23c, watch)', () => {
       f.jobs.map(({ job }) => job.staleModules),
       [['/p/b.ts'], undefined],
     )
+  })
+})
+
+describe('workers at the realm tier, which serve several projects', () => {
+  // At `realm` the key names no project: every project's files share it.
+  const realmKey = workerKeyOf({
+    project: 'p',
+    pool: 'inline',
+    isolation: 'realm',
+    environment: 'node',
+    environmentOptions: {},
+    execArgv: [],
+  })
+
+  function realmDeps(f: Fake, extra: Partial<PoolDeps> = {}): PoolDeps {
+    return deps(f, {
+      init: (workerKey, workerId, project): WorkerInit => ({
+        key: workerKey,
+        workerId,
+        isolation: 'realm',
+        provided: {},
+        config: undefined as never,
+        ...(project === undefined ? {} : { project }),
+      }),
+      project: (identity) => ({ identity, config: { name: identity } as never, provided: {} }),
+      ...extra,
+    })
+  }
+
+  function realmRequest(file: string, project: string, extra: Partial<FileRequest> = {}) {
+    const job: FileJob = { file, fileId: `id:${file}` as TaskId, updateSnapshots: 'none', project }
+    return request(file, { key: realmKey, project, job, ...extra })
+  }
+
+  /** Each worker's projects: the one it started with, then each sent with a file, in order. */
+  function projectsByWorker(f: Fake): Map<number, string[]> {
+    const byWorker = new Map<number, string[]>()
+    for (const init of f.inits) byWorker.set(init.workerId, [init.project ?? '?'])
+    for (const { workerId, project } of f.jobs) {
+      if (project !== undefined) byWorker.get(workerId)?.push(project)
+    }
+    return byWorker
+  }
+
+  const sixFiles = [
+    ['a1', 'a'],
+    ['b1', 'b'],
+    ['c1', 'c'],
+    ['a2', 'a'],
+    ['b2', 'b'],
+    ['c2', 'c'],
+  ] as const
+
+  it("runs three projects' files at maxWorkers 2 on two workers, and retires none", async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(2), realmDeps(f))
+    const outcomes = await Promise.all(
+      sixFiles.map(([file, project]) => pool.run(realmRequest(file, project))),
+    )
+    assert.ok(outcomes.every((outcome) => outcome.type === 'done'))
+    assert.deepEqual(f.started, [1, 2])
+    assert.equal(f.exited.size, 0, 'no worker was stopped to make room for another project')
+    await pool.close()
+  })
+
+  it("sends each worker a project's config once, with its first file of that project", async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(2), realmDeps(f))
+    await Promise.all(sixFiles.map(([file, project]) => pool.run(realmRequest(file, project))))
+    await pool.close()
+    for (const [workerId, projects] of projectsByWorker(f)) {
+      assert.equal(new Set(projects).size, projects.length, `worker ${workerId}: ${projects}`)
+      // Every file the worker ran is of a project it has (booted, or was sent before the file).
+      const ran = f.jobs.filter((entry) => entry.workerId === workerId)
+      for (const { job } of ran) assert.ok(projects.includes(job.project ?? ''), job.file)
+    }
+    // The project a worker started with is never sent again.
+    for (const init of f.inits) {
+      assert.equal(
+        f.jobs.some((entry) => entry.workerId === init.workerId && entry.project === init.project),
+        false,
+      )
+    }
+  })
+
+  it("prefers an idle worker that already booted the file's project", async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(2), realmDeps(f))
+    await Promise.all([pool.run(realmRequest('a1', 'a')), pool.run(realmRequest('b1', 'b'))])
+    const b2 = await pool.run(realmRequest('b2', 'b'))
+    const a2 = await pool.run(realmRequest('a2', 'a'))
+    await pool.close()
+    const workerOf = (file: string) => f.jobs.find((entry) => entry.job.file === file)?.workerId
+    assert.equal(b2.type === 'done' && b2.workerId, workerOf('b1'))
+    assert.equal(a2.type === 'done' && a2.workerId, workerOf('a1'))
+    // Neither worker was sent the other's project.
+    assert.deepEqual(
+      f.jobs.flatMap((entry) => (entry.project === undefined ? [] : [entry.project])),
+      [],
+    )
+  })
+
+  it("takes any idle worker of the key when none booted the file's project", async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(1), realmDeps(f))
+    await pool.run(realmRequest('a1', 'a'))
+    await pool.run(realmRequest('b1', 'b'))
+    await pool.close()
+    assert.deepEqual(f.started, [1])
+    assert.deepEqual(
+      f.jobs.map((entry) => [entry.job.file, entry.project ?? null]),
+      [
+        ['a1', null],
+        ['b1', 'b'],
+      ],
+    )
+  })
+
+  it("hands retire each worker's projects", async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(1), realmDeps(f))
+    await pool.run(realmRequest('a1', 'a'))
+    await pool.run(realmRequest('b1', 'b'))
+    const seen: string[][] = []
+    await pool.retire((_key, projects) => {
+      seen.push([...projects])
+      return false
+    })
+    assert.deepEqual(seen, [['a', 'b']])
+    assert.equal(f.exited.size, 0)
+    await pool.retire((_key, projects) => projects.has('b'))
+    assert.deepEqual([...f.exited], [1])
+    await pool.close()
+  })
+
+  it("fails the file whose project can't cross to the worker, and keeps the worker", async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(
+      options(1),
+      realmDeps(f, {
+        project: (identity) => ({
+          identity,
+          config: { name: identity, unclonable: () => {} } as never,
+          provided: {},
+        }),
+      }),
+    )
+    await pool.run(realmRequest('a1', 'a'))
+    const b1 = await pool.run(realmRequest('b1', 'b'))
+    const a2 = await pool.run(realmRequest('a2', 'a'))
+    await pool.close()
+    assert.equal(b1.type, 'start-failed')
+    assert.equal(
+      b1.type === 'start-failed' && (b1.error as OrchestratorError).code,
+      'ORCH_BAD_INIT',
+    )
+    assert.equal(a2.type === 'done' && a2.workerId, 1)
+    assert.deepEqual(f.started, [1])
   })
 })

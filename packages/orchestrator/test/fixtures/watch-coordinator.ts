@@ -21,7 +21,7 @@ import {
 } from '@provino/orchestrator'
 import { createReporterBus } from '@provino/reporters'
 import type { PoolKind, Reporter, ReporterBus } from '@provino/types'
-import { isRunning, PID_RECORDING_ENTRY, runtimeProject } from '../support.ts'
+import { fixture, isRunning, PID_RECORDING_ENTRY, runtimeProject } from '../support.ts'
 import type { Output, RunReport, SessionSetup, Step } from './watch-steps.ts'
 
 const [dir, kind, out] = process.argv.slice(2) as [string, PoolKind, string]
@@ -64,8 +64,29 @@ const base = runtimeProject(dir, {
 })
 const project: ResolvedProject =
   setup.isolation === undefined ? base : { ...base, isolation: setup.isolation }
+/** A project at the `realm` tier over `dir`'s subdirectory `name`: a vm context per file. */
+const realmProject = (name: string, globalSetup: string | undefined): ResolvedProject => {
+  const own = runtimeProject(join(dir, name), { name })
+  return {
+    ...own,
+    isolation: 'realm',
+    config: {
+      ...own.config,
+      environment: {
+        module: fixture('runtime-env.ts').href,
+        export: 'contextEnvironment',
+        options: {},
+      },
+    },
+    ...(globalSetup === undefined ? {} : { globalSetup: { setup: [globalSetup], teardown: [] } }),
+  }
+}
+const projects: readonly ResolvedProject[] =
+  setup.realmProjects === undefined
+    ? [project]
+    : setup.realmProjects.map((entry) => realmProject(entry.name, entry.globalSetup))
 
-const session: WatchSession = await createWatchSession([project], {
+const session: WatchSession = await createWatchSession(projects, {
   cache: false,
   stderr,
   ...(kind === 'forks' ? { entry: PID_RECORDING_ENTRY } : {}),

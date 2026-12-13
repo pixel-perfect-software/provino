@@ -988,18 +988,26 @@ export async function runProjectsOn(
     return createPool(poolOptions, { ...deps, transport: () => factory, exitWritesData })
   }
 
+  /** The project of this run with `identity`. */
+  function memberOf(identity: string | undefined): Member {
+    const member = identity === undefined ? undefined : byIdentity.get(identity)
+    if (member === undefined) {
+      throw new Error(`no project of this run is called ${JSON.stringify(identity)}`)
+    }
+    return member
+  }
+
   /** What the pool asks of this run: a worker's init, the coordinator methods, the run's signals. */
   function poolDeps(poolKind: PoolKind): RunPoolDeps {
     return {
-      init: (workerKey, workerId) => {
-        // A worker is bound to the project its key names, for its whole life.
-        const member = byIdentity.get(workerKey.project ?? '')
-        if (member === undefined) {
-          throw new Error(`no project of this run is called ${JSON.stringify(workerKey.project)}`)
-        }
+      init: (workerKey, workerId, identity) => {
+        // A worker boots the project of the file it starts for: the one its key names below
+        // `realm`, for its whole life; at `realm` it is sent each other project with its first file.
+        const member = memberOf(identity ?? workerKey.project)
         return {
           key: workerKey,
           workerId,
+          project: member.identity,
           isolation: workerKey.isolation,
           // A worker starts only once global setup has run, when the values were merged.
           provided: member.provided,
@@ -1014,6 +1022,10 @@ export async function runProjectsOn(
             ? { processFileTier: 'realm' as const }
             : {}),
         }
+      },
+      project: (identity) => {
+        const member = memberOf(identity)
+        return { identity, config: member.project.config, provided: member.provided }
       },
       methods: {
         readTimings: (file) => {
@@ -1166,6 +1178,7 @@ export async function runProjectsOn(
     const job: FileJob = {
       file: entry.file.path,
       fileId: entry.info.fileId,
+      project: member.identity,
       updateSnapshots: member.snapshots.update,
       ...(options.collectOnly === true ? { collectOnly: true as const } : {}),
       ...(lines.length === 0 ? {} : { lines }),
@@ -1182,6 +1195,7 @@ export async function runProjectsOn(
     try {
       const polled = await pool.run({
         key: entry.key,
+        project: member.identity,
         job,
         onStart: async (workerId) => {
           takenBy = workerId
@@ -1545,20 +1559,9 @@ export async function runProjectsOn(
       return summary
     }
 
-    // Project by project, in the config's order: workers change project only at a boundary.
-    queue = qualifyDuplicatePaths(
-      found.flatMap(({ member, everything, discovered }, index) =>
-        planQueue(
-          member,
-          everything,
-          discovered,
-          runRoot,
-          keys[index] ?? new Map(),
-          timings,
-          options.fileOrder,
-        ),
-      ),
-    )
+    // Project by project in the config's order, but the `realm` projects' files, which share their
+    // workers, in one order (`planQueue`).
+    queue = qualifyDuplicatePaths(planQueue(found, runRoot, keys, timings, options.fileOrder))
 
     // Jest's order: the files are known, the setup runs, then the reporters hear the run start. A
     // project with no file to run has no setup (Jest's `allTests` only holds projects with tests).
@@ -1832,13 +1835,19 @@ function sequencedProjects(
   )
 }
 
-/** The worker key of `member`'s files at `tier`: made once per tier. */
+/**
+ * The worker key of `member`'s files at `tier`: made once per tier. At `realm` it names no project
+ * (one worker serves every project of its dialect, D300), unless the project collects V8 coverage:
+ * a process has one profiler, and its take is the worker's whole life, so that project keeps
+ * workers of its own.
+ */
 function keyFor(member: Member, tier: IsolationTier): WorkerKey {
   let key = member.keys.get(tier)
   if (key === undefined) {
     key = workerKeyOf({ ...member.keyInput, isolation: tier })
-    // Until the pool and the worker serve several projects, a `realm` worker keeps its project.
-    if (key.project === undefined) key = { ...key, project: member.identity }
+    if (key.project === undefined && member.project.config.coverage?.provider === 'v8') {
+      key = { ...key, project: member.identity }
+    }
     member.keys.set(tier, key)
   }
   return key
@@ -1922,32 +1931,31 @@ function mockRaiseNote(raises: readonly MockRaise[]): string | null {
 }
 
 /**
- * Prunes the cache's history of files the project no longer has, and returns the files in the
- * order they should run. `everything` is the project's whole file set (discovery is unfiltered),
- * so the history of any other file is stale; `discovered` is what a run's file filters kept, and
- * is what runs. Pruning against the filtered set would drop the history of every file the filter
- * left out.
+ * Prunes the cache's history of files the project no longer has, and returns the project's files
+ * to run, each with what the sequencer reads of it. `everything` is the project's whole file set
+ * (discovery is unfiltered), so the history of any other file is stale; `discovered` is what a run's
+ * file filters kept, and is what runs. Pruning against the filtered set would drop the history of
+ * every file the filter left out.
  */
-function planQueue(
+function queueEntriesOf(
   member: Member,
   everything: readonly DiscoveredFile[],
   discovered: readonly DiscoveredFile[],
   runRoot: string,
   keys: ReadonlyMap<string, WorkerKey>,
   timings: TimingsFile | undefined,
-  fileOrder: RunProjectOptions['fileOrder'],
-): QueuedFile[] {
+): Map<ScheduleInput, QueuedFile> {
   const { project, cache, cacheProject } = member
   cache?.prune(cacheProject, new Set(everything.map((file) => file.relativePath)))
-  const entries = new Map<string, QueuedFile>()
-  const inputs: ScheduleInput[] = discovered.map((file) => {
+  const entries = new Map<ScheduleInput, QueuedFile>()
+  for (const file of discovered) {
     const runPath = relativePosix(runRoot, join(project.rootDir, file.relativePath))
     // How long the file is expected to take, for a reporter's time left: its last run's time from
     // the results cache the sequencer reads below, else its time in the timings file (read only
     // for a shard), else none.
     const history = cache?.get(cacheProject, file.relativePath)
     const expectedMs = history?.durationMs ?? timings?.files[runPath]
-    entries.set(file.relativePath, {
+    entries.set(scheduleInputOf(file, member.identity, history), {
       member,
       file,
       key: keys.get(file.relativePath) ?? keyFor(member, project.isolation),
@@ -1961,10 +1969,57 @@ function planQueue(
         ...(expectedMs === undefined ? {} : { expectedMs }),
       },
     })
-    return scheduleInputOf(file, project.name, history)
-  })
-  const ordered = sequencerFor(project, fileOrder).sort(inputs)
-  return ordered.flatMap((input) => entries.get(input.path) ?? [])
+  }
+  return entries
+}
+
+/** `entries` in the order `sequencer` puts their inputs in. */
+function inOrder(
+  entries: ReadonlyMap<ScheduleInput, QueuedFile>,
+  sequencer: Sequencer,
+): QueuedFile[] {
+  return sequencer.sort([...entries.keys()]).flatMap((input) => entries.get(input) ?? [])
+}
+
+/**
+ * Every project's files in the order they run. The files of the projects at the `realm` tier,
+ * which share their workers (D300), are one block in one order, the first such project's sequencer
+ * over all of them, as Jest's sequencer orders every project's files together; the block sits at
+ * the first of them. Every other project's files are queued project by project in the config's
+ * order, each by its own sequencer, so a worker changes project only at a boundary. A `fileOrder`
+ * is per project, so with one the `realm` projects are queued project by project too.
+ */
+function planQueue(
+  found: readonly {
+    readonly member: Member
+    readonly everything: readonly DiscoveredFile[]
+    readonly discovered: readonly DiscoveredFile[]
+  }[],
+  runRoot: string,
+  keys: readonly (ReadonlyMap<string, WorkerKey> | undefined)[],
+  timings: TimingsFile | undefined,
+  fileOrder: RunProjectOptions['fileOrder'],
+): QueuedFile[] {
+  const queue: QueuedFile[] = []
+  const shared = new Map<ScheduleInput, QueuedFile>()
+  let first: { readonly at: number; readonly project: ResolvedProject } | undefined
+  for (const [index, { member, everything, discovered }] of found.entries()) {
+    const entries = queueEntriesOf(
+      member,
+      everything,
+      discovered,
+      runRoot,
+      keys[index] ?? new Map(),
+      timings,
+    )
+    if (fileOrder === undefined && member.project.isolation === 'realm') {
+      first ??= { at: queue.length, project: member.project }
+      for (const [input, entry] of entries) shared.set(input, entry)
+    } else queue.push(...inOrder(entries, sequencerFor(member.project, fileOrder)))
+  }
+  if (first !== undefined)
+    queue.splice(first.at, 0, ...inOrder(shared, sequencerFor(first.project)))
+  return queue
 }
 
 /**
