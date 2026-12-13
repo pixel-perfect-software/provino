@@ -3,7 +3,7 @@
 // The Jest dialect with the real node environment runs this through `provino/node` in B11's bench
 // check; here the orchestrator may not depend on either, so the fixtures stand in.
 import assert from 'node:assert/strict'
-import { rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   createResultsCache,
@@ -824,6 +824,46 @@ describe('runProject over inline workers', () => {
     assert.notEqual(history?.durationMs, 12)
     assert.equal(history?.tests, 2)
     assert.equal(history?.failed, false)
+  })
+})
+
+describe('worker sizing (D301)', () => {
+  /** The start costs `results.json` in `dir` holds, by worker key id. */
+  async function startCostsIn(dir: string): Promise<Record<string, { recent: number[] }>> {
+    const text = await readFile(join(dir, 'results.json'), 'utf8')
+    return (
+      (JSON.parse(text) as { startCosts?: Record<string, { recent: number[] }> }).startCosts ?? {}
+    )
+  }
+
+  it('records each forked worker’s start cost in the results cache, and the next run plans fewer workers from it', async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 10 }, (_, n) => [`f${n + 1}.test.js`, passing(String(n))]),
+    )
+    const p = await makeProject(files)
+    const dir = join(p.dir, 'cache')
+    const pool = { kind: 'forks', maxWorkers: 4 } as const
+    const first = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(first.summary.reason, 'passed')
+    const costs = Object.values(await startCostsIn(dir))
+    assert.equal(costs.length, 1, 'one worker key')
+    assert.equal(costs[0]?.recent.length, first.pids.length, 'one sample per worker started')
+    assert.ok(costs[0]?.recent.every((ms) => ms > 0))
+
+    const second = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(second.summary.reason, 'passed')
+    assert.equal(second.summary.files.length, 10)
+    assert.ok(second.pids.length < 4, `${second.pids.length} workers for ten tiny files`)
+  })
+
+  it('records nothing for an inline pool', async () => {
+    const p = await makeProject({ 'a.test.js': passing('a'), 'b.test.js': passing('b') })
+    const dir = join(p.dir, 'cache')
+    await run(runtimeProject(p.dir), {
+      cache: createResultsCache(dir),
+      pool: { kind: 'inline', maxWorkers: 1 },
+    })
+    assert.deepEqual(await startCostsIn(dir), {})
   })
 })
 

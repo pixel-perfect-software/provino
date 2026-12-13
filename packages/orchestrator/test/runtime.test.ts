@@ -4,7 +4,7 @@
 // factory. They write to `globalThis.__trace`, which an inline worker shares with the test.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { readFile, rm } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MATCHERS_SLOT } from '@provino/expect'
@@ -1623,6 +1623,10 @@ describe('a shared external that reads a per-file global as it loads (D127, P42)
     })
     const once = async () => {
       await Promise.all(markers.map((at) => rm(at, { force: true })))
+      // The two files must run on two workers at once (`w` waits for both `p` files), so the warm
+      // run must not plan fewer from its history (D301): with no recorded start cost it ramps,
+      // which starts two for three files. The file times and the learned externals stay.
+      await forgetStartCosts(defaultCacheDir(p.dir))
       const { summary } = await run(target, {
         cache: createResultsCache(defaultCacheDir(p.dir)),
         pool: { kind: 'forks', maxWorkers: 2 },
@@ -1677,3 +1681,12 @@ describe('a shared external that reads a per-file global as it loads (D127, P42)
     assert.equal((await read()).slice(4), 'iiii', 'the second run inlines it from each first file')
   })
 })
+
+/** Removes the worker start costs from the results cache in `dir`, if it has any (D301). */
+async function forgetStartCosts(dir: string): Promise<void> {
+  const path = join(dir, 'results.json')
+  const text = await readFile(path, 'utf8').catch(() => undefined)
+  if (text === undefined) return
+  const { startCosts: _dropped, ...rest } = JSON.parse(text) as Record<string, unknown>
+  await writeFile(path, JSON.stringify(rest))
+}

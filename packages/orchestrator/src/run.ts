@@ -74,6 +74,7 @@ import {
 import { resolveLocations, selectFiles } from './select.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import { checkShard, listHashOf, type ShardSpec, shardFiles } from './shard.ts'
+import { plannedWorkers, predictedWork } from './sizing.ts'
 import {
   mergedSnapshots,
   type SnapshotMember,
@@ -1083,12 +1084,31 @@ export async function runProjectsOn(
         void bus.emit('error', serializeError(error), 'coordinator')
       },
       onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
+      // D301: the worker count follows the run's predicted work. An inline pool runs one worker.
+      ...(poolKind === 'inline'
+        ? {}
+        : {
+            sizing: {
+              planned: () => plannedCount,
+              // Machine-local, in the results cache of the project the worker started for.
+              onStartCost: (ms, request) => {
+                const identity = request.job.project ?? request.key.project
+                const member = identity === undefined ? undefined : byIdentity.get(identity)
+                member?.cache?.recordStartCost(workerKeyId(request.key), ms, Date.now())
+              },
+            },
+          }),
       ...(signal === undefined ? {} : { signal }),
       ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
     }
   }
   /** The worker cap of the pool this run made (`RunInfo.workers`); a watch session's pool is its own. */
   let poolWorkers: number | undefined
+  /**
+   * The worker count the run's history plans (D301), once the files are known; `undefined` until
+   * then, without usable history, and in a watch session, which ramps.
+   */
+  let plannedCount: number | undefined
   let pool = makePool(kind)
 
   /** What a worker sends while it stops reaches the bus under its last file, after that file's `file:end`. */
@@ -1229,9 +1249,11 @@ export async function runProjectsOn(
     let takenAtWall: number | undefined
     const ended = Promise.withResolvers<void>()
     try {
+      const expectedMs = historyMs(entry)
       const polled = await pool.run({
         key: entry.key,
         job,
+        ...(expectedMs === undefined ? {} : { expectedMs }),
         onStart: async (workerId) => {
           takenBy = workerId
           takenAt = performance.now()
@@ -1598,6 +1620,11 @@ export async function runProjectsOn(
     // workers, in one order per worker key (`planQueue`).
     const planned = planQueue(found, runRoot, keys, timings, options.fileOrder)
     queue = qualifyDuplicatePaths(planned.queue)
+    // D301: with history, the pool starts only the workers the predicted work needs (the in-band
+    // choice above came first, and is the policy's alone). A session's pool ramps.
+    if (host === undefined && kind !== 'inline' && poolWorkers !== undefined) {
+      plannedCount = plannedFrom(queue, poolWorkers)
+    }
 
     // Jest's order: the files are known, the setup runs, then the reporters hear the run start. A
     // project with no file to run has no setup (Jest's `allTests` only holds projects with tests).
@@ -2126,6 +2153,36 @@ function planQueue(
       : inOrder(place, fileOrder),
   )
   return { queue: ordered.flat(), oneOrder: ownBlocks === 0 && shared.size === 1 }
+}
+
+/** The file's time in its project's results cache, in ms: its history. */
+function historyMs(entry: QueuedFile): number | undefined {
+  return entry.member.cache?.get(entry.member.cacheProject, entry.file.relativePath)?.durationMs
+}
+
+/**
+ * The worker count a run's history plans (D301): `plannedWorkers` over every queued file's
+ * predicted time and the start cost the results cache holds for the key most files run on.
+ * `undefined` (the pool ramps) when no queued file has history or that key has no start cost.
+ */
+function plannedFrom(queue: readonly QueuedFile[], maxWorkers: number): number | undefined {
+  const perKey = new Map<string, { count: number; entry: QueuedFile }>()
+  let dominant:
+    | { readonly id: string; readonly count: number; readonly entry: QueuedFile }
+    | undefined
+  for (const entry of queue) {
+    const id = workerKeyId(entry.key)
+    const known = perKey.get(id) ?? { count: 0, entry }
+    known.count++
+    perKey.set(id, known)
+    if (dominant === undefined || known.count > dominant.count) dominant = { id, ...known }
+  }
+  if (dominant === undefined) return undefined
+  const startCost = dominant.entry.member.cache?.startCost(dominant.id)
+  if (startCost === undefined) return undefined
+  const work = predictedWork(queue.map(historyMs))
+  if (work === undefined) return undefined
+  return plannedWorkers({ ...work, startCost, maxWorkers })
 }
 
 /**
