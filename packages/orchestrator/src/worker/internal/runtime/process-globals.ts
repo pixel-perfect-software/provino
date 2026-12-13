@@ -6,7 +6,7 @@
 // the matcher slot taken (`EXPECT_SLOT_TAKEN`), delete the API and lazy slots it replaced instead of
 // giving them back, and have its files' uncaught errors charged to the outer worker's test. So the
 // inner worker takes each off as it starts and puts it back, exactly as found, once it has stopped:
-// the slots (`setAsideOuterSlots`: first in the runner's `boot`, last in its `stop`), the error
+// the slots (`setAsideOuterSlots`: first in the runner's `bootWorker`, last in its `stop`), the error
 // listeners (`listenInPlaceOfOuter`: swapped with the runner's own in one step each way, so the
 // process is never left without one, and only when slots were set aside) and the console
 // (`setAsideOuterConsole` in `console.ts`, `startWorker`'s, around its own capture). A worker alone in

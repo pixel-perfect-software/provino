@@ -1,24 +1,33 @@
 // U1: the worker's runtime (B10). It assembles what the other packages built, in the order their
 // docs prescribe, behind `startWorker`'s `WorkerRunner`:
-//   start (once)   config → behaviour loader + project loader → expect (state source, registry,
-//                  slot, table, `createExpect`) → core → lazy runtime (the slot) → environment `prepare` → the dialect's
-//                  globals factory → registry snapshot (last, so a matcher the factory adds is part
-//                  of the baseline a file's restore returns to)
+//   start (once)   `bootWorker` (the first project's config, read once → an outer worker's slots set
+//                  aside → the worker number → the timer wrappers of a worker that shares its
+//                  process → the subpath hook), then `bootProject` for the first project
+//   boot           per project: behaviour loader + project loader → expect (state source, registry,
+//                  slot, table, `createExpect`) → core (its error listeners take over) → lazy
+//                  runtime (the slot) → environment `prepare` → the dialect's globals factory →
+//                  registry snapshot (last, so a matcher the factory adds is part of the baseline a
+//                  file's restore returns to)
 //   runFile        back-pressure → mock registry (new per file; one per worker under `none`) →
 //                  file registry, with the file's module-mock registry and the per-module
 //                  bindings → environment `setup` → globals → expect state → core (setup files,
 //                  then the test file, imported inside collection) → teardown, which disposes the
 //                  module-mock registry and then the mock registry first, while the environment is
 //                  still alive, so a spy on a global is restored before the next file sees it
-//   stop           the process error listeners → the worker's mock registry (isolation `none`) →
-//                  core's worker teardowns → the worker environment → loader → the matcher slot →
-//                  the worker's lifetime signal → the slots an outer worker in this process held
-// Inside another worker's process, `boot` sets the outer slots and listeners aside: `process-globals.ts`.
-// At the `realm` tier one worker serves every project of its dialect (D300): `start` boots the
-// worker's first project, each other project boots on its first file (sent with it, `WorkerProject`),
-// and before each file the worker puts that file's project's process-wide pieces on (`activate`: the
-// `PROCESS_SLOTS`, the stack formatter, the process error listeners). A project whose boot fails
-// fails only its own files. `stop` takes the projects down in the reverse of the order they booted.
+//   stop           each project in the reverse of the order it booted (the process error
+//                  listeners → the worker's mock registry (isolation `none`) → core's worker
+//                  teardowns → the worker environment → loader → the matcher slot), then the
+//                  worker's own pieces: the timer wrappers → the lifetime signal → the worker number
+//                  → the subpath hook → the slots an outer worker in this process held
+// Inside another worker's process, `bootWorker` sets the outer slots aside and each project's
+// listeners stand in for the outer ones: `process-globals.ts`.
+// At the `realm` tier one worker serves every project of its dialect (D300): each project but the
+// first boots on its first file (`FileContext.bootProject`, which the worker kept from the `run`
+// message that carried it), and before each file the worker puts that file's project's
+// process-wide pieces on (`activate`: the `PROCESS_SLOTS`, the stack formatter, the process error
+// listeners). While a project boots the last project's error listeners stay on until its runtime
+// exists, and a project whose boot fails fails only its own files, with the last healthy project
+// listening. Below `realm` a failed boot fails `start`.
 // The fake clock (T4.9) is per file, on the environment's global; the mock cleanup between tests
 // (T4.10) is core's `onBeforeTryTask`; uncaught exceptions and rejections reach core through
 // `captureProcessErrors` (T5.11).
@@ -172,7 +181,8 @@ import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../s
  * The pieces of one project of the worker. `boot` fills them in as it goes, so `stop` can undo a
  * project whose boot threw half-way; a project is booted once `isBooted` says every one it builds
  * is there. A worker serves one project, or, at the `realm` tier, every project of its dialect,
- * each booted on its first file (D300): the process-wide pieces (`ProcessParts`) are the worker's.
+ * each booted on its first file (D300). What the worker installs once for all of them is
+ * `ProcessParts`, which `bootWorker` builds whole.
  */
 interface Booted {
   /** The matcher slot expect installed. */
