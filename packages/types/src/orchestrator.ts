@@ -24,7 +24,13 @@ import type {
  * @public
  */
 export interface WorkerKey {
-  readonly project: string
+  /**
+   * The project the worker serves. Absent at the `realm` tier, where a file has its own context
+   * and `process`, so one worker serves every project of its dialect and boots each project's
+   * runtime on its first file of that project (a run may still keep it there, for a project whose
+   * coverage is V8's: one profiler per process).
+   */
+  readonly project?: string
   readonly pool: PoolKind
   /**
    * The isolation tier the worker is started at: the project's, or the higher one a file's
@@ -32,8 +38,10 @@ export interface WorkerKey {
    * key. `process` is one file per worker: the pool stops the worker once the file is done.
    */
   readonly isolation: IsolationTier
-  readonly environment: string
-  readonly environmentOptionsHash: string
+  /** The environment's name. Absent exactly when `project` is: each project brings its own. */
+  readonly environment?: string
+  /** A hash of the environment's options. Absent exactly when `environment` is. */
+  readonly environmentOptionsHash?: string
   readonly execArgvHash: string
   readonly envHash: string
   /**
@@ -134,6 +142,20 @@ export type BulkPayload =
   | { readonly type: 'bytes'; readonly buffer: ArrayBuffer }
 
 /**
+ * One project a worker serves: what a worker at the `realm` tier is sent with the first file of a
+ * project other than the one it started with, to boot that project's runtime. Clone-safe, as
+ * `WorkerInit` is.
+ * @public
+ */
+export interface WorkerProject {
+  /** The project's identity in the run: what `FileJob.project` names it by. */
+  readonly identity: string
+  readonly config: SerializedProjectConfig
+  /** What the project was provided, as `WorkerInit.provided` is for the worker's first project. */
+  readonly provided: Readonly<Partial<ProvidedContext>>
+}
+
+/**
  * What a worker is started with.
  * @public
  */
@@ -156,7 +178,14 @@ export interface WorkerInit {
    * coordinator checks each value with `structuredClone` before any worker starts.
    */
   readonly provided: Readonly<Partial<ProvidedContext>>
-  /** The worker's one project. */
+  /**
+   * The project the worker starts with, booted as it starts: its identity in the run (the one
+   * `FileJob.project` names), and its config. A worker at the `realm` tier may serve more
+   * projects, each sent with its first file (`WorkerProject`); the worker-wide values of a
+   * dialect (the worker number's variable, the console) are read from this one. Absent: the
+   * worker's one project, which its files name by none.
+   */
+  readonly project?: string
   readonly config: SerializedProjectConfig
   /**
    * V8 coverage: the `transformKey`s whose code and map the coordinator already holds, from the
@@ -205,6 +234,12 @@ export interface WorkerInit {
 export interface FileJob {
   readonly file: string
   readonly fileId: TaskId
+  /**
+   * The identity of the project the file belongs to (`WorkerProject.identity`). Absent: the
+   * project the worker started with (`WorkerInit.project`). Only a worker at the `realm` tier
+   * runs files of another project.
+   */
+  readonly project?: string
   readonly testNamePattern?: string
   /** Only these tests (slow-file splitting, IDE runs). */
   readonly testIds?: readonly TaskId[]
@@ -354,7 +389,16 @@ export type RpcReply<Methods> =
  */
 export type CoordinatorToWorker =
   | { readonly t: 'start'; readonly init: WorkerInit }
-  | { readonly t: 'run'; readonly seq: number; readonly job: FileJob }
+  | {
+      readonly t: 'run'
+      readonly seq: number
+      readonly job: FileJob
+      /**
+       * The file's project, sent with the first file of a project the worker has not been sent
+       * before (and was not started with): the worker boots that project's runtime from it.
+       */
+      readonly project?: WorkerProject
+    }
   | { readonly t: 'ack'; readonly pack: number }
   | { readonly t: 'cancel'; readonly reason: 'sigint' | 'bail' | 'watch-rerun' }
   | { readonly t: 'stop' }

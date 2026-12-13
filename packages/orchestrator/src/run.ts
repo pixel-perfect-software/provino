@@ -993,7 +993,7 @@ export async function runProjectsOn(
     return {
       init: (workerKey, workerId) => {
         // A worker is bound to the project its key names, for its whole life.
-        const member = byIdentity.get(workerKey.project)
+        const member = byIdentity.get(workerKey.project ?? '')
         if (member === undefined) {
           throw new Error(`no project of this run is called ${JSON.stringify(workerKey.project)}`)
         }
@@ -1837,6 +1837,8 @@ function keyFor(member: Member, tier: IsolationTier): WorkerKey {
   let key = member.keys.get(tier)
   if (key === undefined) {
     key = workerKeyOf({ ...member.keyInput, isolation: tier })
+    // Until the pool and the worker serve several projects, a `realm` worker keeps its project.
+    if (key.project === undefined) key = { ...key, project: member.identity }
     member.keys.set(tier, key)
   }
   return key
