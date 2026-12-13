@@ -134,6 +134,18 @@ describe('a worker key at the realm tier', () => {
     }
   })
 
+  it('keeps the project and its environment for a project with workers of its own', () => {
+    const own = workerKeyOf({ ...realm, project: 'web', environment: 'node', ownWorkers: true })
+    assert.equal(own.project, 'web')
+    assert.equal(own.environment, 'node')
+    assert.equal(typeof own.environmentOptionsHash, 'string')
+    assert.equal(sameWorkerKey(own, workerKeyOf({ ...realm, project: 'api' })), false)
+    assert.equal(
+      sameWorkerKey(workerKeyOf({ ...realm, ownWorkers: false }), workerKeyOf(realm)),
+      true,
+    )
+  })
+
   it('tells a key with no project from one whose project is the empty name', () => {
     const absent = workerKeyOf(realm)
     const named = { ...absent, project: '' }

@@ -46,6 +46,7 @@ import {
   type TransportForOptions,
   testFilePredicate,
   transportFor,
+  type WorkerKeyInput,
   workerKeyOf,
 } from '@provino/orchestrator'
 import type {
@@ -435,6 +436,8 @@ expectTypeOf<WorkerKey['project']>().toEqualTypeOf<string | undefined>()
 expectTypeOf<WorkerKey['environment']>().toEqualTypeOf<string | undefined>()
 expectTypeOf<WorkerKey['environmentOptionsHash']>().toEqualTypeOf<string | undefined>()
 expectTypeOf<WorkerKey['pool']>().toEqualTypeOf<PoolKind>()
+// A project that keeps workers of its own at the realm tier says so (V8 coverage).
+expectTypeOf<WorkerKeyInput['ownWorkers']>().toEqualTypeOf<boolean | undefined>()
 // The project a file belongs to, and the one a worker starts with, are identities.
 expectTypeOf<FileJob['project']>().toEqualTypeOf<string | undefined>()
 expectTypeOf<WorkerInit['project']>().toEqualTypeOf<string | undefined>()

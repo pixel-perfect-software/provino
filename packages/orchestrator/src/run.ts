@@ -60,7 +60,7 @@ import {
 } from './global-setup.ts'
 import { shouldRunInBand } from './in-band.ts'
 import { createInlineSnapshotWrites, withInlineSnapshots } from './inline-snapshots.ts'
-import { configHash, hashOf, type WorkerKeyInput, workerKeyOf } from './key.ts'
+import { configHash, hashOf, type WorkerKeyInput, workerKeyId, workerKeyOf } from './key.ts'
 import { learnExternals, readLearnedExternals } from './learned-externals.ts'
 import { prepareObsoleteSnapshotCleanup } from './obsolete-snapshots.ts'
 import { collectOpenHandles, type OpenHandleTracker } from './open-handles.ts'
@@ -957,6 +957,11 @@ export async function runProjectsOn(
         environment: project.environment,
         environmentOptions: project.config.environment.options,
         execArgv: execArgv ?? process.execArgv,
+        // What every worker gets on top of the coordinator's environment, and whose runtime it
+        // boots (an opaque name, compared for equality only): projects that differ never share one.
+        ...(options.pool?.workerEnv === undefined ? {} : { env: options.pool.workerEnv }),
+        ...(project.dialect === null ? {} : { dialect: project.dialect.name }),
+        ...(collectsV8(project) ? { ownWorkers: true } : {}),
       },
       keys: new Map(),
       provided: {},
@@ -1590,15 +1595,20 @@ export async function runProjectsOn(
     }
 
     // Project by project in the config's order, but the `realm` projects' files, which share their
-    // workers, in one order (`planQueue`).
-    queue = qualifyDuplicatePaths(planQueue(found, runRoot, keys, timings, options.fileOrder))
+    // workers, in one order per worker key (`planQueue`).
+    const planned = planQueue(found, runRoot, keys, timings, options.fileOrder)
+    queue = qualifyDuplicatePaths(planned.queue)
 
     // Jest's order: the files are known, the setup runs, then the reporters hear the run start. A
     // project with no file to run has no setup (Jest's `allTests` only holds projects with tests).
     // A run that was interrupted before this point sets nothing up: the pool never starts a file,
     // and the run ends with the signal's reason, as it would one moment later.
     if (signal?.aborted !== true && options.collectOnly !== true) {
-      globalSetup = await runGlobalSetup(sequencedProjects(found, options.globalSetup), {
+      // When the queue is one sequencer's order over every project, the hooks follow it as it is.
+      const hookOrder = planned.oneOrder
+        ? projectsInQueueOrder(queue)
+        : sequencedProjects(found, options.globalSetup)
+      globalSetup = await runGlobalSetup(hookOrder, {
         hooks: options.globalSetup,
         signal,
         forceSignal: options.forceSignal,
@@ -1638,7 +1648,7 @@ export async function runProjectsOn(
     const takesAtStop =
       host !== undefined &&
       coverageStore !== undefined &&
-      members.some((member) => member.project.config.coverage?.provider === 'v8')
+      members.some((member) => collectsV8(member.project))
     if (takesAtStop) await host.stopWorkers()
     // A project on the native engine starts every run with new workers, as jest-light-runner
     // destroys its pool after each `runTests`: Node's module cache keeps every module a warm
@@ -1832,9 +1842,11 @@ function hasHooks(hooks: RunGlobalHooks | undefined): boolean {
 /**
  * The projects that have a file to run, in the order Jest's one sorted list of every project's
  * files reaches them (`allTests` after `sequencer.sort`, which `runGlobalHook` reads): the run's
- * global setup follows it, and so does which project's config a hook several share gets. The
- * queue itself goes project by project; this order is only for the hooks, so it is worked out
- * only when there are hooks and more than one project to put in order.
+ * global setup follows it, and so does which project's config a hook several share gets. When the
+ * queue is that one order already (`planQueue`'s `oneOrder`), the hooks read it from the queue
+ * (`projectsInQueueOrder`) and this is not asked; otherwise the queue goes project by project, or a
+ * block per worker key, so the order is worked out here, only when there are hooks and more than
+ * one project to put in order.
  */
 function sequencedProjects(
   found: readonly { readonly member: Member; readonly discovered: readonly DiscoveredFile[] }[],
@@ -1850,13 +1862,7 @@ function sequencedProjects(
     return withFiles.map(({ member }) => member.project)
   }
   const inputs: ScheduleInput[] = withFiles.flatMap(({ member, discovered }) =>
-    discovered.map((file) =>
-      scheduleInputOf(
-        file,
-        member.identity,
-        member.cache?.get(member.cacheProject, file.relativePath),
-      ),
-    ),
+    scheduleInputsOf(member, discovered),
   )
   const sorted = sequencerFor(first.member.project).sort(inputs)
   const byIdentity = new Map(withFiles.map(({ member }) => [member.identity, member.project]))
@@ -1866,18 +1872,34 @@ function sequencedProjects(
 }
 
 /**
- * The worker key of `member`'s files at `tier`: made once per tier. At `realm` it names no project
- * (one worker serves every project of its dialect, D300), unless the project collects V8 coverage:
- * a process has one profiler, and its take is the worker's whole life, so that project keeps
- * workers of its own.
+ * The projects of `queue`, each once, in the order their first file comes: the order of the run's
+ * global setup when the queue is one sequencer's order over every project.
  */
+function projectsInQueueOrder(queue: readonly QueuedFile[]): SeededProject[] {
+  const seen = new Set<Member>()
+  const projects: SeededProject[] = []
+  for (const { member } of queue) {
+    if (seen.has(member)) continue
+    seen.add(member)
+    projects.push(member.project)
+  }
+  return projects
+}
+
+/**
+ * Whether `project` collects V8 coverage: a process has one profiler, and its take is the worker's
+ * whole life, so such a project keeps workers of its own at the `realm` tier
+ * (`WorkerKeyInput.ownWorkers`), and a watch session starts its workers fresh for each run.
+ */
+function collectsV8(project: SeededProject): boolean {
+  return project.config.coverage?.provider === 'v8'
+}
+
+/** The worker key of `member`'s files at `tier`: made once per tier (`workerKeyOf`). */
 function keyFor(member: Member, tier: IsolationTier): WorkerKey {
   let key = member.keys.get(tier)
   if (key === undefined) {
     key = workerKeyOf({ ...member.keyInput, isolation: tier })
-    if (key.project === undefined && member.project.config.coverage?.provider === 'v8') {
-      key = { ...key, project: member.identity }
-    }
     member.keys.set(tier, key)
   }
   return key
@@ -1960,32 +1982,61 @@ function mockRaiseNote(raises: readonly MockRaise[]): string | null {
   return `${why} ran at isolation 'registry' instead of 'none': under 'none' every file of a worker shares one module graph, which a module mock can't be right for.`
 }
 
+/** Files queued in one sequencer's order: whose sequencer, their inputs, each one's entry by `entryKey`. */
+interface QueueBlock {
+  readonly project: ResolvedProject
+  readonly inputs: ScheduleInput[]
+  readonly entries: Map<string, QueuedFile>
+}
+
 /**
- * Prunes the cache's history of files the project no longer has, and returns the project's files
- * to run, each with what the sequencer reads of it. `everything` is the project's whole file set
+ * What names a queued file in its block: its project and its path. A `fileOrder` may hand back
+ * copies of the inputs, so they are matched by value, never by identity.
+ */
+function entryKey(input: ScheduleInput): string {
+  return `${input.project}\0${input.path}`
+}
+
+/** What the sequencer reads of each of `member`'s `discovered` files, its history from the results cache. */
+function scheduleInputsOf(member: Member, discovered: readonly DiscoveredFile[]): ScheduleInput[] {
+  return discovered.map((file) =>
+    scheduleInputOf(
+      file,
+      member.identity,
+      member.cache?.get(member.cacheProject, file.relativePath),
+    ),
+  )
+}
+
+/**
+ * Adds `member`'s files to `block`, each with what the sequencer reads of it. The cache's history of
+ * files the project no longer has is pruned first: `everything` is the project's whole file set
  * (discovery is unfiltered), so the history of any other file is stale; `discovered` is what a run's
  * file filters kept, and is what runs. Pruning against the filtered set would drop the history of
  * every file the filter left out.
  */
-function queueEntriesOf(
+function addQueueEntries(
+  block: QueueBlock,
   member: Member,
   everything: readonly DiscoveredFile[],
   discovered: readonly DiscoveredFile[],
   runRoot: string,
   keys: ReadonlyMap<string, WorkerKey>,
   timings: TimingsFile | undefined,
-): Map<ScheduleInput, QueuedFile> {
+): void {
   const { project, cache, cacheProject } = member
   cache?.prune(cacheProject, new Set(everything.map((file) => file.relativePath)))
-  const entries = new Map<ScheduleInput, QueuedFile>()
-  for (const file of discovered) {
+  const inputs = scheduleInputsOf(member, discovered)
+  for (const [at, file] of discovered.entries()) {
+    const input = inputs[at]
+    if (input === undefined) continue
     const runPath = relativePosix(runRoot, join(project.rootDir, file.relativePath))
     // How long the file is expected to take, for a reporter's time left: its last run's time from
-    // the results cache the sequencer reads below, else its time in the timings file (read only
-    // for a shard), else none.
-    const history = cache?.get(cacheProject, file.relativePath)
-    const expectedMs = history?.durationMs ?? timings?.files[runPath]
-    entries.set(scheduleInputOf(file, member.identity, history), {
+    // the results cache the sequencer reads, else its time in the timings file (read only for a
+    // shard), else none.
+    const expectedMs = input.history?.durationMs ?? timings?.files[runPath]
+    block.inputs.push(input)
+    block.entries.set(entryKey(input), {
       member,
       file,
       key: keys.get(file.relativePath) ?? keyFor(member, project.isolation),
@@ -2000,24 +2051,30 @@ function queueEntriesOf(
       },
     })
   }
-  return entries
 }
 
-/** `entries` in the order `sequencer` puts their inputs in. */
-function inOrder(
-  entries: ReadonlyMap<ScheduleInput, QueuedFile>,
-  sequencer: Sequencer,
-): QueuedFile[] {
-  return sequencer.sort([...entries.keys()]).flatMap((input) => entries.get(input) ?? [])
+/** `block`'s files in the order its project's sequencer (or `fileOrder`) puts them in. */
+function inOrder(block: QueueBlock, fileOrder?: Sequencer['sort']): QueuedFile[] {
+  const ordered: QueuedFile[] = []
+  for (const input of sequencerFor(block.project, fileOrder).sort(block.inputs)) {
+    const entry = block.entries.get(entryKey(input))
+    if (entry !== undefined) ordered.push(entry)
+  }
+  return ordered
 }
 
 /**
- * Every project's files in the order they run. The files of the projects at the `realm` tier,
- * which share their workers (D300), are one block in one order, the first such project's sequencer
- * over all of them, as Jest's sequencer orders every project's files together; the block sits at
- * the first of them. Every other project's files are queued project by project in the config's
- * order, each by its own sequencer, so a worker changes project only at a boundary. A `fileOrder`
- * is per project, so with one the `realm` projects are queued project by project too.
+ * Every project's files in the order they run, and whether that is one sequencer's order over every
+ * project with files (`oneOrder`: every one at the `realm` tier, on one worker key, with no
+ * `fileOrder`). The files of the projects at the `realm` tier, which share their workers (D300),
+ * are queued together: one block per worker key they run on, in the order the keys first appear,
+ * each in the order its first project's sequencer gives over all of its files, as Jest's sequencer
+ * orders every project's files together; the blocks sit at the first such project. Projects that
+ * share a key keep one order, and a project with a key of its own (V8 coverage, another dialect)
+ * is ordered on its own, so the files never alternate between keys. Every other project's files are
+ * queued project by project in the config's order, each by its own sequencer, so a worker changes
+ * project only at a boundary. A `fileOrder` is per project, so with one the `realm` projects are
+ * queued project by project too.
  */
 function planQueue(
   found: readonly {
@@ -2029,12 +2086,32 @@ function planQueue(
   keys: readonly (ReadonlyMap<string, WorkerKey> | undefined)[],
   timings: TimingsFile | undefined,
   fileOrder: RunProjectOptions['fileOrder'],
-): QueuedFile[] {
-  const queue: QueuedFile[] = []
-  const shared = new Map<ScheduleInput, QueuedFile>()
-  let first: { readonly at: number; readonly project: ResolvedProject } | undefined
+): { readonly queue: QueuedFile[]; readonly oneOrder: boolean } {
+  // Each project's own block, or the one place of the shared blocks, in the config's order.
+  const placed: (QueueBlock | 'shared')[] = []
+  const shared = new Map<string, QueueBlock>()
+  let ownBlocks = 0
   for (const [index, { member, everything, discovered }] of found.entries()) {
-    const entries = queueEntriesOf(
+    const sharing = fileOrder === undefined && member.project.isolation === 'realm'
+    let block: QueueBlock | undefined
+    if (discovered.length > 0) {
+      if (sharing) {
+        const id = workerKeyId(keyFor(member, member.project.isolation))
+        block = shared.get(id)
+        if (block === undefined) {
+          block = { project: member.project, inputs: [], entries: new Map() }
+          if (shared.size === 0) placed.push('shared')
+          shared.set(id, block)
+        }
+      } else {
+        block = { project: member.project, inputs: [], entries: new Map() }
+        placed.push(block)
+        ownBlocks++
+      }
+    }
+    // A project with no file to run still has its history pruned.
+    addQueueEntries(
+      block ?? { project: member.project, inputs: [], entries: new Map() },
       member,
       everything,
       discovered,
@@ -2042,14 +2119,13 @@ function planQueue(
       keys[index] ?? new Map(),
       timings,
     )
-    if (fileOrder === undefined && member.project.isolation === 'realm') {
-      first ??= { at: queue.length, project: member.project }
-      for (const [input, entry] of entries) shared.set(input, entry)
-    } else queue.push(...inOrder(entries, sequencerFor(member.project, fileOrder)))
   }
-  if (first !== undefined)
-    queue.splice(first.at, 0, ...inOrder(shared, sequencerFor(first.project)))
-  return queue
+  const ordered = placed.map((place) =>
+    place === 'shared'
+      ? [...shared.values()].map((block) => inOrder(block)).flat()
+      : inOrder(place, fileOrder),
+  )
+  return { queue: ordered.flat(), oneOrder: ownBlocks === 0 && shared.size === 1 }
 }
 
 /**

@@ -27,8 +27,8 @@ export interface WorkerKey {
   /**
    * The project the worker serves. Absent at the `realm` tier, where a file has its own context
    * and `process`, so one worker serves every project of its dialect and boots each project's
-   * runtime on its first file of that project (a run may still keep it there, for a project whose
-   * coverage is V8's: one profiler per process).
+   * runtime on its first file of that project; there only a project that keeps workers of its own
+   * (one whose coverage is V8's: one profiler per process) is named.
    */
   readonly project?: string
   readonly pool: PoolKind

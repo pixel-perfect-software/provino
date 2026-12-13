@@ -43,6 +43,11 @@ export interface WorkerKeyInput {
   readonly env?: { readonly [name: string]: string }
   /** The dialect whose runtime the worker boots, compared for equality only. Default none. */
   readonly dialect?: string
+  /**
+   * The project keeps workers of its own at the `realm` tier too: one that collects V8 coverage,
+   * whose take is a whole process's (one profiler per process). Default `false`.
+   */
+  readonly ownWorkers?: boolean
 }
 
 /**
@@ -54,12 +59,13 @@ export interface WorkerKeyInput {
  * context and a `process` of its own, so one worker serves every project of its dialect, booting
  * each project's runtime on its first file. What still needs a process of its own stays (the pool,
  * the Node flags, the environment variables, the dialect). The rule is the tier's, whatever the
- * dialect; a file raised to `process` keeps its project.
+ * dialect; a file raised to `process` keeps its project, and so does a project that asks for
+ * workers of its own (`ownWorkers`).
  * @public
  */
 export function workerKeyOf(input: WorkerKeyInput): WorkerKey {
   // At `realm` one worker serves every project (Jest's one worker farm, D300).
-  const shared = input.isolation === 'realm'
+  const shared = input.isolation === 'realm' && input.ownWorkers !== true
   return {
     ...(shared
       ? {}
