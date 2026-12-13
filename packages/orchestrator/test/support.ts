@@ -38,6 +38,7 @@ import type {
   WorkerEvent,
   WorkerExit,
   WorkerInit,
+  WorkerProject,
 } from '@provino/types'
 
 export const KINDS: readonly PoolKind[] = ['forks', 'threads', 'inline']
@@ -246,29 +247,49 @@ export interface RuntimeRun {
 }
 
 /**
+ * What a worker of `runJobs` starts with: one project's `config`, or `projects`, the first of
+ * which it starts with (`WorkerInit.project` its identity) and each other one it is sent with that
+ * project's first job, as the pool sends it (`WorkerProject`; a worker serves several at `realm`).
+ */
+export type RunJobsProjects =
+  | { readonly config: SerializedProjectConfig; readonly projects?: never }
+  | { readonly projects: readonly [WorkerProject, ...WorkerProject[]]; readonly config?: never }
+
+/**
  * Starts a worker of `pool` on the real entry, runs `jobs` through it one at a time, stops it, and
  * returns every event it sent. `trace` is `globalThis.__trace` for the run: inline workers share
- * this process, so the fixtures write the steps they see into it.
+ * this process, so the fixtures write the steps they see into it. `beforeJob` runs before each job
+ * is sent (an edit on disk, say).
  */
-export async function runJobs(options: {
-  readonly pool?: PoolKind
-  readonly isolation?: IsolationTier
-  /** `WorkerInit.processFileTier`, for a worker of isolation `process`. */
-  readonly processFileTier?: 'realm'
-  readonly config: SerializedProjectConfig
-  readonly jobs: readonly FileJob[]
-  readonly trace?: string[]
-  /** How the worker ends: `stop` asks it to (default), `kill` force-terminates it without a `stop`. */
-  readonly end?: 'stop' | 'kill'
-}): Promise<RuntimeRun> {
+export async function runJobs(
+  options: RunJobsProjects & {
+    readonly pool?: PoolKind
+    readonly isolation?: IsolationTier
+    /** `WorkerInit.processFileTier`, for a worker of isolation `process`. */
+    readonly processFileTier?: 'realm'
+    readonly jobs: readonly FileJob[]
+    readonly trace?: string[]
+    readonly beforeJob?: (index: number) => void | Promise<void>
+    /** How the worker ends: `stop` asks it to (default), `kill` force-terminates it without a `stop`. */
+    readonly end?: 'stop' | 'kill'
+  },
+): Promise<RuntimeRun> {
   const pool = options.pool ?? 'inline'
   const stderr = new Collect()
+  const first = options.projects === undefined ? undefined : options.projects[0]
   const init: WorkerInit = {
     ...initFor(pool),
     isolation: options.isolation ?? 'registry',
     ...(options.processFileTier === undefined ? {} : { processFileTier: options.processFileTier }),
-    config: options.config,
+    ...(options.projects === undefined
+      ? { config: options.config }
+      : {
+          project: options.projects[0].identity,
+          provided: options.projects[0].provided,
+          config: options.projects[0].config,
+        }),
   }
+  const sent = new Set(first === undefined ? [] : [first.identity])
   const events: WorkerEvent[] = []
   const done: FileDone[] = []
   const previous = Reflect.get(globalThis, '__trace')
@@ -279,7 +300,16 @@ export async function runJobs(options: {
       methods,
       onEvents: (batch) => void events.push(...batch),
     })
-    for (const next of options.jobs) done.push(await connection.run(next))
+    for (const [index, next] of options.jobs.entries()) {
+      await options.beforeJob?.(index)
+      const identity = next.project
+      const bootProject =
+        identity === undefined || sent.has(identity)
+          ? undefined
+          : options.projects?.find((candidate) => candidate.identity === identity)
+      if (identity !== undefined) sent.add(identity)
+      done.push(await connection.run(next, bootProject))
+    }
     await transport.terminate(options.end === 'kill')
     return { events, done, exit: await connection.exited }
   } finally {
@@ -288,6 +318,33 @@ export async function runJobs(options: {
       else Reflect.set(globalThis, '__trace', previous)
     }
   }
+}
+
+/** The environment that makes a vm context per file under `realm` (`contextEnvironment`). */
+export function realmEnvironmentRef(
+  options: EnvironmentRef['options'] = {},
+): SerializedProjectConfig['environment'] {
+  return { module: fixture('runtime-env.ts').href, export: 'contextEnvironment', options }
+}
+
+/** A project at the `realm` tier over `dir`, named `name`: each file runs in a vm context of its own. */
+export function realmRuntimeProject(
+  dir: string,
+  name: string,
+  extra: Partial<ResolvedProject> = {},
+): ResolvedProject {
+  const base = runtimeProject(dir, { name })
+  return {
+    ...base,
+    isolation: 'realm',
+    config: { ...base.config, environment: realmEnvironmentRef() },
+    ...extra,
+  }
+}
+
+/** The job for `file` of `project`, naming the project (`FileJob.project`), as the run does. */
+export function jobOf(project: WorkerProject, file: string): FileJob {
+  return { ...runtimeJob(project.config, file), project: project.identity }
 }
 
 /** The events of one `type`, in order. */

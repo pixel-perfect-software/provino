@@ -16,6 +16,7 @@ import type {
   WorkerInit,
   WorkerMethods,
   WorkerPort,
+  WorkerProject,
 } from '@provino/types'
 import {
   type ConsoleCapture,
@@ -50,6 +51,12 @@ export interface WorkerContext {
  */
 export interface FileContext extends WorkerContext {
   readonly job: FileJob
+  /**
+   * The project the file names (`FileJob.project`), as the coordinator sent it to this worker with
+   * this file or an earlier one, when it is not the one the worker started with: what the runner
+   * boots the project from on its first file here.
+   */
+  readonly bootProject?: WorkerProject
   /** Aborted when the coordinator sends `cancel`, or the coordinator goes away. */
   readonly signal: AbortSignal
 }
@@ -193,6 +200,12 @@ export function startWorker(
   let startFailure: { readonly error: unknown } | undefined
   /** One controller per file received and not finished: a `cancel` aborts them all. */
   const controllers = new Map<number, AbortController>()
+  /**
+   * Every project the coordinator sent this worker, by identity, kept from the moment its `run`
+   * arrives: a file that carried one may be cancelled before it runs, and the coordinator then
+   * counts the project as sent, so a later file of it comes without and boots from here.
+   */
+  const sentProjects = new Map<string, WorkerProject>()
   /** The id of each module path this worker has sent in a `deps` event (the coordinator keeps the same table). */
   const interned = new Map<string, number>()
 
@@ -305,7 +318,13 @@ export function startWorker(
     let isLeaking: ((signal: AbortSignal) => Promise<boolean>) | undefined
     try {
       if (startFailure !== undefined) throw startFailure.error
-      const file = { ...context(), job, signal: controller.signal }
+      const bootProject = job.project === undefined ? undefined : sentProjects.get(job.project)
+      const file = {
+        ...context(),
+        job,
+        signal: controller.signal,
+        ...(bootProject === undefined ? {} : { bootProject }),
+      }
       const outcome = await (init?.captureConsole === true
         ? inFile.run(true, () => runner.runFile(file))
         : runner.runFile(file))
@@ -422,6 +441,9 @@ export function startWorker(
       }
       case 'run':
         controllers.set(message.seq, new NativeAbortController())
+        if (message.bootProject !== undefined) {
+          sentProjects.set(message.bootProject.identity, message.bootProject)
+        }
         enqueue(() => runOne(message.seq, message.job))
         return
       case 'ack':

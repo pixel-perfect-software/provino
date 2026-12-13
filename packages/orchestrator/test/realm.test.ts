@@ -2,14 +2,33 @@
 // which its environment makes (`fixtures/runtime-env.ts`'s `contextEnvironment`). The worker fixes the
 // tier once as it boots; the loader evaluates the file's modules in that context.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
+import { connectWorker, transportFor } from '@provino/orchestrator'
 import { PROCESS_SLOTS } from '@provino/orchestrator/worker'
-import type { SerializedProjectConfig, WorkerEvent } from '@provino/types'
+import type {
+  FileJob,
+  IsolationTier,
+  SerializedProjectConfig,
+  WorkerEvent,
+  WorkerExit,
+  WorkerProject,
+} from '@provino/types'
 import { afterAll, describe, it } from 'provino'
 import {
+  Collect,
   eventsOf,
   fixture,
+  initFor,
+  jobOf,
+  methods,
+  RUNTIME_ENTRY,
+  realmEnvironmentRef,
   runJobs,
   runtimeConfig,
   runtimeJob,
@@ -18,18 +37,14 @@ import {
 } from './support.ts'
 
 const project = trackedProjects(afterAll)
+const execFileAsync = promisify(execFile)
 
 type RealmProbe = Record<string, unknown>
 
-/** A project config whose environment makes a vm context per file under `realm`. */
 /** The key jest-environment-node's constructor defines on the runner's own global. */
 const DELETION_MODE = 'Symbol($$jest-deletion-mode) data'
 
-/** The recording environment that makes a vm context per file under `realm`. */
-function realmEnvironmentRef(): SerializedProjectConfig['environment'] {
-  return { module: fixture('runtime-env.ts').href, export: 'contextEnvironment', options: {} }
-}
-
+/** A project config whose environment makes a vm context per file under `realm`. */
 function realmConfig(
   rootDir: string,
   overrides: Partial<SerializedProjectConfig> = {},
@@ -40,24 +55,69 @@ function realmConfig(
   })
 }
 
-/** Runs `files`' test files (`*.test.js`, in name order) at `realm`, inline, with a probe list. */
+/**
+ * Several projects for one worker (`runRealm`): the projects over the files' directory, the first
+ * the one the worker starts with, and the jobs, each made by `job` from a project's identity and a
+ * file's name; `beforeJob` runs before each is sent. `isolation` defaults to `realm`.
+ */
+interface RealmProjects {
+  readonly projects: (dir: string) => readonly [WorkerProject, ...WorkerProject[]]
+  readonly jobs: (
+    job: (identity: string, file: string) => FileJob,
+    path: (name: string) => string,
+  ) => readonly FileJob[]
+  readonly beforeJob?: (index: number, path: (name: string) => string) => void | Promise<void>
+  readonly isolation?: IsolationTier
+}
+
+/**
+ * Runs `files`' test files (`*.test.js`, in name order) at `realm`, inline, with a probe list
+ * (`globalThis.__realm`, holding `probeFields`): one project over the files, or with `projects`,
+ * several in one worker, running the jobs they give.
+ */
 async function runRealm(
   files: Readonly<Record<string, string>>,
   overrides: (dir: string) => Partial<SerializedProjectConfig> = () => ({}),
-  probeFields: Readonly<Record<string, unknown>> = {},
-): Promise<{ probes: RealmProbe[]; trace: string[]; events: readonly WorkerEvent[] }> {
+  options: {
+    readonly probeFields?: Readonly<Record<string, unknown>>
+  } & Partial<RealmProjects> = {},
+): Promise<{
+  probes: RealmProbe[]
+  trace: string[]
+  events: readonly WorkerEvent[]
+  exit: WorkerExit
+  jobs: readonly FileJob[]
+}> {
   const p = await project(files)
-  const config = realmConfig(p.dir, overrides(p.dir))
-  const jobs = Object.keys(files)
-    .filter((name) => name.endsWith('.test.js'))
-    .sort()
-    .map((name) => runtimeJob(config, p.path(name)))
-  const probes: RealmProbe[] = Object.assign([], probeFields)
+  const probes: RealmProbe[] = Object.assign([], options.probeFields ?? {})
   const trace: string[] = []
   Reflect.set(globalThis, '__realm', probes)
   try {
+    if (options.projects !== undefined && options.jobs !== undefined) {
+      const projects = options.projects(p.dir)
+      const job = (identity: string, file: string): FileJob => {
+        const owner = projects.find((candidate) => candidate.identity === identity)
+        if (owner === undefined) throw new Error(`no project ${identity}`)
+        return jobOf(owner, p.path(file))
+      }
+      const jobs = options.jobs(job, p.path)
+      const { beforeJob } = options
+      const run = await runJobs({
+        projects,
+        isolation: options.isolation ?? 'realm',
+        trace,
+        jobs,
+        ...(beforeJob === undefined ? {} : { beforeJob: (index) => beforeJob(index, p.path) }),
+      })
+      return { probes, trace, events: run.events, exit: run.exit, jobs }
+    }
+    const config = realmConfig(p.dir, overrides(p.dir))
+    const jobs = Object.keys(files)
+      .filter((name) => name.endsWith('.test.js'))
+      .sort()
+      .map((name) => runtimeJob(config, p.path(name)))
     const run = await runJobs({ config, isolation: 'realm', trace, jobs })
-    return { probes, trace, events: run.events }
+    return { probes, trace, events: run.events, exit: run.exit, jobs }
   } finally {
     Reflect.deleteProperty(globalThis, '__realm')
   }
@@ -175,8 +235,7 @@ describe('the realm tier', () => {
       "test('t', () => {})",
     ].join('\n')
     const { probes, events } = await runRealm({ 'a.test.js': file }, () => ({}), {
-      slotKeys: PROCESS_SLOTS,
-      workerGlobal: globalThis,
+      probeFields: { slotKeys: PROCESS_SLOTS, workerGlobal: globalThis },
     })
     assert.deepEqual(failures(events), [])
     // The matcher slot and the lazy runtime are the worker's; no native API is installed here.
@@ -282,7 +341,7 @@ describe('the realm tier', () => {
         ].join('\n'),
       },
       () => ({}),
-      { gate: gate.promise, done: done.resolve },
+      { probeFields: { gate: gate.promise, done: done.resolve } },
     )
     assert.deepEqual(failures(events), [])
     gate.resolve()
@@ -444,5 +503,359 @@ describe('the realm tier', () => {
         ['immediate', trace.find((step) => step.startsWith('env:teardown'))],
       )
     })
+  })
+})
+
+describe('several projects in one worker at the realm tier', () => {
+  /** A project of the shared directory: its own setup file, globals, environment mark and serializer. */
+  function projectOf(
+    dir: string,
+    name: 'a' | 'b',
+    overrides: Partial<SerializedProjectConfig> = {},
+  ): WorkerProject {
+    const base = realmConfig(dir)
+    const config = realmConfig(dir, {
+      name,
+      setupFiles: [join(dir, `setup-${name}.js`)],
+      globalValues: { configValue: name },
+      environment: { ...realmEnvironmentRef(), options: { mark: name } },
+      // Only A's globals factory extends `expect`.
+      ...(name === 'a'
+        ? {
+            globals: {
+              module: fixture('runtime-globals.ts').href,
+              export: 'extendingGlobals',
+            } as SerializedProjectConfig['globals'],
+          }
+        : {}),
+      policy: {
+        ...base.policy,
+        snapshot: { ...base.policy.snapshot, serializers: [join(dir, `serializer-${name}.js`)] },
+        mock: {
+          ...base.policy.mock,
+          between: { ...base.policy.mock.between, clear: name === 'a' },
+        },
+      },
+      ...overrides,
+    })
+    return { identity: name, config, provided: {} }
+  }
+
+  /** Each project's files: what a file sees, pushed to the probe list. */
+  const files = (): Record<string, string> => {
+    const probe = (file: string) =>
+      [
+        'traceMockCleanup()',
+        `__realm.push({ file: '${file}', setup: globalThis.fromSetup, value: globalThis.configValue, env: globalThis.__envMark, extended: typeof expect('x').toBeFromFactory })`,
+        "test('t', () => {})",
+      ].join('\n')
+    return {
+      'setup-a.js': "globalThis.fromSetup = 'a'",
+      'setup-b.js': "globalThis.fromSetup = 'b'",
+      'serializer-a.js':
+        "__trace.push('serializer a')\nmodule.exports = { test: () => false, serialize: () => '' }",
+      'serializer-b.js':
+        "__trace.push('serializer b')\nmodule.exports = { test: () => false, serialize: () => '' }",
+      'a1.test.js': probe('a1'),
+      'b1.test.js': probe('b1'),
+      'a2.test.js': probe('a2'),
+      'b2.test.js': probe('b2'),
+    }
+  }
+
+  /** What the process holds that a worker installs process-wide, to compare before and after. */
+  const processState = () => ({
+    slots: PROCESS_SLOTS.map((key) => Reflect.getOwnPropertyDescriptor(globalThis, key)),
+    formatter: Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace'),
+    listeners: ['uncaughtException', 'unhandledRejection', 'rejectionHandled'].map((event) =>
+      process.rawListeners(event),
+    ),
+  })
+
+  /** Projects a and b over the shared directory, as `projectOf` makes them. */
+  const ab =
+    (overrides: { readonly b?: Partial<SerializedProjectConfig> } = {}) =>
+    (dir: string): readonly [WorkerProject, ...WorkerProject[]] => [
+      projectOf(dir, 'a'),
+      projectOf(dir, 'b', overrides.b),
+    ]
+
+  /** a1, b1, a2, b2, in that order. */
+  const alternating: RealmProjects['jobs'] = (job) => [
+    job('a', 'a1.test.js'),
+    job('b', 'b1.test.js'),
+    job('a', 'a2.test.js'),
+    job('b', 'b2.test.js'),
+  ]
+
+  it("gives each project's files only that project's setup, globals, environment, matchers, serializers and mock cleanup", async () => {
+    const before = processState()
+    const { probes, trace, events, exit } = await runRealm(files(), undefined, {
+      projects: ab(),
+      jobs: alternating,
+    })
+    assert.deepEqual(failures(events), [])
+    assert.deepEqual(exit, { type: 'exit', code: 0 })
+    const own = (name: string) => ({
+      setup: name,
+      value: name,
+      env: name,
+      extended: name === 'a' ? 'function' : 'undefined',
+    })
+    assert.deepEqual(plain(probes), [
+      { file: 'a1', ...own('a') },
+      { file: 'b1', ...own('b') },
+      { file: 'a2', ...own('a') },
+      { file: 'b2', ...own('b') },
+    ])
+    assert.deepEqual(
+      trace.filter((step) => step.startsWith('serializer')),
+      ['serializer a', 'serializer b', 'serializer a', 'serializer b'],
+    )
+    const cleanups = trace.filter((step) => step.startsWith('mocks:between'))
+    assert.equal(cleanups.length, 4)
+    assert.equal(cleanups[0], cleanups[2])
+    assert.equal(cleanups[1], cleanups[3])
+    assert.match(cleanups[0] ?? '', /"clear":true/)
+    assert.match(cleanups[1] ?? '', /"clear":false/)
+    // Stopped, the worker leaves the slots, the stack formatter and the error listeners as found.
+    assert.deepEqual(processState(), before)
+  })
+
+  it('fails only the files of a project whose environment cannot load', async () => {
+    const { events, exit, jobs } = await runRealm(files(), undefined, {
+      projects: ab({
+        b: {
+          environment: {
+            module: fixture('runtime-env.ts').href,
+            export: 'notAnEnvironment',
+            options: {},
+          },
+        },
+      }),
+      jobs: alternating,
+    })
+    const passed = eventsOf(events, 'test-end').map((event) => event.result.state)
+    assert.deepEqual(passed, ['pass', 'pass'])
+    assert.deepEqual(
+      eventsOf(events, 'unhandled-error').map((event) => [event.ownerId, event.error.code]),
+      [
+        [jobs[1]?.fileId, 'ORCH_BAD_ENVIRONMENT'],
+        [jobs[3]?.fileId, 'ORCH_BAD_ENVIRONMENT'],
+      ],
+    )
+    assert.deepEqual(exit, { type: 'exit', code: 0 })
+  })
+
+  it("never charges an error that one project's leftover work throws to another project's test", async () => {
+    const { events } = await runRealm(
+      {
+        ...files(),
+        // A's test leaves work behind that throws once B's test lets it go.
+        'a1.test.js': [
+          "test('a', () => {",
+          '  const gate = new Promise((resolve) => { __realm.release = resolve })',
+          "  gate.then(() => { setTimeout(() => { throw new Error('late from a') }) })",
+          '})',
+        ].join('\n'),
+        'b1.test.js': [
+          "test('b', async () => {",
+          '  __realm.release()',
+          '  await new Promise((resolve) => setTimeout(resolve))',
+          '  await new Promise((resolve) => setTimeout(resolve))',
+          '})',
+        ].join('\n'),
+      },
+      undefined,
+      {
+        projects: ab(),
+        jobs: (job) => [job('a', 'a1.test.js'), job('b', 'b1.test.js')],
+      },
+    )
+    const ends = eventsOf(events, 'test-end')
+    assert.deepEqual(
+      ends.map((event) => event.result.state),
+      ['pass', 'pass'],
+    )
+    // The error was reported, never as B's test's.
+    const late = eventsOf(events, 'unhandled-error').filter(
+      (event) => event.error.message === 'late from a',
+    )
+    assert.equal(late.length, 1)
+    assert.notEqual(late[0]?.ownerId, ends[1]?.id)
+  })
+
+  it("drops a changed module from every project's loader", async () => {
+    const reads = (file: string) =>
+      `__realm.push({ file: '${file}', value: require('./value.js') })\ntest('t', () => {})`
+    const { probes, events } = await runRealm(
+      {
+        ...files(),
+        'value.js': "module.exports = 'old'",
+        'a1.test.js': reads('a1'),
+        'b1.test.js': reads('b1'),
+        'a2.test.js': reads('a2'),
+        'b2.test.js': reads('b2'),
+      },
+      undefined,
+      {
+        projects: ab(),
+        jobs: (job, path) => [
+          job('a', 'a1.test.js'),
+          job('b', 'b1.test.js'),
+          // The watch session tells a worker once, with its next file, whatever project that is.
+          { ...job('a', 'a2.test.js'), staleModules: [path('value.js')] },
+          job('b', 'b2.test.js'),
+        ],
+        beforeJob: async (index, path) => {
+          if (index === 2) await writeFile(path('value.js'), "module.exports = 'new'")
+        },
+      },
+    )
+    assert.deepEqual(failures(events), [])
+    assert.deepEqual(plain(probes), [
+      { file: 'a1', value: 'old' },
+      { file: 'b1', value: 'old' },
+      { file: 'a2', value: 'new' },
+      { file: 'b2', value: 'new' },
+    ])
+  })
+
+  it('refuses a file of another project below the realm tier', async () => {
+    const { events } = await runRealm(files(), undefined, {
+      isolation: 'registry',
+      projects: (dir) => [
+        { identity: 'a', config: runtimeConfig(dir, { name: 'a' }), provided: {} },
+        { identity: 'b', config: runtimeConfig(dir, { name: 'b' }), provided: {} },
+      ],
+      jobs: (job) => [job('b', 'b1.test.js')],
+    })
+    assert.deepEqual(
+      eventsOf(events, 'unhandled-error').map((event) => event.error.code),
+      ['ORCH_BAD_JOB'],
+    )
+  })
+})
+
+describe("one project's late errors while another boots, at the realm tier", () => {
+  /** a's test leaves two pieces of work that throw once released: one by b's table, one later. */
+  const A1 = [
+    "test('a', () => {",
+    "  new Promise((resolve) => { __realm.release = resolve }).then(() => setTimeout(() => { throw new Error('late from a while b boots') }))",
+    "  new Promise((resolve) => { __realm.release2 = resolve }).then(() => setTimeout(() => { throw new Error('late from a after b failed') }))",
+    '})',
+  ].join('\n')
+
+  /** b's matcher table: it lets a's first leftover go, waits, then is a table (`slow`) or not (`fails`). */
+  const tableB = (mode: 'slow' | 'fails'): string =>
+    [
+      `import { testTable as real } from ${JSON.stringify(fixture('runtime-table.ts').href)}`,
+      'globalThis.__realm.release()',
+      'await new Promise((resolve) => setTimeout(resolve, 20))',
+      `const chosen = ${mode === 'slow' ? 'real' : "'not a table'"}`,
+      'export { chosen as testTable }',
+    ].join('\n')
+
+  for (const mode of ['slow', 'fails'] as const) {
+    it(`charges a's late error to a or the run, never to b, and the worker lives (b's boot ${mode === 'slow' ? 'is slow' : 'fails'})`, async () => {
+      const p = await project({
+        'a1.test.js': A1,
+        'a2.test.js': "test('a2', () => {})",
+        'b1.test.js': "test('b1', () => {})",
+        'b2.test.js': "test('b2', () => {})",
+        'table-b.mjs': tableB(mode),
+      })
+      const out = p.path('events.json')
+      // A process of its own: the test runner's own listeners would hear what the worker's don't.
+      const child = await execFileAsync(
+        process.execPath,
+        [...process.execArgv, fileURLToPath(fixture('boot-gap.ts')), p.dir, mode, out],
+        { encoding: 'utf8' },
+      ).catch((error: unknown) => error as { code?: unknown; stderr?: string })
+      assert.equal('code' in child ? child.code : 0, 0, 'stderr' in child ? child.stderr : '')
+      const report = JSON.parse(await readFile(out, 'utf8')) as {
+        exit: unknown
+        jobs: { project: string; fileId: string }[]
+        events: WorkerEvent[]
+      }
+      assert.deepEqual(report.exit, { type: 'exit', code: 0 })
+      // What a may be charged with: its own files and their tasks, or nothing (the run).
+      const aFiles = new Set(
+        report.jobs.filter((job) => job.project === 'a').map((job) => job.fileId),
+      )
+      const aOwned = new Set<string>(aFiles)
+      for (const event of eventsOf(report.events, 'file-collect-end')) {
+        if (aFiles.has(event.fileId)) for (const task of event.tasks) aOwned.add(task.id)
+      }
+      const late = (message: string) =>
+        eventsOf(report.events, 'unhandled-error').filter(
+          (event) => event.error.message === message,
+        )
+      const expected =
+        mode === 'slow'
+          ? ['late from a while b boots']
+          : ['late from a while b boots', 'late from a after b failed']
+      for (const message of expected) {
+        const found = late(message)
+        assert.equal(found.length, 1, message)
+        const owner = found[0]?.ownerId ?? null
+        assert.ok(owner === null || aOwned.has(owner), `${message}: charged to ${owner}`)
+      }
+      const states = eventsOf(report.events, 'test-end').map((event) => event.result.state)
+      assert.deepEqual(states, mode === 'slow' ? ['pass', 'pass', 'pass'] : ['pass', 'pass'])
+    })
+  }
+})
+
+describe('a project whose first file a cancel dropped, at the realm tier', () => {
+  it('boots from what came with that file when a later file of it comes without', async () => {
+    const p = await project({
+      // Holds the worker until the cancel gives it up, so b's first file waits in the queue.
+      'a1.test.js': "test('a1', () => new Promise(() => {}))",
+      'b1.test.js': "test('b1', () => {})",
+      'b2.test.js': "test('b2', () => {})",
+    })
+    const a: WorkerProject = {
+      identity: 'a',
+      config: realmConfig(p.dir, { name: 'a' }),
+      provided: {},
+    }
+    const b: WorkerProject = {
+      identity: 'b',
+      config: realmConfig(p.dir, { name: 'b' }),
+      provided: {},
+    }
+    const events: WorkerEvent[] = []
+    const transport = await transportFor('inline', {
+      entry: RUNTIME_ENTRY,
+      stderr: new Collect(),
+    }).create({
+      ...initFor('inline'),
+      isolation: 'realm',
+      project: a.identity,
+      provided: a.provided,
+      config: a.config,
+    })
+    const connection = connectWorker(transport, {
+      methods,
+      onEvents: (batch) => void events.push(...batch),
+    })
+    // b's first file carries b, and a watch run's cancel drops it while it waits behind a's file.
+    const running = connection.run(jobOf(a, p.path('a1.test.js')))
+    const dropped = connection.run(jobOf(b, p.path('b1.test.js')), b)
+    connection.cancel('watch-rerun')
+    await Promise.all([running, dropped])
+    // Only a's test ended (given up); b's file never ran.
+    assert.equal(eventsOf(events, 'test-end').length, 1)
+    // The pool counts b as sent to this worker: its next file comes without it.
+    await connection.run(jobOf(b, p.path('b2.test.js')))
+    await transport.terminate(false)
+    assert.deepEqual(await connection.exited, { type: 'exit', code: 0 })
+    assert.deepEqual(
+      eventsOf(events, 'unhandled-error').map((event) => event.error.code),
+      [],
+    )
+    const ended = eventsOf(events, 'test-end').map((event) => event.result.state)
+    assert.deepEqual(ended.at(-1), 'pass')
   })
 })

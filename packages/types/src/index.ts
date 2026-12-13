@@ -232,6 +232,7 @@ export type {
   WorkerMain,
   WorkerMethods,
   WorkerPort,
+  WorkerProject,
   WorkerToCoordinator,
 } from './orchestrator.ts'
 export type * from './policy/index.ts'

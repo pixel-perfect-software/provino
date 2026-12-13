@@ -501,3 +501,65 @@ describe('a watch session over forks', () => {
     assert.deepEqual(retried?.files, { 'a.test.js': 'pass' }, JSON.stringify(retried))
   })
 })
+
+describe('a watch session over forks, with two projects at the realm tier', () => {
+  it('retires the worker that booted a project whose provided values changed, and keeps one that served only the other', async () => {
+    const log = await logFile('realm-provided.jsonl')
+    const p = await makeProject({
+      'a/a.test.js': "test('a', () => {})\n",
+      'b/b.test.js': "test('b', () => {})\n",
+    })
+    const counter = join(p.dir, '..', `realm-round-${process.pid}`)
+    const setupPath = join(p.dir, '..', `realm-setup-${process.pid}.ts`)
+    // Project a's own global setup provides a new value each run; b's values never change.
+    await writeFile(
+      setupPath,
+      [
+        "import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'",
+        `const counter = ${JSON.stringify(counter)}`,
+        `const log = ${JSON.stringify(log)}`,
+        'export default function setup({ provide }: { provide: (key: string, value: unknown) => void }) {',
+        "  const round = (existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0) + 1",
+        '  writeFileSync(counter, String(round))',
+        "  appendFileSync(log, JSON.stringify({ file: 'setup ' + round, pid: 0, value: round }) + '\\n')",
+        "  provide('round', round)",
+        '}',
+        '',
+      ].join('\n'),
+    )
+    const { reports } = await session(
+      'forks',
+      {},
+      [{ do: 'run' }, { do: 'run' }],
+      {
+        maxWorkers: 2,
+        realmProjects: [{ name: 'a', globalSetup: setupPath }, { name: 'b' }],
+      },
+      p.dir,
+    )
+    assert.deepEqual(
+      logged(log).map((line) => line.file),
+      ['setup 1', 'setup 2'],
+    )
+    const [first, second] = reports
+    assert.deepEqual(
+      first?.files,
+      { 'a.test.js': 'pass', 'b.test.js': 'pass' },
+      JSON.stringify(first?.errors),
+    )
+    assert.deepEqual(second?.files, { 'a.test.js': 'pass', 'b.test.js': 'pass' })
+    // Each worker of the first run served one project (two files, two workers).
+    assert.notEqual(first?.workers['a.test.js'], first?.workers['b.test.js'])
+    const secondWorkers = Object.values(second?.workers ?? {})
+    assert.equal(
+      secondWorkers.includes(first?.workers['a.test.js'] ?? -1),
+      false,
+      'the worker that booted a with round 1 is not given round 2',
+    )
+    assert.equal(
+      secondWorkers.includes(first?.workers['b.test.js'] ?? -1),
+      true,
+      'the worker that served only b is kept',
+    )
+  })
+})

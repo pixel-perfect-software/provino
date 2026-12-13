@@ -26,6 +26,7 @@ expectTypeOf<WorkerErrorCode>().toEqualTypeOf<
   | 'ORCH_BAD_GLOBALS'
   | 'ORCH_NOT_STARTED'
   | 'ORCH_NO_ACTIVE_FILE'
+  | 'ORCH_BAD_JOB'
 >()
 expectTypeOf(WorkerError).toExtend<new (code: WorkerErrorCode, message: string) => Error>()
 // @ts-expect-error a code outside the set

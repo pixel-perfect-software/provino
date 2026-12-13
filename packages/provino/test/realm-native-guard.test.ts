@@ -14,6 +14,7 @@ import {
   NATIVE_CONFIG,
   NATIVE_JSDOM_CONFIG,
   nativeProject,
+  projectPids,
   QUIET_ENV,
   viewOfNormalized,
 } from './support.ts'
@@ -131,5 +132,19 @@ describe("a test file under registry runs in the worker's realm", () => {
 
   it('a Vitest project', async () => {
     await runGuarded(VITEST_CONFIG, 'vitest')
+  })
+})
+
+describe('native projects below the realm tier keep workers of their own', () => {
+  it('two registry projects on forks at maxWorkers 1: a worker per project, as before', async () => {
+    const pids = await projectPids(`export default { projects: [
+      { name: 'a', root: 'a', include: ['*.test.ts'] },
+      { name: 'b', root: 'b', include: ['*.test.ts'] },
+    ] }\n`)
+    const a = [...(pids.get('a') ?? [])]
+    const b = [...(pids.get('b') ?? [])]
+    expect(a.length).toBe(1)
+    expect(b.length).toBe(1)
+    expect(a[0]).not.toBe(b[0])
   })
 })

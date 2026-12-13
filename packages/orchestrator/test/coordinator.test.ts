@@ -385,6 +385,13 @@ describe('runProject over inline workers', () => {
       fileOrder: (files) => files.toReversed(),
     })
     assert.deepEqual(queuedOrder(seen), ['c.test.js', 'b.test.js', 'a.test.js'])
+    // An order of copies is still the same files: each is matched by its path.
+    const copies = await run(runtimeProject(p.dir), {
+      cache: false,
+      pool: { kind: 'inline', maxWorkers: 1 },
+      fileOrder: (files) => files.toReversed().map((file) => ({ ...file })),
+    })
+    assert.deepEqual(queuedOrder(copies.seen), ['c.test.js', 'b.test.js', 'a.test.js'])
     for (const bad of [
       (files: readonly ScheduleInput[]) => files.slice(1),
       (files: readonly ScheduleInput[]) => [...files.slice(1), files[1] as ScheduleInput],

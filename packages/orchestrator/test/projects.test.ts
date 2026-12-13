@@ -1,13 +1,21 @@
 // `runProjects` (D29): several projects through one pool, over real forked workers.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ResolvedProject } from '@provino/config'
 import { fileIdOf, OrchestratorError, runProjects } from '@provino/orchestrator'
 import { createReporterBus, normalizedJsonReporter } from '@provino/reporters'
-import type { Reporter } from '@provino/types'
+import type { Dialect, Reporter } from '@provino/types'
 import { afterAll, describe, it } from 'provino'
-import { Collect, runtimeProject, trackedProjects } from './support.ts'
+import {
+  assertWorkersGone,
+  Collect,
+  PID_RECORDING_ENTRY,
+  realmRuntimeProject,
+  runtimeProject,
+  takeWorkerPids,
+  trackedProjects,
+} from './support.ts'
 
 const makeProject = trackedProjects(afterAll)
 
@@ -278,5 +286,201 @@ describe('runProjects over forks', () => {
     )
     assert.deepEqual(summary.files, [])
     assert.deepEqual(seen.runStarts, [{ projects: ['a', 'b'], files: 0 }])
+  })
+})
+
+describe('runProjects at the realm tier over forks', () => {
+  it("serves three projects' files from at most two workers, queued in one order", async () => {
+    // Each file a size of its own, so the sequencer's order (no history: the largest first) runs
+    // across the projects.
+    const offsets = { a: 0, b: 13, c: 27 } as const
+    const made = await Promise.all(
+      (['a', 'b', 'c'] as const).map(async (name) => {
+        const files = Object.fromEntries(
+          [1, 2, 3, 4].map((index) => [
+            `${name}${index}.test.js`,
+            `${passing(`${name}${index}`)}\n// ${'x'.repeat(index * 40 + offsets[name])}\n`,
+          ]),
+        )
+        return [name, await makeProject(files)] as const
+      }),
+    )
+    const dirs = new Map(made.map(([name, project]) => [name as string, project.dir]))
+    const { reporter, seen } = recorder()
+    const summary = await runProjects(
+      made.map(([name, project]) => realmRuntimeProject(project.dir, name)),
+      {
+        bus: createReporterBus([reporter]),
+        cache: false,
+        stderr: new Collect(),
+        entry: PID_RECORDING_ENTRY,
+        pool: { kind: 'forks', maxWorkers: 2 },
+      },
+    )
+    const pids = await takeWorkerPids()
+    assert.equal(summary.reason, 'passed')
+    assert.equal(summary.files.length, 12)
+    assert.ok(pids.length <= 2, `${pids.length} workers started`)
+    assertWorkersGone(pids)
+    // At least one worker served two projects.
+    const projectsOf = new Map<number, Set<string>>()
+    for (const start of seen.started) {
+      const projects = projectsOf.get(start.workerId) ?? new Set()
+      projects.add(start.project)
+      projectsOf.set(start.workerId, projects)
+    }
+    assert.ok([...projectsOf.values()].some((projects) => projects.size >= 2))
+    // One order over every project's files: the largest first.
+    const sizes = seen.queued.map(
+      (file) => statSync(join(dirs.get(file.project) ?? '', file.path)).size,
+    )
+    assert.deepEqual(
+      sizes,
+      sizes.toSorted((x, y) => y - x),
+    )
+    assert.notDeepEqual(
+      seen.queued.map((file) => file.project),
+      ['a', 'a', 'a', 'a', 'b', 'b', 'b', 'b', 'c', 'c', 'c', 'c'],
+    )
+  })
+
+  it('queues a project that collects V8 coverage in a block of its own, so the others keep sharing one worker', async () => {
+    // Sizes that interleave the three projects in the sequencer's order (the largest first).
+    const offsets = { a: 0, b: 13, v: 27 } as const
+    const made = await Promise.all(
+      (['a', 'b', 'v'] as const).map(async (name) => {
+        const files = Object.fromEntries(
+          [1, 2, 3].map((index) => [
+            `${name}${index}.test.js`,
+            `${passing(`${name}${index}`)}\n// ${'x'.repeat(index * 40 + offsets[name])}\n`,
+          ]),
+        )
+        return [name, await makeProject(files)] as const
+      }),
+    )
+    const projects = made.map(([name, project]) => {
+      const base = realmRuntimeProject(project.dir, name)
+      if (name !== 'v') return base
+      // One profiler per process: this project's workers are its own.
+      return {
+        ...base,
+        config: {
+          ...base.config,
+          coverage: {
+            provider: 'v8' as const,
+            globalRoot: project.dir,
+            projectRoot: project.dir,
+            include: [],
+            includeRoot: true,
+            force: [],
+            testFiles: ['**/*.test.js'],
+            testRegex: [],
+            testIgnorePatterns: [],
+            excludePatterns: ['/node_modules/'],
+            excludePaths: [],
+          },
+        },
+      }
+    })
+    const { reporter, seen } = recorder()
+    const summary = await runProjects(projects, {
+      bus: createReporterBus([reporter]),
+      cache: false,
+      stderr: new Collect(),
+      pool: { kind: 'forks', maxWorkers: 1 },
+    })
+    assert.equal(summary.reason, 'passed')
+    const order = seen.queued.map((file) => file.project)
+    const first = order.indexOf('v')
+    assert.deepEqual(order.slice(first, first + 3), ['v', 'v', 'v'], order.join(' '))
+    // The other two still share: one worker for them, one for v, never a worker per switch.
+    assert.equal(new Set(seen.started.map((start) => start.workerId)).size, 2)
+  })
+
+  it('never puts a project of a dialect in a worker of a project of none, and shares one among projects of the same dialect', async () => {
+    const dialect: Dialect = { name: 'other', version: '1', policy: {} }
+    const made = await Promise.all(
+      (['n', 'd1', 'd2'] as const).map(async (name) => {
+        const project = await makeProject({
+          [`${name}a.test.js`]: passing(`${name}a`),
+          [`${name}b.test.js`]: passing(`${name}b`),
+        })
+        const base = realmRuntimeProject(project.dir, name)
+        return name === 'n' ? base : { ...base, dialect }
+      }),
+    )
+    const { reporter, seen } = recorder()
+    const summary = await runProjects(made, {
+      bus: createReporterBus([reporter]),
+      cache: false,
+      stderr: new Collect(),
+      pool: { kind: 'inline', maxWorkers: 1 },
+    })
+    assert.equal(summary.reason, 'passed')
+    const projectsOf = new Map<number, Set<string>>()
+    for (const start of seen.started) {
+      const served = projectsOf.get(start.workerId) ?? new Set()
+      served.add(start.project)
+      projectsOf.set(start.workerId, served)
+    }
+    for (const served of projectsOf.values()) {
+      assert.ok(!served.has('n') || served.size === 1, [...served].join(' '))
+    }
+    assert.ok([...projectsOf.values()].some((served) => served.has('d1') && served.has('d2')))
+  })
+
+  it("fails a file whose project can't be sent to a worker serving another, with ORCH_BAD_INIT naming no worker", async () => {
+    // a's file is the larger, so it runs first and the worker starts with a.
+    const a = await makeProject({ 'a1.test.js': `${passing('a1')}\n// ${'x'.repeat(200)}\n` })
+    const b = await makeProject({ 'b1.test.js': passing('b1') })
+    const bProject = realmRuntimeProject(b.dir, 'b')
+    // A value the link can't write: b can't cross to the worker that a started.
+    const unclonable = {
+      ...bProject,
+      config: Object.assign({}, bProject.config, { hook: () => {} }),
+    }
+    const { reporter, seen } = recorder()
+    const summary = await runProjects([realmRuntimeProject(a.dir, 'a'), unclonable], {
+      bus: createReporterBus([reporter]),
+      cache: false,
+      stderr: new Collect(),
+      pool: { kind: 'inline', maxWorkers: 1 },
+    })
+    assert.equal(summary.reason, 'failed')
+    const byProject = new Map(summary.files.map((file) => [file.file.project, file]))
+    assert.equal(byProject.get('a')?.state, 'pass')
+    const failed = byProject.get('b')
+    assert.equal(failed?.state, 'fail')
+    const [error] = failed?.errors ?? []
+    assert.equal(error?.code, 'ORCH_BAD_INIT')
+    assert.doesNotMatch(error?.message ?? '', /worker \d/)
+    assert.deepEqual(new Set(seen.started.map((start) => start.workerId)).size, 1)
+  })
+
+  it('still gives each project below the realm tier workers of its own', async () => {
+    const a = await makeProject({ 'a1.test.js': passing('a1'), 'a2.test.js': passing('a2') })
+    const b = await makeProject({ 'b1.test.js': passing('b1'), 'b2.test.js': passing('b2') })
+    const { reporter, seen } = recorder()
+    const summary = await runProjects(
+      [runtimeProject(a.dir, { name: 'alpha' }), runtimeProject(b.dir, { name: 'beta' })],
+      {
+        bus: createReporterBus([reporter]),
+        cache: false,
+        stderr: new Collect(),
+        pool: { kind: 'forks', maxWorkers: 2 },
+      },
+    )
+    assert.equal(summary.reason, 'passed')
+    // Project by project, in the config's order.
+    assert.deepEqual(
+      seen.queued.map((file) => file.project),
+      ['alpha', 'alpha', 'beta', 'beta'],
+    )
+    const projectOfWorker = new Map<number, string>()
+    for (const start of seen.started) {
+      const known = projectOfWorker.get(start.workerId)
+      assert.ok(known === undefined || known === start.project, `worker ${start.workerId}`)
+      projectOfWorker.set(start.workerId, start.project)
+    }
   })
 })
