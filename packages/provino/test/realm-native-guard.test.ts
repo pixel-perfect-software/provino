@@ -15,6 +15,7 @@ import {
   NATIVE_JSDOM_CONFIG,
   nativeProject,
   QUIET_ENV,
+  spawnCli,
   viewOfNormalized,
 } from './support.ts'
 
@@ -131,5 +132,55 @@ describe("a test file under registry runs in the worker's realm", () => {
 
   it('a Vitest project', async () => {
     await runGuarded(VITEST_CONFIG, 'vitest')
+  })
+})
+
+/** Two native projects, two files each, run on one forked worker: each file notes its process. */
+async function registryPids(): Promise<Map<string, Set<number>>> {
+  const file = (project: string): string =>
+    [
+      "import { appendFileSync } from 'node:fs'",
+      "import { join } from 'node:path'",
+      "import { test } from 'provino'",
+      "test('notes its process', () => {",
+      `  appendFileSync(join(process.cwd(), 'pids.jsonl'), JSON.stringify({ project: '${project}', pid: process.pid }) + '\\n')`,
+      '})',
+      '',
+    ].join('\n')
+  const dir = await nativeProject(
+    {
+      'a/a1.test.ts': file('a'),
+      'a/a2.test.ts': file('a'),
+      'b/b1.test.ts': file('b'),
+      'b/b2.test.ts': file('b'),
+    },
+    `export default { projects: [
+      { name: 'a', root: 'a', include: ['*.test.ts'] },
+      { name: 'b', root: 'b', include: ['*.test.ts'] },
+    ] }\n`,
+  )
+  const ended = await spawnCli(
+    ['run', '--config', join(dir, 'provino.config.mjs'), '--pool', 'forks', '--maxWorkers', '1'],
+    { cwd: dir },
+  )
+  expect(ended.code, ended.stderr).toBe(0)
+  const lines = (await readFile(join(dir, 'pids.jsonl'), 'utf8'))
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { project: string; pid: number })
+  expect(lines.length).toBe(4)
+  const pids = new Map<string, Set<number>>()
+  for (const { project, pid } of lines) pids.set(project, (pids.get(project) ?? new Set()).add(pid))
+  return pids
+}
+
+describe('native projects below the realm tier keep workers of their own', () => {
+  it('two registry projects on forks at maxWorkers 1: a worker per project, as before', async () => {
+    const pids = await registryPids()
+    const a = [...(pids.get('a') ?? [])]
+    const b = [...(pids.get('b') ?? [])]
+    expect(a.length).toBe(1)
+    expect(b.length).toBe(1)
+    expect(a[0]).not.toBe(b[0])
   })
 })
