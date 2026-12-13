@@ -4,7 +4,7 @@ The benchmark protocol (Track 12 R5/R6), the synthetic suites, and the `provino-
 
 ## Where things are
 
-- `src/run-bench.ts`: the protocol. One discarded warm-up per subject, then 10 warm and 5 cold rounds, interleaved. A cold run deletes that subject's caches right before it starts. A run passes when it exits 0, or matches its subject's `expectedExit` (`passed`: a corpus suite's Provino, below).
+- `src/run-bench.ts`: the protocol. One discarded warm-up per subject, then 10 warm and 5 cold rounds, interleaved with the subject order alternating each round (forward, reverse, forward…) in both phases, so a cold run never always follows the same neighbour's tree read. A cold run deletes that subject's caches right before it starts. A run passes when it exits 0, or matches its subject's `expectedExit` (`passed`: a corpus suite's Provino, below).
 - `src/exec.ts`: `execProcess` times one run. Its stdout and stderr go to one temp file, given to the child as both fds (fd 3 stays the pipe the `times` builtin writes), so nothing reads or decodes a runner's output while it is timed; after the run the file's last 200 lines are read (`outputTail`, for a failed run's log and the summary line the exit rule reads) and the file removed.
 - `src/kill-check.ts`: the R6 gate, pure. `evaluateKillCheck` takes a record and the parity reads and returns a verdict. It runs nothing.
 - `src/commands.ts`: the CLI commands, including `killCheckCommand`, which does the running. A timed run that failed (warm-up included) keeps its output tail in `<record>.<suite>.<runner>-<tier>.<phase>-<n>.log` beside the record, and its progress line names the file, so a one-off failure can be read afterwards.

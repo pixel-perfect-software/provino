@@ -30,7 +30,7 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-function subjectSpec(name: 'A' | 'B', dir: string): BenchSubjectSpec {
+function subjectSpec(name: 'A' | 'B' | 'C', dir: string): BenchSubjectSpec {
   const subject: BenchSubject = {
     runner: name === 'A' ? 'jest' : 'vitest',
     version: '1.0.0',
@@ -86,7 +86,7 @@ function fakeExec(
   return { calls, exec }
 }
 
-test('the protocol: a discarded warm-up, interleaved warm rounds, then interleaved cold rounds', async (t) => {
+test('the protocol: a discarded warm-up, then warm rounds, then cold rounds, each alternating its order', async (t) => {
   const dir = await scratch(t, 'bench-run-')
   const { calls, exec } = fakeExec(dir, (who, index) =>
     // the warm-up of A reports a wall time that must not appear in any result
@@ -100,7 +100,7 @@ test('the protocol: a discarded warm-up, interleaved warm rounds, then interleav
     exec,
   })
 
-  assert.deepEqual(calls.map((call) => call.who).join(''), 'AB' + 'ABABAB' + 'ABAB')
+  assert.deepEqual(calls.map((call) => call.who).join(''), 'AB' + 'ABBAAB' + 'ABBA')
   const [warmA, coldA, warmB, coldB] = results
   assert.ok(warmA && coldA && warmB && coldB)
   assert.deepEqual(
@@ -113,13 +113,47 @@ test('the protocol: a discarded warm-up, interleaved warm rounds, then interleav
     ],
   )
   assert.ok(results.every((result) => result.benchId === 'app-1'))
-  assert.deepEqual(warmA.wall.samplesMs, [102, 104, 106])
-  assert.deepEqual(warmB.wall.samplesMs, [103, 105, 107])
-  assert.deepEqual(coldA.wall.samplesMs, [108, 110])
-  assert.deepEqual(coldB.wall.samplesMs, [109, 111])
+  assert.deepEqual(warmA.wall.samplesMs, [102, 105, 106])
+  assert.deepEqual(warmB.wall.samplesMs, [103, 104, 107])
+  assert.deepEqual(coldA.wall.samplesMs, [108, 111])
+  assert.deepEqual(coldB.wall.samplesMs, [109, 110])
   assert.equal(warmA.wall.runs, 3)
   assert.equal(coldA.wall.runs, 2)
   assert.ok(!results.some((result) => result.wall.samplesMs.includes(9999)))
+})
+
+test('rounds alternate their subject order in both phases, two subjects and three', async (t) => {
+  for (const [names, warm, cold] of [
+    [
+      ['A', 'B'],
+      ['AB', 'BA', 'AB'],
+      ['AB', 'BA'],
+    ],
+    [
+      ['A', 'B', 'C'],
+      ['ABC', 'CBA', 'ABC'],
+      ['ABC', 'CBA'],
+    ],
+  ] as const) {
+    const dir = await scratch(t, 'bench-run-')
+    const { calls, exec } = fakeExec(dir)
+    const seen: string[] = []
+    await runBench({
+      benchId: 'app-1',
+      subjects: names.map((name) => subjectSpec(name as 'A' | 'B' | 'C', dir)),
+      warmRuns: 3,
+      coldRuns: 2,
+      exec,
+      onRun: ({ phase, round }) => seen.push(`${phase}${round}`),
+    })
+    const who = calls.map((call) => call.who).join('')
+    assert.equal(who, names.join('') + warm.join('') + cold.join(''))
+    // every cold run still finds its own caches deleted, whatever ran just before it
+    const coldCalls = calls.slice(names.length + warm.length * names.length)
+    assert.equal(coldCalls.length, cold.length * names.length)
+    assert.ok(coldCalls.every((call) => !call.selfCacheExisted && !call.selfNodeCacheExisted))
+    assert.equal(seen.filter((s) => s === 'cold2').length, names.length)
+  }
 })
 
 test('the request carries the subject’s argv, cwd and env', async (t) => {

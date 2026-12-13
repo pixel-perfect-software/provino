@@ -366,14 +366,24 @@ export async function runBench(spec: BenchSpec): Promise<readonly BenchResult[]>
 
   for (const subject of spec.subjects) await run(subject, 'warm-up', 1, 1)
 
+  // Odd rounds run the subjects in order, even rounds in reverse, so no subject always follows
+  // the same neighbour (a cold run leaves the tree in the OS file cache for the one after it).
+  const order = (round: number): number[] => {
+    const indexes = spec.subjects.map((_subject, index) => index)
+    return round % 2 === 0 ? indexes.reverse() : indexes
+  }
+
   for (let round = 1; round <= warmRuns; round++) {
-    for (const [index, subject] of spec.subjects.entries()) {
-      warm[index]?.push(await run(subject, 'warm', round, warmRuns))
+    for (const index of order(round)) {
+      const subject = spec.subjects[index]
+      if (subject) warm[index]?.push(await run(subject, 'warm', round, warmRuns))
     }
   }
 
   for (let round = 1; round <= coldRuns; round++) {
-    for (const [index, subject] of spec.subjects.entries()) {
+    for (const index of order(round)) {
+      const subject = spec.subjects[index]
+      if (!subject) continue
       await clearCaches(subject.caches)
       cold[index]?.push(await run(subject, 'cold', round, coldRuns))
     }
