@@ -91,6 +91,7 @@ import type {
   ResolveSnapshotPath,
   RuntimeEvent,
   SerializedCoverageConfig,
+  SerializedProjectConfig,
   SnapshotFileReport,
   SnapshotKey,
   SnapshotKeyToTestName,
@@ -138,13 +139,15 @@ import { pragmaValue, readFilePragmas } from '../internal/runtime/pragmas.ts'
 import {
   listenInPlaceOfOuter,
   markSlotsStopped,
+  putSlots,
+  removeSlots,
+  restoreDescriptor,
   type SlotDescriptors,
   setAsideOuterSlots,
   setStackTraceLimit,
   slotDescriptorsOf,
   slotsCopier,
   slotValues,
-  swapSlots,
 } from '../internal/runtime/process-globals.ts'
 import {
   enterFileRealm,
@@ -315,15 +318,15 @@ interface ProcessParts {
    * Puts back the process-global slots an outer worker in this process held when this one booted
    * (`setAsideOuterSlots`); `undefined` for a worker alone in its process.
    */
-  restoreOuterSlots: (() => void) | undefined
+  readonly restoreOuterSlots: (() => void) | undefined
   /** What the slots held once the outer ones were set aside: none of it is this worker's. */
-  slotsFound: readonly unknown[]
+  readonly slotsFound: readonly unknown[]
   /** `Error.prepareStackTrace`'s descriptor before any project's formatter went on. */
-  baseFormatter: PropertyDescriptor | undefined
+  readonly baseFormatter: PropertyDescriptor | undefined
   /** Puts back what the policy's `workerIdVariable` held in the worker's `process.env` before boot. */
-  restoreWorkerNumber: (() => void) | undefined
+  readonly restoreWorkerNumber: (() => void) | undefined
   /** Removes the worker's resolve hook for a shared external's own imports (`installLegacySubpathFallback`). */
-  unhookSubpaths: (() => void) | undefined
+  readonly unhookSubpaths: (() => void) | undefined
   /**
    * The wrappers that note a window file's one-shot work, once the worker's first window file has
    * put them on the global (`installWindowWork`), or its boot in a process it shares
@@ -331,9 +334,9 @@ interface ProcessParts {
    */
   fileWork: FileWorkTracking | undefined
   /** The file registry tier, the worker's for every project: `process` is the pool's business. */
-  tier: FileTier
+  readonly tier: FileTier
   /** The identity of the project the worker started with: a file that names none is its. */
-  initIdentity: string
+  readonly initIdentity: string
 }
 
 /** One project of the worker: its pieces, and why its boot failed, when it did. */
@@ -801,14 +804,18 @@ async function writableUnlessAborted(
  * @public
  */
 export function createRuntimeRunner(): WorkerRunner {
-  /** What the worker installed for every project; `stop` takes it all and leaves it empty. */
-  let processParts: Partial<ProcessParts> = {}
+  /** What the worker installed for every project, once `start` has; `stop` takes it and leaves none. */
+  let processParts: ProcessParts | undefined
   /** Every project the worker booted (or tried to), in the order it did; `stop` empties it. */
   let projects = new Map<string, ProjectEntry>()
-  /** The project whose slots, stack formatter and error listeners are on the process now. */
+  /** The project whose slots and stack formatter are on the process now. */
   let active: Partial<Booted> | undefined
-  /** Takes the active project's process error listeners off; `undefined` while none are on. */
-  let listening: (() => void) | undefined
+  /**
+   * The project whose process error listeners are on, and what takes them off; `undefined` while
+   * none are. Not always the active project's: while a project boots, and while a project whose
+   * boot failed has its files failed, the last project with a runtime keeps listening.
+   */
+  let listening: { readonly owner: Partial<Booted>; readonly off: () => void } | undefined
   /**
    * The lifetime of the worker: what a worker-scoped environment's `signal` is. It outlives the
    * first file, whose own signal belongs to that file's run, and `stop` aborts it.
@@ -855,32 +862,69 @@ export function createRuntimeRunner(): WorkerRunner {
    * resolve hook for a shared external's own imports. The worker-wide values of the policy are the
    * first project's (`WorkerInit.config`).
    */
-  function bootWorker(context: WorkerContext): void {
-    // First, before anything installs one: an outer worker's slots go aside until `stop`.
-    processParts.restoreOuterSlots = setAsideOuterSlots()
-    processParts.slotsFound = slotValues()
-    processParts.baseFormatter = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
-    processParts.initIdentity = context.init.project ?? context.init.key.project ?? ''
-    const { policy } = parseProjectConfig(context.init.config)
+  function bootWorker(context: WorkerContext): {
+    readonly worker: ProcessParts
+    readonly config: SerializedProjectConfig
+  } {
+    // Read before anything is installed: a config that can't be read leaves nothing to undo. The
+    // first project boots from this parse too.
+    const config = parseProjectConfig(context.init.config)
+    const { policy } = config
     // The tier first, once for the worker (`process` is the pool's business, a worker per file, and
     // its file runs as `registry`, or as `realm` in a `realm` project): no file asks again.
     const tier = fileTierOf(context.init)
-    processParts.tier = tier
-    // The worker's number, in the variable the policy names, before any file or setup module loads.
-    // A test file's `process.env` is a copy of this one, made after.
-    const numberVariable = policy.orchestrator.workerIdVariable
-    const workerNumber = context.init.workerNumber
-    if (numberVariable !== null && workerNumber !== undefined) {
-      processParts.restoreWorkerNumber = setWorkerNumber(numberVariable, workerNumber)
+    const baseFormatter = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+    // What each step undoes, should a later one throw: `stop` has no record of a half-done boot.
+    const undo: (() => void)[] = []
+    try {
+      // First, before anything installs one: an outer worker's slots go aside until `stop`.
+      const restoreOuterSlots = setAsideOuterSlots()
+      if (restoreOuterSlots !== undefined) undo.push(restoreOuterSlots)
+      const slotsFound = slotValues()
+      // The worker's number, in the variable the policy names, before any file or setup module
+      // loads. A test file's `process.env` is a copy of this one, made after.
+      const numberVariable = policy.orchestrator.workerIdVariable
+      const workerNumber = context.init.workerNumber
+      const restoreWorkerNumber =
+        numberVariable !== null && workerNumber !== undefined
+          ? setWorkerNumber(numberVariable, workerNumber)
+          : undefined
+      if (restoreWorkerNumber !== undefined) undo.push(restoreWorkerNumber)
+      // A worker in the coordinator's process shares Node's module cache with the workers before it
+      // there, so a package a node project's worker loaded holds Node's own `setImmediate`: it takes
+      // the wrappers now, before anything loads, and D127's baseline reads them as its own.
+      const fileWork =
+        tracksWindowWork(policy, tier) && context.init.sharesProcess === true
+          ? installFileWorkTracking(globalThis, () => fileScope.getStore()?.work)
+          : undefined
+      if (fileWork !== undefined) undo.push(() => fileWork.uninstall())
+      // A shared external's own subpath imports resolve as `require` would (`legacy-subpath.ts`).
+      const unhookSubpaths = installLegacySubpathFallback()
+      return {
+        worker: {
+          restoreOuterSlots,
+          slotsFound,
+          baseFormatter,
+          restoreWorkerNumber,
+          unhookSubpaths,
+          fileWork,
+          tier,
+          initIdentity: context.init.project ?? context.init.key.project ?? '',
+        },
+        config,
+      }
+    } catch (error) {
+      for (const step of undo.toReversed()) step()
+      throw error
     }
-    // A worker in the coordinator's process shares Node's module cache with the workers before it
-    // there, so a package a node project's worker loaded holds Node's own `setImmediate`: it takes
-    // the wrappers now, before anything loads, and D127's baseline reads them as its own.
-    if (tracksWindowWork(policy, tier) && context.init.sharesProcess === true) {
-      processParts.fileWork = installFileWorkTracking(globalThis, () => fileScope.getStore()?.work)
+  }
+
+  /** What `start` installed for every project; `ORCH_NOT_STARTED` before it has, or after `stop`. */
+  function started(): ProcessParts {
+    if (processParts === undefined) {
+      throw new WorkerError('ORCH_NOT_STARTED', 'The worker runtime has not started')
     }
-    // A shared external's own subpath imports resolve as `require` would (`legacy-subpath.ts`).
-    processParts.unhookSubpaths = installLegacySubpathFallback()
+    return processParts
   }
 
   /**
@@ -891,13 +935,14 @@ export function createRuntimeRunner(): WorkerRunner {
    */
   async function boot(
     context: WorkerContext,
+    worker: ProcessParts,
     project: WorkerProject,
-    tier: FileTier,
+    config: SerializedProjectConfig,
     parts: Partial<Booted>,
   ): Promise<void> {
+    const { tier } = worker
     const realmListeners: FileRealmListener[] = []
     parts.fileRealmListeners = realmListeners
-    const config = parseProjectConfig(project.config)
     // A SerializedPolicy is a Policy whose behaviour keys are all refs: nothing to deserialize.
     const policy: Policy = config.policy
     // With `none` nothing is isolated, so the environment lives as long as the worker.
@@ -1205,10 +1250,10 @@ export function createRuntimeRunner(): WorkerRunner {
     // on the process itself (`node:process`): inside an outer worker's file the global `process` is
     // that file's copy, which nothing emits on. Inside an outer worker, this one's listeners stand in
     // for the outer one's until `stop`.
-    // Another project's files take this project's listeners off and theirs on (`activate`).
-    const captureErrors = (): (() => void) => coreRuntime.captureProcessErrors(process)
-    parts.listen = captureErrors
-    listening = listenFor(captureErrors)
+    // Another project's files take this project's listeners off and theirs on (`activate`). Now that
+    // this project's runtime exists, its listeners take over from the last project's in one step.
+    parts.listen = () => coreRuntime.captureProcessErrors(process)
+    listenAs(parts)
     // Lazy variables: `import { lazy } from 'provino'` reaches this runtime through its slot. It is
     // neutral, so every dialect gets it, and it goes in before the environment is prepared.
     const lazyRuntime = createLazyRuntime({
@@ -1370,10 +1415,11 @@ export function createRuntimeRunner(): WorkerRunner {
    * loads is not taken for one that reads a per-file global.
    */
   async function installWindowWork(worker: Booted): Promise<FileWorkTracking> {
-    processParts.fileWork ??= await adoptingGlobals(worker.globalBaseline, () =>
+    const parts = started()
+    parts.fileWork ??= await adoptingGlobals(worker.globalBaseline, () =>
       installFileWorkTracking(globalThis, () => fileScope.getStore()?.work),
     )
-    return processParts.fileWork
+    return parts.fileWork
   }
 
   /**
@@ -1506,25 +1552,39 @@ export function createRuntimeRunner(): WorkerRunner {
    * which go back when they come off.
    */
   function listenFor(listen: () => () => void): () => void {
-    return processParts.restoreOuterSlots === undefined
+    return processParts?.restoreOuterSlots === undefined
       ? listen()
       : listenInPlaceOfOuter(process, listen)
   }
 
   /**
-   * Takes the active project's process-wide pieces off, in one synchronous step: its slots, its
-   * error listeners and its stack formatter (the one the worker found goes back on).
+   * Puts `parts`' process error listeners on in place of the ones on now, in one synchronous step,
+   * so some runtime always hears an uncaught error. Nothing to do for a project with no runtime yet,
+   * or the one already listening.
    */
-  function deactivate(): void {
+  function listenAs(parts: Partial<Booted>): void {
+    const listen = parts.listen
+    if (listen === undefined || listening?.owner === parts) return
+    listening?.off()
+    listening = { owner: parts, off: listenFor(listen) }
+  }
+
+  /** Takes every project's process error listeners off. */
+  function stopListening(): void {
+    listening?.off()
+    listening = undefined
+  }
+
+  /**
+   * Takes the active project's slots off and puts the stack formatter the worker found back, in
+   * one synchronous step. The error listeners stay, for whatever comes next to take over.
+   */
+  function takeOffSlots(worker: ProcessParts): void {
     const from = active
     if (from === undefined) return
     active = undefined
-    listening?.()
-    listening = undefined
-    swapSlots(from.slots ?? [], [])
-    const base = processParts.baseFormatter
-    if (base === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
-    else Reflect.defineProperty(Error, 'prepareStackTrace', base)
+    removeSlots(from.slots ?? [])
+    restoreDescriptor(Error, 'prepareStackTrace', worker.baseFormatter)
   }
 
   /**
@@ -1533,36 +1593,51 @@ export function createRuntimeRunner(): WorkerRunner {
    * in place of the project's before. Nothing to do for the project already on, so a worker of one
    * project never switches.
    */
-  function activate(parts: Partial<Booted>, withListeners = true): void {
-    if (active === parts) return
-    deactivate()
-    swapSlots([], parts.slots ?? [])
-    const formatter = parts.formatterDescriptor ?? processParts.baseFormatter
-    if (formatter === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
-    else Reflect.defineProperty(Error, 'prepareStackTrace', formatter)
-    if (withListeners && parts.listen !== undefined) listening = listenFor(parts.listen)
-    active = parts
+  function activate(worker: ProcessParts, parts: Partial<Booted>, withListeners = true): void {
+    if (active !== parts) {
+      takeOffSlots(worker)
+      putSlots(parts.slots ?? [])
+      restoreDescriptor(
+        Error,
+        'prepareStackTrace',
+        parts.formatterDescriptor ?? worker.baseFormatter,
+      )
+      active = parts
+    }
+    if (withListeners) listenAs(parts)
   }
 
   /**
-   * Boots `project` with no other project's pieces on the process. A boot that throws is kept as
-   * the project's failure: each of its files fails with it, and the other projects run on.
+   * Boots `project` (from `config`, its config already read, else read now) with no other project's
+   * slots or stack formatter on the process. The last project's error listeners stay on until this
+   * one's runtime takes over (`boot`), so a late error of that project's files is heard while this
+   * one boots. A boot that throws is kept as the project's failure: each of its files fails with
+   * it, with the last project that booted listening, and the other projects run on.
    */
   async function bootProject(
     context: WorkerContext,
+    worker: ProcessParts,
     project: WorkerProject,
-    tier: FileTier,
+    config?: SerializedProjectConfig,
   ): Promise<ProjectEntry> {
     const entry: ProjectEntry = { parts: {}, failure: undefined }
     projects.set(project.identity, entry)
-    deactivate()
+    const before = listening?.owner
+    takeOffSlots(worker)
     active = entry.parts
     try {
-      await boot(context, project, tier, entry.parts)
+      await boot(
+        context,
+        worker,
+        project,
+        config ?? parseProjectConfig(project.config),
+        entry.parts,
+      )
     } catch (error) {
       entry.failure = { error }
+      if (before !== undefined) listenAs(before)
     } finally {
-      entry.parts.ownSlots = ownSlotValues(processParts.slotsFound)
+      entry.parts.ownSlots = ownSlotValues(worker.slotsFound)
       entry.parts.slots = slotDescriptorsOf(entry.parts.ownSlots)
     }
     return entry
@@ -1570,54 +1645,55 @@ export function createRuntimeRunner(): WorkerRunner {
 
   /**
    * The booted project a file runs in: the one it names (`FileJob.project`), else the worker's
-   * first, booted now from what came with the file when it is the project's first here.
+   * first, booted now from what the coordinator sent for it (`FileContext.bootProject`) when this
+   * is its first file here.
    */
-  async function projectFor(context: FileContext, tier: FileTier): Promise<Booted> {
-    const initIdentity = processParts.initIdentity ?? ''
-    const identity = context.job.project ?? initIdentity
+  async function projectFor(context: FileContext, worker: ProcessParts): Promise<Booted> {
+    const identity = context.job.project ?? worker.initIdentity
     let entry = projects.get(identity)
     if (entry === undefined) {
       // Below `realm` a worker's files share what a project's runtime holds: one project only.
-      if (tier !== 'realm') {
+      if (worker.tier !== 'realm') {
         throw new WorkerError(
           'ORCH_BAD_JOB',
-          `${context.job.file} is a file of the project "${identity}", and this worker, at the "${tier}" tier, serves only "${initIdentity}"`,
+          `${context.job.file} is a file of the project "${identity}", and this worker, at the "${worker.tier}" tier, serves only "${worker.initIdentity}"`,
         )
       }
-      if (context.project?.identity !== identity) {
+      const project = context.project
+      if (project?.identity !== identity) {
         throw new WorkerError(
           'ORCH_BAD_JOB',
           `${context.job.file} is a file of the project "${identity}", which this worker was never sent`,
         )
       }
-      entry = await bootProject(context, context.project, tier)
+      entry = await bootProject(context, worker, project)
     }
     if (entry.failure !== undefined) throw entry.failure.error
     const { parts } = entry
     if (!isBooted(parts)) {
       throw new WorkerError('ORCH_NOT_STARTED', 'The worker runtime has not started')
     }
-    activate(parts)
+    activate(worker, parts)
     return parts
   }
 
   return {
     async start(context): Promise<void> {
-      bootWorker(context)
-      const tier = processParts.tier ?? fileTierOf(context.init)
+      const { worker, config } = bootWorker(context)
+      processParts = worker
       const first: WorkerProject = {
-        identity: processParts.initIdentity ?? '',
+        identity: worker.initIdentity,
         config: context.init.config,
         provided: context.init.provided,
       }
-      const entry = await bootProject(context, first, tier)
-      // The worker's one project, below `realm`: its boot failing fails every file, as it always did.
-      if (entry.failure !== undefined && tier !== 'realm') throw entry.failure.error
+      const entry = await bootProject(context, worker, first, config)
+      // Below `realm` a failed boot fails `start`: the worker serves that one project only.
+      if (entry.failure !== undefined && worker.tier !== 'realm') throw entry.failure.error
     },
 
     async runFile(context): Promise<FileOutcome> {
-      const tier = processParts.tier
-      if (tier === undefined) {
+      const started = processParts
+      if (started === undefined) {
         throw new WorkerError('ORCH_NOT_STARTED', 'The worker runtime has not started')
       }
       const { job } = context
@@ -1627,7 +1703,7 @@ export function createRuntimeRunner(): WorkerRunner {
       if (job.staleModules !== undefined && job.staleModules.length > 0) {
         for (const { parts } of projects.values()) parts.loader?.dropRecords(job.staleModules)
       }
-      const worker = await projectFor(context, tier)
+      const worker = await projectFor(context, started)
 
       // The worker owns the mock registry, not core: a new one per file, or (isolation `none`, where
       // everything is kept) the worker's own, made for the first file and disposed in `stop`.
@@ -1854,7 +1930,7 @@ export function createRuntimeRunner(): WorkerRunner {
       }
       // The first window file's environment read the global before the wrappers went on, so its
       // restore put Node's own timers back: the wrappers return for the files after it.
-      const reinstateWrappers = () => processParts.fileWork?.reinstate()
+      const reinstateWrappers = () => started.fileWork?.reinstate()
       errors.push(
         ...(await runAll(
           worker.scope === 'file'
@@ -1913,18 +1989,20 @@ export function createRuntimeRunner(): WorkerRunner {
 
     abandon(): void {
       for (const { parts } of projects.values()) {
-        markSlotsStopped(parts.ownSlots ?? ownSlotValues(processParts.slotsFound))
+        markSlotsStopped(parts.ownSlots ?? ownSlotValues(processParts?.slotsFound))
       }
     },
 
     async stop(context): Promise<void> {
       const torn = [...projects.values()].reverse()
+      // Kept for the teardown below: what the worker found (its stack formatter, its slots) is what
+      // each project's own pieces come off to.
       const worker = processParts
       projects = new Map()
-      processParts = {}
+      processParts = undefined
       // Before anything is taken out: a worker booting in this process from now on adopts none of it.
       for (const { parts } of torn) {
-        markSlotsStopped(parts.ownSlots ?? ownSlotValues(worker.slotsFound))
+        markSlotsStopped(parts.ownSlots ?? ownSlotValues(worker?.slotsFound))
       }
       // Under `none` the worker's registry is disposed below; nothing may reach it afterwards.
       fallback = undefined
@@ -1933,7 +2011,7 @@ export function createRuntimeRunner(): WorkerRunner {
       // Each project in the reverse of the order it booted, with its own pieces on the process, so
       // each undo finds what it put on and puts back what it found.
       for (const { parts } of torn) {
-        activate(parts, false)
+        if (worker !== undefined) activate(worker, parts, false)
         errors.push(...(await stopProject(parts, context)))
         // What its undo left (a formatter code wrote since) stays: no one's pieces are on now.
         active = undefined
@@ -1941,13 +2019,13 @@ export function createRuntimeRunner(): WorkerRunner {
       errors.push(
         ...(await runAll([
           // The timer wrappers come off the global (a package that took one keeps a pass-through).
-          () => worker.fileWork?.uninstall(),
+          () => worker?.fileWork?.uninstall(),
           // The worker environment's teardown ran with its signal still live.
           () => workerLifetime.abort(),
-          () => worker.restoreWorkerNumber?.(),
-          () => worker.unhookSubpaths?.(),
+          () => worker?.restoreWorkerNumber?.(),
+          () => worker?.unhookSubpaths?.(),
           // Last, once this worker's own are out: what an outer worker in this process held.
-          () => worker.restoreOuterSlots?.(),
+          () => worker?.restoreOuterSlots?.(),
         ])),
       )
       // The worker-scoped environment (isolation `none`) reports once, here, before `stopped`.
@@ -1960,10 +2038,7 @@ export function createRuntimeRunner(): WorkerRunner {
         context: WorkerContext,
       ): Promise<unknown[]> {
         return await runAll([
-          () => {
-            listening?.()
-            listening = undefined
-          },
+          stopListening,
           // While the worker environment is alive (isolation `none`).
           () => torn.workerMocks?.dispose(),
           () => torn.sharedState?.stop(),

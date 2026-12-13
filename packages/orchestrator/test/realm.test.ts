@@ -2,8 +2,11 @@
 // which its environment makes (`fixtures/runtime-env.ts`'s `contextEnvironment`). The worker fixes the
 // tier once as it boots; the loader evaluates the file's modules in that context.
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { PROCESS_SLOTS } from '@provino/orchestrator/worker'
@@ -21,6 +24,7 @@ import {
 } from './support.ts'
 
 const project = trackedProjects(afterAll)
+const execFileAsync = promisify(execFile)
 
 type RealmProbe = Record<string, unknown>
 
@@ -718,4 +722,74 @@ describe('several projects in one worker at the realm tier', () => {
       Reflect.deleteProperty(globalThis, '__realm')
     }
   })
+})
+
+describe("one project's late errors while another boots, at the realm tier", () => {
+  /** a's test leaves two pieces of work that throw once released: one by b's table, one later. */
+  const A1 = [
+    "test('a', () => {",
+    "  new Promise((resolve) => { __realm.release = resolve }).then(() => setTimeout(() => { throw new Error('late from a while b boots') }))",
+    "  new Promise((resolve) => { __realm.release2 = resolve }).then(() => setTimeout(() => { throw new Error('late from a after b failed') }))",
+    '})',
+  ].join('\n')
+
+  /** b's matcher table: it lets a's first leftover go, waits, then is a table (`slow`) or not (`fails`). */
+  const tableB = (mode: 'slow' | 'fails'): string =>
+    [
+      `import { testTable as real } from ${JSON.stringify(fixture('runtime-table.ts').href)}`,
+      'globalThis.__realm.release()',
+      'await new Promise((resolve) => setTimeout(resolve, 20))',
+      `const chosen = ${mode === 'slow' ? 'real' : "'not a table'"}`,
+      'export { chosen as testTable }',
+    ].join('\n')
+
+  for (const mode of ['slow', 'fails'] as const) {
+    it(`charges a's late error to a or the run, never to b, and the worker lives (b's boot ${mode === 'slow' ? 'is slow' : 'fails'})`, async () => {
+      const p = await project({
+        'a1.test.js': A1,
+        'a2.test.js': "test('a2', () => {})",
+        'b1.test.js': "test('b1', () => {})",
+        'b2.test.js': "test('b2', () => {})",
+        'table-b.mjs': tableB(mode),
+      })
+      const out = p.path('events.json')
+      // A process of its own: the test runner's own listeners would hear what the worker's don't.
+      const child = await execFileAsync(
+        process.execPath,
+        [...process.execArgv, fileURLToPath(fixture('boot-gap.ts')), p.dir, mode, out],
+        { encoding: 'utf8' },
+      ).catch((error: unknown) => error as { code?: unknown; stderr?: string })
+      assert.equal('code' in child ? child.code : 0, 0, 'stderr' in child ? child.stderr : '')
+      const report = JSON.parse(await readFile(out, 'utf8')) as {
+        exit: unknown
+        jobs: { project: string; fileId: string }[]
+        events: WorkerEvent[]
+      }
+      assert.deepEqual(report.exit, { type: 'exit', code: 0 })
+      // What a may be charged with: its own files and their tasks, or nothing (the run).
+      const aFiles = new Set(
+        report.jobs.filter((job) => job.project === 'a').map((job) => job.fileId),
+      )
+      const aOwned = new Set<string>(aFiles)
+      for (const event of eventsOf(report.events, 'file-collect-end')) {
+        if (aFiles.has(event.fileId)) for (const task of event.tasks) aOwned.add(task.id)
+      }
+      const late = (message: string) =>
+        eventsOf(report.events, 'unhandled-error').filter(
+          (event) => event.error.message === message,
+        )
+      const expected =
+        mode === 'slow'
+          ? ['late from a while b boots']
+          : ['late from a while b boots', 'late from a after b failed']
+      for (const message of expected) {
+        const found = late(message)
+        assert.equal(found.length, 1, message)
+        const owner = found[0]?.ownerId ?? null
+        assert.ok(owner === null || aOwned.has(owner), `${message}: charged to ${owner}`)
+      }
+      const states = eventsOf(report.events, 'test-end').map((event) => event.result.state)
+      assert.deepEqual(states, mode === 'slow' ? ['pass', 'pass', 'pass'] : ['pass', 'pass'])
+    })
+  }
 })

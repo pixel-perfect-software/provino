@@ -4,10 +4,12 @@
 import { afterEach, describe, expect, it } from 'provino'
 import {
   PROCESS_SLOTS,
+  putSlots,
+  removeSlots,
+  restoreDescriptor,
   setStackTraceLimit,
   slotDescriptorsOf,
   slotValues,
-  swapSlots,
 } from './process-globals.ts'
 
 const ORIGINAL = Error.stackTraceLimit
@@ -52,7 +54,7 @@ describe('setStackTraceLimit', () => {
   })
 })
 
-describe('swapSlots', () => {
+describe('removeSlots and putSlots', () => {
   const [, lazy] = PROCESS_SLOTS
   /** A plain object standing in for a global, with one project's slots on it. */
   function installed(target: object, values: readonly object[]): void {
@@ -71,9 +73,11 @@ describe('swapSlots', () => {
     for (const key of PROCESS_SLOTS) Reflect.deleteProperty(target, key)
     installed(target, b)
     const fromB = slotDescriptorsOf(b, target)
-    swapSlots(fromB, fromA, target)
+    removeSlots(fromB, target)
+    putSlots(fromA, target)
     expect(slotValues(target)).toEqual([a[0], a[1], undefined])
-    swapSlots(fromA, fromB, target)
+    removeSlots(fromA, target)
+    putSlots(fromB, target)
     expect(slotValues(target)).toEqual(b)
   })
 
@@ -84,7 +88,7 @@ describe('swapSlots', () => {
     const fromA = slotDescriptorsOf(a, target)
     const other = { other: 'matchers' }
     installed(target, [other])
-    swapSlots(fromA, [], target)
+    removeSlots(fromA, target)
     expect(slotValues(target)[0]).toBe(other)
   })
 
@@ -93,5 +97,17 @@ describe('swapSlots', () => {
     const mine = { mine: 'lazy' }
     installed(target, [{ outer: 'matchers' }, mine])
     expect(slotDescriptorsOf([mine], target).map(([key]) => key)).toEqual([lazy])
+  })
+})
+
+describe('restoreDescriptor', () => {
+  it('defines the key with the descriptor it was given, or deletes it for none', () => {
+    const target: Record<string, unknown> = { kept: 1 }
+    const descriptor = Object.getOwnPropertyDescriptor(target, 'kept')
+    target.kept = 2
+    restoreDescriptor(target, 'kept', descriptor)
+    expect(target.kept).toBe(1)
+    restoreDescriptor(target, 'kept', undefined)
+    expect(Object.hasOwn(target, 'kept')).toBe(false)
   })
 })

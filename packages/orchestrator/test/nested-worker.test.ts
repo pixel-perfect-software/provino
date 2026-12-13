@@ -228,6 +228,39 @@ const NOTED_STATES = [
 const OWN_SLOTS = ['own', 'own', 'none']
 
 describe('an inline worker inside another worker’s process', () => {
+  it("puts the outer stack formatter back when the inner worker's first project failed early and a second one booted", async () => {
+    const p = await project({ 'b.test.js': "test('b', () => {})" })
+    const environment = {
+      module: fixture('runtime-env.ts').href,
+      export: 'contextEnvironment',
+      options: {},
+    }
+    const base = runtimeConfig(p.dir, { name: 'a', environment })
+    // a's loader can't be made: its boot fails before its stack formatter goes on.
+    const a = {
+      identity: 'a',
+      config: { ...base, loader: { ...base.loader, tsconfig: p.path('missing/tsconfig.json') } },
+      provided: {},
+    }
+    const b = {
+      identity: 'b',
+      config: runtimeConfig(p.dir, { name: 'b', environment }),
+      provided: {},
+    }
+    await withOuter(async (outer) => {
+      const formatter = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+      const run = await runProjectJobs({
+        projects: [a, b],
+        jobs: [{ ...runtimeJob(b.config, p.path('b.test.js')), project: 'b' }],
+      })
+      assert.deepEqual(run.exit, { type: 'exit', code: 0 })
+      assert.deepEqual(states(run.events), [['b', 'pass']])
+      const now = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+      assert.equal(now !== undefined, formatter !== undefined, 'the formatter is there as it was')
+      assert.equal(now?.value === formatter?.value && now?.get === formatter?.get, true)
+      assertAsFound(outer, 'after the worker whose first project failed stopped')
+    })
+  })
   it('sets the outer slots aside for an inner worker of two projects and puts each back as found', async () => {
     const p = await project({
       'a.test.js': "test('a', () => {})",
