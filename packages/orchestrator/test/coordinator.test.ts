@@ -3,7 +3,7 @@
 // The Jest dialect with the real node environment runs this through `provino/node` in B11's bench
 // check; here the orchestrator may not depend on either, so the fixtures stand in.
 import assert from 'node:assert/strict'
-import { rm, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   createResultsCache,
@@ -15,6 +15,7 @@ import {
   OrchestratorError,
   projectCacheKey,
   runProject,
+  runProjects,
 } from '@provino/orchestrator'
 import { createReporterBus } from '@provino/reporters'
 import type {
@@ -824,6 +825,121 @@ describe('runProject over inline workers', () => {
     assert.notEqual(history?.durationMs, 12)
     assert.equal(history?.tests, 2)
     assert.equal(history?.failed, false)
+  })
+})
+
+describe('worker sizing (D301)', () => {
+  /** The start costs `results.json` in `dir` holds, by worker key id. */
+  async function startCostsIn(dir: string): Promise<Record<string, number[]>> {
+    const text = await readFile(join(dir, 'results.json'), 'utf8').catch(() => '{}')
+    return (
+      (JSON.parse(text) as { startCosts?: { keys?: Record<string, number[]> } }).startCosts?.keys ??
+      {}
+    )
+  }
+
+  /**
+   * Records a start cost of `ms` five times (the whole window) for every worker key the cache in
+   * `dir` knows: a cost so high that a plan from the cache's history is one worker.
+   */
+  async function seedStartCost(dir: string, ms: number): Promise<void> {
+    const ids = Object.keys(await startCostsIn(dir))
+    assert.ok(ids.length > 0, 'the run recorded a start cost')
+    const cache = createResultsCache(dir)
+    for (const id of ids) for (let n = 0; n < 5; n++) cache.recordStartCost(id, ms)
+    await cache.write()
+  }
+
+  const tenFiles = (body: (n: number) => string): Record<string, string> =>
+    Object.fromEntries(Array.from({ length: 10 }, (_, n) => [`f${n + 1}.test.js`, body(n)]))
+  const pool = { kind: 'forks', maxWorkers: 4 } as const
+
+  it('records each forked worker’s start cost in the results cache, and the next run plans fewer workers from it', async () => {
+    const p = await makeProject(tenFiles((n) => passing(String(n))))
+    const dir = join(p.dir, 'cache')
+    const first = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(first.summary.reason, 'passed')
+    const costs = Object.values(await startCostsIn(dir))
+    assert.equal(costs.length, 1, 'one worker key')
+    assert.equal(costs[0]?.length, first.pids.length, 'one sample per worker started')
+    assert.ok(costs[0]?.every((ms) => ms > 0))
+
+    const second = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(second.summary.reason, 'passed')
+    assert.equal(second.summary.files.length, 10)
+    assert.ok(second.pids.length < 4, `${second.pids.length} workers for ten tiny files`)
+  })
+
+  it('starts exactly the planned one worker where the ramp would start two', async () => {
+    const p = await makeProject(tenFiles((n) => passing(String(n))))
+    const dir = join(p.dir, 'cache')
+    const cold = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.ok(cold.pids.length >= 2, `the history-free run ramps from two (${cold.pids.length})`)
+    // Ten tiny files and a start of ten seconds: one worker is the plan.
+    await seedStartCost(dir, 10_000)
+    const planned = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(planned.summary.reason, 'passed')
+    assert.equal(planned.pids.length, 1)
+  })
+
+  it('plans from a whole run’s history only: after a -t run the next run ramps, and the one after plans', async () => {
+    const p = await makeProject(tenFiles((n) => passing(String(n))))
+    const dir = join(p.dir, 'cache')
+    const partial = await run(runtimeProject(p.dir), {
+      cache: createResultsCache(dir),
+      pool,
+      testNamePattern: 'first',
+    })
+    assert.equal(partial.summary.reason, 'passed')
+    // A plan from what the -t run recorded would be one worker.
+    await seedStartCost(dir, 10_000)
+    const whole = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(whole.summary.reason, 'passed')
+    assert.ok(whole.pids.length >= 2, `${whole.pids.length} workers: it planned from the -t run`)
+    await seedStartCost(dir, 10_000)
+    const next = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(next.pids.length, 1, 'the whole run’s history plans')
+  })
+
+  it('plans nothing from files that failed: the next run ramps', async () => {
+    const failing = (n: number): string => `// ${n}\ntest('fails', () => { expect(1).toBe(2) })`
+    const p = await makeProject(tenFiles(failing))
+    const dir = join(p.dir, 'cache')
+    await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    await seedStartCost(dir, 10_000)
+    const next = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(next.summary.reason, 'failed')
+    assert.ok(next.pids.length >= 2, `${next.pids.length} workers: it planned from failed files`)
+  })
+
+  it('keeps the start costs of a run of several projects in the first project’s cache', async () => {
+    const a = await makeProject({ 'a1.test.js': passing('a1'), 'a2.test.js': passing('a2') })
+    const b = await makeProject({ 'b1.test.js': passing('b1'), 'b2.test.js': passing('b2') })
+    const { reporter } = recorder()
+    const summary = await runProjects(
+      [runtimeProject(a.dir, { name: 'a' }), runtimeProject(b.dir, { name: 'b' })],
+      {
+        bus: createReporterBus([reporter]),
+        stderr: new Collect(),
+        pool,
+        entry: PID_RECORDING_ENTRY,
+      },
+    )
+    assertWorkersGone(await takeWorkerPids())
+    assert.equal(summary.reason, 'passed')
+    // Below `realm` each project's workers have a key of their own: both keys, one place.
+    assert.equal(Object.keys(await startCostsIn(defaultCacheDir(a.dir))).length, 2)
+    assert.deepEqual(await startCostsIn(defaultCacheDir(b.dir)), {})
+  })
+
+  it('records nothing for an inline pool', async () => {
+    const p = await makeProject({ 'a.test.js': passing('a'), 'b.test.js': passing('b') })
+    const dir = join(p.dir, 'cache')
+    await run(runtimeProject(p.dir), {
+      cache: createResultsCache(dir),
+      pool: { kind: 'inline', maxWorkers: 1 },
+    })
+    assert.deepEqual(await startCostsIn(dir), {})
   })
 })
 

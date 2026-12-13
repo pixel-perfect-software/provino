@@ -224,6 +224,12 @@ export async function createWatchSession(
       else stderr.write(`Provino: ${messageOf(error)}\n`)
     },
     onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
+    // D301: a session ramps (it plans nothing); it reads and records the start costs through the
+    // current run's results cache.
+    sizing: {
+      startCost: (keyId) => current?.sizing?.startCost?.(keyId),
+      onStartCost: (ms, request) => current?.sizing?.onStartCost?.(ms, request),
+    },
     exitWritesData,
     ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
   })

@@ -18,7 +18,7 @@ import type {
 } from '@provino/types'
 import { describe, it } from 'provino'
 import { OrchestratorError } from './errors.ts'
-import { workerKeyOf } from './key.ts'
+import { workerKeyId, workerKeyOf } from './key.ts'
 import {
   createPool,
   defaultMaxWorkers,
@@ -79,6 +79,12 @@ function fake(
     readonly kind?: PoolKind
     /** The factory's `sharesProcess`: its workers run in this process, so a kill can't end one. */
     readonly sharesProcess?: boolean
+    /** A simulated clock: `create` takes `startMs` on it and each file `fileMs`, nothing in real time. */
+    readonly sim?: Sim
+    /** How long `create` takes on `sim`: what starting a worker costs. */
+    readonly startMs?: number
+    /** How long each file takes on `sim`, by its name. */
+    readonly fileMs?: (file: string) => number
   } = {},
 ): Fake {
   const started: number[] = []
@@ -97,6 +103,7 @@ function fake(
     async create(init: WorkerInit, signal?: AbortSignal): Promise<Transport> {
       attempts++
       inits.push(init)
+      if (extra.sim !== undefined) await extra.sim.sleep(extra.startMs ?? 0)
       if (extra.createMs !== undefined) {
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(resolve, extra.createMs)
@@ -152,7 +159,11 @@ function fake(
               emit({ t: 'fileDone', seq, memoryBytes: 1, leakedHandles: 0, leakedGlobals: [] })
             }
           }
-          setImmediate(() => {
+          const after = (then: () => void): void => {
+            if (extra.sim === undefined) setImmediate(then)
+            else void extra.sim.sleep(extra.fileMs?.(job.file) ?? 0).then(then)
+          }
+          after(() => {
             if (behaviour === 'hang' || behaviour === 'done-while-killed') return
             if (behaviour === 'crash') {
               finish({ type: 'signal', signal: 'SIGSEGV', likelyOom: false })
@@ -301,6 +312,72 @@ async function until(condition: () => boolean, what: string, timeoutMs = 5000): 
   while (!condition()) {
     if (Date.now() >= deadline) throw new Error(`${what} did not happen within ${timeoutMs} ms`)
     await sleep(5)
+  }
+}
+
+/**
+ * A simulated clock for the sizing tests: `now` and the pool's `timers` read it, a fake worker's
+ * start and files take time on it, and `run` moves it from one due timer to the next, letting the
+ * pool's own work settle in between, so a run of minutes of simulated time takes milliseconds.
+ */
+interface Sim {
+  readonly now: () => number
+  readonly timers: {
+    readonly set: (callback: () => void, ms: number) => unknown
+    readonly clear: (handle: unknown) => void
+  }
+  /** Resolves after `ms` of simulated time. */
+  readonly sleep: (ms: number) => Promise<void>
+  /** The timers still set (the pool's and the fake workers'). */
+  readonly pending: () => number
+  /** Moves the clock until `work` settles; throws when nothing is left to fire and it hasn't. */
+  readonly run: <T>(work: Promise<T>) => Promise<T>
+}
+
+function simClock(): Sim {
+  let now = 0
+  let next = 0
+  const due = new Map<number, { readonly at: number; readonly callback: () => void }>()
+  const timers: Sim['timers'] = {
+    set(callback, ms) {
+      const id = ++next
+      due.set(id, { at: now + Math.max(0, ms), callback })
+      return id
+    },
+    clear(handle) {
+      if (typeof handle === 'number') due.delete(handle)
+    },
+  }
+  /** Lets the pool and the fake transports finish what they do without the clock moving. */
+  const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve))
+  }
+  return {
+    now: () => now,
+    timers,
+    sleep: (ms) => new Promise<void>((resolve) => void timers.set(resolve, ms)),
+    pending: () => due.size,
+    async run(work) {
+      const state: { done: boolean; value?: unknown; error?: unknown; failed?: boolean } = {
+        done: false,
+      }
+      work.then(
+        (value) => Object.assign(state, { done: true, value }),
+        (error: unknown) => Object.assign(state, { done: true, failed: true, error }),
+      )
+      for (;;) {
+        await settle()
+        if (state.done) break
+        let first: [number, { readonly at: number; readonly callback: () => void }] | undefined
+        for (const entry of due) if (first === undefined || entry[1].at < first[1].at) first = entry
+        if (first === undefined) throw new Error(`stuck at ${now} ms: nothing left to fire`)
+        due.delete(first[0])
+        now = first[1].at
+        first[1].callback()
+      }
+      if (state.failed === true) throw state.error
+      return state.value as Awaited<typeof work>
+    },
   }
 }
 
@@ -908,6 +985,251 @@ describe('createPool', () => {
     // Infinity switches the memory check off; 0 is "after every file".
     createPool({ ...options(1), recycle: { memoryLimitBytes: Number.POSITIVE_INFINITY } }, deps(f))
     createPool({ ...options(1), recycle: { memoryLimitBytes: 0 } }, deps(f))
+  })
+})
+
+describe('sizing the pool to the work (D301)', () => {
+  /** `count` file names, `f1` to `f<count>`. */
+  const files = (count: number): string[] => Array.from({ length: count }, (_, i) => `f${i + 1}`)
+
+  /** A pool on `sim` whose workers take `startMs` to start and `fileMs` per file. */
+  function simPool(
+    sim: Sim,
+    maxWorkers: number,
+    work: { readonly startMs: number; readonly fileMs: (file: string) => number },
+    sizing: PoolDeps['sizing'] | 'none' = {},
+    poolExtra: Partial<PoolOptions> = {},
+  ): { readonly pool: Pool; readonly f: Fake } {
+    const f = fake(() => 'ok', undefined, { sim, ...work })
+    const pool = createPool(
+      options(maxWorkers, undefined, poolExtra),
+      deps(f, sizing === 'none' ? {} : { sizing: { now: sim.now, timers: sim.timers, ...sizing } }),
+    )
+    return { pool, f }
+  }
+
+  /** Runs `names` (each with its `expectedMs`, when given) on `sim`; resolves the simulated wall. */
+  async function wall(
+    sim: Sim,
+    pool: Pool,
+    names: readonly string[],
+    expectedMs?: (file: string) => number,
+  ): Promise<number> {
+    const outcomes = await sim.run(
+      Promise.all(
+        names.map((file) =>
+          pool.run(request(file, expectedMs === undefined ? {} : { expectedMs: expectedMs(file) })),
+        ),
+      ),
+    )
+    assert.ok(outcomes.every((o) => o.type === 'done'))
+    const at = sim.now()
+    await pool.close()
+    return at
+  }
+
+  it('with a planned count starts that many workers and no more, however many files wait', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(sim, 8, { startMs: 300, fileMs: () => 10 }, { planned: () => 3 })
+    await wall(sim, pool, files(20))
+    assert.equal(f.started.length, 3)
+    assert.equal(f.peak(), 3)
+  })
+
+  it('keeps maxWorkers as the cap over a planned count above it', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(sim, 4, { startMs: 300, fileMs: () => 10 }, { planned: () => 10 })
+    await wall(sim, pool, files(20))
+    assert.equal(f.started.length, 4)
+  })
+
+  it('starts one worker for a planned count below 1: a waiting file always gets a worker', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(sim, 8, { startMs: 300, fileMs: () => 10 }, { planned: () => 0 })
+    await wall(sim, pool, files(5))
+    assert.deepEqual(f.started, [1])
+  })
+
+  it('plans each worker key on its own, within the shared cap', async () => {
+    const sim = simClock()
+    const planned = (keyId: string): number => (keyId === workerKeyId(otherKey) ? 3 : 1)
+    const { pool, f } = simPool(sim, 8, { startMs: 300, fileMs: () => 10 }, { planned })
+    const outcomes = await sim.run(
+      Promise.all([
+        ...files(10).map((file) => pool.run(request(file))),
+        ...files(10).map((file) => pool.run(request(`other-${file}`, { key: otherKey }))),
+      ]),
+    )
+    assert.ok(outcomes.every((o) => o.type === 'done'))
+    await pool.close()
+    const keyOf = new Map(f.inits.map((init) => [init.workerId, workerKeyId(init.key)]))
+    const startedFor = (k: WorkerKey): number =>
+      f.started.filter((id) => keyOf.get(id) === workerKeyId(k)).length
+    assert.equal(startedFor(key), 1)
+    assert.equal(startedFor(otherKey), 3)
+  })
+
+  it('ramps from 2 with no planned count, and adds none while the backlog is under the start cost', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(sim, 8, { startMs: 1000, fileMs: () => 10 })
+    await wall(sim, pool, files(20))
+    assert.deepEqual(f.started, [1, 2])
+  })
+
+  it('grows the ramp past 2 while the backlog per worker is over the start cost, up to maxWorkers', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(sim, 8, { startMs: 1, fileMs: () => 100 })
+    await wall(sim, pool, files(40))
+    assert.ok(f.started.length > 2, `${f.started.length} workers started`)
+    assert.ok(f.peak() <= 8)
+  })
+
+  it('caps the ramp at maxWorkers', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(sim, 3, { startMs: 1, fileMs: () => 100 })
+    await wall(sim, pool, files(40))
+    assert.equal(f.started.length, 3)
+    assert.equal(f.peak(), 3)
+  })
+
+  it('never leaves a file waiting: a key whose workers all retire gets a new one, however costly', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(
+      sim,
+      8,
+      { startMs: 1_000_000, fileMs: () => 1 },
+      {},
+      { recycle: { maxFilesPerWorker: 1 } },
+    )
+    await wall(sim, pool, files(6))
+    assert.equal(f.started.length, 6)
+  })
+
+  it('a cold ramp of long files ends within 10% of starting maxWorkers at once', async () => {
+    const work = { startMs: 300, fileMs: () => 60_000 }
+    const eagerSim = simClock()
+    const eager = simPool(eagerSim, 7, work, 'none')
+    const best = await wall(eagerSim, eager.pool, files(14))
+    const sim = simClock()
+    const ramp = simPool(sim, 7, work)
+    const took = await wall(sim, ramp.pool, files(14))
+    assert.ok(took <= best * 1.1, `the ramp took ${took} ms, starting 7 at once ${best} ms`)
+  })
+
+  it('a cold ramp of long files then many short ones ends within 10% of starting maxWorkers at once', async () => {
+    const names = [...files(5).map((n) => `long-${n}`), ...files(200).map((n) => `short-${n}`)]
+    const work = {
+      startMs: 300,
+      fileMs: (file: string) => (file.startsWith('long-') ? 60_000 : 100),
+    }
+    const eagerSim = simClock()
+    const best = await wall(eagerSim, simPool(eagerSim, 7, work, 'none').pool, names)
+    const sim = simClock()
+    const took = await wall(sim, simPool(sim, 7, work).pool, names)
+    assert.ok(took <= best * 1.1, `the ramp took ${took} ms, starting 7 at once ${best} ms`)
+  })
+
+  it('grows past the plan when files run far longer than their history said', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(
+      sim,
+      4,
+      { startMs: 300, fileMs: () => 10_000 },
+      { planned: () => 1, startCost: () => 300 },
+    )
+    await wall(sim, pool, files(20), () => 100)
+    assert.ok(f.started.length > 1, `${f.started.length} workers for files 100x their history`)
+    assert.ok(f.peak() <= 4)
+  })
+
+  it('leaves none of its re-check timers behind once closed, or once aborted', async () => {
+    /** `sim`'s timers, noting which the pool holds now. */
+    const tracked = (sim: Sim): { readonly timers: Sim['timers']; readonly held: Set<unknown> } => {
+      const held = new Set<unknown>()
+      return {
+        held,
+        timers: {
+          set(callback, ms) {
+            const handle = sim.timers.set(() => {
+              held.delete(handle)
+              callback()
+            }, ms)
+            held.add(handle)
+            return handle
+          },
+          clear(handle) {
+            held.delete(handle)
+            sim.timers.clear(handle)
+          },
+        },
+      }
+    }
+    for (const end of ['close', 'abort'] as const) {
+      const sim = simClock()
+      const own = tracked(sim)
+      const controller = new AbortController()
+      const f = fake(() => 'ok', undefined, { sim, startMs: 300, fileMs: () => 60_000 })
+      const pool = createPool(
+        options(4),
+        deps(f, { signal: controller.signal, sizing: { now: sim.now, timers: own.timers } }),
+      )
+      const queued = files(12).map((file) => pool.run(request(file)))
+      // Into the run: two workers ready at 300 ms and busy on long files, the ramp holding with a
+      // re-check set for when both have been busy longer than the start cost.
+      await sim.run(sim.sleep(450))
+      assert.ok(own.held.size > 0, `${end}: the ramp set a re-check`)
+      if (end === 'abort') controller.abort()
+      const closed = end === 'close' ? pool.close() : Promise.resolve()
+      await sim.run(Promise.all(queued))
+      assert.equal(own.held.size, 0, `${end}: no re-check left`)
+      await sim.run(closed.then(() => pool.close()))
+    }
+  })
+
+  it('reports a start cost once per worker: spawn to ready plus its first file over that file’s history', async () => {
+    const sim = simClock()
+    const costs: { ms: number; file: string }[] = []
+    const { pool } = simPool(
+      sim,
+      1,
+      { startMs: 100, fileMs: () => 50 },
+      { onStartCost: (ms, req) => costs.push({ ms, file: req.job.file }) },
+    )
+    await sim.run(Promise.all([pool.run(request('a', { expectedMs: 10 })), pool.run(request('b'))]))
+    await pool.close()
+    assert.deepEqual(costs, [{ ms: 140, file: 'a' }])
+  })
+
+  it('reports spawn to ready alone for a first file with no history', async () => {
+    const sim = simClock()
+    const costs: number[] = []
+    const { pool } = simPool(
+      sim,
+      1,
+      { startMs: 100, fileMs: () => 50 },
+      { onStartCost: (ms) => costs.push(ms) },
+    )
+    await wall(sim, pool, ['a'])
+    assert.deepEqual(costs, [100])
+  })
+
+  it('sizes nothing and reports nothing for workers that share the process', async () => {
+    const sim = simClock()
+    const f = fake(() => 'ok', undefined, { sim, startMs: 100, sharesProcess: true })
+    const costs: number[] = []
+    const pool = createPool(
+      options(1),
+      deps(f, {
+        sizing: {
+          now: sim.now,
+          timers: sim.timers,
+          planned: () => 1,
+          onStartCost: (ms) => costs.push(ms),
+        },
+      }),
+    )
+    await wall(sim, pool, ['a', 'b'])
+    assert.deepEqual(costs, [])
   })
 })
 

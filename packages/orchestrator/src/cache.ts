@@ -5,10 +5,13 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { availableParallelism, cpus, totalmem } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { hasProvinoTag } from '@provino/config'
 import { isIsolationTier } from '@provino/loader'
 import type { FileHistory } from '@provino/types'
+import { isMs, median } from './sizing.ts'
 import { isRecord } from './util.ts'
 
 /** The file's name inside the cache directory. */
@@ -18,9 +21,11 @@ const FILE_NAME = 'results.json'
  * The format version; a file with another one is treated as empty. 2: the project key is the
  * project's name and a hash of its root and globs (1 keyed by the bare name). 3: a file's record
  * may hold an inputs hash, a learned tier and a coverage map (T9.6; nothing writes them yet), so an
- * older reader would drop them. Still 3 with `externals` (D127) beside `projects`: a reader that
- * doesn't know it keeps every file's history and drops only that, which a worker learns again. A
- * project's `externals` is `{ [path]: version }`, any other shape is none.
+ * older reader would drop them. Still 3 with `externals` (D127) and `startCosts` (D301) beside
+ * `projects`, and with a record's `partial` mark: a reader that doesn't know them keeps every
+ * file's history and drops only those, which a run learns again. A project's `externals` is
+ * `{ [path]: version }`, any other shape is none. `startCosts` is `{ stamp, keys: { [keyId]: ms[] } }`,
+ * read as none when `stamp` is not this machine's and build's.
  */
 const VERSION = 3
 
@@ -103,6 +108,18 @@ export interface ResultsCache {
   /** Removes files from `externals`, here and from the disk's at `write` (a stale entry). */
   forgetExternals(project: string, paths: Iterable<string>): void
   /**
+   * What starting a worker of this key costs on this machine and build, in ms: the median of the
+   * last few recorded, so one outlier doesn't dominate; `undefined` when none is known, or the
+   * costs on disk were measured on another machine or build. `keyId` is the worker key's id.
+   * Machine-local: never commit it.
+   */
+  startCost(keyId: string): number | undefined
+  /**
+   * Adds a measured start cost in ms; kept until `write`. A value that is not a finite number of
+   * at least 0 is ignored.
+   */
+  recordStartCost(keyId: string, ms: number): void
+  /**
    * Writes the cache to its directory (created if need be). It reads `results.json` again first
    * (a missing, unreadable or other-version file is empty, as when the cache was opened), applies
    * this cache's `record`ed entries and `prune`s on top of what is there, and writes the result as
@@ -119,10 +136,92 @@ type Projects = Map<string, Map<string, FileHistory>>
 /** Per project, the node_modules files evaluated per file (D127) and their packages' versions, in learned order. */
 type Externals = Map<string, Map<string, string>>
 
+/** The newest start cost samples kept per worker key; their median is the cost. */
+const START_COST_SAMPLES = 5
+
+/** Per worker key id, its recent start costs in ms, oldest first. */
+type StartCosts = Map<string, readonly number[]>
+
+/**
+ * The machine and build a block of start costs was measured on: a block with another stamp says
+ * nothing about this one, and is read as none.
+ */
+interface Stamp {
+  readonly parallelism: number
+  readonly cpu: string
+  readonly memory: number
+  readonly node: string
+  readonly provino: string
+}
+
+let ownStamp: Stamp | undefined
+
+/** This machine's and build's stamp, worked out once. */
+function machineStamp(): Stamp {
+  ownStamp ??= {
+    parallelism: availableParallelism(),
+    cpu: cpus()[0]?.model ?? '',
+    memory: totalmem(),
+    node: process.version,
+    provino: ownVersion(),
+  }
+  return ownStamp
+}
+
+/**
+ * The name and version of the package this module ships in (`provino` once built, the orchestrator's
+ * own from source), from the nearest `package.json` above it with both.
+ */
+function ownVersion(): string {
+  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
+    try {
+      const manifest: unknown = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+      if (
+        isRecord(manifest) &&
+        typeof manifest.name === 'string' &&
+        typeof manifest.version === 'string'
+      ) {
+        return `${manifest.name}@${manifest.version}`
+      }
+    } catch {
+      // None here, or not one: look further up.
+    }
+    if (dirname(dir) === dir) return ''
+  }
+}
+
+/** Whether `value` is this machine's and build's stamp. */
+function isOwnStamp(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  const own = machineStamp()
+  return (Object.keys(own) as (keyof Stamp)[]).every((field) => value[field] === own[field])
+}
+
+/** Appends `samples` to the key `keyId`'s in `into`, keeping the newest `START_COST_SAMPLES`. */
+function addSamples(into: StartCosts, keyId: string, samples: readonly number[]): void {
+  into.set(keyId, [...(into.get(keyId) ?? []), ...samples].slice(-START_COST_SAMPLES))
+}
+
 /** What `results.json` holds. */
 interface Contents {
   readonly projects: Projects
   readonly externals: Externals
+  readonly startCosts: StartCosts
+}
+
+/**
+ * Each key's start costs in `value`, `{ stamp, keys: { [keyId]: ms[] } }`: none when it has
+ * another stamp (`isOwnStamp`), and an entry of any other shape is none.
+ */
+function parseStartCosts(value: unknown): StartCosts {
+  const costs: StartCosts = new Map()
+  if (!isRecord(value) || !isOwnStamp(value.stamp) || !isRecord(value.keys)) return costs
+  for (const [id, samples] of Object.entries(value.keys)) {
+    if (Array.isArray(samples) && samples.length > 0 && samples.every(isMs)) {
+      costs.set(id, samples.slice(-START_COST_SAMPLES))
+    }
+  }
+  return costs
 }
 
 /** `coverage`: test ids to lists of function ids, all text. */
@@ -147,12 +246,13 @@ function isHistory(value: unknown): value is FileHistory {
     typeof value.at === 'number' &&
     (value.inputsHash === undefined || typeof value.inputsHash === 'string') &&
     (value.tier === undefined || (typeof value.tier === 'string' && isIsolationTier(value.tier))) &&
-    (value.coverage === undefined || isCoverageMap(value.coverage))
+    (value.coverage === undefined || isCoverageMap(value.coverage)) &&
+    (value.partial === undefined || typeof value.partial === 'boolean')
   )
 }
 
 function empty(): Contents {
-  return { projects: new Map(), externals: new Map() }
+  return { projects: new Map(), externals: new Map(), startCosts: new Map() }
 }
 
 /** Each project's files and versions in `value`, keeping only records of text. */
@@ -189,7 +289,11 @@ function parse(text: string): Contents {
     }
     projects.set(project, known)
   }
-  return { projects, externals: parseExternals(data.externals) }
+  return {
+    projects,
+    externals: parseExternals(data.externals),
+    startCosts: parseStartCosts(data.startCosts),
+  }
 }
 
 function read(file: string): Contents {
@@ -259,7 +363,9 @@ function dropOutside(files: Map<string, FileHistory> | undefined, keep: Readonly
 export function createResultsCache(dir: string): ResultsCache {
   const file = join(dir, FILE_NAME)
   /** What `get` answers from: the file as it was when opened, plus what this cache recorded. */
-  const { projects, externals } = read(file)
+  const { projects, externals, startCosts } = read(file)
+  /** Only the start costs this cache recorded: what `write` appends to the disk's. */
+  const recordedCosts: StartCosts = new Map()
   /** Only what this cache recorded: what `write` puts on top of the disk's. */
   const recorded: Projects = new Map()
   const learned: Externals = new Map()
@@ -292,6 +398,14 @@ export function createResultsCache(dir: string): ResultsCache {
         learned.get(project)?.delete(path)
       }
     },
+    startCost(keyId) {
+      return median(startCosts.get(keyId) ?? [])
+    },
+    recordStartCost(keyId, ms) {
+      if (!isMs(ms)) return
+      addSamples(startCosts, keyId, [ms])
+      addSamples(recordedCosts, keyId, [ms])
+    },
     async write() {
       // Another run may have written since this cache was opened: start from the file as it is.
       const disk = await load(file)
@@ -301,6 +415,7 @@ export function createResultsCache(dir: string): ResultsCache {
         if (known !== undefined) for (const path of paths) known.delete(path)
       }
       for (const [project, entries] of learned) addExternals(disk.externals, project, entries)
+      for (const [id, samples] of recordedCosts) addSamples(disk.startCosts, id, samples)
       for (const [project, paths] of kept) dropOutside(merged.get(project), paths)
       for (const [project, files] of recorded) {
         const into = filesOf(merged, project)
@@ -313,6 +428,9 @@ export function createResultsCache(dir: string): ResultsCache {
             .filter(([, files]) => files.size > 0)
             .map(([project, files]) => [project, Object.fromEntries(files)]),
         ),
+        ...(disk.startCosts.size === 0
+          ? {}
+          : { startCosts: { stamp: machineStamp(), keys: Object.fromEntries(disk.startCosts) } }),
         ...(disk.externals.size === 0
           ? {}
           : {

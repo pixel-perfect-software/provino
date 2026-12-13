@@ -74,6 +74,7 @@ import {
 import { resolveLocations, selectFiles } from './select.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import { checkShard, listHashOf, type ShardSpec, shardFiles } from './shard.ts'
+import { plannedPerKey } from './sizing.ts'
 import {
   mergedSnapshots,
   type SnapshotMember,
@@ -490,6 +491,11 @@ interface QueuedFile {
   readonly key: WorkerKey
   /** The path `provino.timings.json` knows the file by: relative to the run's root. */
   readonly timingsPath: string
+  /**
+   * How long the file is predicted to take, in ms (D301): its usable history (not from a partial
+   * run, not failed), else its time in the timings file; none without either.
+   */
+  readonly predictedMs?: number
 }
 
 /**
@@ -994,9 +1000,14 @@ export async function runProjectsOn(
     return createPool(poolOptions, { ...deps, transport: () => factory, exitWritesData })
   }
 
+  /** The project of this run with `identity`, if it has one. */
+  function findMember(identity: string | undefined): Member | undefined {
+    return identity === undefined ? undefined : byIdentity.get(identity)
+  }
+
   /** The project of this run with `identity`. */
   function memberOf(identity: string | undefined): Member {
-    const member = identity === undefined ? undefined : byIdentity.get(identity)
+    const member = findMember(identity)
     if (member === undefined) {
       throw new Error(`no project of this run is called ${JSON.stringify(identity)}`)
     }
@@ -1083,12 +1094,29 @@ export async function runProjectsOn(
         void bus.emit('error', serializeError(error), 'coordinator')
       },
       onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
+      // D301: the worker count follows the run's predicted work (the pool sizes nothing for a
+      // transport that shares the process). The start costs are the machine's, kept in one cache
+      // per run: the first project's.
+      sizing: {
+        planned: (keyId) => plannedCounts.get(keyId),
+        startCost: (keyId) => startCostCache?.startCost(keyId),
+        onStartCost: (ms, request) => {
+          startCostCache?.recordStartCost(workerKeyId(request.key), ms)
+        },
+      },
       ...(signal === undefined ? {} : { signal }),
       ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),
     }
   }
   /** The worker cap of the pool this run made (`RunInfo.workers`); a watch session's pool is its own. */
   let poolWorkers: number | undefined
+  /**
+   * The worker count the run's history plans per worker key id (D301), once the files are known;
+   * a key with none ramps, as every key does until then and in a watch session.
+   */
+  let plannedCounts: ReadonlyMap<string, number> = new Map()
+  /** Where the run's start costs are read and recorded: the first project's results cache. */
+  const startCostCache = members[0]?.cache
   let pool = makePool(kind)
 
   /** What a worker sends while it stops reaches the bus under its last file, after that file's `file:end`. */
@@ -1232,6 +1260,7 @@ export async function runProjectsOn(
       const polled = await pool.run({
         key: entry.key,
         job,
+        ...(entry.predictedMs === undefined ? {} : { expectedMs: entry.predictedMs }),
         onStart: async (workerId) => {
           takenBy = workerId
           takenAt = performance.now()
@@ -1321,6 +1350,8 @@ export async function runProjectsOn(
           failed: result.state === 'fail',
           tests: dispatch.tests,
           at: Date.now(),
+          // The time orders the next run either way; a partial one plans no workers (D301).
+          ...(partialRun ? { partial: true } : {}),
         })
       }
       // What the worker learned to evaluate per file (D127), for the next run's workers.
@@ -1598,6 +1629,16 @@ export async function runProjectsOn(
     // workers, in one order per worker key (`planQueue`).
     const planned = planQueue(found, runRoot, keys, timings, options.fileOrder)
     queue = qualifyDuplicatePaths(planned.queue)
+    // D301: with history, the pool starts only the workers the predicted work needs (the in-band
+    // choice above came first, and is the policy's alone). A session's pool is its own and ramps;
+    // a pool of one worker has nothing to plan.
+    if (poolWorkers !== undefined && poolWorkers > 1) {
+      plannedCounts = plannedPerKey(
+        queue.map((entry) => ({ keyId: workerKeyId(entry.key), predictedMs: entry.predictedMs })),
+        (keyId) => startCostCache?.startCost(keyId),
+        poolWorkers,
+      )
+    }
 
     // Jest's order: the files are known, the setup runs, then the reporters hear the run start. A
     // project with no file to run has no setup (Jest's `allTests` only holds projects with tests).
@@ -2035,12 +2076,21 @@ function addQueueEntries(
     // the results cache the sequencer reads, else its time in the timings file (read only for a
     // shard), else none.
     const expectedMs = input.history?.durationMs ?? timings?.files[runPath]
+    // What the pool plans and grows by: a time from a partial run or a failed file is no file's
+    // whole time (D301).
+    const { history } = input
+    const usable =
+      history !== undefined && !history.failed && history.partial !== true
+        ? history.durationMs
+        : undefined
+    const predictedMs = usable ?? timings?.files[runPath]
     block.inputs.push(input)
     block.entries.set(entryKey(input), {
       member,
       file,
       key: keys.get(file.relativePath) ?? keyFor(member, project.isolation),
       timingsPath: runPath,
+      ...(predictedMs === undefined ? {} : { predictedMs }),
       info: {
         fileId: fileIdOf(member.identity, file.relativePath),
         path: file.relativePath,

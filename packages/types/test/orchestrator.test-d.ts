@@ -370,6 +370,11 @@ const fullHistory: FileHistory = {
   tier: 'realm',
   coverage: { 'a > b': ['f1'] },
 }
+// A run that ran only some of each file's tests (`-t`) marks its entries partial.
+expectTypeOf<FileHistory['partial']>().toEqualTypeOf<boolean | undefined>()
+const partialHistory: FileHistory = { ...plainHistory, partial: true }
+// @ts-expect-error the partial mark is a boolean
+const badPartial: FileHistory = { ...plainHistory, partial: 'yes' }
 // @ts-expect-error a learned tier is a tier
 const badTier: FileHistory = { ...plainHistory, tier: 'jail' }
 // @ts-expect-error exactOptionalPropertyTypes: leave the hash out, don't give it `undefined`
@@ -429,6 +434,7 @@ const undefinedTraceLimit: OrchestratorPolicy['stackTraceLimit'] = undefined
 export {
   bad,
   badCoverage,
+  badPartial,
   badPhase,
   badReason,
   badTerminate,
@@ -447,6 +453,7 @@ export {
   keyWithoutTier,
   noFrames,
   noLimit,
+  partialHistory,
   realmIntrinsics,
   sharesNot,
   textLimit,

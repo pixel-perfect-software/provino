@@ -22,6 +22,17 @@ import { connectWorker, type FileDone, type WorkerConnection } from './connect.t
 import { OrchestratorError } from './errors.ts'
 import { isRunSignal } from './exit-code.ts'
 import { sameWorkerKey, workerKeyId } from './key.ts'
+import {
+  type BusyWorker,
+  initialWorkers,
+  insertSorted,
+  keyStartCost,
+  medianSorted,
+  msUntilOutgrown,
+  outgrown,
+  shouldStartAnother,
+  startCostSample,
+} from './sizing.ts'
 import { describeExit } from './transport/shared.ts'
 
 /** After this many workers in a row fail to start, the pool starts no more (Track 9). */
@@ -53,6 +64,53 @@ export function defaultMaxWorkers(): number {
  * @public
  */
 export type PoolErrorKind = 'worker-lost' | 'other'
+
+/**
+ * How a pool sizes its worker count to the run's predicted work, with `maxWorkers` as the cap. A
+ * waiting file always gets a worker: a key with none alive or starting starts one.
+ *
+ * Per worker key, the pool starts workers up to the key's planned count (`planned`), or, with no
+ * plan, two (the ramp), then one more only when a file of the key waits and no worker of it is
+ * idle or starting, and either the waiting work per live worker is over the key's start cost (the
+ * ramp: the waiting files times the median time of the files that were not a worker's first, or,
+ * before one has ended, the longest such a file of the key has been running; a first file carries
+ * the worker's cold start, which its start cost holds), or the key's workers have outgrown their count: every one
+ * has been on its file longer than the start cost, or one file has run past its `expectedMs` by
+ * more than it. The pool checks that again when it would first hold, so long files can't stall it.
+ * The start cost is the one measured in this pool, else `startCost`'s.
+ * @public
+ */
+export interface PoolSizing {
+  /**
+   * The workers to start for the key whose `workerKeyId` is `keyId` before it grows, planned from
+   * the run's history; `undefined`: the key ramps. Asked whenever the pool decides, so a run may
+   * answer once its files are known. Capped by `maxWorkers`, which every key shares, and never
+   * below 1.
+   */
+  readonly planned?: (keyId: string) => number | undefined
+  /** What starting a worker of the key `keyId` cost on this machine before, in ms; `undefined`: unknown. */
+  readonly startCost?: (keyId: string) => number | undefined
+  /**
+   * Receives what starting a worker cost, in ms, once per worker, when its first file is done:
+   * from its spawn to its ready, plus how far that file ran over `FileRequest.expectedMs` (none
+   * when the file has no prediction). `request` is that first file. It must not throw; if it does,
+   * the error goes to `PoolDeps.onError`.
+   */
+  readonly onStartCost?: (ms: number, request: FileRequest) => void
+  /**
+   * The clock the pool sizes with, in ms: `performance.now` by default; a test's simulated clock.
+   * @internal
+   */
+  readonly now?: () => number
+  /**
+   * The timers its re-checks are set with: unref'd `setTimeout` by default; a test's simulated ones.
+   * @internal
+   */
+  readonly timers?: {
+    readonly set: (callback: () => void, ms: number) => unknown
+    readonly clear: (handle: unknown) => void
+  }
+}
 
 /**
  * What a pool needs from the run that owns it.
@@ -100,6 +158,12 @@ export interface PoolDeps {
    * deadline can lose or truncate it, so a hung exit stays an error. Default: no.
    */
   readonly exitWritesData?: () => boolean
+  /**
+   * Sizes the worker count to the work (`PoolSizing`). Without it, a worker is started for every
+   * waiting file while fewer than `maxWorkers` are alive. A transport that shares the process
+   * (inline) ignores it: it runs one worker, and measures nothing.
+   */
+  readonly sizing?: PoolSizing
   /** Aborting it behaves like `close`, and files that were running or waiting are `aborted`. */
   readonly signal?: AbortSignal
   /**
@@ -122,6 +186,13 @@ export interface FileRequest {
   /** What the worker must match to take the file. */
   readonly key: WorkerKey
   readonly job: FileJob
+  /**
+   * How long the file is predicted to take, in ms (its usable history, else the timings file): what
+   * a worker that takes it as its first file has its start cost measured against
+   * (`PoolSizing.onStartCost`), and what the pool's growth compares its running time with.
+   * Omitted: none.
+   */
+  readonly expectedMs?: number
   /** Called once a worker has taken the file, before the job is sent to it. */
   readonly onStart?: (workerId: number) => void | Promise<void>
   /** Receives each pack of the file's events, in order; the worker waits for it to settle. */
@@ -256,10 +327,21 @@ interface Slot {
   retireAfter: boolean
   /** The projects it booted as it started or was sent with a file, by identity. */
   readonly projects: Set<string>
+  /**
+   * Spawn to ready in ms, kept until its first file is done and its start cost is reported; none
+   * once reported, or when the pool sizes nothing.
+   */
+  readyMs: number | undefined
+  /** When it was sent its current file (the sizing clock); none while idle, or when the pool sizes nothing. */
+  busySince: number | undefined
+  /** Its current file's `FileRequest.expectedMs`. */
+  expectedMs: number | undefined
 }
 
 interface Waiter {
   readonly request: FileRequest
+  /** `workerKeyId(request.key)`, taken once: the pool counts and decides per key. */
+  readonly keyId: string
   readonly resolve: (outcome: PoolOutcome) => void
 }
 
@@ -359,6 +441,10 @@ export function workerExitOf(error: unknown): WorkerExit | undefined {
  * it collects garbage once and reports the heap it still holds. Both are decided once the file's outcome is known, so the worker is stopped in the background
  * and the next file goes to another one.
  *
+ * With `deps.sizing`, fewer than `maxWorkers` may start: a planned count per worker key, else a
+ * ramp from two, and either grows while the waiting work outweighs what starting a worker costs or
+ * the busy workers have outgrown their count (`PoolSizing`).
+ *
  * A file still running `fileTimeoutMs` after it was sent has its worker killed; its outcome is
  * `crashed` with `{ type: 'timeout', phase: 'file', limitMs }`. A bad `recycle` or `fileTimeoutMs` throws
  * `ORCH_BAD_OPTION`.
@@ -384,6 +470,27 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     Math.max(1, Math.floor(options.maxWorkers) || 1),
     factory.maxWorkers ?? Number.POSITIVE_INFINITY,
   )
+  // D301: the one place sizing is turned off for a transport that shares the process. Its worker
+  // is the only one there can be (an inline factory caps `maxWorkers` at 1), and its start costs
+  // nothing, so there is nothing to size or measure.
+  const sizing = sharesProcess ? undefined : deps.sizing
+  const now = sizing?.now ?? ((): number => performance.now())
+  const timers = sizing?.timers ?? {
+    set: (callback: () => void, ms: number): unknown => setTimeout(callback, ms).unref(),
+    clear: (handle: unknown): void => clearTimeout(handle as NodeJS.Timeout),
+  }
+  /**
+   * Per worker key id, the start costs this pool measured (`KeyStartCosts`, each list sorted) and
+   * their `keyStartCost`, worked out as a sample is added.
+   */
+  const startCosts = new Map<string, { whole: number[]; ready: number[]; ms: number | undefined }>()
+  /**
+   * The time of every file this pool measured but a worker's first, sorted: the ramp's median file
+   * time. A first file carries the worker's cold start, which its start cost already holds.
+   */
+  const fileTimes: number[] = []
+  /** Per worker key id, the re-check `pump` set when it held the key (`recheckLater`). */
+  const rechecks = new Map<string, unknown>()
 
   /**
    * What a worker is started with: the caller's init plus `recycleLimit`, so the worker collects
@@ -418,6 +525,23 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
 
   const slots = new Set<Slot>()
   const waiters: Waiter[] = []
+  /** How many of `waiters` each worker key id has: an entry only while it is above 0. */
+  const waitingByKey = new Map<string, number>()
+
+  function addWaiter(waiter: Waiter): void {
+    waiters.push(waiter)
+    waitingByKey.set(waiter.keyId, (waitingByKey.get(waiter.keyId) ?? 0) + 1)
+  }
+
+  /** Takes the waiter at `at` out of `waiters`. */
+  function takeWaiter(at: number): Waiter | undefined {
+    const [waiter] = waiters.splice(at, 1)
+    if (waiter === undefined) return undefined
+    const left = (waitingByKey.get(waiter.keyId) ?? 1) - 1
+    if (left > 0) waitingByKey.set(waiter.keyId, left)
+    else waitingByKey.delete(waiter.keyId)
+    return waiter
+  }
   const spawns = new Set<Promise<void>>()
   /** Every stop under way, so `close` waits for workers that exited before it was called too. */
   const stops = new Set<Promise<unknown>>()
@@ -518,6 +642,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   }
 
   function settleWaiters(outcome: PoolOutcome): void {
+    waitingByKey.clear()
     for (const waiter of waiters.splice(0)) waiter.resolve(outcome)
   }
 
@@ -530,6 +655,8 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
 
   function abort(): void {
     if (controller.signal.aborted) return
+    for (const handle of rechecks.values()) timers.clear(handle)
+    rechecks.clear()
     settleWaiters({ type: 'aborted' })
     // A worker running a file is killed at once; its `run` then rejects, which is `aborted`.
     for (const slot of slots) if (slot.state === 'busy') kill(slot, 'abort')
@@ -599,11 +726,19 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     else void cancelledSoon().then((cancelled) => cancelled || lost())
   }
 
+  /** The workers of `workerKey` that are alive and not being stopped or killed: the key's live ones. */
+  function* liveOf(workerKey: WorkerKey): Generator<Slot> {
+    for (const slot of slots) if (usable(slot) && sameWorkerKey(slot.key, workerKey)) yield slot
+  }
+
+  /** How many workers of the key `keyId` are still starting. */
+  function startingOf(keyId: string): number {
+    return keyStates.get(keyId)?.spawning ?? 0
+  }
+
   /** Whether a worker of `workerKey` is alive (and not being stopped) or still starting: one that may take its file. */
   function canServe(workerKey: WorkerKey): boolean {
-    if ((keyStates.get(workerKeyId(workerKey))?.spawning ?? 0) > 0) return true
-    for (const slot of slots) if (usable(slot) && sameWorkerKey(slot.key, workerKey)) return true
-    return false
+    return startingOf(workerKeyId(workerKey)) > 0 || liveOf(workerKey).next().done !== true
   }
 
   /**
@@ -613,8 +748,8 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
    */
   function idleFor(request: FileRequest): Slot | undefined {
     let other: Slot | undefined
-    for (const slot of slots) {
-      if (slot.state !== 'idle' || !usable(slot) || !sameWorkerKey(slot.key, request.key)) continue
+    for (const slot of liveOf(request.key)) {
+      if (slot.state !== 'idle') continue
       const project = request.job.project
       if (project === undefined || slot.projects.has(project)) return slot
       other ??= slot
@@ -637,31 +772,47 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   /** Gives waiting files to idle workers, starts workers for the rest while there is room. */
   function pump(): void {
     if (controller.signal.aborted) return
+    /** The keys `startsNow` said no to in this pass: their later files wait too. */
+    let holding: Set<string> | undefined
     // Too many starts of a key failed in a row. Its files left fail only once no worker of that key
     // is left that could run them; while one is alive or starting, they wait for it. Other keys'
     // files are never touched.
     if (failedKeys > 0) {
-      for (const waiter of [...waiters]) {
+      for (let at = 0; at < waiters.length; ) {
+        const waiter = waiters[at] as Waiter
         const gaveUp = exhausted(waiter.request.key)
         if (gaveUp !== undefined && !canServe(waiter.request.key)) {
-          waiters.splice(waiters.indexOf(waiter), 1)
+          takeWaiter(at)
           waiter.resolve(startFailed(gaveUp))
-        }
+        } else at++
       }
     }
     for (let at = 0; at < waiters.length; ) {
       const waiter = waiters[at]
       if (waiter === undefined) break
+      if (holding?.has(waiter.keyId) === true) {
+        // Its key has no idle worker and starts none in this pass.
+        at++
+        continue
+      }
       const waiterKey = waiter.request.key
       const idle = idleFor(waiter.request)
       if (idle !== undefined) {
-        waiters.splice(at, 1)
+        takeWaiter(at)
         void execute(idle, waiter)
       } else if (failedKeys > 0 && exhausted(waiterKey) !== undefined) {
         // Waits for its own key's worker that is still alive; the files behind it go on.
         at++
       } else if (slots.size + spawning < maxWorkers) {
-        waiters.splice(at, 1)
+        if (!startsNow(waiter)) {
+          // The workers of its key will take it; the files of other keys behind it go on.
+          holding ??= new Set()
+          holding.add(waiter.keyId)
+          if (holding.size === waitingByKey.size) break
+          at++
+          continue
+        }
+        takeWaiter(at)
         const spawn = spawnFor(waiter)
         spawns.add(spawn)
         void spawn.finally(() => spawns.delete(spawn))
@@ -678,12 +829,114 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     }
   }
 
+  /** The key's planned count (`PoolSizing.planned`) within `maxWorkers` and at least 1, or `undefined`: it ramps. */
+  function plannedFor(keyId: string): number | undefined {
+    const planned = sizing?.planned?.(keyId)
+    if (planned === undefined || !Number.isFinite(planned)) return undefined
+    return Math.min(maxWorkers, Math.max(1, Math.floor(planned)))
+  }
+
+  /** The key's start cost: measured in this pool, else the one recorded before, else unknown (infinite). */
+  function startCostFor(keyId: string): number {
+    return startCosts.get(keyId)?.ms ?? sizing?.startCost?.(keyId) ?? Number.POSITIVE_INFINITY
+  }
+
+  /**
+   * Whether a worker is started for `waiter`'s file now, there being room under `maxWorkers` and
+   * no idle worker of its key (`PoolSizing`): always without sizing, and for a key with none alive
+   * or starting; below the key's plan (else `initialWorkers`); and past it only with none of the key
+   * starting, when `shouldStartAnother` (no plan) or `outgrown` says so. A no sets a re-check for
+   * the moment `outgrown` would say yes.
+   */
+  function startsNow(waiter: Waiter): boolean {
+    if (sizing === undefined) return true
+    const { keyId } = waiter
+    const starting = startingOf(keyId)
+    const at = now()
+    let live = 0
+    const busy: BusyWorker[] = []
+    /** The longest a worker past its first file has been on its current one. */
+    let warmLongest = 0
+    for (const slot of liveOf(waiter.request.key)) {
+      live++
+      if (slot.busySince === undefined) continue
+      const elapsedMs = at - slot.busySince
+      busy.push({ elapsedMs, expectedMs: slot.expectedMs })
+      if (slot.readyMs === undefined) warmLongest = Math.max(warmLongest, elapsedMs)
+    }
+    if (live + starting === 0) return true
+    const waiting = waitingByKey.get(keyId) ?? 0
+    const planned = plannedFor(keyId)
+    const before = planned ?? initialWorkers(waiting + live + starting, maxWorkers)
+    if (live + starting < before) return true
+    if (starting > 0) return false
+    const startCostMs = startCostFor(keyId)
+    if (planned === undefined) {
+      // Before a file other than a worker's first has ended, a file is taken to last at least as
+      // long as the one of its key a worker past its first file has been on longest.
+      const fileMs = medianSorted(fileTimes) ?? warmLongest
+      if (shouldStartAnother({ live, backlogMs: waiting * fileMs, startCostMs })) return true
+    }
+    if (outgrown(busy, startCostMs)) return true
+    recheckLater(keyId, msUntilOutgrown(busy, startCostMs))
+    return false
+  }
+
+  /** Asks `pump` again in `ms` for the key `keyId` (one re-check per key, the latest wins). */
+  function recheckLater(keyId: string, ms: number | undefined): void {
+    const set = rechecks.get(keyId)
+    if (set !== undefined) timers.clear(set)
+    if (ms === undefined) {
+      rechecks.delete(keyId)
+      return
+    }
+    rechecks.set(
+      keyId,
+      timers.set(() => {
+        rechecks.delete(keyId)
+        pump()
+      }, ms),
+    )
+  }
+
+  /** Adds a start cost sample of the kind `kind` for the key `keyId`, and works out its cost again. */
+  function addStartCost(keyId: string, kind: 'whole' | 'ready', ms: number): void {
+    let costs = startCosts.get(keyId)
+    if (costs === undefined) {
+      costs = { whole: [], ready: [], ms: undefined }
+      startCosts.set(keyId, costs)
+    }
+    insertSorted(costs[kind], ms)
+    costs.ms = keyStartCost(costs)
+  }
+
+  /**
+   * A file `slot` finished in `ms`: the worker's first gives its start cost (`startCostSample`,
+   * reported), any other is kept for the ramp's median file time.
+   */
+  function measured(slot: Slot, waiter: Waiter, ms: number): void {
+    if (sizing === undefined) return
+    const { readyMs } = slot
+    if (readyMs === undefined) {
+      insertSorted(fileTimes, ms)
+      return
+    }
+    slot.readyMs = undefined
+    const cost = startCostSample(readyMs, ms, waiter.request.expectedMs)
+    addStartCost(waiter.keyId, 'whole', cost)
+    try {
+      sizing.onStartCost?.(cost, waiter.request)
+    } catch (error) {
+      report(error, 'other', slot.id)
+    }
+  }
+
   async function spawnFor(waiter: Waiter): Promise<void> {
     spawning++
     const workerId = nextWorkerId++
     const workerNumber = takeNumber()
     const { key } = waiter.request
-    const keyId = workerKeyId(key)
+    const { keyId } = waiter
     const state = keyStates.get(keyId) ?? { spawning: 0 }
     keyStates.set(keyId, state)
     state.spawning++
@@ -703,7 +956,10 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     let slot: Slot
     try {
       const init = initOf(key, workerId, workerNumber, waiter.request.job.project)
+      const spawnedAt = now()
       const transport = await factory.create(init, controller.signal)
+      const readyMs = sizing === undefined ? undefined : Math.max(0, now() - spawnedAt)
+      if (readyMs !== undefined) addStartCost(keyId, 'ready', readyMs)
       const connection = connectWorker(transport, {
         methods: deps.methods,
         onEvents: (events) =>
@@ -734,6 +990,9 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
         files: 0,
         retireAfter: retireOnStart.delete(workerId),
         projects: new Set(startingProjects(waiter.request)),
+        readyMs,
+        busySince: undefined,
+        expectedMs: undefined,
       }
       transport.onExit((exit) => {
         slot.exit = exit
@@ -773,7 +1032,13 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       waiter.resolve({ type: 'aborted' })
       if (slot.retireAfter) retire(slot)
       else pump()
-    } else await execute(slot, waiter)
+    } else {
+      const running = execute(slot, waiter)
+      // Ready, and busy with its file: the sizing asks again, now that this key's start cost is
+      // known and a file may have run long enough to call for another worker.
+      if (sizing !== undefined) pump()
+      await running
+    }
   }
 
   /**
@@ -841,8 +1106,17 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     }
     slot.state = 'busy'
     slot.route.handler = request.onEvents
+    if (sizing !== undefined) {
+      slot.busySince = now()
+      slot.expectedMs = request.expectedMs
+    }
     try {
       const done = await send(slot, request, project)
+      const sentAt = slot.busySince
+      slot.busySince = undefined
+      if (typeof done !== 'string' && sentAt !== undefined) {
+        measured(slot, waiter, Math.max(0, now() - sentAt))
+      }
       if (done === 'forced') {
         waiter.resolve({ type: 'aborted' })
         return
@@ -871,6 +1145,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       } else pump()
       waiter.resolve({ type: 'done', workerId: slot.id, done })
     } catch (error) {
+      slot.busySince = undefined
       const exit = workerExitOf(error)
       // A worker that died of SIGINT, SIGTERM or SIGHUP as the run is being cancelled (one signal
       // to the whole process group): the run's own signal may come a moment after the exit.
@@ -901,7 +1176,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     run(request) {
       if (controller.signal.aborted || cancelled) return Promise.resolve({ type: 'aborted' })
       return new Promise<PoolOutcome>((resolve) => {
-        waiters.push({ request, resolve })
+        addWaiter({ request, keyId: workerKeyId(request.key), resolve })
         pump()
       })
     },

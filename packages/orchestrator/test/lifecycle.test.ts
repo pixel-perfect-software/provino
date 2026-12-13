@@ -373,6 +373,8 @@ describe('signals', () => {
         externals: () => new Map(),
         learnExternals: () => {},
         forgetExternals: () => {},
+        startCost: () => undefined,
+        recordStartCost: () => {},
         write: async () => controller.abort(reason),
       }
       const summary = await runProject(project, {
