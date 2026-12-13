@@ -506,19 +506,45 @@ export const RULE_FUNCTIONS: readonly string[] = [
 export const COORDINATOR_FILE: RegExp = /^(?:provino\/src\/cli\.ts|cli\.js)$/
 
 /**
- * The worker's bootstrap file, which a worker's profile has a frame of.
+ * The worker's bootstrap file, which a forked or threaded worker's profile has a frame of.
  * @public
  */
 export const BOOTSTRAP_FILE: RegExp =
   /^(?:orchestrator\/src\/worker\/bootstrap\.ts|worker\/bootstrap\.js)$/
 
 /**
+ * The worker side's own files, which a worker's profile has a frame of: the bootstrap a forked or
+ * threaded worker starts from, and the worker entry with the runtime it holds. A run in band (an
+ * `inline` pool, or `provino jest` running its files in band) imports the entry straight into the
+ * coordinator's process, so its profile has no bootstrap frame, only these.
+ * @public
+ */
+export const WORKER_FILE: RegExp =
+  /^(?:orchestrator\/src\/worker\/.+\.ts|worker\/(?:bootstrap|main)\.js)$/
+
+// The coordinator's own code, where its `runFile` (the run's dispatch of one file to a worker) is:
+// a source file of the orchestrator outside `worker/`, or the built chunk that holds them.
+const COORDINATOR_CODE = /^(?:orchestrator\/src\/(?!worker\/)|coordinator\.js$)/
+
+/**
  * Whether a frame is the worker runtime running a test file (`runFile`): the end of a worker's
- * start.
+ * start. The coordinator's `runFile`, which an in-band process holds beside the worker's, is not.
  * @public
  */
 export function isFileRun(frame: CpuFrame, roots: PhaseRoots): boolean {
-  return ownedOf(frame, roots)?.fn === FILE_RUN_FUNCTION
+  const owned = ownedOf(frame, roots)
+  if (owned?.fn !== FILE_RUN_FUNCTION) return false
+  return !COORDINATOR_CODE.test(owned.where)
+}
+
+/**
+ * Whether a frame is one of the worker side's own files (`WORKER_FILE`): what tells a worker's
+ * start in a process that also holds the coordinator.
+ * @public
+ */
+export function isWorkerFrame(frame: CpuFrame, roots: PhaseRoots): boolean {
+  const owned = ownedOf(frame, roots)
+  return owned !== undefined && WORKER_FILE.test(owned.where)
 }
 
 /**

@@ -57,6 +57,7 @@ const CALL: Spec = ['provinoUserCall', 'packages/core/src/executor/user-call.ts'
 const USER: Spec = ['body', 'packages/bench/.suites/app-2/native/tests/a.test.js']
 const IDLE: Spec = ['(idle)', '']
 const RUN_PROJECT: Spec = ['runProject', 'packages/orchestrator/src/run.ts']
+const IDLE_PATH: readonly Spec[] = [IDLE]
 
 const coordinator = (): CpuProfile =>
   fake({
@@ -101,6 +102,11 @@ test('a process is a coordinator, a worker, both, or neither, by the files in it
   expect(roleOf(worker(), ROOTS)).toBe('worker')
   expect(
     roleOf(fake({ source: 'x', start: 0, end: 1, paths: [[CLI, BOOT]], samples: [] }), ROOTS),
+  ).toBe('inline')
+  // In band, the coordinator imports the worker entry itself: there is no bootstrap frame.
+  const entry: Spec = ['main', 'packages/orchestrator/src/worker/main.ts']
+  expect(
+    roleOf(fake({ source: 'x', start: 0, end: 1, paths: [[CLI], [entry]], samples: [] }), ROOTS),
   ).toBe('inline')
   expect(roleOf(fake({ source: 'x', start: 0, end: 1, paths: [[USER]], samples: [] }), ROOTS)).toBe(
     'other',
@@ -379,5 +385,100 @@ describe('module evaluation, by the package the runner entered', () => {
       summarizeProfiles([profile], facts, 10, { ...meta, roots: undefined, evaluation: undefined })
         .evaluation,
     ).toBeUndefined()
+  })
+})
+
+describe('a packed run in band (provino jest with --maxWorkers 1)', () => {
+  // One process: the bin's `cli.js` runs the coordinator (`coordinator.js`), whose inline pool
+  // imports `worker/main.js` itself, with no `worker/bootstrap.js`. The coordinator's own
+  // `runFile` (its dispatch of a file) comes before the worker has started.
+  const BUILT_ROOTS: PhaseRoots = { kind: 'built', root: '/repo/dist' }
+  const at = (fn: string, chunk: string): Spec => [fn, `dist/${chunk}`]
+  const CLI_MAIN = at('main', 'cli.js')
+  const inBand = (): CpuProfile =>
+    fake({
+      source: 'in-band.cpuprofile',
+      start: 0,
+      end: 9000,
+      paths: [
+        [CLI_MAIN, at('runProject', 'coordinator.js')],
+        [CLI_MAIN, at('runFile$1', 'coordinator.js')],
+        [at('startWorker', 'worker/main.js')],
+        [
+          at('runFile', 'worker/main.js'),
+          at('run', 'loading.js'),
+          ['', 'node_modules/react/index.js'],
+        ],
+        [at('runFile', 'worker/main.js'), at('provinoUserCall', 'shared.js'), USER],
+        [at('onFileDone', 'coordinator.js')],
+        IDLE_PATH,
+      ],
+      samples: [
+        [0, 1000],
+        [0, 1000],
+        [1, 1000],
+        [2, 1000],
+        [3, 1000],
+        [3, 1000],
+        [4, 1000],
+        [5, 1000],
+        [6, 1000],
+      ],
+    })
+  const inBandMeta: ProfileMeta = { ...meta, bin: 'packed', roots: BUILT_ROOTS }
+
+  test('its one process is the in-band role, and its worker phases are filled', () => {
+    expect(roleOf(inBand(), BUILT_ROOTS)).toBe('inline')
+    const summary = summarizeProfiles([inBand()], facts, 9, inBandMeta)
+    expect(summary.workers).toBe(1)
+    const phases = summary.workerPhases.map((row) => row.phase)
+    expect(phases).toContain('worker-start')
+    expect(phases).toContain('module-evaluate')
+    expect(phases).toContain('test-bodies')
+    // The process's start before its worker's is the coordinator's, and is no worker start.
+    expect(summary.coordinatorPhases.map((row) => row.phase)).toEqual(['coordinator'])
+    expect(summary.coordinatorPhases[0]?.totalMs).toBe(3)
+    expect(summary.workerPhases.find((row) => row.phase === 'worker-start')?.totalMs).toBe(1)
+    const [process] = summary.processes
+    expect(process).toMatchObject({ role: 'inline', bootToFirstFileMs: 1, startOffsetMs: 4 })
+    expect(summary.offsetsValid).toBe(true)
+  })
+
+  test("the worker graph's cold import, which has no worker frame, counts to the coordinator", () => {
+    // `loading.js` is evaluated by the entry's static imports, before `worker/main.js`'s body.
+    const early = fake({
+      source: 'early.cpuprofile',
+      start: 0,
+      end: 5000,
+      paths: [
+        [CLI_MAIN, at('runProject', 'coordinator.js')],
+        [at('run', 'loading.js')],
+        [at('startWorker', 'worker/main.js')],
+        [at('runFile', 'worker/main.js'), at('provinoUserCall', 'shared.js'), USER],
+      ],
+      samples: [
+        [0, 1000],
+        [1, 1000],
+        [2, 1000],
+        [3, 1000],
+      ],
+    })
+    const summary = summarizeProfiles([early], facts, 5, inBandMeta)
+    const coordinatorMs = summary.coordinatorPhases.reduce((sum, row) => sum + row.totalMs, 0)
+    expect(coordinatorMs).toBe(2)
+    expect(summary.workerPhases.find((row) => row.phase === 'worker-start')?.totalMs).toBe(1)
+    expect(summary.processes[0]).toMatchObject({ bootToFirstFileMs: 1, startOffsetMs: 3 })
+  })
+
+  test("its module evaluation is the worker's, over the CPU of every sample in the process", () => {
+    const summary = summarizeProfiles([inBand()], facts, 9, inBandMeta)
+    expect(summary.evaluation?.byPackage).toEqual([{ name: 'react', ms: 2 }])
+    const cpu = (rows: readonly { phase: string; totalMs: number }[]) =>
+      rows.filter((row) => row.phase !== 'idle').reduce((sum, row) => sum + row.totalMs, 0)
+    // The header's denominator: every process's CPU, idle left out; here, one process.
+    expect(summary.evaluation?.cpuMs).toBe(
+      cpu(summary.workerPhases) + cpu(summary.coordinatorPhases),
+    )
+    expect(summary.evaluation?.share).toBe(2 / (summary.evaluation?.cpuMs ?? 0))
   })
 })

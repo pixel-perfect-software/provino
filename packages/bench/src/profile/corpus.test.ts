@@ -175,11 +175,21 @@ async function setUp(
   return { dir, cwd, jestCache, runDir, dist, corpus, runs, stdout, stderr, io, deps }
 }
 
+// A frame in the packed dist, and one in the held tree.
+function specsFor(
+  dist: string,
+  tree: string,
+): { at: (fn: string, file: string) => Spec; inTree: (fn: string, file: string) => Spec } {
+  return {
+    at: (fn, file) => [fn, `${dist.slice(1)}/${file}`],
+    inTree: (fn, file) => [fn, `${tree.slice(1)}/${file}`],
+  }
+}
+
 // Provino's coordinator and one worker, in the packed dist: the worker's file run evaluates the
 // tree's `react` through the loader, links, and runs a test body.
 function provinoProfiles(dist: string, tree: string): readonly string[] {
-  const at = (fn: string, file: string): Spec => [fn, `${dist.slice(1)}/${file}`]
-  const inTree = (fn: string, file: string): Spec => [fn, `${tree.slice(1)}/${file}`]
+  const { at, inTree } = specsFor(dist, tree)
   const coordinator = fakeProfileText({
     source: 'c',
     root: '',
@@ -210,9 +220,38 @@ function provinoProfiles(dist: string, tree: string): readonly string[] {
   return [coordinator, worker]
 }
 
+// `provino jest --maxWorkers 1` in the packed dist: the files run in band, in the bin's own process.
+// Its inline pool imports `worker/main.js` itself, so the one profile has no `worker/bootstrap.js`.
+function provinoInBandProfiles(dist: string, tree: string): readonly string[] {
+  const { at, inTree } = specsFor(dist, tree)
+  const main = at('main', 'cli.js')
+  const runFile = at('runFile', 'worker/main.js')
+  return [
+    fakeProfileText({
+      source: 'p',
+      root: '',
+      start: 0,
+      end: 6000,
+      paths: [
+        [main, at('runProject', 'coordinator.js')],
+        [at('startWorker', 'worker/main.js')],
+        [runFile, at('run', 'loading.js'), inTree('', 'node_modules/react/index.js')],
+        [runFile, at('provinoUserCall', 'shared.js'), inTree('body', 'a.test.js')],
+      ],
+      samples: [
+        [0, 1000],
+        [1, 1000],
+        [2, 1000],
+        [2, 1000],
+        [3, 1000],
+      ],
+    }),
+  ]
+}
+
 // Jest in band: jest-runtime evaluates mobx; jest-circus runs a test body.
 function jestProfiles(_dist: string, tree: string): readonly string[] {
-  const inTree = (fn: string, file: string): Spec => [fn, `${tree.slice(1)}/${file}`]
+  const { inTree } = specsFor(_dist, tree)
   return [
     fakeProfileText({
       source: 'j',
@@ -333,6 +372,43 @@ describe('profile of an R6 corpus subject', () => {
     expect(summary.evaluation?.byPackage).toEqual([{ name: 'mobx', ms: 2 }])
     expect(summary.evaluation?.cpuMs).toBe(3)
     expect(summary.workerPhases).toEqual([])
+  })
+
+  test('provino with --maxWorkers 1: its one in-band process is read as the worker it also is', async (t) => {
+    const bench = await setUp(t, { profiles: provinoInBandProfiles })
+    const out = join(bench.dir, 'out')
+    const code = await profileCorpusCommand(
+      command('provino', out, { maxWorkers: 1 }),
+      bench.io,
+      bench.deps,
+    )
+    expect(code, bench.stderr.join('\n')).toBe(0)
+    expect(bench.runs[1]?.argv).toContain('--maxWorkers=1')
+    const summary = JSON.parse(await readFile(join(out, 'summary.json'), 'utf8')) as ProfileSummary
+    expect(summary.pool).toBe('--maxWorkers=1')
+    expect(summary.workers).toBe(1)
+    expect(summary.processes.map((process) => process.role)).toEqual(['inline'])
+    const phases = summary.workerPhases.map((row) => row.phase)
+    expect(phases).toContain('module-evaluate')
+    expect(phases).toContain('test-bodies')
+    expect(summary.coordinatorPhases.map((row) => row.phase)).toEqual(['coordinator'])
+    expect(summary.evaluation?.byPackage).toEqual([{ name: 'react', ms: 2 }])
+    // The same denominator as a forked run's: every sample of every process, idle left out.
+    expect(summary.evaluation?.cpuMs).toBe(5)
+  })
+
+  test('provino: a forked run whose workers wrote no profile is still refused', async (t) => {
+    const bench = await setUp(t, {
+      profiles: (dist, tree) => provinoProfiles(dist, tree).slice(0, 1),
+    })
+    const out = join(bench.dir, 'out')
+    const error = await profileCorpusCommand(command('provino', out), bench.io, bench.deps).catch(
+      (cause: unknown) => cause,
+    )
+    expect(error).toBeInstanceOf(BenchError)
+    expect((error as BenchError).message).toMatch(
+      /the run wrote no worker profile \(1 profile files\)/,
+    )
   })
 
   test('a run that wrote no profile is refused, and the tree is still released and its profile directory removed', async (t) => {
