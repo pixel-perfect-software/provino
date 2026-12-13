@@ -82,8 +82,11 @@ export function initialWorkers(files: number, maxWorkers: number): number {
   return Math.max(0, Math.min(files, RAMP_START, Math.floor(maxWorkers)))
 }
 
-/** The median of a non-empty list of numbers. */
-function median(values: readonly number[]): number {
+/**
+ * The median of a non-empty list of numbers.
+ * @internal
+ */
+export function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b)
   const middle = sorted.length >> 1
   const high = sorted[middle] as number

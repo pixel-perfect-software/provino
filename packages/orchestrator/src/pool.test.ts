@@ -79,6 +79,12 @@ function fake(
     readonly kind?: PoolKind
     /** The factory's `sharesProcess`: its workers run in this process, so a kill can't end one. */
     readonly sharesProcess?: boolean
+    /** A fake clock (ms) that `create` and each finished file move on, for the pool's `sizing.now`. */
+    readonly clock?: { t: number }
+    /** How far `create` moves `clock`: what starting a worker costs. */
+    readonly createCostMs?: number
+    /** How far each finished file moves `clock`, by its name. */
+    readonly fileMs?: (file: string) => number
   } = {},
 ): Fake {
   const started: number[] = []
@@ -97,6 +103,7 @@ function fake(
     async create(init: WorkerInit, signal?: AbortSignal): Promise<Transport> {
       attempts++
       inits.push(init)
+      if (extra.clock !== undefined) extra.clock.t += extra.createCostMs ?? 0
       if (extra.createMs !== undefined) {
         await new Promise<void>((resolve, reject) => {
           const timer = setTimeout(resolve, extra.createMs)
@@ -163,6 +170,7 @@ function fake(
             }
             running--
             current = undefined
+            if (extra.clock !== undefined) extra.clock.t += extra.fileMs?.(job.file) ?? 0
             if (behaviour === 'idle-console') {
               setImmediate(() => emit({ t: 'pack', pack: 0, events: [consoleEvent(job.file)] }))
             }
@@ -908,6 +916,119 @@ describe('createPool', () => {
     // Infinity switches the memory check off; 0 is "after every file".
     createPool({ ...options(1), recycle: { memoryLimitBytes: Number.POSITIVE_INFINITY } }, deps(f))
     createPool({ ...options(1), recycle: { memoryLimitBytes: 0 } }, deps(f))
+  })
+})
+
+describe('sizing the pool to the work (D301)', () => {
+  /** `count` file names, `f1` to `f<count>`. */
+  const files = (count: number): string[] => Array.from({ length: count }, (_, i) => `f${i + 1}`)
+
+  it('with a planned count starts that many workers and no more, however many files wait', async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(8), deps(f, { sizing: { planned: () => 3 } }))
+    const outcomes = await runAll(pool, files(20))
+    assert.ok(outcomes.every((o) => o.type === 'done'))
+    assert.equal(f.started.length, 3)
+    assert.equal(f.peak(), 3)
+  })
+
+  it('keeps maxWorkers as the cap over a planned count above it', async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(4), deps(f, { sizing: { planned: () => 10 } }))
+    await runAll(pool, files(20))
+    assert.equal(f.started.length, 4)
+  })
+
+  it('starts one worker for a planned count below 1: a waiting file always gets a worker', async () => {
+    const f = fake(() => 'ok')
+    const pool = createPool(options(8), deps(f, { sizing: { planned: () => 0 } }))
+    const outcomes = await runAll(pool, files(5))
+    assert.ok(outcomes.every((o) => o.type === 'done'))
+    assert.deepEqual(f.started, [1])
+  })
+
+  it('ramps from 2 with no planned count, and adds none while the backlog is under the start cost', async () => {
+    const clock = { t: 0 }
+    const f = fake(() => 'ok', undefined, { clock, createCostMs: 1000, fileMs: () => 10 })
+    const pool = createPool(options(8), deps(f, { sizing: { now: () => clock.t } }))
+    const outcomes = await runAll(pool, files(20))
+    assert.ok(outcomes.every((o) => o.type === 'done'))
+    assert.deepEqual(f.started, [1, 2])
+  })
+
+  it('grows the ramp past 2 while the backlog per worker is over the start cost, up to maxWorkers', async () => {
+    const clock = { t: 0 }
+    const f = fake(() => 'ok', undefined, { clock, createCostMs: 1, fileMs: () => 100 })
+    const pool = createPool(options(8), deps(f, { sizing: { now: () => clock.t } }))
+    const outcomes = await runAll(pool, files(40))
+    assert.ok(outcomes.every((o) => o.type === 'done'))
+    assert.ok(f.started.length > 2, `${f.started.length} workers started`)
+    assert.ok(f.peak() <= 8)
+  })
+
+  it('caps the ramp at maxWorkers', async () => {
+    const clock = { t: 0 }
+    const f = fake(() => 'ok', undefined, { clock, createCostMs: 1, fileMs: () => 100 })
+    const pool = createPool(options(3), deps(f, { sizing: { now: () => clock.t } }))
+    await runAll(pool, files(40))
+    assert.equal(f.started.length, 3)
+    assert.equal(f.peak(), 3)
+  })
+
+  it('never leaves a file waiting: a key whose workers all retire gets a new one, however costly', async () => {
+    const clock = { t: 0 }
+    const f = fake(() => 'ok', undefined, { clock, createCostMs: 1_000_000, fileMs: () => 1 })
+    const pool = createPool(
+      options(8, undefined, { recycle: { maxFilesPerWorker: 1 } }),
+      deps(f, { sizing: { now: () => clock.t } }),
+    )
+    const outcomes = await runAll(pool, files(6))
+    assert.ok(outcomes.every((o) => o.type === 'done'))
+    assert.equal(f.started.length, 6)
+  })
+
+  it('reports a start cost once per worker: spawn to ready plus its first file over that file’s history', async () => {
+    const clock = { t: 0 }
+    const f = fake(() => 'ok', undefined, { clock, createCostMs: 100, fileMs: () => 50 })
+    const costs: { ms: number; file: string }[] = []
+    const pool = createPool(
+      options(1),
+      deps(f, {
+        sizing: {
+          now: () => clock.t,
+          onStartCost: (ms, req) => costs.push({ ms, file: req.job.file }),
+        },
+      }),
+    )
+    await Promise.all([pool.run(request('a', { expectedMs: 10 })), pool.run(request('b'))])
+    await pool.close()
+    assert.deepEqual(costs, [{ ms: 140, file: 'a' }])
+  })
+
+  it('reports spawn to ready alone for a first file with no history', async () => {
+    const clock = { t: 0 }
+    const f = fake(() => 'ok', undefined, { clock, createCostMs: 100, fileMs: () => 50 })
+    const costs: number[] = []
+    const pool = createPool(
+      options(1),
+      deps(f, { sizing: { now: () => clock.t, onStartCost: (ms) => costs.push(ms) } }),
+    )
+    await runAll(pool, ['a'])
+    assert.deepEqual(costs, [100])
+  })
+
+  it('sizes nothing and reports nothing for workers that share the process', async () => {
+    const clock = { t: 0 }
+    const f = fake(() => 'ok', undefined, { clock, createCostMs: 100, sharesProcess: true })
+    const costs: number[] = []
+    const pool = createPool(
+      options(1),
+      deps(f, {
+        sizing: { now: () => clock.t, planned: () => 1, onStartCost: (ms) => costs.push(ms) },
+      }),
+    )
+    await runAll(pool, ['a', 'b'])
+    assert.deepEqual(costs, [])
   })
 })
 
