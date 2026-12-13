@@ -63,14 +63,15 @@ export interface PoolDeps {
   readonly transport: (kind: PoolKind) => TransportFactory
   /**
    * The init a new worker of `key` is started with. `project` is the project of the file it is
-   * started for (`FileRequest.project`), when the request names one: the project the worker
-   * boots as it starts.
+   * started for (`FileJob.project`), when the job names one: the project the worker boots as it
+   * starts.
    */
   readonly init: (key: WorkerKey, workerId: number, project?: string) => WorkerInit
   /**
-   * The project a worker is sent with its first file of that project, when it serves several (a key
-   * at the `realm` tier names none): asked once per worker and project. Without it, a worker is
-   * never sent one.
+   * The project a worker is sent with its first file of that project (`FileJob.project`), when it
+   * serves several (a key at the `realm` tier names none): asked once per worker and project, and
+   * ready to cross to a worker. A throw fails that file as a `start-failed` outcome and keeps the
+   * worker. Without it, a worker is never sent one.
    */
   readonly project?: (identity: string) => WorkerProject
   /** The coordinator methods every worker may call. */
@@ -121,11 +122,6 @@ export interface FileRequest {
   /** What the worker must match to take the file. */
   readonly key: WorkerKey
   readonly job: FileJob
-  /**
-   * The identity of the file's project. A worker that has not booted it yet is sent it with the
-   * file (`PoolDeps.project`), and an idle worker that has is preferred. Absent: the key's project.
-   */
-  readonly project?: string
   /** Called once a worker has taken the file, before the job is sent to it. */
   readonly onStart?: (workerId: number) => void | Promise<void>
   /** Receives each pack of the file's events, in order; the worker waits for it to settle. */
@@ -267,9 +263,12 @@ interface Waiter {
   readonly resolve: (outcome: PoolOutcome) => void
 }
 
-/** The project a worker boots as it starts, by identity: its init's, else its key's; none for neither. */
-function bootedProject(init: WorkerInit): string[] {
-  const identity = init.project ?? init.key.project
+/**
+ * The project a worker started for `request`'s file boots as it starts, and serves while it starts,
+ * by identity: the file's (`FileJob.project`), else its key's; none for neither.
+ */
+function startingProjects(request: FileRequest): string[] {
+  const identity = request.job.project ?? request.key.project
   return identity === undefined ? [] : [identity]
 }
 
@@ -616,7 +615,8 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     let other: Slot | undefined
     for (const slot of slots) {
       if (slot.state !== 'idle' || !usable(slot) || !sameWorkerKey(slot.key, request.key)) continue
-      if (request.project === undefined || slot.projects.has(request.project)) return slot
+      const project = request.job.project
+      if (project === undefined || slot.projects.has(project)) return slot
       other ??= slot
     }
     return other
@@ -624,30 +624,14 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
 
   /**
    * The project to send with `request`'s file to `slot`: none when the worker has it, or the pool
-   * sends none; `{ error }` (`ORCH_BAD_INIT`) when it can't cross to the worker.
+   * sends none. It throws what `PoolDeps.project` throws.
    */
-  function projectToSend(
-    slot: Slot,
-    request: FileRequest,
-  ): WorkerProject | { readonly error: OrchestratorError } | undefined {
-    const identity = request.project
+  function projectToSend(slot: Slot, request: FileRequest): WorkerProject | undefined {
+    const identity = request.job.project
     if (identity === undefined || slot.projects.has(identity) || deps.project === undefined) {
       return undefined
     }
-    const project = deps.project(identity)
-    try {
-      // What the link writes: a value it can't is the file's failure, never the worker's.
-      structuredClone(project)
-    } catch (cause) {
-      return {
-        error: new OrchestratorError(
-          'ORCH_BAD_INIT',
-          `The project ${JSON.stringify(identity)} can't be sent to worker ${slot.id}: ${cause instanceof Error ? cause.message : String(cause)}`,
-          { cause },
-        ),
-      }
-    }
-    return project
+    return deps.project(identity)
   }
 
   /** Gives waiting files to idle workers, starts workers for the rest while there is room. */
@@ -718,7 +702,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     const route: Slot['route'] = { handler: undefined }
     let slot: Slot
     try {
-      const init = initOf(key, workerId, workerNumber, waiter.request.project)
+      const init = initOf(key, workerId, workerNumber, waiter.request.job.project)
       const transport = await factory.create(init, controller.signal)
       const connection = connectWorker(transport, {
         methods: deps.methods,
@@ -749,7 +733,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
         killedFor: undefined,
         files: 0,
         retireAfter: retireOnStart.delete(workerId),
-        projects: new Set(bootedProject(init)),
+        projects: new Set(startingProjects(waiter.request)),
       }
       transport.onExit((exit) => {
         slot.exit = exit
@@ -846,10 +830,12 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   /** Runs the waiter's file on `slot` and resolves the waiter with how it ended. */
   async function execute(slot: Slot, waiter: Waiter): Promise<void> {
     const { request } = waiter
-    const project = projectToSend(slot, request)
-    if (project !== undefined && 'error' in project) {
+    let project: WorkerProject | undefined
+    try {
+      project = projectToSend(slot, request)
+    } catch (error) {
       // The file is never sent and the worker stays idle, for the next file.
-      waiter.resolve(startFailed({ workerId: slot.id, error: project.error }))
+      waiter.resolve(startFailed({ workerId: slot.id, error }))
       queueMicrotask(pump)
       return
     }
@@ -969,10 +955,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
         leaving.push(slot.gone)
       }
       for (const [workerId, waiter] of starting) {
-        const { key: startingKey, project } = waiter.request
-        const identity = project ?? startingKey.project
-        const booting = new Set(identity === undefined ? [] : [identity])
-        if (!which(startingKey, booting)) continue
+        if (!which(waiter.request.key, new Set(startingProjects(waiter.request)))) continue
         retireOnStart.add(workerId)
         const end = startEnds.get(workerId)
         if (end !== undefined) leaving.push(end.then((started) => started?.gone))

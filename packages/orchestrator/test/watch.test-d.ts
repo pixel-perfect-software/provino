@@ -79,7 +79,8 @@ void pool.retire((key) => key.isolation === 'none')
 void pool.retire((_key, projects) => projects.has('web'))
 // @ts-expect-error the projects are identities, not numbers
 void pool.retire((_key, projects: ReadonlySet<number>) => projects.size > 0)
-expectTypeOf<FileRequest['project']>().toEqualTypeOf<string | undefined>()
+// A file names its project on its job, the one identity the worker reads too.
+expectTypeOf<FileRequest['job']['project']>().toEqualTypeOf<string | undefined>()
 expectTypeOf<NonNullable<FileRequest['staleModules']>>().toEqualTypeOf<
   (workerId: number) => readonly string[]
 >()

@@ -142,7 +142,7 @@ function fake(
           jobs.push({
             workerId: init.workerId,
             job,
-            ...(message.project === undefined ? {} : { project: message.project.identity }),
+            ...(message.bootProject === undefined ? {} : { project: message.bootProject.identity }),
           })
           const behaviour = plan(job.file)
           if (behaviour === 'done-while-killed') {
@@ -1413,7 +1413,7 @@ describe('workers at the realm tier, which serve several projects', () => {
 
   function realmRequest(file: string, project: string, extra: Partial<FileRequest> = {}) {
     const job: FileJob = { file, fileId: `id:${file}` as TaskId, updateSnapshots: 'none', project }
-    return request(file, { key: realmKey, project, job, ...extra })
+    return request(file, { key: realmKey, job, ...extra })
   }
 
   /** Each worker's projects: the one it started with, then each sent with a file, in order. */
@@ -1517,16 +1517,16 @@ describe('workers at the realm tier, which serve several projects', () => {
     await pool.close()
   })
 
-  it("fails the file whose project can't cross to the worker, and keeps the worker", async () => {
+  it('fails the file whose project the run cannot give, and keeps the worker', async () => {
     const f = fake(() => 'ok')
+    const refused = new OrchestratorError('ORCH_BAD_INIT', 'no project b')
     const pool = createPool(
       options(1),
       realmDeps(f, {
-        project: (identity) => ({
-          identity,
-          config: { name: identity, unclonable: () => {} } as never,
-          provided: {},
-        }),
+        project: (identity) => {
+          if (identity === 'b') throw refused
+          return { identity, config: { name: identity } as never, provided: {} }
+        },
       }),
     )
     await pool.run(realmRequest('a1', 'a'))
@@ -1534,10 +1534,7 @@ describe('workers at the realm tier, which serve several projects', () => {
     const a2 = await pool.run(realmRequest('a2', 'a'))
     await pool.close()
     assert.equal(b1.type, 'start-failed')
-    assert.equal(
-      b1.type === 'start-failed' && (b1.error as OrchestratorError).code,
-      'ORCH_BAD_INIT',
-    )
+    assert.equal(b1.type === 'start-failed' && b1.error, refused)
     assert.equal(a2.type === 'done' && a2.workerId, 1)
     assert.deepEqual(f.started, [1])
   })

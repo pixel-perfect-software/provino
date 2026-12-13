@@ -37,6 +37,7 @@ import type {
   WorkerEvent,
   WorkerExit,
   WorkerKey,
+  WorkerProject,
 } from '@provino/types'
 import { affectedCachePaths } from './affected/index.ts'
 import { openRecordedGraph, type RecordedGraph } from './affected/recorded.ts'
@@ -997,6 +998,39 @@ export async function runProjectsOn(
     return member
   }
 
+  /** What a worker is sent for each project by identity, or why it can't be: checked once per run. */
+  const workerProjects = new Map<string, WorkerProject | OrchestratorError>()
+
+  /**
+   * What a worker that serves several projects is sent for the project `identity` with its first
+   * file of it (`PoolDeps.project`), checked once per run that the link can write it: one it can't
+   * throws `ORCH_BAD_INIT`, which fails that file and never the worker.
+   */
+  function workerProjectOf(identity: string): WorkerProject {
+    let found = workerProjects.get(identity)
+    if (found === undefined) {
+      const member = memberOf(identity)
+      const project: WorkerProject = {
+        identity,
+        config: member.project.config,
+        provided: member.provided,
+      }
+      try {
+        structuredClone(project)
+        found = project
+      } catch (cause) {
+        found = new OrchestratorError(
+          'ORCH_BAD_INIT',
+          `The project ${JSON.stringify(identity)} can't be sent to a worker: ${cause instanceof Error ? cause.message : String(cause)}`,
+          { cause },
+        )
+      }
+      workerProjects.set(identity, found)
+    }
+    if (found instanceof OrchestratorError) throw found
+    return found
+  }
+
   /** What the pool asks of this run: a worker's init, the coordinator methods, the run's signals. */
   function poolDeps(poolKind: PoolKind): RunPoolDeps {
     return {
@@ -1023,10 +1057,7 @@ export async function runProjectsOn(
             : {}),
         }
       },
-      project: (identity) => {
-        const member = memberOf(identity)
-        return { identity, config: member.project.config, provided: member.provided }
-      },
+      project: workerProjectOf,
       methods: {
         readTimings: (file) => {
           for (const member of members) {
@@ -1195,7 +1226,6 @@ export async function runProjectsOn(
     try {
       const polled = await pool.run({
         key: entry.key,
-        project: member.identity,
         job,
         onStart: async (workerId) => {
           takenBy = workerId
