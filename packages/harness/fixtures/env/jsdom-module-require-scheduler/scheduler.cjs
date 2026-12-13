@@ -10,7 +10,7 @@ function enqueueTask(task) {
       requireString = ('require' + Math.random()).slice(0, 7)
       enqueueTaskImpl = (module && module[requireString]).call(module, 'timers').setImmediate
     } catch (_error) {
-      enqueueTaskImpl = (callback) => {
+      enqueueTaskImpl = function (callback) {
         var channel = new MessageChannel()
         channel.port1.onmessage = callback
         channel.port2.postMessage(undefined)
