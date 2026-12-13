@@ -21,6 +21,7 @@ import {
   initFor,
   methods,
   RUNTIME_ENTRY,
+  runProjectJobs,
   runtimeConfig,
   runtimeJob,
   trackedProjects,
@@ -227,6 +228,50 @@ const NOTED_STATES = [
 const OWN_SLOTS = ['own', 'own', 'none']
 
 describe('an inline worker inside another worker’s process', () => {
+  it('sets the outer slots aside for an inner worker of two projects and puts each back as found', async () => {
+    const p = await project({
+      'a.test.js': "test('a', () => {})",
+      'b.test.js': "test('b', () => {})",
+    })
+    const environment = {
+      module: fixture('runtime-env.ts').href,
+      export: 'contextEnvironment',
+      options: {},
+    }
+    const a = {
+      identity: 'a',
+      config: runtimeConfig(p.dir, { name: 'a', environment }),
+      provided: {},
+    }
+    const b = {
+      identity: 'b',
+      config: runtimeConfig(p.dir, { name: 'b', environment }),
+      provided: {},
+    }
+    const jobOf = (config: SerializedProjectConfig, name: string): FileJob => ({
+      ...runtimeJob(config, p.path(name)),
+      project: config.name,
+    })
+    await withOuter(async (outer) => {
+      const run = await runProjectJobs({
+        projects: [a, b],
+        jobs: [
+          jobOf(a.config, 'a.test.js'),
+          jobOf(b.config, 'b.test.js'),
+          jobOf(a.config, 'a.test.js'),
+        ],
+      })
+      assert.deepEqual(run.exit, { type: 'exit', code: 0 })
+      assert.deepEqual(unhandledCodes(run.events), [])
+      assert.deepEqual(states(run.events), [
+        ['a', 'pass'],
+        ['b', 'pass'],
+        ['a', 'pass'],
+      ])
+      assertAsFound(outer, 'after the two-project worker stopped')
+    })
+  })
+
   for (const captureConsole of [false, true]) {
     it(`sets the outer slots, error listeners and console aside and puts each back as found${captureConsole ? ' (in band)' : ''}`, async () => {
       const p = await project({ 'a.test.js': NOTING })

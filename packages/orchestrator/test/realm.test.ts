@@ -2,15 +2,18 @@
 // which its environment makes (`fixtures/runtime-env.ts`'s `contextEnvironment`). The worker fixes the
 // tier once as it boots; the loader evaluates the file's modules in that context.
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { PROCESS_SLOTS } from '@provino/orchestrator/worker'
-import type { SerializedProjectConfig, WorkerEvent } from '@provino/types'
+import type { FileJob, SerializedProjectConfig, WorkerEvent, WorkerProject } from '@provino/types'
 import { afterAll, describe, it } from 'provino'
 import {
   eventsOf,
   fixture,
   runJobs,
+  runProjectJobs,
   runtimeConfig,
   runtimeJob,
   runtimePolicy,
@@ -444,5 +447,275 @@ describe('the realm tier', () => {
         ['immediate', trace.find((step) => step.startsWith('env:teardown'))],
       )
     })
+  })
+})
+
+describe('several projects in one worker at the realm tier', () => {
+  /** A project of the shared directory: its own setup file, globals, environment mark and serializer. */
+  function projectOf(
+    dir: string,
+    name: 'a' | 'b',
+    overrides: Partial<SerializedProjectConfig> = {},
+  ): WorkerProject {
+    const base = realmConfig(dir)
+    const config = realmConfig(dir, {
+      name,
+      setupFiles: [join(dir, `setup-${name}.js`)],
+      globalValues: { configValue: name },
+      environment: { ...realmEnvironmentRef(), options: { mark: name } },
+      // Only A's globals factory extends `expect`.
+      ...(name === 'a'
+        ? {
+            globals: {
+              module: fixture('runtime-globals.ts').href,
+              export: 'extendingGlobals',
+            } as SerializedProjectConfig['globals'],
+          }
+        : {}),
+      policy: {
+        ...base.policy,
+        snapshot: { ...base.policy.snapshot, serializers: [join(dir, `serializer-${name}.js`)] },
+        mock: {
+          ...base.policy.mock,
+          between: { ...base.policy.mock.between, clear: name === 'a' },
+        },
+      },
+      ...overrides,
+    })
+    return { identity: name, config, provided: {} }
+  }
+
+  /** Each project's files: what a file sees, pushed to the probe list. */
+  const files = (): Record<string, string> => {
+    const probe = (file: string) =>
+      [
+        'traceMockCleanup()',
+        `__realm.push({ file: '${file}', setup: globalThis.fromSetup, value: globalThis.configValue, env: globalThis.__envMark, extended: typeof expect('x').toBeFromFactory })`,
+        "test('t', () => {})",
+      ].join('\n')
+    return {
+      'setup-a.js': "globalThis.fromSetup = 'a'",
+      'setup-b.js': "globalThis.fromSetup = 'b'",
+      'serializer-a.js':
+        "__trace.push('serializer a')\nmodule.exports = { test: () => false, serialize: () => '' }",
+      'serializer-b.js':
+        "__trace.push('serializer b')\nmodule.exports = { test: () => false, serialize: () => '' }",
+      'a1.test.js': probe('a1'),
+      'b1.test.js': probe('b1'),
+      'a2.test.js': probe('a2'),
+      'b2.test.js': probe('b2'),
+    }
+  }
+
+  const jobOf = (project: WorkerProject, file: string): FileJob => ({
+    ...runtimeJob(project.config, file),
+    project: project.identity,
+  })
+
+  /** What the process holds that a worker installs process-wide, to compare before and after. */
+  const processState = () => ({
+    slots: PROCESS_SLOTS.map((key) => Reflect.getOwnPropertyDescriptor(globalThis, key)),
+    formatter: Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace'),
+    listeners: ['uncaughtException', 'unhandledRejection', 'rejectionHandled'].map((event) =>
+      process.rawListeners(event),
+    ),
+  })
+
+  it("gives each project's files only that project's setup, globals, environment, matchers, serializers and mock cleanup", async () => {
+    const p = await project(files())
+    const a = projectOf(p.dir, 'a')
+    const b = projectOf(p.dir, 'b')
+    const before = processState()
+    const probes: RealmProbe[] = []
+    const trace: string[] = []
+    Reflect.set(globalThis, '__realm', probes)
+    try {
+      const run = await runProjectJobs({
+        projects: [a, b],
+        trace,
+        jobs: [
+          jobOf(a, p.path('a1.test.js')),
+          jobOf(b, p.path('b1.test.js')),
+          jobOf(a, p.path('a2.test.js')),
+          jobOf(b, p.path('b2.test.js')),
+        ],
+      })
+      assert.deepEqual(failures(run.events), [])
+      assert.deepEqual(run.exit, { type: 'exit', code: 0 })
+    } finally {
+      Reflect.deleteProperty(globalThis, '__realm')
+    }
+    const own = (name: string) => ({
+      setup: name,
+      value: name,
+      env: name,
+      extended: name === 'a' ? 'function' : 'undefined',
+    })
+    assert.deepEqual(plain(probes), [
+      { file: 'a1', ...own('a') },
+      { file: 'b1', ...own('b') },
+      { file: 'a2', ...own('a') },
+      { file: 'b2', ...own('b') },
+    ])
+    assert.deepEqual(
+      trace.filter((step) => step.startsWith('serializer')),
+      ['serializer a', 'serializer b', 'serializer a', 'serializer b'],
+    )
+    const cleanups = trace.filter((step) => step.startsWith('mocks:between'))
+    assert.equal(cleanups.length, 4)
+    assert.equal(cleanups[0], cleanups[2])
+    assert.equal(cleanups[1], cleanups[3])
+    assert.match(cleanups[0] ?? '', /"clear":true/)
+    assert.match(cleanups[1] ?? '', /"clear":false/)
+    // Stopped, the worker leaves the slots, the stack formatter and the error listeners as found.
+    assert.deepEqual(processState(), before)
+  })
+
+  it('fails only the files of a project whose environment cannot load', async () => {
+    const p = await project(files())
+    const a = projectOf(p.dir, 'a')
+    const b = projectOf(p.dir, 'b', {
+      environment: {
+        module: fixture('runtime-env.ts').href,
+        export: 'notAnEnvironment',
+        options: {},
+      },
+    })
+    Reflect.set(globalThis, '__realm', [])
+    try {
+      const run = await runProjectJobs({
+        projects: [a, b],
+        trace: [],
+        jobs: [
+          jobOf(a, p.path('a1.test.js')),
+          jobOf(b, p.path('b1.test.js')),
+          jobOf(a, p.path('a2.test.js')),
+          jobOf(b, p.path('b2.test.js')),
+        ],
+      })
+      const passed = eventsOf(run.events, 'test-end').map((event) => event.result.state)
+      assert.deepEqual(passed, ['pass', 'pass'])
+      const errors = eventsOf(run.events, 'unhandled-error')
+      assert.deepEqual(
+        errors.map((event) => [event.ownerId, event.error.code]),
+        [
+          [jobOf(b, p.path('b1.test.js')).fileId, 'ORCH_BAD_ENVIRONMENT'],
+          [jobOf(b, p.path('b2.test.js')).fileId, 'ORCH_BAD_ENVIRONMENT'],
+        ],
+      )
+      assert.deepEqual(run.exit, { type: 'exit', code: 0 })
+    } finally {
+      Reflect.deleteProperty(globalThis, '__realm')
+    }
+  })
+
+  it("never charges an error that one project's leftover work throws to another project's test", async () => {
+    const p = await project({
+      ...files(),
+      // A's test leaves work behind that throws once B's test lets it go.
+      'a1.test.js': [
+        "test('a', () => {",
+        '  const gate = new Promise((resolve) => { __realm.release = resolve })',
+        "  gate.then(() => { setTimeout(() => { throw new Error('late from a') }) })",
+        '})',
+      ].join('\n'),
+      'b1.test.js': [
+        "test('b', async () => {",
+        '  __realm.release()',
+        '  await new Promise((resolve) => setTimeout(resolve))',
+        '  await new Promise((resolve) => setTimeout(resolve))',
+        '})',
+      ].join('\n'),
+    })
+    const a = projectOf(p.dir, 'a')
+    const b = projectOf(p.dir, 'b')
+    Reflect.set(globalThis, '__realm', {})
+    try {
+      const run = await runProjectJobs({
+        projects: [a, b],
+        trace: [],
+        jobs: [jobOf(a, p.path('a1.test.js')), jobOf(b, p.path('b1.test.js'))],
+      })
+      const ends = eventsOf(run.events, 'test-end')
+      assert.deepEqual(
+        ends.map((event) => event.result.state),
+        ['pass', 'pass'],
+      )
+      // The error was reported, never as B's test's.
+      const late = eventsOf(run.events, 'unhandled-error').filter(
+        (event) => event.error.message === 'late from a',
+      )
+      assert.equal(late.length, 1)
+      assert.notEqual(late[0]?.ownerId, ends[1]?.id)
+    } finally {
+      Reflect.deleteProperty(globalThis, '__realm')
+    }
+  })
+
+  it("drops a changed module from every project's loader", async () => {
+    const p = await project({
+      ...files(),
+      'value.js': "module.exports = 'old'",
+      'a1.test.js':
+        "__realm.push({ file: 'a1', value: require('./value.js') })\ntest('t', () => {})",
+      'b1.test.js':
+        "__realm.push({ file: 'b1', value: require('./value.js') })\ntest('t', () => {})",
+      'a2.test.js':
+        "__realm.push({ file: 'a2', value: require('./value.js') })\ntest('t', () => {})",
+      'b2.test.js':
+        "__realm.push({ file: 'b2', value: require('./value.js') })\ntest('t', () => {})",
+    })
+    const a = projectOf(p.dir, 'a')
+    const b = projectOf(p.dir, 'b')
+    const probes: RealmProbe[] = []
+    Reflect.set(globalThis, '__realm', probes)
+    try {
+      const run = await runProjectJobs({
+        projects: [a, b],
+        trace: [],
+        jobs: [
+          jobOf(a, p.path('a1.test.js')),
+          jobOf(b, p.path('b1.test.js')),
+          // The watch session tells a worker once, with its next file, whatever project that is.
+          { ...jobOf(a, p.path('a2.test.js')), staleModules: [p.path('value.js')] },
+          jobOf(b, p.path('b2.test.js')),
+        ],
+        beforeJob: async (index) => {
+          if (index === 2) await writeFile(p.path('value.js'), "module.exports = 'new'")
+        },
+      })
+      assert.deepEqual(failures(run.events), [])
+    } finally {
+      Reflect.deleteProperty(globalThis, '__realm')
+    }
+    assert.deepEqual(plain(probes), [
+      { file: 'a1', value: 'old' },
+      { file: 'b1', value: 'old' },
+      { file: 'a2', value: 'new' },
+      { file: 'b2', value: 'new' },
+    ])
+  })
+
+  it('refuses a file of another project below the realm tier', async () => {
+    const p = await project(files())
+    const a = projectOf(p.dir, 'a')
+    const b = projectOf(p.dir, 'b')
+    Reflect.set(globalThis, '__realm', [])
+    try {
+      const run = await runProjectJobs({
+        isolation: 'registry',
+        projects: [
+          { ...a, config: runtimeConfig(p.dir, { name: 'a' }) },
+          { ...b, config: runtimeConfig(p.dir, { name: 'b' }) },
+        ],
+        jobs: [jobOf(b, p.path('b1.test.js'))],
+      })
+      assert.deepEqual(
+        eventsOf(run.events, 'unhandled-error').map((event) => event.error.code),
+        ['ORCH_BAD_JOB'],
+      )
+    } finally {
+      Reflect.deleteProperty(globalThis, '__realm')
+    }
   })
 })

@@ -38,6 +38,7 @@ import type {
   WorkerEvent,
   WorkerExit,
   WorkerInit,
+  WorkerProject,
 } from '@provino/types'
 
 export const KINDS: readonly PoolKind[] = ['forks', 'threads', 'inline']
@@ -281,6 +282,61 @@ export async function runJobs(options: {
     })
     for (const next of options.jobs) done.push(await connection.run(next))
     await transport.terminate(options.end === 'kill')
+    return { events, done, exit: await connection.exited }
+  } finally {
+    if (options.trace !== undefined) {
+      if (previous === undefined) Reflect.deleteProperty(globalThis, '__trace')
+      else Reflect.set(globalThis, '__trace', previous)
+    }
+  }
+}
+
+/**
+ * Starts one worker of `pool` on the real entry with the first of `projects` (`WorkerInit.project`
+ * its identity) and runs `jobs` through it one at a time, each naming its project: the first job
+ * of a project the worker was not started with carries that project (`WorkerProject`), as the pool
+ * sends it. `isolation` defaults to `realm`, the tier at which a worker serves several projects.
+ * `beforeJob` runs before each job is sent (an edit on disk, say). Then it stops the worker.
+ */
+export async function runProjectJobs(options: {
+  readonly pool?: PoolKind
+  readonly isolation?: IsolationTier
+  readonly projects: readonly [WorkerProject, ...WorkerProject[]]
+  readonly jobs: readonly FileJob[]
+  readonly trace?: string[]
+  readonly beforeJob?: (index: number) => void | Promise<void>
+}): Promise<RuntimeRun> {
+  const pool = options.pool ?? 'inline'
+  const stderr = new Collect()
+  const [first] = options.projects
+  const init: WorkerInit = {
+    ...initFor(pool),
+    isolation: options.isolation ?? 'realm',
+    project: first.identity,
+    provided: first.provided,
+    config: first.config,
+  }
+  const sent = new Set([first.identity])
+  const events: WorkerEvent[] = []
+  const done: FileDone[] = []
+  const previous = Reflect.get(globalThis, '__trace')
+  if (options.trace !== undefined) Reflect.set(globalThis, '__trace', options.trace)
+  try {
+    const transport = await transportFor(pool, { entry: RUNTIME_ENTRY, stderr }).create(init)
+    const connection = connectWorker(transport, {
+      methods,
+      onEvents: (batch) => void events.push(...batch),
+    })
+    for (const [index, next] of options.jobs.entries()) {
+      await options.beforeJob?.(index)
+      const identity = next.project ?? first.identity
+      const project = sent.has(identity)
+        ? undefined
+        : options.projects.find((candidate) => candidate.identity === identity)
+      sent.add(identity)
+      done.push(await connection.run(next, project))
+    }
+    await transport.terminate(false)
     return { events, done, exit: await connection.exited }
   } finally {
     if (options.trace !== undefined) {

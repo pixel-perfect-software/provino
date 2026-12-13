@@ -91,6 +91,51 @@ export function slotsCopier(): (target: object) => void {
 }
 
 /**
+ * The slots of `PROCESS_SLOTS` one project of a worker installed, each with its descriptor: what
+ * the worker puts back on the global when a file of that project runs (`swapSlots`).
+ * @internal
+ */
+export type SlotDescriptors = readonly (readonly [symbol, PropertyDescriptor])[]
+
+/**
+ * The descriptors of the slots of `PROCESS_SLOTS` that `target` holds now with one of `values`
+ * (a project's own slot values, `slotValues` taken after its boot), in order.
+ * @internal
+ */
+export function slotDescriptorsOf(
+  values: readonly unknown[],
+  target: object = globalThis,
+): SlotDescriptors {
+  const own = new Set(values)
+  const found: Array<readonly [symbol, PropertyDescriptor]> = []
+  for (const key of PROCESS_SLOTS) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
+    if (descriptor !== undefined && own.has(descriptor.value)) found.push([key, descriptor])
+  }
+  return found
+}
+
+/**
+ * Takes `from`'s slots off `target` (each only while it still holds `from`'s value) and puts
+ * `to`'s on, in one synchronous step: a worker that serves several projects (the `realm` tier)
+ * switches the matcher slot, the lazy runtime and the native API to the project of the file it runs
+ * next, as Jest's worker gives each test file its project's runtime.
+ * @internal
+ */
+export function swapSlots(
+  from: SlotDescriptors,
+  to: SlotDescriptors,
+  target: object = globalThis,
+): void {
+  for (const [key, descriptor] of from) {
+    if (Reflect.getOwnPropertyDescriptor(target, key)?.value === descriptor.value) {
+      Reflect.deleteProperty(target, key)
+    }
+  }
+  for (const [key, descriptor] of to) Reflect.defineProperty(target, key, descriptor)
+}
+
+/**
  * Marks `values` (a worker's own slot values) as no one's to adopt: `setAsideOuterSlots` leaves
  * them in place and never puts one back.
  * @internal

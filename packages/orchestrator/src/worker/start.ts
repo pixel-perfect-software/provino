@@ -16,6 +16,7 @@ import type {
   WorkerInit,
   WorkerMethods,
   WorkerPort,
+  WorkerProject,
 } from '@provino/types'
 import {
   type ConsoleCapture,
@@ -50,6 +51,11 @@ export interface WorkerContext {
  */
 export interface FileContext extends WorkerContext {
   readonly job: FileJob
+  /**
+   * The file's project, when the coordinator sent it with this file: the first file of a project
+   * the worker did not start with (`FileJob.project`), which the runner boots from it.
+   */
+  readonly project?: WorkerProject
   /** Aborted when the coordinator sends `cancel`, or the coordinator goes away. */
   readonly signal: AbortSignal
 }
@@ -291,7 +297,7 @@ export function startWorker(
     queue = queue.then(work).catch((error: unknown) => charge(error, null))
   }
 
-  const runOne = async (seq: number, job: FileJob): Promise<void> => {
+  const runOne = async (seq: number, job: FileJob, project?: WorkerProject): Promise<void> => {
     const controller = controllers.get(seq)
     // The coordinator is gone: a queued file never starts.
     if (finished || controller === undefined) return
@@ -305,7 +311,12 @@ export function startWorker(
     let isLeaking: ((signal: AbortSignal) => Promise<boolean>) | undefined
     try {
       if (startFailure !== undefined) throw startFailure.error
-      const file = { ...context(), job, signal: controller.signal }
+      const file = {
+        ...context(),
+        job,
+        signal: controller.signal,
+        ...(project === undefined ? {} : { project }),
+      }
       const outcome = await (init?.captureConsole === true
         ? inFile.run(true, () => runner.runFile(file))
         : runner.runFile(file))
@@ -422,7 +433,7 @@ export function startWorker(
       }
       case 'run':
         controllers.set(message.seq, new NativeAbortController())
-        enqueue(() => runOne(message.seq, message.job))
+        enqueue(() => runOne(message.seq, message.job, message.project))
         return
       case 'ack':
         packer.ack(message.pack)
