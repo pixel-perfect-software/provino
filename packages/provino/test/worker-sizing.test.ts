@@ -1,6 +1,6 @@
 // D301: the pool starts only the workers a run's predicted work needs, with --maxWorkers the cap.
-// One project of twenty tiny files at --maxWorkers=8: the first run has no history and ramps; the
-// second plans from the file times and the start cost the first recorded, and starts fewer than
+// One project of twenty tiny files at --maxWorkers=8: the first run has no history and ramps from
+// two, which tiny files never outgrow; the second plans from the file times and the start cost the first recorded, and starts fewer than
 // eight worker processes. Every test passes both times.
 import assert from 'node:assert/strict'
 import { rm } from 'node:fs/promises'
@@ -30,7 +30,7 @@ describe('provino run: workers sized to the work', () => {
       return new Set(pids)
     }
     const first = await pidsOfRun()
-    assert.ok(first.size <= 8, `${first.size} workers with no history`)
+    assert.equal(first.size, 2, 'a run with no history starts two workers')
     const second = await pidsOfRun()
     assert.ok(second.size < 8, `${second.size} workers with history`)
   })

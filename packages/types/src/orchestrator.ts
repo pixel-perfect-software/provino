@@ -567,6 +567,11 @@ export interface FileHistory {
   readonly tests: number
   readonly at: number
   /**
+   * Set on a record from a run that ran only some of each file's tests (a test name pattern): its
+   * `durationMs` still orders the next run, but is not the file's whole time, so it plans nothing.
+   */
+  readonly partial?: boolean
+  /**
    * A hash of what the file's last passing run read (its module closure, the config, the Node and
    * Provino versions). Room for the per-file result cache (IDEAS I2); nothing writes it yet.
    */

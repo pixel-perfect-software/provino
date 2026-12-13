@@ -5,10 +5,13 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { availableParallelism, cpus, totalmem } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { hasProvinoTag } from '@provino/config'
 import { isIsolationTier } from '@provino/loader'
 import type { FileHistory } from '@provino/types'
+import { isMs, median } from './sizing.ts'
 import { isRecord } from './util.ts'
 
 /** The file's name inside the cache directory. */
@@ -19,9 +22,10 @@ const FILE_NAME = 'results.json'
  * project's name and a hash of its root and globs (1 keyed by the bare name). 3: a file's record
  * may hold an inputs hash, a learned tier and a coverage map (T9.6; nothing writes them yet), so an
  * older reader would drop them. Still 3 with `externals` (D127) and `startCosts` (D301) beside
- * `projects`: a reader that doesn't know them keeps every file's history and drops only those,
- * which a worker learns again. A
- * project's `externals` is `{ [path]: version }`, any other shape is none.
+ * `projects`, and with a record's `partial` mark: a reader that doesn't know them keeps every
+ * file's history and drops only those, which a run learns again. A project's `externals` is
+ * `{ [path]: version }`, any other shape is none. `startCosts` is `{ stamp, keys: { [keyId]: ms[] } }`,
+ * read as none when `stamp` is not this machine's and build's.
  */
 const VERSION = 3
 
@@ -104,16 +108,17 @@ export interface ResultsCache {
   /** Removes files from `externals`, here and from the disk's at `write` (a stale entry). */
   forgetExternals(project: string, paths: Iterable<string>): void
   /**
-   * What starting a worker of this key costs on this machine, in ms: the median of the last few
-   * recorded, so one outlier doesn't dominate; `undefined` when none is known. `keyId` is the
-   * worker key's id. Machine-local: never commit it.
+   * What starting a worker of this key costs on this machine and build, in ms: the median of the
+   * last few recorded, so one outlier doesn't dominate; `undefined` when none is known, or the
+   * costs on disk were measured on another machine or build. `keyId` is the worker key's id.
+   * Machine-local: never commit it.
    */
   startCost(keyId: string): number | undefined
   /**
-   * Adds a measured start cost in ms (`at` is when, epoch ms); kept until `write`. A value that
-   * is not a finite number of at least 0 is ignored.
+   * Adds a measured start cost in ms; kept until `write`. A value that is not a finite number of
+   * at least 0 is ignored.
    */
-  recordStartCost(keyId: string, ms: number, at: number): void
+  recordStartCost(keyId: string, ms: number): void
   /**
    * Writes the cache to its directory (created if need be). It reads `results.json` again first
    * (a missing, unreadable or other-version file is empty, as when the cache was opened), applies
@@ -134,13 +139,68 @@ type Externals = Map<string, Map<string, string>>
 /** The newest start cost samples kept per worker key; their median is the cost. */
 const START_COST_SAMPLES = 5
 
-/** A worker key's recent start costs in ms, oldest first, and when the last was taken. */
-interface StartCost {
-  recent: number[]
-  at: number
+/** Per worker key id, its recent start costs in ms, oldest first. */
+type StartCosts = Map<string, readonly number[]>
+
+/**
+ * The machine and build a block of start costs was measured on: a block with another stamp says
+ * nothing about this one, and is read as none.
+ */
+interface Stamp {
+  readonly parallelism: number
+  readonly cpu: string
+  readonly memory: number
+  readonly node: string
+  readonly provino: string
 }
 
-type StartCosts = Map<string, StartCost>
+let ownStamp: Stamp | undefined
+
+/** This machine's and build's stamp, worked out once. */
+function machineStamp(): Stamp {
+  ownStamp ??= {
+    parallelism: availableParallelism(),
+    cpu: cpus()[0]?.model ?? '',
+    memory: totalmem(),
+    node: process.version,
+    provino: ownVersion(),
+  }
+  return ownStamp
+}
+
+/**
+ * The name and version of the package this module ships in (`provino` once built, the orchestrator's
+ * own from source), from the nearest `package.json` above it with both.
+ */
+function ownVersion(): string {
+  for (let dir = dirname(fileURLToPath(import.meta.url)); ; dir = dirname(dir)) {
+    try {
+      const manifest: unknown = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+      if (
+        isRecord(manifest) &&
+        typeof manifest.name === 'string' &&
+        typeof manifest.version === 'string'
+      ) {
+        return `${manifest.name}@${manifest.version}`
+      }
+    } catch {
+      // None here, or not one: look further up.
+    }
+    if (dirname(dir) === dir) return ''
+  }
+}
+
+/** Whether `value` is this machine's and build's stamp. */
+function isOwnStamp(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  const own = machineStamp()
+  return (Object.keys(own) as (keyof Stamp)[]).every((field) => value[field] === own[field])
+}
+
+/** Appends `samples` to the key `keyId`'s in `into`, keeping the newest `START_COST_SAMPLES`. */
+function addSamples(into: StartCosts, keyId: string, samples: readonly number[]): void {
+  into.set(keyId, [...(into.get(keyId) ?? []), ...samples].slice(-START_COST_SAMPLES))
+}
 
 /** What `results.json` holds. */
 interface Contents {
@@ -149,31 +209,16 @@ interface Contents {
   readonly startCosts: StartCosts
 }
 
-function isSample(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0
-}
-
-/** The median of a non-empty list. */
-function medianOf(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b)
-  const middle = sorted.length >> 1
-  const high = sorted[middle] as number
-  return sorted.length % 2 === 1 ? high : ((sorted[middle - 1] as number) + high) / 2
-}
-
-/** Each key's start costs in `value`; an entry of any other shape is none. */
+/**
+ * Each key's start costs in `value`, `{ stamp, keys: { [keyId]: ms[] } }`: none when it has
+ * another stamp (`isOwnStamp`), and an entry of any other shape is none.
+ */
 function parseStartCosts(value: unknown): StartCosts {
   const costs: StartCosts = new Map()
-  if (!isRecord(value)) return costs
-  for (const [id, entry] of Object.entries(value)) {
-    if (
-      isRecord(entry) &&
-      typeof entry.at === 'number' &&
-      Array.isArray(entry.recent) &&
-      entry.recent.length > 0 &&
-      entry.recent.every(isSample)
-    ) {
-      costs.set(id, { recent: entry.recent.slice(-START_COST_SAMPLES), at: entry.at })
+  if (!isRecord(value) || !isOwnStamp(value.stamp) || !isRecord(value.keys)) return costs
+  for (const [id, samples] of Object.entries(value.keys)) {
+    if (Array.isArray(samples) && samples.length > 0 && samples.every(isMs)) {
+      costs.set(id, samples.slice(-START_COST_SAMPLES))
     }
   }
   return costs
@@ -201,7 +246,8 @@ function isHistory(value: unknown): value is FileHistory {
     typeof value.at === 'number' &&
     (value.inputsHash === undefined || typeof value.inputsHash === 'string') &&
     (value.tier === undefined || (typeof value.tier === 'string' && isIsolationTier(value.tier))) &&
-    (value.coverage === undefined || isCoverageMap(value.coverage))
+    (value.coverage === undefined || isCoverageMap(value.coverage)) &&
+    (value.partial === undefined || typeof value.partial === 'boolean')
   )
 }
 
@@ -353,16 +399,12 @@ export function createResultsCache(dir: string): ResultsCache {
       }
     },
     startCost(keyId) {
-      const known = startCosts.get(keyId)
-      return known === undefined ? undefined : medianOf(known.recent)
+      return median(startCosts.get(keyId) ?? [])
     },
-    recordStartCost(keyId, ms, at) {
-      if (!isSample(ms)) return
-      for (const into of [startCosts, recordedCosts]) {
-        const entry = entryOf(into, keyId, () => ({ recent: [], at }))
-        entry.recent = [...entry.recent, ms].slice(-START_COST_SAMPLES)
-        entry.at = at
-      }
+    recordStartCost(keyId, ms) {
+      if (!isMs(ms)) return
+      addSamples(startCosts, keyId, [ms])
+      addSamples(recordedCosts, keyId, [ms])
     },
     async write() {
       // Another run may have written since this cache was opened: start from the file as it is.
@@ -373,11 +415,7 @@ export function createResultsCache(dir: string): ResultsCache {
         if (known !== undefined) for (const path of paths) known.delete(path)
       }
       for (const [project, entries] of learned) addExternals(disk.externals, project, entries)
-      for (const [id, entry] of recordedCosts) {
-        const into = entryOf(disk.startCosts, id, () => ({ recent: [], at: entry.at }))
-        into.recent = [...into.recent, ...entry.recent].slice(-START_COST_SAMPLES)
-        into.at = Math.max(into.at, entry.at)
-      }
+      for (const [id, samples] of recordedCosts) addSamples(disk.startCosts, id, samples)
       for (const [project, paths] of kept) dropOutside(merged.get(project), paths)
       for (const [project, files] of recorded) {
         const into = filesOf(merged, project)
@@ -390,7 +428,9 @@ export function createResultsCache(dir: string): ResultsCache {
             .filter(([, files]) => files.size > 0)
             .map(([project, files]) => [project, Object.fromEntries(files)]),
         ),
-        ...(disk.startCosts.size === 0 ? {} : { startCosts: Object.fromEntries(disk.startCosts) }),
+        ...(disk.startCosts.size === 0
+          ? {}
+          : { startCosts: { stamp: machineStamp(), keys: Object.fromEntries(disk.startCosts) } }),
         ...(disk.externals.size === 0
           ? {}
           : {

@@ -445,28 +445,61 @@ describe('isProvinoCacheDir', () => {
 
 describe('start cost', () => {
   const key = 'a1b2c3'
-  it('round-trips a start cost per worker key id through results.json', async () => {
+  /** The `startCosts` block of `results.json` in `dir`. */
+  async function blockIn(
+    dir: string,
+  ): Promise<{ stamp: Record<string, unknown>; keys: Record<string, unknown> } | undefined> {
+    const written = JSON.parse(await readFile(join(dir, 'results.json'), 'utf8')) as {
+      startCosts?: { stamp: Record<string, unknown>; keys: Record<string, unknown> }
+    }
+    return written.startCosts
+  }
+
+  it('round-trips a start cost per worker key id through results.json, stamped with this machine and build', async () => {
     const dir = await scratch()
     const cache = createResultsCache(dir)
     expect(cache.startCost(key)).toBeUndefined()
-    cache.recordStartCost(key, 480, 1_700_000_000_000)
+    cache.recordStartCost(key, 480)
     expect(cache.startCost(key)).toBe(480)
     await cache.write()
     const next = createResultsCache(dir)
     expect(next.startCost(key)).toBe(480)
     expect(next.startCost('other')).toBeUndefined()
-    const written: unknown = JSON.parse(await readFile(join(dir, 'results.json'), 'utf8'))
-    expect(written).toEqual({
-      version: 3,
-      projects: {},
-      startCosts: { [key]: { recent: [480], at: 1_700_000_000_000 } },
-    })
+    const block = await blockIn(dir)
+    expect(block?.keys).toEqual({ [key]: [480] })
+    const stamp = block?.stamp ?? {}
+    expect(Object.keys(stamp).sort()).toEqual(['cpu', 'memory', 'node', 'parallelism', 'provino'])
+    expect(stamp.node).toBe(process.version)
+    expect(typeof stamp.parallelism).toBe('number')
+    expect(typeof stamp.memory).toBe('number')
+    expect(typeof stamp.provino).toBe('string')
+  })
+
+  it('ignores a block stamped by another machine or build, and replaces it at the next write', async () => {
+    const dir = await scratch()
+    const first = createResultsCache(dir)
+    first.recordStartCost(key, 480)
+    await first.write()
+    const path = join(dir, 'results.json')
+    for (const field of ['node', 'cpu', 'parallelism', 'memory', 'provino']) {
+      const data = JSON.parse(await readFile(path, 'utf8')) as {
+        startCosts: { stamp: Record<string, unknown>; keys: Record<string, unknown> }
+      }
+      const stamp = { ...data.startCosts.stamp, [field]: `another ${field}` }
+      await writeFile(path, JSON.stringify({ ...data, startCosts: { ...data.startCosts, stamp } }))
+      expect(createResultsCache(dir).startCost(key)).toBeUndefined()
+    }
+    const next = createResultsCache(dir)
+    next.recordStartCost(key, 90)
+    await next.write()
+    expect(createResultsCache(dir).startCost(key)).toBe(90)
+    expect((await blockIn(dir))?.keys).toEqual({ [key]: [90] })
   })
 
   it('keeps the median of the last five, so one outlier does not dominate', async () => {
     const dir = await scratch()
     const cache = createResultsCache(dir)
-    for (const ms of [500, 520, 9000, 480, 510, 505]) cache.recordStartCost(key, ms, 1)
+    for (const ms of [500, 520, 9000, 480, 510, 505]) cache.recordStartCost(key, ms)
     // The first 500 fell out of the window: 520, 9000, 480, 510, 505.
     expect(cache.startCost(key)).toBe(510)
     await cache.write()
@@ -477,9 +510,9 @@ describe('start cost', () => {
     const dir = await scratch()
     const first = createResultsCache(dir)
     const second = createResultsCache(dir)
-    first.recordStartCost(key, 400, 1)
-    second.recordStartCost(key, 600, 2)
-    second.recordStartCost('other', 50, 2)
+    first.recordStartCost(key, 400)
+    second.recordStartCost(key, 600)
+    second.recordStartCost('other', 50)
     await first.write()
     await second.write()
     const merged = createResultsCache(dir)
@@ -490,9 +523,9 @@ describe('start cost', () => {
   it('ignores a start cost that is not a finite number of at least zero', async () => {
     const dir = await scratch()
     const cache = createResultsCache(dir)
-    cache.recordStartCost(key, Number.NaN, 1)
-    cache.recordStartCost(key, -3, 1)
-    cache.recordStartCost(key, Number.POSITIVE_INFINITY, 1)
+    cache.recordStartCost(key, Number.NaN)
+    cache.recordStartCost(key, -3)
+    cache.recordStartCost(key, Number.POSITIVE_INFINITY)
     expect(cache.startCost(key)).toBeUndefined()
     await cache.write()
     expect(createResultsCache(dir).startCost(key)).toBeUndefined()
@@ -500,18 +533,18 @@ describe('start cost', () => {
 
   it('reads a bad start cost entry as none, and keeps the file history', async () => {
     const dir = await scratch()
-    await mkdir(dir, { recursive: true })
+    const stamped = createResultsCache(dir)
+    stamped.recordStartCost('seed', 1)
+    await stamped.write()
+    const stamp = (await blockIn(dir))?.stamp
     await writeFile(
       join(dir, 'results.json'),
       JSON.stringify({
         version: 3,
         projects: { p: { 'a.test.ts': history(4) } },
         startCosts: {
-          good: { recent: [300], at: 1 },
-          text: { recent: ['x'], at: 1 },
-          empty: { recent: [], at: 1 },
-          negative: { recent: [-1], at: 1 },
-          shape: 7,
+          stamp,
+          keys: { good: [300], text: ['x'], empty: [], negative: [-1], shape: 7 },
         },
       }),
     )
@@ -523,15 +556,41 @@ describe('start cost', () => {
     expect(cache.get('p', 'a.test.ts')).toEqual(history(4))
   })
 
-  it('is empty, never an error, from a file of another version or unparsable', async () => {
+  it('is empty, never an error, from a file of another version, an unstamped block, or unparsable', async () => {
     const dir = await scratch()
     await mkdir(dir, { recursive: true })
     await writeFile(
       join(dir, 'results.json'),
-      JSON.stringify({ version: 2, startCosts: { [key]: { recent: [1], at: 1 } } }),
+      JSON.stringify({ version: 2, startCosts: { keys: { [key]: [1] } } }),
+    )
+    expect(createResultsCache(dir).startCost(key)).toBeUndefined()
+    await writeFile(
+      join(dir, 'results.json'),
+      JSON.stringify({ version: 3, projects: {}, startCosts: { [key]: { recent: [1], at: 1 } } }),
     )
     expect(createResultsCache(dir).startCost(key)).toBeUndefined()
     await writeFile(join(dir, 'results.json'), '{ not json')
     expect(createResultsCache(dir).startCost(key)).toBeUndefined()
+  })
+})
+
+describe('a file history from a partial run', () => {
+  it('round-trips the partial mark, and an entry with a mark that is not a boolean is dropped', async () => {
+    const dir = await scratch()
+    const cache = createResultsCache(dir)
+    cache.record('p', 'a.test.ts', { ...history(4), partial: true })
+    cache.record('p', 'b.test.ts', history(5))
+    await cache.write()
+    const next = createResultsCache(dir)
+    expect(next.get('p', 'a.test.ts')).toEqual({ ...history(4), partial: true })
+    expect(next.get('p', 'b.test.ts')).toEqual(history(5))
+    await writeFile(
+      join(dir, 'results.json'),
+      JSON.stringify({
+        version: 3,
+        projects: { p: { 'a.test.ts': { ...history(4), partial: 1 } } },
+      }),
+    )
+    expect(createResultsCache(dir).get('p', 'a.test.ts')).toBeUndefined()
   })
 })
