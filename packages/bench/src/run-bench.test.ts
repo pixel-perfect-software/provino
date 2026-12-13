@@ -30,7 +30,7 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-function subjectSpec(name: 'A' | 'B', dir: string): BenchSubjectSpec {
+function subjectSpec(name: 'A' | 'B' | 'C', dir: string): BenchSubjectSpec {
   const subject: BenchSubject = {
     runner: name === 'A' ? 'jest' : 'vitest',
     version: '1.0.0',
@@ -86,7 +86,7 @@ function fakeExec(
   return { calls, exec }
 }
 
-test('the protocol: a discarded warm-up, interleaved warm rounds, then interleaved cold rounds', async (t) => {
+test('the protocol: a discarded warm-up, then warm rounds, then cold rounds, each alternating its order', async (t) => {
   const dir = await scratch(t, 'bench-run-')
   const { calls, exec } = fakeExec(dir, (who, index) =>
     // the warm-up of A reports a wall time that must not appear in any result
@@ -100,7 +100,7 @@ test('the protocol: a discarded warm-up, interleaved warm rounds, then interleav
     exec,
   })
 
-  assert.deepEqual(calls.map((call) => call.who).join(''), 'AB' + 'ABABAB' + 'ABAB')
+  assert.deepEqual(calls.map((call) => call.who).join(''), 'AB' + 'ABBAAB' + 'ABBA')
   const [warmA, coldA, warmB, coldB] = results
   assert.ok(warmA && coldA && warmB && coldB)
   assert.deepEqual(
@@ -113,13 +113,53 @@ test('the protocol: a discarded warm-up, interleaved warm rounds, then interleav
     ],
   )
   assert.ok(results.every((result) => result.benchId === 'app-1'))
-  assert.deepEqual(warmA.wall.samplesMs, [102, 104, 106])
-  assert.deepEqual(warmB.wall.samplesMs, [103, 105, 107])
-  assert.deepEqual(coldA.wall.samplesMs, [108, 110])
-  assert.deepEqual(coldB.wall.samplesMs, [109, 111])
+  assert.deepEqual(warmA.wall.samplesMs, [102, 105, 106])
+  assert.deepEqual(warmB.wall.samplesMs, [103, 104, 107])
+  assert.deepEqual(coldA.wall.samplesMs, [108, 111])
+  assert.deepEqual(coldB.wall.samplesMs, [109, 110])
   assert.equal(warmA.wall.runs, 3)
   assert.equal(coldA.wall.runs, 2)
   assert.ok(!results.some((result) => result.wall.samplesMs.includes(9999)))
+})
+
+test('rounds alternate their subject order in both phases, two subjects and three', async (t) => {
+  for (const [names, warm, cold] of [
+    [
+      ['A', 'B'],
+      ['AB', 'BA', 'AB'],
+      ['AB', 'BA'],
+    ],
+    [
+      ['A', 'B', 'C'],
+      ['ABC', 'CBA', 'ABC'],
+      ['ABC', 'CBA'],
+    ],
+  ] as const) {
+    const dir = await scratch(t, 'bench-run-')
+    const { calls, exec } = fakeExec(dir)
+    const seen: string[] = []
+    const expected = [
+      ...names.map((name) => `warm-up1:${name}`),
+      ...warm.flatMap((order, i) => [...order].map((name) => `warm${i + 1}:${name}`)),
+      ...cold.flatMap((order, i) => [...order].map((name) => `cold${i + 1}:${name}`)),
+    ]
+    await runBench({
+      benchId: 'app-1',
+      subjects: names.map((name) => subjectSpec(name as 'A' | 'B' | 'C', dir)),
+      warmRuns: 3,
+      coldRuns: 2,
+      exec,
+      onRun: ({ phase, round, subject }) =>
+        seen.push(`${phase}${round}:${subject.command.slice(-1)}`),
+    })
+    const who = calls.map((call) => call.who).join('')
+    assert.equal(who, names.join('') + warm.join('') + cold.join(''))
+    // every cold run still finds its own caches deleted, whatever ran just before it
+    const coldCalls = calls.slice(names.length + warm.length * names.length)
+    assert.equal(coldCalls.length, cold.length * names.length)
+    assert.ok(coldCalls.every((call) => !call.selfCacheExisted && !call.selfNodeCacheExisted))
+    assert.deepEqual(seen, expected)
+  }
 })
 
 test('the request carries the subject’s argv, cwd and env', async (t) => {
@@ -170,8 +210,8 @@ test('cold runs find their own cache dirs deleted, warm runs find them kept', as
 
 test('a failing timed run is kept, and only that subject and cache state is not ok', async (t) => {
   const dir = await scratch(t, 'bench-run-')
-  // call 5 is B's second warm run (calls 0-1 are warm-ups, then A B A B ...)
-  const { exec } = fakeExec(dir, (_who, index) => (index === 5 ? { exitCode: 1, wallMs: 5 } : {}))
+  // call 4 is B's second warm run (calls 0-1 are warm-ups, then A B, B A, A B ...)
+  const { exec } = fakeExec(dir, (_who, index) => (index === 4 ? { exitCode: 1, wallMs: 5 } : {}))
   const results = await runBench({
     benchId: 'app-1',
     subjects: [subjectSpec('A', dir), subjectSpec('B', dir)],
@@ -230,9 +270,9 @@ test('CPU is the median across runs and peak RSS the maximum; missing figures ar
   })
   const [warmA, , warmB] = results
   assert.ok(warmA && warmB)
-  // A's warm runs are calls 2, 4, 6
-  assert.equal(warmA.cpuUserMs, 40)
-  assert.equal(warmA.cpuSysMs, 4)
+  // A's warm runs are calls 2, 5, 6
+  assert.equal(warmA.cpuUserMs, 50)
+  assert.equal(warmA.cpuSysMs, 5)
   assert.equal(warmA.peakRssMb, 56)
   assert.equal('cpuUserMs' in warmB, false)
   assert.equal('peakRssMb' in warmB, false)
@@ -325,8 +365,8 @@ test('a run that cannot be spawned is kept as a failed run, with a warning, and 
     coldRuns: 2,
     exec: async (request) => {
       started += 1
-      // the 5th run is A's second warm run (1-2 are the warm-ups, then A B A B ...)
-      if (started === 5) {
+      // the 6th run is A's second warm run (1-2 are the warm-ups, then A B, B A, A B ...)
+      if (started === 6) {
         throw new BenchError('BENCH_EXEC_FAILED', 'could not run A', {
           cause: new Error('spawn /bin/sh EMFILE'),
         })
@@ -342,7 +382,7 @@ test('a run that cannot be spawned is kept as a failed run, with a warning, and 
   assert.equal(warmA.wall.runs, 3, 'the failed run is a sample, not a gap')
   assert.equal(coldA.wall.runs, 2)
   assert.equal(events.length, 2 + 6 + 4, 'every run was reported and none repeated')
-  const failed = events[4]?.outcome
+  const failed = events[5]?.outcome
   assert.ok(failed && failed.exitCode !== 0)
   assert.ok(
     failed.warnings?.some(
