@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { FileHistory } from '@provino/types'
-import { afterAll, describe, it } from 'provino'
+import { afterAll, describe, expect, it } from 'provino'
 import {
   createResultsCache,
   defaultCacheDir,
@@ -440,5 +440,98 @@ describe('isProvinoCacheDir', () => {
       'Signature: 8a477f597d28d172789f06886806bc55\n# by someone else\n',
     )
     assert.equal(isProvinoCacheDir(dir), false)
+  })
+})
+
+describe('start cost', () => {
+  const key = 'a1b2c3'
+  it('round-trips a start cost per worker key id through results.json', async () => {
+    const dir = await scratch()
+    const cache = createResultsCache(dir)
+    expect(cache.startCost(key)).toBeUndefined()
+    cache.recordStartCost(key, 480, 1_700_000_000_000)
+    expect(cache.startCost(key)).toBe(480)
+    await cache.write()
+    const next = createResultsCache(dir)
+    expect(next.startCost(key)).toBe(480)
+    expect(next.startCost('other')).toBeUndefined()
+    const written: unknown = JSON.parse(await readFile(join(dir, 'results.json'), 'utf8'))
+    expect(written).toEqual({
+      version: 3,
+      projects: {},
+      startCosts: { [key]: { recent: [480], at: 1_700_000_000_000 } },
+    })
+  })
+
+  it('keeps the median of the last five, so one outlier does not dominate', async () => {
+    const dir = await scratch()
+    const cache = createResultsCache(dir)
+    for (const ms of [500, 520, 9000, 480, 510, 505]) cache.recordStartCost(key, ms, 1)
+    // The first 500 fell out of the window: 520, 9000, 480, 510, 505.
+    expect(cache.startCost(key)).toBe(510)
+    await cache.write()
+    expect(createResultsCache(dir).startCost(key)).toBe(510)
+  })
+
+  it('merges the samples two writers recorded since they opened', async () => {
+    const dir = await scratch()
+    const first = createResultsCache(dir)
+    const second = createResultsCache(dir)
+    first.recordStartCost(key, 400, 1)
+    second.recordStartCost(key, 600, 2)
+    second.recordStartCost('other', 50, 2)
+    await first.write()
+    await second.write()
+    const merged = createResultsCache(dir)
+    expect(merged.startCost(key)).toBe(500)
+    expect(merged.startCost('other')).toBe(50)
+  })
+
+  it('ignores a start cost that is not a finite number of at least zero', async () => {
+    const dir = await scratch()
+    const cache = createResultsCache(dir)
+    cache.recordStartCost(key, Number.NaN, 1)
+    cache.recordStartCost(key, -3, 1)
+    cache.recordStartCost(key, Number.POSITIVE_INFINITY, 1)
+    expect(cache.startCost(key)).toBeUndefined()
+    await cache.write()
+    expect(createResultsCache(dir).startCost(key)).toBeUndefined()
+  })
+
+  it('reads a bad start cost entry as none, and keeps the file history', async () => {
+    const dir = await scratch()
+    await mkdir(dir, { recursive: true })
+    await writeFile(
+      join(dir, 'results.json'),
+      JSON.stringify({
+        version: 3,
+        projects: { p: { 'a.test.ts': history(4) } },
+        startCosts: {
+          good: { recent: [300], at: 1 },
+          text: { recent: ['x'], at: 1 },
+          empty: { recent: [], at: 1 },
+          negative: { recent: [-1], at: 1 },
+          shape: 7,
+        },
+      }),
+    )
+    const cache = createResultsCache(dir)
+    expect(cache.startCost('good')).toBe(300)
+    for (const bad of ['text', 'empty', 'negative', 'shape']) {
+      expect(cache.startCost(bad)).toBeUndefined()
+    }
+    expect(cache.get('p', 'a.test.ts')).toEqual(history(4))
+  })
+
+  it('is empty, never an error, from a file of another version or unparsable', async () => {
+    const dir = await scratch()
+    await mkdir(dir, { recursive: true })
+    await writeFile(
+      join(dir, 'results.json'),
+      JSON.stringify({ version: 2, startCosts: { [key]: { recent: [1], at: 1 } } }),
+    )
+    expect(createResultsCache(dir).startCost(key)).toBeUndefined()
+    await writeFile(join(dir, 'results.json'), '{ not json')
+    expect(createResultsCache(dir).startCost(key)).toBeUndefined()
   })
 })

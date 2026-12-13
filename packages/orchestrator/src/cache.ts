@@ -18,8 +18,9 @@ const FILE_NAME = 'results.json'
  * The format version; a file with another one is treated as empty. 2: the project key is the
  * project's name and a hash of its root and globs (1 keyed by the bare name). 3: a file's record
  * may hold an inputs hash, a learned tier and a coverage map (T9.6; nothing writes them yet), so an
- * older reader would drop them. Still 3 with `externals` (D127) beside `projects`: a reader that
- * doesn't know it keeps every file's history and drops only that, which a worker learns again. A
+ * older reader would drop them. Still 3 with `externals` (D127) and `startCosts` (D301) beside
+ * `projects`: a reader that doesn't know them keeps every file's history and drops only those,
+ * which a worker learns again. A
  * project's `externals` is `{ [path]: version }`, any other shape is none.
  */
 const VERSION = 3
@@ -103,6 +104,17 @@ export interface ResultsCache {
   /** Removes files from `externals`, here and from the disk's at `write` (a stale entry). */
   forgetExternals(project: string, paths: Iterable<string>): void
   /**
+   * What starting a worker of this key costs on this machine, in ms: the median of the last few
+   * recorded, so one outlier doesn't dominate; `undefined` when none is known. `keyId` is the
+   * worker key's id. Machine-local: never commit it.
+   */
+  startCost(keyId: string): number | undefined
+  /**
+   * Adds a measured start cost in ms (`at` is when, epoch ms); kept until `write`. A value that
+   * is not a finite number of at least 0 is ignored.
+   */
+  recordStartCost(keyId: string, ms: number, at: number): void
+  /**
    * Writes the cache to its directory (created if need be). It reads `results.json` again first
    * (a missing, unreadable or other-version file is empty, as when the cache was opened), applies
    * this cache's `record`ed entries and `prune`s on top of what is there, and writes the result as
@@ -119,10 +131,52 @@ type Projects = Map<string, Map<string, FileHistory>>
 /** Per project, the node_modules files evaluated per file (D127) and their packages' versions, in learned order. */
 type Externals = Map<string, Map<string, string>>
 
+/** The newest start cost samples kept per worker key; their median is the cost. */
+const START_COST_SAMPLES = 5
+
+/** A worker key's recent start costs in ms, oldest first, and when the last was taken. */
+interface StartCost {
+  recent: number[]
+  at: number
+}
+
+type StartCosts = Map<string, StartCost>
+
 /** What `results.json` holds. */
 interface Contents {
   readonly projects: Projects
   readonly externals: Externals
+  readonly startCosts: StartCosts
+}
+
+function isSample(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+/** The median of a non-empty list. */
+function medianOf(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = sorted.length >> 1
+  const high = sorted[middle] as number
+  return sorted.length % 2 === 1 ? high : ((sorted[middle - 1] as number) + high) / 2
+}
+
+/** Each key's start costs in `value`; an entry of any other shape is none. */
+function parseStartCosts(value: unknown): StartCosts {
+  const costs: StartCosts = new Map()
+  if (!isRecord(value)) return costs
+  for (const [id, entry] of Object.entries(value)) {
+    if (
+      isRecord(entry) &&
+      typeof entry.at === 'number' &&
+      Array.isArray(entry.recent) &&
+      entry.recent.length > 0 &&
+      entry.recent.every(isSample)
+    ) {
+      costs.set(id, { recent: entry.recent.slice(-START_COST_SAMPLES), at: entry.at })
+    }
+  }
+  return costs
 }
 
 /** `coverage`: test ids to lists of function ids, all text. */
@@ -152,7 +206,7 @@ function isHistory(value: unknown): value is FileHistory {
 }
 
 function empty(): Contents {
-  return { projects: new Map(), externals: new Map() }
+  return { projects: new Map(), externals: new Map(), startCosts: new Map() }
 }
 
 /** Each project's files and versions in `value`, keeping only records of text. */
@@ -189,7 +243,11 @@ function parse(text: string): Contents {
     }
     projects.set(project, known)
   }
-  return { projects, externals: parseExternals(data.externals) }
+  return {
+    projects,
+    externals: parseExternals(data.externals),
+    startCosts: parseStartCosts(data.startCosts),
+  }
 }
 
 function read(file: string): Contents {
@@ -259,7 +317,9 @@ function dropOutside(files: Map<string, FileHistory> | undefined, keep: Readonly
 export function createResultsCache(dir: string): ResultsCache {
   const file = join(dir, FILE_NAME)
   /** What `get` answers from: the file as it was when opened, plus what this cache recorded. */
-  const { projects, externals } = read(file)
+  const { projects, externals, startCosts } = read(file)
+  /** Only the start costs this cache recorded: what `write` appends to the disk's. */
+  const recordedCosts: StartCosts = new Map()
   /** Only what this cache recorded: what `write` puts on top of the disk's. */
   const recorded: Projects = new Map()
   const learned: Externals = new Map()
@@ -292,6 +352,18 @@ export function createResultsCache(dir: string): ResultsCache {
         learned.get(project)?.delete(path)
       }
     },
+    startCost(keyId) {
+      const known = startCosts.get(keyId)
+      return known === undefined ? undefined : medianOf(known.recent)
+    },
+    recordStartCost(keyId, ms, at) {
+      if (!isSample(ms)) return
+      for (const into of [startCosts, recordedCosts]) {
+        const entry = entryOf(into, keyId, () => ({ recent: [], at }))
+        entry.recent = [...entry.recent, ms].slice(-START_COST_SAMPLES)
+        entry.at = at
+      }
+    },
     async write() {
       // Another run may have written since this cache was opened: start from the file as it is.
       const disk = await load(file)
@@ -301,6 +373,11 @@ export function createResultsCache(dir: string): ResultsCache {
         if (known !== undefined) for (const path of paths) known.delete(path)
       }
       for (const [project, entries] of learned) addExternals(disk.externals, project, entries)
+      for (const [id, entry] of recordedCosts) {
+        const into = entryOf(disk.startCosts, id, () => ({ recent: [], at: entry.at }))
+        into.recent = [...into.recent, ...entry.recent].slice(-START_COST_SAMPLES)
+        into.at = Math.max(into.at, entry.at)
+      }
       for (const [project, paths] of kept) dropOutside(merged.get(project), paths)
       for (const [project, files] of recorded) {
         const into = filesOf(merged, project)
@@ -313,6 +390,7 @@ export function createResultsCache(dir: string): ResultsCache {
             .filter(([, files]) => files.size > 0)
             .map(([project, files]) => [project, Object.fromEntries(files)]),
         ),
+        ...(disk.startCosts.size === 0 ? {} : { startCosts: Object.fromEntries(disk.startCosts) }),
         ...(disk.externals.size === 0
           ? {}
           : {
