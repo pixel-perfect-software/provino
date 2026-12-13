@@ -10,8 +10,8 @@ import { afterAll, describe, it } from 'provino'
 import {
   assertWorkersGone,
   Collect,
-  fixture,
   PID_RECORDING_ENTRY,
+  realmRuntimeProject,
   runtimeProject,
   takeWorkerPids,
   trackedProjects,
@@ -289,23 +289,6 @@ describe('runProjects over forks', () => {
   })
 })
 
-/** A project at the `realm` tier over `dir`: each file runs in a vm context of its own. */
-function realmProject(dir: string, name: string): ResolvedProject {
-  const base = runtimeProject(dir, { name })
-  return {
-    ...base,
-    isolation: 'realm',
-    config: {
-      ...base.config,
-      environment: {
-        module: fixture('runtime-env.ts').href,
-        export: 'contextEnvironment',
-        options: {},
-      },
-    },
-  }
-}
-
 describe('runProjects at the realm tier over forks', () => {
   it("serves three projects' files from at most two workers, queued in one order", async () => {
     // Each file a size of its own, so the sequencer's order (no history: the largest first) runs
@@ -325,7 +308,7 @@ describe('runProjects at the realm tier over forks', () => {
     const dirs = new Map(made.map(([name, project]) => [name as string, project.dir]))
     const { reporter, seen } = recorder()
     const summary = await runProjects(
-      made.map(([name, project]) => realmProject(project.dir, name)),
+      made.map(([name, project]) => realmRuntimeProject(project.dir, name)),
       {
         bus: createReporterBus([reporter]),
         cache: false,
@@ -376,7 +359,7 @@ describe('runProjects at the realm tier over forks', () => {
       }),
     )
     const projects = made.map(([name, project]) => {
-      const base = realmProject(project.dir, name)
+      const base = realmRuntimeProject(project.dir, name)
       if (name !== 'v') return base
       // One profiler per process: this project's workers are its own.
       return {
@@ -422,7 +405,7 @@ describe('runProjects at the realm tier over forks', () => {
           [`${name}a.test.js`]: passing(`${name}a`),
           [`${name}b.test.js`]: passing(`${name}b`),
         })
-        const base = realmProject(project.dir, name)
+        const base = realmRuntimeProject(project.dir, name)
         return name === 'n' ? base : { ...base, dialect }
       }),
     )
@@ -450,14 +433,14 @@ describe('runProjects at the realm tier over forks', () => {
     // a's file is the larger, so it runs first and the worker starts with a.
     const a = await makeProject({ 'a1.test.js': `${passing('a1')}\n// ${'x'.repeat(200)}\n` })
     const b = await makeProject({ 'b1.test.js': passing('b1') })
-    const bProject = realmProject(b.dir, 'b')
+    const bProject = realmRuntimeProject(b.dir, 'b')
     // A value the link can't write: b can't cross to the worker that a started.
     const unclonable = {
       ...bProject,
       config: Object.assign({}, bProject.config, { hook: () => {} }),
     }
     const { reporter, seen } = recorder()
-    const summary = await runProjects([realmProject(a.dir, 'a'), unclonable], {
+    const summary = await runProjects([realmRuntimeProject(a.dir, 'a'), unclonable], {
       bus: createReporterBus([reporter]),
       cache: false,
       stderr: new Collect(),

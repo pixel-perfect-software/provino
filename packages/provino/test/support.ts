@@ -846,6 +846,46 @@ export async function nativeProject(
   return dir
 }
 
+/**
+ * Two native projects, `a` and `b` (two files each, under `a/` and `b/`), run by `config` (the
+ * `provino.config.mjs` text naming them) on one forked worker at a time: the pids each project's
+ * files ran in.
+ */
+export async function projectPids(config: string): Promise<Map<string, Set<number>>> {
+  const file = (project: string): string =>
+    [
+      "import { appendFileSync } from 'node:fs'",
+      "import { join } from 'node:path'",
+      "import { test } from 'provino'",
+      "test('notes its process', () => {",
+      `  appendFileSync(join(process.cwd(), 'pids.jsonl'), JSON.stringify({ project: '${project}', pid: process.pid }) + '\\n')`,
+      '})',
+      '',
+    ].join('\n')
+  const dir = await nativeProject(
+    {
+      'a/a1.test.ts': file('a'),
+      'a/a2.test.ts': file('a'),
+      'b/b1.test.ts': file('b'),
+      'b/b2.test.ts': file('b'),
+    },
+    config,
+  )
+  const ended = await spawnCli(
+    ['run', '--config', join(dir, 'provino.config.mjs'), '--pool', 'forks', '--maxWorkers', '1'],
+    { cwd: dir },
+  )
+  assert.equal(ended.code, 0, ended.stderr)
+  const lines = (await readFile(join(dir, 'pids.jsonl'), 'utf8'))
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { project: string; pid: number })
+  assert.equal(lines.length, 4)
+  const pids = new Map<string, Set<number>>()
+  for (const { project, pid } of lines) pids.set(project, (pids.get(project) ?? new Set()).add(pid))
+  return pids
+}
+
 /** `provino run` on a native project's config, `maxWorkers` workers of `pool`, normalized JSON to `results.json`. */
 export function nativeRunArgs(
   pool: string,

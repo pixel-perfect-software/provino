@@ -2122,7 +2122,7 @@ function planQueue(
   }
   const ordered = placed.map((place) =>
     place === 'shared'
-      ? [...shared.values()].map((block) => inOrder(block)).flat()
+      ? [...shared.values()].flatMap((block) => inOrder(block))
       : inOrder(place, fileOrder),
   )
   return { queue: ordered.flat(), oneOrder: ownBlocks === 0 && shared.size === 1 }

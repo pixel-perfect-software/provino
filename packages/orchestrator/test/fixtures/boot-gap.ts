@@ -8,16 +8,12 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { moduleRef } from '@provino/policy'
-import type { ExpectTable, FileJob, SerializedProjectConfig, WorkerProject } from '@provino/types'
-import { fixture, runProjectJobs, runtimeConfig, runtimeJob, runtimePolicy } from '../support.ts'
+import type { ExpectTable, WorkerProject } from '@provino/types'
+import { jobOf, realmEnvironmentRef, runJobs, runtimeConfig, runtimePolicy } from '../support.ts'
 
 const [dir, mode, out] = process.argv.slice(2) as [string, 'slow' | 'fails', string]
 
-const environment: SerializedProjectConfig['environment'] = {
-  module: fixture('runtime-env.ts').href,
-  export: 'contextEnvironment',
-  options: {},
-}
+const environment = realmEnvironmentRef()
 const a: WorkerProject = {
   identity: 'a',
   config: runtimeConfig(dir, { name: 'a', environment }),
@@ -39,25 +35,18 @@ const b: WorkerProject = {
   }),
   provided: {},
 }
-const jobOf = (project: WorkerProject, file: string): FileJob => ({
-  ...runtimeJob(project.config, join(dir, file)),
-  project: project.identity,
-})
 
 // What a's test and b's table reach: a's test puts its releases here.
 const shared: { release?: () => void; release2?: () => void } = {}
 Reflect.set(globalThis, '__realm', shared)
+const job = (project: WorkerProject, name: string) => jobOf(project, join(dir, name))
 const jobs =
   mode === 'slow'
-    ? [jobOf(a, 'a1.test.js'), jobOf(b, 'b1.test.js'), jobOf(a, 'a2.test.js')]
-    : [
-        jobOf(a, 'a1.test.js'),
-        jobOf(b, 'b1.test.js'),
-        jobOf(b, 'b2.test.js'),
-        jobOf(a, 'a2.test.js'),
-      ]
-const run = await runProjectJobs({
+    ? [job(a, 'a1.test.js'), job(b, 'b1.test.js'), job(a, 'a2.test.js')]
+    : [job(a, 'a1.test.js'), job(b, 'b1.test.js'), job(b, 'b2.test.js'), job(a, 'a2.test.js')]
+const run = await runJobs({
   projects: [a, b],
+  isolation: 'realm',
   trace: [],
   jobs,
   beforeJob: async (index) => {

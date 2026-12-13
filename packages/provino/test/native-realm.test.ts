@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'provino'
 import { run } from './node-entry.ts'
-import { Collect, nativeProject, QUIET_ENV, spawnCli, viewOfNormalized } from './support.ts'
+import { Collect, nativeProject, projectPids, QUIET_ENV, viewOfNormalized } from './support.ts'
 
 /** The key this file stores the worker's `Array` and `Buffer` under before a run. */
 const GUARD = '__nativeRealmGuard'
@@ -143,48 +143,12 @@ describe("a Jest-dialect provino.config takes the dialect's default tier per env
   })
 })
 
-/** Two native projects at the `realm` tier, two files each, run on one forked worker: each file notes its process. */
-async function realmPids(): Promise<Map<string, Set<number>>> {
-  const file = (project: string): string =>
-    [
-      "import { appendFileSync } from 'node:fs'",
-      "import { join } from 'node:path'",
-      "import { test } from 'provino'",
-      "test('notes its process', () => {",
-      `  appendFileSync(join(process.cwd(), 'pids.jsonl'), JSON.stringify({ project: '${project}', pid: process.pid }) + '\\n')`,
-      '})',
-      '',
-    ].join('\n')
-  const dir = await nativeProject(
-    {
-      'a/a1.test.ts': file('a'),
-      'a/a2.test.ts': file('a'),
-      'b/b1.test.ts': file('b'),
-      'b/b2.test.ts': file('b'),
-    },
-    `export default { projects: [
-      { name: 'a', root: 'a', include: ['*.test.ts'], isolation: 'realm' },
-      { name: 'b', root: 'b', include: ['*.test.ts'], isolation: 'realm' },
-    ] }\n`,
-  )
-  const ended = await spawnCli(
-    ['run', '--config', join(dir, 'provino.config.mjs'), '--pool', 'forks', '--maxWorkers', '1'],
-    { cwd: dir },
-  )
-  expect(ended.code, ended.stderr).toBe(0)
-  const lines = (await readFile(join(dir, 'pids.jsonl'), 'utf8'))
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as { project: string; pid: number })
-  expect(lines.length).toBe(4)
-  const pids = new Map<string, Set<number>>()
-  for (const { project, pid } of lines) pids.set(project, (pids.get(project) ?? new Set()).add(pid))
-  return pids
-}
-
 describe('native projects at the realm tier share their workers, by tier alone', () => {
   it('two realm projects on forks at maxWorkers 1: one worker serves both', async () => {
-    const pids = await realmPids()
+    const pids = await projectPids(`export default { projects: [
+      { name: 'a', root: 'a', include: ['*.test.ts'], isolation: 'realm' },
+      { name: 'b', root: 'b', include: ['*.test.ts'], isolation: 'realm' },
+    ] }\n`)
     const all = new Set([...(pids.get('a') ?? []), ...(pids.get('b') ?? [])])
     expect(all.size).toBe(1)
   })

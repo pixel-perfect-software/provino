@@ -11,8 +11,8 @@ import type { Reporter } from '@provino/types'
 import { describe, it } from 'provino'
 import {
   linkDevDependencies,
-  noting,
   notedPids,
+  noting,
   type Project,
   type ProjectFiles,
   spawnCli,

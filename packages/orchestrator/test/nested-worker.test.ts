@@ -19,9 +19,11 @@ import {
   eventsOf,
   fixture,
   initFor,
+  jobOf,
   methods,
   RUNTIME_ENTRY,
-  runProjectJobs,
+  realmEnvironmentRef,
+  runJobs,
   runtimeConfig,
   runtimeJob,
   trackedProjects,
@@ -230,11 +232,7 @@ const OWN_SLOTS = ['own', 'own', 'none']
 describe('an inline worker inside another worker’s process', () => {
   it("puts the outer stack formatter back when the inner worker's first project failed early and a second one booted", async () => {
     const p = await project({ 'b.test.js': "test('b', () => {})" })
-    const environment = {
-      module: fixture('runtime-env.ts').href,
-      export: 'contextEnvironment',
-      options: {},
-    }
+    const environment = realmEnvironmentRef()
     const base = runtimeConfig(p.dir, { name: 'a', environment })
     // a's loader can't be made: its boot fails before its stack formatter goes on.
     const a = {
@@ -249,9 +247,10 @@ describe('an inline worker inside another worker’s process', () => {
     }
     await withOuter(async (outer) => {
       const formatter = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
-      const run = await runProjectJobs({
+      const run = await runJobs({
         projects: [a, b],
-        jobs: [{ ...runtimeJob(b.config, p.path('b.test.js')), project: 'b' }],
+        isolation: 'realm',
+        jobs: [jobOf(b, p.path('b.test.js'))],
       })
       assert.deepEqual(run.exit, { type: 'exit', code: 0 })
       assert.deepEqual(states(run.events), [['b', 'pass']])
@@ -266,11 +265,7 @@ describe('an inline worker inside another worker’s process', () => {
       'a.test.js': "test('a', () => {})",
       'b.test.js': "test('b', () => {})",
     })
-    const environment = {
-      module: fixture('runtime-env.ts').href,
-      export: 'contextEnvironment',
-      options: {},
-    }
+    const environment = realmEnvironmentRef()
     const a = {
       identity: 'a',
       config: runtimeConfig(p.dir, { name: 'a', environment }),
@@ -281,17 +276,14 @@ describe('an inline worker inside another worker’s process', () => {
       config: runtimeConfig(p.dir, { name: 'b', environment }),
       provided: {},
     }
-    const jobOf = (config: SerializedProjectConfig, name: string): FileJob => ({
-      ...runtimeJob(config, p.path(name)),
-      project: config.name,
-    })
     await withOuter(async (outer) => {
-      const run = await runProjectJobs({
+      const run = await runJobs({
         projects: [a, b],
+        isolation: 'realm',
         jobs: [
-          jobOf(a.config, 'a.test.js'),
-          jobOf(b.config, 'b.test.js'),
-          jobOf(a.config, 'a.test.js'),
+          jobOf(a, p.path('a.test.js')),
+          jobOf(b, p.path('b.test.js')),
+          jobOf(a, p.path('a.test.js')),
         ],
       })
       assert.deepEqual(run.exit, { type: 'exit', code: 0 })
