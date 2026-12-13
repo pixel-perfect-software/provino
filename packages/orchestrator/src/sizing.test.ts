@@ -1,6 +1,20 @@
 // Worker sizing (D301): the pure rules for how many workers a run starts, from this machine's history.
 import { describe, expect, it } from 'provino'
-import { initialWorkers, plannedWorkers, predictedWork, shouldStartAnother } from './sizing.ts'
+import {
+  initialWorkers,
+  insertSorted,
+  isMs,
+  keyStartCost,
+  median,
+  medianSorted,
+  msUntilOutgrown,
+  outgrown,
+  plannedPerKey,
+  plannedWorkers,
+  predictedWork,
+  shouldStartAnother,
+  startCostSample,
+} from './sizing.ts'
 
 describe('plannedWorkers', () => {
   const cases: readonly {
@@ -9,7 +23,7 @@ describe('plannedWorkers', () => {
     readonly longest: number
     readonly startCost: number
     readonly maxWorkers: number
-    readonly expected: number
+    readonly expected: number | undefined
   }[] = [
     {
       name: 'a small single-project suite: two workers, the start cost eats the rest',
@@ -59,7 +73,30 @@ describe('plannedWorkers', () => {
       maxWorkers: 8,
       expected: 8,
     },
-    { name: 'no files', total: 0, longest: 0, startCost: 500, maxWorkers: 8, expected: 1 },
+    {
+      name: 'no work predicted: nothing to plan from, the pool ramps',
+      total: 0,
+      longest: 0,
+      startCost: 500,
+      maxWorkers: 8,
+      expected: undefined,
+    },
+    {
+      name: 'a total that overflowed: nothing to plan from, the pool ramps',
+      total: Number.POSITIVE_INFINITY,
+      longest: 640,
+      startCost: 500,
+      maxWorkers: 8,
+      expected: undefined,
+    },
+    {
+      name: 'a longest that is not a number: nothing to plan from, the pool ramps',
+      total: 1000,
+      longest: Number.NaN,
+      startCost: 500,
+      maxWorkers: 8,
+      expected: undefined,
+    },
     {
       name: 'an unknown start cost sizes nothing: the cap',
       total: 1000,
@@ -83,37 +120,133 @@ describe('plannedWorkers', () => {
   }
 })
 
+describe('plannedPerKey', () => {
+  it('plans each worker key from its own files and its own start cost', () => {
+    const files = [
+      ...Array.from({ length: 10 }, () => ({ keyId: 'cheap', predictedMs: 1000 })),
+      ...Array.from({ length: 10 }, () => ({ keyId: 'dear', predictedMs: 1000 })),
+    ]
+    const costs: Record<string, number> = { cheap: 0, dear: 500_000 }
+    const plans = plannedPerKey(files, (keyId) => costs[keyId], 8)
+    // Ten seconds of work each: free starts pay off up to the cap, a start of minutes never does.
+    expect(plans.get('cheap')).toBe(8)
+    expect(plans.get('dear')).toBe(1)
+  })
+
+  it('leaves out a key with no start cost or no usable history: those ramp', () => {
+    const plans = plannedPerKey(
+      [
+        { keyId: 'unknown', predictedMs: 100 },
+        { keyId: 'fresh', predictedMs: undefined },
+        { keyId: 'known', predictedMs: 100 },
+      ],
+      (keyId) => (keyId === 'unknown' ? undefined : 500),
+      4,
+    )
+    expect([...plans.keys()]).toEqual(['known'])
+  })
+})
+
 describe('shouldStartAnother', () => {
-  const base = {
-    waiting: 3,
-    idle: 0,
-    starting: 0,
-    live: 2,
-    maxWorkers: 8,
-    backlogMs: 3000,
-    startCostMs: 500,
-  }
-  it('starts one when a file waits, nobody is idle or starting, and the backlog per worker beats the start cost', () => {
-    expect(shouldStartAnother(base)).toBe(true)
-  })
-  it('does not start when no file waits', () => {
-    expect(shouldStartAnother({ ...base, waiting: 0 })).toBe(false)
-  })
-  it('does not start while a worker is idle', () => {
-    expect(shouldStartAnother({ ...base, idle: 1 })).toBe(false)
-  })
-  it('does not start while a worker is starting', () => {
-    expect(shouldStartAnother({ ...base, starting: 1 })).toBe(false)
-  })
-  it('does not start at the cap', () => {
-    expect(shouldStartAnother({ ...base, live: 8 })).toBe(false)
+  it('starts one when the backlog per live worker beats the start cost', () => {
+    expect(shouldStartAnother({ live: 2, backlogMs: 3000, startCostMs: 500 })).toBe(true)
   })
   it('does not start when the backlog per worker is at most the start cost', () => {
-    expect(shouldStartAnother({ ...base, backlogMs: 1000 })).toBe(false)
-    expect(shouldStartAnother({ ...base, backlogMs: 1001 })).toBe(true)
+    expect(shouldStartAnother({ live: 2, backlogMs: 1000, startCostMs: 500 })).toBe(false)
+    expect(shouldStartAnother({ live: 2, backlogMs: 1001, startCostMs: 500 })).toBe(true)
   })
   it('starts with no live worker, whatever the backlog', () => {
-    expect(shouldStartAnother({ ...base, live: 0, backlogMs: 0 })).toBe(true)
+    expect(shouldStartAnother({ live: 0, backlogMs: 0, startCostMs: 500 })).toBe(true)
+  })
+  it('does not start on an unknown start cost', () => {
+    expect(
+      shouldStartAnother({ live: 2, backlogMs: 1e9, startCostMs: Number.POSITIVE_INFINITY }),
+    ).toBe(false)
+  })
+})
+
+describe('outgrown and msUntilOutgrown', () => {
+  it('is true once every busy worker has been on its file longer than the start cost', () => {
+    const busy = [
+      { elapsedMs: 400, expectedMs: undefined },
+      { elapsedMs: 301, expectedMs: undefined },
+    ]
+    expect(outgrown(busy, 300)).toBe(true)
+    expect(outgrown([...busy, { elapsedMs: 300, expectedMs: undefined }], 300)).toBe(false)
+  })
+  it('is true once one file has run past its predicted time by more than the start cost', () => {
+    const busy = [
+      { elapsedMs: 10, expectedMs: undefined },
+      { elapsedMs: 1000, expectedMs: 600 },
+    ]
+    expect(outgrown(busy, 300)).toBe(true)
+    expect(outgrown([busy[0] as (typeof busy)[0], { elapsedMs: 900, expectedMs: 600 }], 300)).toBe(
+      false,
+    )
+  })
+  it('is false with no busy worker or an unknown start cost', () => {
+    expect(outgrown([], 300)).toBe(false)
+    expect(outgrown([{ elapsedMs: 1e9, expectedMs: 1 }], Number.POSITIVE_INFINITY)).toBe(false)
+  })
+  it('says how long until it holds, just past the moment', () => {
+    // The newest file is 100 ms in: every worker passes 300 ms 201 ms from now.
+    expect(
+      msUntilOutgrown(
+        [
+          { elapsedMs: 500, expectedMs: undefined },
+          { elapsedMs: 100, expectedMs: undefined },
+        ],
+        300,
+      ),
+    ).toBe(201)
+    // A file predicted at 50 ms and 100 ms in runs 300 ms over it 251 ms from now; sooner wins.
+    expect(
+      msUntilOutgrown(
+        [
+          { elapsedMs: 0, expectedMs: undefined },
+          { elapsedMs: 100, expectedMs: 50 },
+        ],
+        300,
+      ),
+    ).toBe(251)
+    expect(msUntilOutgrown([], 300)).toBeUndefined()
+    expect(msUntilOutgrown([{ elapsedMs: 1, expectedMs: undefined }], Number.NaN)).toBeUndefined()
+  })
+})
+
+describe('start costs', () => {
+  it('a sample is spawn to ready plus how far the first file ran over its history', () => {
+    expect(startCostSample(100, 50, 10)).toBe(140)
+    expect(startCostSample(100, 5, 10)).toBe(100)
+    expect(startCostSample(100, 50, undefined)).toBe(100)
+  })
+  it('a key costs the median of its whole samples, else of its ready ones, else is unknown', () => {
+    expect(keyStartCost({ whole: [100, 200, 900], ready: [1] })).toBe(200)
+    expect(keyStartCost({ whole: [], ready: [40, 60] })).toBe(50)
+    expect(keyStartCost({ whole: [], ready: [] })).toBeUndefined()
+  })
+})
+
+describe('sorted lists', () => {
+  it('insertSorted keeps a list in order, equal values after the ones already there', () => {
+    const list: number[] = []
+    for (const value of [5, 1, 3, 3, 9, 0]) insertSorted(list, value)
+    expect(list).toEqual([0, 1, 3, 3, 5, 9])
+  })
+  it('medianSorted reads the middle, or the mean of the two middles; none for an empty list', () => {
+    expect(medianSorted([1, 2, 9])).toBe(2)
+    expect(medianSorted([1, 2, 4, 9])).toBe(3)
+    expect(medianSorted([])).toBeUndefined()
+  })
+  it('median sorts a copy first and leaves its input as it was', () => {
+    const values = [9, 1, 4, 2]
+    expect(median(values)).toBe(3)
+    expect(values).toEqual([9, 1, 4, 2])
+    expect(median([])).toBeUndefined()
+  })
+  it('isMs is a finite number of at least zero', () => {
+    expect([0, 1.5, 1e9].every(isMs)).toBe(true)
+    expect([-1, Number.NaN, Number.POSITIVE_INFINITY, '1', undefined].some(isMs)).toBe(false)
   })
 })
 

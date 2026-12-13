@@ -74,7 +74,6 @@ export {
   type PoolDeps,
   type PoolErrorKind,
   type PoolOutcome,
-  type PoolSizing,
 } from './pool.ts'
 export {
   defaultWorkerMemoryLimit,
