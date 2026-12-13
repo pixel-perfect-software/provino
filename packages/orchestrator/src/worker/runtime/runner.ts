@@ -1659,7 +1659,7 @@ export function createRuntimeRunner(): WorkerRunner {
           `${context.job.file} is a file of the project "${identity}", and this worker, at the "${worker.tier}" tier, serves only "${worker.initIdentity}"`,
         )
       }
-      const project = context.project
+      const project = context.bootProject
       if (project?.identity !== identity) {
         throw new WorkerError(
           'ORCH_BAD_JOB',

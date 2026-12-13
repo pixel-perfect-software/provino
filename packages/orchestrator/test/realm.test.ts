@@ -9,12 +9,17 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
+import { connectWorker, transportFor } from '@provino/orchestrator'
 import { PROCESS_SLOTS } from '@provino/orchestrator/worker'
 import type { FileJob, SerializedProjectConfig, WorkerEvent, WorkerProject } from '@provino/types'
 import { afterAll, describe, it } from 'provino'
 import {
+  Collect,
   eventsOf,
   fixture,
+  initFor,
+  methods,
+  RUNTIME_ENTRY,
   runJobs,
   runProjectJobs,
   runtimeConfig,
@@ -792,4 +797,61 @@ describe("one project's late errors while another boots, at the realm tier", () 
       assert.deepEqual(states, mode === 'slow' ? ['pass', 'pass', 'pass'] : ['pass', 'pass'])
     })
   }
+})
+
+describe('a project whose first file a cancel dropped, at the realm tier', () => {
+  it('boots from what came with that file when a later file of it comes without', async () => {
+    const p = await project({
+      // Holds the worker until the cancel gives it up, so b's first file waits in the queue.
+      'a1.test.js': "test('a1', () => new Promise(() => {}))",
+      'b1.test.js': "test('b1', () => {})",
+      'b2.test.js': "test('b2', () => {})",
+    })
+    const a: WorkerProject = {
+      identity: 'a',
+      config: realmConfig(p.dir, { name: 'a' }),
+      provided: {},
+    }
+    const b: WorkerProject = {
+      identity: 'b',
+      config: realmConfig(p.dir, { name: 'b' }),
+      provided: {},
+    }
+    const jobOf = (project: WorkerProject, file: string): FileJob => ({
+      ...runtimeJob(project.config, p.path(file)),
+      project: project.identity,
+    })
+    const events: WorkerEvent[] = []
+    const transport = await transportFor('inline', {
+      entry: RUNTIME_ENTRY,
+      stderr: new Collect(),
+    }).create({
+      ...initFor('inline'),
+      isolation: 'realm',
+      project: a.identity,
+      provided: a.provided,
+      config: a.config,
+    })
+    const connection = connectWorker(transport, {
+      methods,
+      onEvents: (batch) => void events.push(...batch),
+    })
+    // b's first file carries b, and a watch run's cancel drops it while it waits behind a's file.
+    const running = connection.run(jobOf(a, 'a1.test.js'))
+    const dropped = connection.run(jobOf(b, 'b1.test.js'), b)
+    connection.cancel('watch-rerun')
+    await Promise.all([running, dropped])
+    // Only a's test ended (given up); b's file never ran.
+    assert.equal(eventsOf(events, 'test-end').length, 1)
+    // The pool counts b as sent to this worker: its next file comes without it.
+    await connection.run(jobOf(b, 'b2.test.js'))
+    await transport.terminate(false)
+    assert.deepEqual(await connection.exited, { type: 'exit', code: 0 })
+    assert.deepEqual(
+      eventsOf(events, 'unhandled-error').map((event) => event.error.code),
+      [],
+    )
+    const ended = eventsOf(events, 'test-end').map((event) => event.result.state)
+    assert.deepEqual(ended.at(-1), 'pass')
+  })
 })

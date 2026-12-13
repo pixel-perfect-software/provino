@@ -53,10 +53,10 @@ export interface WorkerConnection {
   /**
    * Runs one file. Resolves with its `fileDone` once every event before it has been handed to
    * `onEvents`; rejects with `ORCH_WORKER_EXITED` (the `WorkerExit` as `exit`) if the worker
-   * exits first. `project` goes with the job when the worker has not been sent the file's project
-   * before (the first file of another project a `realm` worker serves).
+   * exits first. `bootProject` goes with the job when the worker has not been sent the file's
+   * project before (the first file of another project a `realm` worker serves).
    */
-  run(job: FileJob, project?: WorkerProject): Promise<FileDone>
+  run(job: FileJob, bootProject?: WorkerProject): Promise<FileDone>
   cancel(reason: 'sigint' | 'bail' | 'watch-rerun'): void
   /** Resolves with the worker's exit. */
   readonly exited: Promise<WorkerExit>
@@ -126,12 +126,17 @@ export function connectWorker(
   return {
     transport,
     worker,
-    run(job, project) {
+    run(job, bootProject) {
       if (exit !== undefined) return Promise.reject(exitedError(exit))
       const seq = nextSeq++
       return new Promise<FileDone>((resolve, reject) => {
         running.set(seq, { resolve, reject })
-        transport.send({ t: 'run', seq, job, ...(project === undefined ? {} : { project }) })
+        transport.send({
+          t: 'run',
+          seq,
+          job,
+          ...(bootProject === undefined ? {} : { bootProject }),
+        })
       })
     },
     cancel(reason) {

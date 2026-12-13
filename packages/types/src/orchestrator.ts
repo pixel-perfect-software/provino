@@ -394,10 +394,11 @@ export type CoordinatorToWorker =
       readonly seq: number
       readonly job: FileJob
       /**
-       * The file's project, sent with the first file of a project the worker has not been sent
-       * before (and was not started with): the worker boots that project's runtime from it.
+       * The project to boot for the file, sent with the first file of a project the worker has not
+       * been sent before (and was not started with): the worker boots that project's runtime from
+       * it, when the file runs or with the first later file of it that does.
        */
-      readonly project?: WorkerProject
+      readonly bootProject?: WorkerProject
     }
   | { readonly t: 'ack'; readonly pack: number }
   | { readonly t: 'cancel'; readonly reason: 'sigint' | 'bail' | 'watch-rerun' }

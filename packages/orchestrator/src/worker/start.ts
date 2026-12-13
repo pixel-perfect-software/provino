@@ -52,10 +52,11 @@ export interface WorkerContext {
 export interface FileContext extends WorkerContext {
   readonly job: FileJob
   /**
-   * The file's project, when the coordinator sent it with this file: the first file of a project
-   * the worker did not start with (`FileJob.project`), which the runner boots from it.
+   * The project the file names (`FileJob.project`), as the coordinator sent it to this worker with
+   * this file or an earlier one, when it is not the one the worker started with: what the runner
+   * boots the project from on its first file here.
    */
-  readonly project?: WorkerProject
+  readonly bootProject?: WorkerProject
   /** Aborted when the coordinator sends `cancel`, or the coordinator goes away. */
   readonly signal: AbortSignal
 }
@@ -199,6 +200,12 @@ export function startWorker(
   let startFailure: { readonly error: unknown } | undefined
   /** One controller per file received and not finished: a `cancel` aborts them all. */
   const controllers = new Map<number, AbortController>()
+  /**
+   * Every project the coordinator sent this worker, by identity, kept from the moment its `run`
+   * arrives: a file that carried one may be cancelled before it runs, and the coordinator then
+   * counts the project as sent, so a later file of it comes without and boots from here.
+   */
+  const sentProjects = new Map<string, WorkerProject>()
   /** The id of each module path this worker has sent in a `deps` event (the coordinator keeps the same table). */
   const interned = new Map<string, number>()
 
@@ -297,7 +304,7 @@ export function startWorker(
     queue = queue.then(work).catch((error: unknown) => charge(error, null))
   }
 
-  const runOne = async (seq: number, job: FileJob, project?: WorkerProject): Promise<void> => {
+  const runOne = async (seq: number, job: FileJob): Promise<void> => {
     const controller = controllers.get(seq)
     // The coordinator is gone: a queued file never starts.
     if (finished || controller === undefined) return
@@ -311,11 +318,12 @@ export function startWorker(
     let isLeaking: ((signal: AbortSignal) => Promise<boolean>) | undefined
     try {
       if (startFailure !== undefined) throw startFailure.error
+      const bootProject = job.project === undefined ? undefined : sentProjects.get(job.project)
       const file = {
         ...context(),
         job,
         signal: controller.signal,
-        ...(project === undefined ? {} : { project }),
+        ...(bootProject === undefined ? {} : { bootProject }),
       }
       const outcome = await (init?.captureConsole === true
         ? inFile.run(true, () => runner.runFile(file))
@@ -433,7 +441,10 @@ export function startWorker(
       }
       case 'run':
         controllers.set(message.seq, new NativeAbortController())
-        enqueue(() => runOne(message.seq, message.job, message.project))
+        if (message.bootProject !== undefined) {
+          sentProjects.set(message.bootProject.identity, message.bootProject)
+        }
+        enqueue(() => runOne(message.seq, message.job))
         return
       case 'ack':
         packer.ack(message.pack)
