@@ -460,7 +460,8 @@ export function createLiveReporter(
       state.filesTotal() > 0
     ) {
       const spinner = glyphs.spinner[frameNo % glyphs.spinner.length] as string
-      lines.push(` ${spinner}  starting ${workersCap} worker${workersCap === 1 ? '' : 's'}`)
+      // The pool may start fewer than the cap (`RunInfo.workers`), so the line names no count.
+      lines.push(` ${spinner}  starting workers`)
     }
     lines.push(statusText)
     return lines

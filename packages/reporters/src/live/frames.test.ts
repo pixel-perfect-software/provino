@@ -135,13 +135,14 @@ test('a run cut by bail clears the files that never end from the footer', async 
   assert.ok(last.endsWith('\u001b[?25h'))
 })
 
-test('the first frame says how many workers will start, and a shard is named', async () => {
+test('the first frame says workers are starting, never how many (the pool may start fewer than the cap), and a shard is named', async () => {
   const { scheduler, sink, bus } = setup()
   const a = fileInfo('a.test.ts')
   await bus.emit('run:start', { ...RUN, workers: 8, shard: { index: 2, count: 3 } }, [a])
   scheduler.tick()
   const text = sink.text()
-  assert.ok(text.includes('starting 8 workers'))
+  assert.ok(text.includes('starting workers'))
+  assert.ok(!/starting \d/.test(text), 'no count: the cap is not what starts')
   assert.ok(text.includes('shard 2/3'))
 })
 
