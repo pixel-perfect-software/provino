@@ -99,6 +99,18 @@ export function testGlobals(host: GlobalsHost): Probe {
         }
       }, ms)
     },
+    /**
+     * Traces the cleanup the running file's mock registry is asked for before each of its tests
+     * (`mocks:between <the policy's between>`): whose `mock.between` the worker applies.
+     */
+    traceMockCleanup: () => {
+      const mocks = host.mocks() as { beforeEach(cfg: unknown, between: unknown): void }
+      const beforeEach = mocks.beforeEach.bind(mocks)
+      mocks.beforeEach = (cfg, between) => {
+        trace(`mocks:between ${JSON.stringify(between)}`)
+        beforeEach(cfg, between)
+      }
+    },
     /** The mock policy the host carries, as its `defaultName`: a probe that it arrived. */
     mockPolicyName: () => host.mockPolicy.defaultName,
   }

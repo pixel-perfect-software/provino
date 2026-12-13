@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'provino'
 import { run } from './node-entry.ts'
-import { Collect, nativeProject, QUIET_ENV, viewOfNormalized } from './support.ts'
+import { Collect, nativeProject, projectPids, QUIET_ENV, viewOfNormalized } from './support.ts'
 
 /** The key this file stores the worker's `Array` and `Buffer` under before a run. */
 const GUARD = '__nativeRealmGuard'
@@ -140,5 +140,16 @@ describe("a Jest-dialect provino.config takes the dialect's default tier per env
     expect(testsOf(ended.results)).toEqual([
       ['tests/a.test.ts', 'passed', [['has a document: object', 'passed']]],
     ])
+  })
+})
+
+describe('native projects at the realm tier share their workers, by tier alone', () => {
+  it('two realm projects on forks at maxWorkers 1: one worker serves both', async () => {
+    const pids = await projectPids(`export default { projects: [
+      { name: 'a', root: 'a', include: ['*.test.ts'], isolation: 'realm' },
+      { name: 'b', root: 'b', include: ['*.test.ts'], isolation: 'realm' },
+    ] }\n`)
+    const all = new Set([...(pids.get('a') ?? []), ...(pids.get('b') ?? [])])
+    expect(all.size).toBe(1)
   })
 })

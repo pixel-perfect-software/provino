@@ -6,7 +6,7 @@
 // the matcher slot taken (`EXPECT_SLOT_TAKEN`), delete the API and lazy slots it replaced instead of
 // giving them back, and have its files' uncaught errors charged to the outer worker's test. So the
 // inner worker takes each off as it starts and puts it back, exactly as found, once it has stopped:
-// the slots (`setAsideOuterSlots`: first in the runner's `boot`, last in its `stop`), the error
+// the slots (`setAsideOuterSlots`: first in the runner's `bootWorker`, last in its `stop`), the error
 // listeners (`listenInPlaceOfOuter`: swapped with the runner's own in one step each way, so the
 // process is never left without one, and only when slots were set aside) and the console
 // (`setAsideOuterConsole` in `console.ts`, `startWorker`'s, around its own capture). A worker alone in
@@ -70,6 +70,13 @@ export function slotValues(target: object = globalThis): readonly unknown[] {
 }
 
 /**
+ * Slots of `PROCESS_SLOTS`, each with its descriptor: what one project of a worker installed, or
+ * what an outer worker held, to put back on a global (`putSlots`).
+ * @internal
+ */
+export type SlotDescriptors = readonly (readonly [symbol, PropertyDescriptor])[]
+
+/**
  * Reads the descriptor of each slot of `PROCESS_SLOTS` this worker's global holds, once, and
  * returns what puts them on a `target` too, unless `target` has one of its own: a `realm` file's
  * global is a vm context's, and a package evaluated there (its own `expect`, a matcher library)
@@ -78,16 +85,67 @@ export function slotValues(target: object = globalThis): readonly unknown[] {
  * @internal
  */
 export function slotsCopier(): (target: object) => void {
-  const slots: Array<readonly [symbol, PropertyDescriptor]> = []
-  for (const key of PROCESS_SLOTS) {
+  const slots: SlotDescriptors = PROCESS_SLOTS.flatMap((key) => {
     const descriptor = Reflect.getOwnPropertyDescriptor(globalThis, key)
-    if (descriptor !== undefined) slots.push([key, descriptor])
-  }
+    return descriptor === undefined ? [] : [[key, descriptor] as const]
+  })
   return (target) => {
     for (const [key, descriptor] of slots) {
       if (!Object.hasOwn(target, key)) Reflect.defineProperty(target, key, descriptor)
     }
   }
+}
+
+/**
+ * The descriptors of the slots of `PROCESS_SLOTS` that `target` holds now with one of `values`
+ * (a project's own slot values, `slotValues` taken after its boot), in order.
+ * @internal
+ */
+export function slotDescriptorsOf(
+  values: readonly unknown[],
+  target: object = globalThis,
+): SlotDescriptors {
+  const own = new Set(values)
+  return PROCESS_SLOTS.flatMap((key) => {
+    const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
+    return descriptor !== undefined && own.has(descriptor.value) ? [[key, descriptor] as const] : []
+  })
+}
+
+/**
+ * Takes `slots` off `target`, each only while it still holds that slot's value: a worker that
+ * serves several projects (the `realm` tier) takes one project's matcher slot, lazy runtime and
+ * native API off before it puts the next one's on (`putSlots`), as Jest's worker gives each test
+ * file its project's runtime.
+ * @internal
+ */
+export function removeSlots(slots: SlotDescriptors, target: object = globalThis): void {
+  for (const [key, descriptor] of slots) {
+    if (Reflect.getOwnPropertyDescriptor(target, key)?.value === descriptor.value) {
+      Reflect.deleteProperty(target, key)
+    }
+  }
+}
+
+/**
+ * Defines each of `slots` on `target` with its descriptor.
+ * @internal
+ */
+export function putSlots(slots: SlotDescriptors, target: object = globalThis): void {
+  for (const [key, descriptor] of slots) Reflect.defineProperty(target, key, descriptor)
+}
+
+/**
+ * Puts `descriptor` back as `target`'s own `key`, or deletes the key when there was none.
+ * @internal
+ */
+export function restoreDescriptor(
+  target: object,
+  key: PropertyKey,
+  descriptor: PropertyDescriptor | undefined,
+): void {
+  if (descriptor === undefined) Reflect.deleteProperty(target, key)
+  else Reflect.defineProperty(target, key, descriptor)
 }
 
 /**
@@ -116,7 +174,7 @@ export function markSlotsStopped(values: readonly unknown[]): void {
  * @internal
  */
 export function setAsideOuterSlots(target: object = globalThis): (() => void) | undefined {
-  const held: Array<readonly [symbol, PropertyDescriptor]> = []
+  const held: Array<SlotDescriptors[number]> = []
   for (const key of PROCESS_SLOTS) {
     const descriptor = Reflect.getOwnPropertyDescriptor(target, key)
     if (descriptor?.configurable !== true || isStopped(descriptor.value)) continue
@@ -124,11 +182,11 @@ export function setAsideOuterSlots(target: object = globalThis): (() => void) | 
     Reflect.deleteProperty(target, key)
   }
   if (held.length === 0) return undefined
-  return () => {
-    for (const [key, descriptor] of held) {
-      if (!isStopped(descriptor.value)) Reflect.defineProperty(target, key, descriptor)
-    }
-  }
+  return () =>
+    putSlots(
+      held.filter(([, descriptor]) => !isStopped(descriptor.value)),
+      target,
+    )
 }
 
 /** The events `@provino/core`'s `captureProcessErrors` listens for. */
@@ -219,7 +277,6 @@ export function setStackTraceLimit(limit: number): () => void {
     if (hold.count > 0) return
     if (traceLimitHold === hold) traceLimitHold = undefined
     if (Error.stackTraceLimit !== hold.value) return
-    if (hold.saved === undefined) Reflect.deleteProperty(Error, 'stackTraceLimit')
-    else Reflect.defineProperty(Error, 'stackTraceLimit', hold.saved)
+    restoreDescriptor(Error, 'stackTraceLimit', hold.saved)
   }
 }

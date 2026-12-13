@@ -39,6 +39,12 @@ export interface SessionSetup {
   readonly maxWorkers?: number
   /** Add an `onChange` listener that throws, before the one that records the batches. */
   readonly throwingListener?: boolean
+  /**
+   * Projects at the `realm` tier in place of the one over the directory: each over its own
+   * subdirectory, named `name`, with the global setup module at `globalSetup` (an absolute path)
+   * when it has one.
+   */
+  readonly realmProjects?: readonly { readonly name: string; readonly globalSetup?: string }[]
 }
 
 /** What one run reported. */

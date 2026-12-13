@@ -16,6 +16,7 @@ import type {
   WorkerExit,
   WorkerInit,
   WorkerKey,
+  WorkerProject,
 } from '@provino/types'
 import { connectWorker, type FileDone, type WorkerConnection } from './connect.ts'
 import { OrchestratorError } from './errors.ts'
@@ -60,8 +61,19 @@ export type PoolErrorKind = 'worker-lost' | 'other'
 export interface PoolDeps {
   /** Makes the transport factory for `PoolOptions.kind`. Called once. */
   readonly transport: (kind: PoolKind) => TransportFactory
-  /** The init a new worker of `key` is started with. */
-  readonly init: (key: WorkerKey, workerId: number) => WorkerInit
+  /**
+   * The init a new worker of `key` is started with. `project` is the project of the file it is
+   * started for (`FileJob.project`), when the job names one: the project the worker boots as it
+   * starts.
+   */
+  readonly init: (key: WorkerKey, workerId: number, project?: string) => WorkerInit
+  /**
+   * The project a worker is sent with its first file of that project (`FileJob.project`), when it
+   * serves several (a key at the `realm` tier names none): asked once per worker and project, and
+   * ready to cross to a worker. A throw fails that file as a `start-failed` outcome and keeps the
+   * worker. Without it, a worker is never sent one.
+   */
+  readonly project?: (identity: string) => WorkerProject
   /** The coordinator methods every worker may call. */
   readonly methods: RpcHandlers<CoordinatorMethods>
   /**
@@ -196,13 +208,15 @@ export interface Pool {
    */
   interrupt(options?: { readonly keepRunning?: boolean }): void
   /**
-   * Replaces the workers whose key `which` picks (a watch session's added or removed file, whose
-   * resolution or shared instances a worker may hold): an idle one is stopped now, a busy one once
-   * its file ends, and one still starting after its first file (or at once, when its file was given
-   * up). Resolves once every worker it picked is gone, a worker that finishes starting afterwards
-   * included; never rejects.
+   * Replaces the workers whose key, or the projects they serve, `which` picks (a watch session's
+   * added or removed file, whose resolution or shared instances a worker may hold, or a project whose
+   * provided values changed): an idle one is stopped now, a busy one once its file ends, and one
+   * still starting after its first file (or at once, when its file was given up). `projects` holds
+   * the identities of the projects the worker booted, or was sent (one still starting: the one it
+   * starts with). Resolves once every worker it picked is gone, a worker that finishes starting
+   * afterwards included; never rejects.
    */
-  retire(which: (key: WorkerKey) => boolean): Promise<void>
+  retire(which: (key: WorkerKey, projects: ReadonlySet<string>) => boolean): Promise<void>
   /**
    * Forgets the failed starts of every key that has no worker starting now, so a pool kept across
    * runs (a watch session) tries a key whose three starts failed again in the next run, rather than
@@ -240,11 +254,22 @@ interface Slot {
   files: number
   /** `retire` picked it while it ran a file (or started): it is stopped once that file ends. */
   retireAfter: boolean
+  /** The projects it booted as it started or was sent with a file, by identity. */
+  readonly projects: Set<string>
 }
 
 interface Waiter {
   readonly request: FileRequest
   readonly resolve: (outcome: PoolOutcome) => void
+}
+
+/**
+ * The project a worker started for `request`'s file boots as it starts, and serves while it starts,
+ * by identity: the file's (`FileJob.project`), else its key's; none for neither.
+ */
+function startingProjects(request: FileRequest): string[] {
+  const identity = request.job.project ?? request.key.project
+  return identity === undefined ? [] : [identity]
 }
 
 /** A worker that is alive and neither being stopped nor killed: one that may take a file. */
@@ -365,9 +390,14 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
    * its garbage once before it reports a heap over it (`WorkerInit.memoryLimitBytes`), and
    * `sharesProcess` for a worker that runs in this process.
    */
-  function initOf(key: WorkerKey, workerId: number, workerNumber: number): WorkerInit {
+  function initOf(
+    key: WorkerKey,
+    workerId: number,
+    workerNumber: number,
+    project: string | undefined,
+  ): WorkerInit {
     return {
-      ...deps.init(key, workerId),
+      ...deps.init(key, workerId, project),
       workerNumber,
       ...(sharesProcess
         ? { sharesProcess: true }
@@ -576,6 +606,34 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     return false
   }
 
+  /**
+   * An idle worker that may take `request`'s file: one of its key that already booted the file's
+   * project first, else any of its key (it is sent the project with the file). Files are never
+   * reordered for it.
+   */
+  function idleFor(request: FileRequest): Slot | undefined {
+    let other: Slot | undefined
+    for (const slot of slots) {
+      if (slot.state !== 'idle' || !usable(slot) || !sameWorkerKey(slot.key, request.key)) continue
+      const project = request.job.project
+      if (project === undefined || slot.projects.has(project)) return slot
+      other ??= slot
+    }
+    return other
+  }
+
+  /**
+   * The project to send with `request`'s file to `slot`: none when the worker has it, or the pool
+   * sends none. It throws what `PoolDeps.project` throws.
+   */
+  function projectToSend(slot: Slot, request: FileRequest): WorkerProject | undefined {
+    const identity = request.job.project
+    if (identity === undefined || slot.projects.has(identity) || deps.project === undefined) {
+      return undefined
+    }
+    return deps.project(identity)
+  }
+
   /** Gives waiting files to idle workers, starts workers for the rest while there is room. */
   function pump(): void {
     if (controller.signal.aborted) return
@@ -595,9 +653,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       const waiter = waiters[at]
       if (waiter === undefined) break
       const waiterKey = waiter.request.key
-      const idle = [...slots].find(
-        (slot) => slot.state === 'idle' && usable(slot) && sameWorkerKey(slot.key, waiterKey),
-      )
+      const idle = idleFor(waiter.request)
       if (idle !== undefined) {
         waiters.splice(at, 1)
         void execute(idle, waiter)
@@ -646,7 +702,8 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     const route: Slot['route'] = { handler: undefined }
     let slot: Slot
     try {
-      const transport = await factory.create(initOf(key, workerId, workerNumber), controller.signal)
+      const init = initOf(key, workerId, workerNumber, waiter.request.job.project)
+      const transport = await factory.create(init, controller.signal)
       const connection = connectWorker(transport, {
         methods: deps.methods,
         onEvents: (events) =>
@@ -676,6 +733,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
         killedFor: undefined,
         files: 0,
         retireAfter: retireOnStart.delete(workerId),
+        projects: new Set(startingProjects(waiter.request)),
       }
       transport.onExit((exit) => {
         slot.exit = exit
@@ -739,6 +797,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   async function send(
     slot: Slot,
     request: FileRequest,
+    project: WorkerProject | undefined,
   ): Promise<FileDone | 'forced' | 'cancelled'> {
     let deadline: NodeJS.Timeout | undefined
     try {
@@ -753,7 +812,9 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
         stale === undefined || stale.length === 0
           ? request.job
           : { ...request.job, staleModules: stale }
-      const running = slot.connection.run(job)
+      const running = slot.connection.run(job, project)
+      // From now on the worker has the project (a boot that fails is its files' to report).
+      if (project !== undefined) slot.projects.add(project.identity)
       if (!sharesProcess || deps.forceSignal === undefined) return await running
       const done = await Promise.race([running, forced.promise])
       // An inline worker can't be killed from outside: the file is given up on, and its `run`,
@@ -769,10 +830,19 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   /** Runs the waiter's file on `slot` and resolves the waiter with how it ended. */
   async function execute(slot: Slot, waiter: Waiter): Promise<void> {
     const { request } = waiter
+    let project: WorkerProject | undefined
+    try {
+      project = projectToSend(slot, request)
+    } catch (error) {
+      // The file is never sent and the worker stays idle, for the next file.
+      waiter.resolve(startFailed({ workerId: slot.id, error }))
+      queueMicrotask(pump)
+      return
+    }
     slot.state = 'busy'
     slot.route.handler = request.onEvents
     try {
-      const done = await send(slot, request)
+      const done = await send(slot, request, project)
       if (done === 'forced') {
         waiter.resolve({ type: 'aborted' })
         return
@@ -876,7 +946,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     retire(which) {
       const leaving: Promise<unknown>[] = []
       for (const slot of slots) {
-        if (slot.exit !== undefined || !which(slot.key)) continue
+        if (slot.exit !== undefined || !which(slot.key, slot.projects)) continue
         // One already stopping or being killed is only waited for.
         if (usable(slot)) {
           if (slot.state === 'idle') retire(slot)
@@ -885,7 +955,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
         leaving.push(slot.gone)
       }
       for (const [workerId, waiter] of starting) {
-        if (!which(waiter.request.key)) continue
+        if (!which(waiter.request.key, new Set(startingProjects(waiter.request)))) continue
         retireOnStart.add(workerId)
         const end = startEnds.get(workerId)
         if (end !== undefined) leaving.push(end.then((started) => started?.gone))

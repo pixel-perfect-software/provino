@@ -41,6 +41,7 @@ import type {
   WorkerKey,
   WorkerMethods,
   WorkerPort,
+  WorkerProject,
   WorkerToCoordinator,
 } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
@@ -161,6 +162,11 @@ expectTypeOf<WorkerEvent>().toExtend<CloneSafe<WorkerEvent>>()
 expectTypeOf<CoordinatorToWorker>().toExtend<CloneSafe<CoordinatorToWorker>>()
 expectTypeOf<WorkerToCoordinator>().toExtend<CloneSafe<WorkerToCoordinator>>()
 expectTypeOf<WorkerInit>().toExtend<CloneSafe<WorkerInit>>()
+expectTypeOf<WorkerProject>().toExtend<CloneSafe<WorkerProject>>()
+// A project to boot goes with a `run` message, under a name apart from the job's project identity.
+expectTypeOf<Extract<CoordinatorToWorker, { t: 'run' }>['bootProject']>().toEqualTypeOf<
+  WorkerProject | undefined
+>()
 expectTypeOf<WorkerInit['captureConsole']>().toEqualTypeOf<true | undefined>()
 expectTypeOf<WorkerInit['sharesProcess']>().toEqualTypeOf<true | undefined>()
 // @ts-expect-error a mark that is there or absent, never `false`

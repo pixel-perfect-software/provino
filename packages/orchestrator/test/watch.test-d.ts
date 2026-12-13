@@ -71,8 +71,16 @@ expectTypeOf<Pool['interrupt']>().toEqualTypeOf<
   (options?: { readonly keepRunning?: boolean }) => void
 >()
 expectTypeOf<Pool['retire']>().toEqualTypeOf<
-  (which: (key: WorkerKey) => boolean) => Promise<void>
+  (which: (key: WorkerKey, projects: ReadonlySet<string>) => boolean) => Promise<void>
 >()
+// A worker at the realm tier serves several projects: `retire` is told which, by identity.
+declare const pool: Pool
+void pool.retire((key) => key.isolation === 'none')
+void pool.retire((_key, projects) => projects.has('web'))
+// @ts-expect-error the projects are identities, not numbers
+void pool.retire((_key, projects: ReadonlySet<number>) => projects.size > 0)
+// A file names its project on its job, the one identity the worker reads too.
+expectTypeOf<FileRequest['job']['project']>().toEqualTypeOf<string | undefined>()
 expectTypeOf<NonNullable<FileRequest['staleModules']>>().toEqualTypeOf<
   (workerId: number) => readonly string[]
 >()

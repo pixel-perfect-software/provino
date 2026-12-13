@@ -43,21 +43,39 @@ export interface WorkerKeyInput {
   readonly env?: { readonly [name: string]: string }
   /** The dialect whose runtime the worker boots, compared for equality only. Default none. */
   readonly dialect?: string
+  /**
+   * The project keeps workers of its own at the `realm` tier too: one that collects V8 coverage,
+   * whose take is a whole process's (one profiler per process). Default `false`.
+   */
+  readonly ownWorkers?: boolean
 }
 
 /**
  * The key of a worker. Its three hashes are SHA-1s of stable JSON (object keys sorted), so two
  * option objects with the same entries in another order give the same key, and `execArgv`, an
  * ordered list, does not.
+ *
+ * At the `realm` tier the key leaves out the project and its environment: a file there has a
+ * context and a `process` of its own, so one worker serves every project of its dialect, booting
+ * each project's runtime on its first file. What still needs a process of its own stays (the pool,
+ * the Node flags, the environment variables, the dialect). The rule is the tier's, whatever the
+ * dialect; a file raised to `process` keeps its project, and so does a project that asks for
+ * workers of its own (`ownWorkers`).
  * @public
  */
 export function workerKeyOf(input: WorkerKeyInput): WorkerKey {
+  // At `realm` one worker serves every project (Jest's one worker farm, D300).
+  const shared = input.isolation === 'realm' && input.ownWorkers !== true
   return {
-    project: input.project,
+    ...(shared
+      ? {}
+      : {
+          project: input.project,
+          environment: input.environment,
+          environmentOptionsHash: hashOf(input.environmentOptions),
+        }),
     pool: input.pool,
     isolation: input.isolation,
-    environment: input.environment,
-    environmentOptionsHash: hashOf(input.environmentOptions),
     execArgvHash: hashOf([...input.execArgv]),
     envHash: hashOf(input.env ?? {}),
     ...(input.dialect === undefined ? {} : { dialect: input.dialect }),
@@ -65,7 +83,8 @@ export function workerKeyOf(input: WorkerKeyInput): WorkerKey {
 }
 
 /**
- * Whether a worker started for `a` can take a file that wants `b`.
+ * Whether a worker started for `a` can take a file that wants `b`. A field absent from both (the
+ * project and its environment, at the `realm` tier) matches.
  * @public
  */
 export function sameWorkerKey(a: WorkerKey, b: WorkerKey): boolean {
@@ -83,7 +102,21 @@ export function sameWorkerKey(a: WorkerKey, b: WorkerKey): boolean {
 
 /** A string equal for exactly the keys `sameWorkerKey` calls the same, for a `Map`. */
 export function workerKeyId(key: WorkerKey): string {
-  return `${key.project}\0${key.pool}\0${key.isolation}\0${key.environment}\0${key.environmentOptionsHash}\0${key.execArgvHash}\0${key.envHash}\0${key.dialect ?? ''}`
+  return [
+    optional(key.project),
+    key.pool,
+    key.isolation,
+    optional(key.environment),
+    optional(key.environmentOptionsHash),
+    key.execArgvHash,
+    key.envHash,
+    optional(key.dialect),
+  ].join('\0')
+}
+
+/** An optional field of the key's id: absent and the empty string stay apart. */
+function optional(value: string | undefined): string {
+  return value === undefined ? '-' : `+${value}`
 }
 
 /** `value` as JSON-like data: regular expressions as their text, sets as sorted lists, functions dropped. */

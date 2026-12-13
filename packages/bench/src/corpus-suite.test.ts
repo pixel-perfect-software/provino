@@ -251,12 +251,12 @@ describe('a corpus suite measured', () => {
       'projects swr',
       'release swr',
     ])
-    // One warm-up each, then 10 warm and 5 cold rounds of Jest then Provino.
+    // One warm-up each, then 10 warm and 5 cold rounds, Jest first on odd rounds and Provino first on even ones.
     expect(calls.length).toBe(32)
     const order = calls.map((call) =>
       call.argv.some((arg) => arg.includes('provino')) ? 'P' : 'J',
     )
-    expect(order.join('')).toBe('JP'.repeat(16))
+    expect(order.join('')).toBe(`JP${'JPPJ'.repeat(7)}JP`)
     expect(calls.every((call) => call.envOnly === true)).toBe(true)
     expect(outcome?.results.map((result) => `${result.subject.runner} ${result.cache}`)).toEqual([
       'jest warm',

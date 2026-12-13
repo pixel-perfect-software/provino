@@ -151,6 +151,9 @@ export const contextEnvironment: Environment<
     }
     Reflect.set(global, 'global', global)
     Reflect.set(global, 'console', context.console)
+    // `mark: 'x'`: the context says which environment made it, so a file can tell whose it got.
+    if (typeof context.options.mark === 'string')
+      Reflect.set(global, '__envMark', context.options.mark)
     ;(globalThis as Realmed).__contexts?.push(new WeakRef(vmContext))
     return {
       global,

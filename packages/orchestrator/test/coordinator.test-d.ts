@@ -46,11 +46,14 @@ import {
   type TransportForOptions,
   testFilePredicate,
   transportFor,
+  type WorkerKeyInput,
   workerKeyOf,
 } from '@provino/orchestrator'
 import type {
+  CloneSafe,
   FileFilter,
   FileHistory,
+  FileJob,
   IsolationTier,
   OpenHandle,
   PoolKind,
@@ -61,7 +64,9 @@ import type {
   TaskId,
   TransportFactory,
   WorkerExit,
+  WorkerInit,
   WorkerKey,
+  WorkerProject,
 } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 
@@ -425,6 +430,37 @@ workerKeyOf({
   environment: 'node',
   environmentOptions: {},
 })
+
+// At the `realm` tier a key names no project and no environment: one worker serves every project.
+expectTypeOf<WorkerKey['project']>().toEqualTypeOf<string | undefined>()
+expectTypeOf<WorkerKey['environment']>().toEqualTypeOf<string | undefined>()
+expectTypeOf<WorkerKey['environmentOptionsHash']>().toEqualTypeOf<string | undefined>()
+expectTypeOf<WorkerKey['pool']>().toEqualTypeOf<PoolKind>()
+// A project that keeps workers of its own at the realm tier says so (V8 coverage).
+expectTypeOf<WorkerKeyInput['ownWorkers']>().toEqualTypeOf<boolean | undefined>()
+// The project a file belongs to, and the one a worker starts with, are identities.
+expectTypeOf<FileJob['project']>().toEqualTypeOf<string | undefined>()
+expectTypeOf<WorkerInit['project']>().toEqualTypeOf<string | undefined>()
+const realmJob: FileJob = {
+  file: '/a.test.js',
+  fileId: 'a' as TaskId,
+  updateSnapshots: 'none',
+  project: 'web',
+}
+void realmJob
+const badJob: FileJob = {
+  ...realmJob,
+  // @ts-expect-error a file's project is named by its identity, a string
+  project: 3,
+}
+void badJob
+// What a worker is sent with a project's first file crosses the link.
+expectTypeOf<WorkerProject>().toExtend<CloneSafe<WorkerProject>>()
+const sent: WorkerProject = { identity: 'web', config: {} as WorkerInit['config'], provided: {} }
+void sent
+// @ts-expect-error a project is sent with its config and what it was provided
+const unsent: WorkerProject = { identity: 'web' }
+void unsent
 
 // ---- Dispatch.
 expectTypeOf(createFileDispatch).returns.toEqualTypeOf<FileDispatch>()

@@ -86,6 +86,74 @@ describe('workerKeyOf', () => {
   })
 })
 
+describe('a worker key at the realm tier', () => {
+  const realm = { ...base, isolation: 'realm' } as const
+
+  it('is the same for two projects with different environments', () => {
+    const a = workerKeyOf({ ...realm, project: 'web', environment: 'jsdom' })
+    const b = workerKeyOf({
+      ...realm,
+      project: 'api',
+      environment: 'node',
+      environmentOptions: { url: 'x' },
+    })
+    assert.ok(sameWorkerKey(a, b))
+    assert.equal(workerKeyId(a), workerKeyId(b))
+    assert.equal('project' in a, false)
+    assert.equal('environment' in a, false)
+    assert.equal('environmentOptionsHash' in a, false)
+  })
+
+  it('still tells the same two projects apart at registry', () => {
+    const a = workerKeyOf({ ...base, project: 'web', environment: 'jsdom' })
+    const b = workerKeyOf({ ...base, project: 'api', environment: 'node' })
+    assert.equal(sameWorkerKey(a, b), false)
+    assert.notEqual(workerKeyId(a), workerKeyId(b))
+  })
+
+  it('keeps the project in a key raised to process', () => {
+    const key = workerKeyOf({ ...base, isolation: 'process', project: 'web' })
+    assert.equal(key.project, 'web')
+    assert.equal(
+      sameWorkerKey(key, workerKeyOf({ ...base, isolation: 'process', project: 'api' })),
+      false,
+    )
+  })
+
+  it('keeps what needs a process of its own: pool, execArgv, env and dialect', () => {
+    const key = workerKeyOf({ ...realm, dialect: 'jest' })
+    const others = [
+      workerKeyOf({ ...realm, dialect: 'jest', pool: 'threads' }),
+      workerKeyOf({ ...realm, dialect: 'jest', execArgv: ['--a'] }),
+      workerKeyOf({ ...realm, dialect: 'jest', env: { TZ: 'UTC' } }),
+      workerKeyOf({ ...realm, dialect: 'vitest' }),
+    ]
+    for (const other of others) {
+      assert.equal(sameWorkerKey(key, other), false)
+      assert.notEqual(workerKeyId(key), workerKeyId(other))
+    }
+  })
+
+  it('keeps the project and its environment for a project with workers of its own', () => {
+    const own = workerKeyOf({ ...realm, project: 'web', environment: 'node', ownWorkers: true })
+    assert.equal(own.project, 'web')
+    assert.equal(own.environment, 'node')
+    assert.equal(typeof own.environmentOptionsHash, 'string')
+    assert.equal(sameWorkerKey(own, workerKeyOf({ ...realm, project: 'api' })), false)
+    assert.equal(
+      sameWorkerKey(workerKeyOf({ ...realm, ownWorkers: false }), workerKeyOf(realm)),
+      true,
+    )
+  })
+
+  it('tells a key with no project from one whose project is the empty name', () => {
+    const absent = workerKeyOf(realm)
+    const named = { ...absent, project: '' }
+    assert.equal(sameWorkerKey(absent, named), false)
+    assert.notEqual(workerKeyId(absent), workerKeyId(named))
+  })
+})
+
 describe('the dialect of a worker key', () => {
   it('keeps workers of two dialects apart, in the match and in the id', () => {
     const jest = workerKeyOf({ ...base, dialect: 'jest' })
