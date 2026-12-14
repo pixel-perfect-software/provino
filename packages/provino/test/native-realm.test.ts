@@ -69,6 +69,54 @@ describe('a native node project at the realm tier', () => {
   })
 })
 
+/** A test file that checks its console is untouched, then writes onto it and never restores it. */
+function consoleFile(name: string): string {
+  return [
+    "import { test } from 'provino'",
+    'const own = console as unknown as Record<string, unknown>',
+    "const replaced = String(own.warn !== undefined && 'stubbedBy' in (own.warn as object))",
+    "const marked = String('marker' in console)",
+    `test('${name}: an earlier file replaced console.warn: ' + replaced, () => {})`,
+    `test('${name}: an earlier file marked the console: ' + marked, () => {})`,
+    `own.warn = Object.assign(() => {}, { stubbedBy: '${name}' })`,
+    `own.marker = '${name}'`,
+    '',
+  ].join('\n')
+}
+
+describe("each file's own console", () => {
+  for (const isolation of ['registry', 'realm'] as const) {
+    it(`gives each file a new console at the ${isolation} tier: what one file writes onto it stays there`, async () => {
+      const dir = await nativeProject(
+        { 'tests/a.test.ts': consoleFile('a'), 'tests/b.test.ts': consoleFile('b') },
+        `export default { include: ['tests/**/*.test.ts'], isolation: '${isolation}' }\n`,
+      )
+      const outputFile = join(dir, 'results.json')
+      const stderr = new Collect()
+      const result = await run({
+        config: join(dir, 'provino.config.mjs'),
+        pool: 'forks',
+        maxWorkers: 1,
+        reporters: [['normalized-json', { outputFile }]],
+        stdout: new Collect(),
+        stderr,
+        env: QUIET_ENV,
+      })
+      expect(result.exitCode, stderr.text).toBe(0)
+      const view = viewOfNormalized(await readFile(outputFile, 'utf8'))
+      expect([...view.files].map(([file, entry]) => [file, [...entry.tests]])).toEqual(
+        ['a', 'b'].map((name) => [
+          `tests/${name}.test.ts`,
+          [
+            [`${name}: an earlier file replaced console.warn: false`, 'passed'],
+            [`${name}: an earlier file marked the console: false`, 'passed'],
+          ],
+        ]),
+      )
+    })
+  }
+})
+
 /** Runs `files` in a Jest-dialect `provino.config` on `environment` with no `isolation`, inline. */
 async function runJestDialect(
   environment: string,

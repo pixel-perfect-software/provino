@@ -204,6 +204,8 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
   const front = withMethods(Object.create(Console.prototype) as Console)
   const forFile = (): Console => withMethods(Object.create(front) as Console)
   let current = forFile()
+  /** Where `install` put the console, until it is restored. */
+  let target: { console: Console } | undefined
   /** Whether `candidate` is the front or a file's console made from it. */
   const isOwn = (candidate: unknown): boolean =>
     candidate === front ||
@@ -217,13 +219,17 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
     },
     reset() {
       current = forFile()
+      // The target `install` put a console on follows: a file whose environment installs no console
+      // of its own (one that runs on the worker's global) gets the new one there.
+      if (target !== undefined && isOwn(target.console)) target.console = current
       if (!used) return
       inner = fresh() as unknown as Methods
       used = false
     },
-    install(streams, target, installOptions) {
-      const previousConsole = target?.console
-      if (target !== undefined) target.console = front
+    install(streams, installTarget, installOptions) {
+      const previousConsole = installTarget?.console
+      target = installTarget
+      if (installTarget !== undefined) installTarget.console = current
       // What a worker started inside this one's process puts back for its own life
       // (`setAsideOuterConsole`): the console as it was before this capture.
       if (previousConsole !== undefined) {
@@ -257,10 +263,11 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
             for (const stream of patched) stream.restore()
             if (Reflect.get(front, REPLACED_CONSOLE) === previousConsole)
               Reflect.deleteProperty(front, REPLACED_CONSOLE)
-            if (target !== undefined && previousConsole !== undefined)
-              target.console = previousConsole
-          } else if (isOwn(target?.console) && previousConsole !== undefined) {
-            target.console = previousConsole
+            if (target === installTarget) target = undefined
+            if (installTarget !== undefined && previousConsole !== undefined)
+              installTarget.console = previousConsole
+          } else if (isOwn(installTarget?.console) && previousConsole !== undefined) {
+            installTarget.console = previousConsole
           }
         },
       }

@@ -201,8 +201,7 @@ describe('createConsoleCapture', () => {
     const original = new Console({ stdout: process.stdout })
     const target = { console: original }
     const installed = c.install({ stdout, stderr }, target)
-    // The target gets the capture's own console, which each file's console inherits from.
-    assert.equal(Object.getPrototypeOf(c.console), target.console)
+    assert.equal(target.console, c.console)
     stdout.write('raw out')
     stderr.write(new TextEncoder().encode('raw err\n'))
     let calledBack = false
@@ -267,6 +266,27 @@ describe('createConsoleCapture', () => {
       { stream: 'stderr', level: 'warn', text: 'to the capture\n', taskId: null },
       { stream: 'stdout', level: 'log', text: 'kept\n', taskId: null },
     ])
+  })
+
+  it("moves the target install put a console on to each file's new one, and restore puts the replaced one back", () => {
+    const { c } = capture()
+    const original = new Console({ stdout: process.stdout })
+    const target = { console: original }
+    const installed = c.install({ stdout: stream(), stderr: stream() }, target)
+    const first = c.console
+    c.reset()
+    assert.notEqual(c.console, first)
+    assert.equal(target.console, c.console)
+    // A console someone else put there stays.
+    const other = new Console({ stdout: process.stdout })
+    target.console = other
+    c.reset()
+    assert.equal(target.console, other)
+    target.console = c.console
+    installed.restore()
+    assert.equal(target.console, original)
+    c.reset()
+    assert.equal(target.console, original)
   })
 
   it('gives each console its methods as its own properties, as a Node Console has', () => {
