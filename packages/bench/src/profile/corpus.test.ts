@@ -144,13 +144,15 @@ async function setUp(
     options.onRun?.(request.argv)
     const cpuDir = flagValue(request.argv, '--cpu-prof-dir')
     const report = flagValue(request.argv, '--outputFile')
+    // A warm-up runs under the same Node flags and writes profiles too; only the profiled run
+    // writes a report.
     if (cpuDir !== undefined) {
       const texts = options.profiles?.(dist, await realpath(cwd)) ?? []
       for (const [index, text] of texts.entries()) {
-        await writeFile(join(cpuDir, `CPU.${index}.cpuprofile`), text)
+        await writeFile(join(cpuDir, `CPU.${runs.length}.${index}.cpuprofile`), text)
       }
     }
-    const profiledRun = cpuDir !== undefined
+    const profiledRun = report !== undefined
     if (report !== undefined) {
       await writeFile(report, jestReport(cwd, (profiledRun ? options.result?.exitCode : 0) ?? 0))
     }
@@ -293,17 +295,21 @@ describe('profile of an R6 corpus subject', () => {
       'release mobx',
     ])
     expect(bench.stderr[0]).toBe('probe: the sandbox holds')
-    // The warm-up has no profiling flags; the profiled run gives Node its flags before the bin.
+    // Both runs give Node the same flags before the bin, the profile directory included: the
+    // workers' key hashes them, so the warm-up leaves the start costs the profiled run reads.
     expect(bench.runs.length).toBe(2)
     const [warm, profiled] = bench.runs
     const { runDir } = bench
     const bin = join(bench.dir, '_provino', 'k1', 'node_modules/provino/dist/cli.js')
-    expect(warm?.argv).toEqual(['/node', bin, 'jest', '--ci'])
-    expect(profiled?.argv).toEqual([
+    const nodeArgs = [
       '/node',
       '--cpu-prof',
       `--cpu-prof-dir=${join(runDir, 'profile', 'cpu')}`,
       '--cpu-prof-interval=1000',
+    ]
+    expect(warm?.argv).toEqual([...nodeArgs, bin, 'jest', '--ci'])
+    expect(profiled?.argv).toEqual([
+      ...nodeArgs,
       bin,
       'jest',
       '--ci',
@@ -321,7 +327,11 @@ describe('profile of an R6 corpus subject', () => {
       'summary.json',
       'summary.txt',
     ])
-    expect((await readdir(join(out, 'cpu'))).length).toBe(2)
+    // Only the profiled run's profiles: the warm-up's were emptied out before it.
+    expect((await readdir(join(out, 'cpu'))).toSorted()).toEqual([
+      'CPU.2.0.cpuprofile',
+      'CPU.2.1.cpuprofile',
+    ])
     const summary = JSON.parse(await readFile(join(out, 'summary.json'), 'utf8')) as ProfileSummary
     expect(summary.label).toBe('local')
     expect(summary.target).toBe('mobx')

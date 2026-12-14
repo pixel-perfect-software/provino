@@ -146,7 +146,11 @@ interface HeldOutcome {
  * The profiled run in a held tree: a warm-up run, or the runner's caches deleted (from Jest's
  * `--showConfig`, which only a cold profile runs), then the run with `--cpu-prof` into the tree's
  * run directory and Jest's JSON report beside it, both copied to `outDir` before the tree is
- * released.
+ * released. The warm-up gives Node exactly the profiled run's arguments, `--cpu-prof-dir`
+ * included: Provino's worker key hashes the workers' `execArgv`, so a warm-up under other flags
+ * would leave the profiled run no start cost or plan to read (it would always ramp, as no timed
+ * warm run does). The directory is emptied after the warm-up, so only the profiled run's profiles
+ * are summarized.
  */
 async function profileHeld(
   held: HeldTree,
@@ -175,26 +179,30 @@ async function profileHeld(
   // A run may take as long as the subject's own reference run would, as a kill-check's timed run.
   const timeoutMs = Math.max(options.timeoutMs, held.timeoutMs)
   const notes: string[] = []
+  const nodeArgs = [
+    '--cpu-prof',
+    `--cpu-prof-dir=${cpuIn}`,
+    `--cpu-prof-interval=${options.intervalUs}`,
+    ...command.nodeArgs,
+  ]
   if (target.cache === 'warm') {
     const warm = await options.run(
-      heldRequest(held, command.argvWith({ args: [...command.args, ...workers] })),
+      heldRequest(held, command.argvWith({ nodeArgs, args: [...command.args, ...workers] })),
       timeoutMs,
     )
     if (warm.exitCode !== 0 || warm.timedOut) {
-      notes.push(`the unprofiled warm-up run exited ${processExitCode(warm)}`)
+      notes.push(`the warm-up run exited ${processExitCode(warm)}`)
     }
+    // The warm-up's own profiles are not the profiled run's.
+    await rm(cpuIn, { recursive: true, force: true })
+    await mkdir(cpuIn, { recursive: true })
   } else {
     const caches = corpusCaches(await held.jestProjects(), held.cwd)[target.runner]
     assertClearableCaches(caches, held.cwd)
     await clearCaches(caches)
   }
   const profiled = command.argvWith({
-    nodeArgs: [
-      '--cpu-prof',
-      `--cpu-prof-dir=${cpuIn}`,
-      `--cpu-prof-interval=${options.intervalUs}`,
-      ...command.nodeArgs,
-    ],
+    nodeArgs,
     // Both runners write Jest's JSON report, so a profiled pair pays the same for it.
     args: [...command.args, ...workers, '--json', `--outputFile=${reportIn}`],
   })
