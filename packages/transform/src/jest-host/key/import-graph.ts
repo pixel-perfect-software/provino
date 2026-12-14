@@ -12,10 +12,10 @@
 // costs no more than a chain, and is memoised per component.
 import { builtinModules } from 'node:module'
 import { dirname, extname, isAbsolute, join, resolve } from 'node:path'
-import { parseSync } from 'oxc-parser'
 import { walk } from 'oxc-walker'
 import { hashParts } from '../../cache/fingerprint.ts'
 import type { ImportStore } from '../../cache/import-store.ts'
+import { parseSync } from '../../internal/parse-sync.ts'
 import { type Declined, declined, type KeyContext } from './context.ts'
 import type { TsconfigInfo } from './tsconfig-chain.ts'
 
@@ -29,10 +29,18 @@ const SWAPS: Readonly<Record<string, readonly string[]>> = {
 const SCANNED = /\.(?:[cm]?[jt]s|[jt]sx|d\.[cm]?ts)$/
 const BUILTINS = new Set(builtinModules)
 
+/**
+ * The version of `scanSpecifiers`: the import store keeps what a scan found by content, so any change
+ * to what it reads (or how) bumps this, and an entry an older scan made is never used.
+ */
+export const IMPORT_SCANNER_VERSION = '2'
+
 interface Node {
   readonly hash: string
   readonly edges: readonly string[]
   readonly extra: readonly string[]
+  /** Why the closure can't be decided from here, or `null`. */
+  readonly declined: string | null
 }
 
 /** What a graph did, for tests that count work. */
@@ -163,6 +171,26 @@ export function createImportGraph(options: {
     return ctx.realpath(path).split(/[\\/]/).includes('node_modules')
   }
 
+  /** The files a directory import's `package.json` names (`types`, `typings`, `main`), and itself. */
+  function manifestTargets(directory: string): string[] {
+    const manifest = join(directory, 'package.json')
+    const text = ctx.readText(manifest)
+    if (text === null) return []
+    const out = [manifest]
+    try {
+      const parsed: unknown = JSON.parse(text)
+      if (typeof parsed === 'object' && parsed !== null) {
+        for (const field of ['types', 'typings', 'main']) {
+          const value: unknown = Reflect.get(parsed, field)
+          if (typeof value === 'string') out.push(resolve(directory, value))
+        }
+      }
+    } catch {
+      // A manifest that doesn't parse is still an edge: its content is hashed.
+    }
+    return out
+  }
+
   function expand(base: string): string[] {
     const extension = extname(base)
     const stem = extension === '' ? base : base.slice(0, -extension.length)
@@ -173,6 +201,16 @@ export function createImportGraph(options: {
         out.add(join(base, `index${suffix}${ending}`))
       }
     }
+    for (const target of manifestTargets(base)) {
+      out.add(target)
+      const targetExtension = extname(target)
+      const targetStem = targetExtension === '' ? target : target.slice(0, -targetExtension.length)
+      for (const swap of SWAPS[targetExtension] ?? []) out.add(targetStem + swap)
+      for (const ending of SUFFIXES) {
+        out.add(target + ending)
+        out.add(join(target, `index${ending}`))
+      }
+    }
     return [...out]
   }
 
@@ -180,16 +218,27 @@ export function createImportGraph(options: {
     return expand(base).filter((candidate) => ctx.readText(candidate) !== null)
   }
 
-  function edgesOf(specifier: string, from: string): { files: string[]; resolved: boolean } {
-    if (BUILTINS.has(specifier) || specifier.startsWith('node:'))
-      return { files: [], resolved: true }
+  /**
+   * The files `specifier` could be. A relative or `paths`-matched one that is no file at all is a
+   * decline (a file could appear, and the closure would not know where from); a bare package that
+   * is not installed is only a marker, since where it would appear is the lockfile's.
+   */
+  function edgesOf(
+    specifier: string,
+    from: string,
+  ): { files: string[]; resolved: boolean; declined: string | null } {
+    if (BUILTINS.has(specifier) || specifier.startsWith('node:')) {
+      return { files: [], resolved: true, declined: null }
+    }
     const bases: string[] = []
-    if (isRelative(specifier) || isAbsolute(specifier))
-      bases.push(resolve(dirname(from), specifier))
+    const local = isRelative(specifier) || isAbsolute(specifier)
+    let matchedPaths = false
+    if (local) bases.push(resolve(dirname(from), specifier))
     else {
       for (const [pattern, targets] of paths) {
         const star = matchPattern(pattern, specifier)
         if (star === null) continue
+        matchedPaths = true
         for (const target of targets) {
           bases.push(resolve(tsconfig?.pathsBase ?? dirname(from), target.replace('*', star)))
         }
@@ -198,14 +247,19 @@ export function createImportGraph(options: {
     }
     const files = bases.flatMap(existing)
     let resolved = files.length > 0
-    if (!isRelative(specifier) && !isAbsolute(specifier)) {
+    if (!local) {
       const bare = ctx.resolveBare(specifier, from)
       if (bare !== null) {
         resolved = true
         files.push(bare)
       }
     }
-    return { files: files.filter((file) => !isExternal(file)), resolved }
+    const missing = (local || matchedPaths) && !resolved
+    return {
+      files: files.filter((file) => !isExternal(file)),
+      resolved,
+      declined: missing ? `${specifier} imported by ${from} resolves to no file` : null,
+    }
   }
 
   function specifiersOf(path: string, text: string, hash: string): readonly string[] {
@@ -226,19 +280,21 @@ export function createImportGraph(options: {
     if (known !== undefined) return known
     const text = ctx.readText(path)
     let node: Node
-    if (text === null) node = { hash: 'missing', edges: [], extra: [] }
+    if (text === null) node = { hash: 'missing', edges: [], extra: [], declined: null }
     else {
       const hash = hashParts([text])
       const edges = new Set<string>()
       const extra: string[] = []
+      let reason: string | null = null
       if (SCANNED.test(path)) {
         for (const specifier of specifiersOf(path, text, hash)) {
-          const { files, resolved } = edgesOf(specifier, path)
+          const { files, resolved, declined: missing } = edgesOf(specifier, path)
           for (const file of files) edges.add(file)
-          if (!resolved) extra.push(`unresolved:${specifier}`)
+          if (missing !== null) reason ??= missing
+          else if (!resolved) extra.push(`unresolved:${specifier}`)
         }
       }
-      node = { hash, edges: [...edges].sort(), extra: extra.sort() }
+      node = { hash, edges: [...edges].sort(), extra: extra.sort(), declined: reason }
     }
     nodes.set(path, node)
     return node
@@ -247,6 +303,9 @@ export function createImportGraph(options: {
   function digest(entry: string): string | Declined {
     if (compilerOptions.rootDirs !== undefined) {
       return declined('the tsconfig sets rootDirs, which changes how imports resolve')
+    }
+    if (compilerOptions.customConditions !== undefined) {
+      return declined('the tsconfig sets customConditions, which changes how packages resolve')
     }
     const known = done.get(entry)
     if (known !== undefined) return known
@@ -269,6 +328,7 @@ export function createImportGraph(options: {
       const frame = work[work.length - 1]
       if (frame === undefined) break
       const node = load(frame.path)
+      if (node.declined !== null) return declined(node.declined)
       const target = node.edges[frame.next]
       if (target !== undefined) {
         frame.next++

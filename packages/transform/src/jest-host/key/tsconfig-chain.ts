@@ -7,11 +7,46 @@ import { readExtendsChain } from '../../internal/tsconfig.ts'
 import { type Declined, declined, type InputList, type KeyContext } from './context.ts'
 
 export interface TsconfigInfo {
-  readonly path: string
+  /** The config ts-jest loads, or `null` when there is none (a project with no `tsconfig.json`). */
+  readonly path: string | null
+  /** What `${configDir}` stands for: the loaded config's directory, else `rootDir`. */
+  readonly configDir: string
   readonly compilerOptions: Readonly<Record<string, unknown>>
   /** What `paths` entries are relative to, absolute: `baseUrl`, else the config that set `paths`. */
   readonly pathsBase: string | null
   readonly baseUrl: string | null
+}
+
+function substitute(value: string, configDir: string): string {
+  return value.replaceAll('${configDir}', configDir)
+}
+
+/** `paths`, `moduleSuffixes` and `baseUrl` with `${configDir}` replaced (TypeScript 5.5). */
+function withConfigDir(
+  options: Record<string, unknown>,
+  configDir: string,
+): Record<string, unknown> {
+  const out = { ...options }
+  if (typeof out.baseUrl === 'string') out.baseUrl = substitute(out.baseUrl, configDir)
+  if (Array.isArray(out.moduleSuffixes)) {
+    out.moduleSuffixes = out.moduleSuffixes.map((entry: unknown) =>
+      typeof entry === 'string' ? substitute(entry, configDir) : entry,
+    )
+  }
+  const paths = out.paths
+  if (typeof paths === 'object' && paths !== null) {
+    out.paths = Object.fromEntries(
+      Object.entries(paths).map(([key, targets]: [string, unknown]) => [
+        key,
+        Array.isArray(targets)
+          ? targets.map((target: unknown) =>
+              typeof target === 'string' ? substitute(target, configDir) : target,
+            )
+          : targets,
+      ]),
+    )
+  }
+  return out
 }
 
 /**
@@ -34,6 +69,7 @@ export function readTsconfig(
     return declined(error instanceof Error ? error.message : String(error))
   }
   if (chain.missing.length > 0) return declined(chain.missing.join('; '))
+  const configDir = dirname(path)
   const compilerOptions: Record<string, unknown> = {}
   let pathsBase: string | null = null
   let baseUrl: string | null = null
@@ -43,10 +79,53 @@ export function readTsconfig(
     if (typeof options !== 'object' || options === null) continue
     Object.assign(compilerOptions, options)
     const ownBase: unknown = Reflect.get(options, 'baseUrl')
-    if (typeof ownBase === 'string') baseUrl = resolve(dirname(link.path), ownBase)
+    if (typeof ownBase === 'string') {
+      baseUrl = resolve(dirname(link.path), substitute(ownBase, configDir))
+    }
     if (Reflect.get(options, 'paths') !== undefined) pathsBase = dirname(link.path)
   }
-  return { path, compilerOptions, pathsBase: baseUrl ?? pathsBase, baseUrl }
+  return {
+    path,
+    configDir,
+    compilerOptions: withConfigDir(compilerOptions, configDir),
+    pathsBase: baseUrl ?? pathsBase,
+    baseUrl,
+  }
+}
+
+/** The result of loading no config: ts-jest starts from empty options and `rootDir` as the base. */
+export function emptyTsconfig(rootDir: string): TsconfigInfo {
+  return {
+    path: null,
+    configDir: rootDir,
+    compilerOptions: {},
+    pathsBase: null,
+    baseUrl: null,
+  }
+}
+
+/**
+ * ts-jest's inline `tsconfig` object (config-set.js L528-531): its options replace the config's
+ * after the chain is merged, and a `baseUrl` or `paths` in it is relative to the config's
+ * directory (`rootDir` when there is no config).
+ */
+export function mergeInlineOptions(
+  info: TsconfigInfo,
+  inline: Readonly<Record<string, unknown>>,
+): TsconfigInfo {
+  const options = withConfigDir({ ...inline }, info.configDir)
+  let baseUrl = info.baseUrl
+  let pathsBase = info.pathsBase
+  if (typeof options.baseUrl === 'string') {
+    baseUrl = resolve(info.configDir, options.baseUrl)
+    pathsBase = baseUrl
+  } else if (options.paths !== undefined && baseUrl === null) pathsBase = info.configDir
+  return {
+    ...info,
+    compilerOptions: { ...info.compilerOptions, ...options },
+    pathsBase,
+    baseUrl,
+  }
 }
 
 /**

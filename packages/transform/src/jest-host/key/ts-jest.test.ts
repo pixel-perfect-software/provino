@@ -3,7 +3,7 @@
 // `../warm-load.test.ts`.
 import { afterAll, beforeEach, describe, expect, test } from 'provino'
 import { isDeclined } from './context.ts'
-import { type KeyCase, keyOf, makeTree, type Tree } from './test-support.ts'
+import { BABEL_SUPPORT, type KeyCase, keyOf, makeTree, type Tree } from './test-support.ts'
 import { tsJestRecipe } from './ts-jest.ts'
 
 const trees: Tree[] = []
@@ -76,7 +76,7 @@ describe('ts-jest key', () => {
     const [v1, v2] = around(setup.spec, () =>
       setup.tree.put(
         'node_modules/ts-jest/package.json',
-        JSON.stringify({ name: 'ts-jest', version: '29.4.16' }),
+        JSON.stringify({ name: 'ts-jest', version: '29.4.14' }),
       ),
     )
     expect(v2).not.toBe(v1)
@@ -186,11 +186,12 @@ describe('ts-jest key', () => {
       'node_modules/@babel/core/package.json',
       JSON.stringify({ name: '@babel/core', version: '7.29.0' }),
     )
+    for (const [path, text] of Object.entries(BABEL_SUPPORT)) setup.tree.put(path, text)
     setup.tree.put('babel.config.json', '{"presets":[]}')
     const spec = { ...setup.spec, options: { babelConfig: true } }
     expect(keyString(spec)).not.toBe(keyString(setup.spec))
     const [before, after] = around(spec, () =>
-      setup.tree.put('babel.config.json', '{"presets":["x"]}'),
+      setup.tree.put('babel.config.json', '{"sourceType":"script"}'),
     )
     expect(after).not.toBe(before)
     const [e1, e2] = around(spec, () => setup.tree.put('.babelrc', '{}'))

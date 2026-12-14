@@ -128,11 +128,12 @@ describe('closure digest', () => {
     expect(digestOf(t, 'a.ts', options)).not.toBe(before)
   })
 
-  test('a file created where an import pointed at nothing changes the digest', () => {
-    const t = tree({ 'a.ts': "import './missing'\n" })
-    const before = digestOf(t, 'a.ts')
+  test('a file created where a baseUrl import pointed at nothing changes the digest', () => {
+    const t = tree({ 'a.ts': "import 'missing'\n" })
+    const options = { tsconfig: info({ baseUrl: '.' }, t) }
+    const before = digestOf(t, 'a.ts', options)
     t.put('missing.ts', 'export {}\n')
-    expect(digestOf(t, 'a.ts')).not.toBe(before)
+    expect(digestOf(t, 'a.ts', options)).not.toBe(before)
   })
 
   test('tsconfig paths and baseUrl map specifiers to files', () => {
@@ -212,6 +213,7 @@ function info(
 ): TsconfigInfo {
   return {
     path: t.path('tsconfig.json'),
+    configDir: t.root,
     compilerOptions,
     pathsBase: base ?? t.root,
     baseUrl: compilerOptions.baseUrl === undefined ? null : t.root,

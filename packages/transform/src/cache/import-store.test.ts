@@ -32,7 +32,7 @@ function entryPath(dir: string): string {
 }
 
 test('round trips a list of specifiers', () => {
-  const store = createImportStore(tempDir())
+  const store = createImportStore(tempDir(), 'scan-1')
   expect(store.get(HASH)).toBeNull()
   store.set(HASH, ['./a', 'b'])
   expect(store.get(HASH)).toEqual(['./a', 'b'])
@@ -40,7 +40,7 @@ test('round trips a list of specifiers', () => {
 
 test('a torn entry, a bad header and another version are misses', () => {
   const dir = tempDir()
-  const store = createImportStore(dir)
+  const store = createImportStore(dir, 'scan-1')
   store.set(HASH, ['./a', './b', './c'])
   const path = entryPath(dir)
   const whole = readFileSync(path)
@@ -52,8 +52,15 @@ test('a torn entry, a bad header and another version are misses', () => {
   expect(store.get(HASH)).toBeNull()
 })
 
+test("an entry another scanner's version wrote is a miss", () => {
+  const dir = tempDir()
+  createImportStore(dir, 'scan-1').set(HASH, ['./a'])
+  expect(createImportStore(dir, 'scan-2').get(HASH)).toBeNull()
+  expect(createImportStore(dir, 'scan-1').get(HASH)).toEqual(['./a'])
+})
+
 test('the transform cache never reads an import entry as a record', () => {
   const dir = tempDir()
-  createImportStore(dir).set(HASH, ['./a'])
+  createImportStore(dir, 'scan-1').set(HASH, ['./a'])
   expect(createTransformCache(dir).get(HASH)).toBeUndefined()
 })
