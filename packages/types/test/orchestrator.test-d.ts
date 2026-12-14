@@ -444,6 +444,7 @@ export {
   badReason,
   badTerminate,
   badTier,
+  badWarm,
   cancelOnly,
   fileDoneClean,
   fileDoneHeapText,
@@ -459,8 +460,6 @@ export {
   noFrames,
   noLimit,
   partialHistory,
-  warmHistory,
-  badWarm,
   realmIntrinsics,
   sharesNot,
   textLimit,
@@ -469,5 +468,6 @@ export {
   undefinedTraceLimit,
   unknownCall,
   vitestWorker,
+  warmHistory,
   wrongArgs,
 }
