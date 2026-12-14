@@ -147,7 +147,7 @@ export interface BenchFloorReading {
   readonly problem?: string
   /** Files the run's report attributed events to. */
   readonly files: number
-  /** The reading: the larger of `criticalPathMs` and `workMs` over the slots. */
+  /** The reading: the larger of `criticalPathMs` and `workMs` divided by `BenchFloor.slots`. */
   readonly floorMs: number
   /** The longest single file's wait (a lower bound on the suite's wall at any worker count). */
   readonly criticalPathMs: number
@@ -159,7 +159,7 @@ export interface BenchFloorReading {
   readonly timersMs: number
   /** The part of `workMs` that came from child processes. */
   readonly childrenMs: number
-  /** Events that fell outside every file's window and were not used. */
+  /** Events with nothing inside the window of the file that scheduled them, so they were not used. */
   readonly droppedEvents: number
 }
 

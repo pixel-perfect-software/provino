@@ -15,7 +15,7 @@ import {
 } from '@provino/harness/corpus'
 import type { CorpusHost } from '../corpus-suite.ts'
 import { BenchError } from '../errors.ts'
-import type { ExecRequest } from '../exec.ts'
+import type { ExecOutcome, ExecRequest } from '../exec.ts'
 
 /**
  * What a fake corpus did, in order: `probe`, `candidate`, `read <suite>`, `hold <suite>`,
@@ -120,39 +120,79 @@ export function fakeCommand(bin: string, args: readonly string[], version: strin
 }
 
 /**
+ * The first line of a probe's output file, as the probe writes it when it installs.
+ * @internal
+ */
+export const PROBE_HEADER = '{"probe":1,"pid":1}\n'
+
+/**
+ * A Jest-format report (`--json`): Jest's keys, one entry per file window.
+ * @internal
+ */
+export function jestReport(
+  files: readonly { readonly name: string; readonly start: number; readonly end: number }[],
+): string {
+  return JSON.stringify({
+    startTime: 0,
+    success: true,
+    wasInterrupted: false,
+    numTotalTests: 1,
+    snapshot: {},
+    testResults: files.map((file) => ({
+      name: file.name,
+      message: '',
+      status: 'passed',
+      startTime: file.start,
+      endTime: file.end,
+      assertionResults: [],
+    })),
+  })
+}
+
+/**
+ * The path a command line's `--outputFile=` names.
+ * @internal
+ */
+export function outputFileOf(argv: readonly string[]): string | undefined {
+  const flag = '--outputFile='
+  return argv.find((arg) => arg.startsWith(flag))?.slice(flag.length)
+}
+
+/**
  * Plays a floor run: writes what the probe and the runner would into the directories the request
  * names, one test file with one real timer in it (10 ms for Jest, 12 ms for any other runner).
  * @internal
  */
 export async function writeFloorRun(request: ExecRequest): Promise<void> {
   const out = request.env.PROVINO_BENCH_FLOOR_OUT
-  const outputFile = request.argv.find((arg) => arg.startsWith('--outputFile='))?.slice(13)
+  const outputFile = outputFileOf(request.argv)
   if (out === undefined || outputFile === undefined) return
   const wait = out.endsWith('/jest') ? 10 : 12
   await writeFile(
     join(out, 'events.jsonl'),
-    `${JSON.stringify({ k: 't', s: 1000, e: 1000 + wait })}\n`,
+    `${PROBE_HEADER}${JSON.stringify({ k: 't', o: 1000, s: 1000, e: 1000 + wait })}\n`,
   )
   await writeFile(
     outputFile,
-    JSON.stringify({
-      startTime: 0,
-      success: true,
-      wasInterrupted: false,
-      numTotalTests: 1,
-      snapshot: {},
-      testResults: [
-        {
-          name: join(request.cwd, 'src', 'slow.test.ts'),
-          message: '',
-          status: 'passed',
-          startTime: 990,
-          endTime: 1500,
-          assertionResults: [],
-        },
-      ],
-    }),
+    jestReport([{ name: join(request.cwd, 'src', 'slow.test.ts'), start: 990, end: 1500 }]),
   )
+}
+
+/**
+ * A fake exec's answer to a floor run (the request sets `PROVINO_BENCH_FLOOR_OUT`): the request is
+ * pushed on `floorCalls`, the probe's and the runner's files are written, and the outcome has
+ * `exitCode`. `undefined` for any other request, which is a timed run.
+ * @internal
+ */
+export async function floorExec(
+  request: ExecRequest,
+  floorCalls: ExecRequest[],
+  exitCode = 0,
+): Promise<ExecOutcome | undefined> {
+  if (request.env.PROVINO_BENCH_FLOOR_OUT === undefined) return undefined
+  floorCalls.push(request)
+  await writeFloorRun(request)
+  return { exitCode, wallMs: 1 }
 }
 
 /**

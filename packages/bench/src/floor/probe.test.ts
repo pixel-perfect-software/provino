@@ -1,6 +1,12 @@
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'provino'
-import { eventLines, type FloorEvent, installFloorProbe, installFromEnv } from './probe.ts'
+import {
+  eventLines,
+  type FloorEvent,
+  headerLine,
+  installFloorProbe,
+  installFromEnv,
+} from './probe.ts'
 
 const ROOT = '/work/tree'
 const INSIDE = `Error\n    at test (${ROOT}/src/a.test.ts:3:5)\n    at run (/work/tree/node_modules/jest/run.js:1:1)`
@@ -17,7 +23,6 @@ function fakes() {
     scheduled.push({ callback, delay, repeating })
     return scheduled.length
   }
-  const promised = Symbol('promised')
   const globals: Record<string, unknown> = {
     setTimeout: fakeTimer(false),
     setInterval: fakeTimer(true),
@@ -66,7 +71,6 @@ function fakes() {
     childProcess,
     exits,
     settle,
-    promised,
   }
 }
 
@@ -92,7 +96,7 @@ describe('installFloorProbe', () => {
     kit.clock.now = 1040
     // The first fires early (the wait is the time it really took), the second never fires.
     kit.scheduled[0]?.callback()
-    expect(kit.events).toEqual([{ kind: 'timer', start: 1000, end: 1040 }])
+    expect(kit.events).toEqual([{ kind: 'timer', origin: 1000, start: 1000, end: 1040 }])
   })
 
   it('never records longer than the delay, and coerces a bad delay to 1 ms', () => {
@@ -115,8 +119,9 @@ describe('installFloorProbe', () => {
     kit.clock.now = 1350
     kit.scheduled[0]?.callback()
     expect(kit.events).toEqual([
-      { kind: 'timer', start: 1000, end: 1100 },
-      { kind: 'timer', start: 1100, end: 1200 },
+      { kind: 'timer', origin: 1000, start: 1000, end: 1100 },
+      // Every fire of an interval carries the time of the `setInterval` call itself.
+      { kind: 'timer', origin: 1000, start: 1100, end: 1200 },
     ])
   })
 
@@ -147,7 +152,7 @@ describe('installFloorProbe', () => {
     kit.clock.now = 1025
     kit.settle[0]?.resolve()
     await wait
-    expect(kit.events).toEqual([{ kind: 'timer', start: 1000, end: 1025 }])
+    expect(kit.events).toEqual([{ kind: 'timer', origin: 1000, start: 1000, end: 1025 }])
   })
 
   it('records nothing when a timers/promises wait is rejected (an abort)', async () => {
@@ -175,7 +180,7 @@ describe('installFloorProbe', () => {
     ;(kit.childProcess.spawn as Callback)('node')
     kit.clock.now = 1300
     kit.exits.exit?.()
-    expect(kit.events).toEqual([{ kind: 'child', start: 1000, end: 1300 }])
+    expect(kit.events).toEqual([{ kind: 'child', origin: 1000, start: 1000, end: 1300 }])
     expect((kit.childProcess.spawnSync as Callback)('node')).toBe('done')
     expect(() => (kit.childProcess.execSync as Callback)('false')).toThrow('exit 1')
     expect((kit.childProcess.execFileSync as Callback)('node')).toBe('ok')
@@ -189,7 +194,7 @@ describe('installFloorProbe', () => {
     kit.clock.now = 1075
     kit.settle[0]?.resolve()
     await done
-    expect(kit.events).toEqual([{ kind: 'child', start: 1000, end: 1075 }])
+    expect(kit.events).toEqual([{ kind: 'child', origin: 1000, start: 1000, end: 1075 }])
   })
 
   it('records only calls whose stack has a frame under a root and not under node_modules', () => {
@@ -212,12 +217,7 @@ describe('installFloorProbe', () => {
     const kit = fakes()
     const inner = kit.childProcess.spawnSync as Callback
     kit.childProcess.execSync = () => inner('node')
-    const probe = installFloorProbe({
-      targets: kit,
-      now: () => kit.clock.now,
-      roots: [ROOT],
-      stack: () => INSIDE,
-    })
+    const probe = install(() => INSIDE, kit)
     ;(kit.childProcess.execSync as Callback)('node')
     expect(probe.events.length).toBe(1)
   })
@@ -240,14 +240,20 @@ describe('installFromEnv', () => {
   })
 })
 
+describe('headerLine', () => {
+  it('is one JSON line naming the probe and the process that loaded it', () => {
+    expect(headerLine(42)).toBe('{"probe":1,"pid":42}\n')
+  })
+})
+
 describe('eventLines', () => {
   it('writes one JSON line per event, and nothing for none', () => {
     expect(eventLines([])).toBe('')
     expect(
       eventLines([
-        { kind: 'timer', start: 1, end: 2 },
-        { kind: 'child', start: 3, end: 4 },
+        { kind: 'timer', origin: 0, start: 1, end: 2 },
+        { kind: 'child', origin: 3, start: 3, end: 4 },
       ]),
-    ).toBe('{"k":"t","s":1,"e":2}\n{"k":"c","s":3,"e":4}\n')
+    ).toBe('{"k":"t","o":0,"s":1,"e":2}\n{"k":"c","o":3,"s":3,"e":4}\n')
   })
 })

@@ -237,6 +237,7 @@ expectTypeOf(chooseBar).returns.toEqualTypeOf<{
   readonly limit: number
   readonly bar: 'd5' | 'floor'
   readonly floorRatio?: number
+  readonly overCount?: true
 }>()
 evaluateKillCheck({
   record: killRecord,

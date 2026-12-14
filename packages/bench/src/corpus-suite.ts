@@ -3,6 +3,7 @@
 // its own config and argv. The harness owns everything that touches the repository (the manifest,
 // the install record, the sandbox probe, the packed candidate, the R6 read and the held tree); this
 // file plans the timed runs over what it hands back and lists the caches a cold run deletes.
+import { availableParallelism } from 'node:os'
 import { basename } from 'node:path'
 import { type ParityReport, R2_MAX_EXCLUDED_SHARE } from '@provino/harness'
 import type {
@@ -16,11 +17,11 @@ import type {
   JestProjectDirs,
 } from '@provino/harness/corpus'
 import { defaultCacheDir } from '@provino/orchestrator'
-import type { BenchExpectedExit, BenchFloor, BenchResult, BenchSubject } from '@provino/types'
+import type { BenchExpectedExit, BenchFloor, BenchResult, IsolationMode } from '@provino/types'
 import { BenchError } from './errors.ts'
 import { type ExecProcess, type ExecRequest, execProcess } from './exec.ts'
 import { type FloorSubject, measureFloor } from './floor/measure.ts'
-import { DRY_RUN_RUNNER, dryRunStandIn } from './kill-check.ts'
+import { DRY_RUN_RUNNER } from './kill-check.ts'
 import {
   overExcludedCap,
   parityOrUnavailable,
@@ -232,6 +233,13 @@ export function storedRunExit(
   return facts.exitCode === null ? undefined : { exitCode: facts.exitCode, tests: facts.tests }
 }
 
+// One runner of a corpus suite: its record identity and the command that runs it.
+interface CorpusRunner {
+  readonly runner: string
+  readonly isolation: IsolationMode
+  readonly command: HeldCommand
+}
+
 /**
  * The timed subjects of a corpus suite in a held tree: the subject's own Jest as the baseline, then
  * `provino jest` at the tier it runs a project at (`realm`, no flag), each with its own caches and
@@ -255,29 +263,54 @@ export function planCorpusSuite(
   },
 ): readonly BenchSubjectSpec[] {
   const caches = corpusCaches(projects, held.cwd)
-  const spec = (
-    command: HeldCommand,
-    subject: Pick<BenchSubject, 'runner' | 'isolation'>,
-    cacheDirs: readonly CacheDir[],
-  ): BenchSubjectSpec => ({
+  const spec = (runner: CorpusRunner, cacheDirs: readonly CacheDir[]): BenchSubjectSpec => ({
     subject: {
-      ...subject,
-      version: command.version,
-      command: commandLine(command, held, options.repo),
+      runner: runner.runner,
+      isolation: runner.isolation,
+      version: runner.command.version,
+      command: commandLine(runner.command, held, options.repo),
       ...(options.configPath === undefined ? {} : { configPath: options.configPath }),
     },
-    ...heldRequest(held, command.argv),
+    ...heldRequest(held, runner.command.argv),
     caches: cacheDirs,
   })
-  const jest = spec(held.jest, { runner: 'jest', isolation: 'runner-default' }, caches.jest)
-  if (options.dryRun) return [jest, dryRunStandIn(jest, 'realm')]
-  const provino = spec(
-    requireProvino(held, 'time'),
-    { runner: 'provino:jest', isolation: 'realm' },
-    caches.provino,
-  )
+  const { jest, candidate } = corpusRunners(held, { dryRun: options.dryRun, purpose: 'time' })
+  const baseline = spec(jest, caches.jest)
+  // On a dry run Jest stands in for Provino, with its own caches.
+  const stand = spec(candidate, options.dryRun ? caches.jest : caches.provino)
   const expected = options.provinoExpectedExit
-  return [jest, expected === undefined ? provino : { ...provino, expectedExit: expected }]
+  return [
+    baseline,
+    expected === undefined || options.dryRun ? stand : { ...stand, expectedExit: expected },
+  ]
+}
+
+/**
+ * The two runners of a corpus suite in a held tree, for the timed runs and the floor pass alike:
+ * the subject's own Jest, then `provino jest` at the tier it runs a project at (`realm`); on a dry
+ * run Jest again in Provino's place, under the stand-in's runner id. `purpose` says what a missing
+ * Provino command was needed for.
+ */
+function corpusRunners(
+  held: HeldTree,
+  options: { readonly dryRun: boolean; readonly purpose: string },
+): { readonly jest: CorpusRunner; readonly candidate: CorpusRunner } {
+  const jest: CorpusRunner = {
+    runner: 'jest',
+    isolation: 'runner-default',
+    command: held.jest,
+  }
+  if (options.dryRun) {
+    return { jest, candidate: { runner: DRY_RUN_RUNNER, isolation: 'realm', command: held.jest } }
+  }
+  return {
+    jest,
+    candidate: {
+      runner: 'provino:jest',
+      isolation: 'realm',
+      command: requireProvino(held, options.purpose),
+    },
+  }
 }
 
 /**
@@ -293,22 +326,13 @@ export function floorSubjects(
     readonly provinoExpectedExit?: BenchExpectedExit | undefined
   },
 ): readonly FloorSubject[] {
-  const jest: FloorSubject = {
-    runner: 'jest',
-    isolation: 'runner-default',
-    command: held.jest,
-  }
-  if (options.dryRun) {
-    return [jest, { runner: DRY_RUN_RUNNER, isolation: 'realm', command: held.jest }]
-  }
+  const { jest, candidate } = corpusRunners(held, {
+    dryRun: options.dryRun,
+    purpose: 'measure the floor of',
+  })
   return [
     jest,
-    {
-      runner: 'provino:jest',
-      isolation: 'realm',
-      command: requireProvino(held, 'measure the floor of'),
-      expectedExit: options.provinoExpectedExit,
-    },
+    options.dryRun ? candidate : { ...candidate, expectedExit: options.provinoExpectedExit },
   ]
 }
 
@@ -479,16 +503,19 @@ export async function measureCorpusSuite(
       ...(provinoExpectedExit === undefined ? {} : { provinoExpectedExit }),
     })
     // R6 fixes 10 warm and 5 cold runs, so the defaults are used and no count is passed.
+    const timeoutMs = Math.max(context.timeoutMs, held.timeoutMs)
     const results = await runBench({
       benchId: name,
       subjects,
-      timeoutMs: Math.max(context.timeoutMs, held.timeoutMs),
+      timeoutMs,
       ...(context.exec === undefined ? {} : { exec: context.exec }),
       onRun: context.onRun,
     })
     // Untimed, after every timed run and before the tree is released. It never throws: a run that
     // fails is a reading with a problem, which leaves the suite D5's bars.
-    const timeoutMs = Math.max(context.timeoutMs, held.timeoutMs)
+    // The run is in band, so it takes about as many times the timed runs' timeout as the reading
+    // divides the work by: one timed run's wall is the whole suite across the cores.
+    const slots = availableParallelism()
     const floor = await measureFloor(
       held,
       name,
@@ -496,8 +523,9 @@ export async function measureCorpusSuite(
       {
         exec: context.exec ?? execProcess,
         request: (argv) => heldRequest(held, argv),
-        timeoutMs,
-        log: (line) => log(line),
+        timeoutMs: timeoutMs * slots,
+        slots,
+        log,
       },
     )
     return { results, runners: { [`jest@${name}`]: held.jest.version }, floor }

@@ -7,7 +7,7 @@ import { type CliDeps, runCli } from './commands.ts'
 import type { CorpusHost } from './corpus-suite.ts'
 import { BenchError } from './errors.ts'
 import type { ExecOutcome, ExecRequest } from './exec.ts'
-import { fakeCorpusHost, fakeReport, writeFloorRun } from './internal/fake-corpus.ts'
+import { fakeCorpusHost, fakeReport, floorExec } from './internal/fake-corpus.ts'
 import {
   assertBenchRecord,
   parityOf,
@@ -81,11 +81,8 @@ async function setup(
     now: () => new Date(START + 1000 * clockReads++),
     exec: async (request) => {
       // The floor pass is untimed and runs after a corpus suite's timed runs: not one of them.
-      if (request.env.PROVINO_BENCH_FLOOR_OUT !== undefined) {
-        floorCalls.push(request)
-        await writeFloorRun(request)
-        return { exitCode: 0, wallMs: 1 }
-      }
+      const floor = await floorExec(request, floorCalls)
+      if (floor !== undefined) return floor
       const index = calls.length
       calls.push(request)
       clockReadsAtRun.push(clockReads)

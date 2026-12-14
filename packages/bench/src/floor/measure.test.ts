@@ -3,10 +3,17 @@ import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, test } from 'provino'
+import { heldRequest } from '../corpus-suite.ts'
 import type { ExecOutcome, ExecProcess, ExecRequest } from '../exec.ts'
-import { fakeCommand, fakeCorpusHost } from '../internal/fake-corpus.ts'
+import {
+  fakeCommand,
+  fakeCorpusHost,
+  jestReport,
+  outputFileOf,
+  PROBE_HEADER,
+} from '../internal/fake-corpus.ts'
 import { scratch } from '../internal/test-helpers.ts'
-import { measureFloor } from './measure.ts'
+import { type FloorSubject, measureFloor } from './measure.ts'
 
 const SUMMARY = 'Tests:       1 failed, 99 passed, 100 total'
 
@@ -19,27 +26,11 @@ async function heldTree(t: Parameters<typeof scratch>[0]) {
   return held
 }
 
-// The report a run writes: Jest's keys, one entry per file.
-function report(files: readonly { name: string; start: number; end: number }[]): string {
-  return JSON.stringify({
-    startTime: 0,
-    success: true,
-    wasInterrupted: false,
-    numTotalTests: 1,
-    snapshot: {},
-    testResults: files.map((file) => ({
-      name: file.name,
-      message: '',
-      status: 'passed',
-      startTime: file.start,
-      endTime: file.end,
-      assertionResults: [],
-    })),
-  })
-}
-
 const flag = (argv: readonly string[], name: string): string | undefined =>
   argv.find((arg) => arg.startsWith(name))?.slice(name.length)
+
+// A window every event of these tests falls in, unless a test gives its own files.
+const FILE = { name: '/nowhere/src/a.test.ts', start: 1000, end: 2000 }
 
 interface Seen {
   readonly request: ExecRequest
@@ -50,11 +41,13 @@ interface Seen {
 // An exec that plays a runner: it writes the probe's events and the report into the directories
 // the request names, as the preload and the runner would.
 function playing(
-  held: Awaited<ReturnType<typeof heldTree>>,
   script: (request: ExecRequest) => {
     readonly exitCode?: number
     readonly outputTail?: string
-    readonly events?: string
+    /** The probe's event lines after its header; `null`: it wrote no output file. */
+    readonly events?: string | null
+    /** False: the file has no header line, as when the probe did not run. */
+    readonly header?: boolean
     readonly files?: { name: string; start: number; end: number }[]
     readonly noReport?: boolean
   },
@@ -71,10 +64,13 @@ function playing(
     const plan = script(request)
     const out = request.env.PROVINO_BENCH_FLOOR_OUT
     if (out !== undefined) {
-      await writeFile(join(out, 'events.jsonl'), plan.events ?? '')
-      const path = flag(request.argv, '--outputFile=')
+      if (plan.events !== null) {
+        const header = plan.header === false ? '' : PROBE_HEADER
+        await writeFile(join(out, 'events.jsonl'), `${header}${plan.events ?? ''}`)
+      }
+      const path = outputFileOf(request.argv)
       if (path !== undefined && plan.noReport !== true) {
-        await writeFile(path, report(plan.files ?? []))
+        await writeFile(path, jestReport(plan.files ?? [FILE]))
       }
     }
     return {
@@ -83,19 +79,12 @@ function playing(
       ...(plan.outputTail === undefined ? {} : { outputTail: plan.outputTail }),
     }
   }
-  void held
   return { exec, seen }
 }
 
 const options = (exec: ExecProcess, held: Awaited<ReturnType<typeof heldTree>>) => ({
   exec,
-  request: (argv: readonly string[]) => ({
-    argv,
-    cwd: held.cwd,
-    env: held.env,
-    envOnly: true,
-    onGroup: (pgid: number) => held.recordGroup(pgid),
-  }),
+  request: (argv: readonly string[]) => heldRequest(held, argv),
   timeoutMs: 5000,
   slots: 2,
   log: () => undefined,
@@ -120,13 +109,13 @@ describe('measureFloor', () => {
       { name: join(held.cwd, 'src/b.test.ts'), start: 1150, end: 1400 },
     ]
     const events = [
-      { k: 't', s: 1000, e: 1100 },
-      { k: 'c', s: 1200, e: 1300 },
-      { k: 't', s: 9000, e: 9100 },
+      { k: 't', o: 1000, s: 1000, e: 1100 },
+      { k: 'c', o: 1200, s: 1200, e: 1300 },
+      { k: 't', o: 9000, s: 9000, e: 9100 },
     ]
       .map((event) => JSON.stringify(event))
       .join('\n')
-    const { exec, seen } = playing(held, () => ({ events, files }))
+    const { exec, seen } = playing(() => ({ events, files }))
     const floor = await measureFloor(held, 'timer-bound', subjectsOf(held), options(exec, held))
     expect(floor).toMatchObject({
       benchId: 'timer-bound',
@@ -160,7 +149,7 @@ describe('measureFloor', () => {
     ])
     expect(first?.request.argv.slice(2, 5)).toEqual([held.jest.bin, '--ci', '--runInBand'])
     expect(first?.request.argv.slice(5, 6)).toEqual(['--json'])
-    expect(flag(first?.request.argv ?? [], '--outputFile=')).toBe(
+    expect(outputFileOf(first?.request.argv ?? [])).toBe(
       join(held.runDir, 'floor', 'jest', 'report.json'),
     )
     expect(first?.request.env).toEqual({
@@ -179,15 +168,16 @@ describe('measureFloor', () => {
 
   test('a run that fails, times out or leaves no report is a reading with a problem, never a throw', async (t) => {
     const held = await heldTree(t)
-    const run = async (script: Parameters<typeof playing>[1]) => {
-      const { exec } = playing(held, script)
+    const run = async (script: Parameters<typeof playing>[0]) => {
+      const { exec } = playing(script)
       return (await measureFloor(held, 'timer-bound', subjectsOf(held), options(exec, held)))
         .readings
     }
     const failed = await run(() => ({ exitCode: 2 }))
-    expect(failed.map((reading) => [reading.ok, reading.problem])).toEqual([
-      [false, 'the in-band run exited 2'],
-      [false, 'the in-band run exited 2'],
+    // The first runner's failure ends the pass: the floor needs both, so the other one is not run.
+    expect(failed.map((reading) => [reading.runner, reading.ok, reading.problem])).toEqual([
+      ['jest', false, 'the in-band run exited 2'],
+      ['provino:jest', false, 'not run: jest had no reading'],
     ])
     expect((await run(() => ({ exitCode: 124 })))[0]).toMatchObject({
       ok: false,
@@ -196,19 +186,76 @@ describe('measureFloor', () => {
     expect((await run(() => ({ noReport: true })))[0]?.ok).toBe(false)
   })
 
+  test('a reading that saw nothing is not ok, and says what was missing', async (t) => {
+    const held = await heldTree(t)
+    const inside = [{ name: join(held.cwd, 'src/a.test.ts'), start: 1000, end: 2000 }]
+    const first = async (script: Parameters<typeof playing>[0]) => {
+      const { exec } = playing(script)
+      const [jest] = (
+        await measureFloor(held, 'timer-bound', subjectsOf(held), options(exec, held))
+      ).readings
+      return jest
+    }
+    const event = (s: number, e: number) => `${JSON.stringify({ k: 't', o: s, s, e })}\n`
+    const noProbe = "the probe did not load in this runner's test process"
+    expect(await first(() => ({ events: null, files: inside }))).toMatchObject({
+      ok: false,
+      problem: noProbe,
+    })
+    expect(await first(() => ({ header: false, events: '', files: inside }))).toMatchObject({
+      ok: false,
+      problem: noProbe,
+    })
+    expect(await first(() => ({ events: event(1000, 1100), files: [] }))).toMatchObject({
+      ok: false,
+      problem: 'the report gave no file windows',
+    })
+    expect(await first(() => ({ events: event(9000, 9100), files: inside }))).toMatchObject({
+      ok: false,
+      problem: 'every event fell outside the file windows',
+    })
+    // A probe that loaded and saw no wait is a floor of 0, not a failure.
+    expect(await first(() => ({ events: '', files: inside }))).toMatchObject({
+      ok: true,
+      floorMs: 0,
+      droppedEvents: 0,
+    })
+  })
+
+  test('on a dry run, where both subjects are one command, runs it once and reads it twice', async (t) => {
+    const held = await heldTree(t)
+    const { exec, seen } = playing(() => ({}))
+    const floor = await measureFloor(
+      held,
+      'timer-bound',
+      [
+        { runner: 'jest', isolation: 'runner-default', command: held.jest },
+        { runner: 'jest-as-provino', isolation: 'realm', command: held.jest },
+      ],
+      options(exec, held),
+    )
+    expect(seen.length).toBe(1)
+    expect(
+      floor.readings.map((reading) => [reading.runner, reading.isolation, reading.ok]),
+    ).toEqual([
+      ['jest', 'runner-default', true],
+      ['jest-as-provino', 'realm', true],
+    ])
+  })
+
   test("a Provino run that matches the stored run's failures passes; Jest's must exit 0", async (t) => {
     const held = await heldTree(t)
-    const { exec } = playing(held, () => ({ exitCode: 1, outputTail: SUMMARY }))
-    const [jest, provino] = (
-      await measureFloor(held, 'timer-bound', subjectsOf(held), options(exec, held))
-    ).readings
-    expect(jest?.ok).toBe(false)
-    expect(provino?.ok).toBe(true)
+    const { exec } = playing(() => ({ exitCode: 1, outputTail: SUMMARY }))
+    const [jest, provino] = subjectsOf(held)
+    const read = async (subject: FloorSubject) =>
+      (await measureFloor(held, 'timer-bound', [subject], options(exec, held))).readings[0]
+    expect((await read(jest as FloorSubject))?.ok).toBe(false)
+    expect((await read(provino as FloorSubject))?.ok).toBe(true)
   })
 
   test('refuses a subject whose own argv sets a flag the pass adds, without running it', async (t) => {
     const held = await heldTree(t)
-    const { exec, seen } = playing(held, () => ({}))
+    const { exec, seen } = playing(() => ({}))
     const floor = await measureFloor(
       held,
       'timer-bound',

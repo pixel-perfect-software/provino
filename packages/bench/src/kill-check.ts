@@ -8,15 +8,9 @@
 // anyone can re-derive it from the file), and parity is printed, because `BenchRecord` doesn't
 // hold it. The one other input is `record.floors`, which can only relax a corpus suite's bar to "no
 // slower than Jest" where the tests' own waits make D5's bar unreachable (`chooseBar`).
-import type {
-  BenchFloor,
-  BenchFloorReading,
-  BenchLabel,
-  BenchRecord,
-  BenchResult,
-  BenchSubject,
-} from '@provino/types'
+import type { BenchLabel, BenchRecord, BenchResult, BenchSubject } from '@provino/types'
 import { BenchError } from './errors.ts'
+import { chooseBar, type SuiteFloorRead, suiteFloor } from './floor/bar.ts'
 import { pastLimit } from './internal/limits.ts'
 import { excludedPercent, overExcludedCap, type StatusParity } from './parity.ts'
 import { formatRatio, table } from './report.ts'
@@ -103,81 +97,6 @@ export function dryRunStandIn<T extends { readonly subject: BenchSubject }>(
 
 type Cache = 'warm' | 'cold'
 
-// D303: a suite whose floor makes D5's bar unreachable is held to "no slower than Jest" instead.
-const FLOOR_MAX_RATIO = 1.0
-
-/**
- * The bar a suite is held to: D5's `d5Limit`, or 1.00 ("no slower than Jest") when the suite's
- * floor, over Jest's CI upper bound, is above `d5Limit` (strictly: at the limit keeps D5's). It
- * never returns a limit below D5's. Without a usable floor and Jest bound it returns D5's.
- * @public
- */
-export function chooseBar(
-  d5Limit: number,
-  floorMs: number | undefined,
-  jestCiHighMs: number | undefined,
-): { readonly limit: number; readonly bar: 'd5' | 'floor'; readonly floorRatio?: number } {
-  if (
-    floorMs === undefined ||
-    jestCiHighMs === undefined ||
-    !Number.isFinite(floorMs) ||
-    floorMs < 0 ||
-    !Number.isFinite(jestCiHighMs) ||
-    jestCiHighMs <= 0
-  ) {
-    return { limit: d5Limit, bar: 'd5' }
-  }
-  const floorRatio = floorMs / jestCiHighMs
-  return floorRatio > d5Limit
-    ? { limit: Math.max(d5Limit, FLOOR_MAX_RATIO), bar: 'floor', floorRatio }
-    : { limit: d5Limit, bar: 'd5', floorRatio }
-}
-
-/**
- * A corpus suite's floor as the verdict read it: the smaller of the two runners' readings, or why
- * there is none.
- * @public
- */
-export type SuiteFloorRead =
-  | {
-      readonly floorMs: number
-      readonly slots: number
-      readonly readings: readonly BenchFloorReading[]
-    }
-  | { readonly problem: string }
-
-function usable(value: number): boolean {
-  return Number.isFinite(value) && value >= 0
-}
-
-// The suite's floor from `record.floors`: exactly one entry with a good reading from each of two
-// runners, or the reason there is none.
-function suiteFloor(record: BenchRecord, suite: string): SuiteFloorRead {
-  const entries = (record.floors ?? []).filter((floor: BenchFloor) => floor.benchId === suite)
-  const [entry] = entries
-  if (entry === undefined) return { problem: 'no floor was recorded' }
-  if (entries.length > 1) return { problem: 'the floor was recorded more than once' }
-  const { readings } = entry
-  if (readings.length !== 2 || new Set(readings.map(({ runner }) => runner)).size !== 2) {
-    return { problem: 'a floor needs one reading from each of two runners' }
-  }
-  for (const reading of readings) {
-    if (!reading.ok) {
-      return {
-        problem: `the ${reading.runner} reading failed${reading.problem === undefined ? '' : ` (${reading.problem})`}`,
-      }
-    }
-    if (!usable(reading.floorMs)) {
-      return { problem: `the ${reading.runner} reading is not a usable number` }
-    }
-  }
-  return {
-    floorMs: Math.min(...readings.map(({ floorMs }) => floorMs)),
-    slots: entry.slots,
-    readings,
-  }
-}
-
 const MIN_PARITY_PERCENT = KILL_CRITERION.minStatusParity * 100
 
 // A value to `base` decimals, raised past `limit` when it failed (`ok` false).
@@ -191,8 +110,10 @@ function shown(value: number, limit: number, ok: boolean, base = 3): string {
  */
 export interface SpeedCheck extends LimitCheck {
   readonly cache: Cache
-  /** Whose limit this is: D5's, or "no slower than Jest" where the suite's floor makes D5's unreachable. */
+  /** Whose limit this is: the kill criterion's, or "no slower than Jest" where the suite's floor makes it unreachable. */
   readonly bar: 'd5' | 'floor'
+  /** The suite's floor was above Jest's whole wall, so it is an over-count and was not used. */
+  readonly overCount?: true
   /** The suite's floor over Jest's CI upper bound; absent without a usable floor and Jest result. */
   readonly floorRatio?: number
   /** Jest's CI upper bound of the wall, in ms, for this cache state. */
@@ -375,6 +296,7 @@ function speed(
   return {
     cache,
     bar: chosen.bar,
+    ...(chosen.overCount === undefined ? {} : { overCount: true as const }),
     ...(chosen.floorRatio === undefined ? {} : { floorRatio: chosen.floorRatio }),
     ...(jestCiHighMs === undefined ? {} : { jestCiHighMs }),
     ...gate(
@@ -549,10 +471,13 @@ function barCell(check: SpeedCheck): string {
 const wholeMs = (ms: number): string => `${Math.round(ms)} ms`
 
 // One clause of a suite's floor line: the bar a cache state was held to, and why.
-function barClause(check: SpeedCheck, first: boolean): string {
+function barClause(check: SpeedCheck, floorMs: number, first: boolean): string {
   const d5 = d5Limit(check.cache)
   if (check.floorRatio === undefined || check.jestCiHighMs === undefined) {
     return `${check.cache}: no Jest result to compare the floor with, D5's bar kept`
+  }
+  if (check.overCount === true) {
+    return `${check.cache}: floor ${wholeMs(floorMs)} exceeds Jest's wall ${wholeMs(check.jestCiHighMs)}; not used, D5's bar kept`
   }
   const of = `${first ? "Jest's CI upper bound " : ''}${wholeMs(check.jestCiHighMs)}`
   if (check.bar === 'floor') {
@@ -568,10 +493,10 @@ function floorLine(suite: MeasuredVerdict): string | undefined {
   if ('problem' in floor)
     return `${suite.name} floor: not measured (${floor.problem}); D5's bars kept`
   const [a, b] = floor.readings
-  const smaller = floor.readings.reduce((best, next) => (next.floorMs < best.floorMs ? next : best))
-  const named = `${a?.runner} ${wholeMs(a?.floorMs ?? 0)} and ${b?.runner} ${wholeMs(b?.floorMs ?? 0)}`
+  const smaller = floor.basis
+  const named = `${a.runner} ${wholeMs(a.floorMs)} and ${b.runner} ${wholeMs(b.floorMs)}`
   const longest = `longest file ${smaller.criticalPathFile === undefined ? '' : `${smaller.criticalPathFile} `}${wholeMs(smaller.criticalPathMs)}`
-  return `${suite.name} floor: ${wholeMs(floor.floorMs)}, the smaller of ${named} (the tests' own real timers and child processes, in band; ${longest}; all files ${(smaller.workMs / 1000).toFixed(1)} s over ${floor.slots} slots); ${barClause(suite.warm, true)}; ${barClause(suite.cold, false)}`
+  return `${suite.name} floor: ${wholeMs(floor.floorMs)}, the smaller of ${named} (the tests' own real timers and child processes, in band; ${longest}; all files ${(smaller.workMs / 1000).toFixed(1)} s over ${floor.slots} slots); ${barClause(suite.warm, floor.floorMs, true)}; ${barClause(suite.cold, floor.floorMs, false)}`
 }
 
 function parityCell(parity: ParityCheck): string {

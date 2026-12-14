@@ -24,7 +24,6 @@ import {
   storedRunExit,
 } from '../corpus-suite.ts'
 import { readRunRef } from '../environment.ts'
-import { BenchError } from '../errors.ts'
 import { type ExecRequest, processExitCode, runPlanned } from '../exec.ts'
 import { checkAddedFlags } from '../held-flags.ts'
 import { errorMessage } from '../internal/guards.ts'
@@ -36,8 +35,6 @@ import type { CorpusProfileRunner } from './options.ts'
 import type { PhaseRoots } from './phases.ts'
 import { readRegions } from './regions.ts'
 import { buildNotes, defaultProfileDir, finishProfile, type ProfileDeps } from './run.ts'
-
-export { checkAddedFlags }
 
 type ProfileCommand = Extract<CliCommand, { readonly command: 'profile' }>
 type CorpusTarget = Extract<ProfileCommand['target'], { kind: 'corpus' }>

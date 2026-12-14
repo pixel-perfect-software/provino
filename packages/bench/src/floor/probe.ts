@@ -7,7 +7,13 @@
 //
 // Only an event whose scheduling stack has a frame under one of the roots (`PROVINO_BENCH_FLOOR_ROOTS`,
 // the subject's tree) and not under `node_modules` is recorded: the runner's own timers and a
-// library's are not the tests' wait. Every error here under-counts, which only keeps D5's bar.
+// library's are not the tests' wait. Most errors here under-count, which only keeps the kill
+// criterion's bar. One over-counts, within a bound: a timer a test started that fires inside its own
+// file's window but that nothing awaited is still recorded, though no runner waited for it. It is
+// clipped to its file's window (so it adds at most that file's wall), a timer that fires in another
+// file's window is not counted there (each event carries when it was first scheduled), and the
+// suite's floor is the smaller of the two runners' readings, so only an unawaited wait both
+// runners' tests share can raise it.
 
 import { appendFileSync } from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
@@ -21,6 +27,8 @@ import { isMainThread } from 'node:worker_threads'
  */
 export interface FloorEvent {
   readonly kind: 'timer' | 'child'
+  /** When the timer was first scheduled (an interval's own call, for every fire) or the child spawned. */
+  readonly origin: number
   readonly start: number
   readonly end: number
 }
@@ -52,8 +60,6 @@ export interface FloorProbeOptions {
   readonly roots: readonly string[]
   /** The current stack as text. Default: a fresh `Error`'s, with a deep limit. */
   readonly stack?: () => string
-  /** The symbol `util.promisify` looks for. Default `util.promisify.custom`. */
-  readonly promisifyCustom?: symbol
 }
 
 type Fn = (...args: never[]) => unknown
@@ -96,10 +102,12 @@ function defaultStack(): string {
   }
 }
 
-// The wrapper's own properties from the original's (symbols such as `util.promisify.custom` too).
-function copyOwn(from: Fn, to: Fn, skip: ReadonlySet<string | symbol>): void {
+// The wrapper's own properties from the original's, but not `util.promisify.custom`, which the
+// patches set to the wrapped promise versions.
+function copyOwn(from: Fn, to: Fn): void {
   for (const key of Reflect.ownKeys(from)) {
-    if (skip.has(key) || key === 'length' || key === 'name' || key === 'prototype') continue
+    if (key === promisify.custom || key === 'length' || key === 'name' || key === 'prototype')
+      continue
     const descriptor = Object.getOwnPropertyDescriptor(from, key)
     if (descriptor !== undefined) Object.defineProperty(to, key, descriptor)
   }
@@ -114,12 +122,12 @@ function copyOwn(from: Fn, to: Fn, skip: ReadonlySet<string | symbol>): void {
 export function installFloorProbe(options: FloorProbeOptions): { readonly events: FloorEvent[] } {
   const { targets, now, roots } = options
   const stack = options.stack ?? defaultStack
-  const custom = options.promisifyCustom ?? promisify.custom
+  const custom = promisify.custom
   const events: FloorEvent[] = []
   // Set while an original runs, so a wrapper reached from inside another is not counted twice.
   let busy = false
-  const record = (kind: FloorEvent['kind'], start: number, end: number): void => {
-    events.push({ kind, start, end: Math.max(start, end) })
+  const record = (kind: FloorEvent['kind'], origin: number, start: number, end: number): void => {
+    events.push({ kind, origin, start, end: Math.max(start, end) })
   }
   const counted = (): boolean => !busy && underRoots(stack(), roots)
   const call = (original: Fn, self: unknown, args: unknown[]): unknown => {
@@ -139,16 +147,17 @@ export function installFloorProbe(options: FloorProbeOptions): { readonly events
       const [callback, delay, ...rest] = args
       if (typeof callback !== 'function' || !counted()) return call(original, this, args)
       const wait = coerceDelay(delay)
-      let since = now()
+      const origin = now()
+      let since = origin
       const wrapped = function (this: unknown, ...inner: unknown[]): unknown {
         const fired = now()
-        record('timer', since, Math.min(fired, since + wait))
+        record('timer', origin, since, Math.min(fired, since + wait))
         if (repeating) since = fired
         return Reflect.apply(callback as Fn, this, inner)
       }
       return call(original, this, [wrapped, delay, ...rest])
     }
-    copyOwn(original, wrapper, new Set([custom]))
+    copyOwn(original, wrapper)
     return wrapper
   }
 
@@ -160,12 +169,12 @@ export function installFloorProbe(options: FloorProbeOptions): { readonly events
       const wait = coerceDelay(args[0])
       const promise = call(original, this, args) as Promise<unknown>
       promise.then(
-        () => record('timer', start, Math.min(now(), start + wait)),
+        () => record('timer', start, start, Math.min(now(), start + wait)),
         () => undefined,
       )
       return promise
     }
-    copyOwn(original, wrapper, new Set())
+    copyOwn(original, wrapper)
     return wrapper
   }
 
@@ -176,16 +185,17 @@ export function installFloorProbe(options: FloorProbeOptions): { readonly events
       const wait = coerceDelay(args[0])
       const iterator = call(original, this, args) as AsyncIterable<unknown>
       return (async function* () {
-        let since = now()
+        const origin = now()
+        let since = origin
         for await (const value of iterator) {
           const fired = now()
-          record('timer', since, Math.min(fired, since + wait))
+          record('timer', origin, since, Math.min(fired, since + wait))
           since = fired
           yield value
         }
       })()
     }
-    copyOwn(original, wrapper, new Set())
+    copyOwn(original, wrapper)
     return wrapper
   }
 
@@ -197,10 +207,10 @@ export function installFloorProbe(options: FloorProbeOptions): { readonly events
       const child = call(original, this, args) as {
         once?: (event: string, listener: () => void) => unknown
       }
-      child.once?.('exit', () => record('child', start, now()))
+      child.once?.('exit', () => record('child', start, start, now()))
       return child
     }
-    copyOwn(original, wrapper, new Set([custom]))
+    copyOwn(original, wrapper)
     return wrapper
   }
 
@@ -212,10 +222,10 @@ export function installFloorProbe(options: FloorProbeOptions): { readonly events
       try {
         return call(original, this, args)
       } finally {
-        record('child', start, now())
+        record('child', start, start, now())
       }
     }
-    copyOwn(original, wrapper, new Set())
+    copyOwn(original, wrapper)
     return wrapper
   }
 
@@ -225,11 +235,11 @@ export function installFloorProbe(options: FloorProbeOptions): { readonly events
       if (!counted()) return call(original, this, args)
       const start = now()
       const promise = call(original, this, args) as Promise<unknown>
-      const done = (): void => record('child', start, now())
+      const done = (): void => record('child', start, start, now())
       promise.then(done, done)
       return promise
     }
-    copyOwn(original, wrapper, new Set())
+    copyOwn(original, wrapper)
     return wrapper
   }
 
@@ -310,6 +320,15 @@ export function installFromEnv(
 }
 
 /**
+ * The line the probe writes when it installs, before any event: a file without it means the probe
+ * never loaded in the process that wrote it.
+ * @internal
+ */
+export function headerLine(pid: number): string {
+  return `${JSON.stringify({ probe: 1, pid })}\n`
+}
+
+/**
  * The events as JSON lines, one per event.
  * @internal
  */
@@ -317,15 +336,18 @@ export function eventLines(events: readonly FloorEvent[]): string {
   return events
     .map(
       (event) =>
-        `${JSON.stringify({ k: event.kind === 'timer' ? 't' : 'c', s: event.start, e: event.end })}\n`,
+        `${JSON.stringify({ k: event.kind === 'timer' ? 't' : 'c', o: event.origin, s: event.start, e: event.end })}\n`,
     )
     .join('')
 }
 
 const installed = installFromEnv(process.env, process.pid)
 if (installed !== undefined) {
-  // One file even when no event was seen, so a run that was killed (no file) reads as no floor.
+  // The header goes out at once: a run with no header never loaded the probe, and one with only a
+  // header saw no wait.
+  const file = join(installed.out, 'events.jsonl')
+  appendFileSync(file, headerLine(process.pid))
   process.on('exit', () => {
-    appendFileSync(join(installed.out, 'events.jsonl'), eventLines(installed.events))
+    appendFileSync(file, eventLines(installed.events))
   })
 }

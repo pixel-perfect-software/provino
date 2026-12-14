@@ -10,7 +10,6 @@ import type {
 import { test } from 'provino'
 import { parityOf, testRecord } from './internal/test-helpers.ts'
 import {
-  chooseBar,
   evaluateKillCheck,
   formatKillCheck,
   ISOLATION_SUITE,
@@ -837,39 +836,19 @@ test('a floor bar that is missed is a real speed miss and counts toward a redesi
   assert.match(verdict.failures.join('\n'), /timer-bound warm: .*upper bound 1\.010 is above 1\.00/)
 })
 
-test('chooseBar only ever returns D5 or 1.00, never below D5', () => {
-  const floors = [
-    undefined,
-    Number.NaN,
-    -1,
-    0,
-    1,
-    49,
-    50,
-    51,
-    79,
-    80,
-    81,
-    100,
-    1000,
-    Number.POSITIVE_INFINITY,
-  ]
-  const walls = [undefined, Number.NaN, 0, -5, 1, 100, 1000]
-  for (const d5 of [0.5, 0.8]) {
-    for (const floor of floors) {
-      for (const wall of walls) {
-        const bar = chooseBar(d5, floor, wall)
-        assert.ok(bar.limit === d5 || bar.limit === 1, `${d5} ${floor} ${wall}`)
-        assert.ok(bar.limit >= d5)
-        if (bar.bar === 'floor') {
-          assert.ok(floor !== undefined && wall !== undefined && floor / wall > d5)
-        }
-      }
-    }
-  }
-  assert.deepEqual(chooseBar(0.5, 70, 100), { limit: 1, bar: 'floor', floorRatio: 0.7 })
-  assert.deepEqual(chooseBar(0.5, 50, 100), { limit: 0.5, bar: 'd5', floorRatio: 0.5 })
-  assert.deepEqual(chooseBar(0.5, undefined, 100), { limit: 0.5, bar: 'd5' })
+test("a floor above Jest's wall is an over-count: D5's bar is kept and the line says so", () => {
+  // Jest's CI upper bound is 7700 ms on both cache states; this floor is longer than that.
+  const verdict = floorVerdict(timerResults(), [
+    floorOf([reading('jest', 7800), reading('provino:jest', 7900)]),
+  ])
+  const suite = firstOf(verdict)
+  assert.equal(suite.warm.bar, 'd5')
+  assert.equal(suite.warm.limit, 0.5)
+  assert.equal(suite.cold.bar, 'd5')
+  assert.match(
+    formatKillCheck(verdict).join('\n'),
+    /warm: floor 7800 ms exceeds Jest's wall 7700 ms; not used, D5's bar kept; cold: floor 7800 ms exceeds Jest's wall 7700 ms; not used, D5's bar kept/,
+  )
 })
 
 test('a floor with no Jest result still fails with no ratio', () => {

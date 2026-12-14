@@ -6,6 +6,7 @@ import { describe, expect, test } from 'provino'
 import { parseCli } from '../cli-args.ts'
 import { runCli } from '../commands.ts'
 import { BenchError } from '../errors.ts'
+import { checkAddedFlags } from '../held-flags.ts'
 import {
   FAKE_CANDIDATE,
   type FakeCorpus,
@@ -15,12 +16,7 @@ import {
 } from '../internal/fake-corpus.ts'
 import { scratch } from '../internal/test-helpers.ts'
 import { makeRepo } from '../internal/test-repo.ts'
-import {
-  type CorpusProfileDeps,
-  checkAddedFlags,
-  corpusWorkers,
-  profileCorpusCommand,
-} from './corpus.ts'
+import { type CorpusProfileDeps, corpusWorkers, profileCorpusCommand } from './corpus.ts'
 import type { ProfileSummary } from './summary.ts'
 import { fakeProfileText, type Spec } from './test-support.ts'
 

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { HarnessError, type ParityDiff, type ParityReport } from '@provino/harness'
 import type { BenchResult } from '@provino/types'
@@ -13,7 +14,7 @@ import {
   planCorpusSuite,
 } from './corpus-suite.ts'
 import type { ExecRequest } from './exec.ts'
-import { fakeCorpusHost, fakeReport, fakeTree, writeFloorRun } from './internal/fake-corpus.ts'
+import { fakeCorpusHost, fakeReport, fakeTree, floorExec } from './internal/fake-corpus.ts'
 import { scratch } from './internal/test-helpers.ts'
 import { DRY_RUN_RUNNER } from './kill-check.ts'
 import { parityLines, type StatusParity } from './parity.ts'
@@ -215,11 +216,8 @@ async function measure(
       timeoutMs: options.timeoutMs ?? 60_000,
       exec: async (call) => {
         // The floor pass runs after every timed run, and is not one of them.
-        if (call.env.PROVINO_BENCH_FLOOR_OUT !== undefined) {
-          floorCalls.push(call)
-          await writeFloorRun(call)
-          return { exitCode: options.floorExit ?? 0, wallMs: 1 }
-        }
+        const floor = await floorExec(call, floorCalls, options.floorExit)
+        if (floor !== undefined) return floor
         calls.push(call)
         call.onGroup?.(1000 + calls.length)
         const provino = isProvino(call)
@@ -298,6 +296,11 @@ describe('a corpus suite measured', () => {
       benchId: 'swr',
       method: 'real-timers-and-children-in-band',
     })
+    // The in-band run takes longer than the parallel timed ones: the timed run's timeout, once per
+    // slot the reading divides by.
+    const slots = availableParallelism()
+    expect(outcome?.floor.slots).toBe(slots)
+    expect(floorCalls.map((call) => call.timeoutMs)).toEqual([60_000 * slots, 60_000 * slots])
     expect(
       outcome?.floor.readings.map((reading) => [reading.runner, reading.ok, reading.floorMs]),
     ).toEqual([
@@ -312,7 +315,7 @@ describe('a corpus suite measured', () => {
     expect(outcome?.results.length).toBe(4)
     expect(outcome?.floor.readings.map((reading) => [reading.ok, reading.problem])).toEqual([
       [false, 'the in-band run exited 1'],
-      [false, 'the in-band run exited 1'],
+      [false, 'not run: jest had no reading'],
     ])
   })
 
