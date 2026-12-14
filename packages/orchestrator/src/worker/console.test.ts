@@ -248,6 +248,61 @@ describe('createConsoleCapture', () => {
     )
   })
 
+  it('reset gives a new console object: what a file wrote onto its console stays with it', () => {
+    const { c, events } = capture()
+    const first = c.console
+    const stub = (): void => {}
+    first.warn = stub
+    Reflect.set(first, 'marker', 1)
+    c.reset()
+    const second = c.console
+    assert.notEqual(second, first)
+    assert.notEqual(second.warn, stub)
+    assert.equal(Reflect.get(second, 'marker'), undefined)
+    second.warn('to the capture')
+    // A module that kept the first file's console still writes to the capture.
+    first.log('kept')
+    assert.deepEqual(brief(events), [
+      { stream: 'stderr', level: 'warn', text: 'to the capture\n', taskId: null },
+      { stream: 'stdout', level: 'log', text: 'kept\n', taskId: null },
+    ])
+  })
+
+  it("moves the target install put a console on to each file's new one, and restore puts the replaced one back", () => {
+    const { c } = capture()
+    const original = new Console({ stdout: process.stdout })
+    const target = { console: original }
+    const installed = c.install({ stdout: stream(), stderr: stream() }, target)
+    const first = c.console
+    c.reset()
+    assert.notEqual(c.console, first)
+    assert.equal(target.console, c.console)
+    // A console someone else put there stays.
+    const other = new Console({ stdout: process.stdout })
+    target.console = other
+    c.reset()
+    assert.equal(target.console, other)
+    target.console = c.console
+    installed.restore()
+    assert.equal(target.console, original)
+    c.reset()
+    assert.equal(target.console, original)
+  })
+
+  it('gives each console its methods as its own properties, as a Node Console has', () => {
+    const { c, events } = capture()
+    const node = new Console({ stdout: process.stdout })
+    const methods = (target: object) =>
+      Object.keys(target).filter((key) => typeof Reflect.get(target, key) === 'function')
+    assert.deepEqual(methods(c.console), methods(node))
+    const copy = { ...c.console }
+    copy.log('through a copy')
+    assert.deepEqual(
+      events.map((event) => event.text),
+      ['through a copy\n'],
+    )
+  })
+
   it('records a console call made while another prints under its own level', () => {
     const { c, events } = capture()
     const noisy = {

@@ -8,7 +8,14 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'provino'
 import { run } from './node-entry.ts'
-import { Collect, nativeProject, projectPids, QUIET_ENV, viewOfNormalized } from './support.ts'
+import {
+  Collect,
+  nativeProject,
+  projectPids,
+  QUIET_ENV,
+  runFiles,
+  viewOfNormalized,
+} from './support.ts'
 
 /** The key this file stores the worker's `Array` and `Buffer` under before a run. */
 const GUARD = '__nativeRealmGuard'
@@ -67,6 +74,39 @@ describe('a native node project at the realm tier', () => {
       ]),
     )
   })
+})
+
+/**
+ * A test file that reads, before it writes anything, whether an earlier file's writes are on its
+ * console, then replaces `console.warn` and adds a property and never restores either. Every file
+ * has the same text, so the order they run in changes nothing.
+ */
+const CONSOLE_WRITER = [
+  "import { expect, test } from 'provino'",
+  'const own = console as unknown as Record<string, unknown>',
+  "const replaced = typeof own.warn === 'function' && 'stubbedBy' in own.warn",
+  "const marked = 'marker' in console",
+  "test('gets a console no earlier file wrote onto', () => {",
+  '  expect({ replaced, marked }).toEqual({ replaced: false, marked: false })',
+  '})',
+  "own.warn = Object.assign(() => {}, { stubbedBy: 'a file' })",
+  'own.marker = true',
+  '',
+].join('\n')
+
+describe("each file's own console", () => {
+  for (const isolation of ['registry', 'realm'] as const) {
+    it(`gives each file a new console at the ${isolation} tier: what one file writes onto it stays there`, async () => {
+      const dir = await nativeProject(
+        { 'tests/a.test.ts': CONSOLE_WRITER, 'tests/b.test.ts': CONSOLE_WRITER },
+        `export default { include: ['tests/**/*.test.ts'], isolation: '${isolation}' }\n`,
+      )
+      expect(await runFiles(dir, 'forks', ['a', 'b'])).toEqual({
+        code: 0,
+        outcomes: { a: 'passed', b: 'passed' },
+      })
+    })
+  }
 })
 
 /** Runs `files` in a Jest-dialect `provino.config` on `environment` with no `isolation`, inline. */

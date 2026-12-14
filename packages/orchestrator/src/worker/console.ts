@@ -31,6 +31,12 @@ export interface ConsoleCaptureOptions {
    * is `stack`). Read at each call, since the policy arrives with the worker's init. Default: no.
    */
   readonly origin?: () => boolean
+  /**
+   * Whether each `reset` makes a new console object (`false`: one object for the capture's life,
+   * still with a fresh console behind it). Read at each reset, since the isolation tier arrives
+   * with the worker's init. Default: yes.
+   */
+  readonly perFile?: () => boolean
 }
 
 /**
@@ -54,11 +60,19 @@ export interface InstalledCapture {
  */
 export interface ConsoleCapture {
   /**
-   * Install it as a test's `console` (an environment's global, or `globalThis`). It stays the same
-   * object across `reset`.
+   * Install it as a test file's `console` (an environment's global, or `globalThis`). Each
+   * `reset` makes a new object, so what one file writes onto its console (`console.warn = fn`)
+   * never reaches the next; an earlier file's console still writes to the capture. Its methods are
+   * its own properties, as on a Node `Console`, so `{ ...console }` copies them.
    */
   readonly console: Console
-  /** Starts a fresh console behind `console`: no open group, count or timer carries over. */
+  /**
+   * Gives `console` a new object, with a fresh console behind it: no method a file replaced, and
+   * no open group, count or timer, carries over. The target `install` put a console on gets the
+   * new object too, while it still holds one of the capture's (a console someone else put there
+   * stays). With `perFile` false (a worker at isolation `none`, whose files share everything) the
+   * object stays the same and only the console behind it is fresh.
+   */
   reset(): void
   /**
    * Replaces `target.console` with the capture's console (when `target` is given) and patches
@@ -78,7 +92,8 @@ export interface ConsoleCapture {
  */
 export interface InstallOptions {
   /**
-   * Asked at each console call made through the front (not one a method makes through another):
+   * Asked at each console call made through one of the capture's consoles (not one a method makes
+   * through another):
    * `true` sends it to the console `install` replaced, as if no capture were there. An in-band
    * worker shares `globalThis.console` with the coordinator, whose reporters must still print.
    */
@@ -86,9 +101,10 @@ export interface InstallOptions {
 }
 
 /**
- * The registered key under which an installed capture's front console holds the console it replaced
- * (`install` with a target), so a worker started inside this one's process (an inline worker in a
- * test file this worker runs) finds it: the two workers are two copies of this module.
+ * The registered key under which the base every file's console inherits from holds the console an
+ * installed capture replaced (`install` with a target), so a worker started inside this one's
+ * process (an inline worker in a test file this worker runs) finds it: the two workers are two
+ * copies of this module.
  */
 const REPLACED_CONSOLE: unique symbol = Symbol.for('provino.console.replaced')
 
@@ -157,14 +173,13 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
   let used = false
   /** While installed with `passThrough`: the console it replaced, and when a call goes to it. */
   let forward: { readonly to: Methods; readonly when: () => boolean } | undefined
-  // The console handed out is a stable front whose methods call the current inner Console. The
-  // inner methods that print through others (`count`, `table`, `assert`, `trace`, `group`) call
-  // the inner instance's own, unwrapped ones, so they keep the front method's level. A call that
-  // comes back through the front (an `inspect.custom` that logs) is recorded under its own.
-  const front = Object.create(Console.prototype) as Console
-  const methods = front as unknown as Methods
-  for (const [name, method] of Object.entries(inner)) {
-    if (typeof method !== 'function') continue
+  /** The names of a Console's own methods, in a Console's own order. */
+  const names = Object.keys(inner).filter((name) => typeof inner[name] === 'function')
+  // A console handed out has, as its own properties, methods that call the current inner Console.
+  // The inner methods that print through others (`count`, `table`, `assert`, `trace`, `group`)
+  // call the inner instance's own, unwrapped ones, so they keep the outer method's level. A call
+  // that comes back through a console (an `inspect.custom` that logs) is recorded under its own.
+  const method = (name: string): Methods[string] => {
     const call = (...args: unknown[]): unknown => {
       if (level === null && forward !== undefined && forward.when()) {
         const passed = forward.to[name]
@@ -185,19 +200,48 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
         site = outerSite
       }
     }
-    methods[name] = call
+    return call
   }
+  const withMethods = (target: Console): Console => {
+    const methods = target as unknown as Methods
+    for (const name of names) methods[name] = method(name)
+    return target
+  }
+  // `front` is the base every file's console inherits from: it holds the console `install`
+  // replaced (so a worker started inside a file finds that console through the file's), and each
+  // file's console has methods of its own, so what a file writes onto its console stays on that
+  // object.
+  const front = withMethods(Object.create(Console.prototype) as Console)
+  const forFile = (): Console => withMethods(Object.create(front) as Console)
+  let current = forFile()
+  /** Where `install` put the console, until it is restored. */
+  let installedOn: { console: Console } | undefined
+  /** Whether `candidate` is a console made from the front. */
+  const isOwn = (candidate: unknown): boolean =>
+    typeof candidate === 'object' &&
+    candidate !== null &&
+    Object.getPrototypeOf(candidate) === front
 
   return {
-    console: front,
+    get console() {
+      return current
+    },
     reset() {
+      // One object for the worker under isolation `none`: its environment is set up once and keeps
+      // the console it was given (a window's virtual console logs through it), so a later file's
+      // spy must be on that same object.
+      if (options.perFile?.() !== false) current = forFile()
+      // The target `install` put a console on follows: a file whose environment installs no console
+      // of its own (one that runs on the worker's global) gets the new one there.
+      if (installedOn !== undefined && isOwn(installedOn.console)) installedOn.console = current
       if (!used) return
       inner = fresh() as unknown as Methods
       used = false
     },
     install(streams, target, installOptions) {
       const previousConsole = target?.console
-      if (target !== undefined) target.console = front
+      installedOn = target
+      if (target !== undefined) target.console = current
       // What a worker started inside this one's process puts back for its own life
       // (`setAsideOuterConsole`): the console as it was before this capture.
       if (previousConsole !== undefined) {
@@ -224,16 +268,21 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
           await Promise.all(patched.map((stream) => stream.flush()))
         },
         restore() {
-          // `forward` stays: code that kept the front (a module that took `console` at load) still
-          // reaches the console it replaced, until another install says otherwise.
+          // `forward` stays: code that kept a file's console (a module that took `console` at load)
+          // still reaches the console it replaced, until another install says otherwise.
           if (!restored) {
             restored = true
             for (const stream of patched) stream.restore()
             if (Reflect.get(front, REPLACED_CONSOLE) === previousConsole)
               Reflect.deleteProperty(front, REPLACED_CONSOLE)
+            if (installedOn === target) installedOn = undefined
             if (target !== undefined && previousConsole !== undefined)
               target.console = previousConsole
-          } else if (target?.console === front && previousConsole !== undefined) {
+          } else if (
+            target !== undefined &&
+            isOwn(target.console) &&
+            previousConsole !== undefined
+          ) {
             target.console = previousConsole
           }
         },
@@ -284,8 +333,8 @@ function patch(
  * deeper when the process's `Error.stackTraceLimit` is: `OrchestratorPolicy.stackTraceLimit`). Frames
  * are named as the worker's stack formatter names them (`at Object.log (file:4:11)` under the Jest
  * dialect: DV88).
- * `below` is the method's own front function, whose frame and those above it are left out. `null`
- * when the frame can't be read: reading `.stack` runs the user's `Error.prepareStackTrace`, which
+ * `below` is the console method's own wrapper (`call`), whose frame and those above it are left
+ * out. `null` when the frame can't be read: reading `.stack` runs the user's `Error.prepareStackTrace`, which
  * may throw or return something that is no string (`callsites` and `depd` do).
  */
 function callSite(below: (...args: never[]) => unknown, all: boolean): string | null {

@@ -1,0 +1,17 @@
+{
+  "description": "Jest 30.5.2 in band (`-i`), two files on one worker. Each first checks that its console is untouched (`console.warn` is no mock, no `marker` property, its methods copy with a spread, and a `jest.spyOn(console, 'warn')` counts exactly the one call), then replaces `console.warn` with `jest.fn()` straight on the object and adds a property, and never restores either, as a helper that replaces console methods does; the files are alike, so the order they run in changes nothing. Each file gets a new console, so both pass. Every test file opens with `@provino-isolate realm`, which Jest ignores. A black-box run, read by `provino`'s `jest-realm.test.ts`.",
+  "runners": ["jest"],
+  "jestEsm": true,
+  "config": {
+    "jest": {
+      "maxWorkers": 1
+    }
+  },
+  "run": {
+    "argv": {
+      "jest": ["-i", "--useStderr"]
+    },
+    "capture": ["exitCode", "stderr"],
+    "keepLines": "^(Tests|Test Suites):|^\\s*● |^\\s+\\w*Error: |^\\s+(Expected|Received)"
+  }
+}

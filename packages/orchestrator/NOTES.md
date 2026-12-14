@@ -50,7 +50,7 @@ Reference sections moved verbatim out of `CLAUDE.md` to keep it short. Open only
 | `src/worker/internal/runtime/guards.ts` | worker | `isRecord` and `isStringArray` (`@internal`), the shape checks `config`, `environment` and `leaks` share |
 | `src/worker/errors.ts` | worker | `WorkerError` and `WorkerErrorCode` (`ORCH_BAD_CONFIG`, `ORCH_BAD_ENVIRONMENT`, `ORCH_BAD_GLOBALS`, `ORCH_NOT_STARTED`, `ORCH_NO_ACTIVE_FILE`): the worker node cannot import the coordinator's `OrchestratorError`, so it has its own class in the same `ORCH_` namespace |
 | `src/worker/packer.ts` | worker | Packs: 64 events or the end of the macrotask, numbered, cumulative acks, at most 8 in flight; `afterSent` orders `fileDone`/`stopped` behind them |
-| `src/worker/console.ts` | worker | Console capture: a stable front over a replaceable `Console`, plus patched stream `write`s |
+| `src/worker/console.ts` | worker | Console capture: a new console object per file over a replaceable `Console`, plus patched stream `write`s |
 | `src/worker/stdio.ts`, `timers.ts` | worker | The stdio flush (only when bytes are buffered), and timers taken at load |
 | `src/worker/bootstrap.ts` | worker | The fork and thread main. Never imported; the coordinator finds it with `import.meta.resolve('@provino/orchestrator/worker/bootstrap')`. **First, in a fork, it deletes the `startupEnv` variables** (the names in `PROVINO_WORKER_STARTUP_ENV`, then that variable too) from its `process.env`, before it imports the entry: Node has read them at its own startup (`NODE_COMPILE_CACHE`), and no test may see one (D7: Jest sets none). `test/startup-env.test.ts` runs it on real forks: the cache is enabled, and a test file and a process it starts see neither variable |
 

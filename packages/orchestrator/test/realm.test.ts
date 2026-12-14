@@ -142,6 +142,25 @@ function ownKeysOf(target: object): string[] {
   })
 }
 
+/** A file that checks the console it got is untouched, then writes onto it and never restores it. */
+const consoleWriter = (file: string): string =>
+  [
+    '__realm.push({',
+    `  file: '${file}',`,
+    '  stubbed: console.warn.stubbedBy ?? null,',
+    "  marker: '__marker' in console,",
+    "  ownMethods: ['log', 'warn', 'error'].every((name) => typeof { ...console }[name] === 'function'),",
+    '})',
+    'const stub = () => {}',
+    `stub.stubbedBy = '${file}'`,
+    'console.warn = stub',
+    'console.__marker = 1',
+    "test('t', () => {})",
+  ].join('\n')
+
+/** What each file saw of its console: none got another file's writes. */
+const pristine = (file: string) => ({ file, stubbed: null, marker: false, ownMethods: true })
+
 describe('the realm tier', () => {
   it("runs two files in two realms, neither the worker's", async () => {
     const file = (name: string) =>
@@ -320,6 +339,15 @@ describe('the realm tier', () => {
     const [logged] = eventsOf(events, 'console')
     assert.equal(logged?.text, 'from the context\n')
     assert.notEqual(logged?.taskId, null)
+  })
+
+  it('gives each file a console of its own: what one file writes onto it no later file sees', async () => {
+    const { probes, events } = await runRealm({
+      'a.test.js': consoleWriter('a'),
+      'b.test.js': consoleWriter('b'),
+    })
+    assert.deepEqual(failures(events), [])
+    assert.deepEqual(plain(probes), [pristine('a'), pristine('b')])
   })
 
   it("makes a failure that lands after the file's teardown, in the file's async work, of the file's realm", async () => {
@@ -620,6 +648,26 @@ describe('several projects in one worker at the realm tier', () => {
     assert.match(cleanups[1] ?? '', /"clear":false/)
     // Stopped, the worker leaves the slots, the stack formatter and the error listeners as found.
     assert.deepEqual(processState(), before)
+  })
+
+  it('gives each file of each project a console of its own', async () => {
+    const { probes, events } = await runRealm(
+      {
+        'a1.test.js': consoleWriter('a1'),
+        'b1.test.js': consoleWriter('b1'),
+        'a2.test.js': consoleWriter('a2'),
+      },
+      undefined,
+      {
+        projects: (dir) => [
+          { identity: 'a', config: realmConfig(dir, { name: 'a' }), provided: {} },
+          { identity: 'b', config: realmConfig(dir, { name: 'b' }), provided: {} },
+        ],
+        jobs: (job) => [job('a', 'a1.test.js'), job('b', 'b1.test.js'), job('a', 'a2.test.js')],
+      },
+    )
+    assert.deepEqual(failures(events), [])
+    assert.deepEqual(plain(probes), [pristine('a1'), pristine('b1'), pristine('a2')])
   })
 
   it('fails only the files of a project whose environment cannot load', async () => {
