@@ -16,10 +16,11 @@ import type {
   JestProjectDirs,
 } from '@provino/harness/corpus'
 import { defaultCacheDir } from '@provino/orchestrator'
-import type { BenchExpectedExit, BenchResult, BenchSubject } from '@provino/types'
+import type { BenchExpectedExit, BenchFloor, BenchResult, BenchSubject } from '@provino/types'
 import { BenchError } from './errors.ts'
-import type { ExecProcess, ExecRequest } from './exec.ts'
-import { dryRunStandIn } from './kill-check.ts'
+import { type ExecProcess, type ExecRequest, execProcess } from './exec.ts'
+import { type FloorSubject, measureFloor } from './floor/measure.ts'
+import { DRY_RUN_RUNNER, dryRunStandIn } from './kill-check.ts'
 import {
   overExcludedCap,
   parityOrUnavailable,
@@ -280,6 +281,38 @@ export function planCorpusSuite(
 }
 
 /**
+ * The runners the floor pass measures in a held tree: the subject's own Jest, then `provino jest`
+ * as the timed runs run it (with the stored exit they may match), or on a dry run Jest again in
+ * Provino's place.
+ * @public
+ */
+export function floorSubjects(
+  held: HeldTree,
+  options: {
+    readonly dryRun: boolean
+    readonly provinoExpectedExit?: BenchExpectedExit | undefined
+  },
+): readonly FloorSubject[] {
+  const jest: FloorSubject = {
+    runner: 'jest',
+    isolation: 'runner-default',
+    command: held.jest,
+  }
+  if (options.dryRun) {
+    return [jest, { runner: DRY_RUN_RUNNER, isolation: 'realm', command: held.jest }]
+  }
+  return [
+    jest,
+    {
+      runner: 'provino:jest',
+      isolation: 'realm',
+      command: requireProvino(held, 'measure the floor of'),
+      expectedExit: options.provinoExpectedExit,
+    },
+  ]
+}
+
+/**
  * The R6 read's report as the gate's status parity, by the same rule as a synthetic suite's: it
  * passes when no diff but `passing-assertions` remains (statuses, files and snapshots agree, and no
  * test is in one run only; every compared test's status matched) and something was compared. The share the gate reads is the read's
@@ -417,6 +450,8 @@ export async function measureCorpusSuite(
   readonly results: readonly BenchResult[]
   /** This suite's Jest version as `jest@<suite>`, for the record's `machine.runners`. */
   readonly runners: Readonly<Record<string, string>>
+  /** The suite's floor: the waits no runner can shorten, measured in band after the timed runs. */
+  readonly floor: BenchFloor
 }> {
   const { run, dryRun, log } = context
   const { repo, subject } = await run.host.subject(name)
@@ -451,7 +486,21 @@ export async function measureCorpusSuite(
       ...(context.exec === undefined ? {} : { exec: context.exec }),
       onRun: context.onRun,
     })
-    return { results, runners: { [`jest@${name}`]: held.jest.version } }
+    // Untimed, after every timed run and before the tree is released. It never throws: a run that
+    // fails is a reading with a problem, which leaves the suite D5's bars.
+    const timeoutMs = Math.max(context.timeoutMs, held.timeoutMs)
+    const floor = await measureFloor(
+      held,
+      name,
+      floorSubjects(held, { dryRun, provinoExpectedExit }),
+      {
+        exec: context.exec ?? execProcess,
+        request: (argv) => heldRequest(held, argv),
+        timeoutMs,
+        log: (line) => log(line),
+      },
+    )
+    return { results, runners: { [`jest@${name}`]: held.jest.version }, floor }
   } finally {
     await held.release()
   }

@@ -26,6 +26,7 @@ import {
 import { readRunRef } from '../environment.ts'
 import { BenchError } from '../errors.ts'
 import { type ExecRequest, processExitCode, runPlanned } from '../exec.ts'
+import { checkAddedFlags } from '../held-flags.ts'
 import { errorMessage } from '../internal/guards.ts'
 import { prepareOutput } from '../output.ts'
 import { assertClearableCaches, clearCaches } from '../run-bench.ts'
@@ -35,6 +36,8 @@ import type { CorpusProfileRunner } from './options.ts'
 import type { PhaseRoots } from './phases.ts'
 import { readRegions } from './regions.ts'
 import { buildNotes, defaultProfileDir, finishProfile, type ProfileDeps } from './run.ts'
+
+export { checkAddedFlags }
 
 type ProfileCommand = Extract<CliCommand, { readonly command: 'profile' }>
 type CorpusTarget = Extract<ProfileCommand['target'], { kind: 'corpus' }>
@@ -103,33 +106,6 @@ export function corpusWorkers(
   return runner === 'jest'
     ? { args: ['--runInBand'], label: 'in band (1 process)' }
     : { args: [], label: 'default workers' }
-}
-
-/** The flags a profiled run adds, which the subject's own argv must not already set. */
-const ADDED_FLAGS = [
-  ['--json'],
-  ['--outputFile'],
-  ['--maxWorkers', '-w'],
-  ['--runInBand', '-i'],
-] as const
-
-/**
- * Refuses (`BENCH_INVALID_SPEC`) a subject whose own argv already sets a flag the profiled run
- * adds (the report flags, the worker flags), so the run never has two of one, whichever wins.
- * @public
- */
-export function checkAddedFlags(command: HeldCommand, subject: string): void {
-  for (const names of ADDED_FLAGS) {
-    const found = command.args.find((arg) =>
-      names.some((name) => arg === name || arg.startsWith(`${name}=`)),
-    )
-    if (found !== undefined) {
-      throw new BenchError(
-        'BENCH_INVALID_SPEC',
-        `${subject}'s argv already has ${found}, which a profiled run sets itself (--json, --outputFile, and --maxWorkers or --runInBand)`,
-      )
-    }
-  }
 }
 
 /** What the run in the held tree left: the run itself, its report's path and the notes it raised. */

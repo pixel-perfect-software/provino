@@ -2,7 +2,14 @@ import { writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { HarnessError, readRunEnvironment } from '@provino/harness'
-import type { BenchLabel, BenchResult, BenchTuning, NormalizedRun, RunRef } from '@provino/types'
+import type {
+  BenchFloor,
+  BenchLabel,
+  BenchResult,
+  BenchTuning,
+  NormalizedRun,
+  RunRef,
+} from '@provino/types'
 import { type CheckResult, checkRunner } from './check.ts'
 import { type CliCommand, parseCli, USAGE } from './cli-args.ts'
 import {
@@ -339,6 +346,7 @@ async function killCheckCommand(
     deps.readParity ?? ((suite: SuiteSpec) => readRealParity(suite, io, paths, command.timeoutMs))
   const parity = new Map<string, StatusParity>()
   const results: BenchResult[] = []
+  const floors: BenchFloor[] = []
   const progress = progressReporter(io, label, out)
   const recordParity = (suite: string, read: StatusParity): void => {
     parity.set(suite, read)
@@ -391,6 +399,7 @@ async function killCheckCommand(
       })
       results.push(...measuredSuite.results)
       Object.assign(runners, measuredSuite.runners)
+      floors.push(measuredSuite.floor)
     })
   }
   // The build every corpus read and timed run used, named once for the command: a suite that
@@ -408,6 +417,7 @@ async function killCheckCommand(
     environment,
     machineId: command.machineId ?? defaultMachineId(label),
     results,
+    floors,
     tuning: readTuningNow(deps),
   })
   const outcome = await persistRecord(record, out, io, () => {

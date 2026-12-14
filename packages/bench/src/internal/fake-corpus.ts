@@ -1,7 +1,7 @@
 // A corpus for the kill-check's tests: every R6 repository installed, a probe that holds, a packed
 // candidate, an R6 read and a held tree per suite, all made up. Nothing runs and no sandbox is
 // applied; the timed runs go to the test's fake `exec`.
-import { rm } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ParityReport } from '@provino/harness'
 import {
@@ -15,6 +15,7 @@ import {
 } from '@provino/harness/corpus'
 import type { CorpusHost } from '../corpus-suite.ts'
 import { BenchError } from '../errors.ts'
+import type { ExecRequest } from '../exec.ts'
 
 /**
  * What a fake corpus did, in order: `probe`, `candidate`, `read <suite>`, `hold <suite>`,
@@ -116,6 +117,42 @@ export function fakeCommand(bin: string, args: readonly string[], version: strin
     version,
     argvWith: (parts) => argvOf(parts.nodeArgs ?? [], parts.args ?? args),
   }
+}
+
+/**
+ * Plays a floor run: writes what the probe and the runner would into the directories the request
+ * names, one test file with one real timer in it (10 ms for Jest, 12 ms for any other runner).
+ * @internal
+ */
+export async function writeFloorRun(request: ExecRequest): Promise<void> {
+  const out = request.env.PROVINO_BENCH_FLOOR_OUT
+  const outputFile = request.argv.find((arg) => arg.startsWith('--outputFile='))?.slice(13)
+  if (out === undefined || outputFile === undefined) return
+  const wait = out.endsWith('/jest') ? 10 : 12
+  await writeFile(
+    join(out, 'events.jsonl'),
+    `${JSON.stringify({ k: 't', s: 1000, e: 1000 + wait })}\n`,
+  )
+  await writeFile(
+    outputFile,
+    JSON.stringify({
+      startTime: 0,
+      success: true,
+      wasInterrupted: false,
+      numTotalTests: 1,
+      snapshot: {},
+      testResults: [
+        {
+          name: join(request.cwd, 'src', 'slow.test.ts'),
+          message: '',
+          status: 'passed',
+          startTime: 990,
+          endTime: 1500,
+          assertionResults: [],
+        },
+      ],
+    }),
+  )
 }
 
 /**
