@@ -9,22 +9,50 @@ import { createHistorySequencer } from './sequencer.ts'
 import {
   type BusyWorker,
   coldStartSample,
+  initialWorkers,
   insertSorted,
+  isMs,
   keyColdStartMs,
   keyStartCostMs,
+  learnsColdStart,
   median,
   medianSorted,
   nextHistory,
   plannedPerKey,
   predictedTime,
   type StartCost,
+  type StartDecision,
+  shouldStartAnother,
   startDecision,
 } from './sizing.ts'
 
 /** The newest samples a cache keeps per key and kind, as `cache.ts` does. */
 const KEPT_SAMPLES = 5
 
-// The start cost rules of cb2bef03, frozen here so the main-vs-paired comparison outlives them.
+// The start cost and growth rules of cb2bef03, frozen here so the main-vs-paired comparison
+// outlives them.
+/** main's growth: every busy worker on its file longer than S, or one past its prediction by S. */
+function mainOutgrown(busy: readonly BusyWorker[], startCostMs: number): boolean {
+  if (busy.length === 0 || !isMs(startCostMs)) return false
+  if (busy.every((worker) => worker.elapsedMs > startCostMs)) return true
+  return busy.some(
+    (worker) =>
+      worker.expectedMs !== undefined && worker.elapsedMs - worker.expectedMs > startCostMs,
+  )
+}
+
+/** main's re-check: when `mainOutgrown` would hold. */
+function mainMsUntilOutgrown(busy: readonly BusyWorker[], startCostMs: number): number | undefined {
+  if (busy.length === 0 || !isMs(startCostMs)) return undefined
+  let latest = Number.NEGATIVE_INFINITY
+  let soonest = Number.POSITIVE_INFINITY
+  for (const { elapsedMs, expectedMs } of busy) {
+    latest = Math.max(latest, startCostMs - elapsedMs)
+    if (expectedMs !== undefined) soonest = Math.min(soonest, expectedMs + startCostMs - elapsedMs)
+  }
+  return Math.max(0, Math.min(latest, soonest)) + 1
+}
+
 /** main's rules: what `pool.ts` and `cache.ts` did before paired samples. */
 export const MAIN_RULES: {
   readonly startCostSample: (
@@ -36,7 +64,27 @@ export const MAIN_RULES: {
     readonly whole: readonly number[]
     readonly ready: readonly number[]
   }) => number | undefined
+  readonly startDecision: typeof startDecision
 } = {
+  startDecision(input) {
+    const { live, starting, waiting, planned, busy, startCostMs } = input
+    if (live + starting === 0) return { start: true }
+    const before = planned ?? initialWorkers(waiting + live + starting, input.maxWorkers)
+    if (live + starting < before) return { start: true }
+    if (starting > 0) return { start: false }
+    if (planned === undefined) {
+      const fileMs = input.medianFileMs ?? input.warmLongestMs
+      if (shouldStartAnother({ live, backlogMs: waiting * fileMs, startCostMs })) {
+        return { start: true }
+      }
+    }
+    if (mainOutgrown(busy, startCostMs)) return { start: true }
+    const decision: StartDecision = {
+      start: false,
+      recheckInMs: mainMsUntilOutgrown(busy, startCostMs),
+    }
+    return decision
+  },
   startCostSample(readyMs, fileMs, expectedMs) {
     return readyMs + (expectedMs === undefined ? 0 : Math.max(0, fileMs - expectedMs))
   },
@@ -225,11 +273,15 @@ function newPool(): ModelPool {
  * with `coldStartMs` under paired rules on a pool that sizes (a number, or `null` while the key
  * has learned none) and omitted otherwise.
  */
-function orderOf(state: ModelState, run: ModelRun): ModelFile[] {
+function orderOf(
+  state: ModelState,
+  run: ModelRun,
+): { readonly queue: ModelFile[]; readonly learning: Set<string> } {
   const sequencer = createHistorySequencer({ unknownFirst: true, shardFallback: 'sha1-slice' })
   const hinted = run.rules === 'paired' && run.inline !== true
   const byPath = new Map(run.files.map((file) => [file.path, file]))
   const queue: ModelFile[] = []
+  const learning = new Set<string>()
   for (const { keyId } of run.keys) {
     const coldStartMs = recordedOf(state, keyId)?.coldMs ?? null
     const inputs: ScheduleInput[] = run.files
@@ -245,8 +297,9 @@ function orderOf(state: ModelState, run: ModelRun): ModelFile[] {
         }
       })
     for (const input of sequencer.sort(inputs)) queue.push(byPath.get(input.path) as ModelFile)
+    if (learnsColdStart(inputs)) learning.add(keyId)
   }
-  return queue
+  return { queue, learning }
 }
 
 /** The predicted time of `file` as the run reads it: paired's `predictedTime`, or main's usable duration. */
@@ -268,7 +321,7 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
   const maxWorkers = run.inline === true ? 1 : run.maxWorkers
   const keyOf = new Map(run.keys.map((key) => [key.keyId, key]))
   const at = state.runs++
-  const queue = orderOf(state, run)
+  const { queue, learning } = orderOf(state, run)
 
   // The plan, as `run.ts` makes it: none for a session or a pool of one.
   let plan = new Map<string, number>()
@@ -277,6 +330,7 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
       queue.map((file) => ({ keyId: file.keyId, predictedMs: predictedOf(state, file, rules) })),
       (keyId) => recordedStartCost(state, keyId, rules),
       maxWorkers,
+      learning,
     )
   }
 
@@ -403,7 +457,8 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
       if (!first) warmLongest = Math.max(warmLongest, elapsedMs)
     }
     const planned = plan.get(keyId)
-    const decision = startDecision({
+    const decide = rules === 'main' ? MAIN_RULES.startDecision : startDecision
+    const decision = decide({
       live,
       starting: keySpawning.get(keyId) ?? 0,
       waiting: waitingByKey.get(keyId) ?? 0,

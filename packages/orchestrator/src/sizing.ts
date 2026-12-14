@@ -95,12 +95,15 @@ export function plannedWorkers(input: {
  * The plan of each worker key, from its own files' predicted times (`predictedMs`, `undefined` for
  * a file with no usable history) and its own start cost (`startCostOf`), each within `maxWorkers`,
  * the cap the keys share. A key with no start cost or nothing to plan from is left out: it ramps.
+ * A key in `learning` (`learnsColdStart`) plans one worker more, so the file the order moved
+ * first to pair with its warm time doesn't push a long file off a first worker.
  * @internal
  */
 export function plannedPerKey(
   files: Iterable<{ readonly keyId: string; readonly predictedMs: number | undefined }>,
   startCostOf: (keyId: string) => number | undefined,
   maxWorkers: number,
+  learning?: ReadonlySet<string>,
 ): Map<string, number> {
   const byKey = new Map<string, (number | undefined)[]>()
   for (const { keyId, predictedMs } of files) {
@@ -115,7 +118,10 @@ export function plannedPerKey(
     const work = predictedWork(times)
     if (work === undefined) continue
     const planned = plannedWorkers({ ...work, startCost, maxWorkers })
-    if (planned !== undefined) plans.set(keyId, planned)
+    if (planned === undefined) continue
+    // The file the order moved up to learn the key's cold start takes a worker of its own.
+    const extra = learning?.has(keyId) === true ? 1 : 0
+    plans.set(keyId, Math.min(Math.max(1, Math.floor(maxWorkers)), planned + extra))
   }
   return plans
 }
@@ -180,8 +186,8 @@ export function keyStartCost(costs: KeyStartCosts): number | undefined {
 
 /**
  * A worker of a key busy on a file: how long it has been on it, the file's predicted time, and, on
- * the worker's first file, the cold start the key is known to add to it (`coldMs`), which is not
- * counted as time on the file.
+ * the worker's first file, the cold start the key is known to add to it (`coldMs`), which is part
+ * of the time that file is predicted to take there.
  * @internal
  */
 export interface BusyWorker {
@@ -190,32 +196,50 @@ export interface BusyWorker {
   readonly coldMs?: number
 }
 
-/** How long `worker` has been on its file, past the cold start it is credited (none: all of it). */
-function workedMs(worker: BusyWorker): number {
-  return Math.max(0, worker.elapsedMs - (worker.coldMs ?? 0))
+/**
+ * How long `worker` is predicted to stay on its file from now, in ms: its predicted time, plus the
+ * cold start on a first file, less the time it has been on it (below 0: past it). `undefined` for a
+ * file with no predicted time.
+ */
+function timeLeftMs(worker: BusyWorker): number | undefined {
+  const { expectedMs, elapsedMs, coldMs = 0 } = worker
+  return expectedMs === undefined ? undefined : expectedMs + coldMs - elapsedMs
+}
+
+/**
+ * Whether one busy worker is not likely to be free before a new worker would be ready: its
+ * predicted time left on its file is over `startCostMs`, or, for a file with no predicted time, it
+ * has been on it longer than `startCostMs` past the cold start it is credited.
+ */
+function busyPastStart(worker: BusyWorker, startCostMs: number): boolean {
+  const left = timeLeftMs(worker)
+  if (left !== undefined) return left > startCostMs
+  return worker.elapsedMs - (worker.coldMs ?? 0) > startCostMs
 }
 
 /**
  * Whether a key's busy workers have outgrown their count, so a waiting file is better served by a
- * new worker: every one of them has been on its file longer than `startCostMs` (a new one would be
- * ready before any of them is likely to be free), or one file has run past its predicted time by
- * more than `startCostMs` (the history, or a plan made from it, was wrong). Never with no busy
- * worker or an unknown start cost.
+ * new worker: every one of them is predicted to stay on its file longer than `startCostMs` (a new
+ * one would be ready before any of them is likely to be free; a file with no predicted time counts
+ * by how long it has run), or one file has run past its predicted time (a first file's with the
+ * cold start) by more than `startCostMs` (the history, or a plan made from it, was wrong). Never
+ * with no busy worker or an unknown start cost.
  * @internal
  */
 export function outgrown(busy: readonly BusyWorker[], startCostMs: number): boolean {
   if (busy.length === 0 || !isMs(startCostMs)) return false
-  if (busy.every((worker) => workedMs(worker) > startCostMs)) return true
-  return busy.some(
-    (worker) =>
-      worker.expectedMs !== undefined && workedMs(worker) - worker.expectedMs > startCostMs,
-  )
+  if (busy.every((worker) => busyPastStart(worker, startCostMs))) return true
+  return busy.some((worker) => {
+    const left = timeLeftMs(worker)
+    return left !== undefined && -left > startCostMs
+  })
 }
 
 /**
- * How long from now until `outgrown` holds, if nothing changes: just past the earlier of the
- * newest file passing `startCostMs` and a file passing its predicted time by it. `undefined` with
- * no busy worker or an unknown start cost.
+ * How long from now until `outgrown` holds, if nothing changes: just past the earlier of the last
+ * file with no predicted time passing `startCostMs` (while every file with one is predicted to
+ * stay longer than it, which only gets less true) and a file passing its predicted time by it.
+ * `undefined` with no busy worker or an unknown start cost.
  * @internal
  */
 export function msUntilOutgrown(
@@ -223,15 +247,23 @@ export function msUntilOutgrown(
   startCostMs: number,
 ): number | undefined {
   if (busy.length === 0 || !isMs(startCostMs)) return undefined
-  // Each worker's time is counted from the end of the cold start it is credited.
+  // The first clause holds once the last file with no predicted time passes the start cost, if
+  // every file with one is still predicted to stay longer than the start cost by then.
   let latest = Number.NEGATIVE_INFINITY
+  let leastLeft = Number.POSITIVE_INFINITY
   let soonest = Number.POSITIVE_INFINITY
-  for (const { elapsedMs, expectedMs, coldMs = 0 } of busy) {
-    const from = elapsedMs - coldMs
-    latest = Math.max(latest, startCostMs - from)
-    if (expectedMs !== undefined) soonest = Math.min(soonest, expectedMs + startCostMs - from)
+  for (const worker of busy) {
+    const left = timeLeftMs(worker)
+    if (left === undefined) {
+      latest = Math.max(latest, startCostMs - (worker.elapsedMs - (worker.coldMs ?? 0)))
+      continue
+    }
+    leastLeft = Math.min(leastLeft, left)
+    soonest = Math.min(soonest, left + startCostMs)
   }
-  return Math.max(0, Math.min(latest, soonest)) + 1
+  const from = Math.max(0, latest)
+  const first = from < leastLeft - startCostMs ? from : Number.POSITIVE_INFINITY
+  return Math.max(0, Math.min(first, soonest)) + 1
 }
 
 /**
@@ -348,6 +380,26 @@ export function orderTime(history: FileHistory, coldStartMs: number | null | und
   const { warmMs, durationMs } = history
   if (warmMs !== undefined) return Math.min(warmMs, durationMs)
   return Math.max(0, durationMs - (coldStartMs ?? 0))
+}
+
+/**
+ * Whether a key's files are still learning its cold start: none is learned (`coldStartMs` `null`)
+ * and a file that did not fail has a warm time, so the order moves it first (the sequencer's
+ * pairing step) to run as a worker's first file.
+ * @internal
+ */
+export function learnsColdStart(
+  files: Iterable<{
+    readonly history?: FileHistory | undefined
+    readonly coldStartMs?: number | null | undefined
+  }>,
+): boolean {
+  for (const { history, coldStartMs } of files) {
+    if (coldStartMs === null && history !== undefined && !history.failed) {
+      if (history.warmMs !== undefined) return true
+    }
+  }
+  return false
 }
 
 /**

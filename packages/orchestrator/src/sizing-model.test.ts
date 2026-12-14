@@ -202,6 +202,26 @@ describe('a per-worker cold start (a)', () => {
       expect(trace(paired, run).spawns.filter((spawn) => spawn.at > 0)).toEqual([])
     }
   })
+
+  it("a per-worker cold start: the wall is no longer than under main's rules", () => {
+    const paired = runs('a', 'paired')
+    const main = runs('a', 'main')
+    const longest = longestWarm(scenarioA().files)
+    const rows: string[] = []
+    for (const run of WARM_LATE) {
+      const wall = trace(paired, run).wall
+      const oracle = paired.oracle[run] as number
+      // The objective of the best start-all schedule, plus the list-scheduling granularity.
+      const bound = oracle + Math.max(0.05 * oracle, 100) + longest + 1
+      rows.push(
+        `run ${run}: paired ${wall}, main ${trace(main, run).wall}, oracle bound ${bound} (gap ${wall - bound})`,
+      )
+    }
+    console.log(rows.join('\n'))
+    for (const run of WARM_LATE) {
+      expect(trace(paired, run).wall).toBeLessThanOrEqual(trace(main, run).wall)
+    }
+  })
 })
 
 describe('long files, no cold start (b)', () => {
@@ -258,6 +278,25 @@ describe('long files and a cold start (c)', () => {
         oracle + Math.max(0.05 * oracle, 100) + longestShort + 1,
       )
     }
+  })
+
+  it('both: long files keep their place', () => {
+    const paired = runs('c', 'paired')
+    const main = runs('c', 'main')
+    const allowance = promotedWarm(paired, scenarioB(700).files) + 1
+    const rows: string[] = []
+    for (let run = 1; run < RUNS; run++) {
+      for (const long of longFiles('k2')) {
+        const start = trace(paired, run).starts.get(long.path)?.start as number
+        const mainStart = trace(main, run).starts.get(long.path)?.start as number
+        if (start > mainStart + (run === 1 ? allowance : 0)) {
+          rows.push(
+            `run ${run} ${long.path}: paired ${start}, main ${mainStart}, allowance ${run === 1 ? allowance : 0}`,
+          )
+        }
+      }
+    }
+    expect(rows).toEqual([])
   })
 })
 

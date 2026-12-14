@@ -7,6 +7,7 @@ import {
   isMs,
   keyStartCost,
   keyStartCostMs,
+  learnsColdStart,
   median,
   medianSorted,
   msUntilOutgrown,
@@ -290,10 +291,28 @@ describe('paired start costs', () => {
     expect(coldStartSample(undefined, 40)).toBe(undefined)
   })
 
-  it('credits a first file its cold start before it counts as outgrown', () => {
+  it('predicts a first file with its cold start before it counts as outgrown', () => {
     expect(outgrown([{ elapsedMs: 900, expectedMs: 6, coldMs: 700 }], 850)).toBe(false)
-    expect(outgrown([{ elapsedMs: 1551, expectedMs: 6, coldMs: 700 }], 850)).toBe(true)
-    expect(msUntilOutgrown([{ elapsedMs: 0, expectedMs: 20, coldMs: 300 }], 450)).toBe(751)
+    expect(outgrown([{ elapsedMs: 1556, expectedMs: 6, coldMs: 700 }], 850)).toBe(false)
+    expect(outgrown([{ elapsedMs: 1557, expectedMs: 6, coldMs: 700 }], 850)).toBe(true)
+    expect(msUntilOutgrown([{ elapsedMs: 0, expectedMs: 20, coldMs: 300 }], 450)).toBe(771)
+  })
+
+  it('counts a worker as busy past a start by its predicted time left, not its time so far', () => {
+    // A long file just sent: a new worker is ready long before it is free.
+    expect(outgrown([{ elapsedMs: 10, expectedMs: 8000 }], 150)).toBe(true)
+    // A first file whose cold start is still ahead of it.
+    expect(outgrown([{ elapsedMs: 10, expectedMs: 6, coldMs: 700 }], 150)).toBe(true)
+    // One worker about to be free holds the others off, for good.
+    const busy = [
+      { elapsedMs: 10, expectedMs: 8000 },
+      { elapsedMs: 10, expectedMs: 100 },
+    ]
+    expect(outgrown(busy, 150)).toBe(false)
+    expect(msUntilOutgrown(busy, 150)).toBe(241)
+    // A file with no predicted time counts by how long it has run.
+    expect(outgrown([{ elapsedMs: 151, expectedMs: undefined }], 150)).toBe(true)
+    expect(msUntilOutgrown([{ elapsedMs: 100, expectedMs: undefined }], 150)).toBe(51)
   })
 
   it('reads S as the ready median plus the cold one, the run before the record', () => {
@@ -303,6 +322,37 @@ describe('paired start costs', () => {
     expect(keyStartCostMs({ ready: [], cold: [700] }, { readyMs: 150 })).toBe(850)
     expect(keyStartCostMs({ ready: [], cold: [] }, { readyMs: 150 })).toBe(150)
     expect(keyStartCostMs({ ready: [], cold: [700] })).toBe(undefined)
+  })
+
+  it('is learning a cold start while none is learned and a passing file has a warm time', () => {
+    const warm = { durationMs: 40, failed: false, tests: 1, at: 0, warmMs: 40 }
+    expect(learnsColdStart([{ history: warm, coldStartMs: null }])).toBe(true)
+    expect(learnsColdStart([{ history: warm, coldStartMs: 700 }])).toBe(false)
+    expect(learnsColdStart([{ history: warm }])).toBe(false)
+    expect(learnsColdStart([{ history: { ...warm, failed: true }, coldStartMs: null }])).toBe(false)
+    const cold = { durationMs: 740, failed: false, tests: 1, at: 0 }
+    expect(learnsColdStart([{ history: cold, coldStartMs: null }])).toBe(false)
+  })
+
+  it('plans one worker more for a key still learning its cold start, within the cap', () => {
+    const files = [
+      { keyId: 'a', predictedMs: 4000 },
+      { keyId: 'a', predictedMs: 4000 },
+      { keyId: 'b', predictedMs: 4000 },
+      { keyId: 'b', predictedMs: 4000 },
+    ]
+    expect(plannedPerKey(files, () => 100, 8, new Set(['a']))).toEqual(
+      new Map([
+        ['a', 3],
+        ['b', 2],
+      ]),
+    )
+    expect(plannedPerKey(files, () => 100, 2, new Set(['a', 'b']))).toEqual(
+      new Map([
+        ['a', 2],
+        ['b', 2],
+      ]),
+    )
   })
 
   it('predicts a file from its warm time, not a last duration that held a cold start', () => {
