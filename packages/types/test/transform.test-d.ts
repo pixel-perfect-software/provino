@@ -81,6 +81,10 @@ imported.specifier = 'x'
 //    loader takes.
 expectTypeOf<Pipeline['transform']>().returns.toEqualTypeOf<TransformRecord>()
 expectTypeOf<Pipeline>().toExtend<ModuleTransformer>()
+// A transform may be told which files changed, so it forgets what a key was made from.
+expectTypeOf<ModuleTransformer['forget']>().toEqualTypeOf<
+  ((paths: readonly string[]) => void) | undefined
+>()
 
 // B25g: a module host (a Vite project's plugins in the worker) and how it crosses as data.
 import type {
