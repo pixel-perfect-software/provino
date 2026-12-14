@@ -1245,9 +1245,15 @@ describe('sizing the pool to the work (D301)', () => {
     assert.deepEqual(samples, [{ readyMs: 100 }])
   })
 
-  it("the real pool on the simulated clock keeps the model's schedule", async () => {
-    // The model's scenario (a) after its cold run and two warm ones: the third warm run's history,
-    // start cost, order and plan, fed to the real pool over fake workers that take the model's times.
+  /**
+   * The model's scenario (a) after `runsBefore` runs: that next run's history, start cost, order and
+   * plan, fed to the real pool over fake workers that take the model's times. Returns the model's
+   * spawn times and wall and the pool's.
+   */
+  async function replay(runsBefore: number): Promise<{
+    readonly model: { readonly spawns: readonly number[]; readonly wall: number }
+    readonly pool: { readonly spawns: readonly number[]; readonly wall: number }
+  }> {
     const scenario = coldStartScenario()
     const modelKey = scenario.keys[0] as ModelKey
     const state = emptyState()
@@ -1258,7 +1264,7 @@ describe('sizing the pool to the work (D301)', () => {
       maxWorkers: scenario.maxWorkers,
       overheadMs: 1,
     }
-    for (let warm = 0; warm < 3; warm++) runModel(state, run)
+    for (let before = 0; before < runsBefore; before++) runModel(state, run)
     const before = cloneState(state)
     const modelled = runModel(state, run)
     const warmOf = new Map(scenario.files.map((file) => [file.path, file.warmMs]))
@@ -1307,13 +1313,33 @@ describe('sizing the pool to the work (D301)', () => {
     assert.ok(done.every((o) => o.type === 'done'))
     const wallMs = sim.now()
     await pool.close()
-    assert.deepEqual(
-      spawnedAt,
-      modelled.spawns.map((spawn) => spawn.at),
-    )
+    return {
+      model: { spawns: modelled.spawns.map((spawn) => spawn.at), wall: modelled.wall },
+      pool: { spawns: spawnedAt, wall: wallMs },
+    }
+  }
+
+  it("the real pool on the simulated clock keeps the model's schedule: every worker at once", async () => {
+    // The third warm run: every planned worker starts at once.
+    const { model, pool } = await replay(3)
+    assert.deepEqual(pool.spawns, model.spawns)
     assert.ok(
-      Math.abs(wallMs - modelled.wall) <= 1,
-      `the pool's wall ${wallMs} ms, the model's ${modelled.wall} ms`,
+      Math.abs(pool.wall - model.wall) <= 1,
+      `the pool's wall ${pool.wall} ms, the model's ${model.wall} ms`,
+    )
+  })
+
+  it("the real pool on the simulated clock keeps the model's schedule: workers added by growth", async () => {
+    // The first warm run, still learning the cold start: the plan's workers at once, then growth.
+    const { model, pool } = await replay(1)
+    assert.ok(
+      model.spawns.some((at) => at > 0),
+      `growth fired in the model: ${model.spawns.join(',')}`,
+    )
+    assert.deepEqual(pool.spawns, model.spawns)
+    assert.ok(
+      Math.abs(pool.wall - model.wall) <= 1,
+      `the pool's wall ${pool.wall} ms, the model's ${model.wall} ms`,
     )
   })
 

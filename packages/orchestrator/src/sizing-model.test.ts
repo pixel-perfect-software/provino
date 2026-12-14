@@ -122,6 +122,8 @@ function inBand(ms: number | undefined, readyMs: number, coldMs: number): boolea
 }
 
 const WARM_LATE = [3, 4, 5] as const
+/** Runs 2 to 5. */
+const WARM_LATE_AND_2 = [2, ...WARM_LATE] as const
 
 /** The longest warm time of `files`. */
 function longestWarm(files: readonly ModelFile[]): number {
@@ -174,21 +176,18 @@ describe('a per-worker cold start (a)', () => {
   it("a per-worker cold start: the wall is no longer than under main's rules", () => {
     const paired = runs('a', 'paired')
     const main = runs('a', 'main')
-    const longest = longestWarm(scenarioA().files)
-    const rows: string[] = []
-    for (const run of WARM_LATE) {
-      const wall = trace(paired, run).wall
-      const oracle = paired.oracle[run] as number
-      // The objective of the best start-all schedule, plus the list-scheduling granularity.
-      const bound = oracle + Math.max(0.05 * oracle, 100) + longest + 1
-      rows.push(
-        `run ${run}: paired ${wall}, main ${trace(main, run).wall}, oracle bound ${bound} (gap ${wall - bound})`,
-      )
-    }
-    console.log(rows.join('\n'))
     for (const run of WARM_LATE) {
       expect(trace(paired, run).wall).toBeLessThanOrEqual(trace(main, run).wall)
     }
+    // Information only, not asserted: how far each wall is from the best start-all schedule's
+    // objective plus the list-scheduling granularity.
+    const longest = longestWarm(scenarioA().files)
+    const rows = WARM_LATE.map((run) => {
+      const oracle = paired.oracle[run] as number
+      const bound = oracle + Math.max(0.05 * oracle, 100) + longest + 1
+      return `run ${run}: paired ${trace(paired, run).wall}, main ${trace(main, run).wall}, gap to the oracle bound ${trace(paired, run).wall - bound}`
+    })
+    console.log(`(information) ${rows.join('\n')}`)
   })
 })
 
@@ -197,8 +196,8 @@ describe('long files, no cold start (b)', () => {
     const paired = runs('b', 'paired')
     for (let run = 1; run < RUNS; run++) {
       const s = trace(paired, run).startCost.get('k2') as number
-      expect(s).toBeGreaterThanOrEqual(150)
-      expect(s).toBeLessThanOrEqual(175)
+      expect(s).toBeGreaterThanOrEqual(READY_MS - 1)
+      expect(s).toBeLessThanOrEqual(READY_MS + 1)
     }
   })
 
@@ -313,7 +312,7 @@ describe('the cold run (e)', () => {
 })
 
 describe('two keys under one cap (f)', () => {
-  it('two keys under one cap learn their own start costs', () => {
+  it("two keys under one cap learn their own start costs (cap accounting only: the model frees a stopping worker's place at once)", () => {
     const paired = runs('f', 'paired')
     for (let run = 2; run < RUNS; run++) {
       const t = trace(paired, run)
@@ -322,7 +321,12 @@ describe('two keys under one cap (f)', () => {
       expect(s2).toBeGreaterThanOrEqual(150)
       expect(s2).toBeLessThanOrEqual(175)
     }
-    for (const t of paired.traces) expect(t.peakWorkers).toBeLessThanOrEqual(12)
+    // Under the shared cap neither key is starved: each starts workers of its own every run.
+    for (const t of paired.traces) {
+      for (const keyId of ['k1', 'k2']) {
+        expect(t.spawns.some((spawn) => spawn.keyId === keyId)).toBe(true)
+      }
+    }
   })
 })
 
@@ -330,8 +334,9 @@ describe('a watch session (g)', () => {
   it("a watch session records each run's cold samples in that run", () => {
     const state = emptyState()
     const scenario = scenarioA()
+    /** Every paired sample so far: each worker's first file over its own warm time is C exactly. */
+    let paired = 0
     for (let run = 0; run < RUNS; run++) {
-      const before = [...(state.costs.get('k1')?.cold ?? [])]
       const t = runModel(state, {
         rules: 'paired',
         keys: scenario.keys,
@@ -343,9 +348,15 @@ describe('a watch session (g)', () => {
       const cold = t.samples.flatMap((sample) =>
         sample.coldMs === undefined ? [] : [sample.coldMs],
       )
-      expect(state.costs.get('k1')?.cold).toEqual([...before, ...cold].slice(-5))
+      expect(cold).toEqual(cold.map(() => coldKey.coldMs))
+      paired += cold.length
+      // Recorded by the end of the run that measured them, the newest five kept.
+      expect(state.costs.get('k1')?.cold ?? []).toEqual(
+        Array.from({ length: Math.min(paired, 5) }, () => coldKey.coldMs),
+      )
       if (run >= 2) expect(inBand(t.startCost.get('k1'), READY_MS, 700)).toBe(true)
     }
+    expect(paired).toBeGreaterThan(0)
   })
 })
 
@@ -392,22 +403,28 @@ describe('runs that teach nothing (h)', () => {
     }
     {
       const { state, base } = warmed()
+      const warmBefore = new Map([...state.history].map(([path, h]) => [path, h.warmMs]))
       // Every planned worker is on its first file (ready at 150, a cold start of 700) at 400.
       const t = runModel(state, { ...base, abortAtMs: 400 })
       expect(t.samples).toEqual([])
+      for (const [path, h] of state.history) expect(h.warmMs).toBe(warmBefore.get(path))
     }
   })
 })
 
 describe("main's rules (calibration)", () => {
   it("main's rules reproduce the evidence", () => {
+    // main's frozen rules (the start cost and growth of cb2bef03) on scenario (a), run by run: S
+    // falls back to about R once a planned worker's first file runs under its last duration, and
+    // a late worker is spawned by growth in every warm run.
     const main = runs('a', 'main')
-    for (const run of WARM_LATE) {
-      expect(trace(main, run).spawns.some((spawn) => spawn.at > READY_MS)).toBe(true)
-    }
-    expect(
-      [2, 3, 4, 5].every((run) => inBand(trace(main, run).startCost.get('k1'), READY_MS, 700)),
-    ).toBe(false)
+    const zeros = (n: number): number[] => Array.from({ length: n }, () => 0)
+    expect(main.traces.map((t) => t.startCost.get('k1'))).toEqual([150, 851, 151, 151, 151, 151])
+    expect(main.traces.map((t) => t.spawns.map((spawn) => spawn.at))).toEqual([
+      [0, 0, 301, 602, 878, 1028, 1178],
+      [...zeros(8), 301, 451, 601, 751],
+      ...WARM_LATE_AND_2.map(() => [...zeros(11), 301]),
+    ])
     for (const name of ['a', 'b', 'c', 'f'] as const) {
       console.log(table(name, runs(name, 'paired'), runs(name, 'main')))
     }

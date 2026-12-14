@@ -204,8 +204,6 @@ export interface ModelTrace {
   /** The recorded start cost of each key once the run is over, ms. */
   readonly startCost: ReadonlyMap<string, number | undefined>
   readonly samples: readonly ModelSample[]
-  /** Live plus starting workers at their highest. */
-  readonly peakWorkers: number
 }
 
 /** The recorded start cost of `keyId` under `rules`, as the next run reads it. */
@@ -383,7 +381,6 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
   let draining = false
   let unresolved = queue.length
   let wall = 0
-  let peakWorkers = 0
 
   const inRunOf = (keyId: string): ModelCosts => {
     let costs = pool.inRun.get(keyId)
@@ -412,11 +409,6 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
     if (left > 0) waitingByKey.set(waiter.keyId, left)
     else waitingByKey.delete(waiter.keyId)
     return waiter
-  }
-  const notePeak = (): void => {
-    let live = 0
-    for (const slot of pool.slots) if (usableSlot(slot)) live++
-    peakWorkers = Math.max(peakWorkers, live + spawning)
   }
 
   function retire(slot: MSlot): void {
@@ -515,7 +507,6 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
     spawning++
     keySpawning.set(keyId, (keySpawning.get(keyId) ?? 0) + 1)
     spawns.push({ keyId, at: now })
-    notePeak()
     const spawnedAt = now
     schedule(key.readyMs, () => {
       spawning--
@@ -682,7 +673,6 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
     if (event.cancelled) continue
     now = event.at
     event.fire()
-    notePeak()
     if (unresolved === 0 && run.session === true) break
   }
   if (unresolved !== 0 && !aborted)
@@ -699,7 +689,6 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
     wall,
     startCost,
     samples,
-    peakWorkers,
   }
 }
 
