@@ -5,7 +5,7 @@ import { dirname } from 'node:path'
 import { afterAll, describe, expect, test } from 'provino'
 import { createImportStore } from '../../cache/import-store.ts'
 import { createKeyContext, isDeclined } from './context.ts'
-import { createImportGraph, scanSpecifiers } from './import-graph.ts'
+import { createImportGraph, IMPORT_SCANNER_VERSION, scanSpecifiers } from './import-graph.ts'
 import { makeTree, type Tree } from './test-support.ts'
 import type { TsconfigInfo } from './tsconfig-chain.ts'
 
@@ -186,7 +186,7 @@ describe('closure digest', () => {
 
   test('a second computation parses nothing, and a stored scan is not parsed again', () => {
     const t = tree({ 'a.ts': "import './b'\n", 'b.ts': "import './c'\n", 'c.ts': 'export {}\n' })
-    const store = createImportStore(t.path('.cache'))
+    const store = createImportStore(t.path('.cache'), IMPORT_SCANNER_VERSION)
     const first = createImportGraph({
       ctx: createKeyContext({ cwd: t.root, env: {} }),
       store,
