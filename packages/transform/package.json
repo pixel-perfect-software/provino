@@ -43,6 +43,7 @@
   },
   "dependencies": {
     "@jridgewell/remapping": "catalog:",
+    "@provino/resolver": "workspace:*",
     "@provino/types": "workspace:*",
     "magic-string": "catalog:",
     "oxc-parser": "catalog:",

@@ -1740,6 +1740,9 @@ importers:
       '@jridgewell/remapping':
         specifier: 'catalog:'
         version: 2.3.5
+      '@provino/resolver':
+        specifier: workspace:*
+        version: link:../resolver
       '@provino/types':
         specifier: workspace:*
         version: link:../types
