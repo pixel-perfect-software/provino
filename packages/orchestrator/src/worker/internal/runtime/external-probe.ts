@@ -8,10 +8,10 @@
 // descriptor differs from the one the worker booted with, as the file's environment (its
 // populated window, its per-file restore) and the dialect's globals left it, minus `process` (a
 // per-file copy that nearly every package reads for `NODE_ENV`: counting it would make every
-// package that loads per file, which is Jest's cost and not the read the trigger is about) and
-// `console` (a new object per file, but one that writes to the worker's capture whichever file
-// runs, so a package that kept an earlier file's console still logs to the running one). While
-// the window is open each one is an accessor that notes a read and forwards to the real value;
+// package that loads per file, which is Jest's cost and not the read the trigger is about).
+// `console` is watched: each file gets a console object of its own (one per worker under `none`),
+// so a package that keeps it as it loads would hold an earlier file's, and a later file's spy or
+// replacement would never see its calls. While the window is open each one is an accessor that notes a read and forwards to the real value;
 // when it closes, the original descriptor is put back, so no getter is left on `document` and the
 // steady state pays nothing. A key the load redefined itself is left as the load left it.
 //
@@ -50,7 +50,7 @@ import type { GlobalReadWatch } from '@provino/types'
 export type GlobalBaseline = Map<string, PropertyDescriptor>
 
 /** Keys never watched: see the header. */
-const UNWATCHED: ReadonlySet<string> = new Set(['process', 'console'])
+const UNWATCHED: ReadonlySet<string> = new Set(['process'])
 
 /** The global's own string keys as the worker found them: what no file's setup has touched. */
 export function readGlobalBaseline(global: object = globalThis): GlobalBaseline {

@@ -8,6 +8,9 @@
 // `slowTeardown` makes it end later, after a macrotask and a file system round trip, as a teardown
 // that does real I/O would. `prepareGlobal: 'name'` makes `prepare` define that global. `window: true`
 // puts a `document` on the global for the file, so the worker takes the file for a window's.
+// `consoleLogger: true` keeps the console `setup` was given and puts `__envLog(text)` on the global,
+// which logs through it with `error`, as a window environment's virtual console logs through the
+// console it was set up with.
 // `contextEnvironment` is its `realm` twin: a vm context per file, as the realm tier needs.
 import { stat } from 'node:fs/promises'
 import { setImmediate as macrotask } from 'node:timers/promises'
@@ -53,6 +56,10 @@ export const recordingEnvironment: Environment<
     if (context.options.failSetup === true) throw new Error('setup failed')
     const before = new Set(Reflect.ownKeys(globalThis))
     if (context.options.window === true) Reflect.set(globalThis, 'document', {})
+    if (context.options.consoleLogger === true) {
+      const kept = context.console
+      Reflect.set(globalThis, '__envLog', (text: string) => kept.error(text))
+    }
     return {
       global: globalThis,
       // With `listen: true` the instance traces the lifecycle events it gets (`event:<type>`, and

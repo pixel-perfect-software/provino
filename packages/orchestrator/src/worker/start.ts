@@ -41,7 +41,11 @@ export interface WorkerContext {
   readonly coordinator: RpcClient<CoordinatorMethods>
   /** Where the runtime sends its events: the packer, an `EventSink`. */
   readonly sink: Packer
-  /** The capture's console, to install as a test file's `console`. */
+  /**
+   * The console of the file now running, to install as that file's `console`; a new object for
+   * each file (one for the worker under isolation `none`), so a start context's is replaced before
+   * the first file.
+   */
   readonly console: ConsoleCapture['console']
 }
 
@@ -178,6 +182,9 @@ export function startWorker(
     currentTaskId: options.console?.currentTaskId ?? (() => null),
     // The policy arrives with `init`, after the capture is made.
     origin: () => init?.config.policy.orchestrator.consoleOrigin === 'stack',
+    // A `none` worker's files share everything, its environment included, which keeps the console
+    // it was set up with: they share one console object too.
+    perFile: () => init === undefined || fileTierOf(init) !== 'none',
   })
   let init: WorkerInit | undefined
   let installed: InstalledCapture | undefined

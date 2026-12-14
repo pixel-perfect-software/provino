@@ -1433,6 +1433,50 @@ describe('isolation tiers', () => {
   })
 })
 
+/** Each test's state and error messages, by name. */
+const outcomes = (events: readonly WorkerEvent[]): [string, string, string[]][] =>
+  [...resultsByName(events)].map(([name, event]) => [
+    name,
+    event.result.state,
+    event.result.errors.map((error) => error.message),
+  ])
+
+/** A test file that replaces `console.<method>` with a recorder, runs `act`, and checks it heard only `expected`. */
+const recordingConsole = (name: string, method: string, act: string, expected: string): string =>
+  [
+    'const seen = []',
+    `console.${method} = (text) => { seen.push(text) }`,
+    act,
+    `test('${name}', () => {`,
+    `  if (seen.join() !== '${expected}') throw new Error('heard ' + JSON.stringify(seen))`,
+    '})',
+  ].join('\n')
+
+describe("each file's console on a fork", () => {
+  it('is one console for the worker under none, so a worker-scoped environment logs to the one a later file replaced a method on', async () => {
+    const p = await project({
+      'a.test.js': "test('a', () => {})",
+      'b.test.js': recordingConsole(
+        'b',
+        'error',
+        "__envLog('from the environment')",
+        'from the environment',
+      ),
+    })
+    const config = runtimeConfig(p.dir, { environmentOptions: { consoleLogger: true } })
+    const run = await runJobs({
+      config,
+      pool: 'forks',
+      isolation: 'none',
+      jobs: [runtimeJob(config, p.path('a.test.js')), runtimeJob(config, p.path('b.test.js'))],
+    })
+    assert.deepEqual(outcomes(run.events), [
+      ['a', 'pass', []],
+      ['b', 'pass', []],
+    ])
+  })
+})
+
 describe('a shared external that reads a per-file global as it loads (D127, P42)', () => {
   // `hooker` registers an `afterEach` as it loads and notes each evaluation in `loads.txt`.
   const files = {
@@ -1462,6 +1506,28 @@ describe('a shared external that reads a per-file global as it loads (D127, P42)
     assert.equal(await loads(p.dir), 2, 'once natively for a.test.js, once inlined for b.test.js')
     assert.deepEqual(done[0]?.reevaluated, [p.path('node_modules/hooker/index.js')])
     assert.equal(done[1]?.reevaluated, undefined, 'nothing new to tell')
+  })
+
+  it('is evaluated again for each file when it keeps the console it loaded with, so each file hears its own call', async () => {
+    // `logger` keeps `console` as it loads, and a fork gives each file a console object of its own.
+    const p = await project({
+      'node_modules/logger/package.json': JSON.stringify({ name: 'logger', main: 'index.js' }),
+      'node_modules/logger/index.js':
+        'const logger = console\nmodule.exports = (text) => logger.warn(text)',
+      'a.test.js': recordingConsole('a', 'warn', "require('logger')('a')", 'a'),
+      'b.test.js': recordingConsole('b', 'warn', "require('logger')('b')", 'b'),
+    })
+    const config = runtimeConfig(p.dir, { policy: reevaluating })
+    const run = await runJobs({
+      config,
+      pool: 'forks',
+      jobs: [runtimeJob(config, p.path('a.test.js')), runtimeJob(config, p.path('b.test.js'))],
+    })
+    assert.deepEqual(outcomes(run.events), [
+      ['a', 'pass', []],
+      ['b', 'pass', []],
+    ])
+    assert.deepEqual(run.done[0]?.reevaluated, [p.path('node_modules/logger/index.js')])
   })
 
   it('under the neutral value, is evaluated once per worker and nothing is reported', async () => {
