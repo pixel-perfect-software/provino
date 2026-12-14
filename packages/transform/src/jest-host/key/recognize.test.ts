@@ -28,7 +28,6 @@ describe('recognize', () => {
     expect(recognised('babel-jest', '29.7.0')).toBe('babel-jest')
     expect(recognised('babel-jest', '30.5.2')).toBe('babel-jest')
     expect(recognised('@swc/jest', '0.2.39')).toBe('@swc/jest')
-    expect(recognised('@swc/jest', '0.2.45')).toBe('@swc/jest')
     expect(recognised('esbuild-jest', '0.5.0')).toBe('esbuild-jest')
   })
 
@@ -39,7 +38,10 @@ describe('recognize', () => {
     expect(recognised('babel-jest', '30.6.0')).toBeNull()
     expect(recognised('babel-jest', '29.6.4')).toBeNull()
     expect(recognised('@swc/jest', '0.2.38')).toBeNull()
+    expect(recognised('@swc/jest', '0.2.40')).toBeNull()
     expect(recognised('@swc/jest', '0.3.0')).toBeNull()
+    expect(recognised('ts-jest', '29.4.16')).toBeNull()
+    expect(recognised('babel-jest', '30.5.3')).toBeNull()
     expect(recognised('esbuild-jest', '0.5.1')).toBeNull()
     expect(recognised('jest-preset-angular', '14.0.0')).toBeNull()
   })

@@ -1,11 +1,18 @@
 // One recipe per supported transformer: what its output depends on, as inputs Provino reads itself.
 // A recipe never loads the transformer; `base` is computed once per host and rule, and its
 // `fileParts` once per file.
-import { resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import type { JsonValue, SerializedTransform, TransformRequest } from '@provino/types'
 import { hashParts } from '../../cache/fingerprint.ts'
 import type { ImportStore } from '../../cache/import-store.ts'
-import type { Declined, KeyContext, KeyInput, PackageRef } from './context.ts'
+import {
+  type Declined,
+  envParts,
+  type InputList,
+  type KeyContext,
+  type KeyInput,
+  type PackageRef,
+} from './context.ts'
 
 /** A release line a recipe's source was read for: `from` up to (not including) `below`. */
 export interface VersionLine {
@@ -31,6 +38,8 @@ export interface KeyBase {
   readonly digest: string
   /** What was read, so a test can assert on each input. */
   readonly inputs: readonly KeyInput[]
+  /** The environment variables the inputs read: their values join each file's key, read then. */
+  readonly envNames: readonly string[]
   /** The parts one file adds, or a decline. */
   fileParts(request: TransformRequest): readonly string[] | Declined
 }
@@ -63,6 +72,31 @@ export function fromRootDir(path: string, rootDir: string): string {
   return resolve(rootDir, path.replaceAll('<rootDir>', rootDir))
 }
 
+/**
+ * A path from a config as ts-jest resolves it (`resolvePath`): `<rootDir>` expanded against
+ * `rootDir`, an absolute path as is, any other against Jest's `cwd`.
+ */
+export function fromConfigCwd(path: string, rootDir: string, cwd: string): string {
+  if (path.startsWith('<rootDir>')) return resolve(join(rootDir, path.slice(9)))
+  return isAbsolute(path) ? path : resolve(cwd, path)
+}
+
+/** Jest's project `cwd` for a recipe: the config's, else the context's. */
+export function configCwd(config: Readonly<Record<string, unknown>>, ctx: KeyContext): string {
+  return typeof config.cwd === 'string' ? config.cwd : ctx.cwd
+}
+
+/**
+ * The transformer itself as an input: the real path of its module, its package's version and the
+ * entry file's content (so a patch in place with the version unchanged still misses).
+ */
+export function recordTransformer(inputs: InputList, input: RecipeInput, ctx: KeyContext): void {
+  const real = ctx.realpath(input.modulePath)
+  inputs.value('transformer', real)
+  inputs.value('version', input.pkg.version)
+  inputs.file(real)
+}
+
 /** The tag in front of every key Provino makes, so no transformer's own key can equal one. */
 const KEY_PREFIX = 'provino-key-v1:'
 
@@ -75,8 +109,11 @@ export function recipeKey(
   recipe: TransformerRecipe,
   base: KeyBase,
   request: TransformRequest,
+  ctx: KeyContext,
 ): string | Declined {
   const parts = base.fileParts(request)
   if ('declined' in parts) return parts
-  return KEY_PREFIX + hashParts([recipe.name, base.digest, ...parts])
+  return (
+    KEY_PREFIX + hashParts([recipe.name, base.digest, ...envParts(ctx, base.envNames), ...parts])
+  )
 }

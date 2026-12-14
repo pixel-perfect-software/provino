@@ -342,6 +342,25 @@ test("a key Provino made and a transformer's own key of the same text never shar
   assert.notEqual(run('abc').cacheKey, own.cacheKey)
 })
 
+test('the sync and async paths never share an entry, whatever kind of key the file has', async () => {
+  for (const transformerKey of ['provino-key-v1:abc', 'transformer-own-key', null]) {
+    const { root, make } = setup()
+    const file = join(root, 'a.ts')
+    const source = 'export const a = 1\n'
+    const stub = stubHost({ transformerKey })
+    const pipeline = make({ transformers: stub.host })
+    assert.equal(pipeline.transform(request(file, source)).fromCache, false)
+    assert.equal(pipeline.transform(request(file, source)).fromCache, true)
+    assert.equal(
+      (await pipeline.transformAsync(request(file, source))).fromCache,
+      false,
+      `async after sync, key ${transformerKey}`,
+    )
+    assert.equal((await pipeline.transformAsync(request(file, source))).fromCache, true)
+    assert.equal(stub.calls.process, 2)
+  }
+})
+
 test('forget reaches the host', () => {
   const { make } = setup()
   const seen: (readonly string[])[] = []

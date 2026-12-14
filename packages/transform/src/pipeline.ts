@@ -306,12 +306,20 @@ export const createPipeline: CreatePipeline = (options) => {
    * Provino's own for a transformer the host knows, else the transformer's own (without one, as in
    * Jest, the content). The three are tagged, so no key of one kind equals another's.
    */
-  function hostedKey(request: TransformRequest, transformerKey: string | null): string {
+  // `sync` and `async` are the two ways a transformer is called: a transformer may make another
+  // module format on each (@swc/jest's `processAsync` is always ESM), so they never share an entry,
+  // whichever kind of key the file has.
+  function hostedKey(
+    request: TransformRequest,
+    transformerKey: string | null,
+    mode: 'sync' | 'async',
+  ): string {
     return hashParts([
       fingerprint,
       request.filename,
       request.role,
       request.instrument ? 'instrument' : 'plain',
+      mode,
       transformerKey === null
         ? 'content'
         : isProvinoKey(transformerKey)
@@ -520,7 +528,7 @@ export const createPipeline: CreatePipeline = (options) => {
     if (host?.handles(request.filename) === true) {
       try {
         const transformerKey = host.cacheKey(request)
-        const key = hostedKey(request, transformerKey)
+        const key = hostedKey(request, transformerKey, 'sync')
         const hit = cache?.get(key)
         if (hit !== undefined) return hit
         const source = host.transform(request, transformerKey)
@@ -626,7 +634,7 @@ export const createPipeline: CreatePipeline = (options) => {
       if (host?.handles(request.filename) === true) {
         try {
           const transformerKey = await host.cacheKeyAsync(request)
-          const key = hostedKey(request, transformerKey)
+          const key = hostedKey(request, transformerKey, 'async')
           const hit = cache?.get(key)
           if (hit !== undefined) return hit
           const source = await host.transformAsync(request, transformerKey)

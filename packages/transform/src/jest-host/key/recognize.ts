@@ -43,7 +43,8 @@ export interface Recognised {
 
 /** `null` when the module at `modulePath` is not a transformer a recipe was written for. */
 export function recognize(modulePath: string, ctx: KeyContext): Recognised | null {
-  const pkg = ctx.nearestPackage(modulePath)
+  // The real path: a linked install's package, and the packages it depends on, are the real ones.
+  const pkg = ctx.nearestPackage(ctx.realpath(modulePath))
   if (pkg === null) return null
   const recipe = RECIPES.find((candidate) => candidate.name === pkg.name)
   if (recipe === undefined) return null

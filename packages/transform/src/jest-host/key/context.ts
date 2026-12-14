@@ -3,6 +3,7 @@
 // test (or a service that computes keys outside a worker) passes its own, and nothing here needs a
 // loaded transformer.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { createResolver } from '@provino/resolver'
 import type { Resolver } from '@provino/types'
@@ -31,7 +32,9 @@ export interface KeyContext {
   nearestPackage(file: string): PackageRef | null
   /** A module specifier as TypeScript's resolution finds it from `importer`, or `null`. */
   resolveBare(specifier: string, importer: string): string | null
-  /** The environment as it was when the context was made. */
+  /** A specifier as Node's `require.resolve` finds it from `fromDir` (what Babel does), or `null`. */
+  resolveRequire(specifier: string, fromDir: string): string | null
+  /** The environment now: read at each access, so a variable set after the host was made is seen. */
   readonly env: Readonly<Record<string, string | undefined>>
   readonly cwd: string
   readonly nodeVersion: string
@@ -67,16 +70,33 @@ export interface InputList {
   readonly inputs: readonly KeyInput[]
   /** Reads (and records) a file; its text, or `null`. */
   file(path: string): string | null
-  /** Records an environment variable (set and unset differ). */
+  /**
+   * Records an environment variable (set and unset differ). The digest holds the name only: the
+   * value is read again each time a key is made (`envParts`).
+   */
   env(name: string): string | undefined
+  /** Every name `env` was asked for, sorted. */
+  readonly envNames: readonly string[]
   value(name: string, value: string): void
   digest(): string
 }
 
+/** `name=value` for each of `names`, read from the context's environment now. */
+export function envParts(ctx: KeyContext, names: readonly string[]): string[] {
+  return names.map((name) => {
+    const value = ctx.env[name]
+    return value === undefined ? `env:${name}\0unset` : `env:${name}=${value}`
+  })
+}
+
 export function createInputList(ctx: KeyContext): InputList {
   const inputs: KeyInput[] = []
+  const names = new Set<string>()
   return {
     inputs,
+    get envNames() {
+      return [...names].sort()
+    },
     file(path) {
       const text = ctx.readText(path)
       inputs.push({ kind: 'file', path, hash: text === null ? null : hashParts([text]) })
@@ -84,6 +104,7 @@ export function createInputList(ctx: KeyContext): InputList {
     },
     env(name) {
       const value = ctx.env[name]
+      names.add(name)
       inputs.push({ kind: 'env', name, value: value ?? null })
       return value
     },
@@ -91,7 +112,9 @@ export function createInputList(ctx: KeyContext): InputList {
       inputs.push({ kind: 'value', name, value })
     },
     digest() {
-      return hashParts(inputs.map((input) => JSON.stringify(input)))
+      return hashParts(
+        inputs.filter((input) => input.kind !== 'env').map((input) => JSON.stringify(input)),
+      )
     },
   }
 }
@@ -125,7 +148,7 @@ function readPackage(path: string, text: string | null): PackageRef | null {
 
 /**
  * The context of this process. `env`, `cwd` and `nodeVersion` default to the process's own (the
- * environment copied now); reads are memoised until `forget`.
+ * environment is read at each access); reads are memoised until `forget`.
  */
 export function createKeyContext(
   overrides: {
@@ -139,6 +162,7 @@ export function createKeyContext(
   const real = new Map<string, string>()
   const named = new Map<string, PackageRef | null>()
   const nearest = new Map<string, PackageRef | null>()
+  const required = new Map<string, string | null>()
   let resolver: Resolver | null = null
   const cwd = overrides.cwd ?? process.cwd()
 
@@ -228,6 +252,20 @@ export function createKeyContext(
     }
   }
 
+  function resolveRequire(specifier: string, fromDir: string): string | null {
+    const memo = `${fromDir}\0${specifier}`
+    const cached = required.get(memo)
+    if (cached !== undefined) return cached
+    let found: string | null
+    try {
+      found = createRequire(join(fromDir, 'noop.js')).resolve(specifier)
+    } catch {
+      found = null
+    }
+    if (found !== null) required.set(memo, found)
+    return found
+  }
+
   return {
     readText,
     exists,
@@ -235,7 +273,10 @@ export function createKeyContext(
     packageNamed,
     nearestPackage,
     resolveBare,
-    env: overrides.env ?? { ...process.env },
+    resolveRequire,
+    get env() {
+      return overrides.env ?? process.env
+    },
     cwd,
     nodeVersion: overrides.nodeVersion ?? process.version,
     forget() {
@@ -244,6 +285,7 @@ export function createKeyContext(
       real.clear()
       named.clear()
       nearest.clear()
+      required.clear()
       resolver?.invalidate()
     },
   }

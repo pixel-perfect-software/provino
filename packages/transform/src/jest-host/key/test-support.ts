@@ -1,6 +1,6 @@
 // Test support for the key recipes: a temp tree with fake package manifests (so nothing real is
 // loaded: a recipe reads only text) and a function that computes a key over a fresh context.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { JsonValue, TransformRequest } from '@provino/types'
@@ -15,6 +15,8 @@ export interface Tree {
   put(relative: string, text: string): void
   remove(relative: string): void
   path(relative: string): string
+  /** A symbolic link at `relative` to the path `target` (relative to the tree). */
+  link(relative: string, target: string): void
   cleanup(): void
 }
 
@@ -31,6 +33,11 @@ export function makeTree(files: Readonly<Record<string, string>> = {}): Tree {
       rmSync(join(root, relative), { recursive: true, force: true })
     },
     path: (relative) => join(root, relative),
+    link(relative, target) {
+      const path = join(root, relative)
+      mkdirSync(dirname(path), { recursive: true })
+      symlinkSync(join(root, target), path)
+    },
     cleanup() {
       rmSync(root, { recursive: true, force: true })
     },
@@ -38,6 +45,43 @@ export function makeTree(files: Readonly<Record<string, string>> = {}): Tree {
   for (const [relative, text] of Object.entries(files)) tree.put(relative, text)
   return tree
 }
+
+/** The manifests of the packages Babel's targets lookup needs, for a tree that runs a Babel recipe. */
+export const BABEL_SUPPORT: Readonly<Record<string, string>> = {
+  'node_modules/@babel/helper-compilation-targets/package.json': JSON.stringify({
+    name: '@babel/helper-compilation-targets',
+    version: '7.29.0',
+  }),
+  'node_modules/browserslist/package.json': JSON.stringify({
+    name: 'browserslist',
+    version: '4.29.5',
+  }),
+  'node_modules/caniuse-lite/package.json': JSON.stringify({
+    name: 'caniuse-lite',
+    version: '1.0.30001819',
+  }),
+}
+
+/** Babel presets and plugins a fake install holds, by their short names. */
+function fakeBabelItems(): Record<string, string> {
+  const files: Record<string, string> = {}
+  for (const [type, names] of [
+    ['preset', ['a', 'b', 'c', 'x']],
+    ['plugin', ['a', 'b', 'c', 'p', 'q', 'x', 'z']],
+  ] as const) {
+    for (const name of names) {
+      const dir = `node_modules/babel-${type}-${name}`
+      files[`${dir}/package.json`] = JSON.stringify({
+        name: `babel-${type}-${name}`,
+        version: '1.0.0',
+      })
+      files[`${dir}/index.js`] = 'module.exports = {}\n'
+    }
+  }
+  return files
+}
+
+export const BABEL_ITEMS: Readonly<Record<string, string>> = fakeBabelItems()
 
 export interface KeyCase {
   readonly recipe: TransformerRecipe
@@ -88,11 +132,12 @@ export function keyOf(spec: KeyCase): string | Declined {
     ctx,
   )
   if (isDeclined(base)) return base
-  return recipeKey(spec.recipe, base, {
+  const request = {
     filename: spec.filename,
     source: spec.source,
     role: 'test',
     consumer: 'require',
     instrument: spec.instrument ?? false,
-  } satisfies TransformRequest)
+  } satisfies TransformRequest
+  return recipeKey(spec.recipe, base, request, ctx)
 }

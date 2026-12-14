@@ -18,6 +18,7 @@ import { TransformError } from '../errors.ts'
 import { ignoreRegExp } from '../ignore-patterns.ts'
 import { toSourceMapV3 } from '../internal/maps.ts'
 import { createKeyContext, isDeclined, type KeyContext, type PackageRef } from './key/context.ts'
+import { IMPORT_SCANNER_VERSION } from './key/import-graph.ts'
 import { type KeyBase, recipeKey, type TransformerRecipe } from './key/recipe.ts'
 import { recognize } from './key/recognize.ts'
 import {
@@ -217,7 +218,9 @@ export async function createJestHost(
 ): Promise<JestHost> {
   const ctx = options.keyContext ?? createKeyContext()
   const importStore =
-    typeof options.cacheDir === 'string' ? createImportStore(options.cacheDir) : null
+    typeof options.cacheDir === 'string'
+      ? createImportStore(options.cacheDir, IMPORT_SCANNER_VERSION)
+      : null
   const wrap = options.wrapLoad ?? (<T>(load: () => T): T => load())
   const stats: HostStats = { loads: 0 }
   const rules: RuleState[] = await Promise.all(
@@ -347,7 +350,7 @@ export async function createJestHost(
       ctx,
     )
     if (isDeclined(rule.base)) return null
-    const key = recipeKey(rule.recipe, rule.base, request)
+    const key = recipeKey(rule.recipe, rule.base, request, ctx)
     return isDeclined(key) ? null : key
   }
 
@@ -398,6 +401,8 @@ export async function createJestHost(
     cacheKeyAsync,
     forget() {
       ctx.forget()
+      matches.clear()
+      cacheFS.clear()
       for (const rule of rules) rule.base = undefined
     },
     transform(request, knownKey) {
