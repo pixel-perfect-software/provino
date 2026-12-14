@@ -257,6 +257,7 @@ function host(canInstrument: boolean, map: SourceMapV3 | null) {
       } satisfies HostedSource),
     fingerprint: `fp-${canInstrument}`,
     hoistedMarkers: [],
+    stats: { loads: 0 },
   }
   return stub
 }

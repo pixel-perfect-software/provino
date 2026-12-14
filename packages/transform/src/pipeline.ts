@@ -32,6 +32,7 @@ import {
   loadEmitOptions,
 } from './internal/tsconfig.ts'
 import type { HostedSource, JestHost } from './jest-host/index.ts'
+import { isProvinoKey } from './jest-host/key/recipe.ts'
 import { usesModuleRunnerForm } from './module-runner.ts'
 import { rewriteModule } from './runner/apply.ts'
 
@@ -301,8 +302,9 @@ export const createPipeline: CreatePipeline = (options) => {
   })
   const cache = options.cache === false ? undefined : createTransformCache(options.cache.dir)
   /**
-   * The entry key of a hosted file: the pipeline, the file, its role and the transformer's own key
-   * (without one, as in Jest, the content).
+   * The entry key of a hosted file: the pipeline, the file, its role and the transformer's key:
+   * Provino's own for a transformer the host knows, else the transformer's own (without one, as in
+   * Jest, the content). The three are tagged, so no key of one kind equals another's.
    */
   function hostedKey(request: TransformRequest, transformerKey: string | null): string {
     return hashParts([
@@ -310,7 +312,11 @@ export const createPipeline: CreatePipeline = (options) => {
       request.filename,
       request.role,
       request.instrument ? 'instrument' : 'plain',
-      transformerKey === null ? 'content' : 'transformer',
+      transformerKey === null
+        ? 'content'
+        : isProvinoKey(transformerKey)
+          ? 'provino'
+          : 'transformer',
       transformerKey ?? request.source,
     ])
   }
@@ -614,6 +620,7 @@ export const createPipeline: CreatePipeline = (options) => {
   return {
     transform,
     handles: (filename) => options.transformers?.handles(filename) === true,
+    forget: (paths) => options.transformers?.forget?.(paths),
     transformAsync: async (request) => {
       const host = options.transformers
       if (host?.handles(request.filename) === true) {

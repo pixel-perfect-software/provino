@@ -4,7 +4,13 @@ import type { TransformRequest } from '@provino/types'
 import { afterEach, beforeEach, describe, expect, it } from 'provino'
 import { createProjectLoader } from '../project.ts'
 import { installSourceMappedStacks } from '../stacks.ts'
-import { inRunnerRealm, outsideTestRealm, resetTransformerStackFormatter } from './outer-realm.ts'
+import {
+  inRunnerRealm,
+  inRunnerRealmLoad,
+  outsideTestRealm,
+  outsideTestRealmLoad,
+  resetTransformerStackFormatter,
+} from './outer-realm.ts'
 import { writeTree } from './test-support.ts'
 
 const request = { filename: '/p/a.js', source: '' } as unknown as TransformRequest
@@ -39,6 +45,7 @@ function fakeHost(onCall: () => void): JestHost {
     },
     fingerprint: 'f',
     hoistedMarkers: ['m'],
+    stats: { loads: 0 },
   }
 }
 
@@ -155,6 +162,72 @@ describe('outsideTestRealm', () => {
     Error.prepareStackTrace = later
     await outsideTestRealm(async () => fakeHost(() => {}))
     expect(Error.prepareStackTrace).toBe(later)
+  })
+})
+
+describe('a transformer loaded lazily, at its first miss', () => {
+  it('outsideTestRealmLoad puts back what the load wrote and returns its value', () => {
+    const own = (): string => 'own'
+    Error.prepareStackTrace = own
+    Error.stackTraceLimit = 42
+    const loaded = outsideTestRealmLoad(() => {
+      Error.prepareStackTrace = transformers
+      Error.stackTraceLimit = 3
+      return 'loaded'
+    })
+    expect(loaded).toBe('loaded')
+    expect(Error.prepareStackTrace).toBe(own)
+    expect(Error.stackTraceLimit).toBe(42)
+  })
+
+  it('outsideTestRealmLoad puts things back when the load throws', () => {
+    Error.stackTraceLimit = 42
+    expect(() =>
+      outsideTestRealmLoad(() => {
+        Error.stackTraceLimit = 3
+        throw new Error('no transformer')
+      }),
+    ).toThrow('no transformer')
+    expect(Error.stackTraceLimit).toBe(42)
+  })
+
+  it('inRunnerRealmLoad changes nothing, and a later test-realm load puts the write back', () => {
+    const own = (): string => 'own'
+    Error.prepareStackTrace = own
+    inRunnerRealmLoad(() => {
+      Error.prepareStackTrace = transformers
+    })
+    expect(Error.prepareStackTrace).toBe(transformers)
+    outsideTestRealmLoad(() => 'next')
+    expect(Error.prepareStackTrace).toBe(own)
+  })
+
+  it('a formatter written at the first transform, after the lazy load, is noted for the worker', async () => {
+    const worker = (): string => 'worker'
+    Error.prepareStackTrace = worker
+    const host = await outsideTestRealm(async () =>
+      fakeHost(() => {
+        Error.prepareStackTrace = transformers
+      }),
+    )
+    host.transform(request, 'k')
+    expect(Error.prepareStackTrace).toBe(transformers)
+    resetTransformerStackFormatter(worker)
+    expect(Error.prepareStackTrace).toBe(worker)
+  })
+
+  it('the host the loader keeps carries the stats and forget of the host it wraps', async () => {
+    let forgotten: readonly string[] = []
+    const inner: JestHost = {
+      ...fakeHost(() => {}),
+      forget: (paths) => {
+        forgotten = paths
+      },
+    }
+    const host = await outsideTestRealm(async () => inner)
+    expect(host.stats).toBe(inner.stats)
+    host.forget?.(['/a.ts'])
+    expect(forgotten).toEqual(['/a.ts'])
   })
 })
 

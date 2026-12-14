@@ -449,3 +449,78 @@ describe('what a transformer module may be', () => {
     })
   })
 })
+
+describe('a recognised transformer is not loaded to key a file', () => {
+  for (const [name, tool] of Object.entries(tools)) {
+    test(`${name}: the key is Provino's own, with nothing loaded, and the first transform loads once`, async () => {
+      const host = await createJestHost(config(tool.module, tool.options))
+      const key = host.cacheKey(request(testFile, source))
+      assert.ok((key ?? '').startsWith('provino-key-v1:'))
+      assert.equal(host.cacheKey(request(testFile, source)), key)
+      assert.equal(await host.cacheKeyAsync(request(testFile, source)), key)
+      assert.equal(host.stats.loads, 0)
+      const first = host.transform(request(testFile, source), key)
+      assert.equal(host.stats.loads, 1)
+      host.transform(request(testFile, source), key)
+      assert.equal(host.stats.loads, 1)
+      assert.equal(first.transformerCacheKey, key)
+      assert.ok(first.code.includes("mock('./deps')"))
+      assert.notEqual(host.cacheKey(request(testFile, `${source}\n`)), key)
+    })
+  }
+
+  test('a transformer outside the recognised ones loads at once and keeps its own getCacheKey', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'provino-jest-host-')))
+    temps.push(dir)
+    writeFileSync(
+      join(dir, 't.cjs'),
+      "module.exports = { getCacheKey: (s, f) => 'own:' + s.length + f, process: (s) => ({ code: s }) }",
+    )
+    const target = request('/project/a.ts', 'const a = 1')
+    const host = await createJestHost(config(join(dir, 't.cjs'), {}, {}, '\\.ts$'))
+    assert.equal(host.stats.loads, 1)
+    assert.equal(host.cacheKey(target), 'own:11/project/a.ts')
+    assert.equal(await host.cacheKeyAsync(target), 'own:11/project/a.ts')
+  })
+
+  test('a recognised transformer whose input cannot be decided loads and asks its own key', async () => {
+    const tool = tools['babel-jest']
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'provino-jest-host-')))
+    temps.push(dir)
+    writeFileSync(
+      join(dir, 'babel.config.cjs'),
+      'module.exports = (api) => { const mode = process.env[api.env()]; return { presets: [], comments: mode === undefined } }',
+    )
+    const host = await createJestHost({
+      ...config(tool.module, tool.options),
+      config: { ...projectConfig(fixture), rootDir: dir, cwd: dir },
+    })
+    const key = host.cacheKey(request(testFile, source))
+    assert.ok(!(key ?? '').startsWith('provino-key-v1:'))
+    assert.equal(host.stats.loads, 1)
+  })
+
+  test('a load that fails is reported on the file that needs it, with the same code', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'provino-jest-host-')))
+    temps.push(dir)
+    mkdirSync(join(dir, 'node_modules/ts-jest/dist'), { recursive: true })
+    writeFileSync(
+      join(dir, 'node_modules/ts-jest/package.json'),
+      JSON.stringify({ name: 'ts-jest', version: '29.4.15' }),
+    )
+    writeFileSync(join(dir, 'node_modules/ts-jest/dist/index.js'), 'throw new Error("boom")')
+    mkdirSync(join(dir, 'node_modules/typescript'), { recursive: true })
+    writeFileSync(
+      join(dir, 'node_modules/typescript/package.json'),
+      JSON.stringify({ name: 'typescript', version: '5.9.3' }),
+    )
+    const host = await createJestHost({
+      ...config(join(dir, 'node_modules/ts-jest/dist/index.js'), {}, {}, '\\.ts$'),
+      config: { ...projectConfig(dir), cwd: dir },
+    })
+    const target = request(join(dir, 'a.ts'), 'const a = 1')
+    const key = host.cacheKey(target)
+    assert.ok((key ?? '').startsWith('provino-key-v1:'))
+    assert.throws(() => host.transform(target, key), { code: 'TRANSFORM_TRANSFORMER_LOAD_FAILED' })
+  })
+})

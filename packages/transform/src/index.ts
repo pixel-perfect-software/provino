@@ -19,7 +19,12 @@ export type { HoistOptions, HoistOutput } from './hoist/index.ts'
 export { declaresModuleMocks, hoistMocks } from './hoist/index.ts'
 export { mayHoldMockCalls } from './hoist/prefilter.ts'
 export { ignoreRegExp } from './ignore-patterns.ts'
-export type { HostedSource, JestHost } from './jest-host/index.ts'
+export type {
+  CreateJestHostOptions,
+  HostedSource,
+  HostStats,
+  JestHost,
+} from './jest-host/index.ts'
 export { createJestHost } from './jest-host/index.ts'
 export type { ModuleRunnerOutput } from './module-runner.ts'
 export { toModuleRunner, usesModuleRunnerForm } from './module-runner.ts'
