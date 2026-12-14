@@ -308,7 +308,8 @@ export function startWorker(
     const controller = controllers.get(seq)
     // The coordinator is gone: a queued file never starts.
     if (finished || controller === undefined) return
-    // Each file gets a fresh console: an open group, a count or a timer stays with its file.
+    // Each file gets a fresh console, a new object: a method it replaced, an open group, a count or
+    // a timer stays with its file.
     capture.reset()
     let leakedHandles = 0
     let leakedGlobals: readonly string[] = []

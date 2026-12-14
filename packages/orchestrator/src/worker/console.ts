@@ -54,11 +54,16 @@ export interface InstalledCapture {
  */
 export interface ConsoleCapture {
   /**
-   * Install it as a test's `console` (an environment's global, or `globalThis`). It stays the same
-   * object across `reset`.
+   * Install it as a test file's `console` (an environment's global, or `globalThis`). Each
+   * `reset` makes a new object, so what one file writes onto its console (`console.warn = fn`)
+   * never reaches the next; an earlier file's console still writes to the capture. Its methods are
+   * its own properties, as on a Node `Console`, so `{ ...console }` copies them.
    */
   readonly console: Console
-  /** Starts a fresh console behind `console`: no open group, count or timer carries over. */
+  /**
+   * Gives `console` a new object, with a fresh console behind it: no method a file replaced, and
+   * no open group, count or timer, carries over.
+   */
   reset(): void
   /**
    * Replaces `target.console` with the capture's console (when `target` is given) and patches
@@ -157,14 +162,20 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
   let used = false
   /** While installed with `passThrough`: the console it replaced, and when a call goes to it. */
   let forward: { readonly to: Methods; readonly when: () => boolean } | undefined
-  // The console handed out is a stable front whose methods call the current inner Console. The
-  // inner methods that print through others (`count`, `table`, `assert`, `trace`, `group`) call
-  // the inner instance's own, unwrapped ones, so they keep the front method's level. A call that
-  // comes back through the front (an `inspect.custom` that logs) is recorded under its own.
-  const front = Object.create(Console.prototype) as Console
-  const methods = front as unknown as Methods
-  for (const [name, method] of Object.entries(inner)) {
-    if (typeof method !== 'function') continue
+  /** The names of a Console's own methods, in a Console's own order. */
+  const names = Object.entries(inner).flatMap(([name, method]) =>
+    typeof method === 'function' ? [name] : [],
+  )
+  // A console handed out has, as its own properties, methods that call the current inner Console.
+  // The inner methods that print through others (`count`, `table`, `assert`, `trace`, `group`)
+  // call the inner instance's own, unwrapped ones, so they keep the outer method's level. A call
+  // that comes back through a console (an `inspect.custom` that logs) is recorded under its own.
+  const withMethods = (target: Console): Console => {
+    const methods = target as unknown as Methods
+    for (const name of names) methods[name] = method(name)
+    return target
+  }
+  const method = (name: string): Methods[string] => {
     const call = (...args: unknown[]): unknown => {
       if (level === null && forward !== undefined && forward.when()) {
         const passed = forward.to[name]
@@ -185,12 +196,27 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
         site = outerSite
       }
     }
-    methods[name] = call
+    return call
   }
+  // `front` is what `install` puts on its target and what holds the console it replaced; each
+  // file's console inherits from it (so a worker started inside a file finds that console too) and
+  // has methods of its own, so what a file writes onto its console stays on that object.
+  const front = withMethods(Object.create(Console.prototype) as Console)
+  const forFile = (): Console => withMethods(Object.create(front) as Console)
+  let current = forFile()
+  /** Whether `candidate` is the front or a file's console made from it. */
+  const isOwn = (candidate: unknown): boolean =>
+    candidate === front ||
+    (typeof candidate === 'object' &&
+      candidate !== null &&
+      Object.getPrototypeOf(candidate) === front)
 
   return {
-    console: front,
+    get console() {
+      return current
+    },
     reset() {
+      current = forFile()
       if (!used) return
       inner = fresh() as unknown as Methods
       used = false
@@ -233,7 +259,7 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
               Reflect.deleteProperty(front, REPLACED_CONSOLE)
             if (target !== undefined && previousConsole !== undefined)
               target.console = previousConsole
-          } else if (target?.console === front && previousConsole !== undefined) {
+          } else if (isOwn(target?.console) && previousConsole !== undefined) {
             target.console = previousConsole
           }
         },
