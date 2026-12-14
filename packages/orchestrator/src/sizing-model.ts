@@ -588,7 +588,8 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
             tests: 1,
             at,
             partial,
-            wholeWarm: !first && pass && !partial,
+            // An in-process time is no worker's warm time, as `run.ts` records it.
+            wholeWarm: sized && !first && pass && !partial,
           })
         : {
             durationMs: coreMs,

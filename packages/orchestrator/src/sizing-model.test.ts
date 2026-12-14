@@ -380,11 +380,10 @@ describe('runs that teach nothing (h)', () => {
   it('inline, -t, failed and aborted files give no sample and no warm time', () => {
     {
       const { state, base } = warmed()
+      const warmBefore = new Map([...state.history].map(([path, h]) => [path, h.warmMs]))
       const t = runModel(state, { ...base, inline: true })
       expect(t.samples).toEqual([])
-      const first = [...t.starts].find(([, start]) => start.first)?.[0] as string
-      const before = warmed().state.history.get(first)?.warmMs
-      expect(state.history.get(first)?.warmMs).toBe(before)
+      for (const [path, h] of state.history) expect(h.warmMs).toBe(warmBefore.get(path))
     }
     {
       const { state, base } = warmed()
