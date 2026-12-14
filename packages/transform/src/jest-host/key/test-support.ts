@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { JsonValue, TransformRequest } from '@provino/types'
 import { stableJson } from '../../cache/fingerprint.ts'
-import { createImportStore, type ImportStore } from '../../cache/import-store.ts'
+import type { ImportStore } from '../../cache/import-store.ts'
 import { createKeyContext, type Declined, isDeclined, type KeyContext } from './context.ts'
 import { recipeKey, type TransformerRecipe } from './recipe.ts'
 import { recognize } from './recognize.ts'
@@ -37,17 +37,6 @@ export function makeTree(files: Readonly<Record<string, string>> = {}): Tree {
   }
   for (const [relative, text] of Object.entries(files)) tree.put(relative, text)
   return tree
-}
-
-/** A fake installed package: only its manifest exists. */
-export function installPackage(
-  tree: Tree,
-  name: string,
-  version: string,
-  main = 'index.js',
-): string {
-  tree.put(`node_modules/${name}/package.json`, JSON.stringify({ name, version, main }))
-  return tree.path(`node_modules/${name}/${main}`)
 }
 
 export interface KeyCase {
@@ -106,8 +95,4 @@ export function keyOf(spec: KeyCase): string | Declined {
     consumer: 'require',
     instrument: spec.instrument ?? false,
   } satisfies TransformRequest)
-}
-
-export function createStoreIn(tree: Tree): ImportStore {
-  return createImportStore(tree.path('.cache'))
 }

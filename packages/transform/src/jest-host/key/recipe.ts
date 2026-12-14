@@ -64,7 +64,7 @@ export function fromRootDir(path: string, rootDir: string): string {
 }
 
 /** The tag in front of every key Provino makes, so no transformer's own key can equal one. */
-export const KEY_PREFIX = 'provino-key-v1:'
+const KEY_PREFIX = 'provino-key-v1:'
 
 /** Whether `key` is one `recipeKey` made. */
 export function isProvinoKey(key: string | null): boolean {

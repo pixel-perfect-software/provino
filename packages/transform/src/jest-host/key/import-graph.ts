@@ -36,7 +36,7 @@ interface Node {
 }
 
 /** What a graph did, for tests that count work. */
-export interface GraphStats {
+interface GraphStats {
   /** Files parsed (a file whose imports were memoised or stored isn't). */
   parses: number
 }

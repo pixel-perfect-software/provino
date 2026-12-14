@@ -35,11 +35,7 @@ const RELATIVE_CONFIG_NAMES = [
 ]
 
 /** The environment variables Babel and browserslist read. */
-export const BABEL_ENV_NAMES: readonly string[] = [
-  'NODE_ENV',
-  'BABEL_ENV',
-  ...BROWSERSLIST_ENV_NAMES,
-]
+const BABEL_ENV_NAMES: readonly string[] = ['NODE_ENV', 'BABEL_ENV', ...BROWSERSLIST_ENV_NAMES]
 
 /** What the transformer's options (and the project) tell Babel's discovery. */
 export interface BabelDiscovery {
