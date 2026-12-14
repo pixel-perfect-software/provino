@@ -26,12 +26,14 @@ import {
   type BusyWorker,
   initialWorkers,
   insertSorted,
+  type KeyStartCostSamples,
   keyStartCost,
+  keyStartCostSamples,
   medianSorted,
   msUntilOutgrown,
   outgrown,
+  type ResolvedStartCost,
   shouldStartAnother,
-  startCostSample,
 } from './sizing.ts'
 import { describeExit } from './transport/shared.ts'
 
@@ -77,7 +79,7 @@ export type PoolErrorKind = 'worker-lost' | 'other'
  * the worker's cold start, which its start cost holds), or the key's workers have outgrown their count: every one
  * has been on its file longer than the start cost, or one file has run past its `expectedMs` by
  * more than it. The pool checks that again when it would first hold, so long files can't stall it.
- * The start cost is the one measured in this pool, else `startCost`'s.
+ * The start cost is the one measured in this pool, else `startCost`'s, else spawn to ready alone.
  * @public
  */
 export interface PoolSizing {
@@ -91,10 +93,13 @@ export interface PoolSizing {
   /** What starting a worker of the key `keyId` cost on this machine before, in ms; `undefined`: unknown. */
   readonly startCost?: (keyId: string) => number | undefined
   /**
-   * Receives what starting a worker cost, in ms, once per worker, when its first file is done:
-   * from its spawn to its ready, plus how far that file ran over `FileRequest.expectedMs` (none
-   * when the file has no prediction). `request` is that first file. It must not throw; if it does,
-   * the error goes to `PoolDeps.onError`.
+   * Receives what starting a worker cost, in ms, once per worker: from its spawn to its ready, plus
+   * how far its first file ran over the median time of the key's files that were not a worker's
+   * first (its cold start). Reported once its first file is done and a file of the key past a
+   * worker's first has ended; a sample still held when the key has nothing left to run (after
+   * `drain`) or at `close` is worked out with the first file's `FileRequest.expectedMs` in that
+   * median's place, or with the whole first file when it has none. `request` is that first file.
+   * It must not throw; if it does, the error goes to `PoolDeps.onError`.
    */
   readonly onStartCost?: (ms: number, request: FileRequest) => void
   /**
@@ -188,9 +193,8 @@ export interface FileRequest {
   readonly job: FileJob
   /**
    * How long the file is predicted to take, in ms (its usable history, else the timings file): what
-   * a worker that takes it as its first file has its start cost measured against
-   * (`PoolSizing.onStartCost`), and what the pool's growth compares its running time with.
-   * Omitted: none.
+   * the pool's growth compares its running time with, and what a worker's first file is measured
+   * against when no other file of its key ends (`PoolSizing.onStartCost`). Omitted: none.
    */
   readonly expectedMs?: number
   /** Called once a worker has taken the file, before the job is sent to it. */
@@ -226,7 +230,13 @@ export interface FileRequest {
  * @public
  */
 export type PoolOutcome =
-  | { readonly type: 'done'; readonly workerId: number; readonly done: FileDone }
+  | {
+      readonly type: 'done'
+      readonly workerId: number
+      readonly done: FileDone
+      /** Set when the file was its worker's first: its time holds the worker's cold start. */
+      readonly first?: true
+    }
   | { readonly type: 'crashed'; readonly workerId: number; readonly exit: WorkerExit }
   | { readonly type: 'failed'; readonly workerId: number; readonly error: unknown }
   | {
@@ -483,7 +493,12 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
    * Per worker key id, the start costs this pool measured (`KeyStartCosts`, each list sorted) and
    * their `keyStartCost`, worked out as a sample is added.
    */
-  const startCosts = new Map<string, { whole: number[]; ready: number[]; ms: number | undefined }>()
+  const startCosts = new Map<string, { whole: number[]; ready: number[] }>()
+  /**
+   * Per worker key id, its first files' start cost samples, each held until a file of the key past
+   * a worker's first has ended (`keyStartCostSamples`).
+   */
+  const samples = new Map<string, KeyStartCostSamples<{ slotId: number; request: FileRequest }>>()
   /**
    * The time of every file this pool measured but a worker's first, sorted: the ramp's median file
    * time. A first file carries the worker's cold start, which its start cost already holds.
@@ -838,7 +853,10 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
 
   /** The key's start cost: measured in this pool, else the one recorded before, else unknown (infinite). */
   function startCostFor(keyId: string): number {
-    return startCosts.get(keyId)?.ms ?? sizing?.startCost?.(keyId) ?? Number.POSITIVE_INFINITY
+    return (
+      keyStartCost(startCosts.get(keyId) ?? { whole: [], ready: [] }, sizing?.startCost?.(keyId)) ??
+      Number.POSITIVE_INFINITY
+    )
   }
 
   /**
@@ -903,32 +921,81 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   function addStartCost(keyId: string, kind: 'whole' | 'ready', ms: number): void {
     let costs = startCosts.get(keyId)
     if (costs === undefined) {
-      costs = { whole: [], ready: [], ms: undefined }
+      costs = { whole: [], ready: [] }
       startCosts.set(keyId, costs)
     }
     insertSorted(costs[kind], ms)
-    costs.ms = keyStartCost(costs)
+  }
+
+  /** The start cost samples of the key `keyId`. */
+  function samplesOf(keyId: string): KeyStartCostSamples<{ slotId: number; request: FileRequest }> {
+    let own = samples.get(keyId)
+    if (own === undefined) {
+      own = keyStartCostSamples()
+      samples.set(keyId, own)
+    }
+    return own
+  }
+
+  /** Adds worked-out start cost samples of the key `keyId` and reports each (`onStartCost`). */
+  function reportStartCosts(
+    keyId: string,
+    resolved: readonly ResolvedStartCost<{ slotId: number; request: FileRequest }>[],
+  ): void {
+    for (const { ms, tag } of resolved) {
+      addStartCost(keyId, 'whole', ms)
+      try {
+        sizing?.onStartCost?.(ms, tag.request)
+      } catch (error) {
+        report(error, 'other', tag.slotId)
+      }
+    }
+  }
+
+  /** Works out and reports every held start cost sample, of one key or of every key. */
+  function settleStartCosts(keyId?: string): void {
+    for (const [id, own] of samples) {
+      if ((keyId === undefined || id === keyId) && own.held > 0) reportStartCosts(id, own.settle())
+    }
   }
 
   /**
-   * A file `slot` finished in `ms`: the worker's first gives its start cost (`startCostSample`,
-   * reported), any other is kept for the ramp's median file time.
+   * A file `slot` finished in `ms`: the worker's first is a start cost sample (held until a warm
+   * file of its key has ended, `keyStartCostSamples`), any other is kept for the ramp's median
+   * file time and lets the key's held samples go. Once the pool is draining and the key has
+   * nothing waiting, starting or running but this file, what is still held is worked out now, so
+   * the run records it with its history.
    */
   function measured(slot: Slot, waiter: Waiter, ms: number): void {
     if (sizing === undefined) return
     const { readyMs } = slot
+    const { keyId } = waiter
     if (readyMs === undefined) {
       insertSorted(fileTimes, ms)
-      return
+      reportStartCosts(keyId, samplesOf(keyId).other(ms))
+    } else {
+      slot.readyMs = undefined
+      reportStartCosts(
+        keyId,
+        samplesOf(keyId).first({
+          readyMs,
+          fileMs: ms,
+          expectedMs: waiter.request.expectedMs,
+          tag: { slotId: slot.id, request: waiter.request },
+        }),
+      )
     }
-    slot.readyMs = undefined
-    const cost = startCostSample(readyMs, ms, waiter.request.expectedMs)
-    addStartCost(waiter.keyId, 'whole', cost)
-    try {
-      sizing.onStartCost?.(cost, waiter.request)
-    } catch (error) {
-      report(error, 'other', slot.id)
+    if (draining && keyIsDone(keyId, slot)) settleStartCosts(keyId)
+  }
+
+  /** Whether the key `keyId` has no file waiting, none whose worker is starting, and none running but on `except`. */
+  function keyIsDone(keyId: string, except?: Slot): boolean {
+    if (waitingByKey.has(keyId)) return false
+    for (const waiter of starting.values()) if (waiter.keyId === keyId) return false
+    for (const slot of slots) {
+      if (slot !== except && slot.state === 'busy' && workerKeyId(slot.key) === keyId) return false
     }
+    return true
   }
 
   async function spawnFor(waiter: Waiter): Promise<void> {
@@ -1106,6 +1173,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     }
     slot.state = 'busy'
     slot.route.handler = request.onEvents
+    const first = slot.files === 0
     if (sizing !== undefined) {
       slot.busySince = now()
       slot.expectedMs = request.expectedMs
@@ -1143,7 +1211,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       ) {
         retire(slot)
       } else pump()
-      waiter.resolve({ type: 'done', workerId: slot.id, done })
+      waiter.resolve({ type: 'done', workerId: slot.id, done, ...(first ? { first: true } : {}) })
     } catch (error) {
       slot.busySince = undefined
       const exit = workerExitOf(error)
@@ -1182,6 +1250,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     },
     drain() {
       draining = true
+      for (const keyId of samples.keys()) if (keyIsDone(keyId)) settleStartCosts(keyId)
       pump()
     },
     cancelQueued() {
@@ -1239,6 +1308,8 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     },
     close() {
       closing ??= (async () => {
+        // A start cost sample no warm file came for is still the machine's: never dropped.
+        settleStartCosts()
         deps.signal?.removeEventListener('abort', abort)
         abort()
         await Promise.allSettled([...spawns])

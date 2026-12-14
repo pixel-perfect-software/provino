@@ -74,7 +74,7 @@ import {
 import { resolveLocations, selectFiles } from './select.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import { checkShard, listHashOf, type ShardSpec, shardFiles } from './shard.ts'
-import { plannedPerKey } from './sizing.ts'
+import { plannedPerKey, predictedMsOf } from './sizing.ts'
 import {
   mergedSnapshots,
   type SnapshotMember,
@@ -493,7 +493,8 @@ interface QueuedFile {
   readonly timingsPath: string
   /**
    * How long the file is predicted to take, in ms (D301): its usable history (not from a partial
-   * run, not failed), else its time in the timings file; none without either.
+   * run, not failed, not a worker's first file: `predictedMsOf`), else its time in the timings
+   * file; none without either.
    */
   readonly predictedMs?: number
 }
@@ -1350,8 +1351,10 @@ export async function runProjectsOn(
           failed: result.state === 'fail',
           tests: dispatch.tests,
           at: Date.now(),
-          // The time orders the next run either way; a partial one plans no workers (D301).
+          // The time orders the next run either way; a partial one, or a worker's first file
+          // (its time holds the worker's cold start), plans no workers (D301).
           ...(partialRun ? { partial: true } : {}),
+          ...(polled.type === 'done' && polled.first === true ? { first: true } : {}),
         })
       }
       // What the worker learned to evaluate per file (D127), for the next run's workers.
@@ -2076,14 +2079,9 @@ function addQueueEntries(
     // the results cache the sequencer reads, else its time in the timings file (read only for a
     // shard), else none.
     const expectedMs = input.history?.durationMs ?? timings?.files[runPath]
-    // What the pool plans and grows by: a time from a partial run or a failed file is no file's
-    // whole time (D301).
-    const { history } = input
-    const usable =
-      history !== undefined && !history.failed && history.partial !== true
-        ? history.durationMs
-        : undefined
-    const predictedMs = usable ?? timings?.files[runPath]
+    // What the pool plans and grows by: a time from a partial run, a failed file or a worker's
+    // first file is no file's whole, warm time (D301).
+    const predictedMs = predictedMsOf(input.history, timings?.files[runPath])
     block.inputs.push(input)
     block.entries.set(entryKey(input), {
       member,

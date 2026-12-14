@@ -572,6 +572,11 @@ export interface FileHistory {
    */
   readonly partial?: boolean
   /**
+   * Set on a record of a worker's first file: its `durationMs` holds that worker's cold start, so
+   * it still orders the next run but plans nothing.
+   */
+  readonly first?: boolean
+  /**
    * A hash of what the file's last passing run read (its module closure, the config, the Node and
    * Provino versions). Room for the per-file result cache (IDEAS I2); nothing writes it yet.
    */

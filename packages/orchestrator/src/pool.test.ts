@@ -26,6 +26,7 @@ import {
   type Pool,
   type PoolDeps,
 } from './pool.ts'
+import { plannedPerKey, predictedMsOf } from './sizing.ts'
 
 /** How a fake worker treats a file, by its name. */
 type Plan =
@@ -85,6 +86,8 @@ function fake(
     readonly startMs?: number
     /** How long each file takes on `sim`, by its name. */
     readonly fileMs?: (file: string) => number
+    /** How much longer a worker's first file takes on `sim`: its cold start (a compiler it builds). */
+    readonly coldMs?: number
   } = {},
 ): Fake {
   const started: number[] = []
@@ -145,6 +148,7 @@ function fake(
           current = job.file
           running++
           peak = Math.max(peak, running)
+          const coldMs = ran.has(init.workerId) ? 0 : (extra.coldMs ?? 0)
           ran.set(init.workerId, [...(ran.get(init.workerId) ?? []), job.file])
           jobs.push({
             workerId: init.workerId,
@@ -161,7 +165,7 @@ function fake(
           }
           const after = (then: () => void): void => {
             if (extra.sim === undefined) setImmediate(then)
-            else void extra.sim.sleep(extra.fileMs?.(job.file) ?? 0).then(then)
+            else void extra.sim.sleep((extra.fileMs?.(job.file) ?? 0) + coldMs).then(then)
           }
           after(() => {
             if (behaviour === 'hang' || behaviour === 'done-while-killed') return
@@ -996,7 +1000,11 @@ describe('sizing the pool to the work (D301)', () => {
   function simPool(
     sim: Sim,
     maxWorkers: number,
-    work: { readonly startMs: number; readonly fileMs: (file: string) => number },
+    work: {
+      readonly startMs: number
+      readonly fileMs: (file: string) => number
+      readonly coldMs?: number
+    },
     sizing: PoolDeps['sizing'] | 'none' = {},
     poolExtra: Partial<PoolOptions> = {},
   ): { readonly pool: Pool; readonly f: Fake } {
@@ -1186,21 +1194,29 @@ describe('sizing the pool to the work (D301)', () => {
     }
   })
 
-  it('reports a start cost once per worker: spawn to ready plus its first file over that file’s history', async () => {
+  it('reports a start cost once per worker: spawn to ready plus its first file over the key’s median warm file', async () => {
     const sim = simClock()
     const costs: { ms: number; file: string }[] = []
     const { pool } = simPool(
       sim,
       1,
-      { startMs: 100, fileMs: () => 50 },
+      { startMs: 100, fileMs: () => 50, coldMs: 400 },
       { onStartCost: (ms, req) => costs.push({ ms, file: req.job.file }) },
     )
-    await sim.run(Promise.all([pool.run(request('a', { expectedMs: 10 })), pool.run(request('b'))]))
+    // `a`'s history (450) was recorded from a worker's first file: it holds that cold start too,
+    // so it is no baseline. `b`, the worker's second file, is.
+    const outcomes = await sim.run(
+      Promise.all([pool.run(request('a', { expectedMs: 450 })), pool.run(request('b'))]),
+    )
     await pool.close()
-    assert.deepEqual(costs, [{ ms: 140, file: 'a' }])
+    assert.deepEqual(costs, [{ ms: 500, file: 'a' }])
+    assert.deepEqual(
+      outcomes.map((o) => o.type === 'done' && o.first === true),
+      [true, false],
+    )
   })
 
-  it('reports spawn to ready alone for a first file with no history', async () => {
+  it('settles a first file no warm file of its key follows when the pool closes: the whole file with no prediction', async () => {
     const sim = simClock()
     const costs: number[] = []
     const { pool } = simPool(
@@ -1209,8 +1225,80 @@ describe('sizing the pool to the work (D301)', () => {
       { startMs: 100, fileMs: () => 50 },
       { onStartCost: (ms) => costs.push(ms) },
     )
-    await wall(sim, pool, ['a'])
-    assert.deepEqual(costs, [100])
+    await sim.run(pool.run(request('a')))
+    assert.deepEqual(costs, [], 'held until a warm file ends, or the pool closes')
+    await pool.close()
+    assert.deepEqual(costs, [150])
+  })
+
+  it('settles the held samples of a drained key once its last file ends, before close', async () => {
+    const sim = simClock()
+    const costs: number[] = []
+    const { pool } = simPool(
+      sim,
+      2,
+      { startMs: 100, fileMs: () => 50 },
+      { planned: () => 2, onStartCost: (ms) => costs.push(ms) },
+    )
+    const both = Promise.all([pool.run(request('a', { expectedMs: 20 })), pool.run(request('b'))])
+    pool.drain()
+    await sim.run(both)
+    assert.deepEqual(
+      costs.sort((x, y) => x - y),
+      [130, 150],
+    )
+    await pool.close()
+    assert.equal(costs.length, 2)
+  })
+
+  describe('a cold start on each worker’s first file (a compiler built per worker)', () => {
+    const work = { startMs: 75, coldMs: 750, fileMs: () => 6 }
+    const names = files(200)
+
+    it('records a start cost that holds the cold start, and marks each worker’s first file', async () => {
+      const sim = simClock()
+      const costs: number[] = []
+      const { pool } = simPool(sim, 8, work, { onStartCost: (ms) => costs.push(ms) })
+      const outcomes = await sim.run(Promise.all(names.map((file) => pool.run(request(file)))))
+      await pool.close()
+      assert.ok(costs.length > 0)
+      for (const ms of costs) assert.ok(ms >= 800 && ms <= 850, `a start cost of ${ms} ms`)
+      const firsts = outcomes.filter((o) => o.type === 'done' && o.first === true)
+      assert.equal(firsts.length, costs.length)
+    })
+
+    it('the next run, planned from that start cost and history, adds no worker while first files run', async () => {
+      // What the run before left: a start cost holding the cold start, and its files' history with
+      // each worker's first marked (four workers: four first files of 756 ms).
+      const startCost = 825
+      const predicted = names.map((_, at) =>
+        predictedMsOf(
+          { durationMs: at < 4 ? 756 : 6, failed: false, tests: 1, at: 0, first: at < 4 },
+          undefined,
+        ),
+      )
+      const planned = plannedPerKey(
+        predicted.map((predictedMs) => ({ keyId: workerKeyId(key), predictedMs })),
+        () => startCost,
+        8,
+      ).get(workerKeyId(key))
+      assert.equal(planned, 5)
+      const sim = simClock()
+      const { pool, f } = simPool(sim, 8, work, {
+        planned: () => planned,
+        startCost: () => startCost,
+      })
+      await sim.run(
+        Promise.all(
+          names.map((file, at) => {
+            const expectedMs = predicted[at]
+            return pool.run(request(file, expectedMs === undefined ? {} : { expectedMs }))
+          }),
+        ),
+      )
+      await pool.close()
+      assert.equal(f.started.length, planned, 'no worker added by growth')
+    })
   })
 
   it('sizes nothing and reports nothing for workers that share the process', async () => {

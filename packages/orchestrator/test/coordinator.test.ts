@@ -932,6 +932,35 @@ describe('worker sizing (D301)', () => {
     assert.deepEqual(await startCostsIn(defaultCacheDir(b.dir)), {})
   })
 
+  it('marks the history of a worker’s first file and records a start cost that holds its cold start, run after run', async () => {
+    // One worker, and a first file that takes 800 ms more than the others (the largest, so a run
+    // with no history takes it first, and the longest, so the next run does too): a worker's cold
+    // start, as a transform that builds a compiler per worker has.
+    const slow = [
+      `// ${'cold start '.repeat(50)}`,
+      "test('warms up', async () => { await new Promise((resolve) => setTimeout(resolve, 800)) })",
+    ].join('\n')
+    const p = await makeProject({ ...tenFiles((n) => passing(String(n))), 'f1.test.js': slow })
+    const dir = join(p.dir, 'cache')
+    const one = { kind: 'forks', maxWorkers: 1 } as const
+    for (const time of [1, 2]) {
+      const { summary } = await run(runtimeProject(p.dir), {
+        cache: createResultsCache(dir),
+        pool: one,
+      })
+      assert.equal(summary.reason, 'passed')
+      const cache = createResultsCache(dir)
+      const marked = Object.keys(tenFiles(() => '')).filter(
+        (path) => cache.get(projectCacheKey(runtimeProject(p.dir)), path)?.first === true,
+      )
+      assert.deepEqual(marked, ['f1.test.js'], `run ${time}: the worker's first file is marked`)
+      const costs = Object.values(await startCostsIn(dir))
+      assert.equal(costs[0]?.length, time, `run ${time}: one sample per run`)
+      // Spawn to ready, plus the first file's 800 ms over the median of the others.
+      for (const ms of costs[0] ?? []) assert.ok(ms >= 750, `a start cost of ${ms} ms`)
+    }
+  })
+
   it('records nothing for an inline pool', async () => {
     const p = await makeProject({ 'a.test.js': passing('a'), 'b.test.js': passing('b') })
     const dir = join(p.dir, 'cache')

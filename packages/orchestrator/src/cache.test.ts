@@ -574,6 +574,33 @@ describe('start cost', () => {
   })
 })
 
+describe('a file history from a worker’s first file', () => {
+  it('round-trips the first mark, reads a cache written before it, and drops a mark that is not a boolean', async () => {
+    const dir = await scratch()
+    const cache = createResultsCache(dir)
+    cache.record('p', 'a.test.ts', { ...history(830), first: true })
+    cache.record('p', 'b.test.ts', history(6))
+    await cache.write()
+    const next = createResultsCache(dir)
+    expect(next.get('p', 'a.test.ts')).toEqual({ ...history(830), first: true })
+    expect(next.get('p', 'b.test.ts')).toEqual(history(6))
+    // An older cache: no record has the mark, and each still reads.
+    await writeFile(
+      join(dir, 'results.json'),
+      JSON.stringify({ version: 3, projects: { p: { 'a.test.ts': history(830) } } }),
+    )
+    expect(createResultsCache(dir).get('p', 'a.test.ts')).toEqual(history(830))
+    await writeFile(
+      join(dir, 'results.json'),
+      JSON.stringify({
+        version: 3,
+        projects: { p: { 'a.test.ts': { ...history(830), first: 1 } } },
+      }),
+    )
+    expect(createResultsCache(dir).get('p', 'a.test.ts')).toBeUndefined()
+  })
+})
+
 describe('a file history from a partial run', () => {
   it('round-trips the partial mark, and an entry with a mark that is not a boolean is dropped', async () => {
     const dir = await scratch()

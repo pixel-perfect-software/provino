@@ -5,13 +5,16 @@ import {
   insertSorted,
   isMs,
   keyStartCost,
+  keyStartCostSamples,
   median,
   medianSorted,
   msUntilOutgrown,
   outgrown,
   plannedPerKey,
   plannedWorkers,
+  predictedMsOf,
   predictedWork,
+  settledStartCost,
   shouldStartAnother,
   startCostSample,
 } from './sizing.ts'
@@ -166,6 +169,17 @@ describe('shouldStartAnother', () => {
 })
 
 describe('outgrown and msUntilOutgrown', () => {
+  it('a start cost that holds the cold start is not outgrown by workers on their first files', () => {
+    // Ready in 75 ms, ~750 ms of cold start on each first file, warm files 6 ms: S is about 825.
+    const firstFiles = [
+      { elapsedMs: 700, expectedMs: 6 },
+      { elapsedMs: 300, expectedMs: undefined },
+    ]
+    expect(outgrown(firstFiles, 825)).toBe(false)
+    // Files that wait on each other: past S, the stall is caught.
+    expect(outgrown([{ elapsedMs: 900, expectedMs: undefined }], 825)).toBe(true)
+  })
+
   it('is true once every busy worker has been on its file longer than the start cost', () => {
     const busy = [
       { elapsedMs: 400, expectedMs: undefined },
@@ -215,15 +229,85 @@ describe('outgrown and msUntilOutgrown', () => {
 })
 
 describe('start costs', () => {
-  it('a sample is spawn to ready plus how far the first file ran over its history', () => {
+  it('a sample is spawn to ready plus how far the first file ran over the baseline', () => {
     expect(startCostSample(100, 50, 10)).toBe(140)
     expect(startCostSample(100, 5, 10)).toBe(100)
     expect(startCostSample(100, 50, undefined)).toBe(100)
   })
-  it('a key costs the median of its whole samples, else of its ready ones, else is unknown', () => {
+  it('a key costs the median of its whole samples, else the recorded one, else its ready ones, else is unknown', () => {
     expect(keyStartCost({ whole: [100, 200, 900], ready: [1] })).toBe(200)
+    expect(keyStartCost({ whole: [100, 200, 900], ready: [1] }, 5000)).toBe(200)
     expect(keyStartCost({ whole: [], ready: [40, 60] })).toBe(50)
     expect(keyStartCost({ whole: [], ready: [] })).toBeUndefined()
+  })
+  it('a recorded cost, which holds the cold start, outranks spawn to ready alone', () => {
+    // While this run's first samples are held, spawn to ready (75) would leave out the ~750 ms a
+    // worker's first file spends warming up.
+    expect(keyStartCost({ whole: [], ready: [75] }, 899)).toBe(899)
+    expect(keyStartCost({ whole: [], ready: [75] }, Number.NaN)).toBe(75)
+  })
+})
+
+describe('keyStartCostSamples', () => {
+  it('measures a first file against the key’s median warm file, not its own prediction', () => {
+    const samples = keyStartCostSamples<string>()
+    for (const ms of [5, 6, 7]) expect(samples.other(ms)).toEqual([])
+    // Ready in 75 ms, the first file took 830 where a warm one takes 6: about 899 ms to start a
+    // worker. The file's own prediction (here its inflated history, 830) is ignored.
+    expect(samples.first({ readyMs: 75, fileMs: 830, expectedMs: 830, tag: 'a' })).toEqual([
+      { ms: 899, tag: 'a' },
+    ])
+    expect(samples.held).toBe(0)
+  })
+  it('holds a sample until a warm file of the key ends, then measures it against that median', () => {
+    const samples = keyStartCostSamples<string>()
+    expect(samples.first({ readyMs: 75, fileMs: 830, expectedMs: undefined, tag: 'a' })).toEqual([])
+    expect(samples.first({ readyMs: 80, fileMs: 700, expectedMs: 6, tag: 'b' })).toEqual([])
+    expect(samples.held).toBe(2)
+    expect(samples.other(6)).toEqual([
+      { ms: 899, tag: 'a' },
+      { ms: 774, tag: 'b' },
+    ])
+    expect(samples.held).toBe(0)
+    expect(samples.other(8)).toEqual([])
+  })
+  it('settles what is still held with the file’s prediction, else the whole first file', () => {
+    const samples = keyStartCostSamples<string>()
+    samples.first({ readyMs: 75, fileMs: 830, expectedMs: 30, tag: 'predicted' })
+    samples.first({ readyMs: 75, fileMs: 830, expectedMs: undefined, tag: 'unknown' })
+    expect(samples.settle()).toEqual([
+      { ms: 875, tag: 'predicted' },
+      { ms: 905, tag: 'unknown' },
+    ])
+    expect(samples.held).toBe(0)
+    expect(samples.settle()).toEqual([])
+    expect(settledStartCost({ readyMs: 10, fileMs: 5, expectedMs: 20 })).toBe(10)
+  })
+})
+
+describe('predictedMsOf', () => {
+  const history = { durationMs: 830, failed: false, tests: 3, at: 1 }
+  it('is a whole, warm history’s time', () => {
+    expect(predictedMsOf(history, 50)).toBe(830)
+  })
+  it('falls back to the timings file, else none, for a partial, failed or first-file history', () => {
+    for (const mark of [{ partial: true }, { failed: true }, { first: true }]) {
+      expect(predictedMsOf({ ...history, ...mark }, 50)).toBe(50)
+      expect(predictedMsOf({ ...history, ...mark }, undefined)).toBeUndefined()
+    }
+    expect(predictedMsOf(undefined, undefined)).toBeUndefined()
+  })
+  it('counts a first-file history as the key’s median in T and L', () => {
+    const warm = { ...history, durationMs: 6 }
+    const histories = [
+      { ...history, first: true },
+      { ...history, durationMs: 750, first: true },
+      warm,
+      { ...warm, durationMs: 4 },
+      { ...warm, durationMs: 8 },
+    ]
+    const work = predictedWork(histories.map((h) => predictedMsOf(h, undefined)))
+    expect(work).toEqual({ total: 30, longest: 8 })
   })
 })
 
