@@ -829,24 +829,45 @@ describe('runProject over inline workers', () => {
 })
 
 describe('worker sizing (D301)', () => {
+  type KeyCosts = { readonly ready: number[]; readonly cold: number[] }
+
   /** The start costs `results.json` in `dir` holds, by worker key id. */
-  async function startCostsIn(dir: string): Promise<Record<string, number[]>> {
+  async function startCostsIn(dir: string): Promise<Record<string, KeyCosts>> {
     const text = await readFile(join(dir, 'results.json'), 'utf8').catch(() => '{}')
     return (
-      (JSON.parse(text) as { startCosts?: { keys?: Record<string, number[]> } }).startCosts?.keys ??
+      (JSON.parse(text) as { startCosts?: { keys?: Record<string, KeyCosts> } }).startCosts?.keys ??
       {}
     )
   }
 
+  /** Each file's warm time in `results.json` in `dir`, by path (`undefined`: none). */
+  async function warmTimesIn(dir: string): Promise<Map<string, number | undefined>> {
+    const text = await readFile(join(dir, 'results.json'), 'utf8')
+    const { projects } = JSON.parse(text) as {
+      projects: Record<string, Record<string, { warmMs?: number }>>
+    }
+    const warm = new Map<string, number | undefined>()
+    for (const files of Object.values(projects)) {
+      for (const [path, history] of Object.entries(files)) warm.set(path, history.warmMs)
+    }
+    return warm
+  }
+
+  /** How many of `warm`'s files have a warm time. */
+  const withWarm = (warm: ReadonlyMap<string, number | undefined>): number =>
+    [...warm.values()].filter((ms) => ms !== undefined).length
+
   /**
-   * Records a start cost of `ms` five times (the whole window) for every worker key the cache in
-   * `dir` knows: a cost so high that a plan from the cache's history is one worker.
+   * Records a spawn to ready of `ms` and a cold start of 0 five times (the whole window) for every
+   * worker key the cache in `dir` knows: a cost so high that a plan from the cache's history is one
+   * worker, with the cold start learned, so no worker is added while one is learned.
    */
   async function seedStartCost(dir: string, ms: number): Promise<void> {
     const ids = Object.keys(await startCostsIn(dir))
     assert.ok(ids.length > 0, 'the run recorded a start cost')
     const cache = createResultsCache(dir)
-    for (const id of ids) for (let n = 0; n < 5; n++) cache.recordStartCost(id, ms)
+    for (const id of ids)
+      for (let n = 0; n < 5; n++) cache.recordStartCost(id, { readyMs: ms, coldMs: 0 })
     await cache.write()
   }
 
@@ -861,8 +882,8 @@ describe('worker sizing (D301)', () => {
     assert.equal(first.summary.reason, 'passed')
     const costs = Object.values(await startCostsIn(dir))
     assert.equal(costs.length, 1, 'one worker key')
-    assert.equal(costs[0]?.length, first.pids.length, 'one sample per worker started')
-    assert.ok(costs[0]?.every((ms) => ms > 0))
+    assert.equal(costs[0]?.ready.length, first.pids.length, 'one sample per worker started')
+    assert.ok(costs[0]?.ready.every((ms) => ms > 0))
 
     const second = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
     assert.equal(second.summary.reason, 'passed')
@@ -930,6 +951,74 @@ describe('worker sizing (D301)', () => {
     // Below `realm` each project's workers have a key of their own: both keys, one place.
     assert.equal(Object.keys(await startCostsIn(defaultCacheDir(a.dir))).length, 2)
     assert.deepEqual(await startCostsIn(defaultCacheDir(b.dir)), {})
+  })
+
+  it("writes a warm time for every file but each worker's first, and keeps an earlier one for a first file", async () => {
+    const p = await makeProject(tenFiles((n) => passing(String(n))))
+    const dir = join(p.dir, 'cache')
+    const twoForks = { kind: 'forks', maxWorkers: 2 } as const
+    const first = await run(runtimeProject(p.dir), {
+      cache: createResultsCache(dir),
+      pool: twoForks,
+    })
+    assert.equal(first.summary.reason, 'passed')
+    const warm = await warmTimesIn(dir)
+    assert.equal(warm.size, 10)
+    assert.equal(withWarm(warm), 10 - first.pids.length, 'every file but each worker’s first')
+    const second = await run(runtimeProject(p.dir), {
+      cache: createResultsCache(dir),
+      pool: twoForks,
+    })
+    assert.equal(second.summary.reason, 'passed')
+    const next = await warmTimesIn(dir)
+    for (const [path, ms] of warm) {
+      if (ms !== undefined) assert.notEqual(next.get(path), undefined, `${path} kept a warm time`)
+    }
+  })
+
+  it('the next run pairs a first file with its warm time and records a cold sample', async () => {
+    const p = await makeProject(tenFiles((n) => passing(String(n))))
+    const dir = join(p.dir, 'cache')
+    await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    const learned = Object.values(await startCostsIn(dir))
+    assert.deepEqual(
+      learned.map((costs) => costs.cold),
+      [[]],
+      'no file had a warm time to pair with',
+    )
+    // No cold start learned yet: the file with the longest warm time runs first, as a worker's first.
+    const second = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    assert.equal(second.summary.reason, 'passed')
+    const costs = Object.values(await startCostsIn(dir))
+    assert.equal(costs.length, 1)
+    assert.ok((costs[0]?.cold.length ?? 0) >= 1, 'a cold start sample')
+    assert.ok(costs[0]?.cold.every((ms) => ms >= 0))
+  })
+
+  it('an inline run records no sample and writes no warm time for its first file', async () => {
+    const p = await makeProject({ 'a.test.js': passing('a'), 'b.test.js': passing('b') })
+    const dir = join(p.dir, 'cache')
+    await run(runtimeProject(p.dir), {
+      cache: createResultsCache(dir),
+      pool: { kind: 'inline', maxWorkers: 1 },
+    })
+    assert.deepEqual(await startCostsIn(dir), {})
+    assert.equal(withWarm(await warmTimesIn(dir)), 1, 'only the second file is warm')
+  })
+
+  it('a -t run records no cold sample and no warm time', async () => {
+    const p = await makeProject(tenFiles((n) => passing(String(n))))
+    const dir = join(p.dir, 'cache')
+    await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
+    const warm = await warmTimesIn(dir)
+    const partial = await run(runtimeProject(p.dir), {
+      cache: createResultsCache(dir),
+      pool,
+      testNamePattern: 'first',
+    })
+    assert.equal(partial.summary.reason, 'passed')
+    assert.deepEqual(await warmTimesIn(dir), warm, 'the warm times are the whole run’s')
+    for (const costs of Object.values(await startCostsIn(dir))) assert.deepEqual(costs.cold, [])
   })
 
   it('records nothing for an inline pool', async () => {

@@ -5,7 +5,6 @@ import {
   initialWorkers,
   insertSorted,
   isMs,
-  keyStartCost,
   keyStartCostMs,
   learnsColdStart,
   median,
@@ -19,7 +18,6 @@ import {
   predictedTime,
   predictedWork,
   shouldStartAnother,
-  startCostSample,
   startDecision,
 } from './sizing.ts'
 
@@ -218,19 +216,6 @@ describe('outgrown and msUntilOutgrown', () => {
     ).toBe(251)
     expect(msUntilOutgrown([], 300)).toBeUndefined()
     expect(msUntilOutgrown([{ elapsedMs: 1, expectedMs: undefined }], Number.NaN)).toBeUndefined()
-  })
-})
-
-describe('start costs', () => {
-  it('a sample is spawn to ready plus how far the first file ran over its history', () => {
-    expect(startCostSample(100, 50, 10)).toBe(140)
-    expect(startCostSample(100, 5, 10)).toBe(100)
-    expect(startCostSample(100, 50, undefined)).toBe(100)
-  })
-  it('a key costs the median of its whole samples, else of its ready ones, else is unknown', () => {
-    expect(keyStartCost({ whole: [100, 200, 900], ready: [1] })).toBe(200)
-    expect(keyStartCost({ whole: [], ready: [40, 60] })).toBe(50)
-    expect(keyStartCost({ whole: [], ready: [] })).toBeUndefined()
   })
 })
 

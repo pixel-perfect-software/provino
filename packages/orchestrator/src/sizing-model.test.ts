@@ -2,16 +2,18 @@
 // before the pool follows them, each against main's rules (cb2bef03) on the same files. Every
 // number here is the model's simulation, not a measurement.
 import { describe, expect, it } from 'provino'
-import { seededRandom } from './schedule-sim.ts'
 import {
+  coldStartScenario,
   emptyState,
   type ModelFile,
   type ModelKey,
   type ModelRun,
+  type ModelScenario,
   type ModelTrace,
   oracleWall,
   type Rules,
   runModel,
+  shortFiles,
 } from './sizing-model.ts'
 
 /** Spawn to ready of every key, ms. */
@@ -20,34 +22,6 @@ const READY_MS = 150
 const OVERHEAD_MS = 1
 /** Run 0 is cold (an empty cache); runs 1 to 5 are the warm runs. */
 const RUNS = 6
-
-function normal(random: () => number): number {
-  const u = 1 - random()
-  const v = random()
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)
-}
-
-/** `count` files of `keyId` with warm times `clamp(round(base * e^(0.5 N)), low, high)`. */
-function shortFiles(
-  keyId: string,
-  prefix: string,
-  count: number,
-  seed: number,
-  base: number,
-  low: number,
-  high: number,
-): ModelFile[] {
-  const random = seededRandom(seed)
-  return Array.from({ length: count }, (_, index) => {
-    const warmMs = Math.min(high, Math.max(low, Math.round(base * Math.exp(0.5 * normal(random)))))
-    return {
-      path: `${prefix}${String(index).padStart(3, '0')}.test.ts`,
-      keyId,
-      warmMs,
-      sizeBytes: warmMs * 40,
-    }
-  })
-}
 
 const LONG_MS = [8000, 6000, 5000, 4000, 3000, 2500] as const
 
@@ -60,17 +34,11 @@ function longFiles(keyId: string): ModelFile[] {
   }))
 }
 
-interface Scenario {
-  readonly keys: readonly ModelKey[]
-  readonly files: readonly ModelFile[]
-  readonly maxWorkers: number
-}
+type Scenario = ModelScenario
 
 /** (a) a large per-worker cold start. */
-const coldKey: ModelKey = { keyId: 'k1', readyMs: READY_MS, coldMs: 700 }
-function scenarioA(): Scenario {
-  return { keys: [coldKey], files: shortFiles('k1', 'a', 200, 301, 6, 1, 40), maxWorkers: 12 }
-}
+const scenarioA = coldStartScenario
+const coldKey = scenarioA().keys[0] as ModelKey
 
 /** (b) long files and no cold start, or (c) with one. */
 function scenarioB(coldMs: number): Scenario {

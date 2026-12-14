@@ -154,37 +154,6 @@ export function initialWorkers(files: number, maxWorkers: number): number {
 }
 
 /**
- * One start cost sample, in ms: spawn to ready (`readyMs`), plus how far the worker's first file
- * (`fileMs`) ran over its predicted time (`expectedMs`; none: nothing added).
- * @internal
- */
-export function startCostSample(
-  readyMs: number,
-  fileMs: number,
-  expectedMs: number | undefined,
-): number {
-  return readyMs + (expectedMs === undefined ? 0 : Math.max(0, fileMs - expectedMs))
-}
-
-/**
- * A worker key's start cost samples in one run, each list ascending: `whole` once a worker's first
- * file is done (`startCostSample`), `ready` (spawn to ready) as each worker starts.
- * @internal
- */
-export interface KeyStartCosts {
-  readonly whole: readonly number[]
-  readonly ready: readonly number[]
-}
-
-/**
- * A key's start cost: the median of its whole samples, else of its ready ones, else unknown.
- * @internal
- */
-export function keyStartCost(costs: KeyStartCosts): number | undefined {
-  return medianSorted(costs.whole) ?? medianSorted(costs.ready)
-}
-
-/**
  * A worker of a key busy on a file: how long it has been on it, the file's predicted time, and, on
  * the worker's first file, the cold start the key is known to add to it (`coldMs`), which is part
  * of the time that file is predicted to take there.

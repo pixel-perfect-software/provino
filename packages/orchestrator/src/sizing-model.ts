@@ -5,6 +5,7 @@
 // duration), and `paired`, a first file over that same file's own warm time. Nothing here is a
 // measurement: every number is the model's.
 import type { FileHistory, ScheduleInput } from '@provino/types'
+import { seededRandom } from './schedule-sim.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import {
   type BusyWorker,
@@ -206,7 +207,7 @@ export function recordedStartCost(
 }
 
 /** paired's recorded `StartCost` of `keyId`, as `ResultsCache.startCost` reads it. */
-function recordedOf(state: ModelState, keyId: string): StartCost | undefined {
+export function recordedOf(state: ModelState, keyId: string): StartCost | undefined {
   const costs = state.costs.get(keyId)
   const readyMs = costs === undefined ? undefined : median(costs.ready)
   if (costs === undefined || readyMs === undefined) return undefined
@@ -735,4 +736,52 @@ export function oracleWall(
     best = Math.min(best, Math.max(...free))
   }
   return best
+}
+
+/** A model scenario: its keys, its files and the cap they share. */
+export interface ModelScenario {
+  readonly keys: readonly ModelKey[]
+  readonly files: readonly ModelFile[]
+  readonly maxWorkers: number
+}
+
+/** A standard normal draw from `random` (Box-Muller). */
+function normal(random: () => number): number {
+  const u = 1 - random()
+  const v = random()
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)
+}
+
+/** `count` files of `keyId` with warm times `clamp(round(base * e^(0.5 N)), low, high)`, seeded. */
+export function shortFiles(
+  keyId: string,
+  prefix: string,
+  count: number,
+  seed: number,
+  base: number,
+  low: number,
+  high: number,
+): ModelFile[] {
+  const random = seededRandom(seed)
+  return Array.from({ length: count }, (_, index) => {
+    const warmMs = Math.min(high, Math.max(low, Math.round(base * Math.exp(0.5 * normal(random)))))
+    return {
+      path: `${prefix}${String(index).padStart(3, '0')}.test.ts`,
+      keyId,
+      warmMs,
+      sizeBytes: warmMs * 40,
+    }
+  })
+}
+
+/**
+ * Scenario (a), a large per-worker cold start: one key (ready in 150 ms, a cold start of 700 ms),
+ * 200 short files, a cap of 12.
+ */
+export function coldStartScenario(): ModelScenario {
+  return {
+    keys: [{ keyId: 'k1', readyMs: 150, coldMs: 700 }],
+    files: shortFiles('k1', 'a', 200, 301, 6, 1, 40),
+    maxWorkers: 12,
+  }
 }

@@ -96,6 +96,7 @@ export {
   shardInputs,
   sliceShard,
 } from './shard.ts'
+export type { StartCost, StartCostSample } from './sizing.ts'
 export {
   formatTimings,
   mergeTimings,
