@@ -266,7 +266,11 @@ export function createConsoleCapture(options: ConsoleCaptureOptions): ConsoleCap
             if (target === installTarget) target = undefined
             if (installTarget !== undefined && previousConsole !== undefined)
               installTarget.console = previousConsole
-          } else if (isOwn(installTarget?.console) && previousConsole !== undefined) {
+          } else if (
+            installTarget !== undefined &&
+            isOwn(installTarget.console) &&
+            previousConsole !== undefined
+          ) {
             installTarget.console = previousConsole
           }
         },
