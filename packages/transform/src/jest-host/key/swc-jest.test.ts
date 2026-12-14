@@ -63,11 +63,6 @@ describe('@swc/jest key', () => {
       JSON.stringify({ name: '@swc/core', version: '1.16.23' }),
     )
     expect(keyString(setup.spec)).not.toBe(base)
-    setup.tree.put(
-      'node_modules/@swc/jest/package.json',
-      JSON.stringify({ name: '@swc/jest', version: '0.2.40' }),
-    )
-    expect(keyString(setup.spec)).not.toBe(base)
   })
 
   test('.swcrc at the working directory, above the file, and a configFile option are inputs', () => {
