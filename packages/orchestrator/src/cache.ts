@@ -22,7 +22,7 @@ const FILE_NAME = 'results.json'
  * project's name and a hash of its root and globs (1 keyed by the bare name). 3: a file's record
  * may hold an inputs hash, a learned tier and a coverage map (T9.6; nothing writes them yet), so an
  * older reader would drop them. Still 3 with `externals` (D127) and `startCosts` (D301) beside
- * `projects`, and with a record's `partial` and `first` marks: a reader that doesn't know them keeps every
+ * `projects`, and with a record's `partial` mark: a reader that doesn't know them keeps every
  * file's history and drops only those, which a run learns again. A project's `externals` is
  * `{ [path]: version }`, any other shape is none. `startCosts` is `{ stamp, keys: { [keyId]: ms[] } }`,
  * read as none when `stamp` is not this machine's and build's.
@@ -247,8 +247,7 @@ function isHistory(value: unknown): value is FileHistory {
     (value.inputsHash === undefined || typeof value.inputsHash === 'string') &&
     (value.tier === undefined || (typeof value.tier === 'string' && isIsolationTier(value.tier))) &&
     (value.coverage === undefined || isCoverageMap(value.coverage)) &&
-    (value.partial === undefined || typeof value.partial === 'boolean') &&
-    (value.first === undefined || typeof value.first === 'boolean')
+    (value.partial === undefined || typeof value.partial === 'boolean')
   )
 }
 

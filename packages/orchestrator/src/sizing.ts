@@ -1,7 +1,6 @@
 // How many workers a run starts (D301): pure rules over numbers, read by `pool.ts` (the ramp, its
 // growth, the start costs it measures) and `run.ts` (the plan). The clock reads and the counting
 // of workers stay in the pool.
-import type { FileHistory } from '@provino/types'
 
 /**
  * Tolerance of the sizing rule: a worker count within this fraction of the best predicted wall is as
@@ -149,105 +148,15 @@ export function initialWorkers(files: number, maxWorkers: number): number {
 
 /**
  * One start cost sample, in ms: spawn to ready (`readyMs`), plus how far the worker's first file
- * (`fileMs`) ran over `baselineMs`, what a file of the key takes once a worker is warm (the
- * median of the key's files that were not a worker's first; none: nothing added). A file's own
- * history is no baseline: a history recorded from a worker's first file holds a cold start too.
+ * (`fileMs`) ran over its predicted time (`expectedMs`; none: nothing added).
  * @internal
  */
 export function startCostSample(
   readyMs: number,
   fileMs: number,
-  baselineMs: number | undefined,
+  expectedMs: number | undefined,
 ): number {
-  return readyMs + (baselineMs === undefined ? 0 : Math.max(0, fileMs - baselineMs))
-}
-
-/**
- * A worker's first file done before any other file of its key had ended: its start cost waits for
- * a warm file of the key to measure the first file against. `tag` is the caller's.
- * @internal
- */
-export interface HeldStartCost<T> {
-  readonly readyMs: number
-  readonly fileMs: number
-  /** The first file's predicted time, used only when no warm file of the key ever ends (`settle`). */
-  readonly expectedMs: number | undefined
-  readonly tag: T
-}
-
-/**
- * A start cost sample worked out, with the tag of the first file it came from.
- * @internal
- */
-export interface ResolvedStartCost<T> {
-  readonly ms: number
-  readonly tag: T
-}
-
-/**
- * One worker key's start cost samples over a run: each worker's first file is measured against the
- * median of the key's other files (`startCostSample`), held until one of them has ended.
- * @internal
- */
-export interface KeyStartCostSamples<T> {
-  /** A worker's first file ended: its sample now, when a warm file of the key has ended, else none (held). */
-  first(sample: HeldStartCost<T>): ResolvedStartCost<T>[]
-  /** A file that was not a worker's first ended in `fileMs`: the samples it lets go. */
-  other(fileMs: number): ResolvedStartCost<T>[]
-  /** Works out every sample still held, with what is known (`settledStartCost`), and lets them go. */
-  settle(): ResolvedStartCost<T>[]
-  /** How many samples are held. */
-  readonly held: number
-}
-
-/**
- * A held sample no warm file of its key ever came for (every worker of the key ran one file): the
- * cold start can't be told from the file's own work, so the file's predicted time stands in for
- * that work (the overrun over it), and with none the whole first file counts. It errs towards a
- * start cost that holds the cold start, which a run can only overrate by one file's work.
- * @internal
- */
-export function settledStartCost(sample: Omit<HeldStartCost<unknown>, 'tag'>): number {
-  const { readyMs, fileMs, expectedMs } = sample
-  return readyMs + (expectedMs === undefined ? fileMs : Math.max(0, fileMs - expectedMs))
-}
-
-/**
- * A new `KeyStartCostSamples` for one worker key.
- * @internal
- */
-export function keyStartCostSamples<T>(): KeyStartCostSamples<T> {
-  /** The times of the key's files that were not a worker's first, ascending. */
-  const warm: number[] = []
-  let held: HeldStartCost<T>[] = []
-  const resolve = (sample: HeldStartCost<T>, baselineMs: number): ResolvedStartCost<T> => ({
-    ms: startCostSample(sample.readyMs, sample.fileMs, baselineMs),
-    tag: sample.tag,
-  })
-  return {
-    first(sample) {
-      const baselineMs = medianSorted(warm)
-      if (baselineMs !== undefined) return [resolve(sample, baselineMs)]
-      held.push(sample)
-      return []
-    },
-    other(fileMs) {
-      insertSorted(warm, fileMs)
-      if (held.length === 0) return []
-      const baselineMs = medianSorted(warm) as number
-      const resolved = held.map((sample) => resolve(sample, baselineMs))
-      held = []
-      return resolved
-    },
-    settle() {
-      const resolved = held.map((sample) => ({ ms: settledStartCost(sample), tag: sample.tag }))
-      held = []
-      return resolved
-    },
-    get held() {
-      return held.length
-    },
-  }
+  return readyMs + (expectedMs === undefined ? 0 : Math.max(0, fileMs - expectedMs))
 }
 
 /**
@@ -261,18 +170,11 @@ export interface KeyStartCosts {
 }
 
 /**
- * A key's start cost: the median of its whole samples this run, else the one recorded before
- * (`recordedMs`), else the median of its ready samples, else unknown. Spawn to ready alone leaves
- * out the first file's cold start, so it stands in only when nothing better is known: while a
- * run's first samples are held, the recorded cost (which holds the cold start) is the better one.
+ * A key's start cost: the median of its whole samples, else of its ready ones, else unknown.
  * @internal
  */
-export function keyStartCost(costs: KeyStartCosts, recordedMs?: number): number | undefined {
-  return (
-    medianSorted(costs.whole) ??
-    (isMs(recordedMs) ? recordedMs : undefined) ??
-    medianSorted(costs.ready)
-  )
+export function keyStartCost(costs: KeyStartCosts): number | undefined {
+  return medianSorted(costs.whole) ?? medianSorted(costs.ready)
 }
 
 /**
@@ -319,25 +221,6 @@ export function msUntilOutgrown(
     if (expectedMs !== undefined) soonest = Math.min(soonest, expectedMs + startCostMs - elapsedMs)
   }
   return Math.max(0, Math.min(startCostMs - newest, soonest)) + 1
-}
-
-/**
- * A file's predicted time for the plan and the growth, in ms: its history when that is a whole,
- * warm run of the file, else its time in the timings file (`timingsMs`), else none. A history
- * from a partial run, of a failed file or from a worker's first file (`FileHistory.first`, which
- * holds that worker's cold start) is no such time: it still orders the next run, but the file
- * counts as the median of its key, as one with no history does.
- * @internal
- */
-export function predictedMsOf(
-  history: FileHistory | undefined,
-  timingsMs: number | undefined,
-): number | undefined {
-  const usable =
-    history !== undefined && !history.failed && history.partial !== true && history.first !== true
-      ? history.durationMs
-      : undefined
-  return usable ?? timingsMs
 }
 
 /**
