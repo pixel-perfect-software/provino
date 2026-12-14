@@ -11,7 +11,13 @@ import { fileURLToPath } from 'node:url'
 import { hasProvinoTag } from '@provino/config'
 import { isIsolationTier } from '@provino/loader'
 import type { FileHistory } from '@provino/types'
-import { isMs, median, type StartCost, type StartCostSample } from './sizing.ts'
+import {
+  isMs,
+  type KeyStartSamples,
+  type StartCost,
+  type StartCostSample,
+  startCostOfSamples,
+} from './sizing.ts'
 import { isRecord } from './util.ts'
 
 /** The file's name inside the cache directory. */
@@ -140,17 +146,14 @@ type Projects = Map<string, Map<string, FileHistory>>
 /** Per project, the node_modules files evaluated per file (D127) and their packages' versions, in learned order. */
 type Externals = Map<string, Map<string, string>>
 
-/** The newest start cost samples kept per worker key; their median is the cost. */
-const START_COST_SAMPLES = 5
+/**
+ * The newest start cost samples kept per worker key and kind; their median is the cost.
+ * @internal
+ */
+export const START_COST_SAMPLES = 5
 
-/** One worker key's recent start cost samples in ms, oldest first: spawn to ready, and cold starts. */
-interface KeyCosts {
-  readonly ready: readonly number[]
-  readonly cold: readonly number[]
-}
-
-/** Per worker key id, its recent start cost samples. */
-type StartCosts = Map<string, KeyCosts>
+/** Per worker key id, its recent start cost samples in ms, oldest first (`KeyStartSamples`). */
+type StartCosts = Map<string, KeyStartSamples>
 
 /**
  * The machine and build a block of start costs was measured on: a block with another stamp says
@@ -208,7 +211,7 @@ function isOwnStamp(value: unknown): boolean {
 }
 
 /** Appends `samples` to the key `keyId`'s in `into`, keeping the newest `START_COST_SAMPLES` of each kind. */
-function addSamples(into: StartCosts, keyId: string, samples: KeyCosts): void {
+function addSamples(into: StartCosts, keyId: string, samples: KeyStartSamples): void {
   const known = into.get(keyId)
   into.set(keyId, {
     ready: [...(known?.ready ?? []), ...samples.ready].slice(-START_COST_SAMPLES),
@@ -424,14 +427,11 @@ export function createResultsCache(dir: string): ResultsCache {
     },
     startCost(keyId) {
       const costs = startCosts.get(keyId)
-      const readyMs = median(costs?.ready ?? [])
-      if (readyMs === undefined) return undefined
-      const coldMs = median(costs?.cold ?? [])
-      return coldMs === undefined ? { readyMs } : { readyMs, coldMs }
+      return costs === undefined ? undefined : startCostOfSamples(costs.ready, costs.cold)
     },
     recordStartCost(keyId, sample) {
       if (!isMs(sample.readyMs)) return
-      const samples: KeyCosts = {
+      const samples: KeyStartSamples = {
         ready: [sample.readyMs],
         cold: isMs(sample.coldMs) ? [sample.coldMs] : [],
       }

@@ -4,11 +4,17 @@
 // two sets of rules: `main`, the start costs as cb2bef03 measured them (a first file over its last
 // duration), and `paired`, a first file over that same file's own warm time. Nothing here is a
 // measurement: every number is the model's.
+//
+// One known difference from the pool: a retired worker gives its place under the cap back at once
+// here, where the pool keeps it until the worker has exited. Scenario (f) checks the two keys'
+// accounting under one cap, not how long a stopping worker holds its place.
 import type { FileHistory, ScheduleInput } from '@provino/types'
-import { seededRandom } from './schedule-sim.ts'
+import { START_COST_SAMPLES } from './cache.ts'
+import { normal, seededRandom } from './schedule-sim.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import {
   type BusyWorker,
+  busyWorkers,
   coldStartSample,
   initialWorkers,
   insertSorted,
@@ -24,11 +30,19 @@ import {
   type StartCost,
   type StartDecision,
   shouldStartAnother,
+  startCostOfSamples,
   startDecision,
 } from './sizing.ts'
 
-/** The newest samples a cache keeps per key and kind, as `cache.ts` does. */
-const KEPT_SAMPLES = 5
+/** The newest samples a cache keeps per key and kind: `cache.ts`'s own window. */
+const KEPT_SAMPLES = START_COST_SAMPLES
+
+/** A key's start cost samples in ms: main's whole ones, and paired's spawn to ready and cold starts. */
+export interface ModelCosts {
+  whole: number[]
+  ready: number[]
+  cold: number[]
+}
 
 // The start cost and growth rules of cb2bef03, frozen here so the main-vs-paired comparison
 // outlives them.
@@ -55,7 +69,7 @@ function mainMsUntilOutgrown(busy: readonly BusyWorker[], startCostMs: number): 
 }
 
 /** main's rules: what `pool.ts` and `cache.ts` did before paired samples. */
-export const MAIN_RULES: {
+const MAIN_RULES: {
   readonly startCostSample: (
     readyMs: number,
     fileMs: number,
@@ -121,7 +135,7 @@ export interface ModelFile {
 export interface ModelState {
   readonly history: Map<string, FileHistory>
   /** Per key: main's whole samples, or paired's ready and cold ones, newest last. */
-  readonly costs: Map<string, { whole: number[]; ready: number[]; cold: number[] }>
+  readonly costs: Map<string, ModelCosts>
   /** A watch session's pool, kept across its runs. */
   session?: ModelPool
   /** How many runs this state has seen (the history's `at`). */
@@ -203,22 +217,16 @@ export function recordedStartCost(
   const costs = state.costs.get(keyId)
   if (costs === undefined) return undefined
   if (rules === 'main') return median(costs.whole)
-  return keyStartCostMs({ ready: [], cold: [] }, recordedOf(state, keyId))
+  return keyStartCostMs(recordedOf(state, keyId))
 }
 
 /** paired's recorded `StartCost` of `keyId`, as `ResultsCache.startCost` reads it. */
 export function recordedOf(state: ModelState, keyId: string): StartCost | undefined {
   const costs = state.costs.get(keyId)
-  const readyMs = costs === undefined ? undefined : median(costs.ready)
-  if (costs === undefined || readyMs === undefined) return undefined
-  const coldMs = median(costs.cold)
-  return coldMs === undefined ? { readyMs } : { readyMs, coldMs }
+  return costs === undefined ? undefined : startCostOfSamples(costs.ready, costs.cold)
 }
 
-function costsOf(
-  state: ModelState,
-  keyId: string,
-): { whole: number[]; ready: number[]; cold: number[] } {
+function costsOf(state: ModelState, keyId: string): ModelCosts {
   let costs = state.costs.get(keyId)
   if (costs === undefined) {
     costs = { whole: [], ready: [], cold: [] }
@@ -260,7 +268,7 @@ interface MWaiter {
 /** The pool's state the model keeps: across the runs of a session, else one run's. */
 export interface ModelPool {
   readonly slots: Set<MSlot>
-  readonly inRun: Map<string, { whole: number[]; ready: number[]; cold: number[] }>
+  readonly inRun: Map<string, ModelCosts>
   readonly fileTimes: number[]
   nextWorkerId: number
 }
@@ -319,7 +327,7 @@ function predictedOf(state: ModelState, file: ModelFile, rules: Rules): number |
 export function runModel(state: ModelState, run: ModelRun): ModelTrace {
   const { rules, overheadMs } = run
   const sized = run.inline !== true
-  const maxWorkers = run.inline === true ? 1 : run.maxWorkers
+  const maxWorkers = sized ? run.maxWorkers : 1
   const keyOf = new Map(run.keys.map((key) => [key.keyId, key]))
   const at = state.runs++
   const { queue, learning } = orderOf(state, run)
@@ -376,9 +384,8 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
   let unresolved = queue.length
   let wall = 0
   let peakWorkers = 0
-  const cut = (): boolean => aborted
 
-  const inRunOf = (keyId: string): { whole: number[]; ready: number[]; cold: number[] } => {
+  const inRunOf = (keyId: string): ModelCosts => {
     let costs = pool.inRun.get(keyId)
     if (costs === undefined) {
       costs = { whole: [], ready: [], cold: [] }
@@ -387,7 +394,7 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
     return costs
   }
   const coldOf = (keyId: string): number =>
-    keyColdStartMs(inRunOf(keyId).cold, recordedOf(state, keyId))
+    keyColdStartMs(recordedOf(state, keyId), inRunOf(keyId).cold)
   const startCostFor = (keyId: string): number => {
     if (rules === 'main') {
       return (
@@ -396,7 +403,7 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
         Number.POSITIVE_INFINITY
       )
     }
-    return keyStartCostMs(inRunOf(keyId), recordedOf(state, keyId)) ?? Number.POSITIVE_INFINITY
+    return keyStartCostMs(recordedOf(state, keyId), inRunOf(keyId)) ?? Number.POSITIVE_INFINITY
   }
   const usableSlot = (slot: MSlot): boolean => !slot.stopping
   const takeWaiter = (index: number): MWaiter => {
@@ -440,33 +447,20 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
   function startsNow(waiter: MWaiter): boolean {
     if (!sized) return true
     const { keyId } = waiter
-    let live = 0
-    const busy: BusyWorker[] = []
-    let warmLongest = 0
-    const coldMs = rules === 'paired' ? coldOf(keyId) : undefined
-    for (const slot of pool.slots) {
-      if (!usableSlot(slot) || slot.keyId !== keyId) continue
-      live++
-      if (slot.busySince === undefined) continue
-      const elapsedMs = now - slot.busySince
-      const first = slot.readyMs !== undefined
-      busy.push({
-        elapsedMs,
-        expectedMs: slot.expectedMs,
-        ...(first && coldMs !== undefined ? { coldMs } : {}),
-      })
-      if (!first) warmLongest = Math.max(warmLongest, elapsedMs)
-    }
-    const planned = plan.get(keyId)
+    const ofKey = [...pool.slots].filter((slot) => usableSlot(slot) && slot.keyId === keyId)
+    // main's rules credit no cold start; the pool's own builder otherwise.
+    const { live, busy, warmLongestMs } = busyWorkers(ofKey, now, () =>
+      rules === 'paired' ? coldOf(keyId) : undefined,
+    )
     const decide = rules === 'main' ? MAIN_RULES.startDecision : startDecision
     const decision = decide({
       live,
       starting: keySpawning.get(keyId) ?? 0,
       waiting: waitingByKey.get(keyId) ?? 0,
-      planned: planned === undefined ? undefined : Math.min(maxWorkers, Math.max(1, planned)),
+      planned: plan.get(keyId),
       maxWorkers,
       busy,
-      warmLongestMs: warmLongest,
+      warmLongestMs,
       medianFileMs: medianSorted(pool.fileTimes),
       startCostMs: startCostFor(keyId),
     })
@@ -603,7 +597,7 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
             tests: 1,
             at,
             partial,
-            wholeWarm: !first && pass && !partial && !cut(),
+            wholeWarm: !first && pass && !partial,
           })
         : {
             durationMs: coreMs,
@@ -743,13 +737,6 @@ export interface ModelScenario {
   readonly keys: readonly ModelKey[]
   readonly files: readonly ModelFile[]
   readonly maxWorkers: number
-}
-
-/** A standard normal draw from `random` (Box-Muller). */
-function normal(random: () => number): number {
-  const u = 1 - random()
-  const v = random()
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)
 }
 
 /** `count` files of `keyId` with warm times `clamp(round(base * e^(0.5 N)), low, high)`, seeded. */

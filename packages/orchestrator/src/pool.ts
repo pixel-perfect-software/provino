@@ -23,10 +23,9 @@ import { OrchestratorError } from './errors.ts'
 import { isRunSignal } from './exit-code.ts'
 import { sameWorkerKey, workerKeyId } from './key.ts'
 import {
-  type BusyWorker,
+  busyWorkers,
   coldStartSample,
   insertSorted,
-  type KeyStartSamples,
   keyColdStartMs,
   keyStartCostMs,
   medianSorted,
@@ -857,50 +856,22 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     return Math.min(maxWorkers, Math.max(1, Math.floor(planned)))
   }
 
-  const noSamples: KeyStartSamples = { ready: [], cold: [] }
-
-  /** The key's start cost S = R + C: each measured in this pool, else the one recorded before; no R: unknown (infinite). */
-  function startCostFor(keyId: string): number {
-    return (
-      keyStartCostMs(startCosts.get(keyId) ?? noSamples, sizing?.startCost?.(keyId)) ??
-      Number.POSITIVE_INFINITY
-    )
-  }
-
-  /** The key's cold start: measured in this pool, else the one recorded before, else 0. */
-  function coldStartFor(keyId: string): number {
-    return keyColdStartMs(startCosts.get(keyId)?.cold ?? [], sizing?.startCost?.(keyId))
-  }
-
   /**
    * Whether a worker is started for `waiter`'s file now, there being room under `maxWorkers` and
    * no idle worker of its key (`PoolSizing`): always without sizing, and for a key with none alive
    * or starting; below the key's plan (else `initialWorkers`); and past it only with none of the key
    * starting, when `shouldStartAnother` (no plan) or `outgrown` says so. A no sets a re-check for
-   * the moment `outgrown` would say yes.
+   * the moment `outgrown` would say yes. The start cost S = R + C and the cold start C are each
+   * measured in this pool, else the one recorded before; no R: unknown (infinite).
    */
   function startsNow(waiter: Waiter): boolean {
     if (sizing === undefined) return true
     const { keyId } = waiter
-    const at = now()
-    let live = 0
-    const busy: BusyWorker[] = []
-    /** The longest a worker past its first file has been on its current one. */
-    let warmLongest = 0
-    let coldMs: number | undefined
-    for (const slot of liveOf(waiter.request.key)) {
-      live++
-      if (slot.busySince === undefined) continue
-      const elapsedMs = at - slot.busySince
-      if (slot.readyMs === undefined) {
-        busy.push({ elapsedMs, expectedMs: slot.expectedMs })
-        warmLongest = Math.max(warmLongest, elapsedMs)
-      } else {
-        // A first file is predicted to take the key's cold start on top.
-        coldMs ??= coldStartFor(keyId)
-        busy.push({ elapsedMs, expectedMs: slot.expectedMs, coldMs })
-      }
-    }
+    const recorded = sizing.startCost?.(keyId)
+    const inRun = startCosts.get(keyId)
+    const { live, busy, warmLongestMs } = busyWorkers(liveOf(waiter.request.key), now(), () =>
+      keyColdStartMs(recorded, inRun?.cold),
+    )
     const decision = startDecision({
       live,
       starting: startingOf(keyId),
@@ -908,9 +879,9 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       planned: plannedFor(keyId),
       maxWorkers,
       busy,
-      warmLongestMs: warmLongest,
+      warmLongestMs,
       medianFileMs: medianSorted(fileTimes),
-      startCostMs: startCostFor(keyId),
+      startCostMs: keyStartCostMs(recorded, inRun) ?? Number.POSITIVE_INFINITY,
     })
     if (decision.start) return true
     if ('recheckInMs' in decision) recheckLater(keyId, decision.recheckInMs)

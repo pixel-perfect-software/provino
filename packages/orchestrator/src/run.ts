@@ -76,8 +76,8 @@ import { createHistorySequencer } from './sequencer.ts'
 import { checkShard, listHashOf, type ShardSpec, shardFiles } from './shard.ts'
 import {
   keyStartCostMs,
-  learnsColdStart,
   nextHistory,
+  pairsColdStart,
   plannedPerKey,
   predictedTime,
 } from './sizing.ts'
@@ -1249,16 +1249,20 @@ export async function runProjectsOn(
       },
     })
     /**
-     * The file ran whole and passed, and the run was not cut short: its time is its whole time, so
-     * it can be a warm time or pair with one (D301).
+     * The file ran whole and passed, plain, and the run was not cut short: its time is its whole
+     * time, so it can be a warm time or pair with one (D301). Not under `-t`, a bail or a signal,
+     * nor with a test skipped (a `.only` or a skip shortens the file), nor under coverage (an
+     * instrumented time, which shares its worker key with plain ones).
      */
     const wholePass = (): boolean =>
       dispatch.result?.state === 'pass' &&
+      dispatch.skipped === 0 &&
       !dispatch.failedAfterEnd &&
       !dispatch.runnerFailed &&
       !partialRun &&
       !bailed &&
-      signal?.aborted !== true
+      signal?.aborted !== true &&
+      member.project.config.coverage === undefined
     const lines = locations.get(entry.file.path) ?? []
     const job: FileJob = {
       file: entry.file.path,
@@ -1282,8 +1286,9 @@ export async function runProjectsOn(
         key: entry.key,
         job,
         ...(entry.predictedMs === undefined ? {} : { expectedMs: entry.predictedMs }),
-        // A `-t` run's time is no file's whole time: it pairs nothing.
-        ...(entry.warmMs === undefined || partialRun ? {} : { warmMs: entry.warmMs }),
+        // What its time as a worker's first file pairs with; `measuredMs` is none unless that
+        // time is a whole one (`wholePass`), so a `-t` run pairs nothing.
+        ...(entry.warmMs === undefined ? {} : { warmMs: entry.warmMs }),
         measuredMs: () => (wholePass() ? dispatch.result?.durationMs : undefined),
         onStart: async (workerId) => {
           takenBy = workerId
@@ -1373,7 +1378,8 @@ export async function runProjectsOn(
           member.cacheProject,
           entry.info.path,
           // The time orders the next run either way; a partial one plans no workers, and only a
-          // file that was not its worker's first and ran whole is a warm time (D301).
+          // file that was not its worker's first and ran whole, on a worker of its own process
+          // (an inline time is no worker's warm time), is a warm time (D301).
           nextHistory(member.cache.get(member.cacheProject, entry.info.path), {
             durationMs: result.durationMs,
             failed: result.state === 'fail',
@@ -1381,6 +1387,7 @@ export async function runProjectsOn(
             at: Date.now(),
             partial: partialRun,
             wholeWarm:
+              kind !== 'inline' &&
               outcome.type === 'done' &&
               outcome.first !== true &&
               result.state === 'pass' &&
@@ -1663,9 +1670,9 @@ export async function runProjectsOn(
     // workers, in one order per worker key (`planQueue`).
     // D301: a pool that doesn't share this process orders each key's files by their time without
     // a worker's cold start (the cold start it has learned, or `null` while it has none); an inline
-    // pool keeps today's order.
+    // pool and a custom `fileOrder` keep today's order and plan (nothing is moved first to learn).
     const coldStartOf =
-      kind === 'inline'
+      kind === 'inline' || options.fileOrder !== undefined
         ? undefined
         : (keyId: string): number | null => startCostCache?.startCost(keyId)?.coldMs ?? null
     const planned = planQueue(found, runRoot, keys, timings, options.fileOrder, coldStartOf)
@@ -1676,7 +1683,7 @@ export async function runProjectsOn(
     if (poolWorkers !== undefined && poolWorkers > 1) {
       plannedCounts = plannedPerKey(
         queue.map((entry) => ({ keyId: workerKeyId(entry.key), predictedMs: entry.predictedMs })),
-        (keyId) => keyStartCostMs({ ready: [], cold: [] }, startCostCache?.startCost(keyId)),
+        (keyId) => keyStartCostMs(startCostCache?.startCost(keyId)),
         poolWorkers,
         planned.learning,
       )
@@ -2120,7 +2127,7 @@ function addQueueEntries(
     // The order's hint (D301): what a worker's cold start adds to a file of this key, when known.
     const input: ScheduleInput =
       coldStartOf === undefined ? scheduled : { ...scheduled, coldStartMs: coldStartOf(keyId) }
-    if (!learning.has(keyId) && learnsColdStart([input])) learning.add(keyId)
+    if (pairsColdStart(input)) learning.add(keyId)
     const runPath = relativePosix(runRoot, join(project.rootDir, file.relativePath))
     // How long the file is expected to take, for a reporter's time left: its last run's time from
     // the results cache the sequencer reads, else its time in the timings file (read only for a

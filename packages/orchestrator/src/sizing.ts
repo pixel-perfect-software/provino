@@ -1,5 +1,7 @@
 // How many workers a run starts (D301): pure rules over numbers, read by `pool.ts` (the ramp, its
-// growth, the start costs it measures) and `run.ts` (the plan). The clock reads and the counting
+// growth, the start costs it measures), `run.ts` (the plan, the predicted times, the warm times it
+// records), `sequencer.ts` (the order by warm time and the file moved first to pair), `cache.ts`
+// (a key's recorded start cost) and the model `sizing-model.ts`. The clock reads and the counting
 // of workers stay in the pool.
 import type { FileHistory } from '@provino/types'
 
@@ -111,6 +113,7 @@ export function plannedPerKey(
     if (times === undefined) byKey.set(keyId, [predictedMs])
     else times.push(predictedMs)
   }
+  const cap = Math.max(1, Math.floor(maxWorkers))
   const plans = new Map<string, number>()
   for (const [keyId, times] of byKey) {
     const startCost = startCostOf(keyId)
@@ -121,7 +124,7 @@ export function plannedPerKey(
     if (planned === undefined) continue
     // The file the order moved up to learn the key's cold start takes a worker of its own.
     const extra = learning?.has(keyId) === true ? 1 : 0
-    plans.set(keyId, Math.min(Math.max(1, Math.floor(maxWorkers)), planned + extra))
+    plans.set(keyId, Math.min(cap, planned + extra))
   }
   return plans
 }
@@ -156,7 +159,8 @@ export function initialWorkers(files: number, maxWorkers: number): number {
 /**
  * A worker of a key busy on a file: how long it has been on it, the file's predicted time, and, on
  * the worker's first file, the cold start the key is known to add to it (`coldMs`), which is part
- * of the time that file is predicted to take there.
+ * of the time that file is predicted to take there. A file with no predicted time is credited no
+ * cold start: it counts by how long it has run.
  * @internal
  */
 export interface BusyWorker {
@@ -178,12 +182,12 @@ function timeLeftMs(worker: BusyWorker): number | undefined {
 /**
  * Whether one busy worker is not likely to be free before a new worker would be ready: its
  * predicted time left on its file is over `startCostMs`, or, for a file with no predicted time, it
- * has been on it longer than `startCostMs` past the cold start it is credited.
+ * has been on it longer than `startCostMs` (no cold start is credited: `startCostMs` holds it).
  */
 function busyPastStart(worker: BusyWorker, startCostMs: number): boolean {
   const left = timeLeftMs(worker)
   if (left !== undefined) return left > startCostMs
-  return worker.elapsedMs - (worker.coldMs ?? 0) > startCostMs
+  return worker.elapsedMs > startCostMs
 }
 
 /**
@@ -224,7 +228,7 @@ export function msUntilOutgrown(
   for (const worker of busy) {
     const left = timeLeftMs(worker)
     if (left === undefined) {
-      latest = Math.max(latest, startCostMs - (worker.elapsedMs - (worker.coldMs ?? 0)))
+      latest = Math.max(latest, startCostMs - worker.elapsedMs)
       continue
     }
     leastLeft = Math.min(leastLeft, left)
@@ -233,6 +237,58 @@ export function msUntilOutgrown(
   const from = Math.max(0, latest)
   const first = from < leastLeft - startCostMs ? from : Number.POSITIVE_INFINITY
   return Math.max(0, Math.min(first, soonest)) + 1
+}
+
+/**
+ * What `busyWorkers` reads of a live worker: since when it has been on its file (`undefined`:
+ * idle), that file's predicted time, and its spawn to ready while that file is its first
+ * (`undefined` once a first file is done).
+ * @internal
+ */
+export interface BusySlot {
+  readonly busySince: number | undefined
+  readonly expectedMs: number | undefined
+  readonly readyMs: number | undefined
+}
+
+/**
+ * A key's live workers as `startDecision` reads them, at the time `at`: how many are live, the
+ * busy ones (`BusyWorker`; a first file with a predicted time carries the key's cold start,
+ * `coldStartMs`, asked once and only then), and the longest a worker past its first file has been
+ * on its current one. The pool and the model build their lists here, so they can't drift apart.
+ * @internal
+ */
+export function busyWorkers(
+  slots: Iterable<BusySlot>,
+  at: number,
+  coldStartMs: () => number | undefined,
+): { readonly live: number; readonly busy: BusyWorker[]; readonly warmLongestMs: number } {
+  let live = 0
+  let warmLongestMs = 0
+  let coldMs: number | undefined
+  let coldAsked = false
+  const busy: BusyWorker[] = []
+  for (const { busySince, expectedMs, readyMs } of slots) {
+    live++
+    if (busySince === undefined) continue
+    const elapsedMs = at - busySince
+    if (readyMs === undefined) {
+      busy.push({ elapsedMs, expectedMs })
+      warmLongestMs = Math.max(warmLongestMs, elapsedMs)
+      continue
+    }
+    // A first file is predicted to take the key's cold start on top; one with no prediction isn't.
+    if (expectedMs !== undefined && !coldAsked) {
+      coldAsked = true
+      coldMs = coldStartMs()
+    }
+    busy.push(
+      expectedMs === undefined || coldMs === undefined
+        ? { elapsedMs, expectedMs }
+        : { elapsedMs, expectedMs, coldMs },
+    )
+  }
+  return { live, busy, warmLongestMs }
 }
 
 /**
@@ -291,7 +347,8 @@ export function coldStartSample(
 }
 
 /**
- * A key's start samples within one run, each list ascending: spawn to ready, and paired cold starts.
+ * A key's start samples in ms: spawn to ready, and paired cold starts. Within a run each list is
+ * ascending (`keyStartCostMs` reads its median); the results cache keeps them oldest first.
  * @internal
  */
 export interface KeyStartSamples {
@@ -300,23 +357,44 @@ export interface KeyStartSamples {
 }
 
 /**
- * A key's cold start, in ms: the median of this run's paired samples, else the recorded one, else
- * 0 (no pair yet adds nothing).
+ * A key's recorded `StartCost` from its kept samples (any order): the median spawn to ready, and
+ * the median cold start when any was kept. `undefined` with no spawn to ready.
  * @internal
  */
-export function keyColdStartMs(cold: readonly number[], recorded?: StartCost): number {
+export function startCostOfSamples(
+  ready: readonly number[],
+  cold: readonly number[],
+): StartCost | undefined {
+  const readyMs = median(ready)
+  if (readyMs === undefined) return undefined
+  const coldMs = median(cold)
+  return coldMs === undefined ? { readyMs } : { readyMs, coldMs }
+}
+
+/**
+ * A key's cold start, in ms: the median of this run's paired samples (`cold`, ascending), else
+ * the recorded one, else 0 (no pair yet adds nothing).
+ * @internal
+ */
+export function keyColdStartMs(
+  recorded: StartCost | undefined,
+  cold: readonly number[] = [],
+): number {
   return medianSorted(cold) ?? recorded?.coldMs ?? 0
 }
 
 /**
- * A key's start cost S = R + C, in ms: R the median spawn to ready of this run (else the recorded
- * one), C its cold start (`keyColdStartMs`). `undefined` with no R: unknown.
+ * A key's start cost S = R + C, in ms: R the median spawn to ready of this run (`inRun`), else
+ * the recorded one, C its cold start (`keyColdStartMs`). `undefined` with no R: unknown.
  * @internal
  */
-export function keyStartCostMs(inRun: KeyStartSamples, recorded?: StartCost): number | undefined {
-  const readyMs = medianSorted(inRun.ready) ?? recorded?.readyMs
+export function keyStartCostMs(
+  recorded: StartCost | undefined,
+  inRun?: KeyStartSamples,
+): number | undefined {
+  const readyMs = medianSorted(inRun?.ready ?? []) ?? recorded?.readyMs
   if (readyMs === undefined) return undefined
-  return readyMs + keyColdStartMs(inRun.cold, recorded)
+  return readyMs + keyColdStartMs(recorded, inRun?.cold)
 }
 
 /**
@@ -352,23 +430,38 @@ export function orderTime(history: FileHistory, coldStartMs: number | null | und
 }
 
 /**
- * Whether a key's files are still learning its cold start: none is learned (`coldStartMs` `null`)
- * and a file that did not fail has a warm time, so the order moves it first (the sequencer's
- * pairing step) to run as a worker's first file.
+ * What `pairsColdStart` reads of a file.
  * @internal
  */
-export function learnsColdStart(
-  files: Iterable<{
-    readonly history?: FileHistory | undefined
-    readonly coldStartMs?: number | null | undefined
-  }>,
-): boolean {
-  for (const { history, coldStartMs } of files) {
-    if (coldStartMs === null && history !== undefined && !history.failed) {
-      if (history.warmMs !== undefined) return true
-    }
-  }
-  return false
+export interface PairingInput {
+  readonly history?: FileHistory | undefined
+  readonly coldStartMs?: number | null | undefined
+}
+
+/**
+ * Whether `file` can teach its key the cold start: none is learned (`coldStartMs` `null`), and it
+ * has a history that did not fail and a warm time (narrowed to a number) to pair its time with.
+ * @internal
+ */
+export function pairsColdStart<File extends PairingInput>(
+  file: File,
+): file is File & { readonly history: FileHistory & { readonly warmMs: number } } {
+  const { history } = file
+  return (
+    file.coldStartMs === null &&
+    history !== undefined &&
+    !history.failed &&
+    history.warmMs !== undefined
+  )
+}
+
+/**
+ * Whether a key's files are still learning its cold start: one of them `pairsColdStart`, so the
+ * order moves it first (the sequencer's pairing step) to run as a worker's first file.
+ * @internal
+ */
+export function learnsColdStart(files: readonly PairingInput[]): boolean {
+  return files.some(pairsColdStart)
 }
 
 /**

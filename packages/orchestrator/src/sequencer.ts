@@ -2,7 +2,7 @@
 // shard (`shard.ts`).
 import type { FileHistory, ScheduleInput, Sequencer, ShardFallback } from '@provino/types'
 import { byPathThenProject, shardInputs } from './shard.ts'
-import { orderTime } from './sizing.ts'
+import { orderTime, pairsColdStart } from './sizing.ts'
 
 /**
  * Options for `createHistorySequencer`.
@@ -84,26 +84,24 @@ function timeOf(file: ScheduleInput, history: FileHistory): number {
 function withPairingFirst(sorted: ScheduleInput[]): ScheduleInput[] {
   let failed = 0
   let pick: number | undefined
+  let pickWarm = Number.NEGATIVE_INFINITY
   for (const [at, file] of sorted.entries()) {
-    const { history } = file
-    if (history?.failed === true) {
+    if (file.history?.failed === true) {
       failed++
       continue
     }
-    if (file.coldStartMs !== null || history?.warmMs === undefined) continue
-    const best = pick === undefined ? undefined : sorted[pick]
-    const bestWarm = best?.history?.warmMs
+    if (!pairsColdStart(file)) continue
+    const { warmMs } = file.history
     if (
-      best === undefined ||
-      bestWarm === undefined ||
-      history.warmMs > bestWarm ||
-      (history.warmMs === bestWarm && byPathThenProject(file, best) < 0)
+      pick === undefined ||
+      warmMs > pickWarm ||
+      (warmMs === pickWarm && byPathThenProject(file, sorted[pick] as ScheduleInput) < 0)
     ) {
       pick = at
+      pickWarm = warmMs
     }
   }
   if (pick === undefined || pick === failed) return sorted
-  const [moved] = sorted.splice(pick, 1)
-  if (moved !== undefined) sorted.splice(failed, 0, moved)
+  sorted.splice(failed, 0, ...sorted.splice(pick, 1))
   return sorted
 }
