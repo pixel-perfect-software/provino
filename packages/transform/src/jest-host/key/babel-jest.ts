@@ -7,34 +7,44 @@
 // `babel-config.ts` lists what that discovery reads.
 import type { TransformRequest } from '@provino/types'
 import { stableJson } from '../../cache/fingerprint.ts'
-import { createBabelFileKeyer, recordBabelBase } from './babel-config.ts'
+import { babelDiscovery, createBabelFileKeyer, recordBabelBase } from './babel-config.ts'
 import { createInputList, type Declined, declined, isDeclined, type KeyContext } from './context.ts'
-import { asRecord, type KeyBase, type RecipeInput, type TransformerRecipe } from './recipe.ts'
+import {
+  asRecord,
+  configCwd,
+  type KeyBase,
+  type RecipeInput,
+  recordTransformer,
+  type TransformerRecipe,
+} from './recipe.ts'
 
 function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
   const { rule, config, configString, pkg } = input
   const rootDir = typeof config.rootDir === 'string' ? config.rootDir : ctx.cwd
   const options = asRecord(rule.options)
   const inputs = createInputList(ctx)
-  inputs.value('transformer', input.modulePath)
-  inputs.value('version', pkg.version)
+  recordTransformer(inputs, input, ctx)
   inputs.value('options', stableJson(rule.options))
   inputs.value('config', configString)
   inputs.value('rootDir', rootDir)
-  inputs.value('cwd', typeof config.cwd === 'string' ? config.cwd : ctx.cwd)
+  const cwd = configCwd(config, ctx)
+  inputs.value('cwd', cwd)
   inputs.value('node', ctx.nodeVersion)
   for (const dependency of ['@babel/core', 'babel-preset-jest', 'babel-plugin-istanbul']) {
     const found = ctx.packageNamed(dependency, pkg.dir)
     if (found === null) return declined(`${dependency} cannot be found`)
     inputs.value(dependency, found.version)
   }
-  const discovery = { options, root: rootDir }
-  const failed = recordBabelBase(ctx, inputs, discovery)
+  const core = ctx.packageNamed('@babel/core', pkg.dir)
+  if (core === null) return declined('@babel/core cannot be found')
+  const discovery = babelDiscovery(ctx, options, { rootDir, cwd })
+  const failed = recordBabelBase(ctx, inputs, discovery, core)
   if (failed !== null) return failed
   const babelFileKeys = createBabelFileKeyer(ctx, discovery)
   return {
     digest: inputs.digest(),
     inputs: inputs.inputs,
+    envNames: inputs.envNames,
     fileParts(request: TransformRequest) {
       const babel = babelFileKeys(request.filename)
       if (isDeclined(babel)) return babel
@@ -52,7 +62,7 @@ export const babelJestRecipe: TransformerRecipe = {
   name: 'babel-jest',
   versions: [
     { from: [29, 7, 0], below: [29, 8, 0] },
-    { from: [30, 5, 0], below: [30, 6, 0] },
+    { from: [30, 5, 0], below: [30, 5, 3] },
   ],
   base,
 }

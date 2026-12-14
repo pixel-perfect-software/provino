@@ -3,7 +3,14 @@
 import { afterAll, beforeEach, describe, expect, test } from 'provino'
 import { babelJestRecipe } from './babel-jest.ts'
 import { isDeclined } from './context.ts'
-import { type KeyCase, keyOf, makeTree, type Tree } from './test-support.ts'
+import {
+  BABEL_ITEMS,
+  BABEL_SUPPORT,
+  type KeyCase,
+  keyOf,
+  makeTree,
+  type Tree,
+} from './test-support.ts'
 
 const trees: Tree[] = []
 afterAll(() => {
@@ -12,6 +19,8 @@ afterAll(() => {
 
 function project(version = '30.5.2'): { tree: Tree; spec: KeyCase } {
   const tree = makeTree({
+    ...BABEL_SUPPORT,
+    ...BABEL_ITEMS,
     'node_modules/babel-jest/package.json': JSON.stringify({ name: 'babel-jest', version }),
     'node_modules/@babel/core/package.json': JSON.stringify({
       name: '@babel/core',
@@ -84,7 +93,7 @@ describe('babel-jest key', () => {
         changes(setup.spec, () =>
           setup.tree.put(
             `node_modules/${name}/package.json`,
-            JSON.stringify({ name, version: name === 'babel-jest' ? '30.5.9' : '9.9.9' }),
+            JSON.stringify({ name, version: name === 'babel-jest' ? '30.5.1' : '9.9.9' }),
           ),
         ),
       ).toBe(true)
@@ -195,9 +204,7 @@ describe('babel-jest key', () => {
       config: { rootDir: setup.tree.path('pkg') },
       filename: setup.tree.path('pkg/a.js'),
     }
-    expect(
-      changes(spec, () => setup.tree.put('babel.config.json', '{"presets":["changed"]}')),
-    ).toBe(true)
+    expect(changes(spec, () => setup.tree.put('babel.config.json', '{"presets":["c"]}'))).toBe(true)
   })
 
   test('browserslist: its files, the package.json key and its variables are inputs', () => {

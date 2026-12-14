@@ -1,7 +1,14 @@
 import { afterAll, beforeEach, describe, expect, test } from 'provino'
 import { isDeclined } from './context.ts'
 import { esbuildJestRecipe } from './esbuild-jest.ts'
-import { type KeyCase, keyOf, makeTree, type Tree } from './test-support.ts'
+import {
+  BABEL_ITEMS,
+  BABEL_SUPPORT,
+  type KeyCase,
+  keyOf,
+  makeTree,
+  type Tree,
+} from './test-support.ts'
 
 const trees: Tree[] = []
 afterAll(() => {
@@ -10,6 +17,20 @@ afterAll(() => {
 
 function project(): { tree: Tree; spec: KeyCase } {
   const tree = makeTree({
+    ...BABEL_SUPPORT,
+    ...BABEL_ITEMS,
+    'node_modules/babel-preset-jest/package.json': JSON.stringify({
+      name: 'babel-preset-jest',
+      version: '26.6.2',
+    }),
+    'node_modules/babel-plugin-istanbul/package.json': JSON.stringify({
+      name: 'babel-plugin-istanbul',
+      version: '6.0.0',
+    }),
+    'node_modules/@babel/plugin-transform-modules-commonjs/package.json': JSON.stringify({
+      name: '@babel/plugin-transform-modules-commonjs',
+      version: '7.29.0',
+    }),
     'node_modules/esbuild-jest/package.json': JSON.stringify({
       name: 'esbuild-jest',
       version: '0.5.0',
@@ -76,6 +97,24 @@ describe('esbuild-jest key', () => {
     const i1 = keyString(instrumented)
     setup.tree.put('babel.config.json', '{"plugins":["c"]}')
     expect(keyString(instrumented)).not.toBe(i1)
+  })
+
+  test("the nested babel-jest's own packages and the modules transform are inputs for a mocking file", () => {
+    const mocking = { ...setup.spec, source: "jest.mock('x')\n" }
+    for (const name of [
+      'babel-preset-jest',
+      'babel-plugin-istanbul',
+      '@babel/plugin-transform-modules-commonjs',
+      '@babel/core',
+    ]) {
+      const before = keyString(mocking)
+      setup.tree.put(
+        `node_modules/${name}/package.json`,
+        JSON.stringify({ name, version: '99.9.9' }),
+      )
+      expect(keyString(mocking)).not.toBe(before)
+      expect(keyString(setup.spec)).toBe(keyString(setup.spec))
+    }
   })
 
   test('esbuild missing declines', () => {

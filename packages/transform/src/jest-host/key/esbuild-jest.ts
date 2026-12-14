@@ -5,22 +5,30 @@
 // content holds `"ock("` or `instrument` is on (L45-53) it runs a nested babel-jest 26 with
 // `@babel/plugin-transform-modules-commonjs` (`transformer.js` L11-21), so Babel's discovery inputs
 // apply to those files, which Jest's own key misses.
-import { dirname } from 'node:path'
 import type { TransformRequest } from '@provino/types'
 import { stableJson } from '../../cache/fingerprint.ts'
-import { createBabelFileKeyer, recordBabelBase } from './babel-config.ts'
+import { babelDiscovery, createBabelFileKeyer, recordBabelBase } from './babel-config.ts'
 import {
   createInputList,
   type Declined,
   declined,
+  envParts,
   type InputList,
   isDeclined,
   type KeyContext,
 } from './context.ts'
-import { asRecord, type KeyBase, type RecipeInput, type TransformerRecipe } from './recipe.ts'
+import {
+  asRecord,
+  configCwd,
+  type KeyBase,
+  type RecipeInput,
+  recordTransformer,
+  type TransformerRecipe,
+} from './recipe.ts'
 
 interface BabelPart {
   readonly digest: string
+  readonly envNames: readonly string[]
   readonly keyer: ReturnType<typeof createBabelFileKeyer>
 }
 
@@ -30,8 +38,7 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
   const esbuild = ctx.packageNamed('esbuild', pkg.dir) ?? ctx.packageNamed('esbuild', rootDir)
   if (esbuild === null) return declined('esbuild cannot be found')
   const inputs = createInputList(ctx)
-  inputs.value('transformer', input.modulePath)
-  inputs.value('version', pkg.version)
+  recordTransformer(inputs, input, ctx)
   inputs.value('esbuild', esbuild.version)
   inputs.value('options', stableJson(rule.options))
   inputs.value('config', configString)
@@ -41,21 +48,47 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
     if (babel !== null) return babel
     const list: InputList = createInputList(ctx)
     const babelJest = ctx.packageNamed('babel-jest', pkg.dir)
-    const core = ctx.packageNamed('@babel/core', dirname(pkg.dir))
-    if (babelJest === null || core === null) {
-      babel = declined('the nested babel-jest or @babel/core cannot be found')
+    if (babelJest === null) {
+      babel = declined('the nested babel-jest cannot be found')
       return babel
     }
+    // The nested babel-jest's own dependencies, found from where it is; the modules transform is
+    // the one esbuild-jest names itself (`transformer.js` L11-21).
+    const core = ctx.packageNamed('@babel/core', babelJest.dir)
     list.value('babel-jest', babelJest.version)
+    if (core === null) {
+      babel = declined('the nested @babel/core cannot be found')
+      return babel
+    }
     list.value('@babel/core', core.version)
-    const discovery = { options: asRecord(rule.options), root: rootDir }
-    const failed = recordBabelBase(ctx, list, discovery)
-    babel = failed ?? { digest: list.digest(), keyer: createBabelFileKeyer(ctx, discovery) }
+    for (const [name, from] of [
+      ['babel-preset-jest', babelJest.dir],
+      ['babel-plugin-istanbul', babelJest.dir],
+      ['@babel/plugin-transform-modules-commonjs', pkg.dir],
+    ] as const) {
+      const found = ctx.packageNamed(name, from)
+      if (found === null) {
+        babel = declined(`${name} cannot be found`)
+        return babel
+      }
+      list.value(name, found.version)
+    }
+    const discovery = babelDiscovery(ctx, asRecord(rule.options), {
+      rootDir,
+      cwd: configCwd(config, ctx),
+    })
+    const failed = recordBabelBase(ctx, list, discovery, core)
+    babel = failed ?? {
+      digest: list.digest(),
+      envNames: list.envNames,
+      keyer: createBabelFileKeyer(ctx, discovery),
+    }
     return babel
   }
   return {
     digest: inputs.digest(),
     inputs: inputs.inputs,
+    envNames: inputs.envNames,
     fileParts(request: TransformRequest) {
       const parts = [request.filename, request.source, request.instrument ? 'instrument' : 'plain']
       if (request.source.includes('ock(') || request.instrument) {
@@ -63,7 +96,7 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
         if (isDeclined(part)) return part
         const file = part.keyer(request.filename)
         if (isDeclined(file)) return file
-        parts.push(part.digest, ...file)
+        parts.push(part.digest, ...envParts(ctx, part.envNames), ...file)
       }
       return parts
     },
