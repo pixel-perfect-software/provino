@@ -6,8 +6,13 @@ import type { FileHistory, ScheduleInput } from '@provino/types'
 import { describe, it } from 'provino'
 import { createHistorySequencer } from './sequencer.ts'
 
-function history(durationMs: number, failed = false): FileHistory {
-  return { durationMs, failed, tests: 1, at: 0 }
+function history(durationMs: number, failed = false, warmMs?: number): FileHistory {
+  return { durationMs, failed, tests: 1, at: 0, ...(warmMs === undefined ? {} : { warmMs }) }
+}
+
+/** `input` with its key's learned cold start (`null`: none yet). */
+function hinted(input: ScheduleInput, coldStartMs: number | null): ScheduleInput {
+  return { ...input, coldStartMs }
 }
 
 function file(path: string, sizeBytes: number, past?: FileHistory): ScheduleInput {
@@ -110,6 +115,54 @@ describe('createHistorySequencer.sort', () => {
     assert.deepEqual(
       input.map((f) => f.path),
       ['b', 'a'],
+    )
+  })
+})
+
+describe('createHistorySequencer.sort with cold starts', () => {
+  it('orders a file by its warm time, not a last duration that held a cold start', () => {
+    assert.deepEqual(
+      order([
+        hinted(file('A', 1, history(706, false, 6)), 700),
+        hinted(file('B', 1, history(50, false, 50)), 700),
+      ]),
+      ['B', 'A'],
+    )
+  })
+
+  it("orders a file with no warm time by its duration less its key's cold start", () => {
+    assert.deepEqual(
+      order([
+        hinted(file('A', 1, history(706)), 700),
+        hinted(file('B', 1, history(50, false, 50)), 700),
+      ]),
+      ['B', 'A'],
+    )
+  })
+
+  it('with no cold start learned, puts the longest warm file first after failed files', () => {
+    assert.deepEqual(
+      order([
+        hinted(file('A', 1, history(706)), null),
+        hinted(file('B', 1, history(706)), null),
+        hinted(file('C', 1, history(30, false, 30)), null),
+        hinted(file('D', 1, history(20, false, 20)), null),
+        hinted(file('F', 1, history(1, true)), null),
+      ]),
+      ['F', 'C', 'A', 'B', 'D'],
+    )
+  })
+
+  it("no hint: today's order", () => {
+    assert.deepEqual(
+      order([
+        file('A', 1, history(706)),
+        file('B', 1, history(706)),
+        file('C', 1, history(30, false, 30)),
+        file('D', 1, history(20, false, 20)),
+        file('F', 1, history(1, true)),
+      ]),
+      ['F', 'A', 'B', 'C', 'D'],
     )
   })
 })
