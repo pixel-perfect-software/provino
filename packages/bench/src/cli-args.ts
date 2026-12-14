@@ -168,7 +168,8 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
   .cpuprofile) and writes summary.json and summary.txt beside them: time by phase (worker start,
   transform, resolve, module load and evaluate, environment, test runtime and bodies, messaging,
   reporting), the structural rows, per-worker boot, and the top self-time functions. --cache warm
-  (the default) first does one unprofiled run to fill the caches; cold deletes them. --self profiles
+  (the default) first does one run to fill the caches (a suite profile's is unprofiled; a corpus profile's runs under
+  the profiled run's node flags and its profiles are discarded); cold deletes them. --self profiles
   this repository's own test run (pnpm test:provino's command; needs pnpm build) and takes no suite
   or --runner. --runner jest is summarized by package only, and runs in band (one process, no
   worker profiles) unless --maxWorkers is given: its forked workers can hang under --cpu-prof.
