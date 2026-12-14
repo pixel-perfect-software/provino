@@ -24,14 +24,11 @@ import { isRunSignal } from './exit-code.ts'
 import { sameWorkerKey, workerKeyId } from './key.ts'
 import {
   type BusyWorker,
-  initialWorkers,
   insertSorted,
   keyStartCost,
   medianSorted,
-  msUntilOutgrown,
-  outgrown,
-  shouldStartAnother,
   startCostSample,
+  startDecision,
 } from './sizing.ts'
 import { describeExit } from './transport/shared.ts'
 
@@ -851,7 +848,6 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
   function startsNow(waiter: Waiter): boolean {
     if (sizing === undefined) return true
     const { keyId } = waiter
-    const starting = startingOf(keyId)
     const at = now()
     let live = 0
     const busy: BusyWorker[] = []
@@ -864,21 +860,19 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       busy.push({ elapsedMs, expectedMs: slot.expectedMs })
       if (slot.readyMs === undefined) warmLongest = Math.max(warmLongest, elapsedMs)
     }
-    if (live + starting === 0) return true
-    const waiting = waitingByKey.get(keyId) ?? 0
-    const planned = plannedFor(keyId)
-    const before = planned ?? initialWorkers(waiting + live + starting, maxWorkers)
-    if (live + starting < before) return true
-    if (starting > 0) return false
-    const startCostMs = startCostFor(keyId)
-    if (planned === undefined) {
-      // Before a file other than a worker's first has ended, a file is taken to last at least as
-      // long as the one of its key a worker past its first file has been on longest.
-      const fileMs = medianSorted(fileTimes) ?? warmLongest
-      if (shouldStartAnother({ live, backlogMs: waiting * fileMs, startCostMs })) return true
-    }
-    if (outgrown(busy, startCostMs)) return true
-    recheckLater(keyId, msUntilOutgrown(busy, startCostMs))
+    const decision = startDecision({
+      live,
+      starting: startingOf(keyId),
+      waiting: waitingByKey.get(keyId) ?? 0,
+      planned: plannedFor(keyId),
+      maxWorkers,
+      busy,
+      warmLongestMs: warmLongest,
+      medianFileMs: medianSorted(fileTimes),
+      startCostMs: startCostFor(keyId),
+    })
+    if (decision.start) return true
+    if ('recheckInMs' in decision) recheckLater(keyId, decision.recheckInMs)
     return false
   }
 

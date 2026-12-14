@@ -1,19 +1,25 @@
 // Worker sizing (D301): the pure rules for how many workers a run starts, from this machine's history.
 import { describe, expect, it } from 'provino'
 import {
+  coldStartSample,
   initialWorkers,
   insertSorted,
   isMs,
   keyStartCost,
+  keyStartCostMs,
   median,
   medianSorted,
   msUntilOutgrown,
+  nextHistory,
+  orderTime,
   outgrown,
   plannedPerKey,
   plannedWorkers,
+  predictedTime,
   predictedWork,
   shouldStartAnother,
   startCostSample,
+  startDecision,
 } from './sizing.ts'
 
 describe('plannedWorkers', () => {
@@ -273,5 +279,109 @@ describe('predictedWork', () => {
   })
   it('ignores a duration that is not a finite number of at least zero', () => {
     expect(predictedWork([100, Number.NaN, -5, 300])).toEqual({ total: 800, longest: 300 })
+  })
+})
+
+describe('paired start costs', () => {
+  it('a cold start is a first file over that same file warm time, and none without a warm time', () => {
+    expect(coldStartSample(740, 40)).toBe(700)
+    expect(coldStartSample(30, 40)).toBe(0)
+    expect(coldStartSample(740, undefined)).toBe(undefined)
+    expect(coldStartSample(undefined, 40)).toBe(undefined)
+  })
+
+  it('credits a first file its cold start before it counts as outgrown', () => {
+    expect(outgrown([{ elapsedMs: 900, expectedMs: 6, coldMs: 700 }], 850)).toBe(false)
+    expect(outgrown([{ elapsedMs: 1551, expectedMs: 6, coldMs: 700 }], 850)).toBe(true)
+    expect(msUntilOutgrown([{ elapsedMs: 0, expectedMs: 20, coldMs: 300 }], 450)).toBe(751)
+  })
+
+  it('reads S as the ready median plus the cold one, the run before the record', () => {
+    expect(keyStartCostMs({ ready: [100, 200, 300], cold: [] }, { readyMs: 1, coldMs: 50 })).toBe(
+      250,
+    )
+    expect(keyStartCostMs({ ready: [], cold: [700] }, { readyMs: 150 })).toBe(850)
+    expect(keyStartCostMs({ ready: [], cold: [] }, { readyMs: 150 })).toBe(150)
+    expect(keyStartCostMs({ ready: [], cold: [700] })).toBe(undefined)
+  })
+
+  it('predicts a file from its warm time, not a last duration that held a cold start', () => {
+    const at = { failed: false, tests: 1, at: 0 }
+    expect(predictedTime({ ...at, durationMs: 706, warmMs: 6 }, undefined)).toBe(6)
+    expect(predictedTime({ ...at, durationMs: 4, warmMs: 6 }, undefined)).toBe(4)
+    expect(predictedTime({ ...at, durationMs: 706 }, 9)).toBe(706)
+    expect(predictedTime({ ...at, failed: true, durationMs: 706, warmMs: 6 }, undefined)).toBe(6)
+    expect(predictedTime({ ...at, failed: true, durationMs: 706 }, 9)).toBe(9)
+    expect(predictedTime(undefined, undefined)).toBe(undefined)
+  })
+
+  it('orders a file by its warm time, else by its duration less its key cold start', () => {
+    const at = { failed: false, tests: 1, at: 0 }
+    expect(orderTime({ ...at, durationMs: 706, warmMs: 6 }, 700)).toBe(6)
+    expect(orderTime({ ...at, durationMs: 706 }, 700)).toBe(6)
+    expect(orderTime({ ...at, durationMs: 706 }, null)).toBe(706)
+    expect(orderTime({ ...at, durationMs: 50 }, 700)).toBe(0)
+  })
+
+  it('keeps the earlier warm time when the run gives none', () => {
+    const previous = { durationMs: 40, failed: false, tests: 1, at: 0, warmMs: 40 }
+    const next = { durationMs: 740, failed: false, tests: 1, at: 1, partial: false }
+    expect(nextHistory(previous, { ...next, wholeWarm: false })).toEqual({
+      durationMs: 740,
+      failed: false,
+      tests: 1,
+      at: 1,
+      warmMs: 40,
+    })
+    expect(nextHistory(previous, { ...next, wholeWarm: true }).warmMs).toBe(740)
+    expect(nextHistory(undefined, { ...next, partial: true, wholeWarm: false })).toEqual({
+      durationMs: 740,
+      failed: false,
+      tests: 1,
+      at: 1,
+      partial: true,
+    })
+  })
+})
+
+describe('startDecision', () => {
+  const base = {
+    live: 2,
+    starting: 0,
+    waiting: 5,
+    planned: undefined,
+    maxWorkers: 8,
+    busy: [],
+    warmLongestMs: 0,
+    medianFileMs: undefined,
+    startCostMs: 100,
+  }
+
+  it('starts one for a key with none, and up to the plan or the ramp start', () => {
+    expect(startDecision({ ...base, live: 0 })).toEqual({ start: true })
+    expect(startDecision({ ...base, live: 1 })).toEqual({ start: true })
+    expect(startDecision({ ...base, planned: 3 })).toEqual({ start: true })
+  })
+
+  it('holds without touching the re-check while one of the key is starting', () => {
+    expect(startDecision({ ...base, live: 1, starting: 1 })).toEqual({ start: false })
+  })
+
+  it('ramps on the backlog, grows on outgrown workers, and otherwise sets the re-check', () => {
+    expect(startDecision({ ...base, medianFileMs: 50 })).toEqual({ start: true })
+    expect(
+      startDecision({
+        ...base,
+        planned: 2,
+        busy: [
+          { elapsedMs: 101, expectedMs: undefined },
+          { elapsedMs: 150, expectedMs: undefined },
+        ],
+      }),
+    ).toEqual({ start: true })
+    expect(
+      startDecision({ ...base, planned: 2, busy: [{ elapsedMs: 10, expectedMs: undefined }] }),
+    ).toEqual({ start: false, recheckInMs: 91 })
+    expect(startDecision({ ...base, planned: 2 })).toEqual({ start: false, recheckInMs: undefined })
   })
 })
