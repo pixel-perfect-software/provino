@@ -344,6 +344,16 @@ expectTypeOf<FileRequest['measuredMs']>().toEqualTypeOf<(() => number | undefine
 expectTypeOf<ResultsCache['recordStartCost']>().parameters.toEqualTypeOf<
   [keyId: string, sample: StartCostSample]
 >()
+// A done file says whether it was its worker's first; a recorded start cost is spawn to ready and,
+// once a first file paired, a cold start.
+expectTypeOf<Extract<PoolOutcome, { readonly type: 'done' }>['first']>().toEqualTypeOf<
+  true | undefined
+>()
+expectTypeOf<ResultsCache['startCost']>().returns.toEqualTypeOf<StartCost | undefined>()
+expectTypeOf<StartCost>().toEqualTypeOf<{ readonly readyMs: number; readonly coldMs?: number }>()
+// @ts-expect-error a start cost needs its spawn to ready
+const noReady: StartCost = { coldMs: 700 }
+void noReady
 expectTypeOf<ScheduleInput['coldStartMs']>().toEqualTypeOf<number | null | undefined>()
 // @ts-expect-error a cold start hint is a number of ms, or null while none is learned
 const badHint: ScheduleInput = { path: 'a', project: 'p', sizeBytes: 1, coldStartMs: 'x' }

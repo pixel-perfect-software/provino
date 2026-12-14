@@ -375,6 +375,11 @@ expectTypeOf<FileHistory['partial']>().toEqualTypeOf<boolean | undefined>()
 const partialHistory: FileHistory = { ...plainHistory, partial: true }
 // @ts-expect-error the partial mark is a boolean
 const badPartial: FileHistory = { ...plainHistory, partial: 'yes' }
+// A file's warm time: its time on a worker past its first file, in ms.
+expectTypeOf<FileHistory['warmMs']>().toEqualTypeOf<number | undefined>()
+const warmHistory: FileHistory = { ...plainHistory, warmMs: 12.5 }
+// @ts-expect-error a warm time is a number of ms
+const badWarm: FileHistory = { ...plainHistory, warmMs: '12' }
 // @ts-expect-error a learned tier is a tier
 const badTier: FileHistory = { ...plainHistory, tier: 'jail' }
 // @ts-expect-error exactOptionalPropertyTypes: leave the hash out, don't give it `undefined`
@@ -454,6 +459,8 @@ export {
   noFrames,
   noLimit,
   partialHistory,
+  warmHistory,
+  badWarm,
   realmIntrinsics,
   sharesNot,
   textLimit,

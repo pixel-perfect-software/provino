@@ -1066,7 +1066,7 @@ describe('worker sizing (D301)', () => {
       config: {
         ...plain.config,
         coverage: {
-          provider: 'istanbul',
+          provider: 'istanbul' as const,
           globalRoot: p.dir,
           projectRoot: p.dir,
           include: [],
