@@ -23,15 +23,15 @@ import { OrchestratorError } from './errors.ts'
 import { isRunSignal } from './exit-code.ts'
 import { sameWorkerKey, workerKeyId } from './key.ts'
 import {
-  type BusyWorker,
-  initialWorkers,
+  busyWorkers,
+  coldStartSample,
   insertSorted,
-  keyStartCost,
+  keyColdStartMs,
+  keyStartCostMs,
   medianSorted,
-  msUntilOutgrown,
-  outgrown,
-  shouldStartAnother,
-  startCostSample,
+  type StartCost,
+  type StartCostSample,
+  startDecision,
 } from './sizing.ts'
 import { describeExit } from './transport/shared.ts'
 
@@ -75,9 +75,14 @@ export type PoolErrorKind = 'worker-lost' | 'other'
  * ramp: the waiting files times the median time of the files that were not a worker's first, or,
  * before one has ended, the longest such a file of the key has been running; a first file carries
  * the worker's cold start, which its start cost holds), or the key's workers have outgrown their count: every one
- * has been on its file longer than the start cost, or one file has run past its `expectedMs` by
- * more than it. The pool checks that again when it would first hold, so long files can't stall it.
- * The start cost is the one measured in this pool, else `startCost`'s.
+ * is predicted to stay on its file longer than the start cost (its `expectedMs` less the time it
+ * has been on it, plus the key's cold start on a worker's first file; a file with no prediction
+ * counts by how long it has run), or one file has run past that prediction by more than it. The
+ * pool checks that again when it would first hold, so long files can't stall it.
+ *
+ * The start cost of a key is its spawn to ready plus its cold start: what a worker's first file
+ * takes over that same file's warm time (`FileRequest.warmMs`). Each is the median of the ones
+ * measured in this pool, else `startCost`'s; a key with no cold start learned adds none.
  * @public
  */
 export interface PoolSizing {
@@ -88,15 +93,17 @@ export interface PoolSizing {
    * below 1.
    */
   readonly planned?: (keyId: string) => number | undefined
-  /** What starting a worker of the key `keyId` cost on this machine before, in ms; `undefined`: unknown. */
-  readonly startCost?: (keyId: string) => number | undefined
   /**
-   * Receives what starting a worker cost, in ms, once per worker, when its first file is done:
-   * from its spawn to its ready, plus how far that file ran over `FileRequest.expectedMs` (none
-   * when the file has no prediction). `request` is that first file. It must not throw; if it does,
-   * the error goes to `PoolDeps.onError`.
+   * What starting a worker of the key `keyId` cost on this machine before; `undefined`: unknown.
    */
-  readonly onStartCost?: (ms: number, request: FileRequest) => void
+  readonly startCost?: (keyId: string) => StartCost | undefined
+  /**
+   * Receives what starting a worker cost, once per worker, when its first file is done: its spawn
+   * to ready, and its cold start when that file has a warm time to pair with (`FileRequest.warmMs`
+   * and `measuredMs`). `request` is that first file. It must not throw; if it does, the error
+   * goes to `PoolDeps.onError`.
+   */
+  readonly onStartCost?: (sample: StartCostSample, request: FileRequest) => void
   /**
    * The clock the pool sizes with, in ms: `performance.now` by default; a test's simulated clock.
    * @internal
@@ -187,12 +194,22 @@ export interface FileRequest {
   readonly key: WorkerKey
   readonly job: FileJob
   /**
-   * How long the file is predicted to take, in ms (its usable history, else the timings file): what
-   * a worker that takes it as its first file has its start cost measured against
-   * (`PoolSizing.onStartCost`), and what the pool's growth compares its running time with.
-   * Omitted: none.
+   * How long the file is predicted to take on a worker past its first file, in ms (its warm time
+   * or usable history, else the timings file): what the pool's growth compares its running time
+   * with. Omitted: none.
    */
   readonly expectedMs?: number
+  /**
+   * The file's warm time, in ms: its time in an earlier run where it was not its worker's first
+   * file. As a worker's first file, its own time over this one is the worker's cold start
+   * (`PoolSizing.onStartCost`). Omitted: none, so the file pairs nothing.
+   */
+  readonly warmMs?: number
+  /**
+   * The file's own time, in ms, read once it is done: `undefined` unless it ran whole and passed.
+   * What a first file's cold start is measured from, against `warmMs`.
+   */
+  readonly measuredMs?: () => number | undefined
   /** Called once a worker has taken the file, before the job is sent to it. */
   readonly onStart?: (workerId: number) => void | Promise<void>
   /** Receives each pack of the file's events, in order; the worker waits for it to settle. */
@@ -226,7 +243,13 @@ export interface FileRequest {
  * @public
  */
 export type PoolOutcome =
-  | { readonly type: 'done'; readonly workerId: number; readonly done: FileDone }
+  | {
+      readonly type: 'done'
+      readonly workerId: number
+      readonly done: FileDone
+      /** The file was its worker's first. */
+      readonly first?: true
+    }
   | { readonly type: 'crashed'; readonly workerId: number; readonly exit: WorkerExit }
   | { readonly type: 'failed'; readonly workerId: number; readonly error: unknown }
   | {
@@ -479,11 +502,8 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     set: (callback: () => void, ms: number): unknown => setTimeout(callback, ms).unref(),
     clear: (handle: unknown): void => clearTimeout(handle as NodeJS.Timeout),
   }
-  /**
-   * Per worker key id, the start costs this pool measured (`KeyStartCosts`, each list sorted) and
-   * their `keyStartCost`, worked out as a sample is added.
-   */
-  const startCosts = new Map<string, { whole: number[]; ready: number[]; ms: number | undefined }>()
+  /** Per worker key id, the spawn to ready and cold start samples this pool measured, each list sorted. */
+  const startCosts = new Map<string, { ready: number[]; cold: number[] }>()
   /**
    * The time of every file this pool measured but a worker's first, sorted: the ramp's median file
    * time. A first file carries the worker's cold start, which its start cost already holds.
@@ -836,49 +856,35 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     return Math.min(maxWorkers, Math.max(1, Math.floor(planned)))
   }
 
-  /** The key's start cost: measured in this pool, else the one recorded before, else unknown (infinite). */
-  function startCostFor(keyId: string): number {
-    return startCosts.get(keyId)?.ms ?? sizing?.startCost?.(keyId) ?? Number.POSITIVE_INFINITY
-  }
-
   /**
    * Whether a worker is started for `waiter`'s file now, there being room under `maxWorkers` and
    * no idle worker of its key (`PoolSizing`): always without sizing, and for a key with none alive
    * or starting; below the key's plan (else `initialWorkers`); and past it only with none of the key
    * starting, when `shouldStartAnother` (no plan) or `outgrown` says so. A no sets a re-check for
-   * the moment `outgrown` would say yes.
+   * the moment `outgrown` would say yes. The start cost S = R + C and the cold start C are each
+   * measured in this pool, else the one recorded before; no R: unknown (infinite).
    */
   function startsNow(waiter: Waiter): boolean {
     if (sizing === undefined) return true
     const { keyId } = waiter
-    const starting = startingOf(keyId)
-    const at = now()
-    let live = 0
-    const busy: BusyWorker[] = []
-    /** The longest a worker past its first file has been on its current one. */
-    let warmLongest = 0
-    for (const slot of liveOf(waiter.request.key)) {
-      live++
-      if (slot.busySince === undefined) continue
-      const elapsedMs = at - slot.busySince
-      busy.push({ elapsedMs, expectedMs: slot.expectedMs })
-      if (slot.readyMs === undefined) warmLongest = Math.max(warmLongest, elapsedMs)
-    }
-    if (live + starting === 0) return true
-    const waiting = waitingByKey.get(keyId) ?? 0
-    const planned = plannedFor(keyId)
-    const before = planned ?? initialWorkers(waiting + live + starting, maxWorkers)
-    if (live + starting < before) return true
-    if (starting > 0) return false
-    const startCostMs = startCostFor(keyId)
-    if (planned === undefined) {
-      // Before a file other than a worker's first has ended, a file is taken to last at least as
-      // long as the one of its key a worker past its first file has been on longest.
-      const fileMs = medianSorted(fileTimes) ?? warmLongest
-      if (shouldStartAnother({ live, backlogMs: waiting * fileMs, startCostMs })) return true
-    }
-    if (outgrown(busy, startCostMs)) return true
-    recheckLater(keyId, msUntilOutgrown(busy, startCostMs))
+    const recorded = sizing.startCost?.(keyId)
+    const inRun = startCosts.get(keyId)
+    const { live, busy, warmLongestMs } = busyWorkers(liveOf(waiter.request.key), now(), () =>
+      keyColdStartMs(recorded, inRun?.cold),
+    )
+    const decision = startDecision({
+      live,
+      starting: startingOf(keyId),
+      waiting: waitingByKey.get(keyId) ?? 0,
+      planned: plannedFor(keyId),
+      maxWorkers,
+      busy,
+      warmLongestMs,
+      medianFileMs: medianSorted(fileTimes),
+      startCostMs: keyStartCostMs(recorded, inRun) ?? Number.POSITIVE_INFINITY,
+    })
+    if (decision.start) return true
+    if ('recheckInMs' in decision) recheckLater(keyId, decision.recheckInMs)
     return false
   }
 
@@ -899,20 +905,20 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     )
   }
 
-  /** Adds a start cost sample of the kind `kind` for the key `keyId`, and works out its cost again. */
-  function addStartCost(keyId: string, kind: 'whole' | 'ready', ms: number): void {
+  /** Adds a start cost sample of the kind `kind` for the key `keyId`. */
+  function addStartCost(keyId: string, kind: 'ready' | 'cold', ms: number): void {
     let costs = startCosts.get(keyId)
     if (costs === undefined) {
-      costs = { whole: [], ready: [], ms: undefined }
+      costs = { ready: [], cold: [] }
       startCosts.set(keyId, costs)
     }
     insertSorted(costs[kind], ms)
-    costs.ms = keyStartCost(costs)
   }
 
   /**
-   * A file `slot` finished in `ms`: the worker's first gives its start cost (`startCostSample`,
-   * reported), any other is kept for the ramp's median file time.
+   * A file `slot` finished in `ms`: the worker's first gives its start cost sample (spawn to
+   * ready, and its cold start when the file's own time pairs with its warm time: `coldStartSample`),
+   * reported at once; any other is kept for the ramp's median file time.
    */
   function measured(slot: Slot, waiter: Waiter, ms: number): void {
     if (sizing === undefined) return
@@ -922,10 +928,11 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       return
     }
     slot.readyMs = undefined
-    const cost = startCostSample(readyMs, ms, waiter.request.expectedMs)
-    addStartCost(waiter.keyId, 'whole', cost)
+    const { request } = waiter
     try {
-      sizing.onStartCost?.(cost, waiter.request)
+      const coldMs = coldStartSample(request.measuredMs?.(), request.warmMs)
+      if (coldMs !== undefined) addStartCost(waiter.keyId, 'cold', coldMs)
+      sizing.onStartCost?.(coldMs === undefined ? { readyMs } : { readyMs, coldMs }, request)
     } catch (error) {
       report(error, 'other', slot.id)
     }
@@ -1106,6 +1113,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
     }
     slot.state = 'busy'
     slot.route.handler = request.onEvents
+    const first = slot.files === 0
     if (sizing !== undefined) {
       slot.busySince = now()
       slot.expectedMs = request.expectedMs
@@ -1143,7 +1151,7 @@ export function createPool(options: PoolOptions, deps: PoolDeps): Pool {
       ) {
         retire(slot)
       } else pump()
-      waiter.resolve({ type: 'done', workerId: slot.id, done })
+      waiter.resolve({ type: 'done', workerId: slot.id, done, ...(first ? { first } : {}) })
     } catch (error) {
       slot.busySince = undefined
       const exit = workerExitOf(error)

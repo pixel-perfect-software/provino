@@ -572,6 +572,12 @@ export interface FileHistory {
    */
   readonly partial?: boolean
   /**
+   * The file's latest time, in ms, from a run where it was not its worker's first file, passed,
+   * ran every test and was not cut short: its time without a worker's cold start. A run that gives
+   * none keeps the earlier one.
+   */
+  readonly warmMs?: number
+  /**
    * A hash of what the file's last passing run read (its module closure, the config, the Node and
    * Provino versions). Room for the per-file result cache (IDEAS I2); nothing writes it yet.
    */
@@ -597,6 +603,12 @@ export interface ScheduleInput {
   readonly history?: FileHistory
   /** From the committed timings file. */
   readonly timingMs?: number
+  /**
+   * What a cold start adds to the first file of a worker of the file's key, in ms, as the run has
+   * learned it; `null` when it has learned none yet. Omitted, the order ignores cold starts (a run in
+   * the coordinator's process, or a caller that knows nothing of workers).
+   */
+  readonly coldStartMs?: number | null
 }
 
 /**

@@ -40,6 +40,8 @@ import {
   resolveLocations,
   runProject,
   runProjects,
+  type StartCost,
+  type StartCostSample,
   sameWorkerKey,
   selectFiles,
   shouldRunInBand,
@@ -60,6 +62,7 @@ import type {
   PoolOptions,
   ReporterBus,
   RunSummary,
+  ScheduleInput,
   Sequencer,
   TaskId,
   TransportFactory,
@@ -320,6 +323,41 @@ expectTypeOf<FileRequest['onDone']>().toEqualTypeOf<((done: FileDone) => void) |
 // @ts-expect-error `onDone` takes the file's `fileDone` message
 const wrongDone: FileRequest['onDone'] = (done: string) => void done
 void wrongDone
+// A worker's start cost: spawn to ready, and a cold start only when a first file paired with its
+// warm time.
+type Sizing = NonNullable<PoolDeps['sizing']>
+expectTypeOf<NonNullable<Sizing['onStartCost']>>().toEqualTypeOf<
+  (sample: StartCostSample, request: FileRequest) => void
+>()
+expectTypeOf<NonNullable<Sizing['startCost']>>().returns.toEqualTypeOf<StartCost | undefined>()
+expectTypeOf<StartCostSample>().toEqualTypeOf<{
+  readonly readyMs: number
+  readonly coldMs?: number
+}>()
+const takesSample: Sizing['onStartCost'] = (sample) => void sample.coldMs
+void takesSample
+// @ts-expect-error a sample is an object, not a bare number of ms
+const bareSample: Sizing['onStartCost'] = (ms: number) => void ms
+void bareSample
+expectTypeOf<FileRequest['warmMs']>().toEqualTypeOf<number | undefined>()
+expectTypeOf<FileRequest['measuredMs']>().toEqualTypeOf<(() => number | undefined) | undefined>()
+expectTypeOf<ResultsCache['recordStartCost']>().parameters.toEqualTypeOf<
+  [keyId: string, sample: StartCostSample]
+>()
+// A done file says whether it was its worker's first; a recorded start cost is spawn to ready and,
+// once a first file paired, a cold start.
+expectTypeOf<Extract<PoolOutcome, { readonly type: 'done' }>['first']>().toEqualTypeOf<
+  true | undefined
+>()
+expectTypeOf<ResultsCache['startCost']>().returns.toEqualTypeOf<StartCost | undefined>()
+expectTypeOf<StartCost>().toEqualTypeOf<{ readonly readyMs: number; readonly coldMs?: number }>()
+// @ts-expect-error a start cost needs its spawn to ready
+const noReady: StartCost = { coldMs: 700 }
+void noReady
+expectTypeOf<ScheduleInput['coldStartMs']>().toEqualTypeOf<number | null | undefined>()
+// @ts-expect-error a cold start hint is a number of ms, or null while none is learned
+const badHint: ScheduleInput = { path: 'a', project: 'p', sizeBytes: 1, coldStartMs: 'x' }
+void badHint
 // The pool's error callback is told whether a worker was lost.
 expectTypeOf<PoolErrorKind>().toEqualTypeOf<'worker-lost' | 'other'>()
 expectTypeOf<NonNullable<PoolDeps['onError']>>().toEqualTypeOf<

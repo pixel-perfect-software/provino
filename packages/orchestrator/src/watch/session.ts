@@ -228,7 +228,7 @@ export async function createWatchSession(
     // current run's results cache.
     sizing: {
       startCost: (keyId) => current?.sizing?.startCost?.(keyId),
-      onStartCost: (ms, request) => current?.sizing?.onStartCost?.(ms, request),
+      onStartCost: (sample, request) => current?.sizing?.onStartCost?.(sample, request),
     },
     exitWritesData,
     ...(options.forceSignal === undefined ? {} : { forceSignal: options.forceSignal }),

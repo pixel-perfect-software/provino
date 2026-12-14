@@ -37,11 +37,11 @@ describe('provino run: workers sized to the work', () => {
       await readFile(project.path('node_modules/.cache/provino/results.json'), 'utf8'),
     ) as {
       projects?: Record<string, Record<string, unknown>>
-      startCosts?: { keys?: Record<string, number[]> }
+      startCosts?: { keys?: Record<string, { ready: number[]; cold: number[] }> }
     }
     const costs = Object.values(cache.startCosts?.keys ?? {})
     assert.ok(costs.length > 0, 'the first run recorded a start cost')
-    assert.ok(costs.every((ms) => ms.length > 0 && ms.every((m) => m > 0)))
+    assert.ok(costs.every(({ ready }) => ready.length > 0 && ready.every((m) => m > 0)))
     const recorded = Object.values(cache.projects ?? {}).flatMap((p) => Object.keys(p))
     assert.ok(recorded.length > 0, 'the first run recorded file history')
     const second = await pidsOfRun()
