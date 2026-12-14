@@ -172,6 +172,25 @@ test('the summary names the commit and says when the tree was dirty', () => {
   )
 })
 
+test('buildRecord copies floors when there are any, and leaves the field out when there are none', () => {
+  const base = {
+    label: 'local',
+    ref: { sha: 'a'.repeat(40), date: '2026-11-02T10:00:00.000Z', dirty: false },
+    environment,
+    machineId: 'local-darwin-arm64',
+    results: [result('jest', 'warm', [1])],
+  } as const
+  const floor = {
+    benchId: 'timer-bound',
+    method: 'real-timers-and-children-in-band',
+    slots: 4,
+    readings: [],
+  } as const
+  assert.deepEqual(buildRecord({ ...base, floors: [floor] }).floors, [floor])
+  assert.equal('floors' in buildRecord({ ...base, floors: [] }), false)
+  assert.equal('floors' in buildRecord(base), false)
+})
+
 const sha = 'a'.repeat(40)
 const date = '2026-11-02T10:00:00.000Z'
 

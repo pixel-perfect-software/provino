@@ -1,5 +1,7 @@
 import type {
   BenchExpectedExit,
+  BenchFloor,
+  BenchFloorReading,
   BenchLabel,
   BenchRecord,
   BenchResult,
@@ -63,6 +65,28 @@ void codeOnly
 // @ts-expect-error turbo is off, on or unknown
 const turbo: BenchTuning['turbo'] = 'disabled'
 void turbo
+
+// A record may carry each corpus suite's floor; a record without one is still a record.
+expectTypeOf<BenchRecord['floors']>().toEqualTypeOf<readonly BenchFloor[] | undefined>()
+expectTypeOf<BenchFloor['readings']>().toEqualTypeOf<readonly BenchFloorReading[]>()
+expectTypeOf<BenchFloor['method']>().toEqualTypeOf<'real-timers-and-children-in-band'>()
+// @ts-expect-error the method is one named literal
+const otherMethod: BenchFloor['method'] = 'wall'
+void otherMethod
+// @ts-expect-error a reading needs its floor in milliseconds
+const noFloorMs: BenchFloorReading = {
+  runner: 'jest',
+  version: '30.5.2',
+  isolation: 'runner-default',
+  ok: true,
+  files: 1,
+  criticalPathMs: 1,
+  workMs: 1,
+  timersMs: 1,
+  childrenMs: 0,
+  droppedEvents: 0,
+}
+void noFloorMs
 
 // Isolation reuses Provino's tiers.
 expectTypeOf<IsolationMode>().toEqualTypeOf<IsolationTier | 'runner-default'>()

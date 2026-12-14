@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import type {
+  BenchFloor,
   BenchLabel,
   BenchRecord,
   BenchResult,
@@ -149,6 +150,8 @@ export function buildRecord(input: {
   readonly results: readonly BenchResult[]
   /** What the machine was tuned to; read on Linux, absent elsewhere. A `pinned` record needs it, met. */
   readonly tuning?: BenchTuning | undefined
+  /** Each corpus suite's floor; copied into the record when there is any. */
+  readonly floors?: readonly BenchFloor[] | undefined
 }): BenchRecord {
   requireCleanTree(input.label, input.ref)
   if (input.label === 'pinned') requirePinnedMachine(input.tuning)
@@ -171,6 +174,7 @@ export function buildRecord(input: {
       ...(input.tuning === undefined ? {} : { tuning: input.tuning }),
     },
     results: input.results,
+    ...(input.floors === undefined || input.floors.length === 0 ? {} : { floors: input.floors }),
   }
 }
 

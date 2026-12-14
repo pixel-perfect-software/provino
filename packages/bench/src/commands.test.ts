@@ -371,16 +371,16 @@ test('kill-check measures Provino at realm, and at registry and none for isolati
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /app-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+    /app-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
   )
   assert.match(stdout, /isolation app-500 registry\/none warm: median ratio 1\.333/)
   assert.match(
     stdout,
-    /mock-heavy-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+    /mock-heavy-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
   )
   assert.match(
     stdout,
-    /swr +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+    /swr +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
   )
   assert.match(stdout, /VERDICT: GO, PROVISIONAL \(local\)/)
   assert.match(stdout, /all 7 suites measured, but only a pinned run decides GO/)
@@ -767,7 +767,7 @@ test("a corpus suite's Provino runs count when they exit 0, or exit as this buil
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
   )
   const record = await readRecord(bench.out)
   const styled = record.results.filter((entry) => entry.benchId === 'styled-components')
