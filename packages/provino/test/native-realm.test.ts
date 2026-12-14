@@ -8,7 +8,14 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'provino'
 import { run } from './node-entry.ts'
-import { Collect, nativeProject, projectPids, QUIET_ENV, viewOfNormalized } from './support.ts'
+import {
+  Collect,
+  nativeProject,
+  projectPids,
+  QUIET_ENV,
+  runFiles,
+  viewOfNormalized,
+} from './support.ts'
 
 /** The key this file stores the worker's `Array` and `Buffer` under before a run. */
 const GUARD = '__nativeRealmGuard'
@@ -69,50 +76,35 @@ describe('a native node project at the realm tier', () => {
   })
 })
 
-/** A test file that checks its console is untouched, then writes onto it and never restores it. */
-function consoleFile(name: string): string {
-  return [
-    "import { test } from 'provino'",
-    'const own = console as unknown as Record<string, unknown>',
-    "const replaced = String(own.warn !== undefined && 'stubbedBy' in (own.warn as object))",
-    "const marked = String('marker' in console)",
-    `test('${name}: an earlier file replaced console.warn: ' + replaced, () => {})`,
-    `test('${name}: an earlier file marked the console: ' + marked, () => {})`,
-    `own.warn = Object.assign(() => {}, { stubbedBy: '${name}' })`,
-    `own.marker = '${name}'`,
-    '',
-  ].join('\n')
-}
+/**
+ * A test file that reads, before it writes anything, whether an earlier file's writes are on its
+ * console, then replaces `console.warn` and adds a property and never restores either. Every file
+ * has the same text, so the order they run in changes nothing.
+ */
+const CONSOLE_WRITER = [
+  "import { expect, test } from 'provino'",
+  'const own = console as unknown as Record<string, unknown>',
+  "const replaced = typeof own.warn === 'function' && 'stubbedBy' in own.warn",
+  "const marked = 'marker' in console",
+  "test('gets a console no earlier file wrote onto', () => {",
+  '  expect({ replaced, marked }).toEqual({ replaced: false, marked: false })',
+  '})',
+  "own.warn = Object.assign(() => {}, { stubbedBy: 'a file' })",
+  'own.marker = true',
+  '',
+].join('\n')
 
 describe("each file's own console", () => {
   for (const isolation of ['registry', 'realm'] as const) {
     it(`gives each file a new console at the ${isolation} tier: what one file writes onto it stays there`, async () => {
       const dir = await nativeProject(
-        { 'tests/a.test.ts': consoleFile('a'), 'tests/b.test.ts': consoleFile('b') },
+        { 'tests/a.test.ts': CONSOLE_WRITER, 'tests/b.test.ts': CONSOLE_WRITER },
         `export default { include: ['tests/**/*.test.ts'], isolation: '${isolation}' }\n`,
       )
-      const outputFile = join(dir, 'results.json')
-      const stderr = new Collect()
-      const result = await run({
-        config: join(dir, 'provino.config.mjs'),
-        pool: 'forks',
-        maxWorkers: 1,
-        reporters: [['normalized-json', { outputFile }]],
-        stdout: new Collect(),
-        stderr,
-        env: QUIET_ENV,
+      expect(await runFiles(dir, 'forks', ['a', 'b'])).toEqual({
+        code: 0,
+        outcomes: { a: 'passed', b: 'passed' },
       })
-      expect(result.exitCode, stderr.text).toBe(0)
-      const view = viewOfNormalized(await readFile(outputFile, 'utf8'))
-      expect([...view.files].map(([file, entry]) => [file, [...entry.tests]])).toEqual(
-        ['a', 'b'].map((name) => [
-          `tests/${name}.test.ts`,
-          [
-            [`${name}: an earlier file replaced console.warn: false`, 'passed'],
-            [`${name}: an earlier file marked the console: false`, 'passed'],
-          ],
-        ]),
-      )
     })
   }
 })

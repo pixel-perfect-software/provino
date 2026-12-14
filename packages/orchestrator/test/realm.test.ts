@@ -148,7 +148,7 @@ const consoleWriter = (file: string): string =>
     '__realm.push({',
     `  file: '${file}',`,
     '  stubbed: console.warn.stubbedBy ?? null,',
-    "  marker: Object.hasOwn(console, '__marker') || '__marker' in console,",
+    "  marker: '__marker' in console,",
     "  ownMethods: ['log', 'warn', 'error'].every((name) => typeof { ...console }[name] === 'function'),",
     '})',
     'const stub = () => {}',
