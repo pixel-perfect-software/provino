@@ -357,3 +357,11 @@ export type {
   TransformRecord,
   TransformRequest,
 } from './transform.ts'
+export type {
+  TransformServiceClient,
+  TransformServiceLoad,
+  TransformServiceLoadFailure,
+  TransformServiceMode,
+  TransformServiceReply,
+  TransformServiceRequest,
+} from './transform-service.ts'

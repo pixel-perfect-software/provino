@@ -88,9 +88,17 @@ import {
   snapshotsFailRun,
 } from './snapshot-members.ts'
 import { mergeTimings, readTimings, TIMINGS_FILE_NAME, writeTimings } from './timings.ts'
+import type { TransformServices } from './transform-service/services.ts'
+import { serviceSpecsFor } from './transform-service/specs.ts'
 import { transportFor } from './transport/for-kind.ts'
-import { describeExit } from './transport/shared.ts'
-import { BATCH, mapInBatches, messageOf, passesWithNoTests } from './util.ts'
+import { describeExit, type TransformChannelSource } from './transport/shared.ts'
+import {
+  BATCH,
+  mapInBatches,
+  messageOf,
+  passesWithNoTests,
+  type TransformClientFor,
+} from './util.ts'
 
 /** `orchestrator.inBand` that never puts a run in band by itself. */
 const NO_AUTOMATIC_IN_BAND = { single: false, fastFileCount: 0, slowMs: 0 } as const
@@ -703,6 +711,13 @@ export interface RunHost {
    * the session replaces a project's workers when its values differ.
    */
   readonly onProvided: (provided: ReadonlyMap<string, Readonly<Record<string, unknown>>>) => void
+  /**
+   * The session's transform services: the first run that has a project with transformers starts
+   * them, the later runs reuse them, and a change to a `package.json` or a lockfile empties it (the
+   * session stops hearing of the old ones, whose threads stay for the process), so the next run
+   * starts new ones.
+   */
+  readonly transformServices: { current: TransformServices | undefined }
 }
 
 /**
@@ -720,6 +735,7 @@ export type RunPoolDeps = Omit<PoolDeps, 'transport'>
 export function poolSettings(
   options: Pick<RunProjectOptions, 'pool' | 'entry' | 'stdout' | 'stderr'>,
   kind: PoolKind,
+  transformServices?: () => TransformChannelSource | undefined,
 ): {
   readonly factory: TransportFactory
   readonly poolOptions: PoolOptions
@@ -740,6 +756,7 @@ export function poolSettings(
     // runs after the pool is made, and what it sets must reach the workers.
     ...(options.pool?.workerEnv === undefined ? {} : { workerEnv: options.pool.workerEnv }),
     ...(options.pool?.heapLimitMb === undefined ? {} : { memoryLimitMb: options.pool.heapLimitMb }),
+    ...(transformServices === undefined ? {} : { transformServices }),
   })
   // The transport can cap the workers, whatever is asked for: an inline pool runs one.
   const maxWorkers = Math.min(
@@ -989,6 +1006,11 @@ export async function runProjectsOn(
   const startedAt = performance.now()
   const stderr = options.stderr ?? process.stderr
   const unhandled: SerializedError[] = []
+  /** The run's transform services, once started: a session's box, or this run's own. */
+  const serviceBox: { current: TransformServices | undefined } = host?.transformServices ?? {
+    current: undefined,
+  }
+  const transformClientFor: TransformClientFor = (config) => serviceBox.current?.clientFor(config)
   /** Global setup, once it has run (T9.15): its teardown comes after the run, whatever ends it. */
   let globalSetup: GlobalSetupRun | undefined
   /** The run ended in an error, so a failing teardown must not replace it. */
@@ -1004,9 +1026,52 @@ export async function runProjectsOn(
   function makePool(poolKind: PoolKind): Pool {
     const deps = poolDeps(poolKind)
     if (host !== undefined) return host.attach(deps)
-    const { factory, poolOptions, exitWritesData } = poolSettings(options, poolKind)
+    const { factory, poolOptions, exitWritesData } = poolSettings(
+      options,
+      poolKind,
+      () => serviceBox.current,
+    )
     poolWorkers = poolOptions.maxWorkers
     return createPool(poolOptions, { ...deps, transport: () => factory, exitWritesData })
+  }
+
+  /**
+   * Starts the run's transform services: one for each distinct transform setup among the
+   * projects with a file to run, before global setup and before any worker. A session's services,
+   * once made, are kept: the run only gives them its files to walk.
+   */
+  async function startServices(entries: readonly QueuedFile[]): Promise<void> {
+    // A cheap precheck keeps a native run from loading the services' files; `serviceSpecsFor`
+    // decides which setups there are.
+    if (
+      !members.some((member) => (member.project.config.loader.transform?.rules.length ?? 0) > 0)
+    ) {
+      return
+    }
+    const specs = serviceSpecsFor(
+      members.map((member) => ({
+        name: member.identity,
+        rootDir: member.project.rootDir,
+        config: member.project.config,
+        files: entries.filter((entry) => entry.member === member).map((entry) => entry.file.path),
+      })),
+    )
+    if (specs.length === 0) return
+    const services = serviceBox.current
+    if (services !== undefined) {
+      // A session's later run: a setup with no service yet (it had no file before) or whose
+      // dependencies or configuration changed gets one, and the workers made before, which hold
+      // channels to the services of their time only, are retired so the next ones get the new set.
+      if ((await services.ensure(specs)) > 0) await host?.stopWorkers()
+      return
+    }
+    const { startTransformServices } = await import('./transform-service/services.ts')
+    serviceBox.current = await startTransformServices(specs, {
+      entry: import.meta.resolve('@provino/orchestrator/transform-service'),
+      stderr,
+      onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
+      ...(options.pool?.workerEnv === undefined ? {} : { env: options.pool.workerEnv }),
+    })
   }
 
   /** The project of this run with `identity`, if it has one. */
@@ -1651,12 +1716,9 @@ export async function runProjectsOn(
       const coverage =
         finishing === undefined || cut || options.coverage?.reportEmptyRun !== true
           ? undefined
-          : await (await import('./coverage.ts')).finishCoverage(
-              finishing,
-              [],
-              options.coverage,
-              members[0]?.project,
-            )
+          : await (await import('./coverage.ts')).finishCoverage(finishing, [], options.coverage, {
+              first: members[0]?.project,
+            })
       const summary = summarize(
         cut ? cutShort() : (coverage?.thresholdFailures.length ?? 0) > 0 ? 'failed' : 'passed',
         [],
@@ -1702,7 +1764,12 @@ export async function runProjectsOn(
         hooks: options.globalSetup,
         signal,
         forceSignal: options.forceSignal,
+        transformClientFor,
       })
+      // Each distinct transform setup gets one service, after global setup (what it sets in
+      // `process.env` is what the service's transformers and the workers' keys read) and ahead of
+      // every worker, that loads the transformers once and prefetches in the queue's order.
+      await startServices(planned.queue)
     }
     for (const member of members) {
       member.provided = providedFor(
@@ -1772,7 +1839,11 @@ export async function runProjectsOn(
           discovered.length === 0
             ? []
             : [
-                prepareObsoleteSnapshotCleanup(member.project, member.snapshots.update).then(
+                prepareObsoleteSnapshotCleanup(
+                  member.project,
+                  member.snapshots.update,
+                  transformClientFor,
+                ).then(
                   (clean) => ({ member, clean }),
                   (error: unknown) => {
                     // `scheduleTests` throws here, before it dispatches `onRunComplete`: the files'
@@ -1834,6 +1905,7 @@ export async function runProjectsOn(
               .filter((entry) => entry.discovered.length > 0)
               .map((entry) => entry.member.project),
             options.coverage,
+            { transformClientFor },
           )
     const summary = summarize(
       cut
@@ -1876,6 +1948,9 @@ export async function runProjectsOn(
       // biome-ignore lint/correctness/noUnsafeFinally: the point: a teardown that fails replaces the summary of a run that ended well, and after a failed run it must not replace that run's own error
       if (!thrown) throw error
       stderr.write(`Provino: global teardown failed: ${messageOf(error)}\n`)
+    } finally {
+      // The services come down last: a global teardown's loader may still ask them.
+      if (host === undefined) await serviceBox.current?.close()
     }
   }
 }

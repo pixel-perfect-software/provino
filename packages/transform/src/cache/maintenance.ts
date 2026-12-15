@@ -17,6 +17,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { compactV8Packs } from '../v8cache/pack.ts'
+import { HOSTED_SHARD } from './hosted-store.ts'
 import { WRITTEN_NAME, writeCacheTag } from './store.ts'
 
 /** The file that holds the lockfile hash the directory was filled under. */
@@ -34,7 +35,12 @@ const STALE_TEMPORARY_MS = 60 * 60 * 1000
  */
 export const DEFAULT_CACHE_MAX_BYTES: number = 512 * 1024 * 1024
 
-const LOCKFILES: readonly string[] = [
+/**
+ * The lockfile names the package managers write, the one list every part of a run agrees on
+ * (the cache wipe, the watch session, the transform service's dependency generation).
+ * @internal
+ */
+export const LOCKFILE_NAMES: readonly string[] = [
   'pnpm-lock.yaml',
   'package-lock.json',
   'npm-shrinkwrap.json',
@@ -52,7 +58,7 @@ const LOCKFILES: readonly string[] = [
 export function lockfileHash(root: string, memo?: Map<string, string>): string | null {
   let dir = root
   for (;;) {
-    for (const name of LOCKFILES) {
+    for (const name of LOCKFILE_NAMES) {
       const path = join(dir, name)
       if (!existsSync(path)) continue
       const known = memo?.get(path)
@@ -149,9 +155,20 @@ export function pruneCache(dir: string, maxBytes: number = DEFAULT_CACHE_MAX_BYT
   const now = Date.now()
   let bytes = 0
   try {
+    // Entries sit one level down (`<2 hex>/<key>`), the hosted ones two (`h/<2 hex>/<key>`).
+    const shards: string[] = []
     for (const shard of readdirSync(dir, { withFileTypes: true })) {
       if (!shard.isDirectory()) continue
       const shardPath = join(dir, shard.name)
+      if (shard.name === HOSTED_SHARD) {
+        for (const inner of readdirSync(shardPath, { withFileTypes: true })) {
+          if (inner.isDirectory()) shards.push(join(shardPath, inner.name))
+        }
+      } else {
+        shards.push(shardPath)
+      }
+    }
+    for (const shardPath of shards) {
       for (const name of readdirSync(shardPath)) {
         const path = join(shardPath, name)
         try {

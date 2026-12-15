@@ -522,10 +522,11 @@ export type WorkerPort = MessageLink<WorkerToCoordinator, CoordinatorToWorker>
 
 /**
  * What a worker entry module default-exports. Every transport loads the entry and calls it with
- * the worker's port: in a fork, in a thread, or in the coordinator's own process (inline).
+ * the worker's port: in a fork, in a thread, or in the coordinator's own process (inline). The second
+ * argument is what the transport hands a worker beside its link (the transform services' channels).
  * @public
  */
-export type WorkerMain = (port: WorkerPort) => void | Promise<void>
+export type WorkerMain = (port: WorkerPort, channels?: unknown) => void | Promise<void>
 
 /**
  * Starts workers of one kind: the pool contract a plugin can contribute.

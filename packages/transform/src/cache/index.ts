@@ -3,6 +3,7 @@ export { pipelineFingerprint } from './fingerprint.ts'
 export type { PruneResult } from './maintenance.ts'
 export {
   DEFAULT_CACHE_MAX_BYTES,
+  LOCKFILE_NAMES,
   lockfileHash,
   prepareCache,
   pruneCache,

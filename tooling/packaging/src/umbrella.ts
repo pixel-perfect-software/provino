@@ -31,6 +31,9 @@ import {
 export const WORKER_ENTRIES: Readonly<Record<string, string>> = {
   '@provino/orchestrator/worker/bootstrap': 'worker/bootstrap',
   '@provino/orchestrator/worker/main': 'worker/main',
+  // The transform service's thread (D305): started by the coordinator, once per transform setup,
+  // only for a project with transform rules; no worker and no native run loads it.
+  '@provino/orchestrator/transform-service': 'worker/transform-service',
   '@provino/expect/table': 'worker/expect-table',
   // The dialects' own worker modules (`/runtime`, `/global-setup`, `/inline-snapshots`,
   // `/affected`) are not here since B27f (D187): each add-on ships them, and its refs name its

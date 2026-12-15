@@ -4,12 +4,15 @@ import {
   createCoordinatorLoader,
   createLoader,
   createProjectLoader,
+  createProjectTransformService,
   installSourceMappedStacks,
   type LoaderError,
   type LoaderErrorCode,
   NO_REEVALUATION,
   type ProjectCoverage,
   type ProjectLoaderOptions,
+  type ProjectTransformClient,
+  type ProjectTransformService,
   type ReevaluateKey,
   reevaluatesExternals,
   resetTransformerStackFormatter,
@@ -37,6 +40,7 @@ import type {
   ModuleMapper,
   ModulePolicy,
   SerializedLoaderConfig,
+  TransformServiceClient,
 } from '@provino/types'
 import { expectTypeOf } from 'expect-type'
 
@@ -123,8 +127,23 @@ expectTypeOf<
 >().toEqualTypeOf<SerializedLoaderConfig>()
 expectTypeOf<Parameters<typeof createCoordinatorLoader>[2]>().toEqualTypeOf<ModulePolicy>()
 expectTypeOf<Parameters<typeof createCoordinatorLoader>[3]>().toEqualTypeOf<
-  { readonly coverage?: ProjectCoverage; readonly realm?: 'test' | 'runner' } | undefined
+  | {
+      readonly coverage?: ProjectCoverage
+      readonly realm?: 'test' | 'runner'
+      readonly transformClient?: ProjectTransformClient | undefined
+    }
+  | undefined
 >()
+// The transform service's client: the service answers, and where it puts what it made is a path.
+expectTypeOf<ProjectTransformClient['client']>().toEqualTypeOf<TransformServiceClient>()
+expectTypeOf<ProjectTransformClient['hostedDir']>().toEqualTypeOf<string | undefined>()
+// @ts-expect-error a transform client needs the client that asks the service
+void createCoordinatorLoader('/repo', loaderConfig, modulePolicy, { transformClient: {} })
+expectTypeOf(createProjectTransformService).returns.toEqualTypeOf<
+  Promise<ProjectTransformService | null>
+>()
+// @ts-expect-error the walk needs the files in the order they will be asked for
+void createProjectTransformService('/repo', loaderConfig, { hostedDir: '/cache' })
 // Where what a loader loads runs: a worker's environment loader is the test's realm.
 void createCoordinatorLoader('/repo', loaderConfig, modulePolicy, { realm: 'test' })
 // @ts-expect-error a realm is 'test' or 'runner'

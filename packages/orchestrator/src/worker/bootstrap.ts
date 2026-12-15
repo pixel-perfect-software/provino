@@ -31,7 +31,13 @@ const main = (loaded as { readonly default?: unknown }).default
 if (typeof main !== 'function')
   throw new TypeError(`The worker entry ${entry} has no default-exported function`)
 
-await (main as WorkerMain)(port)
+// A fork's channel is the pipe fd its argument names; a thread's are in its `workerData`.
+const channels: unknown = isMainThread
+  ? process.argv[3] === undefined
+    ? undefined
+    : JSON.parse(process.argv[3])
+  : (workerData as { transformChannels?: unknown })?.transformChannels
+await (main as WorkerMain)(port, channels)
 await closed
 // A fork's link disconnects only after its last message is written.
 if (isMainThread && process.connected) await once(process, 'disconnect')

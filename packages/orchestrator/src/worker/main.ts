@@ -4,8 +4,9 @@
 // by ref.
 import { currentTest, serializeError } from '@provino/core'
 import type { TaskId, WorkerMain } from '@provino/types'
-import { createRuntimeRunner } from './runtime/runner.ts'
+import { createRuntimeRunnerOn } from './runtime/runner.ts'
 import { startWorker } from './start.ts'
+import { transformChannelsFrom } from './transform-client.ts'
 
 /**
  * The task running now, for console attribution: the test (also during its each-hooks), else the
@@ -22,8 +23,8 @@ function currentTaskId(): TaskId | null {
  * `code` and `matcherResult` across the link) and console attribution from core's current test.
  * @public
  */
-const main: WorkerMain = (port) =>
-  startWorker(port, createRuntimeRunner(), {
+const main: WorkerMain = (port, channels) =>
+  startWorker(port, createRuntimeRunnerOn({ transform: transformChannelsFrom(channels) }), {
     serializeError,
     console: { currentTaskId },
   })

@@ -58,6 +58,7 @@ import {
   installLegacySubpathFallback,
   installSourceMappedStacks,
   type ProjectCoverage,
+  type ProjectTransformClient,
   reevaluatesExternals,
   resetTransformerStackFormatter,
   UNCOUNTED_SCRIPT_MARKER,
@@ -176,6 +177,7 @@ import { assertionCountSink } from '../internal/runtime/sink.ts'
 import { fileTierOf } from '../internal/runtime/tier.ts'
 import { setWorkerNumber } from '../internal/worker-number.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
+import type { TransformChannels } from '../transform-client.ts'
 
 /**
  * The pieces of one project of the worker. `boot` fills them in as it goes, so `stop` can undo a
@@ -814,6 +816,22 @@ async function writableUnlessAborted(
  * @public
  */
 export function createRuntimeRunner(): WorkerRunner {
+  return createRuntimeRunnerOn({})
+}
+
+/**
+ * `createRuntimeRunner` for a worker that reaches the run's transform services: the worker entry
+ * passes what its transport handed it.
+ * @internal
+ */
+export function createRuntimeRunnerOn(options: {
+  readonly transform?: TransformChannels | undefined
+}): WorkerRunner {
+  /** What the project loaders hand the loader when a project has transformers to ask the service for. */
+  const transformClientFor = (
+    config: SerializedProjectConfig,
+  ): ProjectTransformClient | undefined =>
+    config.loader.transform === undefined ? undefined : options.transform
   /** What the worker installed for every project, once `start` has; `stop` takes it and leaves none. */
   let processParts: ProcessParts | undefined
   /** Every project the worker booted (or tried to), in the order it did; `stop` empties it. */
@@ -981,6 +999,7 @@ export function createRuntimeRunner(): WorkerRunner {
         // V8's code cache of the wrapper scripts (B23e), never under coverage of either provider
         // (T3.7's `cacheModeFor`: a function restored from it reports no block ranges).
         codeCache: config.coverage === undefined ? 'on' : 'off',
+        transformClient: transformClientFor(config),
       },
     )
     // A frame in a module the loader ran is reported where it is in the file as written.
@@ -1319,7 +1338,10 @@ export function createRuntimeRunner(): WorkerRunner {
     const environmentModules = projectModules(() =>
       // Jest loads an environment through its transformers before it installs its stack formatter
       // and sets the limit for the file, so what they write there never reaches a test.
-      createCoordinatorLoader(config.rootDir, config.loader, policy.module, { realm: 'test' }),
+      createCoordinatorLoader(config.rootDir, config.loader, policy.module, {
+        realm: 'test',
+        transformClient: transformClientFor(config),
+      }),
     )
     parts.environmentModules = environmentModules
     parts.environment = await adoptingGlobals(parts.globalBaseline, () =>

@@ -22,7 +22,7 @@ import type {
   SourceMapV3,
 } from '@provino/types'
 import { LoaderError } from './errors.ts'
-import { buildProjectLoader, type ProjectCoverage } from './project.ts'
+import { buildProjectLoader, type ProjectCoverage, type ProjectTransformClient } from './project.ts'
 import { NO_REEVALUATION } from './reevaluation.ts'
 
 /**
@@ -110,6 +110,8 @@ export async function createCoordinatorLoader(
      * setup, the coordinator's own process); a worker's environment loader passes `'test'`.
      */
     readonly realm?: 'test' | 'runner'
+    /** `ProjectLoaderOptions.transformClient`: read Jest transformers' output from the service. */
+    readonly transformClient?: ProjectTransformClient | undefined
   } = {},
 ): Promise<CoordinatorLoader> {
   // With no mocks there is nothing for the inlining walk to find, so the lexer and the graph stay off.

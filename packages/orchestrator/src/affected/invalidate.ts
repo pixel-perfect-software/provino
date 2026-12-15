@@ -5,15 +5,7 @@
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ResolvedProject } from '@provino/config'
-
-const LOCKFILES: readonly string[] = [
-  'pnpm-lock.yaml',
-  'package-lock.json',
-  'npm-shrinkwrap.json',
-  'yarn.lock',
-  'bun.lock',
-  'bun.lockb',
-]
+import { DEPENDENCY_FILE_NAMES } from '@provino/loader'
 
 /** An environment's `module` is an absolute path or a `file:` URL. */
 function pathOf(location: string): string {
@@ -40,8 +32,9 @@ export function projectInputs(
     inputs.add(path)
   }
   inputs.add(pathOf(config.environment.module))
-  inputs.add(join(rootDir, 'package.json'))
-  for (const name of LOCKFILES) inputs.add(join(rootDir, name))
+  // The root `package.json` and the lockfiles: the one list the transform service and the watch
+  // session also mean by a dependency change.
+  for (const name of DEPENDENCY_FILE_NAMES) inputs.add(join(rootDir, name))
   inputs.add(join(rootDir, 'tsconfig.json'))
   const tsconfig = config.loader.tsconfig
   if (typeof tsconfig === 'string') inputs.add(resolve(rootDir, tsconfig))

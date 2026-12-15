@@ -6,6 +6,7 @@
 import { createBehaviourLoader } from '@provino/policy'
 import { cleanObsoleteSnapshotFiles, defaultSnapshotTestPath } from '@provino/snapshot/node'
 import type { NeutralDiscovery, Policy, SerializedProjectConfig } from '@provino/types'
+import type { TransformClientFor } from './util.ts'
 
 /** What the cleanup reads of a project. */
 export interface ObsoleteSnapshotProject {
@@ -16,7 +17,10 @@ export interface ObsoleteSnapshotProject {
 }
 
 /** The test file of each snapshot file: the layout's inverse, or the project resolver's. */
-async function testPathOf(project: ObsoleteSnapshotProject): Promise<(path: string) => string> {
+async function testPathOf(
+  project: ObsoleteSnapshotProject,
+  transformClientFor: TransformClientFor | undefined,
+): Promise<(path: string) => string> {
   const { snapshot } = project.policy
   const module = project.config.snapshotResolver
   if (module === undefined || snapshot.resolverFactory === null) {
@@ -28,6 +32,7 @@ async function testPathOf(project: ObsoleteSnapshotProject): Promise<(path: stri
     project.rootDir,
     project.config.loader,
     project.policy.module,
+    { transformClient: transformClientFor?.(project.config.loader) },
   )
   try {
     const resolver = factory(await loader.import(module), snapshot.extension)
@@ -50,10 +55,11 @@ async function testPathOf(project: ObsoleteSnapshotProject): Promise<(path: stri
 export async function prepareObsoleteSnapshotCleanup(
   project: ObsoleteSnapshotProject,
   update: 'all' | 'new' | 'none',
+  transformClientFor?: TransformClientFor,
 ): Promise<() => string[]> {
   const { snapshot } = project.policy
   if (snapshot.obsoleteFiles !== 'report') return () => []
-  const resolveTestPath = await testPathOf(project)
+  const resolveTestPath = await testPathOf(project, transformClientFor)
   const { discovery } = project
   return () =>
     cleanObsoleteSnapshotFiles({

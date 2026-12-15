@@ -52,6 +52,13 @@ export interface TransformerRecipe {
   readonly name: string
   readonly versions: readonly VersionLine[]
   base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined
+  /**
+   * Set when the transformer writes `Error.prepareStackTrace` as it transforms and the text of a
+   * test's errors is the same whether it ran in the worker or in the transform service. `reason`
+   * says why, from the transformer's source. A recognised transformer that writes a formatter
+   * without this is run in the worker's own realm, as an unknown one is.
+   */
+  readonly transformWrites?: { readonly reason: string }
   /** Environment a transformer's constructor sets as it loads, replayed when the host is made. */
   readonly loadEffects?: { readonly env: Readonly<Record<string, string>> }
 }

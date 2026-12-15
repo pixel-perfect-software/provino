@@ -9,22 +9,15 @@ import type {
   JestRawSourceMap,
   JestTransformedSource,
   JestTransformer,
-  JestTransformOptions,
   SerializedTransformConfig,
   SourceMapV3,
   TransformRequest,
 } from '@provino/types'
-import { hashParts, stableJson } from '../cache/fingerprint.ts'
-import { createImportStore } from '../cache/import-store.ts'
 import { TransformError } from '../errors.ts'
-import { ignoreRegExp } from '../ignore-patterns.ts'
 import { toSourceMapV3 } from '../internal/maps.ts'
-import { createKeyContext, type Declined, isDeclined } from './key/context.ts'
-import { IMPORT_SCANNER_VERSION } from './key/import-graph.ts'
-import { type KeyBase, recipeKey } from './key/recipe.ts'
-import { type Recognised, recognize } from './key/recognize.ts'
-import { invalidTransformer, isRecord, loadRule, loadRuleSync, locationOf } from './load.ts'
-import { makeStandIn, planTsJestStandIn, type StandIn, type StandInPlan } from './stand-in/index.ts'
+import { createKeyer, type KeyedRule, type Keyer } from './keyer.ts'
+import { invalidTransformer, isRecord, loadRuleDetailed, loadRuleSync } from './load.ts'
+import type { StandIn } from './stand-in/index.ts'
 
 /**
  * What a hosted transformer produced for one file.
@@ -127,23 +120,6 @@ export interface CreateJestHostOptions {
   readonly stats?: HostStats
 }
 
-/** A rule as the host keeps it: a transformer loaded now, or on its first miss. */
-interface RuleState {
-  readonly rule: SerializedTransformConfig['rules'][number]
-  readonly pattern: RegExp
-  readonly path: string
-  readonly checksMockFactories: boolean
-  /** Set for a transformer the host has a recipe for; its keys are made without loading. */
-  readonly recognised: Recognised | null
-  transformer: JestTransformer | null
-  /** `undefined` until first asked, and again after `forget`. */
-  base: KeyBase | Declined | undefined
-  /** Whether Provino runs the rule's files itself; `undefined` until planned, and after `forget`. */
-  plan: StandInPlan | undefined
-  /** The stand-in handed to the pipeline, made from `plan`, and the files ts-jest keeps as text. */
-  standIn: { readonly standIn: StandIn; readonly asText: RegExp | null } | undefined
-}
-
 const INLINE_MAP = /\/\/[#@] sourceMappingURL=data:application\/json[^,]*?(;base64)?,([^\s'"]+)\s*$/
 
 /** The map a transformer inlined at the end of its code (Jest reads it with `convert-source-map`). */
@@ -202,152 +178,29 @@ function invalidReturn(path: string): TransformError {
   )
 }
 
+/** What the host and the service share about a host made over a keyer. @internal */
+export interface AssembledHost {
+  readonly host: JestHost
+  /** The rule index that takes `filename`, or `null`. */
+  ruleIndexOf(filename: string): number | null
+}
+
 /**
- * Makes the host for `config.rules`, in the worker. A transformer the host knows how to key
- * (ts-jest, babel-jest, @swc/jest and esbuild-jest, in the release lines whose source was read) is
- * not loaded here: its cache key is made from the inputs its output depends on, and it is required,
- * from its own path, at the first file that misses, so its `createTransformer` must be synchronous.
- * Any other transformer is imported now, from its own path (its factory may be async), and its
- * `getCacheKey` is called, as Jest does. `createTransformer` runs once per rule with the rule's
- * options.
- * @public
+ * The host over `keyer`, with the transformers in `loaded` (by rule index). A rule with none is
+ * loaded, synchronously, at its first call (`wrapLoad` around the load), as a recognised
+ * transformer is.
+ * @internal
  */
-export async function createJestHost(
-  config: SerializedTransformConfig,
-  options: CreateJestHostOptions = {},
-): Promise<JestHost> {
-  const ctx = createKeyContext()
-  const importStore =
-    typeof options.cacheDir === 'string'
-      ? createImportStore(options.cacheDir, IMPORT_SCANNER_VERSION)
-      : null
+export function assembleJestHost(
+  keyer: Keyer,
+  loaded: Map<number, JestTransformer>,
+  options: Pick<CreateJestHostOptions, 'wrapLoad' | 'stats'> = {},
+): AssembledHost {
   const wrap = options.wrapLoad ?? (<T>(load: () => T): T => load())
   const stats = options.stats
-  const rules: RuleState[] = await Promise.all(
-    config.rules.map(async (rule): Promise<RuleState> => {
-      const path = locationOf(rule.transformer.module)
-      const recognised = recognize(path, ctx)
-      // What the transformer's constructor sets as it loads, set now so a lazy load can't be seen.
-      for (const [name, value] of Object.entries(recognised?.recipe.loadEffects?.env ?? {})) {
-        process.env[name] = value
-      }
-      let transformer: JestTransformer | null = null
-      if (recognised === null) {
-        transformer = await loadRule(rule)
-        if (stats !== undefined) stats.loads++
-      }
-      return {
-        rule,
-        pattern: new RegExp(rule.pattern),
-        path,
-        checksMockFactories: rule.checksMockFactories === true,
-        recognised,
-        transformer,
-        base: undefined,
-        plan: undefined,
-        standIn: undefined,
-      }
-    }),
-  )
-  const ignore = ignoreRegExp(config.ignorePatterns)
-  const configString = stableJson(config.config)
 
-  /**
-   * Whether Provino runs a recognised ts-jest rule's files itself, decided once per rule (and again
-   * after `forget`: the tsconfig may have changed). The project's choice is read from the nearest
-   * package.json above its `rootDir`; one that can't be read keeps ts-jest.
-   */
-  function planOf(rule: RuleState): StandInPlan {
-    if (rule.plan === undefined) {
-      const { recognised } = rule
-      if (recognised === null || recognised.recipe.name !== 'ts-jest') {
-        rule.plan = { kind: 'keep', reason: 'not ts-jest' }
-      } else {
-        rule.plan = planTsJestStandIn(
-          { rule: rule.rule, config: config.config, pkg: recognised.pkg },
-          ctx,
-        )
-      }
-    }
-    return rule.plan
-  }
-
-  function standInPart(rule: RuleState): string[] {
-    const plan = planOf(rule)
-    return plan.kind === 'stand-in' ? ['stand-in', plan.digest] : ['hosted', plan.reason]
-  }
-
-  function standInFor(filename: string): StandIn | null {
-    const found = match(filename)
-    if (found === null) return null
-    const { rule } = found
-    const plan = planOf(rule)
-    if (plan.kind !== 'stand-in') return null
-    // ts-jest-transformer.js L226-242: a hooks file is something ts-jest runs on each file.
-    const hooks = ctx.env.TS_JEST_HOOKS
-    if (hooks !== undefined && hooks !== '') return null
-    rule.standIn ??= {
-      standIn: makeStandIn(plan, ctx),
-      asText: ignoreRegExp(plan.stringifyPatterns),
-    }
-    // ts-jest-transformer.js L170-180: a matching file is returned as a module exporting its text.
-    if (rule.standIn.asText?.test(found.filename) === true) return null
-    return rule.standIn.standIn
-  }
-  const cacheFS = new Map<string, string>()
-  const fingerprint = hashParts([
-    stableJson({
-      rules: rules.map((rule) => [
-        rule.pattern.source,
-        rule.path,
-        rule.rule.options,
-        rule.checksMockFactories,
-        standInPart(rule),
-      ]),
-      ignore: config.ignorePatterns,
-      config: configString,
-      hoistedMarkers: config.hoistedMarkers,
-    }),
-  ])
-
-  /**
-   * The rule that takes `filename` and its real path, or `null` when none does or an ignore
-   * pattern matches. Resolving the real path and testing the patterns costs a system call and a
-   * scan of every rule, and `handles`, `cacheKey` and `transform` each ask about the same file.
-   */
-  const matches = new Map<string, { rule: RuleState; filename: string } | null>()
-  function match(filename: string): { rule: RuleState; filename: string } | null {
-    let found = matches.get(filename)
-    if (found === undefined) {
-      const real = ctx.realpath(filename)
-      const rule = ignore?.test(real) === true ? undefined : rules.find((r) => r.pattern.test(real))
-      found = rule === undefined ? null : { rule, filename: real }
-      matches.set(filename, found)
-    }
-    return found
-  }
-
-  function handles(filename: string): boolean {
-    return match(filename) !== null
-  }
-
-  // Jest's CommonJS path: nothing ESM-only is offered to a transformer (jest-runtime L82-L85).
-  function optionsFor(rule: RuleState, instrument: boolean): JestTransformOptions {
-    return {
-      cacheFS,
-      config: config.config as unknown as JestTransformOptions['config'],
-      configString,
-      transformerConfig: rule.rule.options,
-      instrument,
-      supportsDynamicImport: false,
-      supportsExportNamespaceFrom: false,
-      supportsStaticESM: false,
-      supportsTopLevelAwait: false,
-    }
-  }
-
-  function pick(request: TransformRequest): { rule: RuleState; filename: string } {
-    const found = match(request.filename)
+  function pick(request: TransformRequest): { rule: KeyedRule; filename: string } {
+    const found = keyer.match(request.filename)
     if (found === null) {
       throw new TransformError(
         'TRANSFORM_UNSUPPORTED_FILE',
@@ -358,39 +211,18 @@ export async function createJestHost(
   }
 
   /** The transformer of `rule`, loaded now when it hasn't been (a recognised one's first miss). */
-  function loadedOf(rule: RuleState): JestTransformer {
-    if (rule.transformer === null) {
-      rule.transformer = wrap(() => loadRuleSync(rule.rule))
+  function loadedOf(rule: KeyedRule): JestTransformer {
+    let transformer = loaded.get(rule.index)
+    if (transformer === undefined) {
+      transformer = wrap(() => loadRuleSync(rule.rule))
+      loaded.set(rule.index, transformer)
       if (stats !== undefined) stats.loads++
     }
-    return rule.transformer
-  }
-
-  /**
-   * Provino's own key for a recognised transformer, or `null` when the transformer isn't one (or an
-   * input can't be decided: the transformer is then asked, as for any other).
-   */
-  function ownKey(rule: RuleState, request: TransformRequest): string | null {
-    const { recognised } = rule
-    if (recognised === null) return null
-    rule.base ??= recognised.recipe.base(
-      {
-        rule: rule.rule,
-        config: config.config,
-        configString,
-        modulePath: rule.path,
-        pkg: recognised.pkg,
-        importStore,
-      },
-      ctx,
-    )
-    if (isDeclined(rule.base)) return null
-    const key = recipeKey(recognised.recipe, rule.base, request, ctx)
-    return isDeclined(key) ? null : key
+    return transformer
   }
 
   function finish(
-    rule: RuleState,
+    rule: KeyedRule,
     transformer: JestTransformer,
     processed: unknown,
     transformerCacheKey: string | null,
@@ -410,39 +242,36 @@ export async function createJestHost(
 
   function cacheKey(request: TransformRequest): string | null {
     const { rule, filename } = pick(request)
-    const own = ownKey(rule, request)
+    const own = keyer.ownKey(rule, request)
     if (own !== null) return own
     const transformer = loadedOf(rule)
     if (typeof transformer.getCacheKey !== 'function') return null
-    return transformer.getCacheKey(request.source, filename, optionsFor(rule, request.instrument))
+    return transformer.getCacheKey(
+      request.source,
+      filename,
+      keyer.optionsFor(rule, request.instrument),
+    )
   }
 
   async function cacheKeyAsync(request: TransformRequest): Promise<string | null> {
     const { rule, filename } = pick(request)
-    const own = ownKey(rule, request)
+    const own = keyer.ownKey(rule, request)
     if (own !== null) return own
     const transformer = loadedOf(rule)
     const get = transformer.getCacheKeyAsync ?? transformer.getCacheKey
     if (typeof get !== 'function') return null
-    return await get(request.source, filename, optionsFor(rule, request.instrument))
+    return await get(request.source, filename, keyer.optionsFor(rule, request.instrument))
   }
 
-  return {
-    handles,
-    fingerprint,
-    hoistedMarkers: config.hoistedMarkers,
+  const host: JestHost = {
+    handles: (filename) => keyer.match(filename) !== null,
+    fingerprint: keyer.fingerprint,
+    hoistedMarkers: keyer.hoistedMarkers,
     cacheKey,
     cacheKeyAsync,
-    standInFor,
+    standInFor: (filename) => keyer.standInFor(filename),
     forget() {
-      ctx.forget()
-      matches.clear()
-      cacheFS.clear()
-      for (const rule of rules) {
-        rule.base = undefined
-        rule.plan = undefined
-        rule.standIn = undefined
-      }
+      keyer.forget()
     },
     transform(request, knownKey) {
       const { rule, filename } = pick(request)
@@ -453,11 +282,11 @@ export async function createJestHost(
           `Jest: the transformer at \`${rule.path}\` has only \`processAsync\`, and ${request.filename} is loaded synchronously. Provino loads a CommonJS file with \`require\`, which cannot wait for it.`,
         )
       }
-      const options = optionsFor(rule, request.instrument)
+      const processOptions = keyer.optionsFor(rule, request.instrument)
       return finish(
         rule,
         transformer,
-        transformer.process(request.source, filename, options),
+        transformer.process(request.source, filename, processOptions),
         knownKey,
       )
     },
@@ -466,8 +295,73 @@ export async function createJestHost(
       const transformer = loadedOf(rule)
       const process = transformer.processAsync ?? transformer.process
       if (typeof process !== 'function') throw invalidTransformer(rule.path)
-      const options = optionsFor(rule, request.instrument)
-      return finish(rule, transformer, await process(request.source, filename, options), knownKey)
+      const processOptions = keyer.optionsFor(rule, request.instrument)
+      return finish(
+        rule,
+        transformer,
+        await process(request.source, filename, processOptions),
+        knownKey,
+      )
     },
   }
+  return { host, ruleIndexOf: (filename) => keyer.match(filename)?.rule.index ?? null }
+}
+
+/** The result of loading each rule's transformer when a host is made, in rule order. @internal */
+export type RuleLoad =
+  | { readonly ok: true; readonly async?: true }
+  | { readonly ok: false; readonly error: TransformError }
+
+/**
+ * Imports every unknown rule's transformer (a recognised one loads at its first miss) and reports
+ * each load, without rejecting. @internal
+ */
+export async function loadUnknownRules(
+  keyer: Keyer,
+  loaded: Map<number, JestTransformer>,
+  stats?: HostStats,
+): Promise<RuleLoad[]> {
+  return await Promise.all(
+    keyer.rules.map(async (rule): Promise<RuleLoad> => {
+      if (rule.recognised !== null) return { ok: true }
+      try {
+        const made = await loadRuleDetailed(rule.rule)
+        loaded.set(rule.index, made.transformer)
+        if (stats !== undefined) stats.loads++
+        return made.needsAsync ? { ok: true, async: true } : { ok: true }
+      } catch (error) {
+        return {
+          ok: false,
+          error:
+            error instanceof TransformError
+              ? error
+              : new TransformError('TRANSFORM_TRANSFORMER_LOAD_FAILED', String(error), {
+                  cause: error,
+                }),
+        }
+      }
+    }),
+  )
+}
+
+/**
+ * Makes the host for `config.rules`, in the worker. A transformer the host knows how to key
+ * (ts-jest, babel-jest, @swc/jest and esbuild-jest, in the release lines whose source was read) is
+ * not loaded here: its cache key is made from the inputs its output depends on, and it is required,
+ * from its own path, at the first file that misses, so its `createTransformer` must be synchronous.
+ * Any other transformer is imported now, from its own path (its factory may be async), and its
+ * `getCacheKey` is called, as Jest does. `createTransformer` runs once per rule with the rule's
+ * options.
+ * @public
+ */
+export async function createJestHost(
+  config: SerializedTransformConfig,
+  options: CreateJestHostOptions = {},
+): Promise<JestHost> {
+  const keyer = createKeyer(config, { cacheDir: options.cacheDir })
+  keyer.replayLoadEffects()
+  const loaded = new Map<number, JestTransformer>()
+  const loads = await loadUnknownRules(keyer, loaded, options.stats)
+  for (const load of loads) if (!load.ok) throw load.error
+  return assembleJestHost(keyer, loaded, options).host
 }

@@ -3,22 +3,17 @@
 // only reaches through a type import loads it again and its tests still pass. Every process the
 // run starts records the modules it loads (`load-recorder.ts`, `module.registerHooks`).
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, it } from 'provino'
-import { childEnv, readLoadLogs, scratch, spawnCli, whenFileEnds } from './support.ts'
+import { childEnv, put, readLoadLogs, scratch, spawnCli, whenFileEnds } from './support.ts'
 
 const FIXTURE: string = fileURLToPath(
   new URL('../../transform/fixtures/jest-host', import.meta.url),
 )
 // Git-ignored, and inside the repository so the project's `ts-jest` resolves from its root.
 const WORK = join(FIXTURE, '.work')
-
-function put(dir: string, path: string, text: string): void {
-  mkdirSync(join(dir, path, '..'), { recursive: true })
-  writeFileSync(join(dir, path), text)
-}
 
 function project(): string {
   mkdirSync(WORK, { recursive: true })

@@ -1,5 +1,6 @@
 // Small helpers the coordinator's modules share. Not exported from the package.
-import type { OrchestratorPolicy } from '@provino/types'
+import type { ProjectTransformClient } from '@provino/loader'
+import type { OrchestratorPolicy, SerializedLoaderConfig } from '@provino/types'
 
 /**
  * Whether a run passes with no tests: the run's own option (`--passWithNoTests`) when it has one,
@@ -67,3 +68,11 @@ export async function mapInBatches<Item, Result>(
   }
   return results
 }
+
+/**
+ * Gives a coordinator-side loader the transform service's client for a project, if the run has one.
+ * @internal
+ */
+export type TransformClientFor = (
+  config: SerializedLoaderConfig,
+) => ProjectTransformClient | undefined

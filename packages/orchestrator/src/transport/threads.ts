@@ -105,9 +105,14 @@ export function threadsTransport(options: ThreadsTransportOptions): TransportFac
   // `--no-wasm-code-gc`). Node says which; those the coordinator runs with are dropped once, for
   // this factory's every thread, since they apply to the whole process already.
   let execArgv = options.execArgv
-  const start = (entry: string): Worker =>
-    new Worker(bootstrap, {
-      workerData: { entry },
+  const start = (entry: string): Worker => {
+    // Each start gets channels of its own: a port moves with the worker it is sent to.
+    const channels = options.transformServices?.()?.channels()
+    return new Worker(bootstrap, {
+      workerData: { entry, ...(channels === undefined ? {} : { transformChannels: channels }) },
+      ...(channels === undefined
+        ? {}
+        : { transferList: channels.services.map((service) => service.port) }),
       stdout: true,
       stderr: true,
       env:
@@ -117,6 +122,7 @@ export function threadsTransport(options: ThreadsTransportOptions): TransportFac
       ...(execArgv === undefined ? {} : { execArgv: [...execArgv] }),
       ...(limitMb === undefined ? {} : { resourceLimits: { maxOldGenerationSizeMb: limitMb } }),
     })
+  }
   return createTransport('threads', options, (entry) => {
     let worker: Worker
     try {

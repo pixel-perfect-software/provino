@@ -1,8 +1,10 @@
 // What every transport kind shares: the `ready` → `start` handshake, one exit report, and
 // Track 9's shutdown (`stop`, the teardown timeout, SIGTERM, then SIGKILL after 500 ms). A kind
 // supplies only how to spawn, what its exit looks like, and how to kill it.
+import type { Duplex } from 'node:stream'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { pathToFileURL } from 'node:url'
+import type { MessagePort } from 'node:worker_threads'
 import type {
   CoordinatorToWorker,
   MessageLink,
@@ -32,6 +34,34 @@ export function teardownTimeoutOf(options: TransportOptions): number {
 }
 
 /**
+ * What a worker is given to reach the run's transform services: for each, a port and the integer
+ * both ends wait and wake on. Transport-level: it is in no `WorkerInit`.
+ * @internal
+ */
+export interface TransformWorkerChannels {
+  readonly services: readonly {
+    readonly service: string
+    readonly port: MessagePort
+    readonly signal: Int32Array
+  }[]
+  /** Where the services put what they make when the projects have no transform cache. */
+  readonly hostedDir?: string
+}
+
+/**
+ * The run's transform services, as a transport sees them.
+ * @internal
+ */
+export interface TransformChannelSource {
+  /** The channels of one new thread or inline worker, or `undefined` when no service is running. */
+  channels(): TransformWorkerChannels | undefined
+  /** Serves one fork's extra pipe; the returned function ends it. */
+  routePipe(stream: Duplex): () => void
+  readonly hostedDir: string | undefined
+  readonly size: number
+}
+
+/**
  * Options every transport kind takes.
  * @public
  */
@@ -53,6 +83,11 @@ export interface TransportOptions {
    * settle before it reports the exit.
    */
   readonly teardownTimeoutMs?: number
+  /**
+   * The run's transform services, read when each worker spawns: they start after the pool is made.
+   * @internal
+   */
+  readonly transformServices?: () => TransformChannelSource | undefined
 }
 
 /** A spawned worker, as one transport kind sees it. */
