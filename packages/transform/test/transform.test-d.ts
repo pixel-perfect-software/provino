@@ -1,5 +1,6 @@
 // The public API of @provino/transform.
 import {
+  type CreateJestHostOptions,
   type CreatePipeline,
   createJestHost,
   createPipeline,
@@ -89,7 +90,8 @@ usesModuleRunnerForm('export {}')
 // T3.8: the Jest transformer host. It is created from the serialized config, in the worker.
 declare const transformConfig: SerializedTransformConfig
 declare const request: TransformRequest
-expectTypeOf(createJestHost).parameters.toEqualTypeOf<[SerializedTransformConfig]>()
+expectTypeOf(createJestHost).parameter(0).toEqualTypeOf<SerializedTransformConfig>()
+expectTypeOf(createJestHost).parameter(1).toEqualTypeOf<CreateJestHostOptions | undefined>()
 expectTypeOf(createJestHost).returns.toEqualTypeOf<Promise<JestHost>>()
 declare const host: JestHost
 expectTypeOf(host.handles).returns.toEqualTypeOf<boolean>()
@@ -118,6 +120,18 @@ createPipeline({ ...options, transformers: host })
 createPipeline({ ...options, transformers: transformConfig })
 // @ts-expect-error a host is built from a config, not from rules alone
 createJestHost({ rules: [] })
+
+// A caller that wants to know how many transformers the host loaded passes the counter in, and the
+// host can be told to forget changed files.
+expectTypeOf<NonNullable<CreateJestHostOptions['stats']>['loads']>().toEqualTypeOf<number>()
+expectTypeOf(host.forget).toEqualTypeOf<(paths: readonly string[]) => void>()
+// @ts-expect-error the host no longer exposes its counter
+host.stats
+// @ts-expect-error the load wrapper is a function, not a flag
+createJestHost(transformConfig, { wrapLoad: true })
+// @ts-expect-error the cache directory is a path or false
+createJestHost(transformConfig, { cacheDir: 1 })
+createJestHost(transformConfig, { cacheDir: false, wrapLoad: (load) => load() })
 
 // T3.6: the cache's own API.
 const cache = createTransformCache('/tmp/provino-cache')

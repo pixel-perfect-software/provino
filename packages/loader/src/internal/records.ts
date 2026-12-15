@@ -1718,6 +1718,7 @@ function wrapperScript(
  * importers for `markAsyncGraphs`.
  */
 export function dropRecords(state: Records, paths: readonly string[]): void {
+  state.options.transformer.forget?.(paths)
   if (state.host !== null) forgetHosted(state, state.host, paths)
   for (const path of paths) {
     const id = toModuleId(path)

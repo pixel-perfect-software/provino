@@ -137,6 +137,7 @@ function keepingHost(host: JestHost): JestHost {
     cacheKeyAsync: (request) => keepingLimitAsync(() => host.cacheKeyAsync(request)),
     fingerprint: host.fingerprint,
     hoistedMarkers: host.hoistedMarkers,
+    forget: (paths) => host.forget(paths),
   }
 }
 
@@ -164,11 +165,29 @@ export async function outsideTestRealm(load: () => Promise<JestHost>): Promise<J
   try {
     return keepingHost(await load())
   } finally {
-    KEYS.forEach((key, index) => {
-      const saved = before[index]
-      if (saved !== undefined) restore(key, saved)
-    })
-    undoRunnerWrites()
+    putBack(before)
+  }
+}
+
+function putBack(before: readonly Saved[]): void {
+  KEYS.forEach((key, index) => {
+    const saved = before[index]
+    if (saved !== undefined) restore(key, saved)
+  })
+  undoRunnerWrites()
+}
+
+/**
+ * The synchronous load of one transformer, made at the first file that misses (the host's
+ * `wrapLoad`) when the host is for the test's realm: what the transformer wrote to `Error` as it
+ * loaded is put back as it was, exactly as `outsideTestRealm` does for the loads it wraps.
+ */
+export function outsideTestRealmLoad<T>(load: () => T): T {
+  const before = KEYS.map(save)
+  try {
+    return load()
+  } finally {
+    putBack(before)
   }
 }
 
@@ -182,15 +201,32 @@ export async function inRunnerRealm(load: () => Promise<JestHost>): Promise<Jest
   try {
     return await load()
   } finally {
-    KEYS.forEach((key, index) => {
-      const saved = before[index]
-      const after = save(key)
-      if (saved === undefined || same(saved, after)) return
-      notes().runnerWrites.push({ key, before: saved, after })
-      if (key === 'prepareStackTrace' && typeof after.value === 'function') {
-        notes().formatters.add(after.value)
-      }
-    })
+    noteRunnerWrites(before)
+  }
+}
+
+function noteRunnerWrites(before: readonly Saved[]): void {
+  KEYS.forEach((key, index) => {
+    const saved = before[index]
+    const after = save(key)
+    if (saved === undefined || same(saved, after)) return
+    notes().runnerWrites.push({ key, before: saved, after })
+    if (key === 'prepareStackTrace' && typeof after.value === 'function') {
+      notes().formatters.add(after.value)
+    }
+  })
+}
+
+/**
+ * The synchronous load of one transformer for the runner's own realm: nothing changes, and what it
+ * wrote is noted, as `inRunnerRealm` does.
+ */
+export function inRunnerRealmLoad<T>(load: () => T): T {
+  const before = KEYS.map(save)
+  try {
+    return load()
+  } finally {
+    noteRunnerWrites(before)
   }
 }
 

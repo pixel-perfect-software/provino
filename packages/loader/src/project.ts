@@ -25,7 +25,12 @@ import type {
 import { LoaderError } from './errors.ts'
 import { initLexer } from './graph/index.ts'
 import { divergingConditions } from './internal/inline.ts'
-import { inRunnerRealm, outsideTestRealm } from './internal/outer-realm.ts'
+import {
+  inRunnerRealm,
+  inRunnerRealmLoad,
+  outsideTestRealm,
+  outsideTestRealmLoad,
+} from './internal/outer-realm.ts'
 import { rootImporter } from './internal/records.ts'
 import { createLoader } from './loader.ts'
 import { reevaluatesExternals } from './reevaluation.ts'
@@ -264,12 +269,16 @@ export async function buildProjectLoader(
     ),
   )
   const transform = config.transform
+  const realm =
+    options.realm === 'runner'
+      ? { host: inRunnerRealm, load: inRunnerRealmLoad }
+      : { host: outsideTestRealm, load: outsideTestRealmLoad }
   const transformers =
     transform === undefined || transform.rules.length === 0
       ? undefined
-      : options.realm === 'runner'
-        ? await inRunnerRealm(() => createJestHost(transform))
-        : await outsideTestRealm(() => createJestHost(transform))
+      : await realm.host(() =>
+          createJestHost(transform, { wrapLoad: realm.load, cacheDir: config.cacheDir ?? false }),
+        )
   // Name-mapping rules run before the mapper factories, as Jest's `moduleNameMapper` runs first.
   const aliases = config.aliases ?? []
   if (aliases.length > 0) {

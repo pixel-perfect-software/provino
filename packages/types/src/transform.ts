@@ -190,6 +190,12 @@ export interface ModuleTransformer {
    * and no ignore pattern does). Absent: none does.
    */
   handles?(filename: string): boolean
+  /**
+   * Drops what the transform remembers about the files at these absolute paths because they
+   * changed: the contents and configs a transformer's cache key was made from. Watch mode calls it
+   * before a file runs again. Absent: nothing is kept.
+   */
+  forget?(paths: readonly string[]): void
 }
 
 /**

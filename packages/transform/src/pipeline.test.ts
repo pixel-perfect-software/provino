@@ -464,6 +464,7 @@ function hoistingHost(checksMockFactories: boolean): JestHost {
     transformAsync: () => Promise.resolve(hosted),
     fingerprint: `fp-${checksMockFactories}`,
     hoistedMarkers: [],
+    forget: () => {},
   }
 }
 
@@ -512,6 +513,7 @@ test('a hosted transformer that does not hoist keeps a require above jest.mock w
     transformAsync: () => Promise.resolve(hosted),
     fingerprint: 'fp-identity',
     hoistedMarkers: [],
+    forget: () => {},
   }
   const record = createPipeline(options(root, { hoist: HOIST, transformers: host })).transform(
     request(join(root, 'a.test.tsx'), code, { role: 'test' }),

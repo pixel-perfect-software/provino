@@ -73,42 +73,40 @@ export function stripJsonc(text: string): string {
   })
 }
 
-interface RawConfig {
-  readonly extends?: unknown
-  readonly compilerOptions?: unknown
+/** The file-system reads a config chain makes, so a caller can route them through its own seam. */
+export interface ChainIo {
+  /** The file's text, or `null` when it is absent; may throw, and the error becomes the cause. */
+  read(path: string): string | null
+  exists(path: string): boolean
+  /** `require.resolve` of `specifier` from `fromFile`, or `null`. */
+  resolveModule(specifier: string, fromFile: string): string | null
 }
 
-function readConfig(path: string): RawConfig {
-  try {
-    const parsed: unknown = JSON.parse(stripJsonc(readFileSync(path, 'utf8')))
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('not an object')
+const fsIo: ChainIo = {
+  read: (path) => readFileSync(path, 'utf8'),
+  exists: existsSync,
+  resolveModule(specifier, fromFile) {
+    try {
+      return createRequire(fromFile).resolve(specifier)
+    } catch {
+      return null
     }
-    return parsed
-  } catch (error) {
-    throw new TransformError('TRANSFORM_TSCONFIG_INVALID', `cannot read ${path}`, {
-      cause: error,
-    })
-  }
+  },
 }
 
 /** Resolves an `extends` entry the way TypeScript does, or `null` when it can't be found. */
-function resolveExtends(specifier: string, from: string): string | null {
+function resolveExtends(specifier: string, from: string, io: ChainIo): string | null {
   if (specifier.startsWith('.') || specifier.startsWith('/')) {
     const path = resolve(dirname(from), specifier)
-    if (existsSync(path)) return path
-    return !path.endsWith('.json') && existsSync(`${path}.json`) ? `${path}.json` : null
+    if (io.exists(path)) return path
+    return !path.endsWith('.json') && io.exists(`${path}.json`) ? `${path}.json` : null
   }
-  const require = createRequire(from)
   const candidates = specifier.endsWith('.json')
     ? [specifier]
     : [`${specifier}/tsconfig.json`, `${specifier}.json`, specifier]
   for (const candidate of candidates) {
-    try {
-      return require.resolve(candidate)
-    } catch {
-      // Try the next form, as TypeScript does.
-    }
+    const found = io.resolveModule(candidate, from)
+    if (found !== null) return found
   }
   return null
 }
@@ -123,6 +121,53 @@ function pick(compilerOptions: unknown): EmitOptions {
   return picked
 }
 
+/** One config of an `extends` chain: its path and what it parsed to. */
+export interface ChainLink {
+  readonly path: string
+  readonly config: Readonly<Record<string, unknown>>
+}
+
+/**
+ * The configs `path` extends, bases first (in `extends` order) and `path` last, as TypeScript reads them. Throws `TRANSFORM_TSCONFIG_INVALID` for a config that can't be
+ * read or parsed and for a cycle; a base that can't be found is listed in `missing` and skipped.
+ */
+export function readExtendsChain(
+  path: string,
+  io: ChainIo = fsIo,
+  seen: ReadonlySet<string> = new Set(),
+): { readonly links: readonly ChainLink[]; readonly missing: readonly string[] } {
+  if (seen.has(path)) {
+    throw new TransformError('TRANSFORM_TSCONFIG_INVALID', `${path} extends itself`)
+  }
+  let config: Record<string, unknown>
+  try {
+    const text = io.read(path)
+    if (text === null) throw new Error('no such file')
+    const parsed: unknown = JSON.parse(stripJsonc(text))
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('not an object')
+    }
+    config = Object.fromEntries(Object.entries(parsed))
+  } catch (error) {
+    throw new TransformError('TRANSFORM_TSCONFIG_INVALID', `cannot read ${path}`, { cause: error })
+  }
+  const bases = config.extends === undefined ? [] : [config.extends].flat()
+  const links: ChainLink[] = []
+  const missing: string[] = []
+  for (const base of bases) {
+    if (typeof base !== 'string') continue
+    const basePath = resolveExtends(base, path, io)
+    if (basePath === null) {
+      missing.push(`${path} extends "${base}", which cannot be found`)
+      continue
+    }
+    const loaded = readExtendsChain(basePath, io, new Set([...seen, path]))
+    links.push(...loaded.links)
+    missing.push(...loaded.missing)
+  }
+  return { links: [...links, { path, config }], missing }
+}
+
 /** A config's emit options, and the `extends` entries that couldn't be found. */
 export interface LoadedConfig {
   readonly emit: EmitOptions
@@ -133,31 +178,11 @@ export interface LoadedConfig {
  * A config's emit options with its `extends` chain applied (later entries win, own last). Like
  * tsc, a base that can't be found is reported and skipped; one that can't be parsed throws.
  */
-export function loadEmitOptions(path: string, seen: ReadonlySet<string> = new Set()): LoadedConfig {
-  if (seen.has(path)) {
-    throw new TransformError('TRANSFORM_TSCONFIG_INVALID', `${path} extends itself`)
-  }
-  const config = readConfig(path)
-  const bases =
-    config.extends === undefined
-      ? []
-      : Array.isArray(config.extends)
-        ? config.extends
-        : [config.extends]
-  let merged: EmitOptions = {}
-  const missing: string[] = []
-  for (const base of bases) {
-    if (typeof base !== 'string') continue
-    const basePath = resolveExtends(base, path)
-    if (basePath === null) {
-      missing.push(`${path} extends "${base}", which cannot be found`)
-      continue
-    }
-    const loaded = loadEmitOptions(basePath, new Set([...seen, path]))
-    merged = { ...merged, ...loaded.emit }
-    missing.push(...loaded.missing)
-  }
-  return { emit: { ...merged, ...pick(config.compilerOptions) }, missing }
+export function loadEmitOptions(path: string): LoadedConfig {
+  const { links, missing } = readExtendsChain(path)
+  let emit: EmitOptions = {}
+  for (const link of links) emit = { ...emit, ...pick(link.config.compilerOptions) }
+  return { emit, missing }
 }
 
 /** Finds the nearest tsconfig.json at or above `dir`, with a per-instance cache. */

@@ -301,15 +301,25 @@ export const createPipeline: CreatePipeline = (options) => {
   })
   const cache = options.cache === false ? undefined : createTransformCache(options.cache.dir)
   /**
-   * The entry key of a hosted file: the pipeline, the file, its role and the transformer's own key
-   * (without one, as in Jest, the content).
+   * The entry key of a hosted file: the pipeline, the file, its role and the transformer's key:
+   * Provino's own for a transformer the host knows, else the transformer's own (without one, as in
+   * Jest, the content). The last two are tagged `transformer` and `content`; Provino's own keys
+   * carry their own prefix, so no key of one kind equals another's.
    */
-  function hostedKey(request: TransformRequest, transformerKey: string | null): string {
+  // `sync` and `async` are the two ways a transformer is called: a transformer may make another
+  // module format on each (@swc/jest's `processAsync` is always ESM), so they never share an entry,
+  // whichever kind of key the file has.
+  function hostedKey(
+    request: TransformRequest,
+    transformerKey: string | null,
+    mode: 'sync' | 'async',
+  ): string {
     return hashParts([
       fingerprint,
       request.filename,
       request.role,
       request.instrument ? 'instrument' : 'plain',
+      mode,
       transformerKey === null ? 'content' : 'transformer',
       transformerKey ?? request.source,
     ])
@@ -514,7 +524,7 @@ export const createPipeline: CreatePipeline = (options) => {
     if (host?.handles(request.filename) === true) {
       try {
         const transformerKey = host.cacheKey(request)
-        const key = hostedKey(request, transformerKey)
+        const key = hostedKey(request, transformerKey, 'sync')
         const hit = cache?.get(key)
         if (hit !== undefined) return hit
         const source = host.transform(request, transformerKey)
@@ -614,12 +624,13 @@ export const createPipeline: CreatePipeline = (options) => {
   return {
     transform,
     handles: (filename) => options.transformers?.handles(filename) === true,
+    forget: (paths) => options.transformers?.forget(paths),
     transformAsync: async (request) => {
       const host = options.transformers
       if (host?.handles(request.filename) === true) {
         try {
           const transformerKey = await host.cacheKeyAsync(request)
-          const key = hostedKey(request, transformerKey)
+          const key = hostedKey(request, transformerKey, 'async')
           const hit = cache?.get(key)
           if (hit !== undefined) return hit
           const source = await host.transformAsync(request, transformerKey)

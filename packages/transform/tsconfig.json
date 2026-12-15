@@ -4,6 +4,9 @@
   "references": [
     {
       "path": "../types"
+    },
+    {
+      "path": "../resolver"
     }
   ],
   "exclude": ["src/**/*.test.ts"]
