@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs'
-import { afterEach, describe, expect, test } from 'provino'
+import { afterAll, afterEach, describe, expect, test } from 'provino'
 import { createHostedStore, hostedKeyFor } from '../cache/hosted-store.ts'
 import { createHostService } from './service.ts'
-import { configFor, fixture, temp, testFile, tools, writeTransformer } from './test-remote.ts'
+import { configFor, fixture, tempDirs, testFile, tools, writeTransformer } from './test-remote.ts'
+
+const temp = tempDirs(afterAll)
 
 const formatter = Error.prepareStackTrace
 afterEach(() => {

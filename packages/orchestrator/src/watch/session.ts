@@ -166,8 +166,9 @@ export async function createWatchSession(
   const kind: PoolKind = inBand
     ? 'inline'
     : (options.pool?.kind ?? first.policy.orchestrator.pool.default)
-  // The session's transform services (D305): started by the first run that has a project with
-  // transformers, kept for the session's life, restarted after a package or lockfile change.
+  // The session's transform services: started by the first run that has a project with
+  // transformers and kept for the session's life. A package or lockfile change drops the session's
+  // hold, so the next run starts new threads; the old ones stay, idle, for the process.
   const transformServices: { current: TransformServices | undefined } = { current: undefined }
   const { factory, poolOptions, exitWritesData } = poolSettings(
     options,

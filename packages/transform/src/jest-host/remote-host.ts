@@ -194,11 +194,14 @@ export async function createRemoteJestHost(
     }
   }
 
-  /** The key a reply gives, or `null` when the call goes to the worker's own host. */
-  function afterKey(reply: TransformServiceReply, rule: KeyedRule): string | null {
+  /**
+   * The key a reply gives (`null` when the transformer has none and the content is the key), or
+   * `undefined` when the call goes to the worker's own host.
+   */
+  function afterKey(reply: TransformServiceReply, rule: KeyedRule): string | null | undefined {
     if (reply.kind === 'key') return reply.key
     if (!goesLocal(reply, rule)) raise(reply)
-    return null
+    return undefined
   }
 
   /**
@@ -271,7 +274,7 @@ export async function createRemoteJestHost(
       if (own !== null) return own
       if (!isLocal(rule)) {
         const found = afterKey(ask(keyRequest(request, 'sync')), rule)
-        if (found !== null) return found
+        if (found !== undefined) return found
       }
       return localHost().cacheKey(request)
     },
@@ -281,7 +284,7 @@ export async function createRemoteJestHost(
       if (own !== null) return own
       if (!isLocal(rule)) {
         const found = afterKey(await client.request(keyRequest(request, 'async')), rule)
-        if (found !== null) return found
+        if (found !== undefined) return found
       }
       return await localHost().cacheKeyAsync(request)
     },

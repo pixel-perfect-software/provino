@@ -83,7 +83,8 @@ export interface TransformServices extends TransformChannelSource {
   report(): Promise<readonly TransformServiceReport[]>
   /**
    * Ends this run's hearing of its services: their output goes nowhere and a stop is not reported.
-   * The threads stay (they are kept for the process), so a later run in it can take them.
+   * No thread is stopped: they are kept for the process, so a later run in it can take them, and
+   * one that a session replaced stays idle and is never asked again.
    */
   close(): Promise<void>
 }

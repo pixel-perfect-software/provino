@@ -3,7 +3,7 @@
 // only reaches through a type import loads it again and its tests still pass. Every process the
 // run starts records the modules it loads (`load-recorder.ts`, `module.registerHooks`).
 import assert from 'node:assert/strict'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, it } from 'provino'

@@ -130,7 +130,7 @@ expectTypeOf<Parameters<typeof createCoordinatorLoader>[3]>().toEqualTypeOf<
   | {
       readonly coverage?: ProjectCoverage
       readonly realm?: 'test' | 'runner'
-      readonly transformClient?: ProjectTransformClient
+      readonly transformClient?: ProjectTransformClient | undefined
     }
   | undefined
 >()

@@ -714,7 +714,8 @@ export interface RunHost {
   /**
    * The session's transform services: the first run that has a project with transformers starts
    * them, the later runs reuse them, and a change to a `package.json` or a lockfile empties it (the
-   * session closes the old ones), so the next run starts new ones.
+   * session stops hearing of the old ones, whose threads stay for the process), so the next run
+   * starts new ones.
    */
   readonly transformServices: { current: TransformServices | undefined }
 }
@@ -1035,7 +1036,7 @@ export async function runProjectsOn(
   }
 
   /**
-   * Starts the run's transform services (D305): one for each distinct transform setup among the
+   * Starts the run's transform services: one for each distinct transform setup among the
    * projects with a file to run, before global setup and before any worker. A session's services,
    * once made, are kept: the run only gives them its files to walk.
    */
