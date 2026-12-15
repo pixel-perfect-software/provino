@@ -20,3 +20,7 @@ A native project names no dialect and runs on the neutral policy with Provino's 
 - Transformed code is cached on disk, and Node's compile cache and V8's code cache skip recompiling.
 
 **Ground truth.** The values Provino claims match Jest 30.5 or Vitest 5.0 are checked against fixtures recorded from the real runners; `pnpm test --filter @provino/harness` runs the checks. A few values are still waiting for a recording. The tests also run real Jest beside Provino on the same projects and compare each test's result.
+
+## One transformer per run
+
+A project that names Jest transformers (`babel-jest`, `ts-jest` for the files Provino doesn't compile itself, `@swc/jest`, your own) gets one *transform service*: a thread of the coordinator that loads each transformer once and transforms for every worker, reading ahead in the order the files will run. Workers read what it made from the transform cache directory, so a run with eight workers builds a transformer's state once, not eight times, and a warm run (every file cached) loads no transformer at all. If the service stops, the workers transform on their own and one `Provino: warning:` line says so. A native project starts none.
