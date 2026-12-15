@@ -1,0 +1,15 @@
+{
+  "description": "With esModuleInterop off, a namespace import of a module that sets module.exports to a function is that function: TypeScript calls it directly.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "fn.js": "function fn() {\n  return 'fn'\n}\n\nfn.extra = 1\nmodule.exports = fn\n",
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": false,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ]\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

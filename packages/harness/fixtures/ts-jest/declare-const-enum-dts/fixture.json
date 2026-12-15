@@ -1,0 +1,14 @@
+{
+  "description": "A const enum that exists only in a declaration file, imported and used as a value: ts-jest's whole-program compile inlines its members, so the module the import names never has to exist at run time.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ]\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

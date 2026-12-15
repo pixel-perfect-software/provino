@@ -1,0 +1,15 @@
+{
+  "description": "With allowJs off, ts-jest returns a JavaScript file unchanged: its jest.mock call is not hoisted, so the require above it still gets the real module.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "plain.js": "const dep = require('./dep')\n\njest.mock('./dep', () => ({ value: 'mocked' }))\n\nexports.read = () => dep.value\n",
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ]\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

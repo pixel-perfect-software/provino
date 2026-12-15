@@ -1,0 +1,14 @@
+{
+  "description": "Local enum, local const enum, a single namespace, parameter properties, classic JSX with a custom factory and a type-only import, through real ts-jest 29.4.15 on TypeScript 5.9.3. Every value is what ts-jest's whole-program compile emits.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ],\n    \"jsx\": \"react\",\n    \"jsxFactory\": \"h\"\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

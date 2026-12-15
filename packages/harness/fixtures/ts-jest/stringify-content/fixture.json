@@ -1,0 +1,23 @@
+{
+  "description": "stringifyContentPathRegex (set under globals, which ts-jest still merges): a TypeScript file whose path matches becomes module.exports of its own source text.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "config": {
+    "jest": {
+      "globals": {
+        "ts-jest": {
+          "stringifyContentPathRegex": "\\.content\\.ts$"
+        }
+      }
+    }
+  },
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ]\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}
