@@ -20,7 +20,7 @@ import { TransformError, type TransformErrorCode } from '../errors.ts'
 import { scanRequires } from '../internal/imports.ts'
 import { envDeltaSince, snapshotEnv, watchFormatter } from './effects.ts'
 import { assembleJestHost, type HostStats, loadUnknownRules } from './host.ts'
-import { createKeyer } from './keyer.ts'
+import { createKeyer, envDigest } from './keyer.ts'
 
 /**
  * What a service did, for a test.
@@ -82,7 +82,7 @@ function failure(thrown: unknown): TransformServiceReply {
 function loadReply(
   load: Awaited<ReturnType<typeof loadUnknownRules>>[number],
 ): TransformServiceLoad {
-  if (load.ok) return { ok: true }
+  if (load.ok) return load.async === true ? { ok: true, async: true } : { ok: true }
   const { code } = load.error
   return {
     ok: false,
@@ -116,6 +116,11 @@ export async function createHostService(
   const { host, ruleIndexOf } = assembleJestHost(keyer, loaded, { stats })
   const store = createHostedStore(options.hostedDir)
   const demoted = new Set<number>()
+  // The variables the keys read: a worker whose values differ from this thread's keys and
+  // transforms its own file, so a file is never made under an environment its worker doesn't have.
+  const envNames = keyer.envNames()
+  const envDiffers = (request: { readonly env?: string }): boolean =>
+    request.env !== undefined && request.env !== envDigest(envNames)
 
   function ruleOf(filename: string): number | TransformServiceReply {
     const index = ruleIndexOf(filename)
@@ -153,6 +158,7 @@ export async function createHostService(
     const index = ruleOf(request.filename)
     if (typeof index !== 'number') return index
     if (demoted.has(index)) return { kind: 'run-here' } as const
+    if (envDiffers(request)) return { kind: 'local' } as const
     const asked = asRequest(request)
     if (request.mode === 'async') {
       return host
@@ -171,20 +177,22 @@ export async function createHostService(
     entryKey: string,
     hosted: ReturnType<typeof host.transform>,
   ): TransformServiceReply {
-    store.set(entryKey, {
+    const written = store.set(entryKey, {
       code: hosted.code,
       map: hosted.map,
       canInstrument: hosted.canInstrument,
       transformerCacheKey: hosted.transformerCacheKey,
       deps: scanRequires(request.filename, hosted.code),
     })
-    return { kind: 'done' }
+    // A write that failed is this file's only: the worker makes it, and the service stays.
+    return written ? { kind: 'done' } : { kind: 'local' }
   }
 
   function transform(request: Extract<TransformServiceRequest, { kind: 'transform' }>) {
     const index = ruleOf(request.filename)
     if (typeof index !== 'number') return index
     if (demoted.has(index)) return { kind: 'run-here' } as const
+    if (envDiffers(request)) return { kind: 'local' } as const
     const entryKey = hostedKey({
       fingerprint: keyer.fingerprint,
       filename: request.filename,

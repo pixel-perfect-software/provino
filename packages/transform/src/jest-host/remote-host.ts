@@ -23,7 +23,8 @@ import {
   type JestHost,
   loadUnknownRules,
 } from './host.ts'
-import { createKeyer, type KeyedRule } from './keyer.ts'
+import { createKeyer, envDigest, type KeyedRule } from './keyer.ts'
+import { loadRuleDetailed } from './load.ts'
 
 /** @internal */
 export interface RemoteJestHostOptions extends Pick<CreateJestHostOptions, 'wrapLoad' | 'stats'> {
@@ -31,6 +32,11 @@ export interface RemoteJestHostOptions extends Pick<CreateJestHostOptions, 'wrap
   /** The transform cache's directory, where the service puts what it made. */
   readonly hostedDir: string
   readonly cacheDir?: string | false
+  /**
+   * Whether to load, at creation, the rules whose transformers a synchronous load can't serve
+   * (default true). The service's own record probe never falls back to a local host, so it says no.
+   */
+  readonly preloadAsync?: boolean
   /** Called once, with the reason, when the service is gone and the host has taken over. */
   readonly onUnavailable?: (reason: string) => void
 }
@@ -90,6 +96,8 @@ export async function createRemoteJestHost(
   const store = createHostedStore(options.hostedDir)
   const loaded = new Map<number, JestTransformer>()
   const service = keyer.fingerprint
+  // The variables the keys read, and the digest of their values here, which every request carries.
+  const envNames = keyer.envNames()
   const demoted = new Set<number>()
   let gone = false
   let local: AssembledHost | null = null
@@ -137,6 +145,8 @@ export async function createRemoteJestHost(
       demoted.add(rule.index)
       return true
     }
+    // This one file only: the service's environment differs, or it could not store its output.
+    if (reply.kind === 'local') return true
     if (reply.kind === 'unavailable') {
       markGone(reply.reason)
       return true
@@ -163,6 +173,7 @@ export async function createRemoteJestHost(
       source: request.source,
       instrument: request.instrument,
       mode,
+      env: envDigest(envNames),
     }
   }
 
@@ -179,6 +190,7 @@ export async function createRemoteJestHost(
       instrument: request.instrument,
       key,
       mode,
+      env: envDigest(envNames),
     }
   }
 
@@ -208,6 +220,15 @@ export async function createRemoteJestHost(
         if (!load.ok) throw new TransformError(load.code, load.message)
       }
       applyEnvDelta(reply.envDelta)
+      // A transformer whose factory is async (or whose module can't be `require`d) can't be loaded
+      // by the synchronous fallback later, so it is loaded now, by the asynchronous loader.
+      for (const [index, load] of reply.loads.entries()) {
+        const rule = keyer.rules[index]
+        if (options.preloadAsync === false) break
+        if (rule === undefined || !load.ok || load.async !== true) continue
+        loaded.set(index, (await loadRuleDetailed(rule.rule)).transformer)
+        if (options.stats !== undefined) options.stats.loads++
+      }
     } else if (reply.kind === 'unavailable') {
       // Load as a worker without a service does, then go on locally.
       markGone(reply.reason)

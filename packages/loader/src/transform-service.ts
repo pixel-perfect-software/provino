@@ -8,17 +8,21 @@ import {
   createHostedStore,
   createHostService,
   createRemoteJestHost,
+  describeTransformSetup,
   type HostedStore,
   type HostService,
   hostedKey,
+  LOCKFILE_NAMES,
   type ServiceStats,
+  type TransformSetupState,
 } from '@provino/transform'
 import type {
+  CoverageInstrumenter,
   SerializedLoaderConfig,
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
-import { buildProjectResolver } from './project.ts'
+import { buildProjectResolver, pipelineOptions } from './project.ts'
 
 /**
  * Options for `createProjectTransformService`.
@@ -37,7 +41,11 @@ export interface ProjectTransformServiceOptions {
    * worker's own filter; without it only the files in `priority` (never instrumented) are
    * prefetched and every other file is made on demand.
    */
-  readonly coverage?: { readonly shouldInstrument?: (path: string) => boolean }
+  readonly coverage?: {
+    readonly shouldInstrument?: (path: string) => boolean
+    /** The instrumenter the workers' pipelines have: its name is in their fingerprint. */
+    readonly instrumenter?: CoverageInstrumenter
+  }
 }
 
 /**
@@ -130,6 +138,30 @@ class Heap {
   }
 }
 
+/**
+ * The names a change to which makes the dependencies of a run different: the root `package.json`
+ * and every lockfile. The watch session, the affected index and the transform service all take
+ * their meaning of "a dependency changed" from this one list.
+ * @internal
+ */
+export const DEPENDENCY_FILE_NAMES: readonly string[] = ['package.json', ...LOCKFILE_NAMES]
+
+export { envDigest } from '@provino/transform'
+
+/**
+ * What decides whether a transform service a process kept may serve another run of the same
+ * setup, or `null` for a project with no transform rules. Read from disk each time.
+ * @internal
+ */
+export function describeProjectTransformSetup(
+  root: string,
+  config: SerializedLoaderConfig,
+): TransformSetupState | null {
+  const transform = config.transform
+  if (transform === undefined || transform.rules.length === 0) return null
+  return describeTransformSetup(root, transform)
+}
+
 function isPromise(value: unknown): value is Promise<unknown> {
   return typeof value === 'object' && value !== null && 'then' in value
 }
@@ -161,19 +193,16 @@ export async function createProjectTransformService(
     config.cacheDir === undefined
       ? undefined
       : createHostedRecordProbe({
-          root,
-          typescript: config.typescript,
-          tsconfig,
-          hoist: config.hoist,
-          runnerForm: true,
-          ...(config.define === undefined ? {} : { define: config.define }),
-          cache: { dir: config.cacheDir },
-          ...(config.codeIdentity === undefined ? {} : { codeIdentity: config.codeIdentity }),
-          transformers: await createRemoteJestHost(transform, {
-            client: { request: (request) => core.serve(request) ?? { kind: 'done' } },
-            hostedDir: options.hostedDir,
-            cacheDir: config.cacheDir,
+          ...pipelineOptions(root, config, tsconfig, {
+            transformers: await createRemoteJestHost(transform, {
+              client: { request: (request) => core.serve(request) ?? { kind: 'done' } },
+              hostedDir: options.hostedDir,
+              cacheDir: config.cacheDir,
+              preloadAsync: false,
+            }),
+            instrumenter: options.coverage?.instrumenter,
           }),
+          cache: { dir: config.cacheDir },
         })
   const heap = new Heap()
   const best = new Map<string, { queue: number; depth: number }>()

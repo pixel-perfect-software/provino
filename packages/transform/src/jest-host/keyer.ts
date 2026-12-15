@@ -48,7 +48,26 @@ export interface Keyer {
   standInFor(filename: string): StandIn | null
   /** Sets the environment a recognised transformer's constructor sets as it loads. */
   replayLoadEffects(): void
+  /**
+   * A hash of everything the keys of the setup read besides a file: the fingerprint and each
+   * recognised rule's inputs (versions, configuration files, options). It changes when a Babel
+   * config is edited or a transformer package is upgraded.
+   */
+  inputsDigest(): string
+  /** The environment variables the keys read, sorted. */
+  envNames(): readonly string[]
   forget(): void
+}
+
+/**
+ * A digest of the values `names` have in `env`: what a worker and a service compare to know they
+ * key under the same environment.
+ */
+export function envDigest(
+  names: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  return hashParts(names.map((name) => `${name}=${env[name] ?? '\0unset'}`))
 }
 
 export interface KeyerOptions {
@@ -137,6 +156,24 @@ export function createKeyer(config: SerializedTransformConfig, options: KeyerOpt
     }),
   ])
 
+  /** What a recognised rule's keys are made from besides a file, read once until `forget`. */
+  function baseOf(rule: KeyedRule): KeyBase | Declined | null {
+    const { recognised } = rule
+    if (recognised === null) return null
+    rule.base ??= recognised.recipe.base(
+      {
+        rule: rule.rule,
+        config: config.config,
+        configString,
+        modulePath: rule.path,
+        pkg: recognised.pkg,
+        importStore,
+      },
+      ctx,
+    )
+    return rule.base
+  }
+
   return {
     rules,
     fingerprint,
@@ -144,21 +181,28 @@ export function createKeyer(config: SerializedTransformConfig, options: KeyerOpt
     match,
     ownKey(rule, request) {
       const { recognised } = rule
-      if (recognised === null) return null
-      rule.base ??= recognised.recipe.base(
-        {
-          rule: rule.rule,
-          config: config.config,
-          configString,
-          modulePath: rule.path,
-          pkg: recognised.pkg,
-          importStore,
-        },
-        ctx,
-      )
-      if (isDeclined(rule.base)) return null
-      const key = recipeKey(recognised.recipe, rule.base, request, ctx)
+      const base = baseOf(rule)
+      if (recognised === null || base === null || isDeclined(base)) return null
+      const key = recipeKey(recognised.recipe, base, request, ctx)
       return isDeclined(key) ? null : key
+    },
+    inputsDigest() {
+      return hashParts([
+        fingerprint,
+        ...rules.map((rule) => {
+          const base = baseOf(rule)
+          if (base === null) return `unknown:${rule.path}`
+          return isDeclined(base) ? `declined:${rule.path}` : base.digest
+        }),
+      ])
+    },
+    envNames() {
+      const names = new Set<string>()
+      for (const rule of rules) {
+        const base = baseOf(rule)
+        if (base !== null && !isDeclined(base)) for (const name of base.envNames) names.add(name)
+      }
+      return [...names].sort()
     },
     // Jest's CommonJS path: nothing ESM-only is offered to a transformer (jest-runtime L82-L85).
     optionsFor(rule, instrument) {

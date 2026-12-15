@@ -16,7 +16,7 @@ import type {
 import { TransformError } from '../errors.ts'
 import { toSourceMapV3 } from '../internal/maps.ts'
 import { createKeyer, type KeyedRule, type Keyer } from './keyer.ts'
-import { invalidTransformer, isRecord, loadRule, loadRuleSync } from './load.ts'
+import { invalidTransformer, isRecord, loadRuleDetailed, loadRuleSync } from './load.ts'
 import type { StandIn } from './stand-in/index.ts'
 
 /**
@@ -309,7 +309,7 @@ export function assembleJestHost(
 
 /** The result of loading each rule's transformer when a host is made, in rule order. @internal */
 export type RuleLoad =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly async?: true }
   | { readonly ok: false; readonly error: TransformError }
 
 /**
@@ -325,9 +325,10 @@ export async function loadUnknownRules(
     keyer.rules.map(async (rule): Promise<RuleLoad> => {
       if (rule.recognised !== null) return { ok: true }
       try {
-        loaded.set(rule.index, await loadRule(rule.rule))
+        const made = await loadRuleDetailed(rule.rule)
+        loaded.set(rule.index, made.transformer)
         if (stats !== undefined) stats.loads++
-        return { ok: true }
+        return made.needsAsync ? { ok: true, async: true } : { ok: true }
       } catch (error) {
         return {
           ok: false,

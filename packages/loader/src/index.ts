@@ -35,4 +35,9 @@ export type {
   ProjectTransformService,
   ProjectTransformServiceOptions,
 } from './transform-service.ts'
-export { createProjectTransformService } from './transform-service.ts'
+export {
+  createProjectTransformService,
+  DEPENDENCY_FILE_NAMES,
+  describeProjectTransformSetup,
+  envDigest,
+} from './transform-service.ts'

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, truncateSync, utimesSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, expect, test } from 'provino'
@@ -87,4 +87,23 @@ test('pruneCache ages the hosted entries out with the rest, and a lockfile chang
   store.set(fresh, entry)
   prepareCache(dir, 'two')
   expect(readdirSync(dir)).not.toContain('h')
+})
+
+test('a shard directory removed under the store is made again, and the write reports it', () => {
+  const dir = tempDir()
+  const store = createHostedStore(dir)
+  const key = hostedKey(parts)
+  expect(store.set(key, entry)).toBe(true)
+  rmSync(join(dir, 'h'), { recursive: true, force: true })
+  expect(store.set(key, entry)).toBe(true)
+  expect(store.get(key)).toEqual(entry)
+})
+
+test('a write that cannot be made says so', () => {
+  const dir = tempDir()
+  // A file where the shard root should be: no directory can be made under it.
+  writeFileSync(join(dir, 'h'), '')
+  const store = createHostedStore(dir)
+  expect(store.set(hostedKey(parts), entry)).toBe(false)
+  expect(store.get(hostedKey(parts))).toBeUndefined()
 })

@@ -35,7 +35,12 @@ const STALE_TEMPORARY_MS = 60 * 60 * 1000
  */
 export const DEFAULT_CACHE_MAX_BYTES: number = 512 * 1024 * 1024
 
-const LOCKFILES: readonly string[] = [
+/**
+ * The lockfile names the package managers write, the one list every part of a run agrees on
+ * (the cache wipe, the watch session, the transform service's dependency generation).
+ * @internal
+ */
+export const LOCKFILE_NAMES: readonly string[] = [
   'pnpm-lock.yaml',
   'package-lock.json',
   'npm-shrinkwrap.json',
@@ -53,7 +58,7 @@ const LOCKFILES: readonly string[] = [
 export function lockfileHash(root: string, memo?: Map<string, string>): string | null {
   let dir = root
   for (;;) {
-    for (const name of LOCKFILES) {
+    for (const name of LOCKFILE_NAMES) {
       const path = join(dir, name)
       if (!existsSync(path)) continue
       const known = memo?.get(path)

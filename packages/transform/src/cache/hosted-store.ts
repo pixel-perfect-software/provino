@@ -54,7 +54,8 @@ export function hostedKey(parts: HostedKeyParts): string {
 
 export interface HostedStore {
   get(key: string): HostedEntry | undefined
-  set(key: string, entry: HostedEntry): void
+  /** Whether the entry was written: a shard directory that was removed is made again once. */
+  set(key: string, entry: HostedEntry): boolean
 }
 
 interface Header {
@@ -116,34 +117,36 @@ export function createHostedStore(dir: string): HostedStore {
     },
     set(key, entry) {
       const shard = join(root, key.slice(0, 2))
-      try {
-        if (!made.has(shard)) {
-          mkdirSync(shard, { recursive: true })
-          made.add(shard)
-          writeCacheTag(dir)
-        }
-        const code = Buffer.from(entry.code, 'utf8')
-        const map = entry.map === null ? Buffer.alloc(0) : Buffer.from(JSON.stringify(entry.map))
-        const header: Header = {
-          v: VERSION,
-          codeBytes: code.length,
-          mapBytes: map.length,
-          canInstrument: entry.canInstrument,
-          transformerCacheKey: entry.transformerCacheKey,
-          deps: entry.deps,
-        }
-        writeAtomic(
-          join(shard, key),
-          Buffer.concat([Buffer.from(`${JSON.stringify(header)}\n`), code, map]),
-        )
-        if (!marked) {
-          writeFileSync(join(dir, WRITTEN_NAME), '')
-          marked = true
-        }
-      } catch {
-        // Best effort: an entry that can't be written is one that misses (the shard may be gone).
-        made.delete(shard)
+      const code = Buffer.from(entry.code, 'utf8')
+      const map = entry.map === null ? Buffer.alloc(0) : Buffer.from(JSON.stringify(entry.map))
+      const header: Header = {
+        v: VERSION,
+        codeBytes: code.length,
+        mapBytes: map.length,
+        canInstrument: entry.canInstrument,
+        transformerCacheKey: entry.transformerCacheKey,
+        deps: entry.deps,
       }
+      const bytes = Buffer.concat([Buffer.from(`${JSON.stringify(header)}\n`), code, map])
+      // A shard directory removed since it was made (a cache wipe, a test) is made again, once.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          if (!made.has(shard) || attempt > 0) {
+            mkdirSync(shard, { recursive: true })
+            made.add(shard)
+            writeCacheTag(dir)
+          }
+          writeAtomic(join(shard, key), bytes)
+          if (!marked) {
+            writeFileSync(join(dir, WRITTEN_NAME), '')
+            marked = true
+          }
+          return true
+        } catch {
+          made.delete(shard)
+        }
+      }
+      return false
     },
   }
 }

@@ -229,11 +229,14 @@ export function createHostedRecordProbe(
   const { fingerprint } = createPipeline(options)
   const cache = createTransformCache(options.cache.dir)
   const roles = ['source', 'test', 'setup', 'dependency'] as const
+  const modes = ['sync', 'async'] as const
   return (request, transformerKey) =>
-    roles.some(
-      (role) =>
-        cache.get(pipelineHostedKey(fingerprint, { ...request, role }, transformerKey, 'sync')) !==
-        undefined,
+    roles.some((role) =>
+      modes.some(
+        (mode) =>
+          cache.get(pipelineHostedKey(fingerprint, { ...request, role }, transformerKey, mode)) !==
+          undefined,
+      ),
     )
 }
 

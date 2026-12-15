@@ -8,6 +8,7 @@ export {
   createTransformCache,
   DEFAULT_CACHE_MAX_BYTES,
   hasProvinoTag,
+  LOCKFILE_NAMES,
   lockfileHash,
   prepareCache,
   pruneCache,
@@ -28,10 +29,13 @@ export type {
   JestHost,
 } from './jest-host/index.ts'
 export { createJestHost } from './jest-host/index.ts'
+export { envDigest } from './jest-host/keyer.ts'
 export type { RemoteJestHostOptions } from './jest-host/remote-host.ts'
 export { createRemoteJestHost } from './jest-host/remote-host.ts'
 export type { HostService, HostServiceOptions, ServiceStats } from './jest-host/service.ts'
 export { createHostService } from './jest-host/service.ts'
+export type { TransformSetupState } from './jest-host/setup-state.ts'
+export { describeTransformSetup } from './jest-host/setup-state.ts'
 export type { TsJestMode, TsJestModeResult } from './jest-host/stand-in/index.ts'
 export { readTsJestMode } from './jest-host/stand-in/index.ts'
 export type { ModuleRunnerOutput } from './module-runner.ts'

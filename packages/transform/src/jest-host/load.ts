@@ -68,8 +68,18 @@ function hasFactory(loaded: unknown): loaded is { createTransformer(config: unkn
   return hasFunction(loaded, 'createTransformer')
 }
 
-/** Imports the rule's transformer and creates it; the factory may be async. */
-export async function loadRule(rule: Rule): Promise<JestTransformer> {
+/** A loaded transformer, and whether loading it again needs the asynchronous loader. */
+export interface LoadedRule {
+  readonly transformer: JestTransformer
+  /** The factory returned a promise, or the module is an ES module file: `loadRuleSync` can't serve it. */
+  readonly needsAsync: boolean
+}
+
+/**
+ * Imports the rule's transformer and creates it; the factory may be async. Also says whether a
+ * synchronous load of the same rule would fail.
+ */
+export async function loadRuleDetailed(rule: Rule): Promise<LoadedRule> {
   const path = locationOf(rule.transformer.module)
   const url = rule.transformer.module.startsWith('file:')
     ? rule.transformer.module
@@ -86,14 +96,17 @@ export async function loadRule(rule: Rule): Promise<JestTransformer> {
   }
   let loaded = unwrap(namespace)
   if (loaded === null || loaded === undefined) throw invalidTransformer(path)
+  let needsAsync = /\.m[jt]s$/.test(path)
   if (hasFactory(loaded)) {
     try {
-      loaded = await loaded.createTransformer(rule.options)
+      const made: unknown = loaded.createTransformer(rule.options)
+      if (isRecord(made) && typeof made.then === 'function') needsAsync = true
+      loaded = await made
     } catch (cause) {
       throw factoryFailed(path, cause)
     }
   }
-  return checked(loaded, path)
+  return { transformer: checked(loaded, path), needsAsync }
 }
 
 /**

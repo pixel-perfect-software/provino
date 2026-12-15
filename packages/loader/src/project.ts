@@ -11,6 +11,7 @@ import {
   createPipeline,
   createRemoteJestHost,
   lockfileHash,
+  type PipelineOptions,
 } from '@provino/transform'
 import { type CacheMode, cacheModeFor } from '@provino/transform/v8cache'
 import type {
@@ -324,6 +325,35 @@ export async function buildProjectResolver(
 }
 
 /**
+ * The options a project's pipeline is made with. The worker's pipeline and the transform service's
+ * record probe are both made from this, since the probe only answers for a worker when every option
+ * that is in the pipeline's fingerprint (the instrumenter's name included) is the same.
+ * @internal
+ */
+export function pipelineOptions(
+  root: string,
+  config: SerializedLoaderConfig,
+  tsconfig: 'auto' | false | string,
+  parts: {
+    readonly transformers?: PipelineOptions['transformers'] | undefined
+    readonly instrumenter?: CoverageInstrumenter | undefined
+  } = {},
+): PipelineOptions {
+  return {
+    root,
+    typescript: config.typescript,
+    tsconfig,
+    hoist: config.hoist,
+    runnerForm: true,
+    ...(config.define === undefined ? {} : { define: config.define }),
+    cache: config.cacheDir === undefined ? false : { dir: config.cacheDir },
+    ...(config.codeIdentity === undefined ? {} : { codeIdentity: config.codeIdentity }),
+    ...(parts.transformers === undefined ? {} : { transformers: parts.transformers }),
+    ...(parts.instrumenter === undefined ? {} : { instrumenter: parts.instrumenter }),
+  }
+}
+
+/**
  * A project's loader with the pipeline it transforms through: the coordinator transforms files the
  * tests never loaded with it, for coverage.
  */
@@ -378,18 +408,12 @@ export async function buildProjectLoader(
     (config.scopeModules ?? []).length > 0 ||
     (reevaluatesExternals(policy) && divergingConditions(config) !== null)
   if (walksGraph) await initLexer()
-  const pipeline = createPipeline({
-    root,
-    typescript: config.typescript,
-    tsconfig,
-    hoist: config.hoist,
-    runnerForm: true,
-    ...(config.define === undefined ? {} : { define: config.define }),
-    cache: config.cacheDir === undefined ? false : { dir: config.cacheDir },
-    ...(config.codeIdentity === undefined ? {} : { codeIdentity: config.codeIdentity }),
-    ...(transformers === undefined ? {} : { transformers }),
-    ...(options.coverage === undefined ? {} : { instrumenter: options.coverage.instrumenter }),
-  })
+  const pipeline = createPipeline(
+    pipelineOptions(root, config, tsconfig, {
+      transformers,
+      instrumenter: options.coverage?.instrumenter,
+    }),
+  )
   // Node's side of an `import` edge a rule takes (`mappedReach`): no rules, Node's file lookups.
   const unmappedResolver = mapsNames
     ? createResolver({ root, mappers: [], extensions: NODE_EXTENSIONS, tsconfig: false })

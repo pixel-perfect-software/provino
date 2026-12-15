@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SerializedTransformConfig, TransformServiceRequest } from '@provino/types'
 import { afterAll, describe, expect, test } from 'provino'
@@ -193,5 +193,141 @@ describe('when the service is gone', () => {
     const { host } = await remoteFor(config)
     const real = await createJestHost(config)
     expect(host.standInFor?.(testFile)?.digest).toBe(real.standInFor?.(testFile)?.digest)
+  })
+})
+
+describe('a service that cannot serve one file', () => {
+  const file = join(fixture, 'src/plain.js')
+  const other = join(fixture, 'src/other.js')
+  function plainConfig(body: string): SerializedTransformConfig {
+    const path = writeTransformer(
+      temp(),
+      'transformer.cjs',
+      `module.exports = { getCacheKey: (s) => 'k:' + s.length, process(source) { ${body} } }`,
+    )
+    return configFor(path, {}, '\\.js$')
+  }
+  const answer = 'return { code: "module.exports = " + source.length }'
+
+  test('a request made under another environment is left to the worker, and the service stays', async () => {
+    const { service } = await remoteFor(plainConfig(answer))
+    const base = {
+      kind: 'transform' as const,
+      service: service.fingerprint,
+      filename: file,
+      source: 'abc',
+      instrument: false,
+      key: 'k:3',
+      mode: 'sync' as const,
+    }
+    expect(service.serve({ ...base, env: 'the-digest-of-another-environment' })).toEqual({
+      kind: 'local',
+    })
+    expect(service.serve({ ...base, kind: 'transform' })).toEqual({ kind: 'done' })
+    const asked = service.serve({
+      kind: 'key',
+      service: service.fingerprint,
+      filename: file,
+      source: 'abc',
+      instrument: false,
+      mode: 'sync',
+      env: 'the-digest-of-another-environment',
+    })
+    expect(asked).toEqual({ kind: 'local' })
+  })
+
+  test("the worker's requests carry the digest of the environment its keys read", async () => {
+    const { host, log } = await remoteFor(plainConfig(answer))
+    const request = requestFor(file, 'abc')
+    host.transform(request, host.cacheKey(request))
+    const sent = log.filter((entry) => entry.kind === 'key' || entry.kind === 'transform')
+    expect(sent.length).toBeGreaterThan(0)
+    for (const entry of sent) expect(typeof (entry as { env?: unknown }).env).toBe('string')
+  })
+
+  test('a reply of local makes that one file here, and the next goes to the service', async () => {
+    const config = plainConfig(answer)
+    const hostedDir = temp()
+    const service = await createHostService(config, { hostedDir })
+    const log: TransformServiceRequest[] = []
+    const real = clientFor(service, log)
+    let refused = false
+    const reasons: string[] = []
+    const stats: HostStats = { loads: 0 }
+    const host = await createRemoteJestHost(config, {
+      client: {
+        request(request) {
+          if (request.kind === 'transform' && !refused) {
+            refused = true
+            log.push(request)
+            return { kind: 'local' }
+          }
+          return real.request(request)
+        },
+      },
+      hostedDir,
+      stats,
+      onUnavailable: (reason) => reasons.push(reason),
+    })
+    const first = requestFor(file, 'abc')
+    expect(host.transform(first, 'k:3').code).toBe('module.exports = 3')
+    expect(stats.loads).toBe(1)
+    const second = requestFor(other, 'abcd')
+    expect(host.transform(second, 'k:4').code).toBe('module.exports = 4')
+    // The service made the second file, and the worker did not load again for it.
+    expect(service.stats.transforms).toBe(1)
+    expect(stats.loads).toBe(1)
+    expect(reasons).toEqual([])
+  })
+
+  test("a hosted entry that cannot be written is the worker's own file, and the service is not given up", async () => {
+    const config = plainConfig(answer)
+    const hostedDir = temp()
+    const service = await createHostService(config, { hostedDir })
+    const reasons: string[] = []
+    const stats: HostStats = { loads: 0 }
+    const host = await createRemoteJestHost(config, {
+      client: clientFor(service),
+      hostedDir,
+      stats,
+      onUnavailable: (reason) => reasons.push(reason),
+    })
+    // A file where the store's shard root should be: nothing can be written under it.
+    writeFileSync(join(hostedDir, 'h'), '')
+    expect(host.transform(requestFor(file, 'abc'), 'k:3').code).toBe('module.exports = 3')
+    expect(stats.loads).toBe(1)
+    expect(reasons).toEqual([])
+    rmSync(join(hostedDir, 'h'))
+    expect(host.transform(requestFor(other, 'abcd'), 'k:4').code).toBe('module.exports = 4')
+    expect(service.stats.transforms).toBe(2)
+    expect(stats.loads).toBe(1)
+    expect(reasons).toEqual([])
+  })
+
+  test('an asynchronous factory is loaded by the worker up front, so a later fallback needs no synchronous load', async () => {
+    const path = writeTransformer(
+      temp(),
+      'async-factory.cjs',
+      `module.exports = { createTransformer: async () => ({ getCacheKey: (s) => 'k:' + s.length, process: () => ({ code: 'module.exports = 5' }) }) }`,
+    )
+    const config = configFor(path, {}, '\\.js$')
+    const hostedDir = temp()
+    const service = await createHostService(config, { hostedDir })
+    const real = clientFor(service)
+    const stats: HostStats = { loads: 0 }
+    const host = await createRemoteJestHost(config, {
+      // The service answers `ready`, then is gone.
+      client: {
+        request: (request) =>
+          request.kind === 'ready'
+            ? real.request(request)
+            : { kind: 'unavailable', reason: 'exited' },
+      },
+      hostedDir,
+      stats,
+    })
+    expect(stats.loads).toBe(1)
+    const request = requestFor(file, 'abc')
+    expect(host.transform(request, host.cacheKey(request)).code).toBe('module.exports = 5')
   })
 })

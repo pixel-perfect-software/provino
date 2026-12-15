@@ -4,13 +4,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { neutralPolicy } from '@provino/policy'
+import { createPipeline, createRemoteJestHost } from '@provino/transform'
 import type {
   SerializedLoaderConfig,
   TransformServiceClient,
   TransformServiceRequest,
 } from '@provino/types'
 import { afterAll, afterEach, describe, expect, test } from 'provino'
-import { createProjectLoader } from './project.ts'
+import { createProjectLoader, pipelineOptions } from './project.ts'
 import { createProjectTransformService } from './transform-service.ts'
 
 const roots: string[] = []
@@ -257,4 +258,95 @@ module.exports.createTransformer = (...args) => {
     expect(Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')).toEqual(before.formatter)
     expect(Error.stackTraceLimit).toBe(before.limit)
   })
+})
+
+describe("the record probe is the worker's pipeline", () => {
+  const instrumenter = {
+    name: 'test-istanbul',
+    instrument: (code: string) => ({ code: `/* instrumented */${code}`, map: null }),
+  }
+  const coverage = { shouldInstrument: () => true, instrumenter }
+
+  /** A worker reads `readFirst` (the way `how` says) through a service, and leaves its records. */
+  async function workerRead(root: string, how: 'import' | 'require', file: string): Promise<void> {
+    const cacheDir = join(root, '.cache')
+    const loaderConfig = config(root, cacheDir)
+    const first = await createProjectTransformService(root, loaderConfig, {
+      hostedDir: cacheDir,
+      priority: [],
+      coverage,
+    })
+    const loader = await createProjectLoader(root, loaderConfig, neutralPolicy.module, {
+      transformClient: { client: inProcess(first) },
+      coverage,
+    })
+    const registry = loader.createFileRegistry(join(root, 'entry.test.js'), { tier: 'registry' })
+    if (how === 'import') await registry.import(file)
+    else registry.require(join(root, 'entry.test.js'))
+  }
+
+  test('a record made through the async path counts too', async () => {
+    const root = writeTree({ ...TREE, 'entry.test.js': "module.exports = require('./leaf')" })
+    const cacheDir = join(root, '.cache')
+    const loaderConfig = config(root, cacheDir)
+    const first = await createProjectTransformService(root, loaderConfig, {
+      hostedDir: cacheDir,
+      priority: [],
+      coverage,
+    })
+    const transform = loaderConfig.transform
+    if (transform === undefined) throw new Error('no transform')
+    const pipeline = createPipeline(
+      pipelineOptions(root, loaderConfig, false, {
+        transformers: await createRemoteJestHost(transform, {
+          client: inProcess(first),
+          hostedDir: cacheDir,
+          cacheDir,
+        }),
+        instrumenter,
+      }),
+    )
+    const leaf = join(root, 'leaf.js')
+    await pipeline.transformAsync({
+      filename: leaf,
+      source: 'module.exports = 2',
+      role: 'source',
+      consumer: 'require',
+      instrument: true,
+    })
+    rmSync(join(cacheDir, 'h'), { recursive: true, force: true })
+    const made = counters().order.length
+    const again = await createProjectTransformService(root, loaderConfig, {
+      hostedDir: cacheDir,
+      priority: [join(root, 'entry.test.js')],
+      coverage,
+    })
+    drain(() => again?.step() ?? false)
+    expect(counters().order.slice(made)).not.toContain('leaf.js')
+  })
+
+  for (const how of ['require', 'import'] as const) {
+    test(`a file the worker has the instrumented record of (read by ${how}) is not made again`, async () => {
+      const root = writeTree({ ...TREE, 'entry.test.js': "module.exports = require('./leaf')" })
+      const cacheDir = join(root, '.cache')
+      await workerRead(
+        root,
+        how,
+        how === 'import' ? join(root, 'leaf.js') : join(root, 'entry.test.js'),
+      )
+      // The hosted entries are gone (pruned) while the pipeline records stay: only the probe can say
+      // the worker has the file, and it is the only thing between the walk and a transformer call.
+      rmSync(join(cacheDir, 'h'), { recursive: true, force: true })
+      // The transformer module is loaded once per process, so what the second service makes is what follows.
+      const made = counters().order.length
+      const again = await createProjectTransformService(root, config(root, cacheDir), {
+        hostedDir: cacheDir,
+        priority: [join(root, 'entry.test.js')],
+        coverage,
+      })
+      drain(() => again?.step() ?? false)
+      // The walk's own roots are made plain, so entry.test.js is made; leaf.js has a record.
+      expect(counters().order.slice(made)).not.toContain('leaf.js')
+    })
+  }
 })
