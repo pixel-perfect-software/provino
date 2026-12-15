@@ -338,6 +338,8 @@ describe('assertMatchesGolden compares as recorded', () => {
       code: 0,
       stdout: '',
       stderr: '',
+      transforms: [],
+      raw: { stdout: '', stderr: '' },
       files: {},
       json: { 'out.json': { testResults } },
       rawJson: () => null,

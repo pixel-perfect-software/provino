@@ -270,10 +270,9 @@ describe('the declared differences from ts-jest, each by its id', () => {
   it('DV265: a mock factory is checked by neither, so one reading a name declared below it runs', async () => {
     const { golden, provino, routes } = await bothSides('hoist-factory-scope')
     assert.deepEqual(routes, DECLARED['hoist-factory-scope'])
-    const { routes: _golden, ...ours } = provino
-    assert.deepEqual(ours, golden)
-    assert.equal(ours.code, 0)
-    assert.deepEqual(ours.tests, [['the factory reads a function declared below it', 'passed']])
+    assert.deepEqual(provino, golden)
+    assert.equal(provino.code, 0)
+    assert.deepEqual(provino.tests, [['the factory reads a function declared below it', 'passed']])
   })
 })
 
