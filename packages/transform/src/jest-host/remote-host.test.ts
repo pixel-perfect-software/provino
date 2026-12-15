@@ -1,0 +1,197 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { SerializedTransformConfig, TransformServiceRequest } from '@provino/types'
+import { afterAll, describe, expect, test } from 'provino'
+import { createJestHost, type HostStats } from './index.ts'
+import { createRemoteJestHost } from './remote-host.ts'
+import { createHostService } from './service.ts'
+import {
+  clientFor,
+  configFor,
+  fixture,
+  requestFor,
+  scratch,
+  testFile,
+  tools,
+  writeTransformer,
+} from './test-remote.ts'
+
+const dirs: { remove(): void }[] = []
+afterAll(() => {
+  for (const dir of dirs) dir.remove()
+})
+function temp(): string {
+  const made = scratch()
+  dirs.push(made)
+  return made.dir
+}
+
+const source = readFileSync(testFile, 'utf8')
+
+async function remoteFor(config: SerializedTransformConfig, log: TransformServiceRequest[] = []) {
+  const hostedDir = temp()
+  const service = await createHostService(config, { hostedDir })
+  const stats: HostStats = { loads: 0 }
+  const host = await createRemoteJestHost(config, {
+    client: clientFor(service, log),
+    hostedDir,
+    stats,
+  })
+  return { host, stats, service, hostedDir, log }
+}
+
+describe('a recognised transformer, through the service', () => {
+  for (const [name, tool] of Object.entries(tools)) {
+    test(`${name}: the hosted source equals the real host's, and the worker loads nothing`, async () => {
+      const config = configFor(tool.module, tool.options)
+      const real = await createJestHost(config)
+      const { host, stats, log } = await remoteFor(config)
+      expect(host.fingerprint).toBe(real.fingerprint)
+      expect(host.handles(testFile)).toBe(true)
+      expect(host.handles(join(fixture, 'node_modules/x/index.ts'))).toBe(false)
+      const request = requestFor(testFile, source)
+      const key = host.cacheKey(request)
+      expect(key).toBe(real.cacheKey(request))
+      expect(host.transform(request, key)).toEqual(real.transform(request, key))
+      expect(stats.loads).toBe(0)
+      // The key was made in the worker: only the transform went to the service.
+      expect(log.map((entry) => entry.kind)).toEqual(['transform'])
+    })
+  }
+
+  test('a second transform of the same file is read from the hosted store: no round trip', async () => {
+    const tool = tools['babel-jest']
+    const { host, log } = await remoteFor(configFor(tool.module, tool.options))
+    const request = requestFor(testFile, source)
+    const key = host.cacheKey(request)
+    host.transform(request, key)
+    host.transform(request, key)
+    expect(log.filter((entry) => entry.kind === 'transform')).toHaveLength(1)
+  })
+
+  test('the async form goes to the service in async mode', async () => {
+    const tool = tools['babel-jest']
+    const { host, log } = await remoteFor(configFor(tool.module, tool.options))
+    const request = requestFor(testFile, source)
+    const key = await host.cacheKeyAsync(request)
+    const hosted = await host.transformAsync(request, key)
+    expect(hosted.code).toContain('_getJestObj')
+    expect(log.at(-1)).toMatchObject({ kind: 'transform', mode: 'async' })
+  })
+})
+
+describe('an unknown transformer, through the service', () => {
+  const file = join(fixture, 'src/plain.js')
+  function config(body: string, extra = '') {
+    const path = writeTransformer(
+      temp(),
+      'transformer.cjs',
+      `${extra}\nmodule.exports = { getCacheKey: (s) => 'k:' + s.length, process(source) { ${body} } }`,
+    )
+    return configFor(path, {}, '\\.js$')
+  }
+
+  test("its key is the service's, one request each, and the worker loads nothing", async () => {
+    const { host, stats, log } = await remoteFor(
+      config('return { code: "module.exports = " + source.length }'),
+    )
+    const request = requestFor(file, 'abc')
+    expect(host.cacheKey(request)).toBe('k:3')
+    expect(host.transform(request, 'k:3').code).toBe('module.exports = 3')
+    expect(log.map((entry) => entry.kind)).toEqual(['ready', 'key', 'transform'])
+    expect(stats.loads).toBe(0)
+  })
+
+  test('a load error rejects the host with the same code and text', async () => {
+    const missing = `${temp()}/missing.cjs`
+    const bad = configFor(missing, {}, '\\.js$')
+    const real = await createJestHost(bad).catch((error: Error) => error)
+    const remote = await remoteFor(bad).catch((error: Error) => error)
+    expect(remote).toBeInstanceOf(Error)
+    expect(real).toBeInstanceOf(Error)
+    expect((remote as Error & { code: string }).code).toBe((real as Error & { code: string }).code)
+    expect((remote as Error).message.replace(/\n[\s\S]*/, '')).toContain(
+      'could not load the transformer',
+    )
+  })
+
+  test('envDelta of the load is replayed in the worker', async () => {
+    delete process.env.PROVINO_REMOTE_LOAD
+    try {
+      const { host } = await remoteFor(
+        config('return { code: "" }', "process.env.PROVINO_REMOTE_LOAD = 'x'"),
+      )
+      expect(host.handles(file)).toBe(true)
+      expect(process.env.PROVINO_REMOTE_LOAD).toBe('x')
+    } finally {
+      delete process.env.PROVINO_REMOTE_LOAD
+    }
+  })
+
+  test('a throw is rethrown with its class and message, or as the string', async () => {
+    const error = await remoteFor(config("const e = new TypeError('boom'); throw e"))
+    expect(() => error.host.transform(requestFor(file, 'a'), null)).toThrow(TypeError)
+    try {
+      error.host.transform(requestFor(file, 'a'), null)
+    } catch (caught) {
+      expect((caught as Error).name).toBe('TypeError')
+      expect((caught as Error).message).toBe('boom')
+    }
+    const text = await remoteFor(config("throw 'just text'"))
+    let thrown: unknown
+    try {
+      text.host.transform(requestFor(file, 'a'), null)
+    } catch (caught) {
+      thrown = caught
+    }
+    expect(thrown).toBe('just text')
+  })
+
+  test('a demoted rule runs in the worker: the host loads the transformer there', async () => {
+    const { host, stats } = await remoteFor(
+      config('Error.prepareStackTrace = (e) => String(e); return { code: "module.exports = 7" }'),
+    )
+    const before = Error.prepareStackTrace
+    try {
+      const request = requestFor(file, 'a')
+      const key = host.cacheKey(request)
+      expect(host.transform(request, key).code).toBe('module.exports = 7')
+      expect(stats.loads).toBe(1)
+    } finally {
+      Error.prepareStackTrace = before
+    }
+  })
+})
+
+describe('when the service is gone', () => {
+  test('the host loads the transformer itself, once, and goes on', async () => {
+    const tool = tools['babel-jest']
+    const hostedDir = temp()
+    const stats: HostStats = { loads: 0 }
+    const unavailable = {
+      request: () => ({ kind: 'unavailable' as const, reason: 'exited' }),
+    }
+    const reasons: string[] = []
+    const host = await createRemoteJestHost(configFor(tool.module, tool.options), {
+      client: unavailable,
+      hostedDir,
+      stats,
+      onUnavailable: (reason) => reasons.push(reason),
+    })
+    const request = requestFor(testFile, source)
+    const key = host.cacheKey(request)
+    const real = await createJestHost(configFor(tool.module, tool.options))
+    expect(host.transform(request, key)).toEqual(real.transform(request, key))
+    expect(host.transform(requestFor(testFile, `${source}\n`), key).code).toContain('_getJestObj')
+    expect(stats.loads).toBe(1)
+    expect(reasons).toEqual(['exited'])
+  })
+
+  test('a stand-in answer stays local', async () => {
+    const tool = tools['ts-jest']
+    const config = configFor(tool.module, tool.options)
+    const { host } = await remoteFor(config)
+    const real = await createJestHost(config)
+    expect(host.standInFor?.(testFile)?.digest).toBe(real.standInFor?.(testFile)?.digest)
+  })
+})

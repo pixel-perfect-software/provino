@@ -1,0 +1,285 @@
+// The worker's side of the transform service: a `JestHost` that makes keys itself where it can (a
+// recognised transformer's key needs no load) and asks the service to run the transformer, reading
+// the result from the hosted store. It loads no transformer and calls none, unless the service says
+// to (`run-here`) or is gone (`unavailable`): the host then does what `createJestHost` does, once,
+// through `wrapLoad`, for the rest of the run.
+import type {
+  JestTransformer,
+  SerializedTransformConfig,
+  TransformRequest,
+  TransformServiceClient,
+  TransformServiceMode,
+  TransformServiceReply,
+  TransformServiceRequest,
+} from '@provino/types'
+import { createHostedStore, type HostedEntry, hostedKey } from '../cache/hosted-store.ts'
+import { TransformError } from '../errors.ts'
+import { applyEnvDelta } from './effects.ts'
+import {
+  type AssembledHost,
+  assembleJestHost,
+  type CreateJestHostOptions,
+  type HostedSource,
+  type JestHost,
+  loadUnknownRules,
+} from './host.ts'
+import { createKeyer, type KeyedRule } from './keyer.ts'
+
+/** @internal */
+export interface RemoteJestHostOptions extends Pick<CreateJestHostOptions, 'wrapLoad' | 'stats'> {
+  readonly client: TransformServiceClient
+  /** The transform cache's directory, where the service puts what it made. */
+  readonly hostedDir: string
+  readonly cacheDir?: string | false
+  /** Called once, with the reason, when the service is gone and the host has taken over. */
+  readonly onUnavailable?: (reason: string) => void
+}
+
+const ERROR_CLASSES: Readonly<Record<string, ErrorConstructor>> = {
+  Error,
+  TypeError,
+  RangeError,
+  SyntaxError,
+  ReferenceError,
+  EvalError,
+  URIError,
+}
+
+/** What the transformer threw, as it threw it: its class where it is a built-in one, its name else. */
+function rethrown(reply: Extract<TransformServiceReply, { kind: 'threw' }>): unknown {
+  if (!reply.isError) return reply.message
+  const name = reply.name ?? 'Error'
+  const made = new (ERROR_CLASSES[name] ?? Error)(reply.message)
+  made.name = name
+  return made
+}
+
+function protocolError(reply: TransformServiceReply): Error {
+  return new Error(
+    `the transform service answered ${reply.kind} to a request that has no such reply`,
+  )
+}
+
+function isPromise(value: unknown): value is Promise<unknown> {
+  return typeof value === 'object' && value !== null && 'then' in value
+}
+
+function hostedSource(entry: HostedEntry, rule: KeyedRule): HostedSource {
+  return {
+    code: entry.code,
+    map: entry.map,
+    transformerCacheKey: entry.transformerCacheKey,
+    canInstrument: entry.canInstrument,
+    checksMockFactories: rule.checksMockFactories,
+  }
+}
+
+/**
+ * Makes the remote host for `config.rules`. When the setup has an unknown transformer it asks the
+ * service for `ready` first: a load error rejects with the code and text `createJestHost` gives,
+ * and what the loads wrote to `process.env` is replayed here.
+ * @internal
+ */
+export async function createRemoteJestHost(
+  config: SerializedTransformConfig,
+  options: RemoteJestHostOptions,
+): Promise<JestHost> {
+  const { client } = options
+  const keyer = createKeyer(config, { cacheDir: options.cacheDir })
+  keyer.replayLoadEffects()
+  const store = createHostedStore(options.hostedDir)
+  const loaded = new Map<number, JestTransformer>()
+  const service = keyer.fingerprint
+  const demoted = new Set<number>()
+  let gone = false
+  let local: AssembledHost | null = null
+
+  function localHost(): JestHost {
+    local ??= assembleJestHost(keyer, loaded, options)
+    return local.host
+  }
+
+  function markGone(reason: string): void {
+    if (gone) return
+    gone = true
+    options.onUnavailable?.(reason)
+  }
+
+  /** Whether a rule's files are the worker's own to transform now. */
+  function isLocal(rule: KeyedRule): boolean {
+    return gone || demoted.has(rule.index)
+  }
+
+  function pick(request: TransformRequest): KeyedRule {
+    const found = keyer.match(request.filename)
+    if (found === null) {
+      throw new TransformError(
+        'TRANSFORM_UNSUPPORTED_FILE',
+        `no Jest transformer handles ${request.filename}`,
+      )
+    }
+    return found.rule
+  }
+
+  /** A reply that is a failure, thrown as the transformer's host throws it. */
+  function raise(reply: TransformServiceReply): never {
+    if (reply.kind === 'threw') throw rethrown(reply)
+    if (reply.kind === 'error') throw new TransformError(reply.code, reply.message)
+    throw protocolError(reply)
+  }
+
+  /**
+   * What a reply that sends the call to the worker means: `run-here` demotes the rule,
+   * `unavailable` ends the service. Returns `true` when the call goes local.
+   */
+  function goesLocal(reply: TransformServiceReply, rule: KeyedRule): boolean {
+    if (reply.kind === 'run-here') {
+      demoted.add(rule.index)
+      return true
+    }
+    if (reply.kind === 'unavailable') {
+      markGone(reply.reason)
+      return true
+    }
+    return false
+  }
+
+  function ask(request: TransformServiceRequest): TransformServiceReply {
+    const reply = client.request(request)
+    if (isPromise(reply)) {
+      throw new Error('the transform service client answered a synchronous call with a promise')
+    }
+    return reply
+  }
+
+  function keyRequest(
+    request: TransformRequest,
+    mode: TransformServiceMode,
+  ): TransformServiceRequest {
+    return {
+      kind: 'key',
+      service,
+      filename: request.filename,
+      source: request.source,
+      instrument: request.instrument,
+      mode,
+    }
+  }
+
+  function transformRequest(
+    request: TransformRequest,
+    key: string | null,
+    mode: TransformServiceMode,
+  ): TransformServiceRequest {
+    return {
+      kind: 'transform',
+      service,
+      filename: request.filename,
+      source: request.source,
+      instrument: request.instrument,
+      key,
+      mode,
+    }
+  }
+
+  function entryKeyOf(request: TransformRequest, key: string | null, mode: TransformServiceMode) {
+    return hostedKey({
+      fingerprint: service,
+      filename: request.filename,
+      transformerKey: key,
+      source: request.source,
+      instrument: request.instrument,
+      mode,
+    })
+  }
+
+  /** The hosted result for a `done` reply; a missing entry means the service is not to be trusted. */
+  function read(entryKey: string, rule: KeyedRule): HostedSource | null {
+    const entry = store.get(entryKey)
+    if (entry !== undefined) return hostedSource(entry, rule)
+    markGone('a transformed file was not in the hosted store')
+    return null
+  }
+
+  if (keyer.rules.some((rule) => rule.recognised === null)) {
+    const reply = ask({ kind: 'ready', service })
+    if (reply.kind === 'ready') {
+      for (const load of reply.loads) {
+        if (!load.ok) throw new TransformError(load.code, load.message)
+      }
+      applyEnvDelta(reply.envDelta)
+    } else if (reply.kind === 'unavailable') {
+      // Load as a worker without a service does, then go on locally.
+      markGone(reply.reason)
+      for (const load of await loadUnknownRules(keyer, loaded, options.stats)) {
+        if (!load.ok) throw load.error
+      }
+    } else {
+      raise(reply)
+    }
+  }
+
+  return {
+    handles: (filename) => keyer.match(filename) !== null,
+    fingerprint: keyer.fingerprint,
+    hoistedMarkers: keyer.hoistedMarkers,
+    standInFor: (filename) => keyer.standInFor(filename),
+    forget() {
+      keyer.forget()
+    },
+    cacheKey(request) {
+      const rule = pick(request)
+      const own = keyer.ownKey(rule, request)
+      if (own !== null) return own
+      if (!isLocal(rule)) {
+        const reply = ask(keyRequest(request, 'sync'))
+        if (reply.kind === 'key') return reply.key
+        if (!goesLocal(reply, rule)) raise(reply)
+      }
+      return localHost().cacheKey(request)
+    },
+    async cacheKeyAsync(request) {
+      const rule = pick(request)
+      const own = keyer.ownKey(rule, request)
+      if (own !== null) return own
+      if (!isLocal(rule)) {
+        const reply = await client.request(keyRequest(request, 'async'))
+        if (reply.kind === 'key') return reply.key
+        if (!goesLocal(reply, rule)) raise(reply)
+      }
+      return await localHost().cacheKeyAsync(request)
+    },
+    transform(request, key) {
+      const rule = pick(request)
+      if (!isLocal(rule)) {
+        const entryKey = entryKeyOf(request, key, 'sync')
+        const hit = store.get(entryKey)
+        if (hit !== undefined) return hostedSource(hit, rule)
+        const reply = ask(transformRequest(request, key, 'sync'))
+        if (reply.kind === 'done') {
+          const read_ = read(entryKey, rule)
+          if (read_ !== null) return read_
+        } else if (!goesLocal(reply, rule)) {
+          raise(reply)
+        }
+      }
+      return localHost().transform(request, key)
+    },
+    async transformAsync(request, key) {
+      const rule = pick(request)
+      if (!isLocal(rule)) {
+        const entryKey = entryKeyOf(request, key, 'async')
+        const hit = store.get(entryKey)
+        if (hit !== undefined) return hostedSource(hit, rule)
+        const reply = await client.request(transformRequest(request, key, 'async'))
+        if (reply.kind === 'done') {
+          const read_ = read(entryKey, rule)
+          if (read_ !== null) return read_
+        } else if (!goesLocal(reply, rule)) {
+          raise(reply)
+        }
+      }
+      return await localHost().transformAsync(request, key)
+    },
+  }
+}

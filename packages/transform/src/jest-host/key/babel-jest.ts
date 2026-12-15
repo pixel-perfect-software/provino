@@ -57,4 +57,14 @@ export const babelJestRecipe: TransformerRecipe = {
     { from: [30, 5, 0], below: [30, 5, 3] },
   ],
   base,
+  // @babel/core 7.29.7, `lib/errors/rewrite-stack-trace.js` L60-91 (`setupPrepareStackTrace`, run at
+  // the first `beginHiddenCallStack` call, i.e. the first transform): it keeps the formatter that
+  // was there (L63-64) and returns `prepareStackTrace(err, newTrace)` (L89), where `newTrace` drops
+  // only the frames between Babel's own START_HIDING and STOP_HIDING markers (L71-87); an error
+  // with no marker is passed on whole (L81-83). So an error thrown in a test, which crosses no
+  // Babel frame, formats as it did before the write.
+  transformWrites: {
+    reason:
+      "@babel/core's rewrite-stack-trace wraps the formatter that was there and drops only its own frames",
+  },
 }
