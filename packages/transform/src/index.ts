@@ -37,4 +37,9 @@ export { readTsJestMode } from './jest-host/stand-in/index.ts'
 export type { ModuleRunnerOutput } from './module-runner.ts'
 export { toModuleRunner, usesModuleRunnerForm } from './module-runner.ts'
 export type { CreatePipeline, PipelineJsxOptions, PipelineOptions } from './pipeline.ts'
-export { createPipeline, isPipelineFile, transformCodeIdentity } from './pipeline.ts'
+export {
+  createHostedRecordProbe,
+  createPipeline,
+  isPipelineFile,
+  transformCodeIdentity,
+} from './pipeline.ts'

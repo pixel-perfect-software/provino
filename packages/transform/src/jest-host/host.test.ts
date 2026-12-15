@@ -28,13 +28,16 @@ const fixture = fileURLToPath(new URL('../../fixtures/jest-host/', import.meta.u
 )
 const testFile = join(fixture, 'src/greeter.test.ts')
 // Scratch files go here: git-ignored, and skipped by the boundaries scan (which lists the rest of
-// the fixture, so a test never writes there).
+// the fixture, so a test never writes there). Other test files (`warm-load.test.ts`, the
+// stand-in's) keep their own directories under it while this file runs, so only what this file
+// made is removed: removing `work` itself took a sibling's project away mid-test, and a cache write
+// that fails is silent, so its second run missed the cache.
 const work = join(fixture, '.work')
 const source = readFileSync(testFile, 'utf8')
 
 const temps: string[] = []
 afterAll(() => {
-  for (const dir of [...temps, work]) rmSync(dir, { recursive: true, force: true })
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true })
 })
 
 function projectConfig(rootDir: string): Record<string, JsonValue> {

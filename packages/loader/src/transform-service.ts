@@ -4,8 +4,10 @@
 // is always answered before the next piece of prefetch work.
 import { readFileSync } from 'node:fs'
 import {
+  createHostedRecordProbe,
   createHostedStore,
   createHostService,
+  createRemoteJestHost,
   type HostedStore,
   type HostService,
   hostedKey,
@@ -144,13 +146,35 @@ export async function createProjectTransformService(
 ): Promise<ProjectTransformService | null> {
   const transform = config.transform
   if (transform === undefined || transform.rules.length === 0) return null
-  const { resolver } = await buildProjectResolver(root, config)
+  const { resolver, tsconfig } = await buildProjectResolver(root, config)
   const core: HostService = await createHostService(transform, {
     hostedDir: options.hostedDir,
     cacheDir: config.cacheDir ?? false,
   })
   const store: HostedStore = createHostedStore(options.hostedDir)
   const fingerprint = core.fingerprint
+  // A file a worker already has the pipeline record of is never asked for: with the hosted entries
+  // pruned beside a surviving record, transforming it here would load a transformer on a warm run.
+  // The probe is built like the worker's pipeline (same options, the host's own keys), so its keys
+  // are the worker's.
+  const probe =
+    config.cacheDir === undefined
+      ? undefined
+      : createHostedRecordProbe({
+          root,
+          typescript: config.typescript,
+          tsconfig,
+          hoist: config.hoist,
+          runnerForm: true,
+          ...(config.define === undefined ? {} : { define: config.define }),
+          cache: { dir: config.cacheDir },
+          ...(config.codeIdentity === undefined ? {} : { codeIdentity: config.codeIdentity }),
+          transformers: await createRemoteJestHost(transform, {
+            client: { request: (request) => core.serve(request) ?? { kind: 'done' } },
+            hostedDir: options.hostedDir,
+            cacheDir: config.cacheDir,
+          }),
+        })
   const heap = new Heap()
   const best = new Map<string, { queue: number; depth: number }>()
   const processed = new Set<string>()
@@ -224,6 +248,9 @@ export async function createProjectTransformService(
       mode: 'sync',
     })
     if (asked === null || isPromise(asked) || asked.kind !== 'key') return
+    if (probe?.({ filename: file, source, consumer: 'require', instrument }, asked.key) === true) {
+      return
+    }
     const ran = core.stats.transforms
     const reply = core.serve({
       kind: 'transform',

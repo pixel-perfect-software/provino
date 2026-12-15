@@ -199,6 +199,44 @@ export function transformCodeIdentity(): string {
  * Creates the transform pipeline.
  * @public
  */
+/** The entry key of a hosted file in a pipeline with this fingerprint. */
+function pipelineHostedKey(
+  fingerprint: string,
+  request: TransformRequest,
+  transformerKey: string | null,
+  mode: 'sync' | 'async',
+): string {
+  return hashParts([
+    fingerprint,
+    request.filename,
+    request.role,
+    request.instrument ? 'instrument' : 'plain',
+    mode,
+    transformerKey === null ? 'content' : 'transformer',
+    transformerKey ?? request.source,
+  ])
+}
+
+/**
+ * Asks whether a pipeline made like `options` has the record of a hosted file, in any role,
+ * without transforming anything: the transform service skips such a file, since no worker will ask
+ * for it.
+ * @internal
+ */
+export function createHostedRecordProbe(
+  options: PipelineOptions & { readonly cache: { readonly dir: string } },
+): (request: Omit<TransformRequest, 'role'>, transformerKey: string | null) => boolean {
+  const { fingerprint } = createPipeline(options)
+  const cache = createTransformCache(options.cache.dir)
+  const roles = ['source', 'test', 'setup', 'dependency'] as const
+  return (request, transformerKey) =>
+    roles.some(
+      (role) =>
+        cache.get(pipelineHostedKey(fingerprint, { ...request, role }, transformerKey, 'sync')) !==
+        undefined,
+    )
+}
+
 export const createPipeline: CreatePipeline = (options) => {
   if (options.typescript !== 'oxc' && options.typescript !== 'blank') {
     throw new TransformError(
@@ -296,15 +334,7 @@ export const createPipeline: CreatePipeline = (options) => {
     transformerKey: string | null,
     mode: 'sync' | 'async',
   ): string {
-    return hashParts([
-      fingerprint,
-      request.filename,
-      request.role,
-      request.instrument ? 'instrument' : 'plain',
-      mode,
-      transformerKey === null ? 'content' : 'transformer',
-      transformerKey ?? request.source,
-    ])
+    return pipelineHostedKey(fingerprint, request, transformerKey, mode)
   }
 
   /**
