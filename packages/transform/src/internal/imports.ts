@@ -237,3 +237,18 @@ export function moduleFacts(
         : false,
   }
 }
+
+/**
+ * The specifiers `code` imports or requires with a literal, in source order, once each: what the
+ * prefetch walk follows from a transformer's output (a CommonJS file, or an ES module an async
+ * path produced). A file that does not parse has none.
+ */
+export function scanRequires(filename: string, code: string): string[] {
+  try {
+    const lang = /\.[cm]?[jt]sx$/.test(filename) ? 'jsx' : 'js'
+    const facts = moduleFacts(filename, code, lang, 'unambiguous')
+    return [...new Set(facts.imports.map((entry) => entry.specifier))]
+  } catch {
+    return []
+  }
+}

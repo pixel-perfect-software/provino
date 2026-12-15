@@ -17,6 +17,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { compactV8Packs } from '../v8cache/pack.ts'
+import { HOSTED_SHARD } from './hosted-store.ts'
 import { WRITTEN_NAME, writeCacheTag } from './store.ts'
 
 /** The file that holds the lockfile hash the directory was filled under. */
@@ -149,9 +150,20 @@ export function pruneCache(dir: string, maxBytes: number = DEFAULT_CACHE_MAX_BYT
   const now = Date.now()
   let bytes = 0
   try {
+    // Entries sit one level down (`<2 hex>/<key>`), the hosted ones two (`h/<2 hex>/<key>`).
+    const shards: string[] = []
     for (const shard of readdirSync(dir, { withFileTypes: true })) {
       if (!shard.isDirectory()) continue
       const shardPath = join(dir, shard.name)
+      if (shard.name === HOSTED_SHARD) {
+        for (const inner of readdirSync(shardPath, { withFileTypes: true })) {
+          if (inner.isDirectory()) shards.push(join(shardPath, inner.name))
+        }
+      } else {
+        shards.push(shardPath)
+      }
+    }
+    for (const shardPath of shards) {
       for (const name of readdirSync(shardPath)) {
         const path = join(shardPath, name)
         try {
