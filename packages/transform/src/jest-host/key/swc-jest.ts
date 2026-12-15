@@ -7,35 +7,26 @@
 // (`build/index.js` L55-60, L89). `SWC_ENV` is swc's own default `envName` (`@swc/types` L337).
 import { join, resolve } from 'node:path'
 import type { TransformRequest } from '@provino/types'
-import { stableJson } from '../../cache/fingerprint.ts'
-import {
-  createInputList,
-  type Declined,
-  declined,
-  envParts,
-  isDeclined,
-  type KeyContext,
-} from './context.ts'
+import { type Declined, declined, envParts, isDeclined, type KeyContext } from './context.ts'
 import {
   asRecord,
+  fileHead,
   type KeyBase,
   type RecipeInput,
-  recordTransformer,
+  rootDirOf,
+  startInputs,
   type TransformerRecipe,
 } from './recipe.ts'
 import { createSwcrcChain, inspectSwcFile, inspectSwcOptions } from './swcrc.ts'
 
 function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
-  const { rule, config, configString, pkg } = input
+  const { rule, config, pkg } = input
   const options = asRecord(rule.options) ?? {}
   const core = ctx.packageNamed('@swc/core', pkg.dir)
   if (core === null) return declined('@swc/core cannot be found')
-  const inputs = createInputList(ctx)
-  recordTransformer(inputs, input, ctx)
-  inputs.value('@swc/core', core.version)
-  inputs.value('options', stableJson(rule.options))
-  inputs.value('config', configString)
-  inputs.value('rootDir', typeof config.rootDir === 'string' ? config.rootDir : ctx.cwd)
+  const inputs = startInputs(input, ctx, rootDirOf(config, ctx.cwd), {
+    before: [['@swc/core', core.version]],
+  })
   inputs.value('cwd', ctx.cwd)
   inputs.value('node', ctx.nodeVersion)
   for (const name of ['NODE_ENV', 'BABEL_ENV', 'SWC_ENV']) inputs.env(name)
@@ -72,13 +63,7 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
       }
       const chain = swcrc(resolve(request.filename, '..'))
       if (isDeclined(chain)) return chain
-      return [
-        request.filename,
-        request.source,
-        request.instrument ? 'instrument' : 'plain',
-        chain.digest,
-        ...envParts(ctx, chain.envNames),
-      ]
+      return [...fileHead(request), chain.digest, ...envParts(ctx, chain.envNames)]
     },
   }
 }

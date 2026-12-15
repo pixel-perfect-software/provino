@@ -4,7 +4,7 @@
 // `ts.findConfigFile(rootDir)` upward, then `parseJsonConfigFileContent` over the chain L319-325.
 import { dirname, join, resolve } from 'node:path'
 import { readExtendsChain } from '../../internal/tsconfig.ts'
-import { type Declined, declined, type InputList, type KeyContext } from './context.ts'
+import { ancestors, type Declined, declined, type InputList, type KeyContext } from './context.ts'
 
 export interface TsconfigInfo {
   /** The config ts-jest loads, or `null` when there is none (a project with no `tsconfig.json`). */
@@ -133,10 +133,10 @@ export function mergeInlineOptions(
  * was looked at is recorded, so a config appearing nearer changes the key.
  */
 export function findTsconfig(ctx: KeyContext, startDir: string, inputs: InputList): string | null {
-  for (let dir = startDir; ; dir = dirname(dir)) {
+  for (const dir of ancestors(startDir)) {
     const candidate = join(dir, 'tsconfig.json')
     if (ctx.exists(candidate)) return candidate
     inputs.value(`no-tsconfig:${candidate}`, 'absent')
-    if (dirname(dir) === dir) return null
   }
+  return null
 }

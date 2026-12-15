@@ -11,6 +11,7 @@ import {
   manifestPart,
 } from './browserslist.ts'
 import {
+  ancestors,
   createInputList,
   type Declined,
   declined,
@@ -22,6 +23,7 @@ import {
 } from './context.ts'
 import {
   insideNodeModules,
+  isScriptFile,
   recordBabelItem,
   recordResolved,
   resolveBabelExtends,
@@ -76,10 +78,6 @@ export function babelDiscovery(
   const cwd = resolve(ctx.cwd, typeof options?.cwd === 'string' ? options.cwd : config.cwd)
   const root = resolve(cwd, typeof options?.root === 'string' ? options.root : config.rootDir)
   return { options, cwd, root }
-}
-
-function isJsConfig(path: string): boolean {
-  return /\.[cm]?[jt]s$/.test(path)
 }
 
 function recordNamed(
@@ -150,7 +148,7 @@ function recordConfigFile(
   seen: Set<string>,
 ): Declined | null {
   if (seen.has(path)) return null
-  if (isJsConfig(path)) return scanJsConfig(ctx, path, inputs, seen)
+  if (isScriptFile(path)) return scanJsConfig(ctx, path, inputs, seen)
   seen.add(path)
   const text = inputs.file(path)
   if (text === null || basename(path) === '.babelignore') return null
@@ -213,14 +211,8 @@ export function recordBabelBase(
       return declined(`the configFile ${configFile} cannot be resolved from ${cwd}`)
     files.push(resolved)
   } else {
-    const directories = [root]
-    if (rootMode === 'upward' || rootMode === 'upward-optional') {
-      for (let directory = root; dirname(directory) !== directory; ) {
-        directory = dirname(directory)
-        directories.push(directory)
-      }
-    }
-    for (const directory of directories) {
+    const upward = rootMode === 'upward' || rootMode === 'upward-optional'
+    for (const directory of upward ? ancestors(root) : [root]) {
       for (const name of ROOT_CONFIG_NAMES) files.push(join(directory, name))
     }
   }
@@ -284,12 +276,11 @@ export function createBabelFileKeyer(
     const known = packageRoots.get(directory)
     if (known !== undefined) return known
     let found: string | null = null
-    for (let dir = directory; ; dir = dirname(dir)) {
+    for (const dir of ancestors(directory)) {
       if (ctx.exists(join(dir, 'package.json'))) {
         found = dir
         break
       }
-      if (dirname(dir) === dir) break
     }
     packageRoots.set(directory, found)
     return found
@@ -303,9 +294,9 @@ export function createBabelFileKeyer(
       if (isDeclined(relative)) return relative
       parts.push(relative)
       const names = new Set<string>()
-      for (let dir = directory; ; dir = dirname(dir)) {
+      for (const dir of ancestors(directory)) {
         for (const name of envByDirectory.get(dir) ?? []) names.add(name)
-        if (dir === stop || dirname(dir) === dir) break
+        if (dir === stop) break
       }
       parts.push(...envParts(ctx, [...names].sort()))
     }

@@ -17,6 +17,7 @@ import { hashParts } from '../../cache/fingerprint.ts'
 import type { ImportStore } from '../../cache/import-store.ts'
 import { parseSync } from '../../internal/parse-sync.ts'
 import { type Declined, declined, type KeyContext } from './context.ts'
+import { specifierOf } from './js-config-scan.ts'
 import type { TsconfigInfo } from './tsconfig-chain.ts'
 
 const SUFFIXES = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs', '.json']
@@ -51,7 +52,8 @@ interface GraphStats {
 
 export interface ImportGraph {
   /** The digest of `entry` and everything it imports, or a decline. */
-  digest(entry: string): string | Declined
+  /** `source` is the entry's text when the caller already has it, so it isn't read again. */
+  digest(entry: string, source?: string): string | Declined
   readonly stats: GraphStats
 }
 
@@ -78,6 +80,9 @@ export function scanSpecifiers(filename: string, text: string): string[] {
     }
     return [...found]
   }
+  const add = (specifier: string | null): void => {
+    if (specifier !== null) found.add(specifier)
+  }
   walk(parsed.program, {
     enter(node) {
       switch (node.type) {
@@ -89,38 +94,19 @@ export function scanSpecifiers(filename: string, text: string): string[] {
           if (node.source !== null) found.add(node.source.value)
           return
         case 'ImportExpression':
-          if (node.source.type === 'Literal' && typeof node.source.value === 'string') {
-            found.add(node.source.value)
+        case 'TSImportType':
+          add(specifierOf(node.source))
+          return
+        case 'CallExpression':
+          if (node.callee.type === 'Identifier' && node.callee.name === 'require') {
+            add(specifierOf(node.arguments[0]))
           }
           return
-        case 'CallExpression': {
-          const [argument] = node.arguments
-          if (
-            node.callee.type === 'Identifier' &&
-            node.callee.name === 'require' &&
-            argument?.type === 'Literal' &&
-            typeof argument.value === 'string'
-          ) {
-            found.add(argument.value)
-          }
-          return
-        }
         case 'TSImportEqualsDeclaration': {
           const reference = node.moduleReference
-          if (
-            reference.type === 'TSExternalModuleReference' &&
-            reference.expression.type === 'Literal' &&
-            typeof reference.expression.value === 'string'
-          ) {
-            found.add(reference.expression.value)
-          }
+          if (reference.type === 'TSExternalModuleReference') add(specifierOf(reference.expression))
           return
         }
-        case 'TSImportType':
-          if (node.source.type === 'Literal' && typeof node.source.value === 'string') {
-            found.add(node.source.value)
-          }
-          return
       }
     },
   })
@@ -144,6 +130,28 @@ function matchPattern(pattern: string, specifier: string): string | null {
     : null
 }
 
+/** The most content hashes whose specifiers are remembered at once (the oldest go first). */
+const SPECIFIER_MEMO_LIMIT = 20_000
+
+/**
+ * What `scanSpecifiers` found, by content hash: it depends on the text alone, so it outlives a
+ * graph (and `forget`, which only drops what reads the file system).
+ */
+const specifiersByHash = new Map<string, readonly string[]>()
+
+function rememberSpecifiers(hash: string, specifiers: readonly string[]): void {
+  if (specifiersByHash.size >= SPECIFIER_MEMO_LIMIT) {
+    const oldest = specifiersByHash.keys().next()
+    if (!oldest.done) specifiersByHash.delete(oldest.value)
+  }
+  specifiersByHash.set(hash, specifiers)
+}
+
+/** Empties the content-hash memo, for a test that counts parses. @internal */
+export function resetSpecifierMemo(): void {
+  specifiersByHash.clear()
+}
+
 export function createImportGraph(options: {
   readonly ctx: KeyContext
   readonly store: ImportStore | null
@@ -151,7 +159,7 @@ export function createImportGraph(options: {
 }): ImportGraph {
   const { ctx, store, tsconfig } = options
   const stats: GraphStats = { parses: 0 }
-  const specifiersByHash = new Map<string, readonly string[]>()
+  const seeded = new Map<string, string>()
   const nodes = new Map<string, Node>()
   const done = new Map<string, string>()
   const compilerOptions = tsconfig?.compilerOptions ?? {}
@@ -195,10 +203,12 @@ export function createImportGraph(options: {
     const extension = extname(base)
     const stem = extension === '' ? base : base.slice(0, -extension.length)
     const out = new Set<string>([base, ...(SWAPS[extension] ?? []).map((swap) => stem + swap)])
+    // A directory's `index` files can only exist when the directory does.
+    const isDirectory = ctx.exists(base)
     for (const suffix of suffixes) {
       for (const ending of SUFFIXES) {
         out.add(base + suffix + ending)
-        out.add(join(base, `index${suffix}${ending}`))
+        if (isDirectory) out.add(join(base, `index${suffix}${ending}`))
       }
     }
     for (const target of manifestTargets(base)) {
@@ -271,14 +281,14 @@ export function createImportGraph(options: {
       found = scanSpecifiers(path, text)
       store?.set(hash, found)
     }
-    specifiersByHash.set(hash, found)
+    rememberSpecifiers(hash, found)
     return found
   }
 
   function load(path: string): Node {
     const known = nodes.get(path)
     if (known !== undefined) return known
-    const text = ctx.readText(path)
+    const text = seeded.get(path) ?? ctx.readText(path)
     let node: Node
     if (text === null) node = { hash: 'missing', edges: [], extra: [], declined: null }
     else {
@@ -300,7 +310,7 @@ export function createImportGraph(options: {
     return node
   }
 
-  function digest(entry: string): string | Declined {
+  function digest(entry: string, source?: string): string | Declined {
     if (compilerOptions.rootDirs !== undefined) {
       return declined('the tsconfig sets rootDirs, which changes how imports resolve')
     }
@@ -309,6 +319,7 @@ export function createImportGraph(options: {
     }
     const known = done.get(entry)
     if (known !== undefined) return known
+    if (source !== undefined && !nodes.has(entry)) seeded.set(entry, source)
     const index = new Map<string, number>()
     const low = new Map<string, number>()
     const onStack = new Set<string>()

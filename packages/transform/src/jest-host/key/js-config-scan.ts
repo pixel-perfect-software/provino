@@ -29,8 +29,30 @@ export function resolveLocalFile(ctx: KeyContext, base: string): string | null {
   return candidates.find((candidate) => ctx.readText(candidate) !== null) ?? null
 }
 
-function isScript(path: string): boolean {
+/** Whether `path` names a script a config scan reads (`.js`, `.cjs`, `.mjs`, `.ts`, `.cts`, `.mts`, `.jsx`, `.tsx`). */
+export function isScriptFile(path: string): boolean {
   return SCRIPT_EXTENSIONS.some((extension) => path.endsWith(extension))
+}
+
+/** The specifier a module reference names when it is a string literal; `null` for anything else. */
+export function specifierOf(node: { readonly type: string } | null | undefined): string | null {
+  if (node?.type !== 'Literal') return null
+  const value: unknown = Reflect.get(node, 'value')
+  return typeof value === 'string' ? value : null
+}
+
+/**
+ * Finds the local script `base` names (probing the extensions `require` would) and scans it into
+ * `inputs`. A file that isn't there declines with `missing`.
+ */
+export function scanLocalFile(
+  ctx: KeyContext,
+  base: string,
+  inputs: InputList,
+  missing: string,
+): Declined | null {
+  const found = resolveLocalFile(ctx, base)
+  return found === null ? declined(missing) : scanJsConfig(ctx, found, inputs)
 }
 
 export function insideNodeModules(path: string): boolean {
@@ -136,7 +158,7 @@ export function scanJsConfig(
   seen.add(entry)
   const text = inputs.file(entry)
   if (text === null) return declined(`${entry} cannot be read`)
-  if (!isScript(entry)) return null
+  if (!isScriptFile(entry)) return null
   const parsed = parseSync(entry, text, { sourceType: 'unambiguous' })
   if (parsed.errors.length > 0) return declined(`${entry} does not parse`)
   const directory = dirname(entry)
@@ -265,16 +287,15 @@ export function scanJsConfig(
             callee.property.type === 'Identifier' &&
             callee.property.name === 'resolve'
           if (!isRequire && !isResolve) return
-          const [argument] = node.arguments
-          if (argument?.type === 'Literal' && typeof argument.value === 'string') {
-            follow.push({ specifier: argument.value, viaImport: false })
-          } else fail(`${entry} ${isResolve ? 'resolves' : 'requires'} a computed specifier`)
+          const specifier = specifierOf(node.arguments[0])
+          if (specifier !== null) follow.push({ specifier, viaImport: false })
+          else fail(`${entry} ${isResolve ? 'resolves' : 'requires'} a computed specifier`)
           return
         }
         case 'ImportExpression': {
-          if (node.source.type === 'Literal' && typeof node.source.value === 'string') {
-            follow.push({ specifier: node.source.value, viaImport: true })
-          } else fail(`${entry} imports a computed specifier`)
+          const specifier = specifierOf(node.source)
+          if (specifier !== null) follow.push({ specifier, viaImport: true })
+          else fail(`${entry} imports a computed specifier`)
           return
         }
         case 'ImportDeclaration':

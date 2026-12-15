@@ -6,27 +6,24 @@
 // with `loadPartialConfig` (L241-248) from `cwd = config.cwd`, `root = config.rootDir` (L219-238), so
 // `babel-config.ts` lists what that discovery reads.
 import type { TransformRequest } from '@provino/types'
-import { stableJson } from '../../cache/fingerprint.ts'
 import { babelDiscovery, createBabelFileKeyer, recordBabelBase } from './babel-config.ts'
-import { createInputList, type Declined, declined, isDeclined, type KeyContext } from './context.ts'
+import { type Declined, declined, isDeclined, type KeyContext } from './context.ts'
 import {
   asRecord,
   configCwd,
+  fileHead,
   type KeyBase,
   type RecipeInput,
-  recordTransformer,
+  rootDirOf,
+  startInputs,
   type TransformerRecipe,
 } from './recipe.ts'
 
 function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
-  const { rule, config, configString, pkg } = input
-  const rootDir = typeof config.rootDir === 'string' ? config.rootDir : ctx.cwd
+  const { rule, config, pkg } = input
+  const rootDir = rootDirOf(config, ctx.cwd)
   const options = asRecord(rule.options)
-  const inputs = createInputList(ctx)
-  recordTransformer(inputs, input, ctx)
-  inputs.value('options', stableJson(rule.options))
-  inputs.value('config', configString)
-  inputs.value('rootDir', rootDir)
+  const inputs = startInputs(input, ctx, rootDir)
   const cwd = configCwd(config, ctx)
   inputs.value('cwd', cwd)
   inputs.value('node', ctx.nodeVersion)
@@ -48,12 +45,7 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
     fileParts(request: TransformRequest) {
       const babel = babelFileKeys(request.filename)
       if (isDeclined(babel)) return babel
-      return [
-        request.filename,
-        request.source,
-        request.instrument ? 'instrument' : 'plain',
-        ...babel,
-      ]
+      return [...fileHead(request), ...babel]
     },
   }
 }

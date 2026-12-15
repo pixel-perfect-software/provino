@@ -51,6 +51,14 @@ export interface Declined {
   readonly declined: string
 }
 
+/** The directories from `dir` up to the file-system root, nearest first, `dir` included. */
+export function* ancestors(dir: string): Generator<string, void, undefined> {
+  for (let current = dir; ; current = dirname(current)) {
+    yield current
+    if (dirname(current) === current) return
+  }
+}
+
 export function declined(reason: string): Declined {
   return { declined: reason }
 }
@@ -170,7 +178,7 @@ export function createKeyContext(
     let text = texts.get(path)
     if (text === undefined) {
       try {
-        text = readFileSync(path, 'utf8')
+        text = exists(path) ? readFileSync(path, 'utf8') : null
       } catch {
         text = null
       }
@@ -206,14 +214,13 @@ export function createKeyContext(
     const cached = named.get(memo)
     if (cached !== undefined) return cached
     let found: PackageRef | null = null
-    for (let dir = fromDir; ; dir = dirname(dir)) {
+    for (const dir of ancestors(fromDir)) {
       const manifest = join(dir, 'node_modules', name, 'package.json')
       const ref = readPackage(manifest, readText(manifest))
       if (ref !== null) {
         found = { ...ref, dir: realpath(dirname(manifest)) }
         break
       }
-      if (dirname(dir) === dir) break
     }
     named.set(memo, found)
     return found
@@ -224,10 +231,10 @@ export function createKeyContext(
     const cached = nearest.get(start)
     if (cached !== undefined) return cached
     let found: PackageRef | null = null
-    for (let dir = start; ; dir = dirname(dir)) {
+    for (const dir of ancestors(start)) {
       const manifest = join(dir, 'package.json')
       found = readPackage(manifest, readText(manifest))
-      if (found !== null || dirname(dir) === dir) break
+      if (found !== null) break
     }
     nearest.set(start, found)
     return found

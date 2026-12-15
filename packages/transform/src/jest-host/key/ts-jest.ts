@@ -8,16 +8,18 @@ import { stableJson } from '../../cache/fingerprint.ts'
 import { babelDiscovery, createBabelFileKeyer, recordBabelBase } from './babel-config.ts'
 import { createInputList, type Declined, declined, isDeclined, type KeyContext } from './context.ts'
 import { createImportGraph } from './import-graph.ts'
-import { resolveLocalFile, scanJsConfig } from './js-config-scan.ts'
+import { isScriptFile, scanJsConfig, scanLocalFile } from './js-config-scan.ts'
 import { parseLenientJson } from './jsonc.ts'
 import {
   asRecord,
   configCwd,
+  fileHead,
   fromConfigCwd,
   type KeyBase,
   packageNameOf,
   type RecipeInput,
-  recordTransformer,
+  rootDirOf,
+  startInputs,
   type TransformerRecipe,
 } from './recipe.ts'
 import {
@@ -56,21 +58,16 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
   const { rule, config, pkg } = input
   // L198-199: `cwd` is Jest's, `rootDir` is the project's else `cwd`.
   const cwd = configCwd(config, ctx)
-  const rootDir = typeof config.rootDir === 'string' ? config.rootDir : cwd
+  const rootDir = rootDirOf(config, cwd)
   // L81-97: the transformer's options are merged over `globals['ts-jest']`.
   const globalOptions = asRecord(asRecord(config.globals)?.['ts-jest']) ?? {}
   const options = { ...globalOptions, ...(asRecord(rule.options) ?? {}) }
-  const inputs = createInputList(ctx)
-  recordTransformer(inputs, input, ctx)
-  inputs.value('options', stableJson(rule.options))
   // L99-103: the project config without `cacheDirectory`, and `cacheSuffix`.
-  inputs.value(
-    'config',
-    stableJson(
+  const inputs = startInputs(input, ctx, rootDir, {
+    config: stableJson(
       Object.fromEntries(Object.entries(config).filter(([key]) => key !== 'cacheDirectory')),
     ),
-  )
-  inputs.value('rootDir', rootDir)
+  })
   inputs.file(join(pkg.dir, DIGEST_FILE))
 
   // L203: the compiler module, `typescript` unless the `compiler` option names another.
@@ -130,7 +127,7 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
       const path = fromConfigCwd(babelConfig, rootDir, cwd)
       const text = inputs.file(path)
       if (text === null) return declined(`the babelConfig file ${path} cannot be read`)
-      if (/\.c?js$/.test(path)) scriptConfig = path
+      if (isScriptFile(path)) scriptConfig = path
       else {
         const parsed = parseLenientJson(text)
         if (asRecord(parsed) === null)
@@ -139,12 +136,10 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
       }
     }
     const discovery = babelDiscovery(ctx, babelOptions, { rootDir, cwd })
-    const failed = recordBabelBase(ctx, inputs, discovery, core)
+    const failed =
+      recordBabelBase(ctx, inputs, discovery, core) ??
+      (scriptConfig === null ? null : scanJsConfig(ctx, scriptConfig, inputs))
     if (failed !== null) return failed
-    if (scriptConfig !== null) {
-      const scanned = scanJsConfig(ctx, scriptConfig, inputs)
-      if (scanned !== null) return scanned
-    }
     babelFileKeys = createBabelFileKeyer(ctx, discovery)
   }
 
@@ -152,9 +147,12 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
   for (const entry of astTransformerEntries(options.astTransformers)) {
     const local = entry.startsWith('.') || entry.startsWith('<rootDir>') || isAbsolute(entry)
     if (local) {
-      const found = resolveLocalFile(ctx, fromConfigCwd(entry, rootDir, cwd))
-      if (found === null) return declined(`the AST transformer ${entry} cannot be found`)
-      const failed = scanJsConfig(ctx, found, inputs)
+      const failed = scanLocalFile(
+        ctx,
+        fromConfigCwd(entry, rootDir, cwd),
+        inputs,
+        `the AST transformer ${entry} cannot be found`,
+      )
       if (failed !== null) return failed
     } else {
       const named = ctx.packageNamed(packageNameOf(entry), rootDir)
@@ -172,14 +170,14 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
     if (hooks === undefined || hooks === '') return '-'
     const known = hookDigests.get(hooks)
     if (known !== undefined) return known
-    const found = resolveLocalFile(ctx, resolve(cwd, hooks))
-    let result: string | Declined
-    if (found === null) result = declined(`TS_JEST_HOOKS names ${hooks}, which cannot be found`)
-    else {
-      const list = createInputList(ctx)
-      const failed = scanJsConfig(ctx, found, list)
-      result = failed ?? list.digest()
-    }
+    const list = createInputList(ctx)
+    const result =
+      scanLocalFile(
+        ctx,
+        resolve(cwd, hooks),
+        list,
+        `TS_JEST_HOOKS names ${hooks}, which cannot be found`,
+      ) ?? list.digest()
     hookDigests.set(hooks, result)
     return result
   }
@@ -199,20 +197,14 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
     fileParts(request: TransformRequest) {
       const hooks = hooksPart()
       if (isDeclined(hooks)) return hooks
-      const parts = [
-        hooks,
-        request.filename,
-        request.source,
-        request.instrument ? 'instrument' : 'plain',
-        'static-esm:false',
-      ]
+      const parts = [hooks, ...fileHead(request), 'static-esm:false']
       if (babelFileKeys !== null) {
         const babel = babelFileKeys(request.filename)
         if (isDeclined(babel)) return babel
         parts.push(...babel)
       }
       if (graph !== null && !isTypeOnlyOrExternal(request.filename)) {
-        const closure = graph.digest(request.filename)
+        const closure = graph.digest(request.filename, request.source)
         if (isDeclined(closure)) return closure
         parts.push(closure)
       }

@@ -3,12 +3,14 @@
 // `fileParts` once per file.
 import { isAbsolute, join, resolve } from 'node:path'
 import type { JsonValue, SerializedTransform, TransformRequest } from '@provino/types'
-import { hashParts } from '../../cache/fingerprint.ts'
+import { hashParts, stableJson } from '../../cache/fingerprint.ts'
 import type { ImportStore } from '../../cache/import-store.ts'
 import {
+  createInputList,
   type Declined,
   envParts,
   type InputList,
+  isDeclined,
   type KeyContext,
   type KeyInput,
   type PackageRef,
@@ -97,6 +99,38 @@ export function recordTransformer(inputs: InputList, input: RecipeInput, ctx: Ke
   inputs.file(real)
 }
 
+/** The project's `rootDir`, else `fallback`. */
+export function rootDirOf(config: Readonly<Record<string, unknown>>, fallback: string): string {
+  return typeof config.rootDir === 'string' ? config.rootDir : fallback
+}
+
+/**
+ * Starts a rule's inputs with what every recipe records first: the transformer, then each of
+ * `before`, the rule's options, the project config (`config`, else its stable text) and `rootDir`.
+ */
+export function startInputs(
+  input: RecipeInput,
+  ctx: KeyContext,
+  rootDir: string,
+  extra: {
+    readonly before?: readonly (readonly [name: string, value: string])[]
+    readonly config?: string
+  } = {},
+): InputList {
+  const inputs = createInputList(ctx)
+  recordTransformer(inputs, input, ctx)
+  for (const [name, value] of extra.before ?? []) inputs.value(name, value)
+  inputs.value('options', stableJson(input.rule.options))
+  inputs.value('config', extra.config ?? input.configString)
+  inputs.value('rootDir', rootDir)
+  return inputs
+}
+
+/** What every recipe's per-file key starts with: the path, the source and whether it is instrumented. */
+export function fileHead(request: TransformRequest): string[] {
+  return [request.filename, request.source, request.instrument ? 'instrument' : 'plain']
+}
+
 /** The tag in front of every key Provino makes, so no transformer's own key can equal one. */
 const KEY_PREFIX = 'provino-key-v1:'
 
@@ -112,7 +146,7 @@ export function recipeKey(
   ctx: KeyContext,
 ): string | Declined {
   const parts = base.fileParts(request)
-  if ('declined' in parts) return parts
+  if (isDeclined(parts)) return parts
   return (
     KEY_PREFIX + hashParts([recipe.name, base.digest, ...envParts(ctx, base.envNames), ...parts])
   )

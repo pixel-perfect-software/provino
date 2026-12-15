@@ -6,7 +6,6 @@
 // `@babel/plugin-transform-modules-commonjs` (`transformer.js` L11-21), so Babel's discovery inputs
 // apply to those files, which Jest's own key misses.
 import type { TransformRequest } from '@provino/types'
-import { stableJson } from '../../cache/fingerprint.ts'
 import { babelDiscovery, createBabelFileKeyer, recordBabelBase } from './babel-config.ts'
 import {
   createInputList,
@@ -20,9 +19,11 @@ import {
 import {
   asRecord,
   configCwd,
+  fileHead,
   type KeyBase,
   type RecipeInput,
-  recordTransformer,
+  rootDirOf,
+  startInputs,
   type TransformerRecipe,
 } from './recipe.ts'
 
@@ -33,16 +34,11 @@ interface BabelPart {
 }
 
 function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
-  const { rule, config, configString, pkg } = input
-  const rootDir = typeof config.rootDir === 'string' ? config.rootDir : ctx.cwd
+  const { rule, config, pkg } = input
+  const rootDir = rootDirOf(config, ctx.cwd)
   const esbuild = ctx.packageNamed('esbuild', pkg.dir) ?? ctx.packageNamed('esbuild', rootDir)
   if (esbuild === null) return declined('esbuild cannot be found')
-  const inputs = createInputList(ctx)
-  recordTransformer(inputs, input, ctx)
-  inputs.value('esbuild', esbuild.version)
-  inputs.value('options', stableJson(rule.options))
-  inputs.value('config', configString)
-  inputs.value('rootDir', rootDir)
+  const inputs = startInputs(input, ctx, rootDir, { before: [['esbuild', esbuild.version]] })
   let babel: BabelPart | Declined | null = null
   function babelPart(): BabelPart | Declined {
     if (babel !== null) return babel
@@ -90,7 +86,7 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
     inputs: inputs.inputs,
     envNames: inputs.envNames,
     fileParts(request: TransformRequest) {
-      const parts = [request.filename, request.source, request.instrument ? 'instrument' : 'plain']
+      const parts = fileHead(request)
       if (request.source.includes('ock(') || request.instrument) {
         const part = babelPart()
         if (isDeclined(part)) return part
