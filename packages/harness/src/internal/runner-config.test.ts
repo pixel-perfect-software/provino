@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'provino'
@@ -248,6 +249,49 @@ test("jestTypeScript 'babel' is babel-jest with preset-typescript, no stripping 
     assert.deepEqual(names(options.presets), ['@babel/preset-typescript'])
     assert.deepEqual(names(options.plugins), plugins)
   }
+})
+
+test("jestTypeScript 'ts-jest' is ts-jest on every script file, with the fixture's tsconfig", () => {
+  const config = jestConfig('/work/x', '/t.ts', '/s.ts', { jestTypeScript: 'ts-jest' })
+  const entries = Object.entries(config.transform)
+  assert.equal(entries.length, 1)
+  const [[pattern, entry]] = entries as [[string, unknown]]
+  const claims = new RegExp(pattern)
+  for (const file of ['a.ts', 'a.tsx', 'a.mts', 'a.cts', 'a.js', 'a.jsx', 'a.mjs', 'a.cjs']) {
+    assert.ok(claims.test(file), file)
+  }
+  for (const file of ['a.json', 'a.css', 'a.d.txt']) assert.ok(!claims.test(file), file)
+  assert.ok(Array.isArray(entry), 'a [path, options] entry')
+  const [transformer, options] = entry as unknown as readonly [
+    string,
+    Readonly<Record<string, unknown>>,
+  ]
+  assert.match(transformer, /[/\\]ts-jest[/\\]/)
+  assert.deepEqual(options, { tsconfig: '<rootDir>/tsconfig.json' })
+})
+
+test('the ts-jest the recordings are made with is 29.4.15, on the TypeScript 5.9.3 it resolves', async () => {
+  const config = jestConfig('/work/x', '/t.ts', '/s.ts', { jestTypeScript: 'ts-jest' })
+  const [[, entry]] = Object.entries(config.transform) as [[string, readonly [string, unknown]]]
+  const manifestOf = async (from: string, name: string): Promise<{ readonly version: string }> => {
+    const found = createRequire(from).resolve(`${name}/package.json`)
+    return JSON.parse(await readFile(found, 'utf8')) as { readonly version: string }
+  }
+  // The transformer is a file of the ts-jest install; its package.json sits above it.
+  let dir = path.dirname(entry[0])
+  while (
+    !(await readFile(path.join(dir, 'package.json'), 'utf8').catch(() => '')).includes('"ts-jest"')
+  ) {
+    dir = path.dirname(dir)
+  }
+  const tsJest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8')) as {
+    readonly name: string
+    readonly version: string
+  }
+  assert.equal(tsJest.name, 'ts-jest')
+  assert.equal(tsJest.version, '29.4.15')
+  // ts-jest finds its compiler from the project, which the replay links to this package's copy.
+  assert.equal((await manifestOf(import.meta.url, 'typescript')).version, '5.9.3')
 })
 
 test('a fixture jestConfig reaches Jest as roots under <rootDir> and the patterns as given', () => {

@@ -1,0 +1,15 @@
+{
+  "description": "With no target in the tsconfig, ts-jest compiles for ES2015, where class fields are assigned: a field that shares a name with a base-class setter calls the setter. The base class is JavaScript with a declaration file, so the shape type-checks.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "base.js": "class Base {\n  constructor() {\n    this.log = []\n  }\n  set x(value) {\n    this.log.push(value)\n  }\n}\n\nexports.Base = Base\n",
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ]\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

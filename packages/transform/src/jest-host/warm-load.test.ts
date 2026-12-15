@@ -134,3 +134,27 @@ describe('a warm hit with the real transformers', () => {
     })
   }
 })
+
+describe('a stand-in project', () => {
+  test('never loads ts-jest or typescript, on the first run or a warm one', () => {
+    const dir = project()
+    // The nearest package.json above the project is the fixture's, which keeps ts-jest. This one
+    // is nearer and leaves the key at its default.
+    writeFileSync(join(dir, 'package.json'), '{"name":"stand-in-project"}')
+    const cacheDir = join(dir, '.cache')
+    const tool = tools['ts-jest']
+    const cold = run(dir, 'ts-jest', cacheDir)
+    expect(cold.fromCache).toBe(false)
+    expect(cold.loads).toBe(0)
+    const warm = run(dir, 'ts-jest', cacheDir)
+    expect(warm.fromCache).toBe(true)
+    expect(warm.loads).toBe(0)
+    expect(warm.code).toBe(cold.code)
+    for (const outcome of [cold, warm]) {
+      expect(
+        outcome.urls.filter((url) => tool.packages.some((part) => url.includes(part))),
+      ).toEqual([])
+      expect(outcome.urls.some((url) => url.includes('/typescript/'))).toBe(false)
+    }
+  })
+})

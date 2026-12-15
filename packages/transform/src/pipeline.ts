@@ -14,24 +14,34 @@ import type {
   TransformRecord,
   TransformRequest,
 } from '@provino/types'
+import type { ParseResult } from 'oxc-parser'
 import { type JsxOptions, type OxcError, type TransformOptions, transformSync } from 'oxc-transform'
 import { blankTypeScript } from './blank.ts'
 import { ownCodeIdentity } from './cache/code-identity.ts'
 import { hashParts, pipelineFingerprint, stableJson } from './cache/fingerprint.ts'
 import { createTransformCache } from './cache/store.ts'
 import { TransformError } from './errors.ts'
+import { inlineHelpers } from './helpers/inline.ts'
 import { hoistMocks } from './hoist/index.ts'
-import { formatOf, moduleFacts } from './internal/imports.ts'
+import { formatOf, moduleFacts, parseModule } from './internal/imports.ts'
 import { composeMaps, toSourceMapV3 } from './internal/maps.ts'
+import {
+  blankOptions,
+  definesClassFields,
+  jsxFromEmit,
+  oxcEmitOptions,
+} from './internal/oxc-options.ts'
 import { dependencyVersionOf, versionAt } from './internal/package-version.ts'
 import { positionOf } from './internal/position.ts'
+import { emptyRecord } from './internal/records.ts'
 import {
   createTsconfigFinder,
   type EmitOptions,
   type LoadedConfig,
   loadEmitOptions,
 } from './internal/tsconfig.ts'
-import type { HostedSource, JestHost } from './jest-host/index.ts'
+import type { HostedSource, JestHost, StandIn } from './jest-host/index.ts'
+import { fallbackNote, isFallbackNote } from './jest-host/stand-in/fallback.ts'
 import { usesModuleRunnerForm } from './module-runner.ts'
 import { rewriteModule } from './runner/apply.ts'
 
@@ -153,14 +163,6 @@ function ownVersion(): string {
   return versionAt(fileURLToPath(new URL('../package.json', import.meta.url)))
 }
 
-const PRE_ES2022 = /^es(?:3|5|201[5-9]|202[01])$/i
-
-/** TypeScript's `useDefineForClassFields`: its default follows `target` (TS 6+ defaults to the latest). */
-function useDefineForClassFields(emit: EmitOptions): boolean {
-  if (emit.useDefineForClassFields !== undefined) return emit.useDefineForClassFields
-  return emit.target === undefined || !PRE_ES2022.test(emit.target)
-}
-
 function jsxOptions(emit: EmitOptions, override: PipelineJsxOptions | undefined): JsxOptions {
   if (override !== undefined) {
     return {
@@ -169,19 +171,7 @@ function jsxOptions(emit: EmitOptions, override: PipelineJsxOptions | undefined)
       ...(override.importSource === undefined ? {} : { importSource: override.importSource }),
     }
   }
-  if (emit.jsx?.toLowerCase() === 'react') {
-    return {
-      runtime: 'classic',
-      development: true,
-      ...(emit.jsxFactory === undefined ? {} : { pragma: emit.jsxFactory }),
-      ...(emit.jsxFragmentFactory === undefined ? {} : { pragmaFrag: emit.jsxFragmentFactory }),
-    }
-  }
-  return {
-    runtime: 'automatic',
-    development: true,
-    ...(emit.jsxImportSource === undefined ? {} : { importSource: emit.jsxImportSource }),
-  }
+  return jsxFromEmit(emit, { classic: true, automatic: true })
 }
 
 function diagnostic(source: string, error: OxcError): TransformDiagnostic {
@@ -234,23 +224,15 @@ export const createPipeline: CreatePipeline = (options) => {
   }
 
   function oxcOptions(found: Route, emit: EmitOptions): TransformOptions {
-    const define = useDefineForClassFields(emit)
     return {
-      lang: found.lang,
-      sourceType: found.sourceType,
-      target: 'esnext',
-      sourcemap: true,
-      jsx: jsxOptions(emit, options.jsx),
-      typescript: {
+      ...oxcEmitOptions({
+        route: found,
+        emit,
+        jsx: jsxOptions(emit, options.jsx),
         onlyRemoveTypeImports: emit.verbatimModuleSyntax === true,
-        ...(define ? {} : { removeClassFieldsWithoutInitializer: true }),
-      },
-      ...(define ? {} : { assumptions: { setPublicClassFields: true } }),
-      ...(emit.experimentalDecorators === true
-        ? {
-            decorator: { legacy: true, emitDecoratorMetadata: emit.emitDecoratorMetadata === true },
-          }
-        : {}),
+        defineFields: definesClassFields(emit, true),
+        strictNullChecks: undefined,
+      }),
       ...(options.define === undefined ? {} : { define: { ...options.define } }),
     }
   }
@@ -337,7 +319,7 @@ export const createPipeline: CreatePipeline = (options) => {
     original: string,
     maps: (SourceMapV3 | null)[],
     diagnostics: TransformDiagnostic[],
-    policy: HoistPolicy | null = options.hoist,
+    policy: HoistPolicy | null,
   ): { code: string; staticMocks: readonly StaticMockCall[]; lateDeps: readonly string[] } {
     if (policy === null || request.role === 'dependency') {
       return { code, staticMocks: [], lateDeps: [] }
@@ -387,12 +369,7 @@ export const createPipeline: CreatePipeline = (options) => {
    * mocks and no late imports, and a factory is checked only by a transformer that checks it
    * (babel-plugin-jest-hoist's out-of-scope error, raised inside babel-jest).
    */
-  function hostedRecord(
-    request: TransformRequest,
-    host: JestHost,
-    source: HostedSource,
-    cacheKey: string,
-  ) {
+  function hostedRecord(request: TransformRequest, source: HostedSource, cacheKey: string) {
     const { filename } = request
     if (request.instrument && options.instrumenter === undefined && !source.canInstrument) {
       throw instrumenterMissing()
@@ -476,16 +453,8 @@ export const createPipeline: CreatePipeline = (options) => {
     if (error instanceof TransformError && error.code === 'TRANSFORM_OPTION_UNSUPPORTED') {
       throw error
     }
-    return {
-      code: '',
-      map: null,
-      format: 'unknown',
-      imports: [],
-      staticMocks: [],
-      hasTopLevelAwait: false,
-      hasDynamicImport: false,
-      lateDeps: [],
-      diagnostics: [
+    return emptyRecord(
+      [
         {
           severity: 'error',
           code: 'TRANSFORMER_FAILED',
@@ -493,9 +462,8 @@ export const createPipeline: CreatePipeline = (options) => {
           thrown: { name: error instanceof Error ? error.name : null },
         },
       ],
-      cacheKey: '',
-      fromCache: false,
-    }
+      '',
+    )
   }
 
   /**
@@ -519,16 +487,168 @@ export const createPipeline: CreatePipeline = (options) => {
     return result
   }
 
+  const standInOptions = new Map<string, { oxc: TransformOptions; text: string }>()
+
+  function standInOxc(found: Route, standIn: StandIn): { oxc: TransformOptions; text: string } {
+    const memo = `${standIn.digest}\0${found.lang}:${found.sourceType}`
+    let entry = standInOptions.get(memo)
+    if (entry === undefined) {
+      const oxc: TransformOptions = {
+        ...standIn.oxcOptions(found),
+        ...(options.define === undefined ? {} : { define: { ...options.define } }),
+      }
+      entry = { oxc, text: stableJson(oxc) }
+      standInOptions.set(memo, entry)
+    }
+    return entry
+  }
+
+  /**
+   * The tail both Oxc paths share, after the code is stripped: instrument, hoist, the import facts
+   * of the original source (from `parsed` when the caller already has that parse), the format, then
+   * the record stored under `key`. `strict` puts `"use strict";` on the first line (no break, so
+   * every line stays where it was) of a file that is not an ES module, as CommonJS output has it.
+   */
+  function finish(work: {
+    readonly key: string
+    readonly request: TransformRequest
+    readonly found: Route
+    readonly code: string
+    readonly maps: (SourceMapV3 | null)[]
+    readonly diagnostics: TransformDiagnostic[]
+    readonly hoist: HoistPolicy | null
+    readonly parsed: ParseResult | undefined
+    readonly strict: boolean
+  }): TransformRecord {
+    const { key, request, found, maps, diagnostics } = work
+    const { filename, source } = request
+    const instrumented = applyInstrument(work.code, request, maps, diagnostics)
+    const hoisted = applyHoist(instrumented, request, source, maps, diagnostics, work.hoist)
+    let { code } = hoisted
+    const facts = moduleFacts(filename, source, found.lang, found.sourceType, work.parsed)
+    const format =
+      found.sourceType === 'commonjs' ? 'cjs' : formatOf(facts, /\.m[jt]s$/.test(filename))
+    if (
+      work.strict &&
+      format !== 'esm' &&
+      !code.startsWith('#!') &&
+      !/^\s*(['"])use strict\1/.test(code)
+    ) {
+      code = `"use strict";${code}`
+    }
+    return stored(key, filename, {
+      code,
+      map: composeMaps(maps),
+      format,
+      imports: facts.imports,
+      staticMocks: hoisted.staticMocks,
+      // `moduleFacts` reads the original source. The `await`s of rewritten imports are not the
+      // module's own top-level await: they are late dependencies the loader can load either way (D38).
+      hasTopLevelAwait: facts.hasTopLevelAwait,
+      hasDynamicImport: facts.hasDynamicImport,
+      lateDeps: hoisted.lateDeps,
+      diagnostics,
+      cacheKey: key,
+      fromCache: false,
+    })
+  }
+
+  /**
+   * The record for a file of a rule the host compiles itself: Oxc with the rule's options, the
+   * rule's hoist policy, and the rule's checks, which send a file Oxc can't compile as the
+   * transformer does back to it. `null` means the transformer takes the file.
+   */
+  function transformStandIn(request: TransformRequest, standIn: StandIn): TransformRecord | null {
+    const found = route(request.filename)
+    if (found === null || found.lang === 'dts') return null
+    const { filename, source } = request
+    if (request.instrument && options.instrumenter === undefined) throw instrumenterMissing()
+    // JavaScript runs as written unless the rule compiles it too.
+    if ((found.lang === 'js' || found.lang === 'jsx') && !standIn.compilesJavaScript) {
+      return asWritten(request)
+    }
+    const { oxc, text: oxcText } = standInOxc(found, standIn)
+    const hoist = standIn.hoistPolicy(options.hoist)
+    const blankMode = found.lang === 'ts' && options.define === undefined && request.instrument
+    // The checks read what the file's imports declare and whether they resolve to a file at all,
+    // so a key that ignored those would keep a verdict after a file appeared, went or changed kind.
+    const key = hashParts([
+      fingerprint,
+      filename,
+      request.role,
+      request.instrument ? 'instrument' : 'plain',
+      'stand-in',
+      hoist?.id ?? 'none',
+      oxcText,
+      standIn.digest,
+      standIn.readsImports(filename, source),
+      blankMode ? 'blank' : 'oxc',
+      source,
+    ])
+    const hit = cache?.get(key)
+    if (hit !== undefined) return isFallbackNote(hit) ? null : hit
+
+    const parsed = parseModule(filename, source, found.lang, found.sourceType)
+    const back = (reason: string): null => {
+      cache?.set(key, fallbackNote(key, filename, reason))
+      return null
+    }
+    if (parsed.errors.some((error) => String(error.severity) === 'Error')) {
+      return back('the file does not parse')
+    }
+    const verdict = standIn.check(parsed.program, filename)
+    if (!verdict.ok) return back(`${verdict.guard}: ${verdict.reason}`)
+
+    let code = source
+    const maps: (SourceMapV3 | null)[] = []
+    const blanked = blankMode
+      ? blankTypeScript(filename, source, standIn.stripOptions(found.sourceType), parsed)
+      : null
+    if (blanked?.ok === true) {
+      code = blanked.code
+    } else if (found.lang !== 'js' || options.define !== undefined) {
+      const result = transformSync(filename, source, oxc)
+      if (result.errors.some((error) => String(error.severity) === 'Error')) {
+        return back('Oxc reports an error')
+      }
+      const inlined = inlineHelpers(result.code)
+      if (inlined.unknown.length > 0) {
+        return back(`a helper Provino has no copy of: ${inlined.unknown.join(', ')}`)
+      }
+      code = inlined.code
+      maps.push(result.map === undefined ? null : toSourceMapV3(result.map))
+    }
+    return finish({
+      key,
+      request,
+      found,
+      code,
+      maps,
+      diagnostics: [],
+      hoist,
+      parsed,
+      strict: standIn.strictDirective(filename),
+    })
+  }
+
+  /** The stand-in's record for `request`, or `null` when its file has none or goes back. */
+  function tryStandIn(host: JestHost, request: TransformRequest): TransformRecord | null {
+    const standIn = host.standInFor?.(request.filename) ?? null
+    return standIn === null ? null : transformStandIn(request, standIn)
+  }
+
   function transform(request: TransformRequest): TransformRecord {
     const host = options.transformers
     if (host?.handles(request.filename) === true) {
+      const made = tryStandIn(host, request)
+      if (made !== null) return made
       try {
         const transformerKey = host.cacheKey(request)
         const key = hostedKey(request, transformerKey, 'sync')
         const hit = cache?.get(key)
         if (hit !== undefined) return hit
         const source = host.transform(request, transformerKey)
-        return stored(key, request.filename, hostedRecord(request, host, source, key))
+        return stored(key, request.filename, hostedRecord(request, source, key))
       } catch (error) {
         return failedRecord(error)
       }
@@ -578,46 +698,37 @@ export const createPipeline: CreatePipeline = (options) => {
       message,
     }))
     const blanked = blankMode
-      ? blankTypeScript(filename, source, {
-          onlyRemoveTypeImports: config.emit.verbatimModuleSyntax === true,
-          legacyDecorators: config.emit.experimentalDecorators === true,
-          defineClassFields: useDefineForClassFields(config.emit),
-          sourceType: found.sourceType === 'commonjs' ? 'commonjs' : 'module',
-        })
+      ? blankTypeScript(
+          filename,
+          source,
+          blankOptions(
+            config.emit,
+            definesClassFields(config.emit, true),
+            config.emit.verbatimModuleSyntax === true,
+            found.sourceType,
+          ),
+        )
       : null
     if (blanked?.ok === true) {
       // Positions are the source's: no map for this step.
       code = blanked.code
     } else if (found.lang !== 'js' || options.define !== undefined) {
       const result = transformSync(filename, source, oxc)
-      code = result.code
+      code = inlineHelpers(result.code).code
       maps.push(result.map === undefined ? null : toSourceMapV3(result.map))
       for (const error of result.errors) diagnostics.push(diagnostic(source, error))
     }
-
-    code = applyInstrument(code, request, maps, diagnostics)
-    const hoisted = applyHoist(code, request, source, maps, diagnostics)
-    code = hoisted.code
-    const { staticMocks, lateDeps } = hoisted
-
     // The strip parsed the source with the options the facts need: no second parse.
-    const facts = moduleFacts(filename, source, found.lang, found.sourceType, blanked?.parsed)
-    const format =
-      found.sourceType === 'commonjs' ? 'cjs' : formatOf(facts, /\.m[jt]s$/.test(filename))
-    return stored(cacheKey, filename, {
+    return finish({
+      key: cacheKey,
+      request,
+      found,
       code,
-      map: composeMaps(maps),
-      format,
-      imports: facts.imports,
-      staticMocks,
-      // `moduleFacts` reads the original source. The `await`s of rewritten imports are not the
-      // module's own top-level await: they are late dependencies the loader can load either way (D38).
-      hasTopLevelAwait: facts.hasTopLevelAwait,
-      hasDynamicImport: facts.hasDynamicImport,
-      lateDeps,
+      maps,
       diagnostics,
-      cacheKey,
-      fromCache: false,
+      hoist: options.hoist,
+      parsed: blanked?.parsed,
+      strict: false,
     })
   }
 
@@ -628,13 +739,15 @@ export const createPipeline: CreatePipeline = (options) => {
     transformAsync: async (request) => {
       const host = options.transformers
       if (host?.handles(request.filename) === true) {
+        const made = tryStandIn(host, request)
+        if (made !== null) return made
         try {
           const transformerKey = await host.cacheKeyAsync(request)
           const key = hostedKey(request, transformerKey, 'async')
           const hit = cache?.get(key)
           if (hit !== undefined) return hit
           const source = await host.transformAsync(request, transformerKey)
-          return stored(key, request.filename, hostedRecord(request, host, source, key))
+          return stored(key, request.filename, hostedRecord(request, source, key))
         } catch (error) {
           return failedRecord(error)
         }

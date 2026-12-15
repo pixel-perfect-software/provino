@@ -1,7 +1,7 @@
 // `provino jest <jest arguments>` (T11.13, U3): the Jest command line, parsed by the Jest dialect's
 // own parser, layered over the project Jest's config reader finds, run by the same coordinator
 // as `provino run`, and ended with Jest's exit codes.
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { type ResolvedProject, resolveNeutralProject } from '@provino/config'
@@ -48,6 +48,7 @@ import {
   TIMINGS_FILE_NAME,
 } from '@provino/orchestrator'
 import type { EnvVars, TextSink } from '@provino/reporters'
+import { readTsJestMode } from '@provino/transform'
 import type { ConfigSource, Diagnostic, NeutralProject, RunRequest } from '@provino/types'
 import type { ReporterChoice } from '../types.ts'
 import { JEST_BUILT_INS, NODE_ENVIRONMENT } from './built-ins.ts'
@@ -301,6 +302,12 @@ async function readProjects(
   }
   // One project at a time, so each project's diagnostics stay its own.
   const { globalConfig, configs, cacheDirectorySet } = resolved.value
+  // Provino's own key for a ts-jest project: a value that is neither `native` nor `run` would
+  // otherwise pick a route silently. The package.json it names is the nearest one above `rootDir`.
+  for (const config of configs) {
+    const mode = readTsJestMode(config.rootDir, readTextOrNull)
+    if (!mode.ok) throw new JestConfigError('JEST_CONFIG_INVALID', mode.message)
+  }
   const perProject = configs.map((config, index) =>
     reader.toNeutral({
       globalConfig,
@@ -1105,5 +1112,13 @@ export async function runJestCommand(args: readonly string[], io: JestCommandIo)
     if (message === undefined) throw error
     stderr.write(`${message}\n`)
     return usage
+  }
+}
+
+function readTextOrNull(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return null
   }
 }

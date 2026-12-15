@@ -113,7 +113,7 @@ export function scanSpecifiers(filename: string, text: string): string[] {
   return [...found]
 }
 
-function isRelative(specifier: string): boolean {
+export function isRelative(specifier: string): boolean {
   return specifier === '.' || specifier === '..' || /^\.\.?\//.test(specifier)
 }
 
@@ -128,6 +128,49 @@ function matchPattern(pattern: string, specifier: string): string | null {
     specifier.endsWith(tail)
     ? specifier.slice(head.length, specifier.length - tail.length)
     : null
+}
+
+/** The `paths` entries of a config, as patterns with their targets. */
+function pathEntries(compilerOptions: Readonly<Record<string, unknown>>): [string, string[]][] {
+  const pathsOption = compilerOptions.paths
+  return typeof pathsOption === 'object' && pathsOption !== null
+    ? Object.entries(pathsOption).filter(
+        (entry): entry is [string, string[]] =>
+          Array.isArray(entry[1]) && entry[1].every((target) => typeof target === 'string'),
+      )
+    : []
+}
+
+/** TypeScript's `moduleSuffixes`, in its order; the default is the empty suffix alone. */
+export function moduleSuffixesOf(compilerOptions: Readonly<Record<string, unknown>>): string[] {
+  const { moduleSuffixes } = compilerOptions
+  return Array.isArray(moduleSuffixes)
+    ? moduleSuffixes.filter((entry): entry is string => typeof entry === 'string')
+    : ['']
+}
+
+/**
+ * The module paths a non-relative `specifier` imported from `from` could name in the project: each
+ * target of a matching `paths` pattern, then `baseUrl`. `matchedPaths` says a pattern matched, so the
+ * specifier is a project file and no package.
+ */
+export function pathBases(
+  tsconfig: TsconfigInfo | null,
+  specifier: string,
+  from: string,
+): { readonly bases: string[]; readonly matchedPaths: boolean } {
+  const bases: string[] = []
+  let matchedPaths = false
+  for (const [pattern, targets] of pathEntries(tsconfig?.compilerOptions ?? {})) {
+    const star = matchPattern(pattern, specifier)
+    if (star === null) continue
+    matchedPaths = true
+    for (const target of targets) {
+      bases.push(resolve(tsconfig?.pathsBase ?? dirname(from), target.replace('*', star)))
+    }
+  }
+  if (tsconfig?.baseUrl != null) bases.push(resolve(tsconfig.baseUrl, specifier))
+  return { bases, matchedPaths }
 }
 
 /** The most content hashes whose specifiers are remembered at once (the oldest go first). */
@@ -147,6 +190,61 @@ function rememberSpecifiers(hash: string, specifiers: readonly string[]): void {
   specifiersByHash.set(hash, specifiers)
 }
 
+/** The files a directory import's `package.json` names (`types`, `typings`, `main`), and itself. */
+function manifestTargets(ctx: KeyContext, directory: string): string[] {
+  const manifest = join(directory, 'package.json')
+  const text = ctx.readText(manifest)
+  if (text === null) return []
+  const out = [manifest]
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (typeof parsed === 'object' && parsed !== null) {
+      for (const field of ['types', 'typings', 'main']) {
+        const value: unknown = Reflect.get(parsed, field)
+        if (typeof value === 'string') out.push(resolve(directory, value))
+      }
+    }
+  } catch {
+    // A manifest that doesn't parse is still an edge: its content is hashed.
+  }
+  return out
+}
+
+/**
+ * The files a module path `base` (an extension-less or swapped one) could be, as TypeScript probes
+ * them: the extension swaps, each `moduleSuffixes` entry with every ending, a directory's `index`
+ * files, and what its `package.json` names. Both the cache key's import closure and the stand-in's
+ * guards resolve through it, so they agree on what a specifier is.
+ */
+export function moduleCandidates(
+  ctx: KeyContext,
+  base: string,
+  suffixes: readonly string[],
+): string[] {
+  const extension = extname(base)
+  const stem = extension === '' ? base : base.slice(0, -extension.length)
+  const out = new Set<string>([base, ...(SWAPS[extension] ?? []).map((swap) => stem + swap)])
+  // A directory's `index` files can only exist when the directory does.
+  const isDirectory = ctx.exists(base)
+  for (const suffix of suffixes) {
+    for (const ending of SUFFIXES) {
+      out.add(base + suffix + ending)
+      if (isDirectory) out.add(join(base, `index${suffix}${ending}`))
+    }
+  }
+  for (const target of manifestTargets(ctx, base)) {
+    out.add(target)
+    const targetExtension = extname(target)
+    const targetStem = targetExtension === '' ? target : target.slice(0, -targetExtension.length)
+    for (const swap of SWAPS[targetExtension] ?? []) out.add(targetStem + swap)
+    for (const ending of SUFFIXES) {
+      out.add(target + ending)
+      out.add(join(target, `index${ending}`))
+    }
+  }
+  return [...out]
+}
+
 /** Empties the content-hash memo, for a test that counts parses. @internal */
 export function resetSpecifierMemo(): void {
   specifiersByHash.clear()
@@ -163,69 +261,17 @@ export function createImportGraph(options: {
   const nodes = new Map<string, Node>()
   const done = new Map<string, string>()
   const compilerOptions = tsconfig?.compilerOptions ?? {}
-  const suffixes = Array.isArray(compilerOptions.moduleSuffixes)
-    ? ['', ...compilerOptions.moduleSuffixes.filter((entry) => typeof entry === 'string')]
-    : ['']
-  const pathsOption = compilerOptions.paths
-  const paths =
-    typeof pathsOption === 'object' && pathsOption !== null
-      ? Object.entries(pathsOption).filter(
-          (entry): entry is [string, string[]] =>
-            Array.isArray(entry[1]) && entry[1].every((target) => typeof target === 'string'),
-        )
-      : []
+  // The graph over-approximates: the empty suffix is tried whatever the config says.
+  const suffixes = ['', ...moduleSuffixesOf(compilerOptions).filter((entry) => entry !== '')]
 
   function isExternal(path: string): boolean {
     return ctx.realpath(path).split(/[\\/]/).includes('node_modules')
   }
 
-  /** The files a directory import's `package.json` names (`types`, `typings`, `main`), and itself. */
-  function manifestTargets(directory: string): string[] {
-    const manifest = join(directory, 'package.json')
-    const text = ctx.readText(manifest)
-    if (text === null) return []
-    const out = [manifest]
-    try {
-      const parsed: unknown = JSON.parse(text)
-      if (typeof parsed === 'object' && parsed !== null) {
-        for (const field of ['types', 'typings', 'main']) {
-          const value: unknown = Reflect.get(parsed, field)
-          if (typeof value === 'string') out.push(resolve(directory, value))
-        }
-      }
-    } catch {
-      // A manifest that doesn't parse is still an edge: its content is hashed.
-    }
-    return out
-  }
-
-  function expand(base: string): string[] {
-    const extension = extname(base)
-    const stem = extension === '' ? base : base.slice(0, -extension.length)
-    const out = new Set<string>([base, ...(SWAPS[extension] ?? []).map((swap) => stem + swap)])
-    // A directory's `index` files can only exist when the directory does.
-    const isDirectory = ctx.exists(base)
-    for (const suffix of suffixes) {
-      for (const ending of SUFFIXES) {
-        out.add(base + suffix + ending)
-        if (isDirectory) out.add(join(base, `index${suffix}${ending}`))
-      }
-    }
-    for (const target of manifestTargets(base)) {
-      out.add(target)
-      const targetExtension = extname(target)
-      const targetStem = targetExtension === '' ? target : target.slice(0, -targetExtension.length)
-      for (const swap of SWAPS[targetExtension] ?? []) out.add(targetStem + swap)
-      for (const ending of SUFFIXES) {
-        out.add(target + ending)
-        out.add(join(target, `index${ending}`))
-      }
-    }
-    return [...out]
-  }
-
   function existing(base: string): string[] {
-    return expand(base).filter((candidate) => ctx.readText(candidate) !== null)
+    return moduleCandidates(ctx, base, suffixes).filter(
+      (candidate) => ctx.readText(candidate) !== null,
+    )
   }
 
   /**
@@ -240,21 +286,10 @@ export function createImportGraph(options: {
     if (BUILTINS.has(specifier) || specifier.startsWith('node:')) {
       return { files: [], resolved: true, declined: null }
     }
-    const bases: string[] = []
     const local = isRelative(specifier) || isAbsolute(specifier)
-    let matchedPaths = false
-    if (local) bases.push(resolve(dirname(from), specifier))
-    else {
-      for (const [pattern, targets] of paths) {
-        const star = matchPattern(pattern, specifier)
-        if (star === null) continue
-        matchedPaths = true
-        for (const target of targets) {
-          bases.push(resolve(tsconfig?.pathsBase ?? dirname(from), target.replace('*', star)))
-        }
-      }
-      if (tsconfig?.baseUrl != null) bases.push(resolve(tsconfig.baseUrl, specifier))
-    }
+    const { bases, matchedPaths } = local
+      ? { bases: [resolve(dirname(from), specifier)], matchedPaths: false }
+      : pathBases(tsconfig, specifier, from)
     const files = bases.flatMap(existing)
     let resolved = files.length > 0
     if (!local) {

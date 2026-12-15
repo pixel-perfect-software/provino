@@ -42,6 +42,9 @@ export function runnerOfProfile(profile: FixtureProfile): FixtureRunner {
   return profile === 'jest' ? 'jest' : 'vitest'
 }
 
+/** How Jest transforms a fixture's TypeScript when it is not the recorder's own transformer. */
+export type JestTypeScript = 'babel' | 'ts-jest'
+
 /**
  * A fixture's `fixture.json`.
  * @public
@@ -110,9 +113,12 @@ export interface FixtureManifest {
    * `"babel"`: Jest runs the fixture's TypeScript as Jest's documentation sets it up (D123):
    * `babel-jest` with `@babel/preset-typescript` (and, with `jestEsm`, the CommonJS plugin), with
    * no type stripping before it. Absent means the recorder's own transformer (Node's type
-   * stripping, then `babel-jest`), and Jest's output is unchanged.
+   * stripping, then `babel-jest`), and Jest's output is unchanged. `"ts-jest"`: Jest runs every
+   * script file through ts-jest with the fixture's own `tsconfig.json` (listed in `files.jest`),
+   * so the golden holds what ts-jest does with TypeScript; it excludes `jestEsm` and
+   * `jestTransformJs`.
    */
-  readonly jestTypeScript?: 'babel'
+  readonly jestTypeScript?: JestTypeScript
   /**
    * `true`: for this fixture only, the recorder's Jest transformer also takes `.js`, `.cjs` and
    * `.mjs` files (`\.[cm]?[jt]s$`, where it takes `\.[cm]?ts$`), as Jest's default `babel-jest`
@@ -555,7 +561,14 @@ export function parseFixtureManifest(
       : { vitestProjects: parseVitestProjects(vitestProjects, runners, config, source) }),
     ...(jestTypeScript === undefined
       ? {}
-      : { jestTypeScript: parseJestTypeScript(jestTypeScript, runners, source) }),
+      : {
+          jestTypeScript: parseJestTypeScript(
+            jestTypeScript,
+            runners,
+            { jestEsm, jestTransformJs, files },
+            source,
+          ),
+        }),
     ...(jestTransformJs === undefined
       ? {}
       : { jestTransformJs: parseJestTransformJs(jestTransformJs, runners, source) }),
@@ -1694,22 +1707,44 @@ function parseJestEsm(jestEsm: unknown, runners: readonly FixtureProfile[], sour
   )
 }
 
-/** `jestTypeScript` is `"babel"` or absent, and only means something for a fixture that runs Jest. */
+/**
+ * `jestTypeScript` is `"babel"`, `"ts-jest"` or absent, and only means something for a fixture
+ * that runs Jest. `"ts-jest"` needs the fixture's own `tsconfig.json` and takes neither `jestEsm`
+ * nor `jestTransformJs`.
+ */
 function parseJestTypeScript(
   jestTypeScript: unknown,
   runners: readonly FixtureProfile[],
+  parsed: { readonly jestEsm: unknown; readonly jestTransformJs: unknown; readonly files: unknown },
   source: string,
-): 'babel' {
-  return parseRunnerFlag(
+): JestTypeScript {
+  const bad = (reason: string): HarnessError =>
+    new HarnessError(
+      'HARNESS_FIXTURE_BAD_JEST_TYPESCRIPT',
+      `${source}: "jestTypeScript" ${reason}`,
+      {
+        path: source,
+      },
+    )
+  const kind = parseRunnerFlag(
     'jest',
     jestTypeScript,
-    'babel',
+    jestTypeScript === 'ts-jest' ? 'ts-jest' : 'babel',
     'jestTypeScript',
     'HARNESS_FIXTURE_BAD_JEST_TYPESCRIPT',
-    "leave it out for the recorder's transformer",
+    '"ts-jest" for ts-jest, or leave it out for the recorder\'s transformer',
     runners,
     source,
   )
+  if (kind === 'babel') return kind
+  if (parsed.jestEsm !== undefined || parsed.jestTransformJs !== undefined) {
+    throw bad('is "ts-jest", which takes neither "jestEsm" nor "jestTransformJs"')
+  }
+  const jestFiles = isRecord(parsed.files) ? parsed.files.jest : undefined
+  if (!isRecord(jestFiles) || !('tsconfig.json' in jestFiles)) {
+    throw bad('is "ts-jest", so "files.jest" must give the fixture\'s tsconfig.json')
+  }
+  return 'ts-jest'
 }
 
 /** `jestTransformJs` is `true` or absent, and only means something for a fixture that runs Jest. */

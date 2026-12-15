@@ -1,0 +1,14 @@
+{
+  "description": "Legacy decorators with emitDecoratorMetadata: what design:type and design:paramtypes hold for a local class, keyword types, a Date, an array, a union, a numeric enum and a type alias. A stand-in for Reflect.metadata records them, since no reflect-metadata package is installed.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ],\n    \"experimentalDecorators\": true,\n    \"emitDecoratorMetadata\": true\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

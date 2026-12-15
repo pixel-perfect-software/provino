@@ -20,6 +20,20 @@ export interface ModuleFacts {
 
 const RAW_TRANSFER = rawTransferSupported()
 
+/** Parses `source` as `lang` and `sourceType`, with raw transfer where the parser has it. */
+export function parseModule(
+  filename: string,
+  source: string,
+  lang: NonNullable<ParserOptions['lang']>,
+  sourceType: NonNullable<ParserOptions['sourceType']>,
+): ParseResult {
+  return parseSync(filename, source, {
+    lang,
+    sourceType,
+    ...(RAW_TRANSFER ? { experimentalRawTransfer: true } : {}),
+  })
+}
+
 /** The value of a string literal or a template with no substitutions, from its source text. */
 function literalValue(text: string): string | null {
   const quote = text[0]
@@ -147,13 +161,7 @@ export function moduleFacts(
   sourceType: NonNullable<ParserOptions['sourceType']>,
   parsed?: ParseResult,
 ): ModuleFacts {
-  const result =
-    parsed ??
-    parseSync(filename, source, {
-      lang,
-      sourceType,
-      ...(RAW_TRANSFER ? { experimentalRawTransfer: true } : {}),
-    })
+  const result = parsed ?? parseModule(filename, source, lang, sourceType)
   const module = result.module
   const imports: ImportRecord[] = []
 

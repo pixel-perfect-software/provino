@@ -508,13 +508,13 @@ test('jestEsm is optional, true only, and needs a fixture that runs Jest', () =>
   )
 })
 
-test("jestTypeScript is optional, 'babel' only, and needs a fixture that runs Jest", () => {
+test("jestTypeScript is optional, 'babel' or 'ts-jest' only, and needs a fixture that runs Jest", () => {
   assert.deepEqual(parseFixtureManifest(JSON.stringify({ ...VALID, jestTypeScript: 'babel' })), {
     ...VALID,
     jestTypeScript: 'babel',
   })
   assert.equal('jestTypeScript' in parseFixtureManifest(JSON.stringify(VALID)), false)
-  for (const jestTypeScript of [true, 'ts-jest', 1, null]) {
+  for (const jestTypeScript of [true, 'swc', 1, null]) {
     assert.throws(
       () => parseFixtureManifest(JSON.stringify({ ...VALID, jestTypeScript })),
       rejects('HARNESS_FIXTURE_BAD_JEST_TYPESCRIPT'),
@@ -527,6 +527,33 @@ test("jestTypeScript is optional, 'babel' only, and needs a fixture that runs Je
       ),
     rejects('HARNESS_FIXTURE_BAD_JEST_TYPESCRIPT'),
   )
+})
+
+const TS_JEST_FILES = { jest: { 'tsconfig.json': '{ "compilerOptions": {} }\n' } }
+
+test("jestTypeScript 'ts-jest' parses with a tsconfig.json in the Jest files", () => {
+  const manifest = {
+    ...VALID,
+    runners: ['jest'],
+    jestTypeScript: 'ts-jest',
+    files: TS_JEST_FILES,
+  }
+  assert.deepEqual(parseFixtureManifest(JSON.stringify(manifest)), manifest)
+})
+
+test("jestTypeScript 'ts-jest' needs the fixture's own tsconfig.json, and excludes jestEsm and jestTransformJs", () => {
+  const base = { ...VALID, runners: ['jest'], jestTypeScript: 'ts-jest' }
+  for (const manifest of [
+    base,
+    { ...base, files: { jest: { 'other.json': '{}' } } },
+    { ...base, files: TS_JEST_FILES, jestEsm: true },
+    { ...base, files: TS_JEST_FILES, jestTransformJs: true },
+  ]) {
+    assert.throws(
+      () => parseFixtureManifest(JSON.stringify(manifest)),
+      rejects('HARNESS_FIXTURE_BAD_JEST_TYPESCRIPT'),
+    )
+  }
 })
 
 test('jestTransformJs is optional, true only, and needs a fixture that runs Jest', () => {

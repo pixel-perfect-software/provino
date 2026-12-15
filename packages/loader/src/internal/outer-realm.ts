@@ -135,6 +135,8 @@ function keepingHost(host: JestHost): JestHost {
       keepingLimitAsync(() => host.transformAsync(request, cacheKey)),
     cacheKey: (request) => keepingLimit(() => host.cacheKey(request)),
     cacheKeyAsync: (request) => keepingLimitAsync(() => host.cacheKeyAsync(request)),
+    // Compiling for a stand-in loads no transformer, so there is nothing of `Error` to keep.
+    standInFor: (filename) => host.standInFor?.(filename) ?? null,
     fingerprint: host.fingerprint,
     hoistedMarkers: host.hoistedMarkers,
     forget: (paths) => host.forget(paths),

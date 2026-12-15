@@ -1,0 +1,17 @@
+{
+  "description": "A type error in a test file: ts-jest reports its diagnostic and the file does not run.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "expectCrash": {
+    "jest": "TS2322"
+  },
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ]\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

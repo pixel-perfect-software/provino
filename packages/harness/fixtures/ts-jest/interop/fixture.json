@@ -1,0 +1,16 @@
+{
+  "description": "Default, named and namespace imports of a CommonJS module, and jest.spyOn on an ES-module namespace and on a CommonJS one, with esModuleInterop on. TypeScript's namespace import of a CommonJS module is a copy with getters it cannot redefine, so spying on it throws.",
+  "runners": ["jest"],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "callable.js": "function callable() {\n  return 'called'\n}\n\ncallable.extra = 1\nmodule.exports = callable\n",
+      "cjs.js": "function greet() {\n  return 'hi'\n}\n\nmodule.exports = { greet, label: 'cjs' }\n",
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ]\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": ["startTime", "endTime", "duration", "startAt", "start", "end", "runtime"]
+  }
+}

@@ -106,6 +106,8 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "styled-components": "catalog:",
+    "ts-jest": "catalog:",
+    "typescript": "npm:typescript@5.9.3",
     "vitest": "catalog:"
   }
 }

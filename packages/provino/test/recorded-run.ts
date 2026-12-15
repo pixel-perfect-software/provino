@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, readdir, readFile, rm, symlink } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Json, normalizedJson, observedText } from './mask.ts'
 import {
@@ -76,7 +76,67 @@ export interface ProvinoOnOptions {
 }
 
 /** One `provino jest` run of a fixture, read as the recorder reads its own. */
+/**
+ * What the run's transform cache holds for one file (`node_modules/.cache/provino/t`, read before
+ * the project is removed): the file, the format of the code stored and, for a file the ts-jest
+ * stand-in sent back to ts-jest, the guard's reason. A file that ran through ts-jest has a `cjs`
+ * record (ts-jest's output) or a fallback note; one Provino compiled itself has an `esm` record
+ * when it has module syntax.
+ */
+export interface CachedTransform {
+  /** The file's path relative to the project, or `null` for an entry that names none. */
+  readonly file: string | null
+  readonly format: string
+  /** `guard: reason` for a note left by a file sent back to ts-jest, else `null`. */
+  readonly fallback: string | null
+}
+
+const FALLBACK_NOTE = 'provino:stand-in-fallback:'
+
+/** The entries of the transform cache under `root`, sorted by file. */
+export async function readTransformCache(root: string): Promise<readonly CachedTransform[]> {
+  const dir = join(root, 'node_modules', '.cache', 'provino', 't')
+  const out: CachedTransform[] = []
+  const rel = (file: string): string => (file.startsWith(root) ? file.slice(root.length + 1) : file)
+  for (const shard of await readdir(dir).catch(() => [] as string[])) {
+    if (!/^[0-9a-f]{2}$/.test(shard)) continue
+    for (const name of await readdir(join(dir, shard))) {
+      const bytes = await readFile(join(dir, shard, name)).catch(() => null)
+      if (bytes === null) continue
+      const newline = bytes.indexOf(10)
+      if (newline < 0 || bytes[0] !== 123) continue
+      const header = JSON.parse(bytes.subarray(0, newline).toString()) as {
+        readonly format: string
+        readonly codeBytes: number
+        readonly mapBytes: number
+        readonly diagnostics: readonly { readonly message: string }[]
+      }
+      const note = header.diagnostics.find((entry) => entry.message.startsWith(FALLBACK_NOTE))
+      if (note !== undefined) {
+        const [file = '', reason = ''] = note.message.slice(FALLBACK_NOTE.length).split('\t')
+        out.push({ file: rel(file), format: header.format, fallback: reason })
+        continue
+      }
+      const body = bytes.subarray(newline + 1)
+      const map = body.subarray(header.codeBytes, header.codeBytes + header.mapBytes).toString()
+      let file: string | null = null
+      try {
+        const sources = (JSON.parse(map) as { readonly sources?: readonly string[] }).sources
+        file = sources?.[0] === undefined ? null : rel(resolve(root, sources[0]))
+      } catch {
+        // An entry with no map names no file.
+      }
+      out.push({ file, format: header.format, fallback: null })
+    }
+  }
+  return out.sort((a, b) => (a.file ?? '').localeCompare(b.file ?? ''))
+}
+
 export interface RecordedRun {
+  /** What the run's transform cache holds, file by file (see `CachedTransform`). */
+  readonly transforms: readonly CachedTransform[]
+  /** Each stream exactly as the run wrote it, before any capture rule reads it. */
+  readonly raw: { readonly stdout: string; readonly stderr: string }
   readonly fixture: RecordedFixture
   readonly code: number | null
   /** Each captured stream as the recording holds it: roots, kept lines, sorted, masked. */
@@ -405,8 +465,11 @@ export async function runFixture(
       }
       return recordedStream(ended[stream], spec, roots, `${id} ${stream}`)
     }
+    const transforms = await readTransformCache(root)
     return {
       fixture,
+      transforms,
+      raw: { stdout: ended.stdout, stderr: ended.stderr },
       code: ended.code,
       get stdout() {
         return streamOf('stdout')
