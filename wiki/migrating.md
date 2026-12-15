@@ -19,7 +19,8 @@ Nothing in the project changes except the command.
 2. **Check it finds your tests, then run them.** `pnpm exec provino jest --listTests` should name the files `jest --listTests` names. Then run one file and the suite: `pnpm exec provino jest src/cart.test.ts`, `pnpm exec provino jest`. Provino reads your `jest.config.*`, transformers and snapshot files, and exits with Jest's codes.
 3. **Move your scripts and editor over.** Jest's flags work as they are; a flag Provino can't run yet is refused by name, never ignored ([Troubleshooting](troubleshooting.md)). Point your editor's Jest command at `pnpm exec provino jest` (vscode-jest `jest.jestCommandLine`, neotest-jest `jestCommand`); [compatibility](compatibility.md) lists the editors it covers.
 4. **Read the gap table once.** [Not in place yet](compatibility.md#not-in-place-yet) lists every difference. The one that most often matters: a `node_modules` package can keep its module state across a worker's files where Jest evaluates it again for each file.
-5. **If a result differs from Jest's,** run both on that one file and [open an issue](https://github.com/pixel-perfect-software/provino/issues) with both outputs.
+5. **A project that uses `ts-jest`** has its TypeScript compiled by Provino without type checking, and ts-jest is never loaded. If a test depends on ts-jest's CommonJS output or its type errors, set `"provino": { "tsJest": "run" }` in `package.json` ([Compatibility](compatibility.md#what-stays-on-ts-jest)).
+6. **If a result differs from Jest's,** run both on that one file and [open an issue](https://github.com/pixel-perfect-software/provino/issues) with both outputs.
 
 ## A Jest project to native (`provino run`)
 

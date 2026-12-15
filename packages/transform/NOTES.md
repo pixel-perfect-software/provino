@@ -15,3 +15,20 @@ For a transformer the host knows (ts-jest, babel-jest, @swc/jest, esbuild-jest),
 - **Inputs Jest misses too, so no worse:** ambient global `const enum`s outside the import graph, files read by Babel macros or plugins, local plugin code only a JS config reaches dynamically.
 - **Inputs no key covers** (Jest's doesn't either): global `.d.ts` files reached only through a tsconfig's `include`, `files` or `types`; files a Babel macro or plugin reads while it runs; and `node_modules` content in a project with no lockfile, since `prepareCache`'s wipe on a lockfile change is what covers a package's content (a package inside `node_modules` is keyed by its real path and version; anything outside it, a local plugin or a workspace link, is hashed and scanned). The environment variables a recipe names are read when each key is made, not when the host was.
 - **Tests.** `key/*.test.ts` (one test per input; `key/test-support.ts` holds the shared `keyString`, `declines`, `around`, `changes`, `fakePackages` and `createTrees`), `warm-load.test.ts` (real transformers in children: the second run's loaded URLs hold none of the transformer's package or `typescript`, `module.registerHooks`, Node 22.15 and later), `provino`'s `transform-cache-key.test.ts`.
+
+## Stand-in for ts-jest
+
+Guards (`jest-host/stand-in/guards.ts`) send one file to ts-jest; sources are ts-jest 29.4.15 `dist` and Oxc's installed `oxc-transform/index.d.ts`.
+
+| Guard | Trips on | Why |
+|---|---|---|
+| standard-decorators | a decorator while `experimentalDecorators` is off | Oxc does not lower TC39 decorators |
+| accessor | an `accessor` member | the same |
+| export-equals | `export =` | the module-runner form detaches `module`, so nothing would be exported |
+| namespace | two non-`declare` namespaces of one name, a value namespace in a script file, `export let`/`var` in a namespace | Oxc does not merge them |
+| declare-const-enum | an ambient `const enum` used as a value | Oxc drops `declare`; tsc inlines |
+| declaration-only-import | a value import (or re-export) of a relative module that has only a `.d.ts` | nothing to run |
+| metadata | decorator metadata over an imported enum or alias, a union or intersection with a type reference, or a name the probe can't read (one `export … from` deep) | Oxc guesses the type |
+| (not a guard) | an Oxc error, an unknown `@oxc-project/runtime` helper | reported by the pipeline |
+
+Mapping (`emit.ts`): `target` is `esnext`; `useDefineForClassFields` follows the option, else the target, with an unset target as ES2015 (assignment); `jsx: react` is classic with the tsconfig's factory and `development: false`; `react-jsx` is automatic, `react-jsxdev` automatic with `development: true`; `verbatimModuleSyntax` or `preserveValueImports` is `onlyRemoveTypeImports`; `experimentalDecorators` and `emitDecoratorMetadata` map to `decorator.legacy` and `emitDecoratorMetadata`, with `strictNullChecks` resolved first; module, paths, source maps and strictness flags change no output; `optimizeConstEnums` stays off, so a `const enum` is a runtime object another file can import.

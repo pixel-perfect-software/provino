@@ -32,9 +32,9 @@ describe('premise: Oxc imports its decorator helpers from a runtime package', ()
 
   test('no install of this workspace holds that package, so the output cannot run as it is', () => {
     const require = createRequire(import.meta.url)
-    expect(() => require.resolve('@oxc-project/runtime/helpers/decorate')).toThrow(
-      /Cannot find module/,
-    )
+    // Built from parts: written whole it reads as an import of a package nothing installs.
+    const helper = ['@oxc-project', 'runtime', 'helpers', 'decorate'].join('/')
+    expect(() => require.resolve(helper)).toThrow(/Cannot find module/)
   })
 })
 

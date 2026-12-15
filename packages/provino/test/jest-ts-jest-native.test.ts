@@ -63,18 +63,16 @@ function columns(value: Json | null | undefined, out: unknown[] = []): unknown[]
 }
 
 /** The document with each `location.column` removed. */
-function withoutColumns<T extends Json | null | undefined>(value: T): T {
-  if (Array.isArray(value)) return value.map(withoutColumns) as T
+function withoutColumns(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutColumns)
   if (typeof value === 'object' && value !== null) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => {
-        if (key === 'location' && typeof item === 'object' && item !== null && 'column' in item) {
-          const { column: _column, ...rest } = item as Record<string, Json>
-          return [key, rest]
-        }
-        return [key, withoutColumns(item as Json)]
-      }),
-    ) as T
+      Object.entries(value)
+        .filter(
+          ([key, item]) => !(key === 'column' && typeof item === 'number') || !('line' in value),
+        )
+        .map(([key, item]) => [key, withoutColumns(item)]),
+    )
   }
   return value
 }
@@ -140,7 +138,7 @@ interface FileOutcome {
 /** The one test file's status, message and each test's status in a results document. */
 function outcomeOf(results: Json | null | undefined): FileOutcome {
   assert.ok(typeof results === 'object' && results !== null && !Array.isArray(results))
-  const files = results.testResults
+  const files = Reflect.get(results, 'testResults')
   assert.ok(Array.isArray(files) && files.length === 1)
   const [file] = files as Record<string, Json>[]
   assert.ok(file !== undefined)

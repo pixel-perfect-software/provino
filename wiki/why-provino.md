@@ -23,7 +23,7 @@ Provino aims to be faster through the way it's built, without giving up isolatio
   - workers are reused across files;
   - transformed code goes into a persistent cache;
   - Node's compile cache and V8's code cache skip recompiling.
-- **Oxc compiles TypeScript and JSX instead of Babel.** Oxc is a Rust toolchain. Under `provino jest`, your project's own transformers (`babel-jest`, `ts-jest`, `@swc/jest`) still run when its config names them.
+- **Oxc compiles TypeScript and JSX instead of Babel.** Oxc is a Rust toolchain. Under `provino jest`, your project's own transformers (`babel-jest`, `@swc/jest`) still run when its config names them. A `ts-jest` rule is replaced by Oxc by default (type errors are not reported), and ts-jest still runs for the files and projects that need it.
 - **Matching Jest is checked, not assumed.** Every place where Jest and Vitest behave differently is a typed policy value. Each value is checked against goldens recorded from the real Jest 30.5 and Vitest 5.0, and every deliberate difference is recorded.
 
 ## The bar

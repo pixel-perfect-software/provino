@@ -2,6 +2,7 @@
 // that decides how Jest and Vitest are run for a golden.
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   type FixtureProfile,
   GOLDENS_DIR,
@@ -249,7 +250,7 @@ export interface BabelJestOptions {
 // Resolved from this file, so they are found from a work directory under `.record/` too.
 const BABEL_JEST = createRequire(import.meta.url).resolve('babel-jest')
 const PRESET_TYPESCRIPT = createRequire(import.meta.url).resolve('@babel/preset-typescript')
-const TS_JEST = createRequire(import.meta.url).resolve('ts-jest')
+const TS_JEST = fileURLToPath(import.meta.resolve('ts-jest'))
 const MODULES_COMMONJS = createRequire(import.meta.url).resolve(
   '@babel/plugin-transform-modules-commonjs',
 )
