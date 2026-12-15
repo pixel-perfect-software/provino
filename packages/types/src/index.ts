@@ -9,6 +9,8 @@ export type {
 } from './affected.ts'
 export type {
   BenchExpectedExit,
+  BenchFloor,
+  BenchFloorReading,
   BenchLabel,
   BenchRecord,
   BenchResult,

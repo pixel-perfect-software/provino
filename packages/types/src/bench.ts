@@ -134,6 +134,48 @@ export interface BenchTuning {
 }
 
 /**
+ * The wait in one suite's tests that no runner can shorten, measured on one runner: the tests' own
+ * real timers and child processes, run in band and attributed to files by the run's own report.
+ * @public
+ */
+export interface BenchFloorReading {
+  readonly runner: BenchSubject['runner']
+  readonly version: string
+  readonly isolation: IsolationMode
+  /** False when the floor run failed, timed out or left no usable events; `problem` says why. */
+  readonly ok: boolean
+  readonly problem?: string
+  /** Files the run's report attributed events to. */
+  readonly files: number
+  /** The reading: the larger of `criticalPathMs` and `workMs` divided by `BenchFloor.slots`. */
+  readonly floorMs: number
+  /** The longest single file's wait (a lower bound on the suite's wall at any worker count). */
+  readonly criticalPathMs: number
+  /** That file, relative to the subject's working directory. */
+  readonly criticalPathFile?: string
+  /** The waits of every file, summed. */
+  readonly workMs: number
+  /** The part of `workMs` that came from timers. */
+  readonly timersMs: number
+  /** The part of `workMs` that came from child processes. */
+  readonly childrenMs: number
+  /** Events with nothing inside the window of the file that scheduled them, so they were not used. */
+  readonly droppedEvents: number
+}
+
+/**
+ * One suite's floor: a reading for each runner, taken the same way.
+ * @public
+ */
+export interface BenchFloor {
+  readonly benchId: string
+  readonly method: 'real-timers-and-children-in-band'
+  /** The divisor of the work bound: the cores the bench could use. */
+  readonly slots: number
+  readonly readings: readonly BenchFloorReading[]
+}
+
+/**
  * One benchmark session: every result, the machine, and the commit. `machine.tuning` is read on
  * Linux; a `pinned` record always has it.
  * @public
@@ -148,4 +190,6 @@ export interface BenchRecord {
     readonly tuning?: BenchTuning
   }
   readonly results: readonly BenchResult[]
+  /** Each corpus suite's floor. Absent on a record taken without a floor pass. */
+  readonly floors?: readonly BenchFloor[]
 }

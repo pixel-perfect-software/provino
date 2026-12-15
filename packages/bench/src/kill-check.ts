@@ -6,9 +6,11 @@
 // The record `provino-bench kill-check` writes is exactly a `BenchRecord`. It carries no verdict and
 // no parity field: the speed and isolation verdict is a pure function of `record.results` (so
 // anyone can re-derive it from the file), and parity is printed, because `BenchRecord` doesn't
-// hold it and `@provino/types` is not ours to change here.
+// hold it. The one other input is `record.floors`, which can only relax a corpus suite's bar to "no
+// slower than Jest" where the tests' own waits make D5's bar unreachable (`chooseBar`).
 import type { BenchLabel, BenchRecord, BenchResult, BenchSubject } from '@provino/types'
 import { BenchError } from './errors.ts'
+import { chooseBar, type SuiteFloorRead, suiteFloor } from './floor/bar.ts'
 import { pastLimit } from './internal/limits.ts'
 import { excludedPercent, overExcludedCap, type StatusParity } from './parity.ts'
 import { formatRatio, table } from './report.ts'
@@ -106,9 +108,24 @@ function shown(value: number, limit: number, ok: boolean, base = 3): string {
  * Provino against Jest on one suite and cache state.
  * @public
  */
-export interface SpeedCheck {
+export interface SpeedCheck extends LimitCheck {
   readonly cache: Cache
-  /** The most the CI's upper bound may be. */
+  /** Whose limit this is: the kill criterion's, or "no slower than Jest" where the suite's floor makes it unreachable. */
+  readonly bar: 'd5' | 'floor'
+  /** The suite's floor was above Jest's whole wall, so it is an over-count and was not used. */
+  readonly overCount?: true
+  /** The suite's floor over Jest's CI upper bound; absent without a usable floor and Jest result. */
+  readonly floorRatio?: number
+  /** Jest's CI upper bound of the wall, in ms, for this cache state. */
+  readonly jestCiHighMs?: number
+}
+
+/**
+ * The part of a check every limit has.
+ * @public
+ */
+export interface LimitCheck {
+  /** The most the checked number may be. */
   readonly limit: number
   readonly ok: boolean
   /** Absent when a result is missing or a run failed. */
@@ -146,6 +163,8 @@ export type SuiteVerdict =
       readonly parity: ParityCheck
       readonly warm: SpeedCheck
       readonly cold: SpeedCheck
+      /** A corpus suite's floor; absent on a suite with no floor pass. */
+      readonly floor?: SuiteFloorRead
     }
 
 type MeasuredVerdict = Exclude<SuiteVerdict, { readonly pending: string }>
@@ -159,7 +178,7 @@ function isMeasured(verdict: SuiteVerdict): verdict is MeasuredVerdict {
  * ratio of the medians, which is what is held to the limit; its CI is reported beside it.
  * @public
  */
-export interface IsolationCheck extends Omit<SpeedCheck, 'cache'> {
+export interface IsolationCheck extends LimitCheck {
   readonly suite: string
   readonly cache: Cache
 }
@@ -236,7 +255,7 @@ function gate(
   limit: number,
   held: (ratio: RatioInterval) => number,
   failure: (heldText: string, ratio: RatioInterval) => string,
-): Omit<SpeedCheck, 'cache'> {
+): LimitCheck {
   const { suite, cache, prefix } = where
   const got = ratioOf(
     find(record, suite, cache, of.role),
@@ -257,10 +276,29 @@ function gate(
   }
 }
 
-function speed(record: BenchRecord, suite: string, cache: Cache): SpeedCheck {
-  const limit = cache === 'warm' ? KILL_CRITERION.warmMaxRatio : KILL_CRITERION.coldMaxRatio
+const d5Limit = (cache: Cache): number =>
+  cache === 'warm' ? KILL_CRITERION.warmMaxRatio : KILL_CRITERION.coldMaxRatio
+
+function speed(
+  record: BenchRecord,
+  suite: string,
+  cache: Cache,
+  floor: SuiteFloorRead | undefined,
+): SpeedCheck {
+  const jest = find(record, suite, cache, 'baseline')
+  const jestCiHighMs = jest?.ok === true ? jest.wall.ciHighMs : undefined
+  const chosen = chooseBar(
+    d5Limit(cache),
+    floor !== undefined && 'floorMs' in floor ? floor.floorMs : undefined,
+    jestCiHighMs,
+  )
+  const { limit } = chosen
   return {
     cache,
+    bar: chosen.bar,
+    ...(chosen.overCount === undefined ? {} : { overCount: true as const }),
+    ...(chosen.floorRatio === undefined ? {} : { floorRatio: chosen.floorRatio }),
+    ...(jestCiHighMs === undefined ? {} : { jestCiHighMs }),
     ...gate(
       record,
       { suite, cache, prefix: `${suite} ${cache}` },
@@ -270,7 +308,7 @@ function speed(record: BenchRecord, suite: string, cache: Cache): SpeedCheck {
       // The upper bound, not the median: exactly at the limit passes.
       (ratio) => ratio.high,
       (high, ratio) =>
-        `the 95% CI's upper bound ${high} is above ${limit.toFixed(2)} (median ratio ${ratio.ratio.toFixed(3)})`,
+        `the 95% CI's upper bound ${high} is above ${limit.toFixed(2)} (median ratio ${ratio.ratio.toFixed(3)})${chosen.bar === 'floor' ? ", the bar being no slower than Jest because of the tests' own waits" : ''}`,
     ),
   }
 }
@@ -372,16 +410,18 @@ export function evaluateKillCheck(input: {
   readonly dryRun: boolean
 }): KillCheckVerdict {
   const { record, suites, parity, dryRun } = input
-  const verdicts: SuiteVerdict[] = suites.map((suite) =>
-    suite.pending === undefined
-      ? {
-          name: suite.name,
-          parity: parityOf(suite.name, parity, dryRun),
-          warm: speed(record, suite.name, 'warm'),
-          cold: speed(record, suite.name, 'cold'),
-        }
-      : { name: suite.name, pending: suite.pending },
-  )
+  const verdicts: SuiteVerdict[] = suites.map((suite) => {
+    if (suite.pending !== undefined) return { name: suite.name, pending: suite.pending }
+    // Only a corpus suite has a floor pass; the generated suites have no real timers.
+    const floor = suite.source === 'corpus' ? suiteFloor(record, suite.name) : undefined
+    return {
+      name: suite.name,
+      parity: parityOf(suite.name, parity, dryRun),
+      warm: speed(record, suite.name, 'warm', floor),
+      cold: speed(record, suite.name, 'cold', floor),
+      ...(floor === undefined ? {} : { floor }),
+    }
+  })
   const measured = verdicts.filter(isMeasured)
   const isolationChecks = [isolation(record, 'warm'), isolation(record, 'cold')]
 
@@ -424,6 +464,41 @@ function ratioCell(check: SpeedCheck): string {
   return formatRatio(ratio, 'cell', { high: shown(ratio.high, check.limit, check.ok) })
 }
 
+function barCell(check: SpeedCheck): string {
+  return `<=${check.limit.toFixed(2)} ${check.bar === 'floor' ? 'floor ' : ''}${check.ok ? 'pass' : 'FAIL'}`
+}
+
+const wholeMs = (ms: number): string => `${Math.round(ms)} ms`
+
+// One clause of a suite's floor line: the bar a cache state was held to, and why.
+function barClause(check: SpeedCheck, floorMs: number, first: boolean): string {
+  const d5 = d5Limit(check.cache)
+  if (check.floorRatio === undefined || check.jestCiHighMs === undefined) {
+    return `${check.cache}: no Jest result to compare the floor with, D5's bar kept`
+  }
+  if (check.overCount === true) {
+    return `${check.cache}: floor ${wholeMs(floorMs)} exceeds Jest's wall ${wholeMs(check.jestCiHighMs)}; not used, D5's bar kept`
+  }
+  const of = `${first ? "Jest's CI upper bound " : ''}${wholeMs(check.jestCiHighMs)}`
+  if (check.bar === 'floor') {
+    const ratio = shown(check.floorRatio, d5, false)
+    return `${check.cache} ${ratio} of ${of}, over ${d5.toFixed(2)}, so held to no slower than Jest (<=${check.limit.toFixed(2)})`
+  }
+  return `${check.cache} ${check.floorRatio.toFixed(3)} of ${of}, at most ${d5.toFixed(2)}, so D5's bar is kept`
+}
+
+function floorLine(suite: MeasuredVerdict): string | undefined {
+  const { floor } = suite
+  if (floor === undefined) return undefined
+  if ('problem' in floor)
+    return `${suite.name} floor: not measured (${floor.problem}); D5's bars kept`
+  const [a, b] = floor.readings
+  const smaller = floor.basis
+  const named = `${a.runner} ${wholeMs(a.floorMs)} and ${b.runner} ${wholeMs(b.floorMs)}`
+  const longest = `longest file ${smaller.criticalPathFile === undefined ? '' : `${smaller.criticalPathFile} `}${wholeMs(smaller.criticalPathMs)}`
+  return `${suite.name} floor: ${wholeMs(floor.floorMs)}, the smaller of ${named} (the tests' own real timers and child processes, in band; ${longest}; all files ${(smaller.workMs / 1000).toFixed(1)} s over ${floor.slots} slots); ${barClause(suite.warm, floor.floorMs, true)}; ${barClause(suite.cold, floor.floorMs, false)}`
+}
+
 function parityCell(parity: ParityCheck): string {
   if (parity.status === 'skipped') return 'skipped'
   if (parity.share === undefined) return 'no data FAIL'
@@ -440,20 +515,17 @@ function parityCell(parity: ParityCheck): string {
  */
 export function formatKillCheck(verdict: KillCheckVerdict): readonly string[] {
   const tag = `[${verdict.label}]`
-  const warmLimit = `<=${KILL_CRITERION.warmMaxRatio.toFixed(2)}`
-  const coldLimit = `<=${KILL_CRITERION.coldMaxRatio.toFixed(2)}`
   const parityHeader = `parity (>=${MIN_PARITY_PERCENT.toFixed(0)}%)`
-  const status = (check: SpeedCheck): string => (check.ok ? 'pass' : 'FAIL')
   const measured = verdict.suites.filter(isMeasured)
   const rows: (readonly string[])[] = [
-    ['suite', parityHeader, 'warm ratio (95% CI)', warmLimit, 'cold ratio (95% CI)', coldLimit],
+    ['suite', parityHeader, 'warm ratio (95% CI)', 'warm bar', 'cold ratio (95% CI)', 'cold bar'],
     ...measured.map((suite) => [
       suite.name,
       parityCell(suite.parity),
       ratioCell(suite.warm),
-      status(suite.warm),
+      barCell(suite.warm),
       ratioCell(suite.cold),
-      status(suite.cold),
+      barCell(suite.cold),
     ]),
   ]
   const out = [
@@ -462,6 +534,10 @@ export function formatKillCheck(verdict: KillCheckVerdict): readonly string[] {
   ]
   for (const suite of verdict.suites) {
     if ('pending' in suite) out.push(`${tag} ${suite.name}  PENDING: ${suite.pending}`)
+  }
+  for (const suite of measured) {
+    const line = floorLine(suite)
+    if (line !== undefined) out.push(`${tag} ${line}`)
   }
   for (const check of verdict.isolation) {
     const detail =

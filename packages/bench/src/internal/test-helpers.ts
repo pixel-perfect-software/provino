@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ProcessResult } from '@provino/harness'
 import type {
+  BenchFloor,
   BenchLabel,
   BenchRecord,
   BenchResult,
@@ -111,6 +112,63 @@ function noExtra(from: Fields, allowed: readonly string[], where: string): void 
   }
 }
 
+// `record.floors`: each entry's fields and every reading's, strictly.
+function assertFloors(floors: unknown): void {
+  assert.ok(Array.isArray(floors), 'record.floors must be an array')
+  floors.forEach((entry: unknown, index) => {
+    const where = `record.floors[${index}]`
+    const floor = object(entry, where)
+    noExtra(floor, ['benchId', 'method', 'slots', 'readings'], where)
+    str(floor, 'benchId', where)
+    assert.equal(floor.method, 'real-timers-and-children-in-band', `${where}.method is invalid`)
+    num(floor, 'slots', where)
+    const readings = floor.readings
+    assert.ok(Array.isArray(readings), `${where}.readings must be an array`)
+    readings.forEach((item: unknown, at) => {
+      const place = `${where}.readings[${at}]`
+      const reading = object(item, place)
+      noExtra(
+        reading,
+        [
+          'runner',
+          'version',
+          'isolation',
+          'ok',
+          'problem',
+          'files',
+          'floorMs',
+          'criticalPathMs',
+          'criticalPathFile',
+          'workMs',
+          'timersMs',
+          'childrenMs',
+          'droppedEvents',
+        ],
+        place,
+      )
+      for (const key of ['runner', 'version']) str(reading, key, place)
+      assert.ok(
+        ISOLATION_MODES.includes(String(reading.isolation)),
+        `${place}.isolation is invalid`,
+      )
+      bool(reading, 'ok', place)
+      optionalStr(reading, 'problem', place)
+      optionalStr(reading, 'criticalPathFile', place)
+      for (const key of [
+        'files',
+        'floorMs',
+        'criticalPathMs',
+        'workMs',
+        'timersMs',
+        'childrenMs',
+        'droppedEvents',
+      ]) {
+        num(reading, key, place)
+      }
+    })
+  })
+}
+
 /**
  * Strictly checks that a value is a `BenchRecord`, field by field: `BenchRecord`, `RunRef`, the
  * machine (`RunEnvironment` plus `id`), each `BenchResult`, `BenchSubject` and `WallStats`.
@@ -120,7 +178,7 @@ function noExtra(from: Fields, allowed: readonly string[], where: string): void 
  */
 export function assertBenchRecord(value: unknown): asserts value is BenchRecord {
   const record = object(value, 'record')
-  noExtra(record, ['schemaVersion', 'label', 'ref', 'machine', 'results'], 'record')
+  noExtra(record, ['schemaVersion', 'label', 'ref', 'machine', 'results', 'floors'], 'record')
   assert.equal(record.schemaVersion, 1, 'record.schemaVersion must be 1')
   assert.ok(
     ['local', 'desktop', 'pinned'].includes(String(record.label)),
@@ -194,6 +252,8 @@ export function assertBenchRecord(value: unknown): asserts value is BenchRecord 
   }
   const runners = object(machine.runners, 'record.machine.runners')
   for (const key of Object.keys(runners)) str(runners, key, 'record.machine.runners')
+
+  if (record.floors !== undefined) assertFloors(record.floors)
 
   assert.ok(Array.isArray(record.results), 'record.results must be an array')
   record.results.forEach((entry: unknown, index) => {
@@ -337,6 +397,7 @@ export function testRecord(
   results: readonly BenchResult[],
   label: BenchLabel = 'local',
   runners: Readonly<Record<string, string>> = { jest: '30.5.2' },
+  floors?: readonly BenchFloor[],
 ): BenchRecord {
   return buildRecord({
     label,
@@ -344,6 +405,7 @@ export function testRecord(
     environment: testEnvironment(runners),
     machineId: `${label}-darwin-arm64`,
     results,
+    ...(floors === undefined ? {} : { floors }),
     ...(label === 'pinned' ? { tuning: TUNED } : {}),
   })
 }

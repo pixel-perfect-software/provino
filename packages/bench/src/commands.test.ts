@@ -7,7 +7,7 @@ import { type CliDeps, runCli } from './commands.ts'
 import type { CorpusHost } from './corpus-suite.ts'
 import { BenchError } from './errors.ts'
 import type { ExecOutcome, ExecRequest } from './exec.ts'
-import { fakeCorpusHost, fakeReport } from './internal/fake-corpus.ts'
+import { fakeCorpusHost, fakeReport, floorExec } from './internal/fake-corpus.ts'
 import {
   assertBenchRecord,
   parityOf,
@@ -32,6 +32,8 @@ interface Setup {
   readonly dir: string
   readonly out: string
   readonly calls: ExecRequest[]
+  /** The floor pass's runs, which are untimed and not in `calls`. */
+  readonly floorCalls: ExecRequest[]
   readonly stdout: string[]
   readonly stderr: string[]
   readonly clockReadsAtRun: number[]
@@ -65,6 +67,7 @@ async function setup(
 
   const out = join(dir, 'records', 'run.json')
   const calls: ExecRequest[] = []
+  const floorCalls: ExecRequest[] = []
   const clockReadsAtRun: number[] = []
   let clockReads = 0
   const deps: CliDeps = {
@@ -77,6 +80,9 @@ async function setup(
     corpus: options?.corpus?.(dir) ?? fakeCorpusHost(dir),
     now: () => new Date(START + 1000 * clockReads++),
     exec: async (request) => {
+      // The floor pass is untimed and runs after a corpus suite's timed runs: not one of them.
+      const floor = await floorExec(request, floorCalls)
+      if (floor !== undefined) return floor
       const index = calls.length
       calls.push(request)
       clockReadsAtRun.push(clockReads)
@@ -94,6 +100,7 @@ async function setup(
     dir,
     out,
     calls,
+    floorCalls,
     stdout,
     stderr,
     clockReadsAtRun,
@@ -356,6 +363,36 @@ test('kill-check --dry-run runs Jest for every subject, reads no parity, and is 
   ])
 })
 
+test("kill-check stores each corpus suite's floor in the record, and prints it with the bar each check was held to", async (t) => {
+  const bench = await setup(t, { onRun: bySubject })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 0)
+  // Two untimed in-band runs for each of the five corpus suites, none of them a timed run.
+  assert.equal(bench.floorCalls.length, 10)
+  assert.equal(bench.calls.length, ALL_CALLS)
+  const record = await readRecord(bench.out)
+  assertBenchRecord(record)
+  assert.deepEqual(
+    record.floors?.map((floor) => floor.benchId),
+    ['jest-extended', 'react-hook-form', 'mobx', 'swr', 'styled-components'],
+  )
+  assert.deepEqual(
+    record.floors?.[0]?.readings.map((reading) => [reading.runner, reading.ok, reading.floorMs]),
+    [
+      ['jest', true, 10],
+      ['provino:jest', true, 12],
+    ],
+  )
+  assert.equal(record.schemaVersion, 1)
+  const stdout = bench.stdout.join('\n')
+  assert.match(
+    stdout,
+    /\[local\] swr floor: 10 ms, the smaller of jest 10 ms and provino:jest 12 ms \(the tests' own real timers and child processes, in band; longest file src\/slow\.test\.ts 10 ms; all files [\d.]+ s over \d+ slots\); warm 0\.010 of Jest's CI upper bound 1000 ms, at most 0\.50, so D5's bar is kept; cold 0\.010 of 1000 ms, at most 0\.80, so D5's bar is kept/,
+  )
+  // The synthetic suites have no floor pass.
+  assert.doesNotMatch(stdout, /app-500 floor/)
+})
+
 test('kill-check names its default record for a dry run apart from a real one', async (t) => {
   const bench = await setup(t, { onRun: fixedWall })
   assert.equal(await bench.run(['kill-check', '--dry-run']), 1)
@@ -371,16 +408,16 @@ test('kill-check measures Provino at realm, and at registry and none for isolati
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /app-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+    /app-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
   )
   assert.match(stdout, /isolation app-500 registry\/none warm: median ratio 1\.333/)
   assert.match(
     stdout,
-    /mock-heavy-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+    /mock-heavy-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
   )
   assert.match(
     stdout,
-    /swr +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+    /swr +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
   )
   assert.match(stdout, /VERDICT: GO, PROVISIONAL \(local\)/)
   assert.match(stdout, /all 7 suites measured, but only a pinned run decides GO/)
@@ -767,7 +804,7 @@ test("a corpus suite's Provino runs count when they exit 0, or exit as this buil
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +pass +0\.200 \(0\.200-0\.200\) +pass/,
+    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
   )
   const record = await readRecord(bench.out)
   const styled = record.results.filter((entry) => entry.benchId === 'styled-components')

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { HarnessError, type ParityDiff, type ParityReport } from '@provino/harness'
 import type { BenchResult } from '@provino/types'
@@ -13,7 +14,7 @@ import {
   planCorpusSuite,
 } from './corpus-suite.ts'
 import type { ExecRequest } from './exec.ts'
-import { fakeCorpusHost, fakeReport, fakeTree } from './internal/fake-corpus.ts'
+import { fakeCorpusHost, fakeReport, fakeTree, floorExec } from './internal/fake-corpus.ts'
 import { scratch } from './internal/test-helpers.ts'
 import { DRY_RUN_RUNNER } from './kill-check.ts'
 import { parityLines, type StatusParity } from './parity.ts'
@@ -187,6 +188,8 @@ async function measure(
     readonly dryRun?: boolean
     readonly name?: string
     readonly timeoutMs?: number
+    /** The exit of every floor run. Default 0. */
+    readonly floorExit?: number
     /** Where the fake Provino writes its cache. Default: `<cwd>/node_modules/.cache/provino`. */
     readonly provinoCache?: (tree: { cwd: string; jestCache: string }) => string
   } = {},
@@ -199,13 +202,12 @@ async function measure(
   const isProvino = (call: ExecRequest) =>
     call.argv.some((arg) => arg.endsWith('provino/dist/cli.js'))
   const calls: ExecRequest[] = []
+  const floorCalls: ExecRequest[] = []
   const seen: { runner: string; own: boolean; other: boolean }[] = []
   const parities: StatusParity[] = []
   const lines: string[] = []
   const run = corpusRun(host(dir))
-  let outcome:
-    | { results: readonly BenchResult[]; runners: Readonly<Record<string, string>> }
-    | undefined
+  let outcome: Awaited<ReturnType<typeof measureCorpusSuite>> | undefined
   let error: unknown
   try {
     outcome = await measureCorpusSuite(name, {
@@ -213,6 +215,9 @@ async function measure(
       dryRun: options.dryRun ?? false,
       timeoutMs: options.timeoutMs ?? 60_000,
       exec: async (call) => {
+        // The floor pass runs after every timed run, and is not one of them.
+        const floor = await floorExec(call, floorCalls, options.floorExit)
+        if (floor !== undefined) return floor
         calls.push(call)
         call.onGroup?.(1000 + calls.length)
         const provino = isProvino(call)
@@ -233,7 +238,7 @@ async function measure(
   } catch (caught) {
     error = caught
   }
-  return { run, calls, seen, parities, lines, outcome, error }
+  return { run, calls, floorCalls, seen, parities, lines, outcome, error }
 }
 
 describe('a corpus suite measured', () => {
@@ -272,6 +277,45 @@ describe('a corpus suite measured', () => {
       undefined,
       { exitCode: 0, tests: { total: 100, failed: 0 } },
       { exitCode: 0, tests: { total: 100, failed: 0 } },
+    ])
+  })
+
+  test('measures the floor in band after the timed runs and before the tree is released', async (t) => {
+    let fake: ReturnType<typeof fakeCorpusHost> | undefined
+    const { calls, floorCalls, outcome } = await measure(t, (dir) => {
+      fake = fakeCorpusHost(dir)
+      return fake
+    })
+    expect(calls.length).toBe(32)
+    expect(floorCalls.length).toBe(2)
+    expect(
+      floorCalls.every((call) => call.argv.includes('--runInBand') && call.argv.includes('--json')),
+    ).toBe(true)
+    expect(fake?.events.at(-1)).toBe('release swr')
+    expect(outcome?.floor).toMatchObject({
+      benchId: 'swr',
+      method: 'real-timers-and-children-in-band',
+    })
+    // The in-band run takes longer than the parallel timed ones: the timed run's timeout, once per
+    // slot the reading divides by.
+    const slots = availableParallelism()
+    expect(outcome?.floor.slots).toBe(slots)
+    expect(floorCalls.map((call) => call.timeoutMs)).toEqual([60_000 * slots, 60_000 * slots])
+    expect(
+      outcome?.floor.readings.map((reading) => [reading.runner, reading.ok, reading.floorMs]),
+    ).toEqual([
+      ['jest', true, 10],
+      ['provino:jest', true, 12],
+    ])
+  })
+
+  test('a floor pass that fails keeps every timed result and records the problem', async (t) => {
+    const { outcome, error } = await measure(t, (dir) => fakeCorpusHost(dir), { floorExit: 1 })
+    expect(error).toBeUndefined()
+    expect(outcome?.results.length).toBe(4)
+    expect(outcome?.floor.readings.map((reading) => [reading.ok, reading.problem])).toEqual([
+      [false, 'the in-band run exited 1'],
+      [false, 'not run: jest had no reading'],
     ])
   })
 
@@ -353,7 +397,7 @@ describe('a corpus suite measured', () => {
 
   test('a dry run packs no candidate, reads no parity, and times Jest in both places', async (t) => {
     let fake: ReturnType<typeof fakeCorpusHost> | undefined
-    const { calls, parities, outcome } = await measure(
+    const { calls, floorCalls, parities, outcome } = await measure(
       t,
       (dir) => {
         fake = fakeCorpusHost(dir)
@@ -361,6 +405,14 @@ describe('a corpus suite measured', () => {
       },
       { dryRun: true },
     )
+    // The floor pass measures the same two stand-ins, both Jest.
+    expect(outcome?.floor.readings.map((reading) => reading.runner)).toEqual([
+      'jest',
+      DRY_RUN_RUNNER,
+    ])
+    expect(
+      floorCalls.every((call) => call.argv.some((arg) => arg.endsWith('jest/bin/jest.js'))),
+    ).toBe(true)
     expect(fake?.events).toEqual(['probe', 'hold swr', 'projects swr', 'release swr'])
     expect(parities).toEqual([])
     expect(calls.length).toBe(32)
