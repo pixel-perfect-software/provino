@@ -6,7 +6,12 @@ import { isAbsolute, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createBehaviourLoader } from '@provino/policy'
 import { createNameMapper, createResolver } from '@provino/resolver'
-import { createJestHost, createPipeline, lockfileHash } from '@provino/transform'
+import {
+  createJestHost,
+  createPipeline,
+  createRemoteJestHost,
+  lockfileHash,
+} from '@provino/transform'
 import { type CacheMode, cacheModeFor } from '@provino/transform/v8cache'
 import type {
   CoverageInstrumenter,
@@ -21,6 +26,7 @@ import type {
   Pipeline,
   Resolver,
   SerializedLoaderConfig,
+  TransformServiceClient,
 } from '@provino/types'
 import { LoaderError } from './errors.ts'
 import { initLexer } from './graph/index.ts'
@@ -203,10 +209,29 @@ export interface ProjectCoverage {
 }
 
 /**
+ * The transform service a worker's loader reads its Jest transformers' output through, in place of
+ * loading and calling them itself.
+ * @public
+ */
+export interface ProjectTransformClient {
+  /** Asks the service. A real one blocks until the reply: a `require` is synchronous. */
+  readonly client: TransformServiceClient
+  /**
+   * The transform cache's directory, where the service puts what it made. Defaults to the project's
+   * `cacheDir`; with neither, there is nowhere to read from and the loader transforms itself.
+   */
+  readonly hostedDir?: string
+  /** Called once, with the reason, when the service is gone and the loader has taken over. */
+  readonly onUnavailable?: (reason: string) => void
+}
+
+/**
  * Options for `createProjectLoader`.
  * @public
  */
 export interface ProjectLoaderOptions {
+  /** Reads Jest transformers' output through a transform service (a project with transform rules). */
+  readonly transformClient?: ProjectTransformClient
   readonly coverage?: ProjectCoverage
   /**
    * Whether the wrapper scripts use V8's code cache in `config.cacheDir` (`LoaderOptions.codeCache`,
@@ -247,6 +272,58 @@ export async function createProjectLoader(
 }
 
 /**
+ * A project's resolver as its loader builds it: the mappers loaded by ref, the name-mapping rules
+ * first, the custom `resolver`, the platforms and the `tsconfig`. The transform service builds
+ * the same one for its prefetch walk, so a specifier resolves there as it does in a worker.
+ */
+export async function buildProjectResolver(
+  root: string,
+  config: SerializedLoaderConfig,
+  behaviours: ReturnType<typeof createBehaviourLoader> = createBehaviourLoader(),
+): Promise<{
+  readonly resolver: Resolver
+  readonly mappers: readonly ModuleMapper[]
+  readonly tsconfig: 'auto' | false | string
+}> {
+  const tsconfig = tsconfigFor(root, config.tsconfig)
+  // In config order: the first mapper to hit wins.
+  const mappers: ModuleMapper[] = await Promise.all(
+    config.mappers.map(async (mapper, index) =>
+      buildMapper(await behaviours.load(mapper.factory), mapper.options, index),
+    ),
+  )
+  // Name-mapping rules run before the mapper factories, as Jest's `moduleNameMapper` runs first.
+  const aliases = config.aliases ?? []
+  if (aliases.length > 0) {
+    mappers.unshift(
+      createNameMapper({
+        rootDir: root,
+        rules: aliases.map(({ pattern, targets }) => ({ pattern, targets })),
+      }),
+    )
+  }
+  const custom =
+    config.resolver === undefined ? undefined : await loadCustomResolver(config.resolver)
+  const platforms =
+    config.platforms === undefined || config.platforms.length === 0 ? undefined : config.platforms
+  const resolver = createResolver({
+    root,
+    mappers,
+    extensions: config.extensions,
+    ...(platforms === undefined ? {} : { platforms }),
+    tsconfig: tsconfig === 'auto' || tsconfig === false ? tsconfig : { configFile: tsconfig },
+    ...(config.moduleDirectories === undefined
+      ? {}
+      : { moduleDirectories: config.moduleDirectories }),
+    ...(config.modulePaths === undefined ? {} : { modulePaths: config.modulePaths }),
+    ...(config.fallbackPackages === undefined ? {} : { fallbackPackages: config.fallbackPackages }),
+    ...(config.extensionAlias === undefined ? {} : { extensionAlias: config.extensionAlias }),
+    ...(custom === undefined ? {} : { custom }),
+  })
+  return { resolver, mappers, tsconfig }
+}
+
+/**
  * A project's loader with the pipeline it transforms through: the coordinator transforms files the
  * tests never loaded with it, for coverage.
  */
@@ -260,37 +337,36 @@ export async function buildProjectLoader(
   readonly pipeline: Pipeline
   readonly resolver: Resolver
 }> {
-  const tsconfig = tsconfigFor(root, config.tsconfig)
   const behaviours = createBehaviourLoader()
-  // In config order: the first mapper to hit wins.
-  const mappers: ModuleMapper[] = await Promise.all(
-    config.mappers.map(async (mapper, index) =>
-      buildMapper(await behaviours.load(mapper.factory), mapper.options, index),
-    ),
-  )
+  const { resolver, mappers, tsconfig } = await buildProjectResolver(root, config, behaviours)
   const transform = config.transform
   const realm =
     options.realm === 'runner'
       ? { host: inRunnerRealm, load: inRunnerRealmLoad }
       : { host: outsideTestRealm, load: outsideTestRealmLoad }
+  const hostedDir = options.transformClient?.hostedDir ?? config.cacheDir
+  const remote = options.transformClient
+  // With a service the host loads no transformer; its fallback (a service that is gone) loads one
+  // through the same realm wrapper, so what the load writes to `Error` is put back as it is here.
   const transformers =
     transform === undefined || transform.rules.length === 0
       ? undefined
       : await realm.host(() =>
-          createJestHost(transform, { wrapLoad: realm.load, cacheDir: config.cacheDir ?? false }),
+          remote === undefined || hostedDir === undefined
+            ? createJestHost(transform, {
+                wrapLoad: realm.load,
+                cacheDir: config.cacheDir ?? false,
+              })
+            : createRemoteJestHost(transform, {
+                client: remote.client,
+                hostedDir,
+                wrapLoad: realm.load,
+                cacheDir: config.cacheDir ?? false,
+                ...(remote.onUnavailable === undefined
+                  ? {}
+                  : { onUnavailable: remote.onUnavailable }),
+              }),
         )
-  // Name-mapping rules run before the mapper factories, as Jest's `moduleNameMapper` runs first.
-  const aliases = config.aliases ?? []
-  if (aliases.length > 0) {
-    mappers.unshift(
-      createNameMapper({
-        rootDir: root,
-        rules: aliases.map(({ pattern, targets }) => ({ pattern, targets })),
-      }),
-    )
-  }
-  const custom =
-    config.resolver === undefined ? undefined : await loadCustomResolver(config.resolver)
   // The lexer's WebAssembly build starts here, once per worker, where an `await` is free (B13d Gap 9).
   // The node_modules graph is walked for a mock's reach, for a served module's (`servedReach`), and
   // for an edge Node would resolve otherwise under the environment's conditions (`conditionalReach`),
@@ -313,22 +389,6 @@ export async function buildProjectLoader(
     ...(config.codeIdentity === undefined ? {} : { codeIdentity: config.codeIdentity }),
     ...(transformers === undefined ? {} : { transformers }),
     ...(options.coverage === undefined ? {} : { instrumenter: options.coverage.instrumenter }),
-  })
-  const platforms =
-    config.platforms === undefined || config.platforms.length === 0 ? undefined : config.platforms
-  const resolver = createResolver({
-    root,
-    mappers,
-    extensions: config.extensions,
-    ...(platforms === undefined ? {} : { platforms }),
-    tsconfig: tsconfig === 'auto' || tsconfig === false ? tsconfig : { configFile: tsconfig },
-    ...(config.moduleDirectories === undefined
-      ? {}
-      : { moduleDirectories: config.moduleDirectories }),
-    ...(config.modulePaths === undefined ? {} : { modulePaths: config.modulePaths }),
-    ...(config.fallbackPackages === undefined ? {} : { fallbackPackages: config.fallbackPackages }),
-    ...(config.extensionAlias === undefined ? {} : { extensionAlias: config.extensionAlias }),
-    ...(custom === undefined ? {} : { custom }),
   })
   // Node's side of an `import` edge a rule takes (`mappedReach`): no rules, Node's file lookups.
   const unmappedResolver = mapsNames
@@ -376,7 +436,9 @@ export async function buildProjectLoader(
     // Node's `require` knows no platform extensions, so a claimed file whose own requires must find
     // `x.ios.js` before `x.js` goes through the resolver; a project without platforms keeps Node's
     // load of a claimed CommonJS file.
-    ...(platforms === undefined ? {} : { claimedNativeLoads: false }),
+    ...(config.platforms === undefined || config.platforms.length === 0
+      ? {}
+      : { claimedNativeLoads: false }),
     ...(config.resolver === undefined ? {} : { resolverName: config.resolver.module }),
     ...(policy.mapperMiss === null
       ? {}

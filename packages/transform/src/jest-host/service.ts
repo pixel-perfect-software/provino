@@ -44,6 +44,11 @@ export interface HostService {
   readonly fingerprint: string
   readonly stats: ServiceStats
   /**
+   * Whether the service transforms `filename`: a rule takes it, the rule is not demoted and Provino
+   * does not compile it itself (a stand-in). The prefetch walk queues only such files.
+   */
+  takes(filename: string): boolean
+  /**
    * The reply to `request`, or `null` for one that has none (`forget`). A `sync` request is
    * answered at once; an `async` one with a promise.
    */
@@ -213,6 +218,10 @@ export async function createHostService(
   return {
     fingerprint: keyer.fingerprint,
     stats,
+    takes(filename) {
+      const index = ruleIndexOf(filename)
+      return index !== null && !demoted.has(index) && keyer.standInFor(filename) === null
+    },
     serve(request) {
       switch (request.kind) {
         case 'ready':

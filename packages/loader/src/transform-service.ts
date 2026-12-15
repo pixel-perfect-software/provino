@@ -1,0 +1,325 @@
+// The project's side of the transform service (D305): the transform core over the project's
+// transformers, plus the project's own resolver and the prefetch walk. The thread that hosts it
+// calls `serve` for each request a worker makes and `step` between requests, so a worker's request
+// is always answered before the next piece of prefetch work.
+import { readFileSync } from 'node:fs'
+import {
+  createHostedStore,
+  createHostService,
+  type HostedStore,
+  type HostService,
+  hostedKey,
+  type ServiceStats,
+} from '@provino/transform'
+import type {
+  SerializedLoaderConfig,
+  TransformServiceReply,
+  TransformServiceRequest,
+} from '@provino/types'
+import { buildProjectResolver } from './project.ts'
+
+/**
+ * Options for `createProjectTransformService`.
+ * @public
+ */
+export interface ProjectTransformServiceOptions {
+  /** The transform cache's directory: the hosted entries are read and written there. */
+  readonly hostedDir: string
+  /**
+   * The files the run will load first, in the order the workers will ask for them: the project's
+   * setup files, then its test files in queue order. A file's place here is its queue index.
+   */
+  readonly priority: readonly string[]
+  /**
+   * Set for a run that collects coverage through the instrumenter. `shouldInstrument` is the
+   * worker's own filter; without it only the files in `priority` (never instrumented) are
+   * prefetched and every other file is made on demand.
+   */
+  readonly coverage?: { readonly shouldInstrument?: (path: string) => boolean }
+}
+
+/**
+ * What a service did, for a test.
+ * @public
+ */
+export interface ProjectServiceStats extends ServiceStats {
+  /** Files the prefetch walk transformed. */
+  readonly prefetched: number
+  /** Files a worker's request transformed because the walk had not reached them. */
+  readonly onDemand: number
+}
+
+/**
+ * A project's transform service.
+ * @public
+ */
+export interface ProjectTransformService {
+  readonly fingerprint: string
+  readonly stats: ProjectServiceStats
+  /** Whether the service transforms `filename` (a rule takes it and Provino doesn't compile it). */
+  takes(filename: string): boolean
+  /** The reply to a worker's request, or `null` for one that has none. */
+  serve(
+    request: TransformServiceRequest,
+  ): TransformServiceReply | Promise<TransformServiceReply> | null
+  /** Starts a new walk from these files, in order (a watch run's selected files). */
+  enqueue(roots: readonly string[]): void
+  /** Does one module's prefetch work. Returns whether more is queued. */
+  step(): boolean
+}
+
+interface Queued {
+  readonly file: string
+  readonly queue: number
+  readonly depth: number
+  readonly seq: number
+}
+
+function before(a: Queued, b: Queued): boolean {
+  if (a.queue !== b.queue) return a.queue < b.queue
+  if (a.depth !== b.depth) return a.depth < b.depth
+  return a.seq < b.seq
+}
+
+/** A binary min-heap by (queue index, depth, arrival). */
+class Heap {
+  readonly #items: Queued[] = []
+  get size(): number {
+    return this.#items.length
+  }
+  clear(): void {
+    this.#items.length = 0
+  }
+  push(item: Queued): void {
+    const items = this.#items
+    items.push(item)
+    let at = items.length - 1
+    while (at > 0) {
+      const parent = (at - 1) >> 1
+      const up = items[parent]
+      if (up === undefined || !before(item, up)) break
+      items[at] = up
+      at = parent
+    }
+    items[at] = item
+  }
+  pop(): Queued | undefined {
+    const items = this.#items
+    const top = items[0]
+    const last = items.pop()
+    if (top === undefined || last === undefined) return undefined
+    if (items.length === 0) return top
+    let at = 0
+    for (;;) {
+      const left = at * 2 + 1
+      if (left >= items.length) break
+      const right = left + 1
+      let child = left
+      const l = items[left]
+      const r = items[right]
+      if (r !== undefined && l !== undefined && before(r, l)) child = right
+      const smaller = items[child]
+      if (smaller === undefined || !before(smaller, last)) break
+      items[at] = smaller
+      at = child
+    }
+    items[at] = last
+    return top
+  }
+}
+
+function isPromise(value: unknown): value is Promise<unknown> {
+  return typeof value === 'object' && value !== null && 'then' in value
+}
+
+/**
+ * Makes the service for a project's transform setup, or `null` when the project has no transform
+ * rules (a native project, or a ts-jest project Provino compiles itself, starts none).
+ * @public
+ */
+export async function createProjectTransformService(
+  root: string,
+  config: SerializedLoaderConfig,
+  options: ProjectTransformServiceOptions,
+): Promise<ProjectTransformService | null> {
+  const transform = config.transform
+  if (transform === undefined || transform.rules.length === 0) return null
+  const { resolver } = await buildProjectResolver(root, config)
+  const core: HostService = await createHostService(transform, {
+    hostedDir: options.hostedDir,
+    cacheDir: config.cacheDir ?? false,
+  })
+  const store: HostedStore = createHostedStore(options.hostedDir)
+  const fingerprint = core.fingerprint
+  const heap = new Heap()
+  const best = new Map<string, { queue: number; depth: number }>()
+  const processed = new Set<string>()
+  let roots = new Set<string>()
+  let seq = 0
+  let prefetchTransforms = 0
+
+  function queue(file: string, queued: number, depth: number): void {
+    const known = best.get(file)
+    if (processed.has(file)) return
+    if (
+      known !== undefined &&
+      (known.queue < queued || (known.queue === queued && known.depth <= depth))
+    ) {
+      return
+    }
+    best.set(file, { queue: queued, depth })
+    heap.push({ file, queue: queued, depth, seq: seq++ })
+  }
+
+  function load(roots_: readonly string[]): void {
+    heap.clear()
+    best.clear()
+    processed.clear()
+    seq = 0
+    roots = new Set(roots_)
+    roots_.forEach((file, index) => {
+      queue(file, index, 0)
+    })
+  }
+
+  /** Whether the file is made with the instrumenter: `null` when the walk can't tell. */
+  function instrumentFor(file: string): boolean | null {
+    if (roots.has(file) || options.coverage === undefined) return false
+    const filter = options.coverage.shouldInstrument
+    return filter === undefined ? null : filter(file)
+  }
+
+  function follow(file: string, queued: number, depth: number, deps: readonly string[]): void {
+    for (const specifier of deps) {
+      try {
+        const found = resolver.resolve(specifier, {
+          importer: file,
+          kind: 'require',
+          conditions: config.conditions,
+        })
+        if (found.type === 'file' && core.takes(found.path)) queue(found.path, queued, depth + 1)
+      } catch {
+        // A specifier that can't resolve is the worker's to report when it runs.
+      }
+    }
+  }
+
+  function visit(item: Queued): void {
+    const { file } = item
+    if (!core.takes(file)) return
+    const instrument = instrumentFor(file)
+    if (instrument === null) return
+    let source: string
+    try {
+      source = readFileSync(file, 'utf8')
+    } catch {
+      return
+    }
+    const asked = core.serve({
+      kind: 'key',
+      service: fingerprint,
+      filename: file,
+      source,
+      instrument,
+      mode: 'sync',
+    })
+    if (asked === null || isPromise(asked) || asked.kind !== 'key') return
+    const ran = core.stats.transforms
+    const reply = core.serve({
+      kind: 'transform',
+      service: fingerprint,
+      filename: file,
+      source,
+      instrument,
+      key: asked.key,
+      mode: 'sync',
+    })
+    if (reply === null || isPromise(reply) || reply.kind !== 'done') return
+    prefetchTransforms += core.stats.transforms - ran
+    const entry = store.get(
+      hostedKey({
+        fingerprint,
+        filename: file,
+        transformerKey: asked.key,
+        source,
+        instrument,
+        mode: 'sync',
+      }),
+    )
+    if (entry !== undefined) follow(file, item.queue, item.depth, entry.deps)
+  }
+
+  load(options.priority)
+
+  const stats: ProjectServiceStats = {
+    get loads() {
+      return core.stats.loads
+    },
+    get transforms() {
+      return core.stats.transforms
+    },
+    get prefetched() {
+      return prefetchTransforms
+    },
+    get onDemand() {
+      return core.stats.transforms - prefetchTransforms
+    },
+  }
+
+  function forgetPaths(paths: readonly string[]): void {
+    resolver.invalidate(paths)
+    for (const path of paths) {
+      processed.delete(path)
+      best.delete(path)
+    }
+  }
+
+  function afterOnDemand(request: Extract<TransformServiceRequest, { kind: 'transform' }>): void {
+    const { filename } = request
+    processed.add(filename)
+    const entry = store.get(
+      hostedKey({
+        fingerprint,
+        filename,
+        transformerKey: request.key,
+        source: request.source,
+        instrument: request.instrument,
+        mode: request.mode,
+      }),
+    )
+    if (entry === undefined) return
+    const known = best.get(filename)
+    follow(filename, known?.queue ?? options.priority.length, known?.depth ?? 0, entry.deps)
+  }
+
+  return {
+    fingerprint,
+    stats,
+    takes: (filename) => core.takes(filename),
+    serve(request) {
+      if (request.kind === 'forget') forgetPaths(request.paths)
+      const reply = core.serve(request)
+      if (
+        request.kind === 'transform' &&
+        request.mode === 'sync' &&
+        reply !== null &&
+        !isPromise(reply) &&
+        reply.kind === 'done'
+      ) {
+        afterOnDemand(request)
+      }
+      return reply
+    },
+    enqueue: load,
+    step() {
+      for (;;) {
+        const next = heap.pop()
+        if (next === undefined) return false
+        if (processed.has(next.file)) continue
+        processed.add(next.file)
+        visit(next)
+        return heap.size > 0
+      }
+    },
+  }
+}

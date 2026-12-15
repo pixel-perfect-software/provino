@@ -9,7 +9,11 @@ export { resetTransformerStackFormatter } from './internal/outer-realm.ts'
 export { UNCOUNTED_SCRIPT_MARKER } from './internal/records.ts'
 export { installLegacySubpathFallback } from './legacy-subpath.ts'
 export { createLoader } from './loader.ts'
-export type { ProjectCoverage, ProjectLoaderOptions } from './project.ts'
+export type {
+  ProjectCoverage,
+  ProjectLoaderOptions,
+  ProjectTransformClient,
+} from './project.ts'
 export { createProjectLoader } from './project.ts'
 export {
   NO_REEVALUATION,
@@ -26,3 +30,9 @@ export {
   scanNoneTierFile,
   tierFor,
 } from './tier.ts'
+export type {
+  ProjectServiceStats,
+  ProjectTransformService,
+  ProjectTransformServiceOptions,
+} from './transform-service.ts'
+export { createProjectTransformService } from './transform-service.ts'
