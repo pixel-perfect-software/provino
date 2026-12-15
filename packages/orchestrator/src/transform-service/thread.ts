@@ -5,14 +5,14 @@
 
 import { setImmediate as later } from 'node:timers'
 import { type MessagePort, parentPort, workerData } from 'node:worker_threads'
-import { createProjectTransformService } from '@provino/loader'
+import { createProjectTransformService, type ProjectTransformServiceOptions } from '@provino/loader'
 import type {
   SerializedCoverageConfig,
   SerializedLoaderConfig,
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
-import { signalGone, signalReply } from './channel.ts'
+import { signalBeat, signalGone, signalReply } from './channel.ts'
 
 /**
  * What the coordinator starts the thread with (`workerData`).
@@ -85,6 +85,15 @@ for (const stream of [process.stdout, process.stderr]) {
 }
 
 const attached: { readonly port: MessagePort; readonly signal: Int32Array }[] = []
+// A waiter that blocks its own event loop (an inline worker, the coordinator's loaders) can't hear
+// this thread exit, so the thread says it lives: a counter in each channel's shared integers, bumped
+// by a timer while idle and at every step and request. A transformer call holds the thread (and the
+// timer) for one file at most, which is what the waiter's deadline allows for.
+const BEAT_INTERVAL_MS = 200
+function beat(): void {
+  for (const { signal } of attached) signalBeat(signal)
+}
+setInterval(beat, BEAT_INTERVAL_MS).unref()
 // A transformer that calls `process.exit` ends only this thread, and the coordinator can't wake a
 // waiter that blocks its own main thread (an inline worker), so the thread does it itself. A native
 // crash is not covered: it ends the process.
@@ -92,10 +101,16 @@ process.on('exit', () => {
   for (const { signal } of attached) signalGone(signal)
 })
 
-let coverage: { shouldInstrument?: (path: string) => boolean } | undefined
+// The workers' own coverage pieces, from the module they load them from: the service's filter is
+// theirs, and its record probe has the instrumenter's name their pipelines' fingerprints hold.
+let coverage: ProjectTransformServiceOptions['coverage']
 if (init.coverage !== undefined && init.coverage.provider === 'istanbul') {
-  const { createCoverageFilter } = await import('@provino/coverage/node')
-  coverage = { shouldInstrument: createCoverageFilter(init.coverage) }
+  const runtime = await import('@provino/coverage/runtime')
+  const { istanbulInstrumenter } = await runtime.loadInstrumenter()
+  coverage = {
+    shouldInstrument: runtime.createCoverageFilter(init.coverage),
+    instrumenter: istanbulInstrumenter({ coverageVariable: '__coverage__' }),
+  }
 }
 
 let service: Awaited<ReturnType<typeof createProjectTransformService>>
@@ -134,6 +149,7 @@ function schedule(): void {
     } catch {
       // Prefetch is a head start: what it can't do a worker's request does.
     }
+    beat()
     if (more) schedule()
   })
 }
@@ -144,6 +160,7 @@ const gone = (error: unknown): TransformServiceReply => ({
 })
 
 function answer(to: MessagePort, signal: Int32Array, request: TransformServiceRequest): void {
+  beat()
   const send = (reply: TransformServiceReply): void => {
     to.postMessage(reply)
     signalReply(signal)
@@ -170,6 +187,7 @@ port.on('message', (message: ServiceThreadIn) => {
     case 'attach': {
       const { port: channel, signal } = message
       attached.push({ port: channel, signal })
+      signalBeat(signal)
       channel.on('message', (request: TransformServiceRequest) => {
         answer(channel, signal, request)
         schedule()

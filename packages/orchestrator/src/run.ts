@@ -1063,13 +1063,17 @@ export async function runProjectsOn(
     const specs = serviceSpecsFor(serviceMembers)
     if (specs.length === 0) return
     if (services !== undefined) {
-      services.enqueue(new Map(specs.map((spec) => [spec.key, spec.priority])))
+      // A session's later run: a setup with no service yet (it had no file before) or whose
+      // dependencies or configuration changed gets one, and the workers made before, which hold
+      // channels to the services of their time only, are retired so the next ones get the new set.
+      if ((await services.ensure(specs)) > 0) await host?.stopWorkers()
       return
     }
     services = await startTransformServices(specs, {
       entry: import.meta.resolve('@provino/orchestrator/transform-service'),
       stderr,
       onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
+      ...(options.pool?.workerEnv === undefined ? {} : { env: options.pool.workerEnv }),
     })
     if (host === undefined) ownServices = true
     else host.transformServices.current = services
@@ -1759,11 +1763,6 @@ export async function runProjectsOn(
     // project with no file to run has no setup (Jest's `allTests` only holds projects with tests).
     // A run that was interrupted before this point sets nothing up: the pool never starts a file,
     // and the run ends with the signal's reason, as it would one moment later.
-    // D305: each distinct transform setup gets one service, ahead of global setup and of every
-    // worker, that loads the transformers once and prefetches in the queue's order.
-    if (signal?.aborted !== true && options.collectOnly !== true) {
-      await startServices(planned.queue)
-    }
     if (signal?.aborted !== true && options.collectOnly !== true) {
       // When the queue is one sequencer's order over every project, the hooks follow it as it is.
       const hookOrder = planned.oneOrder
@@ -1775,6 +1774,10 @@ export async function runProjectsOn(
         forceSignal: options.forceSignal,
         transformClientFor,
       })
+      // Each distinct transform setup gets one service, after global setup (what it sets in
+      // `process.env` is what the service's transformers and the workers' keys read) and ahead of
+      // every worker, that loads the transformers once and prefetches in the queue's order.
+      await startServices(planned.queue)
     }
     for (const member of members) {
       member.provided = providedFor(

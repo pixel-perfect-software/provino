@@ -180,3 +180,84 @@ describe('createPipeClient', () => {
     expect(createPipeClient({ fd: 4, io }).request(key('/a.ts', '')).kind).toBe('unavailable')
   })
 })
+
+describe('a service that says it is gone, and a thread that stops without saying so', () => {
+  const asking = (service: string): TransformServiceRequest => ({
+    ...key('/a.ts', 'abc'),
+    service,
+  })
+
+  it('a service that is unavailable is gone for that service only', () => {
+    const { io, written } = fakeIo([
+      frameOf({ kind: 'unavailable', reason: 'the first service exited' }),
+      frameOf({ kind: 'done' }),
+    ])
+    const client = createPipeClient({ fd: 4, io })
+    expect(client.request(asking('one')).kind).toBe('unavailable')
+    // Another service of the same fork is still asked.
+    expect(client.request(asking('two'))).toEqual({ kind: 'done' })
+    const frames = written.length
+    // The first is answered at once, with no write.
+    expect(client.request(asking('one'))).toEqual({
+      kind: 'unavailable',
+      reason: 'the first service exited',
+    })
+    expect(written.length).toBe(frames)
+  })
+
+  it('a failure of the pipe itself ends every service', () => {
+    const garbage = Buffer.concat([Buffer.from([0, 0, 0, 3]), Buffer.from('abc')])
+    const { io, written } = fakeIo([garbage])
+    const client = createPipeClient({ fd: 4, io })
+    expect(client.request(asking('one')).kind).toBe('unavailable')
+    const frames = written.length
+    expect(client.request(asking('two')).kind).toBe('unavailable')
+    expect(written.length).toBe(frames)
+  })
+
+  it('a thread that stops beating and never replies is treated as gone after the deadline', async () => {
+    const { port1, port2 } = new ThreadChannel()
+    const signal = createChannelSignal()
+    // Blocks inside its handler for good: no reply, no exit event the waiter could hear, no beat.
+    const stuck = new Worker(
+      `const { workerData } = require('node:worker_threads');
+workerData.port.on('message', () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000) })`,
+      { eval: true, workerData: { port: port2 }, transferList: [port2] },
+    )
+    await once(stuck, 'online')
+    const client = createPortClient({ port: port1, signal, sliceMs: 20, deadlineMs: 200 })
+    const reply = client.request(key('/a.ts', 'abc'))
+    expect(reply.kind).toBe('unavailable')
+    expect(reply.kind === 'unavailable' && reply.reason).toMatch(/stopped answering/)
+    // And every later request is answered at once.
+    const again = performance.now()
+    expect(client.request(key('/b.ts', 'abc')).kind).toBe('unavailable')
+    expect(performance.now() - again).toBeLessThan(100)
+    port1.close()
+    await stuck.terminate()
+  })
+
+  it('a thread that beats while it works is waited for, however long the deadline is not', async () => {
+    const { port1, port2 } = new ThreadChannel()
+    const signal = createChannelSignal()
+    const slow = new Worker(
+      `const { workerData } = require('node:worker_threads');
+const { port, signal } = workerData;
+port.on('message', (r) => {
+  const beat = setInterval(() => Atomics.add(signal, 1, 1), 30);
+  setTimeout(() => {
+    clearInterval(beat);
+    port.postMessage({ kind: 'key', key: 'slow' });
+    Atomics.store(signal, 0, 1);
+    Atomics.notify(signal, 0);
+  }, 500);
+});`,
+      { eval: true, workerData: { port: port2, signal }, transferList: [port2] },
+    )
+    await once(slow, 'online')
+    const client = createPortClient({ port: port1, signal, sliceMs: 20, deadlineMs: 200 })
+    expect(client.request(key('/a.ts', 'abc'))).toEqual({ kind: 'key', key: 'slow' })
+    port1.close()
+    await slow.terminate()
+  })
+})

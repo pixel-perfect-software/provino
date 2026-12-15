@@ -1,13 +1,19 @@
 // The run's transform services (D305): a thread per setup that prefetches in the queue's order,
 // answers a worker's request first, and, when it ends, says so once and answers every waiter
 // `unavailable`.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { Writable } from 'node:stream'
 import type { SerializedLoaderConfig } from '@provino/types'
 import { afterAll, describe, expect, it } from 'provino'
 import { createBlockingPortClient, newSignal, signalGone, signalReply } from './channel.ts'
-import { type ServiceSpec, startTransformServices } from './services.ts'
+import {
+  type ServiceMember,
+  type ServiceSpec,
+  serviceSpecsFor,
+  startTransformServices,
+} from './services.ts'
 
 const roots: string[] = []
 afterAll(() => {
@@ -30,7 +36,12 @@ const { isMainThread } = require('node:worker_threads')
 module.exports = { process: (source) => { if (!isMainThread) process.exit(3); return { code: source } } }
 `
 
-function specOf(root: string, transformer: string, priority: readonly string[]): ServiceSpec {
+function specOf(
+  root: string,
+  transformer: string,
+  priority: readonly string[],
+  key = 'k',
+): ServiceSpec {
   const config: SerializedLoaderConfig = {
     hoist: null,
     moduleScope: [],
@@ -53,8 +64,35 @@ function specOf(root: string, transformer: string, priority: readonly string[]):
       hoistedMarkers: [],
     },
   }
-  return { key: 'k', label: 'test', root, config, priority }
+  return { key, label: 'test', root, config, priority }
 }
+
+// Blocks its thread inside a transform for good (here: twenty seconds): no reply, no exit, no beat.
+const STUCK = `
+const { isMainThread } = require('node:worker_threads')
+module.exports = { process: (source) => {
+  if (!isMainThread) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000)
+  return { code: source }
+} }
+`
+// Writes a line to the thread's stderr and exits it, when asked to transform.
+const LATE = `
+const { isMainThread } = require('node:worker_threads')
+module.exports = { process: (source) => {
+  if (!isMainThread) { process.stderr.write('late output\\n'); process.exit(3) }
+  return { code: source }
+} }
+`
+// Reads its own package's version when it loads, and writes it beside itself when it transforms.
+const VERSIONED = `
+const fs = require('node:fs')
+const path = require('node:path')
+const version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version
+module.exports = { process: (source) => {
+  fs.writeFileSync(path.join(__dirname, 'seen.txt'), version)
+  return { code: source }
+} }
+`
 
 const entry = import.meta.resolve('@provino/orchestrator/transform-service')
 
@@ -146,5 +184,172 @@ describe('the transform services', () => {
     expect(Atomics.load(signal, 0)).toBe(1)
     signalGone(signal)
     expect(Atomics.load(signal, 0)).toBe(2)
+  })
+  it('a thread that stops beating without saying so is a service that is gone', async () => {
+    const root = writeTree({ 'stuck.cjs': STUCK, 'a.test.js': 'module.exports = 1\n' })
+    const services = await startTransformServices([specOf(root, 'stuck.cjs', [])], {
+      entry,
+      stderr: process.stderr,
+      onWarning: () => {},
+    })
+    try {
+      const first = services.channels()?.services[0]
+      if (first === undefined) throw new Error('no channel')
+      // The thread blocks inside the transformer: no reply, no exit event, no beat.
+      const reply = createBlockingPortClient(first.port, first.signal, 20, 400).request({
+        kind: 'transform',
+        service: first.service,
+        filename: join(root, 'a.test.js'),
+        source: 'module.exports = 1\n',
+        instrument: false,
+        key: null,
+        mode: 'sync',
+      })
+      expect(reply).toMatchObject({
+        kind: 'unavailable',
+        reason: expect.stringMatching(/stopped answering/),
+      })
+    } finally {
+      await services.close()
+    }
+  })
+
+  it('a run that has ended hears nothing of a thread a later run took over', async () => {
+    const root = writeTree({ 'late.cjs': LATE, 'a.test.js': 'module.exports = 1\n' })
+    const heard = { first: [] as string[], second: [] as string[], warnings: [] as string[] }
+    const sink = (into: string[]) =>
+      new Writable({
+        write(chunk, _encoding, done) {
+          into.push(String(chunk))
+          done()
+        },
+      })
+    const first = await startTransformServices([specOf(root, 'late.cjs', [])], {
+      entry,
+      stderr: sink(heard.first),
+      onWarning: (message) => heard.warnings.push(message),
+    })
+    await first.close()
+    const second = await startTransformServices([specOf(root, 'late.cjs', [])], {
+      entry,
+      stderr: sink(heard.second),
+      onWarning: (message) => heard.warnings.push(message),
+    })
+    expect(second.size).toBe(1)
+    const channel = second.channels()?.services[0]
+    if (channel === undefined) throw new Error('no channel')
+    await second.close()
+    // After both runs ended, the thread writes a line and exits.
+    createBlockingPortClient(channel.port, channel.signal, 50).request({
+      kind: 'transform',
+      service: channel.service,
+      filename: join(root, 'a.test.js'),
+      source: 'module.exports = 1\n',
+      instrument: false,
+      key: null,
+      mode: 'sync',
+    })
+    for (let i = 0; i < 5000 && second.size > 0; i++) await new Promise((r) => setImmediate(r))
+    expect(second.size).toBe(0)
+    // The thread's output and its stop are for no run now.
+    expect(heard).toEqual({ first: [], second: [], warnings: [] })
+  })
+
+  it('a setup whose transformer package changed gets a new thread, not the kept one', async () => {
+    const root = writeTree({
+      'node_modules/versioned/package.json': '{"name":"versioned","version":"1.0.0"}',
+      'node_modules/versioned/index.cjs': VERSIONED,
+      'a.test.js': 'module.exports = 1\n',
+      'b.test.js': 'module.exports = 2\n',
+    })
+    const seen = (): string => readFileSync(join(root, 'node_modules/versioned/seen.txt'), 'utf8')
+    const options = { entry, stderr: process.stderr, onWarning: () => {} }
+    const asking = (services: Awaited<ReturnType<typeof startTransformServices>>, file: string) => {
+      const channel = services.channels()?.services[0]
+      if (channel === undefined) throw new Error('no channel')
+      return createBlockingPortClient(channel.port, channel.signal, 50).request({
+        kind: 'transform',
+        service: channel.service,
+        filename: join(root, file),
+        source: `module.exports = ${file.length}\n`,
+        instrument: false,
+        key: null,
+        mode: 'sync',
+      })
+    }
+    const spec = specOf(root, 'node_modules/versioned/index.cjs', [])
+    const first = await startTransformServices([spec], options)
+    expect(asking(first, 'a.test.js')).toEqual({ kind: 'done' })
+    expect(seen()).toBe('1.0.0')
+    await first.close()
+    // The package is upgraded between two runs of one process.
+    writeFileSync(
+      join(root, 'node_modules/versioned/package.json'),
+      '{"name":"versioned","version":"2.0.0"}',
+    )
+    const second = await startTransformServices([spec], options)
+    expect(asking(second, 'b.test.js')).toEqual({ kind: 'done' })
+    expect(seen()).toBe('2.0.0')
+    await second.close()
+  })
+
+  it('ensure starts what a later run needs, and says how many it started', async () => {
+    const root = writeTree({
+      'pass.cjs': PASS,
+      'other.cjs': `${PASS}\n// another setup`,
+      'a.test.js': 'module.exports = 1\n',
+    })
+    const services = await startTransformServices([specOf(root, 'pass.cjs', [], 'one')], {
+      entry,
+      stderr: process.stderr,
+      onWarning: () => {},
+    })
+    try {
+      expect(services.size).toBe(1)
+      const both = [specOf(root, 'pass.cjs', [], 'one'), specOf(root, 'other.cjs', [], 'two')]
+      // A setup that had no file before gets its service; the one it has is only given its files.
+      expect(await services.ensure(both)).toBe(1)
+      expect(services.size).toBe(2)
+      expect(await services.ensure(both)).toBe(0)
+      expect(services.size).toBe(2)
+    } finally {
+      await services.close()
+    }
+  })
+})
+
+describe('serviceSpecsFor', () => {
+  const loaderOf = (transformer: string): SerializedLoaderConfig =>
+    specOf('/p', transformer, []).config
+  const member = (
+    name: string,
+    loader: SerializedLoaderConfig,
+    files: string[],
+  ): ServiceMember => ({
+    name,
+    rootDir: '/p',
+    config: { loader, setupFiles: [], setupFilesAfterEnv: [] },
+    files,
+  })
+
+  it('projects of one transform setup share one service, which walks theirs in turn', () => {
+    const specs = serviceSpecsFor([
+      member('a', loaderOf('t.cjs'), ['/p/a1.test.js', '/p/a2.test.js']),
+      member('b', loaderOf('t.cjs'), ['/p/b1.test.js']),
+    ])
+    expect(specs.length).toBe(1)
+    expect(specs[0]?.priority).toEqual(['/p/a1.test.js', '/p/a2.test.js', '/p/b1.test.js'])
+  })
+
+  it('two setups get a service each, and a project with no file or no transform gets none', () => {
+    const none: SerializedLoaderConfig = { ...loaderOf('t.cjs'), transform: undefined }
+    const specs = serviceSpecsFor([
+      member('a', loaderOf('one.cjs'), ['/p/a.test.js']),
+      member('b', loaderOf('two.cjs'), ['/p/b.test.js']),
+      member('c', loaderOf('three.cjs'), []),
+      member('d', none, ['/p/d.test.js']),
+    ])
+    expect(specs.map((spec) => spec.label)).toEqual(['a', 'b'])
+    expect(new Set(specs.map((spec) => spec.key)).size).toBe(2)
   })
 })

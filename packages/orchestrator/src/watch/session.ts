@@ -7,6 +7,7 @@
 import { basename, resolve, sep } from 'node:path'
 import type { ResolvedProject } from '@provino/config'
 import type { KnownMaps } from '@provino/coverage/node'
+import { DEPENDENCY_FILE_NAMES } from '@provino/loader'
 import type { PoolKind, RunSummary, Transport, TransportFactory, WorkerEvent } from '@provino/types'
 import { type AffectedIndex, createAffectedIndex } from '../affected/index.ts'
 import { openRecordedGraph, type RecordedGraph } from '../affected/recorded.ts'
@@ -128,16 +129,11 @@ export interface WatchSession {
   close(): Promise<void>
 }
 
-/** What a change to ends the transform services: what resolution and the transformers' packages read. */
-const DEPENDENCY_FILES: ReadonlySet<string> = new Set([
-  'package.json',
-  'pnpm-lock.yaml',
-  'package-lock.json',
-  'npm-shrinkwrap.json',
-  'yarn.lock',
-  'bun.lock',
-  'bun.lockb',
-])
+/**
+ * What a change to ends the transform services: the files the loader's own notion of a dependency
+ * change names (the root `package.json` and every lockfile).
+ */
+const DEPENDENCY_FILES: ReadonlySet<string> = new Set(DEPENDENCY_FILE_NAMES)
 
 /**
  * Starts a watch session over `projects`: the pool and the change source are made now (the
@@ -416,15 +412,17 @@ export async function createWatchSession(
     stale.changed(batch.map((event) => event.path))
     const which = retirementFor(batch)
     if (which !== undefined) void pool.retire(which)
-    // The services drop what they remember about files; a change to what resolution reads (a
-    // `package.json`, a lockfile) ends them, and the next run starts new ones (its workers are new
-    // too: the pool retires every worker on such a change).
+    // The services drop what they remember about files. A change to what resolution reads (a
+    // `package.json`, a lockfile) also ends them: the next run starts new ones (its workers are
+    // new too: the pool retires every worker on such a change). The thread they had stays, idle and
+    // never asked again, since another thread loading a native addon may need the first alive; the
+    // new one is made under the changed dependencies' generation, so it is not the old one taken
+    // again.
+    transformServices.current?.forget(batch.map((event) => event.path))
     if (batch.some((event) => DEPENDENCY_FILES.has(basename(event.path)))) {
       const old = transformServices.current
       transformServices.current = undefined
       void old?.close()
-    } else {
-      transformServices.current?.forget(batch.map((event) => event.path))
     }
     const made = [...indexes.values()]
     void serialized(async () => {

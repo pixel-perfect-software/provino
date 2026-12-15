@@ -7,7 +7,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { MessageChannel as ChannelPair, type MessagePort, Worker } from 'node:worker_threads'
-import type { ProjectTransformClient } from '@provino/loader'
+import {
+  describeProjectTransformSetup,
+  envDigest,
+  type ProjectTransformClient,
+} from '@provino/loader'
 import type {
   SerializedCoverageConfig,
   SerializedLoaderConfig,
@@ -52,6 +56,12 @@ export interface TransformServicesOptions {
   readonly stderr: NodeJS.WritableStream
   /** One line for each service that stops before the run ends. */
   readonly onWarning: (message: string) => void
+  /**
+   * What every worker is given on top of this process's environment. The thread is started with it,
+   * so its keys read the variables a worker's do, and a kept thread is taken again only while those
+   * variables have the values it started under.
+   */
+  readonly env?: Readonly<Record<string, string>>
 }
 
 /**
@@ -78,10 +88,19 @@ export interface TransformServices extends TransformChannelSource {
   clientFor(config: SerializedLoaderConfig): ProjectTransformClient | undefined
   /** The files changed: every service drops what it remembers about files. */
   forget(paths: readonly string[]): void
-  /** A new walk for each service, from its files (a watch run's selected ones), by `ServiceSpec.key`. */
-  enqueue(priority: ReadonlyMap<string, readonly string[]>): void
+  /**
+   * Makes sure each of `specs` has a service that matches what is on disk and in the environment now
+   * (a watch run's), starts the ones that don't (a setup a first run had no file for, a setup whose
+   * dependencies, configuration or environment variables changed since its thread started), and
+   * gives every service the files its walk starts from. Resolves with how many it started: a worker
+   * made before has no channel to a new service, so the caller retires the workers it has.
+   */
+  ensure(specs: readonly ServiceSpec[]): Promise<number>
   report(): Promise<readonly TransformServiceReport[]>
-  /** Ends every service and removes the run's own directory. */
+  /**
+   * Ends this run's hearing of its services: their output goes nowhere and a stop is not reported.
+   * The threads stay (they are kept for the process), so a later run in it can take them.
+   */
   close(): Promise<void>
 }
 
@@ -89,6 +108,8 @@ interface Running {
   readonly spec: ServiceSpec
   readonly worker: Worker
   readonly fingerprint: string
+  /** The key this thread is kept under: its setup, its directory, what its keys read and its environment. */
+  readonly keptKey: string
   readonly signals: Set<Int32Array>
   /** Replies waiting for a fork's pipe, answered `unavailable` if the service stops first. */
   readonly pending: Set<(reply: TransformServiceReply) => void>
@@ -99,11 +120,16 @@ interface Running {
 }
 
 /**
- * The threads this process has started, by setup and directory. A run that ends leaves its threads
- * running (unref'd, so they never hold the process): a native addon a transformer loads (`@swc/core`)
- * crashes when it is loaded again by a second thread of the same process, so a process that runs
- * more than once (a watch session, a test that calls `run()`, a library caller) takes the thread it
- * has. A thread ends with the process, or when its transformer exits it.
+ * The threads this process has started, by setup, directory, dependency generation, what the setup's
+ * keys read and the environment those variables have. A run that ends leaves its threads running
+ * (unref'd, so they never hold the process): a native addon a transformer loads (`@swc/core`)
+ * crashes when the thread that loaded it first exits and another thread then loads it, so a thread
+ * that may have loaded one is never closed while the process lives. A process that runs more than
+ * once (a watch session, a test that calls `run()`, a library caller) takes the thread it has when
+ * the setup is as it was; a setup whose lockfile, `package.json`, transformer versions,
+ * configuration files or environment changed gets a new thread beside the old one, which is told to
+ * stop walking and is never asked again. A thread ends with the process, or when its transformer
+ * exits it.
  */
 const kept = new Map<string, Running>()
 
@@ -123,10 +149,11 @@ const unavailable = (reason: string): TransformServiceReply => ({ kind: 'unavail
 function startOne(
   spec: ServiceSpec,
   hostedDir: string,
+  keptKey: string,
+  env: Readonly<Record<string, string | undefined>>,
   owner: Running['owner'],
 ): Promise<Running | null> {
   const { options } = owner
-  const keptKey = JSON.stringify([spec.key, hostedDir])
   const init: ServiceThreadInit = {
     root: spec.root,
     config: spec.config,
@@ -136,7 +163,7 @@ function startOne(
   }
   const worker = new Worker(
     typeof options.entry === 'string' ? new URL(options.entry) : options.entry,
-    { workerData: init },
+    { workerData: init, env: { ...env } },
   )
   // A transformer's own output is the run's stderr, where a worker's goes.
   return new Promise((resolve) => {
@@ -152,7 +179,7 @@ function startOne(
           waiter({ loads: 0, transforms: 0, prefetched: 0, onDemand: 0 })
         }
       }
-      kept.delete(keptKey)
+      if (kept.get(keptKey) === running) kept.delete(keptKey)
       if (!owner.closing) {
         owner.options.onWarning(
           `the transform service for ${spec.label} stopped (${reason}); workers transform on their own for this run.`,
@@ -174,6 +201,7 @@ function startOne(
           spec,
           worker,
           fingerprint: message.fingerprint,
+          keptKey,
           signals: new Set(),
           pending: new Set(),
           owner,
@@ -213,27 +241,57 @@ export async function startTransformServices(
   options: TransformServicesOptions,
 ): Promise<TransformServices> {
   const owner: Running['owner'] = { options, closing: false }
+  // What a worker's environment holds: this process's, under what the pool adds.
+  const env: Readonly<Record<string, string | undefined>> = { ...process.env, ...options.env }
   // Where the hosted entries go when the project has no transform cache (`--no-cache`).
   const temp = specs.some((spec) => spec.config.cacheDir === undefined)
     ? hostedDirWithoutCache()
     : undefined
-  const started = await Promise.all(
-    specs.map(async (spec) => {
-      const hostedDir = spec.config.cacheDir ?? (temp as string)
-      const known = kept.get(JSON.stringify([spec.key, hostedDir]))
-      if (known !== undefined && !known.stopped) {
-        // A thread this process started for the same setup: it walks this run's files now.
-        known.owner.options = options
-        known.owner.closing = false
-        const message: ServiceThreadIn = { kind: 'enqueue', roots: spec.priority }
-        known.worker.postMessage(message)
-        return known
+
+  /**
+   * The thread for `spec`: the one this process kept for the same setup, as it is on disk and in the
+   * environment now, else a new one.
+   */
+  async function take(spec: ServiceSpec): Promise<{ running: Running | null; reused: boolean }> {
+    const hostedDir = spec.config.cacheDir ?? (temp as string)
+    const setup = describeProjectTransformSetup(spec.root, spec.config)
+    const keptKey = JSON.stringify([
+      spec.key,
+      hostedDir,
+      setup?.token ?? '',
+      envDigest(setup?.envNames ?? [], env),
+    ])
+    const known = kept.get(keptKey)
+    // An older thread of this setup is told to stop walking, and is not asked again: what it has
+    // loaded (a Babel config, a transformer's own state) is from before the change.
+    for (const other of kept.values()) {
+      if (other.spec.key === spec.key && other.keptKey !== keptKey && !other.stopped) {
+        const stop: ServiceThreadIn = { kind: 'enqueue', roots: [] }
+        other.worker.postMessage(stop)
       }
-      return await startOne(spec, hostedDir, owner)
-    }),
-  )
+    }
+    if (known !== undefined && !known.stopped) {
+      // A thread this process started for the same setup: it walks this run's files now. The run
+      // that has it now hears of its output and its stop.
+      known.owner.options = options
+      known.owner.closing = false
+      const message: ServiceThreadIn = { kind: 'enqueue', roots: spec.priority }
+      known.worker.postMessage(message)
+      return { running: known, reused: true }
+    }
+    return { running: await startOne(spec, hostedDir, keptKey, env, owner), reused: false }
+  }
+
   const services = new Map<string, Running>()
-  for (const running of started) if (running !== null) services.set(running.fingerprint, running)
+  /** The service each setup of this run has, by `ServiceSpec.key`. */
+  const bySpec = new Map<string, Running>()
+  for (const { spec, running } of await Promise.all(
+    specs.map(async (spec) => ({ spec, running: (await take(spec)).running })),
+  )) {
+    if (running === null) continue
+    services.set(running.fingerprint, running)
+    bySpec.set(spec.key, running)
+  }
   const live = (): Running[] => [...services.values()].filter((running) => !running.stopped)
   let nextStatsId = 0
 
@@ -346,14 +404,20 @@ export async function startTransformServices(
         running.worker.postMessage(message)
       }
     },
-    enqueue(priority) {
-      for (const running of live()) {
-        const message: ServiceThreadIn = {
-          kind: 'enqueue',
-          roots: priority.get(running.spec.key) ?? running.spec.priority,
-        }
-        running.worker.postMessage(message)
-      }
+    async ensure(wanted) {
+      let started = 0
+      await Promise.all(
+        wanted.map(async (spec) => {
+          const before = bySpec.get(spec.key)
+          const { running } = await take(spec)
+          if (running === null || running === before) return
+          if (before !== undefined) services.delete(before.fingerprint)
+          services.set(running.fingerprint, running)
+          bySpec.set(spec.key, running)
+          started++
+        }),
+      )
+      return started
     },
     async report() {
       return await Promise.all(
@@ -373,8 +437,12 @@ export async function startTransformServices(
       )
     },
     close() {
-      // The threads stay (see `kept`); this run just stops hearing of them.
+      // The threads stay (see `kept`); this run just stops hearing of them. A thread another run
+      // started and this one took has that run's cell, which now points here.
       owner.closing = true
+      for (const running of services.values()) {
+        if (running.owner.options === options) running.owner.closing = true
+      }
       return Promise.resolve()
     },
   }

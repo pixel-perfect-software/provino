@@ -42,17 +42,25 @@ const IDLE = 0
 const REPLIED = 1
 const GONE = 2
 
+/** The signal's slots: the state, and the heartbeat counter the service's thread bumps. */
+const STATE = 0
+const BEAT = 1
+
 /** How long a wait lasts before it looks at the signal again. */
 const SLICE_MS = 1000
+
+/** How long the heartbeat may stand still, with no reply, before the service is treated as gone. */
+const DEADLINE_MS = 60_000
 
 const unavailable = (reason: string): TransformServiceReply => ({ kind: 'unavailable', reason })
 
 /**
- * Makes the shared integer of a port channel: one slot, shared by both ends.
+ * Makes the shared integers of a port channel: the state and the service's heartbeat, shared by
+ * both ends.
  * @internal
  */
 export function createChannelSignal(): Int32Array {
-  return new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
+  return new Int32Array(new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT))
 }
 
 /**
@@ -60,8 +68,9 @@ export function createChannelSignal(): Int32Array {
  * @internal
  */
 export function signalReply(signal: Int32Array): void {
-  Atomics.store(signal, 0, REPLIED)
-  Atomics.notify(signal, 0)
+  Atomics.add(signal, BEAT, 1)
+  Atomics.store(signal, STATE, REPLIED)
+  Atomics.notify(signal, STATE)
 }
 
 /**
@@ -70,8 +79,8 @@ export function signalReply(signal: Int32Array): void {
  * @internal
  */
 export function signalGone(signal: Int32Array): void {
-  Atomics.store(signal, 0, GONE)
-  Atomics.notify(signal, 0)
+  Atomics.store(signal, STATE, GONE)
+  Atomics.notify(signal, STATE)
 }
 
 /**
@@ -85,6 +94,8 @@ export interface PortClientOptions {
   readonly signal: Int32Array
   /** The length of one wait, for a test; default 1 s. */
   readonly sliceMs?: number
+  /** How long the heartbeat may stand still before the service is treated as gone; default 60 s. */
+  readonly deadlineMs?: number
 }
 
 /**
@@ -102,25 +113,39 @@ export interface BlockingTransformClient extends TransformServiceClient {
 export function createPortClient(options: PortClientOptions): BlockingTransformClient {
   const { port, signal } = options
   const sliceMs = options.sliceMs ?? SLICE_MS
+  const deadlineMs = options.deadlineMs ?? DEADLINE_MS
   return {
     request(request) {
-      if (Atomics.load(signal, 0) === GONE) return unavailable('the transform service has exited')
+      if (Atomics.load(signal, STATE) === GONE) {
+        return unavailable('the transform service has exited')
+      }
       // A reply left from an earlier request that was given up is dropped.
-      Atomics.compareExchange(signal, 0, REPLIED, IDLE)
+      Atomics.compareExchange(signal, STATE, REPLIED, IDLE)
       while (receiveMessageOnPort(port) !== undefined) {}
       port.postMessage(request)
       if (request.kind === 'forget') return { kind: 'done' }
+      let beat = Atomics.load(signal, BEAT)
+      let beatAt = performance.now()
       for (;;) {
-        const state = Atomics.load(signal, 0)
+        const state = Atomics.load(signal, STATE)
         if (state === GONE) return unavailable('the transform service has exited')
         if (state === REPLIED) {
           const received = receiveMessageOnPort(port)
-          Atomics.compareExchange(signal, 0, REPLIED, IDLE)
+          Atomics.compareExchange(signal, STATE, REPLIED, IDLE)
           return isReply(received?.message)
             ? received.message
             : unavailable('the transform service sent no usable reply')
         }
-        Atomics.wait(signal, 0, IDLE, sliceMs)
+        Atomics.wait(signal, STATE, IDLE, sliceMs)
+        const now = Atomics.load(signal, BEAT)
+        if (now !== beat) {
+          beat = now
+          beatAt = performance.now()
+        } else if (performance.now() - beatAt > deadlineMs) {
+          // A thread that is not beating and has not answered is gone, whether or not it said so.
+          signalGone(signal)
+          return unavailable('the transform service stopped answering')
+        }
       }
     },
   }
@@ -189,7 +214,10 @@ export function createPipeClient(options: PipeClientOptions): BlockingTransformC
   const io = options.io ?? nodePipeIo
   const reader = createFrameReader()
   const chunk = Buffer.allocUnsafe(READ_CHUNK_BYTES)
-  let gone: string | null = null
+  // A service that says it is unavailable ends that service for this worker; only a failure of the
+  // pipe itself (end of file, a read or write error, a frame that can't be read) ends every one.
+  const goneServices = new Map<string, string>()
+  let channelGone: string | null = null
 
   function writeAll(frame: Buffer): void {
     let offset = 0
@@ -220,29 +248,34 @@ export function createPipeClient(options: PipeClientOptions): BlockingTransformC
       if (count === 0) return endOfChannel()
       const message = reader.push(chunk.subarray(0, count))
       if (message !== undefined) {
-        return isReply(message)
-          ? message
-          : unavailable('the transform service sent no usable reply')
+        if (isReply(message)) return message
+        channelGone = 'the transform service sent no usable reply'
+        return unavailable(channelGone)
       }
     }
   }
 
   function endOfChannel(): TransformServiceReply {
-    return unavailable('the transform service closed the channel')
+    channelGone = 'the transform service closed the channel'
+    return unavailable(channelGone)
   }
 
   return {
     request(request: TransformServiceRequest) {
-      if (gone !== null) return unavailable(gone)
+      if (channelGone !== null) return unavailable(channelGone)
+      const ended = goneServices.get(request.service)
+      if (ended !== undefined) return unavailable(ended)
       try {
         writeAll(encodeFrame(request))
         if (request.kind === 'forget') return { kind: 'done' }
         const reply = readReply()
-        if (reply.kind === 'unavailable') gone = reply.reason
+        if (reply.kind === 'unavailable' && channelGone === null) {
+          goneServices.set(request.service, reply.reason)
+        }
         return reply
       } catch (error) {
-        gone = `the transform service channel failed (${error instanceof Error ? error.message : String(error)})`
-        return unavailable(gone)
+        channelGone = `the transform service channel failed (${error instanceof Error ? error.message : String(error)})`
+        return unavailable(channelGone)
       }
     },
   }
