@@ -1,0 +1,7 @@
+{
+  "name": "jest-host-fixture",
+  "private": true,
+  "provino": {
+    "tsJest": "run"
+  }
+}

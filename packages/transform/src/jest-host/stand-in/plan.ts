@@ -41,6 +41,8 @@ export interface StandInRule {
   readonly keep: readonly string[]
   /** A hash of every input read, for the host's fingerprint. */
   readonly digest: string
+  /** The tsconfig the options came from, for the import closure of a file whose key needs it. */
+  readonly tsconfig: TsconfigInfo
 }
 
 /** A rule that keeps ts-jest as it is, and why. */
@@ -178,5 +180,6 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
     alwaysStrict: alwaysStrictOf(picked, typescriptMajor),
     keep: typeof stringify === 'string' && stringify !== '' ? [stringify] : [],
     digest: inputs.digest(),
+    tsconfig,
   }
 }

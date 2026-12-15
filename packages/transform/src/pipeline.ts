@@ -14,16 +14,19 @@ import type {
   TransformRecord,
   TransformRequest,
 } from '@provino/types'
+import { rawTransferSupported } from 'oxc-parser'
 import { type JsxOptions, type OxcError, type TransformOptions, transformSync } from 'oxc-transform'
 import { blankTypeScript } from './blank.ts'
 import { ownCodeIdentity } from './cache/code-identity.ts'
 import { hashParts, pipelineFingerprint, stableJson } from './cache/fingerprint.ts'
 import { createTransformCache } from './cache/store.ts'
 import { TransformError } from './errors.ts'
+import { inlineHelpers } from './helpers/inline.ts'
 import { hoistMocks } from './hoist/index.ts'
 import { formatOf, moduleFacts } from './internal/imports.ts'
 import { composeMaps, toSourceMapV3 } from './internal/maps.ts'
 import { dependencyVersionOf, versionAt } from './internal/package-version.ts'
+import { parseSync } from './internal/parse-sync.ts'
 import { positionOf } from './internal/position.ts'
 import {
   createTsconfigFinder,
@@ -31,7 +34,12 @@ import {
   type LoadedConfig,
   loadEmitOptions,
 } from './internal/tsconfig.ts'
-import type { HostedSource, JestHost } from './jest-host/index.ts'
+import type { HostedSource, JestHost, StandIn } from './jest-host/index.ts'
+import {
+  standInDefinesFields,
+  standInGuards,
+  standInOxcOptions,
+} from './jest-host/stand-in/index.ts'
 import { usesModuleRunnerForm } from './module-runner.ts'
 import { rewriteModule } from './runner/apply.ts'
 
@@ -519,9 +527,176 @@ export const createPipeline: CreatePipeline = (options) => {
     return result
   }
 
+  // The Jest dialect's hoister, without Babel's factory-scope check: ts-jest hoists the same calls
+  // but checks no factory (hoist-jest.js), so a stand-in file's factories are allowed to read
+  // anything. A different policy id keeps its cache entries apart.
+  const standInHoist: HoistPolicy | null =
+    options.hoist === null
+      ? null
+      : { ...options.hoist, id: `${options.hoist.id}+no-factory-check`, factoryReferences: 'allow' }
+  const standInOptions = new Map<string, { oxc: TransformOptions; text: string }>()
+  const FALLBACK = 'provino:stand-in-fallback:'
+  const RAW_TRANSFER = rawTransferSupported()
+
+  function standInOxc(found: Route, standIn: StandIn): { oxc: TransformOptions; text: string } {
+    const memo = `${standIn.digest}\0${found.lang}:${found.sourceType}`
+    let entry = standInOptions.get(memo)
+    if (entry === undefined) {
+      const oxc: TransformOptions = {
+        ...standInOxcOptions(found, standIn.emit),
+        ...(options.define === undefined ? {} : { define: { ...options.define } }),
+      }
+      entry = { oxc, text: stableJson(oxc) }
+      standInOptions.set(memo, entry)
+    }
+    return entry
+  }
+
+  /** The note a file that went back to its transformer leaves, so a warm run skips the attempt. */
+  function fallbackNote(key: string, reason: string): void {
+    cache?.set(key, {
+      code: '',
+      map: null,
+      format: 'unknown',
+      imports: [],
+      staticMocks: [],
+      hasTopLevelAwait: false,
+      hasDynamicImport: false,
+      lateDeps: [],
+      diagnostics: [{ severity: 'warning', code: 'PARSE_ERROR', message: FALLBACK + reason }],
+      cacheKey: key,
+      fromCache: false,
+    })
+  }
+
+  function isFallbackNote(record: TransformRecord): boolean {
+    return record.diagnostics.some((entry) => entry.message.startsWith(FALLBACK))
+  }
+
+  /**
+   * The record for a file of a ts-jest rule Provino runs itself: Oxc with the rule's options, the
+   * hoister without its factory check, and the guards that send a file ts-jest alone can compile
+   * back to the transformer. `null` means the transformer takes the file.
+   */
+  function transformStandIn(request: TransformRequest, standIn: StandIn): TransformRecord | null {
+    const found = route(request.filename)
+    if (found === null || found.lang === 'dts') return null
+    const { filename, source } = request
+    if (request.instrument && options.instrumenter === undefined) throw instrumenterMissing()
+    // ts-jest returns JavaScript unchanged unless `allowJs` is on (ts-compiler L286-291).
+    if ((found.lang === 'js' || found.lang === 'jsx') && !standIn.allowJs) {
+      return asWritten(request)
+    }
+    const { emit } = standIn
+    const { oxc, text: oxcText } = standInOxc(found, standIn)
+    // A file whose decorator metadata reads imported declarations depends on what they declare.
+    const reads = emit.experimentalDecorators === true && emit.emitDecoratorMetadata === true
+    const closure = reads ? standIn.closure(filename, source) : '-'
+    if (closure === null) return null
+    const blankMode = found.lang === 'ts' && options.define === undefined && request.instrument
+    const key = hashParts([
+      fingerprint,
+      filename,
+      request.role,
+      request.instrument ? 'instrument' : 'plain',
+      'stand-in',
+      standInHoist?.id ?? 'none',
+      oxcText,
+      standIn.digest,
+      closure,
+      blankMode ? 'blank' : 'oxc',
+      source,
+    ])
+    const hit = cache?.get(key)
+    if (hit !== undefined) return isFallbackNote(hit) ? null : hit
+
+    const parsed = parseSync(filename, source, {
+      lang: found.lang,
+      sourceType: found.sourceType,
+      ...(RAW_TRANSFER ? { experimentalRawTransfer: true } : {}),
+    })
+    const back = (reason: string): null => {
+      fallbackNote(key, reason)
+      return null
+    }
+    if (parsed.errors.some((error) => String(error.severity) === 'Error')) {
+      return back('the file does not parse')
+    }
+    const verdict = standInGuards(parsed.program, emit, standIn.probe(filename))
+    if (!verdict.ok) return back(`${verdict.guard}: ${verdict.reason}`)
+
+    let code = source
+    const maps: (SourceMapV3 | null)[] = []
+    const diagnostics: TransformDiagnostic[] = []
+    const blanked = blankMode
+      ? blankTypeScript(filename, source, {
+          onlyRemoveTypeImports:
+            emit.verbatimModuleSyntax === true || emit.preserveValueImports === true,
+          legacyDecorators: emit.experimentalDecorators === true,
+          defineClassFields: standInDefinesFields(emit),
+          sourceType: found.sourceType === 'commonjs' ? 'commonjs' : 'module',
+        })
+      : null
+    if (blanked?.ok === true) {
+      code = blanked.code
+    } else if (found.lang !== 'js' || options.define !== undefined) {
+      const result = transformSync(filename, source, oxc)
+      if (result.errors.some((error) => String(error.severity) === 'Error')) {
+        return back('Oxc reports an error')
+      }
+      const inlined = inlineHelpers(result.code)
+      if (inlined.unknown.length > 0) {
+        return back(`a helper Provino has no copy of: ${inlined.unknown.join(', ')}`)
+      }
+      code = inlined.code
+      maps.push(result.map === undefined ? null : toSourceMapV3(result.map))
+    }
+
+    code = applyInstrument(code, request, maps, diagnostics)
+    const hoisted = applyHoist(code, request, source, maps, diagnostics, standInHoist)
+    code = hoisted.code
+    const facts = moduleFacts(
+      filename,
+      source,
+      found.lang,
+      found.sourceType,
+      blanked?.parsed ?? parsed,
+    )
+    const format =
+      found.sourceType === 'commonjs' ? 'cjs' : formatOf(facts, /\.m[jt]s$/.test(filename))
+    // tsc's `alwaysStrict` writes the directive into a script; a module is strict already. It sits
+    // on the first line with no break, so every line stays where it was.
+    if (
+      standIn.alwaysStrict &&
+      format !== 'esm' &&
+      !code.startsWith('#!') &&
+      !/^\s*(['"])use strict\1/.test(code)
+    ) {
+      code = `"use strict";${code}`
+    }
+    return stored(key, filename, {
+      code,
+      map: composeMaps(maps),
+      format,
+      imports: facts.imports,
+      staticMocks: hoisted.staticMocks,
+      hasTopLevelAwait: facts.hasTopLevelAwait,
+      hasDynamicImport: facts.hasDynamicImport,
+      lateDeps: hoisted.lateDeps,
+      diagnostics,
+      cacheKey: key,
+      fromCache: false,
+    })
+  }
+
   function transform(request: TransformRequest): TransformRecord {
     const host = options.transformers
     if (host?.handles(request.filename) === true) {
+      const standIn = host.standInFor?.(request.filename) ?? null
+      if (standIn !== null) {
+        const made = transformStandIn(request, standIn)
+        if (made !== null) return made
+      }
       try {
         const transformerKey = host.cacheKey(request)
         const key = hostedKey(request, transformerKey, 'sync')
@@ -590,7 +765,7 @@ export const createPipeline: CreatePipeline = (options) => {
       code = blanked.code
     } else if (found.lang !== 'js' || options.define !== undefined) {
       const result = transformSync(filename, source, oxc)
-      code = result.code
+      code = inlineHelpers(result.code).code
       maps.push(result.map === undefined ? null : toSourceMapV3(result.map))
       for (const error of result.errors) diagnostics.push(diagnostic(source, error))
     }
@@ -628,6 +803,11 @@ export const createPipeline: CreatePipeline = (options) => {
     transformAsync: async (request) => {
       const host = options.transformers
       if (host?.handles(request.filename) === true) {
+        const standIn = host.standInFor?.(request.filename) ?? null
+        if (standIn !== null) {
+          const made = transformStandIn(request, standIn)
+          if (made !== null) return made
+        }
         try {
           const transformerKey = await host.cacheKeyAsync(request)
           const key = hostedKey(request, transformerKey, 'async')

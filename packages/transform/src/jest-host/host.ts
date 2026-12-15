@@ -19,11 +19,20 @@ import { createImportStore } from '../cache/import-store.ts'
 import { TransformError } from '../errors.ts'
 import { ignoreRegExp } from '../ignore-patterns.ts'
 import { toSourceMapV3 } from '../internal/maps.ts'
+import type { EmitOptions } from '../internal/tsconfig.ts'
 import { createKeyContext, type Declined, isDeclined } from './key/context.ts'
-import { IMPORT_SCANNER_VERSION } from './key/import-graph.ts'
-import { type KeyBase, recipeKey } from './key/recipe.ts'
+import { createImportGraph, IMPORT_SCANNER_VERSION } from './key/import-graph.ts'
+import { configCwd, type KeyBase, recipeKey, rootDirOf } from './key/recipe.ts'
 import { type Recognised, recognize } from './key/recognize.ts'
 import { invalidTransformer, isRecord, loadRule, loadRuleSync, locationOf } from './load.ts'
+import {
+  createGuardProbe,
+  type GuardProbe,
+  planTsJestStandIn,
+  readTsJestMode,
+  type StandInPlan,
+  type StandInRule,
+} from './stand-in/index.ts'
 
 /**
  * What a hosted transformer produced for one file.
@@ -78,6 +87,12 @@ export interface JestHost {
   /** The same through `getCacheKeyAsync` when a transformer that is asked has it. */
   cacheKeyAsync(request: TransformRequest): Promise<string | null>
   /**
+   * How `filename` can be made without its transformer, or `null` when the transformer must run:
+   * the file's rule is a ts-jest rule Provino runs itself (see `StandIn`), and nothing keeps this
+   * file with ts-jest (the project's choice, a `stringifyContentPathRegex` match, a hooks file).
+   */
+  standInFor?(filename: string): StandIn | null
+  /**
    * A hash of everything about the setup besides a file: each rule's pattern, transformer path,
    * options and `checksMockFactories`, the ignore patterns and the project config.
    */
@@ -90,6 +105,30 @@ export interface JestHost {
    * can't tell which of its memos a changed file reaches. Watch mode calls it before the next run.
    */
   forget(paths: readonly string[]): void
+}
+
+/**
+ * A ts-jest rule Provino compiles itself: the compiler options its files are transformed by, and
+ * the reads the file guards make. The pipeline asks for it per file, and a file a guard or Oxc
+ * rejects goes back to the transformer.
+ * @public
+ */
+export interface StandIn {
+  /** The rule's compiler options, with `extends` and the inline object applied. */
+  readonly emit: EmitOptions
+  /** Whether JavaScript files are compiled too (`allowJs`); when off they run as written. */
+  readonly allowJs: boolean
+  /** Whether a script file starts with `"use strict"`. */
+  readonly alwaysStrict: boolean
+  /** A hash of every input the plan read; part of a file's key. */
+  readonly digest: string
+  /** The guards' reads across files, for `filename`. */
+  probe(filename: string): GuardProbe
+  /**
+   * A digest of `filename`'s import closure (its text is `source`), or `null` when it can't be
+   * decided. Part of the key of a file whose decorator metadata reads imported declarations.
+   */
+  closure(filename: string, source: string): string | null
 }
 
 /**
@@ -128,6 +167,10 @@ interface RuleState {
   transformer: JestTransformer | null
   /** `undefined` until first asked, and again after `forget`. */
   base: KeyBase | Declined | undefined
+  /** Whether Provino runs the rule's files itself; `undefined` until planned, and after `forget`. */
+  plan: StandInPlan | undefined
+  /** The stand-in handed to the pipeline, made from `plan`. */
+  standIn: StandIn | null | undefined
 }
 
 const INLINE_MAP = /\/\/[#@] sourceMappingURL=data:application\/json[^,]*?(;base64)?,([^\s'"]+)\s*$/
@@ -230,11 +273,76 @@ export async function createJestHost(
         recognised,
         transformer,
         base: undefined,
+        plan: undefined,
+        standIn: undefined,
       }
     }),
   )
   const ignore = ignoreRegExp(config.ignorePatterns)
   const configString = stableJson(config.config)
+
+  /**
+   * Whether Provino runs a recognised ts-jest rule's files itself, decided once per rule (and again
+   * after `forget`: the tsconfig may have changed). The project's choice is read from the nearest
+   * package.json above its `rootDir`; one that can't be read keeps ts-jest.
+   */
+  function planOf(rule: RuleState): StandInPlan {
+    if (rule.plan === undefined) {
+      const { recognised } = rule
+      if (recognised === null || recognised.recipe.name !== 'ts-jest') {
+        rule.plan = { kind: 'keep', reason: 'not ts-jest' }
+      } else {
+        const rootDir = rootDirOf(config.config, configCwd(config.config, ctx))
+        const mode = readTsJestMode(rootDir, ctx.readText)
+        rule.plan = planTsJestStandIn(
+          {
+            rule: rule.rule,
+            config: config.config,
+            pkg: recognised.pkg,
+            mode: mode.ok ? mode.mode : 'run',
+          },
+          ctx,
+        )
+      }
+    }
+    return rule.plan
+  }
+
+  function standInPart(rule: RuleState): string[] {
+    const plan = planOf(rule)
+    return plan.kind === 'stand-in' ? ['stand-in', plan.digest] : ['hosted', plan.reason]
+  }
+
+  function makeStandIn(plan: StandInRule): StandIn {
+    let graph: ReturnType<typeof createImportGraph> | null = null
+    return {
+      emit: plan.emit,
+      allowJs: plan.allowJs,
+      alwaysStrict: plan.alwaysStrict,
+      digest: plan.digest,
+      probe: (filename) => createGuardProbe(ctx, filename),
+      closure(filename, source) {
+        graph ??= createImportGraph({ ctx, store: importStore, tsconfig: plan.tsconfig })
+        const digest = graph.digest(filename, source)
+        return isDeclined(digest) ? null : digest
+      },
+    }
+  }
+
+  function standInFor(filename: string): StandIn | null {
+    const found = match(filename)
+    if (found === null) return null
+    const { rule } = found
+    const plan = planOf(rule)
+    if (plan.kind !== 'stand-in') return null
+    // transformer L226-242: a hooks file is something ts-jest runs on each file.
+    const hooks = ctx.env.TS_JEST_HOOKS
+    if (hooks !== undefined && hooks !== '') return null
+    // transformer L170-180: a matching file is returned as a module exporting its text.
+    for (const pattern of plan.keep) if (new RegExp(pattern).test(found.filename)) return null
+    rule.standIn ??= makeStandIn(plan)
+    return rule.standIn
+  }
   const cacheFS = new Map<string, string>()
   const fingerprint = hashParts([
     stableJson({
@@ -243,6 +351,7 @@ export async function createJestHost(
         rule.path,
         rule.rule.options,
         rule.checksMockFactories,
+        standInPart(rule),
       ]),
       ignore: config.ignorePatterns,
       config: configString,
@@ -373,11 +482,16 @@ export async function createJestHost(
     hoistedMarkers: config.hoistedMarkers,
     cacheKey,
     cacheKeyAsync,
+    standInFor,
     forget() {
       ctx.forget()
       matches.clear()
       cacheFS.clear()
-      for (const rule of rules) rule.base = undefined
+      for (const rule of rules) {
+        rule.base = undefined
+        rule.plan = undefined
+        rule.standIn = undefined
+      }
     },
     transform(request, knownKey) {
       const { rule, filename } = pick(request)
