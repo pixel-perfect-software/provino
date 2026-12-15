@@ -13,10 +13,13 @@ import {
   type PruneResult,
   prepareCache,
   pruneCache,
+  readTsJestMode,
   type TransformCache,
   type TransformError,
   type TransformErrorCode,
   type TransformParseFailure,
+  type TsJestMode,
+  type TsJestModeResult,
   toModuleRunner,
   usesModuleRunnerForm,
 } from '@provino/transform'
@@ -164,3 +167,25 @@ expectTypeOf<TransformParseFailure>().toEqualTypeOf<{
 }>()
 // @ts-expect-error: the parse failure is read-only
 transformFailure.parse = undefined
+
+// The ts-jest opt-out key: read from the nearest package.json, through a read function.
+expectTypeOf<TsJestMode>().toEqualTypeOf<'native' | 'run'>()
+expectTypeOf(readTsJestMode('/app', () => null)).toEqualTypeOf<TsJestModeResult>()
+declare const modeResult: TsJestModeResult
+if (modeResult.ok) {
+  expectTypeOf(modeResult.mode).toEqualTypeOf<TsJestMode>()
+  expectTypeOf(modeResult.source).toEqualTypeOf<string | null>()
+  // @ts-expect-error a valid result carries no message
+  modeResult.message
+} else {
+  expectTypeOf(modeResult.message).toEqualTypeOf<string>()
+  // @ts-expect-error an invalid result carries no mode
+  modeResult.mode
+}
+// @ts-expect-error not a mode the key takes
+const badMode: TsJestMode = 'maybe'
+void badMode
+// @ts-expect-error the root is a path, not a file's text
+readTsJestMode(1, () => null)
+// @ts-expect-error the read function takes a path, not none
+readTsJestMode('/app', (text: number) => String(text))

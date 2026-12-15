@@ -25,6 +25,8 @@ export type {
   JestHost,
 } from './jest-host/index.ts'
 export { createJestHost } from './jest-host/index.ts'
+export type { TsJestMode, TsJestModeResult } from './jest-host/stand-in/index.ts'
+export { readTsJestMode } from './jest-host/stand-in/index.ts'
 export type { ModuleRunnerOutput } from './module-runner.ts'
 export { toModuleRunner, usesModuleRunnerForm } from './module-runner.ts'
 export type { CreatePipeline, PipelineJsxOptions, PipelineOptions } from './pipeline.ts'

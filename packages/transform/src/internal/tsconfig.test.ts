@@ -50,7 +50,7 @@ test('extends: arrays apply in order, packages resolve to their tsconfig.json', 
     }),
   })
   assert.deepEqual(loadEmitOptions(join(root, 'tsconfig.json')), {
-    emit: { jsx: 'react-jsx', target: 'es2020', verbatimModuleSyntax: true },
+    emit: { jsx: 'react-jsx', target: 'es2020', verbatimModuleSyntax: true, strict: true },
     missing: [],
   })
 })
@@ -71,4 +71,28 @@ test('the finder returns the nearest tsconfig.json, or null', () => {
   assert.equal(find(join(root, 'pkg/src')), join(root, 'pkg/tsconfig.json'))
   assert.equal(find(join(root, 'other')), join(root, 'tsconfig.json'))
   assert.equal(createTsconfigFinder()('/'), null)
+})
+
+test("the options ts-jest's stand-in reads are picked from a config", () => {
+  const root = writeTree({
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        allowJs: true,
+        esModuleInterop: true,
+        alwaysStrict: false,
+        strict: true,
+        preserveValueImports: true,
+        importsNotUsedAsValues: 'remove',
+        paths: { a: ['b'] },
+      },
+    }),
+  })
+  assert.deepEqual(loadEmitOptions(join(root, 'tsconfig.json')).emit, {
+    allowJs: true,
+    esModuleInterop: true,
+    alwaysStrict: false,
+    strict: true,
+    preserveValueImports: true,
+    importsNotUsedAsValues: 'remove',
+  })
 })

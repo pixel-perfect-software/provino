@@ -16,6 +16,12 @@ export interface EmitOptions {
   readonly verbatimModuleSyntax?: boolean
   readonly useDefineForClassFields?: boolean
   readonly target?: string
+  readonly allowJs?: boolean
+  readonly esModuleInterop?: boolean
+  readonly alwaysStrict?: boolean
+  readonly strict?: boolean
+  readonly preserveValueImports?: boolean
+  readonly importsNotUsedAsValues?: string
 }
 
 const KEYS: readonly (keyof EmitOptions)[] = [
@@ -28,6 +34,12 @@ const KEYS: readonly (keyof EmitOptions)[] = [
   'verbatimModuleSyntax',
   'useDefineForClassFields',
   'target',
+  'allowJs',
+  'esModuleInterop',
+  'alwaysStrict',
+  'strict',
+  'preserveValueImports',
+  'importsNotUsedAsValues',
 ]
 
 /** Calls `visit` for each character outside a string, and copies strings through unchanged. */
@@ -111,7 +123,8 @@ function resolveExtends(specifier: string, from: string, io: ChainIo): string | 
   return null
 }
 
-function pick(compilerOptions: unknown): EmitOptions {
+/** The compiler options the transform reads, from a parsed `compilerOptions` object. */
+export function pickEmitOptions(compilerOptions: unknown): EmitOptions {
   if (compilerOptions === null || typeof compilerOptions !== 'object') return {}
   const picked: Record<string, unknown> = {}
   for (const key of KEYS) {
@@ -181,7 +194,7 @@ export interface LoadedConfig {
 export function loadEmitOptions(path: string): LoadedConfig {
   const { links, missing } = readExtendsChain(path)
   let emit: EmitOptions = {}
-  for (const link of links) emit = { ...emit, ...pick(link.config.compilerOptions) }
+  for (const link of links) emit = { ...emit, ...pickEmitOptions(link.config.compilerOptions) }
   return { emit, missing }
 }
 
