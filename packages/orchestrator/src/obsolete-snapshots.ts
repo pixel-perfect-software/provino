@@ -6,7 +6,7 @@
 import { createBehaviourLoader } from '@provino/policy'
 import { cleanObsoleteSnapshotFiles, defaultSnapshotTestPath } from '@provino/snapshot/node'
 import type { NeutralDiscovery, Policy, SerializedProjectConfig } from '@provino/types'
-import { clientOption, type TransformClientFor } from './util.ts'
+import type { TransformClientFor } from './util.ts'
 
 /** What the cleanup reads of a project. */
 export interface ObsoleteSnapshotProject {
@@ -32,7 +32,7 @@ async function testPathOf(
     project.rootDir,
     project.config.loader,
     project.policy.module,
-    clientOption(transformClientFor?.(project.config.loader)),
+    { transformClient: transformClientFor?.(project.config.loader) },
   )
   try {
     const resolver = factory(await loader.import(module), snapshot.extension)

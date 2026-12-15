@@ -1,18 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { afterAll, afterEach, describe, expect, test } from 'provino'
-import { createHostedStore, hostedKey } from '../cache/hosted-store.ts'
+import { afterEach, describe, expect, test } from 'provino'
+import { createHostedStore, hostedKeyFor } from '../cache/hosted-store.ts'
 import { createHostService } from './service.ts'
-import { configFor, fixture, scratch, testFile, tools, writeTransformer } from './test-remote.ts'
-
-const dirs: { remove(): void }[] = []
-afterAll(() => {
-  for (const dir of dirs) dir.remove()
-})
-function temp(): string {
-  const made = scratch()
-  dirs.push(made)
-  return made.dir
-}
+import { configFor, fixture, temp, testFile, tools, writeTransformer } from './test-remote.ts'
 
 const formatter = Error.prepareStackTrace
 afterEach(() => {
@@ -52,19 +42,11 @@ describe('a recognised transformer', () => {
     expect(keyReply).toMatchObject({ kind: 'key' })
     const key = keyReply !== null && 'key' in keyReply ? keyReply.key : null
     expect(service.serve(transformRequest(testFile, source, key))).toEqual({ kind: 'done' })
-    const entry = createHostedStore(hosted).get(
-      hostedKey({
-        fingerprint: service.fingerprint,
-        filename: testFile,
-        transformerKey: key,
-        source,
-        instrument: false,
-        mode: 'sync',
-      }),
-    )
+    const asked = transformRequest(testFile, source, key)
+    const entry = createHostedStore(hosted).get(hostedKeyFor(service.fingerprint, asked))
     expect(entry?.code).toContain('_getJestObj')
     expect(entry?.transformerCacheKey).toBe(key)
-    expect(entry?.deps).toContain('./greeter.ts')
+    expect(service.depsOf(asked)).toContain('./greeter.ts')
     // A second request is answered from the store: no second transform.
     expect(service.stats.transforms).toBe(1)
     service.serve(transformRequest(testFile, source, key))
@@ -201,10 +183,9 @@ describe('an unknown transformer', () => {
     expect(service.stats.transforms).toBe(1)
     expect(
       createHostedStore(hosted).get(
-        hostedKey({
-          fingerprint: service.fingerprint,
+        hostedKeyFor(service.fingerprint, {
           filename: file,
-          transformerKey: null,
+          key: null,
           source: 'a',
           instrument: false,
           mode: 'sync',

@@ -73,12 +73,9 @@ export async function playMerge(options: {
     const ran = new Set(merge.files.map((file) => file.projectIndex ?? 0))
     const covered = projects.filter((_, index) => ran.has(index))
     const { finishCoverage } = await loadFinishCoverage()
-    const finished = await finishCoverage(
-      { entries: merge.takes },
-      covered,
-      hooks,
-      covered[0] ?? projects[0],
-    )
+    const finished = await finishCoverage({ entries: merge.takes }, covered, hooks, {
+      first: covered[0] ?? projects[0],
+    })
     summary = {
       ...summary,
       reason: finished.thresholdFailures.length > 0 ? 'failed' : summary.reason,

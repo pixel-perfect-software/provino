@@ -1,8 +1,6 @@
 // @provino/transform: the transform pipeline (Track 3). The shared records (`TransformRecord`,
 // `TransformRequest`, `Pipeline`) live in @provino/types.
 
-export type { HostedEntry, HostedKeyParts, HostedStore } from './cache/hosted-store.ts'
-export { createHostedStore, hostedKey } from './cache/hosted-store.ts'
 export type { PruneResult, TransformCache } from './cache/index.ts'
 export {
   createTransformCache,

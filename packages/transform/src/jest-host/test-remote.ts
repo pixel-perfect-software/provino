@@ -12,6 +12,7 @@ import type {
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
+import { afterAll } from 'provino'
 
 export const fixture: string = fileURLToPath(
   new URL('../../fixtures/jest-host/', import.meta.url),
@@ -70,6 +71,18 @@ export function configFor(
 
 export function requestFor(filename: string, source: string, instrument = false): TransformRequest {
   return { filename, source, role: 'test', consumer: 'require', instrument }
+}
+
+const made: { remove(): void }[] = []
+afterAll(() => {
+  for (const dir of made.splice(0)) dir.remove()
+})
+
+/** A scratch directory that is removed after the test file's tests. */
+export function temp(): string {
+  const dir = scratch()
+  made.push(dir)
+  return dir.dir
 }
 
 /** A scratch directory under the OS temp dir, and its removal. */

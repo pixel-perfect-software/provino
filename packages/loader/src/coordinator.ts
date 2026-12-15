@@ -111,7 +111,7 @@ export async function createCoordinatorLoader(
      */
     readonly realm?: 'test' | 'runner'
     /** `ProjectLoaderOptions.transformClient`: read Jest transformers' output from the service. */
-    readonly transformClient?: ProjectTransformClient
+    readonly transformClient?: ProjectTransformClient | undefined
   } = {},
 ): Promise<CoordinatorLoader> {
   // With no mocks there is nothing for the inlining walk to find, so the lexer and the graph stay off.

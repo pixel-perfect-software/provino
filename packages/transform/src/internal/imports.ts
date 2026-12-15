@@ -239,14 +239,22 @@ export function moduleFacts(
 }
 
 /**
+ * The facts of JavaScript a transformer wrote (JSX when the file's extension says so), whatever
+ * module syntax it holds.
+ */
+export function scriptFacts(filename: string, code: string): ModuleFacts {
+  const lang = /\.[cm]?[jt]sx$/.test(filename) ? 'jsx' : 'js'
+  return moduleFacts(filename, code, lang, 'unambiguous')
+}
+
+/**
  * The specifiers `code` imports or requires with a literal, in source order, once each: what the
  * prefetch walk follows from a transformer's output (a CommonJS file, or an ES module an async
  * path produced). A file that does not parse has none.
  */
 export function scanRequires(filename: string, code: string): string[] {
   try {
-    const lang = /\.[cm]?[jt]sx$/.test(filename) ? 'jsx' : 'js'
-    const facts = moduleFacts(filename, code, lang, 'unambiguous')
+    const facts = scriptFacts(filename, code)
     return [...new Set(facts.imports.map((entry) => entry.specifier))]
   } catch {
     return []

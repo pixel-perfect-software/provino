@@ -12,7 +12,7 @@ import type {
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
-import { createHostedStore, type HostedEntry, hostedKey } from '../cache/hosted-store.ts'
+import { createHostedStore, type HostedEntry, hostedKeyFor } from '../cache/hosted-store.ts'
 import { TransformError } from '../errors.ts'
 import { applyEnvDelta } from './effects.ts'
 import {
@@ -194,23 +194,40 @@ export async function createRemoteJestHost(
     }
   }
 
-  function entryKeyOf(request: TransformRequest, key: string | null, mode: TransformServiceMode) {
-    return hostedKey({
-      fingerprint: service,
-      filename: request.filename,
-      transformerKey: key,
-      source: request.source,
-      instrument: request.instrument,
-      mode,
-    })
+  /** The key a reply gives, or `null` when the call goes to the worker's own host. */
+  function afterKey(reply: TransformServiceReply, rule: KeyedRule): string | null {
+    if (reply.kind === 'key') return reply.key
+    if (!goesLocal(reply, rule)) raise(reply)
+    return null
   }
 
-  /** The hosted result for a `done` reply; a missing entry means the service is not to be trusted. */
-  function read(entryKey: string, rule: KeyedRule): HostedSource | null {
-    const entry = store.get(entryKey)
-    if (entry !== undefined) return hostedSource(entry, rule)
-    markGone('a transformed file was not in the hosted store')
+  /**
+   * The hosted result a reply names, or `null` when the call goes to the worker's own host. A
+   * `done` reply whose entry is missing means the service is not to be trusted.
+   */
+  function afterTransform(
+    reply: TransformServiceReply,
+    entryKey: string,
+    rule: KeyedRule,
+  ): HostedSource | null {
+    if (reply.kind === 'done') {
+      const entry = store.get(entryKey)
+      if (entry !== undefined) return hostedSource(entry, rule)
+      markGone('a transformed file was not in the hosted store')
+      return null
+    }
+    if (!goesLocal(reply, rule)) raise(reply)
     return null
+  }
+
+  function entryKeyOf(request: TransformRequest, key: string | null, mode: TransformServiceMode) {
+    return hostedKeyFor(service, {
+      filename: request.filename,
+      source: request.source,
+      instrument: request.instrument,
+      key,
+      mode,
+    })
   }
 
   if (keyer.rules.some((rule) => rule.recognised === null)) {
@@ -253,9 +270,8 @@ export async function createRemoteJestHost(
       const own = keyer.ownKey(rule, request)
       if (own !== null) return own
       if (!isLocal(rule)) {
-        const reply = ask(keyRequest(request, 'sync'))
-        if (reply.kind === 'key') return reply.key
-        if (!goesLocal(reply, rule)) raise(reply)
+        const found = afterKey(ask(keyRequest(request, 'sync')), rule)
+        if (found !== null) return found
       }
       return localHost().cacheKey(request)
     },
@@ -264,9 +280,8 @@ export async function createRemoteJestHost(
       const own = keyer.ownKey(rule, request)
       if (own !== null) return own
       if (!isLocal(rule)) {
-        const reply = await client.request(keyRequest(request, 'async'))
-        if (reply.kind === 'key') return reply.key
-        if (!goesLocal(reply, rule)) raise(reply)
+        const found = afterKey(await client.request(keyRequest(request, 'async')), rule)
+        if (found !== null) return found
       }
       return await localHost().cacheKeyAsync(request)
     },
@@ -276,13 +291,8 @@ export async function createRemoteJestHost(
         const entryKey = entryKeyOf(request, key, 'sync')
         const hit = store.get(entryKey)
         if (hit !== undefined) return hostedSource(hit, rule)
-        const reply = ask(transformRequest(request, key, 'sync'))
-        if (reply.kind === 'done') {
-          const read_ = read(entryKey, rule)
-          if (read_ !== null) return read_
-        } else if (!goesLocal(reply, rule)) {
-          raise(reply)
-        }
+        const made = afterTransform(ask(transformRequest(request, key, 'sync')), entryKey, rule)
+        if (made !== null) return made
       }
       return localHost().transform(request, key)
     },
@@ -292,13 +302,12 @@ export async function createRemoteJestHost(
         const entryKey = entryKeyOf(request, key, 'async')
         const hit = store.get(entryKey)
         if (hit !== undefined) return hostedSource(hit, rule)
-        const reply = await client.request(transformRequest(request, key, 'async'))
-        if (reply.kind === 'done') {
-          const read_ = read(entryKey, rule)
-          if (read_ !== null) return read_
-        } else if (!goesLocal(reply, rule)) {
-          raise(reply)
-        }
+        const made = afterTransform(
+          await client.request(transformRequest(request, key, 'async')),
+          entryKey,
+          rule,
+        )
+        if (made !== null) return made
       }
       return await localHost().transformAsync(request, key)
     },

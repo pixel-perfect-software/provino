@@ -21,7 +21,7 @@ import type {
 } from '@provino/types'
 import type { RawCoverageStore } from './coverage-store.ts'
 import { crawlFiles } from './discover-rules.ts'
-import { clientOption, type TransformClientFor } from './util.ts'
+import type { TransformClientFor } from './util.ts'
 
 /**
  * What a run with coverage tells its caller about the files no test loaded.
@@ -129,6 +129,17 @@ function filtersOf(
 }
 
 /**
+ * What `finishCoverage` takes besides the takes and the hooks.
+ * @internal
+ */
+export interface FinishCoverageContext {
+  /** The project whose provider and reports the run uses; default the first of `projects`. */
+  readonly first?: CoveredProject | undefined
+  /** The coordinator-side loaders' transform clients, for the files no test loaded. */
+  readonly transformClientFor?: TransformClientFor | undefined
+}
+
+/**
  * Merges what the workers sent, adds the files no test loaded, remaps, and sums the run's coverage.
  * `projects` are the projects that ran a file, in the run's order: a file two of them name is
  * covered for the first. `first` is the run's first project, whose policy words the threshold
@@ -140,8 +151,7 @@ export async function finishCoverage(
   store: Pick<RawCoverageStore, 'entries'>,
   projects: readonly CoveredProject[],
   options: RunCoverageHooks = {},
-  first: CoveredProject | undefined = projects[0],
-  transformClientFor?: TransformClientFor,
+  { first = projects[0], transformClientFor }: FinishCoverageContext = {},
 ): Promise<CoverageSummary> {
   const reporting = await loadCoverageReporting()
   const aggregate = reporting.createCoverageAggregate()
@@ -272,7 +282,7 @@ async function coverUntested(
         }),
         shouldInstrument: counted,
       },
-      ...clientOption(transformClientFor?.(project.config.loader)),
+      transformClient: transformClientFor?.(project.config.loader),
     },
   )
   try {

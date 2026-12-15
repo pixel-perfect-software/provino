@@ -773,6 +773,12 @@ export function copyBuiltPackage(target: string, from: string = PACKAGE_DIR): st
   return target
 }
 
+/** Writes `text` to `path` under `dir`, making the directories above it. */
+export function put(dir: string, path: string, text: string): void {
+  mkdirSync(dirname(join(dir, path)), { recursive: true })
+  writeFileSync(join(dir, path), text)
+}
+
 /** A temp directory (by its real path: macOS's `$TMPDIR` is a link) removed when the file ends. */
 export function scratch(prefix: string): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))

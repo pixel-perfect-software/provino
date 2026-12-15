@@ -179,13 +179,6 @@ import { setWorkerNumber } from '../internal/worker-number.ts'
 import type { FileContext, FileOutcome, WorkerContext, WorkerRunner } from '../start.ts'
 import type { TransformChannels } from '../transform-client.ts'
 
-/** The loader option for a project's transform client, if it has one. */
-function transformClientOption(client: ProjectTransformClient | undefined): {
-  readonly transformClient?: ProjectTransformClient
-} {
-  return client === undefined ? {} : { transformClient: client }
-}
-
 /**
  * The pieces of one project of the worker. `boot` fills them in as it goes, so `stop` can undo a
  * project whose boot threw half-way; a project is booted once `isBooted` says every one it builds
@@ -838,15 +831,7 @@ export function createRuntimeRunnerOn(options: {
   const transformClientFor = (
     config: SerializedProjectConfig,
   ): ProjectTransformClient | undefined =>
-    options.transform === undefined || config.loader.transform === undefined
-      ? undefined
-      : {
-          client: options.transform.client,
-          // The service put its output beside the transform cache; with none, in a directory of the run.
-          ...(config.loader.cacheDir === undefined && options.transform.hostedDir !== undefined
-            ? { hostedDir: options.transform.hostedDir }
-            : {}),
-        }
+    config.loader.transform === undefined ? undefined : options.transform
   /** What the worker installed for every project, once `start` has; `stop` takes it and leaves none. */
   let processParts: ProcessParts | undefined
   /** Every project the worker booted (or tried to), in the order it did; `stop` empties it. */
@@ -1014,7 +999,7 @@ export function createRuntimeRunnerOn(options: {
         // V8's code cache of the wrapper scripts (B23e), never under coverage of either provider
         // (T3.7's `cacheModeFor`: a function restored from it reports no block ranges).
         codeCache: config.coverage === undefined ? 'on' : 'off',
-        ...transformClientOption(transformClientFor(config)),
+        transformClient: transformClientFor(config),
       },
     )
     // A frame in a module the loader ran is reported where it is in the file as written.
@@ -1355,7 +1340,7 @@ export function createRuntimeRunnerOn(options: {
       // and sets the limit for the file, so what they write there never reaches a test.
       createCoordinatorLoader(config.rootDir, config.loader, policy.module, {
         realm: 'test',
-        ...transformClientOption(transformClientFor(config)),
+        transformClient: transformClientFor(config),
       }),
     )
     parts.environmentModules = environmentModules

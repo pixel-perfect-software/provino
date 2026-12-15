@@ -23,7 +23,7 @@ import { createTransformCache } from './cache/store.ts'
 import { TransformError } from './errors.ts'
 import { inlineHelpers } from './helpers/inline.ts'
 import { hoistMocks } from './hoist/index.ts'
-import { formatOf, moduleFacts, parseModule } from './internal/imports.ts'
+import { formatOf, moduleFacts, parseModule, scriptFacts } from './internal/imports.ts'
 import { composeMaps, toSourceMapV3 } from './internal/maps.ts'
 import {
   blankOptions,
@@ -195,10 +195,6 @@ export function transformCodeIdentity(): string {
   return ownCodeIdentity(new URL('./', import.meta.url))
 }
 
-/**
- * Creates the transform pipeline.
- * @public
- */
 /** The entry key of a hosted file in a pipeline with this fingerprint. */
 function pipelineHostedKey(
   fingerprint: string,
@@ -240,6 +236,10 @@ export function createHostedRecordProbe(
     )
 }
 
+/**
+ * Creates the transform pipeline.
+ * @public
+ */
 export const createPipeline: CreatePipeline = (options) => {
   if (options.typescript !== 'oxc' && options.typescript !== 'blank') {
     throw new TransformError(
@@ -415,8 +415,7 @@ export const createPipeline: CreatePipeline = (options) => {
       ? source.code
       : applyInstrument(source.code, request, maps, diagnostics)
     const code = instrumented
-    const lang = /\.[cm]?[jt]sx$/.test(filename) ? 'jsx' : 'js'
-    const facts = moduleFacts(filename, code, lang, 'unambiguous')
+    const facts = scriptFacts(filename, code)
     const format = formatOf(facts, false)
     return {
       code,

@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, expect, test } from 'provino'
-import { createHostedStore, type HostedEntry, hostedKey } from './hosted-store.ts'
+import { createHostedStore, type HostedEntry, hostedEntryKey } from './hosted-store.ts'
 import { prepareCache, pruneCache } from './maintenance.ts'
 
 const dirs: string[] = []
@@ -20,7 +20,6 @@ const entry: HostedEntry = {
   map: { version: 3, sources: ['a.ts'], names: [], mappings: 'AAAA' },
   canInstrument: true,
   transformerCacheKey: 'key-1',
-  deps: ['./b', 'c'],
 }
 const parts = {
   fingerprint: 'f',
@@ -31,18 +30,20 @@ const parts = {
   mode: 'sync' as const,
 }
 
-test('an entry round trips with its map, flags, key and dependencies', () => {
+test('an entry round trips with its map, flags and key, and `has` reads its header alone', () => {
   const store = createHostedStore(tempDir())
-  const key = hostedKey(parts)
+  const key = hostedEntryKey(parts)
   expect(store.get(key)).toBeUndefined()
+  expect(store.has(key)).toBe(false)
   store.set(key, entry)
   expect(store.get(key)).toEqual(entry)
-  store.set(hostedKey({ ...parts, filename: '/p/b.ts' }), { ...entry, map: null, deps: [] })
-  expect(store.get(hostedKey({ ...parts, filename: '/p/b.ts' }))?.map).toBeNull()
+  expect(store.has(key)).toBe(true)
+  store.set(hostedEntryKey({ ...parts, filename: '/p/b.ts' }), { ...entry, map: null })
+  expect(store.get(hostedEntryKey({ ...parts, filename: '/p/b.ts' }))?.map).toBeNull()
 })
 
 test('each part of the key moves it, and the content stands in for a missing transformer key', () => {
-  const base = hostedKey(parts)
+  const base = hostedEntryKey(parts)
   for (const changed of [
     { fingerprint: 'g' },
     { filename: '/p/c.ts' },
@@ -50,30 +51,31 @@ test('each part of the key moves it, and the content stands in for a missing tra
     { instrument: true },
     { mode: 'async' as const },
   ]) {
-    expect(hostedKey({ ...parts, ...changed })).not.toBe(base)
+    expect(hostedEntryKey({ ...parts, ...changed })).not.toBe(base)
   }
   const none = { ...parts, transformerKey: null }
-  expect(hostedKey(none)).not.toBe(hostedKey({ ...none, source: 'y' }))
+  expect(hostedEntryKey(none)).not.toBe(hostedEntryKey({ ...none, source: 'y' }))
   // With a transformer key the source is not read: the key covers it.
-  expect(hostedKey({ ...parts, source: 'y' })).toBe(base)
+  expect(hostedEntryKey({ ...parts, source: 'y' })).toBe(base)
 })
 
 test('a torn entry reads as a miss', () => {
   const dir = tempDir()
   const store = createHostedStore(dir)
-  const key = hostedKey(parts)
+  const key = hostedEntryKey(parts)
   store.set(key, entry)
   const shard = join(dir, 'h', key.slice(0, 2))
   const file = join(shard, key)
   truncateSync(file, 20)
   expect(store.get(key)).toBeUndefined()
+  expect(store.has(key)).toBe(false)
 })
 
 test('pruneCache ages the hosted entries out with the rest, and a lockfile change wipes them', () => {
   const dir = tempDir()
   const store = createHostedStore(dir)
-  const old = hostedKey(parts)
-  const fresh = hostedKey({ ...parts, filename: '/p/z.ts' })
+  const old = hostedEntryKey(parts)
+  const fresh = hostedEntryKey({ ...parts, filename: '/p/z.ts' })
   store.set(old, entry)
   store.set(fresh, entry)
   const past = new Date(Date.now() - 60_000)
@@ -92,7 +94,7 @@ test('pruneCache ages the hosted entries out with the rest, and a lockfile chang
 test('a shard directory removed under the store is made again, and the write reports it', () => {
   const dir = tempDir()
   const store = createHostedStore(dir)
-  const key = hostedKey(parts)
+  const key = hostedEntryKey(parts)
   expect(store.set(key, entry)).toBe(true)
   rmSync(join(dir, 'h'), { recursive: true, force: true })
   expect(store.set(key, entry)).toBe(true)
@@ -104,6 +106,6 @@ test('a write that cannot be made says so', () => {
   // A file where the shard root should be: no directory can be made under it.
   writeFileSync(join(dir, 'h'), '')
   const store = createHostedStore(dir)
-  expect(store.set(hostedKey(parts), entry)).toBe(false)
-  expect(store.get(hostedKey(parts))).toBeUndefined()
+  expect(store.set(hostedEntryKey(parts), entry)).toBe(false)
+  expect(store.get(hostedEntryKey(parts))).toBeUndefined()
 })

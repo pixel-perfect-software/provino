@@ -23,8 +23,8 @@ function currentTaskId(): TaskId | null {
  * `code` and `matcherResult` across the link) and console attribution from core's current test.
  * @public
  */
-const main: WorkerMain = (port, ...rest: [channels?: unknown]) =>
-  startWorker(port, createRuntimeRunnerOn({ transform: transformChannelsFrom(rest[0]) }), {
+const main: WorkerMain = (port, channels) =>
+  startWorker(port, createRuntimeRunnerOn({ transform: transformChannelsFrom(channels) }), {
     serializeError,
     console: { currentTaskId },
   })

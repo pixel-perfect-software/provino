@@ -1,7 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SerializedTransformConfig, TransformServiceRequest } from '@provino/types'
-import { afterAll, describe, expect, test } from 'provino'
+import { describe, expect, test } from 'provino'
 import { createJestHost, type HostStats } from './index.ts'
 import { createRemoteJestHost } from './remote-host.ts'
 import { createHostService } from './service.ts'
@@ -10,21 +10,11 @@ import {
   configFor,
   fixture,
   requestFor,
-  scratch,
+  temp,
   testFile,
   tools,
   writeTransformer,
 } from './test-remote.ts'
-
-const dirs: { remove(): void }[] = []
-afterAll(() => {
-  for (const dir of dirs) dir.remove()
-})
-function temp(): string {
-  const made = scratch()
-  dirs.push(made)
-  return made.dir
-}
 
 const source = readFileSync(testFile, 'utf8')
 

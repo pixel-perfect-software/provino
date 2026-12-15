@@ -8,12 +8,8 @@ import { Writable } from 'node:stream'
 import { createPortClient } from '@provino/rpc'
 import type { SerializedLoaderConfig } from '@provino/types'
 import { afterAll, describe, expect, it } from 'provino'
-import {
-  type ServiceMember,
-  type ServiceSpec,
-  serviceSpecsFor,
-  startTransformServices,
-} from './services.ts'
+import { startTransformServices } from './services.ts'
+import { type ServiceMember, type ServiceSpec, serviceSpecsFor } from './specs.ts'
 
 const roots: string[] = []
 afterAll(() => {

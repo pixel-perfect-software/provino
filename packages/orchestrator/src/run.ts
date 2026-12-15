@@ -88,7 +88,8 @@ import {
   snapshotsFailRun,
 } from './snapshot-members.ts'
 import { mergeTimings, readTimings, TIMINGS_FILE_NAME, writeTimings } from './timings.ts'
-import type { TransformServiceReport, TransformServices } from './transform-service/services.ts'
+import type { TransformServices } from './transform-service/services.ts'
+import { serviceSpecsFor } from './transform-service/specs.ts'
 import { transportFor } from './transport/for-kind.ts'
 import { describeExit, type TransformChannelSource } from './transport/shared.ts'
 import {
@@ -348,12 +349,6 @@ export interface RunProjectOptions {
    * map, moved back to the sources, is `RunSummary.coverage` before `run:end`.
    */
   readonly coverage?: RunCoverageHooks
-  /**
-   * Called once when the run ends, with what each transform service did (a test reads it). The
-   * services have not been closed yet.
-   * @internal
-   */
-  readonly onTransformServices?: (report: readonly TransformServiceReport[]) => void
   /**
    * Collect each file and report what its tests would do, running none (Jest's `--collectTests`):
    * no global setup or teardown runs, no hook or test body runs, no snapshot is written, and the
@@ -1010,11 +1005,11 @@ export async function runProjectsOn(
   const startedAt = performance.now()
   const stderr = options.stderr ?? process.stderr
   const unhandled: SerializedError[] = []
-  /** The run's transform services, once started; a session's, or this run's own. */
-  let services: TransformServices | undefined = host?.transformServices.current
-  /** Whether this run made `services` and ends them. */
-  let ownServices = false
-  const transformClientFor: TransformClientFor = (config) => services?.clientFor(config)
+  /** The run's transform services, once started: a session's box, or this run's own. */
+  const serviceBox: { current: TransformServices | undefined } = host?.transformServices ?? {
+    current: undefined,
+  }
+  const transformClientFor: TransformClientFor = (config) => serviceBox.current?.clientFor(config)
   /** Global setup, once it has run (T9.15): its teardown comes after the run, whatever ends it. */
   let globalSetup: GlobalSetupRun | undefined
   /** The run ended in an error, so a failing teardown must not replace it. */
@@ -1030,7 +1025,11 @@ export async function runProjectsOn(
   function makePool(poolKind: PoolKind): Pool {
     const deps = poolDeps(poolKind)
     if (host !== undefined) return host.attach(deps)
-    const { factory, poolOptions, exitWritesData } = poolSettings(options, poolKind, () => services)
+    const { factory, poolOptions, exitWritesData } = poolSettings(
+      options,
+      poolKind,
+      () => serviceBox.current,
+    )
     poolWorkers = poolOptions.maxWorkers
     return createPool(poolOptions, { ...deps, transport: () => factory, exitWritesData })
   }
@@ -1041,27 +1040,23 @@ export async function runProjectsOn(
    * once made, are kept: the run only gives them its files to walk.
    */
   async function startServices(entries: readonly QueuedFile[]): Promise<void> {
-    const serviceMembers = members.map((member) => ({
-      name: member.identity,
-      rootDir: member.project.rootDir,
-      config: {
-        loader: member.project.config.loader,
-        setupFiles: member.project.config.setupFiles,
-        setupFilesAfterEnv: member.project.config.setupFilesAfterEnv,
-        coverage: member.project.config.coverage,
-      },
-      files: entries.filter((entry) => entry.member === member).map((entry) => entry.file.path),
-    }))
-    const wanted = serviceMembers.some(
-      (member) =>
-        (member.config.loader.transform?.rules.length ?? 0) > 0 && member.files.length > 0,
+    // A cheap precheck keeps a native run from loading the services' files; `serviceSpecsFor`
+    // decides which setups there are.
+    if (
+      !members.some((member) => (member.project.config.loader.transform?.rules.length ?? 0) > 0)
+    ) {
+      return
+    }
+    const specs = serviceSpecsFor(
+      members.map((member) => ({
+        name: member.identity,
+        rootDir: member.project.rootDir,
+        config: member.project.config,
+        files: entries.filter((entry) => entry.member === member).map((entry) => entry.file.path),
+      })),
     )
-    if (!wanted) return
-    const { serviceSpecsFor, startTransformServices } = await import(
-      './transform-service/services.ts'
-    )
-    const specs = serviceSpecsFor(serviceMembers)
     if (specs.length === 0) return
+    const services = serviceBox.current
     if (services !== undefined) {
       // A session's later run: a setup with no service yet (it had no file before) or whose
       // dependencies or configuration changed gets one, and the workers made before, which hold
@@ -1069,14 +1064,13 @@ export async function runProjectsOn(
       if ((await services.ensure(specs)) > 0) await host?.stopWorkers()
       return
     }
-    services = await startTransformServices(specs, {
+    const { startTransformServices } = await import('./transform-service/services.ts')
+    serviceBox.current = await startTransformServices(specs, {
       entry: import.meta.resolve('@provino/orchestrator/transform-service'),
       stderr,
       onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
       ...(options.pool?.workerEnv === undefined ? {} : { env: options.pool.workerEnv }),
     })
-    if (host === undefined) ownServices = true
-    else host.transformServices.current = services
   }
 
   /** The project of this run with `identity`, if it has one. */
@@ -1721,12 +1715,9 @@ export async function runProjectsOn(
       const coverage =
         finishing === undefined || cut || options.coverage?.reportEmptyRun !== true
           ? undefined
-          : await (await import('./coverage.ts')).finishCoverage(
-              finishing,
-              [],
-              options.coverage,
-              members[0]?.project,
-            )
+          : await (await import('./coverage.ts')).finishCoverage(finishing, [], options.coverage, {
+              first: members[0]?.project,
+            })
       const summary = summarize(
         cut ? cutShort() : (coverage?.thresholdFailures.length ?? 0) > 0 ? 'failed' : 'passed',
         [],
@@ -1913,8 +1904,7 @@ export async function runProjectsOn(
               .filter((entry) => entry.discovered.length > 0)
               .map((entry) => entry.member.project),
             options.coverage,
-            undefined,
-            transformClientFor,
+            { transformClientFor },
           )
     const summary = summarize(
       cut
@@ -1959,10 +1949,7 @@ export async function runProjectsOn(
       stderr.write(`Provino: global teardown failed: ${messageOf(error)}\n`)
     } finally {
       // The services come down last: a global teardown's loader may still ask them.
-      if (services !== undefined && options.onTransformServices !== undefined) {
-        options.onTransformServices(await services.report().catch(() => []))
-      }
-      if (ownServices) await services?.close()
+      if (host === undefined) await serviceBox.current?.close()
     }
   }
 }

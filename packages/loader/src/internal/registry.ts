@@ -90,6 +90,7 @@ import {
 } from './records.ts'
 import { learnUnwatchable, watchedLoad } from './reevaluate.ts'
 import { requireEsmError } from './require-esm.ts'
+import { isThenable } from './thenable.ts'
 
 /** How the edge loads: `import` (a namespace) or `require` (the value itself). */
 type Style = 'esm' | 'cjs'
@@ -202,14 +203,6 @@ function moduleNamespace(): Record<string | symbol, unknown> {
   const namespace: Record<string | symbol, unknown> = Object.create(null)
   Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' })
   return namespace
-}
-
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === 'object' || typeof value === 'function') &&
-    typeof Reflect.get(value, 'then') === 'function'
-  )
 }
 
 /**

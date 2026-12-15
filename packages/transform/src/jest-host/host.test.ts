@@ -15,18 +15,13 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import type { JsonValue, SerializedTransformConfig, TransformRequest } from '@provino/types'
+import type { JsonValue, SerializedTransformConfig } from '@provino/types'
 import { afterAll, describe, test } from 'provino'
 import { blockPolicy } from '../hoist/test-policies.ts'
 import { createPipeline } from '../pipeline.ts'
 import { createJestHost } from './index.ts'
+import { configFor, fixture, projectConfig, requestFor, testFile, tools } from './test-remote.ts'
 
-const fixture = fileURLToPath(new URL('../../fixtures/jest-host/', import.meta.url)).replace(
-  /\/$/,
-  '',
-)
-const testFile = join(fixture, 'src/greeter.test.ts')
 // Scratch files go here: git-ignored, and skipped by the boundaries scan (which lists the rest of
 // the fixture, so a test never writes there). Other test files (`warm-load.test.ts`, the
 // stand-in's) keep their own directories under it while this file runs, so only what this file
@@ -40,56 +35,16 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true })
 })
 
-function projectConfig(rootDir: string): Record<string, JsonValue> {
-  return {
-    rootDir,
-    cwd: rootDir,
-    id: 'fixture',
-    globals: {},
-    testMatch: [],
-    testRegex: [],
-    moduleFileExtensions: ['js', 'ts'],
-    transform: [],
-    extensionsToTreatAsEsm: [],
-    testPathIgnorePatterns: [],
-    cacheDirectory: join(rootDir, '.work', 'cache'),
-    fakeTimers: {},
-    setupFiles: [],
-    testEnvironmentOptions: {},
-    injectGlobals: true,
-  }
-}
-
-function request(filename: string, text: string): TransformRequest {
-  return { filename, source: text, role: 'test', consumer: 'require', instrument: false }
-}
-
 function config(
   module: string,
   options: JsonValue,
   extra: Partial<SerializedTransformConfig> = {},
-  pattern = '^.+\\.tsx?$',
+  pattern?: string,
 ): SerializedTransformConfig {
-  return {
-    rules: [{ pattern, transformer: { module, export: 'default' }, options }],
-    ignorePatterns: ['/node_modules/'],
-    config: projectConfig(fixture),
-    hoistedMarkers: ['_getJestObj'],
-    ...extra,
-  }
+  return { ...configFor(module, options, pattern), ...extra }
 }
 
-const tools = {
-  'babel-jest': { module: fileURLToPath(import.meta.resolve('babel-jest')), options: {} },
-  'ts-jest': {
-    module: fileURLToPath(import.meta.resolve('ts-jest')),
-    options: { tsconfig: 'tsconfig.json', diagnostics: false },
-  },
-  '@swc/jest': {
-    module: fileURLToPath(import.meta.resolve('@swc/jest')),
-    options: { jsc: { parser: { syntax: 'typescript' }, target: 'es2022' } },
-  },
-} as const
+const request = requestFor
 
 function count(text: string, needle: string): number {
   return text.split(needle).length - 1

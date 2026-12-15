@@ -76,10 +76,3 @@ export async function mapInBatches<Item, Result>(
 export type TransformClientFor = (
   config: SerializedLoaderConfig,
 ) => ProjectTransformClient | undefined
-
-/** The loader option that carries `client`, or none. */
-export function clientOption(client: ProjectTransformClient | undefined): {
-  readonly transformClient?: ProjectTransformClient
-} {
-  return client === undefined ? {} : { transformClient: client }
-}

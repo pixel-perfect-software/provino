@@ -218,8 +218,8 @@ export interface ProjectTransformClient {
   /** Asks the service. A real one blocks until the reply: a `require` is synchronous. */
   readonly client: TransformServiceClient
   /**
-   * The transform cache's directory, where the service puts what it made. Defaults to the project's
-   * `cacheDir`; with neither, there is nowhere to read from and the loader transforms itself.
+   * Where the service puts what it made when the project has no transform cache (`cacheDir`); with
+   * neither, there is nowhere to read from and the loader transforms itself.
    */
   readonly hostedDir?: string
   /** Called once, with the reason, when the service is gone and the loader has taken over. */
@@ -232,7 +232,7 @@ export interface ProjectTransformClient {
  */
 export interface ProjectLoaderOptions {
   /** Reads Jest transformers' output through a transform service (a project with transform rules). */
-  readonly transformClient?: ProjectTransformClient
+  readonly transformClient?: ProjectTransformClient | undefined
   readonly coverage?: ProjectCoverage
   /**
    * Whether the wrapper scripts use V8's code cache in `config.cacheDir` (`LoaderOptions.codeCache`,
@@ -285,6 +285,8 @@ export async function buildProjectResolver(
   readonly resolver: Resolver
   readonly mappers: readonly ModuleMapper[]
   readonly tsconfig: 'auto' | false | string
+  /** The platforms the resolver tries, or `undefined` for a project with none. */
+  readonly platforms: readonly string[] | undefined
 }> {
   const tsconfig = tsconfigFor(root, config.tsconfig)
   // In config order: the first mapper to hit wins.
@@ -321,7 +323,7 @@ export async function buildProjectResolver(
     ...(config.extensionAlias === undefined ? {} : { extensionAlias: config.extensionAlias }),
     ...(custom === undefined ? {} : { custom }),
   })
-  return { resolver, mappers, tsconfig }
+  return { resolver, mappers, tsconfig, platforms }
 }
 
 /**
@@ -368,13 +370,17 @@ export async function buildProjectLoader(
   readonly resolver: Resolver
 }> {
   const behaviours = createBehaviourLoader()
-  const { resolver, mappers, tsconfig } = await buildProjectResolver(root, config, behaviours)
+  const { resolver, mappers, tsconfig, platforms } = await buildProjectResolver(
+    root,
+    config,
+    behaviours,
+  )
   const transform = config.transform
   const realm =
     options.realm === 'runner'
       ? { host: inRunnerRealm, load: inRunnerRealmLoad }
       : { host: outsideTestRealm, load: outsideTestRealmLoad }
-  const hostedDir = options.transformClient?.hostedDir ?? config.cacheDir
+  const hostedDir = config.cacheDir ?? options.transformClient?.hostedDir
   const remote = options.transformClient
   // With a service the host loads no transformer; its fallback (a service that is gone) loads one
   // through the same realm wrapper, so what the load writes to `Error` is put back as it is here.
@@ -460,9 +466,7 @@ export async function buildProjectLoader(
     // Node's `require` knows no platform extensions, so a claimed file whose own requires must find
     // `x.ios.js` before `x.js` goes through the resolver; a project without platforms keeps Node's
     // load of a claimed CommonJS file.
-    ...(config.platforms === undefined || config.platforms.length === 0
-      ? {}
-      : { claimedNativeLoads: false }),
+    ...(platforms === undefined ? {} : { claimedNativeLoads: false }),
     ...(config.resolver === undefined ? {} : { resolverName: config.resolver.module }),
     ...(policy.mapperMiss === null
       ? {}

@@ -6,7 +6,7 @@
 import { once } from 'node:events'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { messagePortLink, processLink } from '@provino/rpc'
-import type { WorkerPort } from '@provino/types'
+import type { WorkerMain, WorkerPort } from '@provino/types'
 import { flushStdio } from './stdio.ts'
 
 // Variables the coordinator put in a fork's environment for Node's own startup (`startupEnv` of the
@@ -37,7 +37,7 @@ const channels: unknown = isMainThread
     ? undefined
     : JSON.parse(process.argv[3])
   : (workerData as { transformChannels?: unknown })?.transformChannels
-await (main as (port: WorkerPort, channels?: unknown) => void | Promise<void>)(port, channels)
+await (main as WorkerMain)(port, channels)
 await closed
 // A fork's link disconnects only after its last message is written.
 if (isMainThread && process.connected) await once(process, 'disconnect')

@@ -15,11 +15,11 @@ import type {
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
-import { createHostedStore, hostedKey } from '../cache/hosted-store.ts'
+import { createHostedStore, hostedKeyFor } from '../cache/hosted-store.ts'
 import { TransformError, type TransformErrorCode } from '../errors.ts'
 import { scanRequires } from '../internal/imports.ts'
 import { envDeltaSince, snapshotEnv, watchFormatter } from './effects.ts'
-import { assembleJestHost, type HostStats, loadUnknownRules } from './host.ts'
+import { assembleJestHost, type HostStats, type JestHost, loadUnknownRules } from './host.ts'
 import { createKeyer, envDigest } from './keyer.ts'
 
 /**
@@ -43,6 +43,18 @@ export interface HostServiceOptions {
 export interface HostService {
   readonly fingerprint: string
   readonly stats: ServiceStats
+  /** The host the service transforms with: its keys are the ones a worker's host makes. */
+  readonly host: JestHost
+  /** The error of the first unknown transformer that failed to load, if one did. */
+  readonly loadError: Error | undefined
+  /**
+   * The specifiers the output of a `transform` request imports or requires, for the prefetch walk,
+   * or `undefined` when its entry is not in the store. Read after the reply, from what the service
+   * just made or from the store.
+   */
+  depsOf(
+    request: Extract<TransformServiceRequest, { kind: 'transform' }>,
+  ): readonly string[] | undefined
   /**
    * Whether the service transforms `filename`: a rule takes it, the rule is not demoted and Provino
    * does not compile it itself (a stand-in). The prefetch walk queues only such files.
@@ -116,6 +128,8 @@ export async function createHostService(
   const { host, ruleIndexOf } = assembleJestHost(keyer, loaded, { stats })
   const store = createHostedStore(options.hostedDir)
   const demoted = new Set<number>()
+  // The code of the entry written last, for the walk that follows its reply.
+  let latest: { readonly key: string; readonly code: string } | undefined
   // The variables the keys read: a worker whose values differ from this thread's keys and
   // transforms its own file, so a file is never made under an environment its worker doesn't have.
   const envNames = keyer.envNames()
@@ -173,7 +187,6 @@ export async function createHostService(
   }
 
   function publish(
-    request: Extract<TransformServiceRequest, { kind: 'transform' }>,
     entryKey: string,
     hosted: ReturnType<typeof host.transform>,
   ): TransformServiceReply {
@@ -182,8 +195,8 @@ export async function createHostService(
       map: hosted.map,
       canInstrument: hosted.canInstrument,
       transformerCacheKey: hosted.transformerCacheKey,
-      deps: scanRequires(request.filename, hosted.code),
     })
+    latest = { key: entryKey, code: hosted.code }
     // A write that failed is this file's only: the worker makes it, and the service stays.
     return written ? { kind: 'done' } : { kind: 'local' }
   }
@@ -193,22 +206,15 @@ export async function createHostService(
     if (typeof index !== 'number') return index
     if (demoted.has(index)) return { kind: 'run-here' } as const
     if (envDiffers(request)) return { kind: 'local' } as const
-    const entryKey = hostedKey({
-      fingerprint: keyer.fingerprint,
-      filename: request.filename,
-      transformerKey: request.key,
-      source: request.source,
-      instrument: request.instrument,
-      mode: request.mode,
-    })
-    if (store.get(entryKey) !== undefined) return { kind: 'done' } as const
+    const entryKey = hostedKeyFor(keyer.fingerprint, request)
+    if (store.has(entryKey)) return { kind: 'done' } as const
     stats.transforms++
     const wrote = watchFormatter()
     const asked = asRequest(request)
     if (request.mode === 'async') {
       return host.transformAsync(asked, request.key).then(
         (hosted): TransformServiceReply =>
-          demoteIfWrote(wrote, index) ? { kind: 'run-here' } : publish(request, entryKey, hosted),
+          demoteIfWrote(wrote, index) ? { kind: 'run-here' } : publish(entryKey, hosted),
         (thrown: unknown): TransformServiceReply =>
           demoteIfWrote(wrote, index) ? { kind: 'run-here' } : failure(thrown),
       )
@@ -217,7 +223,7 @@ export async function createHostService(
       const hosted = host.transform(asked, request.key)
       return demoteIfWrote(wrote, index)
         ? ({ kind: 'run-here' } as const)
-        : publish(request, entryKey, hosted)
+        : publish(entryKey, hosted)
     } catch (thrown) {
       return demoteIfWrote(wrote, index) ? ({ kind: 'run-here' } as const) : failure(thrown)
     }
@@ -226,6 +232,13 @@ export async function createHostService(
   return {
     fingerprint: keyer.fingerprint,
     stats,
+    host,
+    loadError: failed !== undefined && !failed.ok ? failed.error : undefined,
+    depsOf(request) {
+      const entryKey = hostedKeyFor(keyer.fingerprint, request)
+      const code = latest?.key === entryKey ? latest.code : store.get(entryKey)?.code
+      return code === undefined ? undefined : scanRequires(request.filename, code)
+    },
     takes(filename) {
       const index = ruleIndexOf(filename)
       return index !== null && !demoted.has(index) && keyer.standInFor(filename) === null

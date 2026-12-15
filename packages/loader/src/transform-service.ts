@@ -5,13 +5,9 @@
 import { readFileSync } from 'node:fs'
 import {
   createHostedRecordProbe,
-  createHostedStore,
   createHostService,
-  createRemoteJestHost,
   describeTransformSetup,
-  type HostedStore,
   type HostService,
-  hostedKey,
   LOCKFILE_NAMES,
   type ServiceStats,
   type TransformSetupState,
@@ -22,6 +18,7 @@ import type {
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
+import { isThenable } from './internal/thenable.ts'
 import { buildProjectResolver, pipelineOptions } from './project.ts'
 
 /**
@@ -77,6 +74,8 @@ export interface ProjectTransformService {
   /** Does one module's prefetch work. Returns whether more is queued. */
   step(): boolean
 }
+
+type TransformRequestOf = Extract<TransformServiceRequest, { kind: 'transform' }>
 
 interface Queued {
   readonly file: string
@@ -162,10 +161,6 @@ export function describeProjectTransformSetup(
   return describeTransformSetup(root, transform)
 }
 
-function isPromise(value: unknown): value is Promise<unknown> {
-  return typeof value === 'object' && value !== null && 'then' in value
-}
-
 /**
  * Makes the service for a project's transform setup, or `null` when the project has no transform
  * rules (a native project, or a ts-jest project Provino compiles itself, starts none).
@@ -183,27 +178,24 @@ export async function createProjectTransformService(
     hostedDir: options.hostedDir,
     cacheDir: config.cacheDir ?? false,
   })
-  const store: HostedStore = createHostedStore(options.hostedDir)
   const fingerprint = core.fingerprint
   // A file a worker already has the pipeline record of is never asked for: with the hosted entries
   // pruned beside a surviving record, transforming it here would load a transformer on a warm run.
-  // The probe is built like the worker's pipeline (same options, the host's own keys), so its keys
-  // are the worker's.
-  const probe =
-    config.cacheDir === undefined
-      ? undefined
-      : createHostedRecordProbe({
-          ...pipelineOptions(root, config, tsconfig, {
-            transformers: await createRemoteJestHost(transform, {
-              client: { request: (request) => core.serve(request) ?? { kind: 'done' } },
-              hostedDir: options.hostedDir,
-              cacheDir: config.cacheDir,
-              preloadAsync: false,
-            }),
-            instrumenter: options.coverage?.instrumenter,
-          }),
-          cache: { dir: config.cacheDir },
-        })
+  // The probe is built like the worker's pipeline (same options, the service's own host, whose keys
+  // are the worker's), so its keys are the worker's.
+  let probe: ReturnType<typeof createHostedRecordProbe> | undefined
+  if (config.cacheDir !== undefined) {
+    // A probe over a transformer that failed to load has no keys to make: the service does not
+    // start, and a worker meets the same error itself.
+    if (core.loadError !== undefined) throw core.loadError
+    probe = createHostedRecordProbe({
+      ...pipelineOptions(root, config, tsconfig, {
+        transformers: core.host,
+        instrumenter: options.coverage?.instrumenter,
+      }),
+      cache: { dir: config.cacheDir },
+    })
+  }
   const heap = new Heap()
   const best = new Map<string, { queue: number; depth: number }>()
   const processed = new Set<string>()
@@ -276,12 +268,12 @@ export async function createProjectTransformService(
       instrument,
       mode: 'sync',
     })
-    if (asked === null || isPromise(asked) || asked.kind !== 'key') return
+    if (asked === null || isThenable(asked) || asked.kind !== 'key') return
     if (probe?.({ filename: file, source, consumer: 'require', instrument }, asked.key) === true) {
       return
     }
     const ran = core.stats.transforms
-    const reply = core.serve({
+    const request: TransformRequestOf = {
       kind: 'transform',
       service: fingerprint,
       filename: file,
@@ -289,20 +281,12 @@ export async function createProjectTransformService(
       instrument,
       key: asked.key,
       mode: 'sync',
-    })
-    if (reply === null || isPromise(reply) || reply.kind !== 'done') return
+    }
+    const reply = core.serve(request)
+    if (reply === null || isThenable(reply) || reply.kind !== 'done') return
     prefetchTransforms += core.stats.transforms - ran
-    const entry = store.get(
-      hostedKey({
-        fingerprint,
-        filename: file,
-        transformerKey: asked.key,
-        source,
-        instrument,
-        mode: 'sync',
-      }),
-    )
-    if (entry !== undefined) follow(file, item.queue, item.depth, entry.deps)
+    const deps = core.depsOf(request)
+    if (deps !== undefined) follow(file, item.queue, item.depth, deps)
   }
 
   load(options.priority)
@@ -330,22 +314,15 @@ export async function createProjectTransformService(
     }
   }
 
-  function afterOnDemand(request: Extract<TransformServiceRequest, { kind: 'transform' }>): void {
+  /** What a worker's request transformed that the walk has yet to follow: after its reply. */
+  const followLater: TransformRequestOf[] = []
+
+  function followOnDemand(request: TransformRequestOf): void {
     const { filename } = request
-    processed.add(filename)
-    const entry = store.get(
-      hostedKey({
-        fingerprint,
-        filename,
-        transformerKey: request.key,
-        source: request.source,
-        instrument: request.instrument,
-        mode: request.mode,
-      }),
-    )
-    if (entry === undefined) return
+    const deps = core.depsOf(request)
+    if (deps === undefined) return
     const known = best.get(filename)
-    follow(filename, known?.queue ?? options.priority.length, known?.depth ?? 0, entry.deps)
+    follow(filename, known?.queue ?? options.priority.length, known?.depth ?? 0, deps)
   }
 
   return {
@@ -359,15 +336,22 @@ export async function createProjectTransformService(
         request.kind === 'transform' &&
         request.mode === 'sync' &&
         reply !== null &&
-        !isPromise(reply) &&
+        !isThenable(reply) &&
         reply.kind === 'done'
       ) {
-        afterOnDemand(request)
+        processed.add(request.filename)
+        followLater.push(request)
       }
       return reply
     },
     enqueue: load,
     step() {
+      // A worker's request was answered before this runs; its files are followed now.
+      const request = followLater.shift()
+      if (request !== undefined) {
+        followOnDemand(request)
+        return true
+      }
       for (;;) {
         const next = heap.pop()
         if (next === undefined) return false

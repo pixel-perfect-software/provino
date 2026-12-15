@@ -14,7 +14,6 @@ import {
 } from '@provino/loader'
 import { createPortClient, newSignal, routeByService, signalGone } from '@provino/rpc'
 import type {
-  SerializedCoverageConfig,
   SerializedLoaderConfig,
   TransformServiceClient,
   TransformServiceReply,
@@ -22,28 +21,13 @@ import type {
 } from '@provino/types'
 import type { TransformChannelSource, TransformWorkerChannels } from '../transport/shared.ts'
 import { type PipeEndpoint, routeTransformPipe } from './pipe-router.ts'
+import type { ServiceSpec } from './specs.ts'
 import type {
   ServiceThreadIn,
   ServiceThreadInit,
   ServiceThreadOut,
   ServiceThreadStats,
 } from './thread.ts'
-
-/**
- * What one service is started for.
- * @internal
- */
-export interface ServiceSpec {
-  /** What makes two projects one setup: the same transform, loader config and root. */
-  readonly key: string
-  /** Names the project in a warning. */
-  readonly label: string
-  readonly root: string
-  readonly config: SerializedLoaderConfig
-  /** The files the run loads first, in the order the workers ask for them. */
-  readonly priority: readonly string[]
-  readonly coverage?: SerializedCoverageConfig
-}
 
 /**
  * Options of {@link startTransformServices}.
@@ -295,18 +279,27 @@ export async function startTransformServices(
   const live = (): Running[] => [...services.values()].filter((running) => !running.stopped)
   let nextStatsId = 0
 
-  function attach(running: Running, port: MessagePort, signal: Int32Array): void {
+  /**
+   * A new channel to `running`: the thread gets one end, the caller the other (`unref`'d: a port
+   * that is waited on with `Atomics` or read at will never holds the process).
+   */
+  function openChannel(running: Running): {
+    readonly port: MessagePort
+    readonly signal: Int32Array
+  } {
+    const { port1, port2 } = new ChannelPair()
+    const signal = newSignal()
     running.signals.add(signal)
     if (running.stopped) signalGone(signal)
-    const message: ServiceThreadIn = { kind: 'attach', port, signal }
-    running.worker.postMessage(message, [port])
+    const message: ServiceThreadIn = { kind: 'attach', port: port1, signal }
+    running.worker.postMessage(message, [port1])
+    port2.unref()
+    return { port: port2, signal }
   }
 
   /** A fork's end of one service: requests over a port the thread answers, one in flight at a time. */
   function pipeEndpoint(running: Running): { endpoint: PipeEndpoint; close(): void } {
-    const { port1, port2 } = new ChannelPair()
-    const signal = newSignal()
-    attach(running, port1, signal)
+    const { port: port2 } = openChannel(running)
     const waiting: ((reply: TransformServiceReply) => void)[] = []
     port2.on('message', (reply: TransformServiceReply) => {
       const next = waiting.shift()
@@ -345,13 +338,10 @@ export async function startTransformServices(
       const targets = live()
       if (targets.length === 0) return undefined
       return {
-        services: targets.map((running) => {
-          const { port1, port2 } = new ChannelPair()
-          const signal = newSignal()
-          attach(running, port1, signal)
-          port2.unref()
-          return { service: running.fingerprint, port: port2, signal }
-        }),
+        services: targets.map((running) => ({
+          service: running.fingerprint,
+          ...openChannel(running),
+        })),
         ...(noCacheDir === undefined ? {} : { hostedDir: noCacheDir }),
       }
     },
@@ -384,19 +374,11 @@ export async function startTransformServices(
       if (coordinator === undefined) {
         const clients = new Map<string, TransformServiceClient>()
         for (const running of live()) {
-          const { port1, port2 } = new ChannelPair()
-          const signal = newSignal()
-          attach(running, port1, signal)
-          clients.set(running.fingerprint, createPortClient({ port: port2, signal }))
+          clients.set(running.fingerprint, createPortClient(openChannel(running)))
         }
         coordinator = routeByService(clients)
       }
-      return {
-        client: coordinator,
-        ...(config.cacheDir === undefined && noCacheDir !== undefined
-          ? { hostedDir: noCacheDir }
-          : {}),
-      }
+      return { client: coordinator, ...(noCacheDir === undefined ? {} : { hostedDir: noCacheDir }) }
     },
     forget(paths) {
       for (const running of live()) {
@@ -446,53 +428,4 @@ export async function startTransformServices(
       return Promise.resolve()
     },
   }
-}
-
-/** What `serviceSpecsFor` reads of a project of the run. */
-export interface ServiceMember {
-  readonly name: string
-  readonly rootDir: string
-  readonly config: {
-    readonly loader: SerializedLoaderConfig
-    readonly setupFiles: readonly string[]
-    readonly setupFilesAfterEnv: readonly string[]
-    readonly coverage?: SerializedCoverageConfig | undefined
-  }
-  /** The project's test files in queue order. */
-  readonly files: readonly string[]
-}
-
-/**
- * The services a run needs: one for each distinct transform setup among the projects that have
- * transform rules and a file to run. Projects of one setup share it, and its priority is theirs
- * in turn: the setup files, then the test files in queue order.
- * @internal
- */
-export function serviceSpecsFor(members: readonly ServiceMember[]): ServiceSpec[] {
-  const byKey = new Map<string, ServiceSpec>()
-  for (const member of members) {
-    const { loader } = member.config
-    if ((loader.transform?.rules.length ?? 0) === 0 || member.files.length === 0) continue
-    const key = JSON.stringify([member.rootDir, loader])
-    const priority = [
-      ...member.config.setupFiles,
-      ...member.config.setupFilesAfterEnv,
-      ...member.files,
-    ]
-    const known = byKey.get(key)
-    byKey.set(
-      key,
-      known === undefined
-        ? {
-            key,
-            label: member.name,
-            root: member.rootDir,
-            config: loader,
-            priority,
-            ...(member.config.coverage === undefined ? {} : { coverage: member.config.coverage }),
-          }
-        : { ...known, priority: [...known.priority, ...priority] },
-    )
-  }
-  return [...byKey.values()]
 }

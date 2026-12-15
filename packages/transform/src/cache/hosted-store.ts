@@ -7,7 +7,15 @@
 // A write is a temporary file and a rename and a torn entry is a miss, as in `store.ts`. The `h`
 // shard is not a hex pair, so no pipeline entry shares it, and `pruneCache` and a lockfile wipe
 // reach it with the rest.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import type { SourceMapV3, TransformServiceMode } from '@provino/types'
 import { hashParts } from './fingerprint.ts'
@@ -16,19 +24,26 @@ import { WRITTEN_NAME, writeAtomic, writeCacheTag } from './store.ts'
 /** The shard directory under the cache directory that holds the entries. */
 export const HOSTED_SHARD = 'h'
 
-const VERSION = 1
+const VERSION = 2
 
-/** What the service keeps for one transformed file. */
+/** More than a header ever is: the header holds a few flags and a key, no source text. */
+const HEADER_PROBE_BYTES = 1024
+
+/**
+ * What the service keeps for one transformed file.
+ * @internal
+ */
 export interface HostedEntry {
   readonly code: string
   readonly map: SourceMapV3 | null
   readonly canInstrument: boolean
   readonly transformerCacheKey: string | null
-  /** The specifiers the output imports or requires, for the prefetch walk. */
-  readonly deps: readonly string[]
 }
 
-/** What an entry's key is made from. */
+/**
+ * What an entry's key is made from.
+ * @internal
+ */
 export interface HostedKeyParts {
   /** The transform setup's `fingerprint`. */
   readonly fingerprint: string
@@ -40,7 +55,11 @@ export interface HostedKeyParts {
   readonly mode: TransformServiceMode
 }
 
-export function hostedKey(parts: HostedKeyParts): string {
+/**
+ * The key of an entry made from its parts.
+ * @internal
+ */
+export function hostedEntryKey(parts: HostedKeyParts): string {
   return hashParts([
     'hosted',
     parts.fingerprint,
@@ -52,8 +71,40 @@ export function hostedKey(parts: HostedKeyParts): string {
   ])
 }
 
+/**
+ * What a worker's `transform` request names: the one place the service and the worker both make
+ * an entry's key from.
+ * @internal
+ */
+export interface HostedKeyRequest {
+  readonly filename: string
+  readonly source: string
+  readonly instrument: boolean
+  /** The key the host gave the file; `null` when the content is the key. */
+  readonly key: string | null
+  readonly mode: TransformServiceMode
+}
+
+/**
+ * The key of the entry for `request` under the setup `fingerprint`.
+ * @internal
+ */
+export function hostedKeyFor(fingerprint: string, request: HostedKeyRequest): string {
+  return hostedEntryKey({
+    fingerprint,
+    filename: request.filename,
+    transformerKey: request.key,
+    source: request.source,
+    instrument: request.instrument,
+    mode: request.mode,
+  })
+}
+
+/** @internal */
 export interface HostedStore {
   get(key: string): HostedEntry | undefined
+  /** Whether a whole entry is there, read from its header and size alone. */
+  has(key: string): boolean
   /** Whether the entry was written: a shard directory that was removed is made again once. */
   set(key: string, entry: HostedEntry): boolean
 }
@@ -64,7 +115,6 @@ interface Header {
   readonly mapBytes: number
   readonly canInstrument: boolean
   readonly transformerCacheKey: string | null
-  readonly deps: readonly string[]
 }
 
 function isHeader(value: unknown): value is Header {
@@ -75,18 +125,40 @@ function isHeader(value: unknown): value is Header {
     typeof header.codeBytes === 'number' &&
     typeof header.mapBytes === 'number' &&
     typeof header.canInstrument === 'boolean' &&
-    (header.transformerCacheKey === null || typeof header.transformerCacheKey === 'string') &&
-    Array.isArray(header.deps) &&
-    header.deps.every((dep) => typeof dep === 'string')
+    (header.transformerCacheKey === null || typeof header.transformerCacheKey === 'string')
   )
 }
 
-/** Opens the hosted entries under `dir` (the transform cache's directory). Nothing is made until a `set`. */
+/**
+ * Opens the hosted entries under `dir` (the transform cache's directory). Nothing is made until a `set`.
+ * @internal
+ */
 export function createHostedStore(dir: string): HostedStore {
   const root = join(dir, HOSTED_SHARD)
   const made = new Set<string>()
   let marked = false
   return {
+    has(key) {
+      let fd: number
+      try {
+        fd = openSync(join(root, key.slice(0, 2), key), 'r')
+      } catch {
+        return false
+      }
+      try {
+        const head = Buffer.allocUnsafe(HEADER_PROBE_BYTES)
+        const read = readSync(fd, head, 0, head.length, 0)
+        const newline = head.subarray(0, read).indexOf(0x0a)
+        if (newline < 0) return false
+        const header: unknown = JSON.parse(head.toString('utf8', 0, newline))
+        if (!isHeader(header)) return false
+        return fstatSync(fd).size === newline + 1 + header.codeBytes + header.mapBytes
+      } catch {
+        return false
+      } finally {
+        closeSync(fd)
+      }
+    },
     get(key) {
       let data: Buffer
       try {
@@ -109,7 +181,6 @@ export function createHostedStore(dir: string): HostedStore {
               : (JSON.parse(data.toString('utf8', mapStart)) as SourceMapV3),
           canInstrument: header.canInstrument,
           transformerCacheKey: header.transformerCacheKey,
-          deps: header.deps,
         }
       } catch {
         return undefined
@@ -125,7 +196,6 @@ export function createHostedStore(dir: string): HostedStore {
         mapBytes: map.length,
         canInstrument: entry.canInstrument,
         transformerCacheKey: entry.transformerCacheKey,
-        deps: entry.deps,
       }
       const bytes = Buffer.concat([Buffer.from(`${JSON.stringify(header)}\n`), code, map])
       // A shard directory removed since it was made (a cache wipe, a test) is made again, once.

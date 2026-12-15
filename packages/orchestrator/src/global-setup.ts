@@ -15,7 +15,7 @@ import type { CoordinatorLoader } from '@provino/loader'
 import { callBehaviour, createBehaviourLoader } from '@provino/policy'
 import type { GlobalSetupContext } from '@provino/types'
 import { OrchestratorError } from './errors.ts'
-import { ABORTED, clientOption, isRecord, raceAbort, type TransformClientFor } from './util.ts'
+import { ABORTED, isRecord, raceAbort, type TransformClientFor } from './util.ts'
 
 /** One step to run after the run: a teardown module to import and call, or a function a setup returned. */
 interface TeardownStep {
@@ -249,12 +249,9 @@ export async function runGlobalSetup(
       // The loader and the transform behind it load when the first hook does: a run with no
       // global setup never pays for them.
       loader = import('@provino/loader').then(({ createCoordinatorLoader }) =>
-        createCoordinatorLoader(
-          project.rootDir,
-          project.config.loader,
-          project.policy.module,
-          clientOption(options.transformClientFor?.(project.config.loader)),
-        ),
+        createCoordinatorLoader(project.rootDir, project.config.loader, project.policy.module, {
+          transformClient: options.transformClientFor?.(project.config.loader),
+        }),
       )
       loaders.set(project, loader)
     }

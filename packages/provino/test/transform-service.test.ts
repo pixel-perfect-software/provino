@@ -7,18 +7,21 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, it } from 'provino'
-import { childEnv, type LoadLog, readLoadLogs, scratch, spawnCli, whenFileEnds } from './support.ts'
+import {
+  childEnv,
+  type LoadLog,
+  put,
+  readLoadLogs,
+  scratch,
+  spawnCli,
+  whenFileEnds,
+} from './support.ts'
 
 const POOLS = {
   forks: ['-w', '4'],
   threads: ['--workerThreads', '-w', '4'],
   inline: ['-i'],
 } as const
-
-function put(dir: string, path: string, text: string): void {
-  mkdirSync(join(dir, path, '..'), { recursive: true })
-  writeFileSync(join(dir, path), text)
-}
 
 /**
  * A 12-file Jest project whose `.js` files go through `transformer`, written as text. Each test
