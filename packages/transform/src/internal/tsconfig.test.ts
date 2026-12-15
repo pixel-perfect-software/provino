@@ -81,6 +81,7 @@ test("the options ts-jest's stand-in reads are picked from a config", () => {
         esModuleInterop: true,
         alwaysStrict: false,
         strict: true,
+        strictNullChecks: false,
         preserveValueImports: true,
         importsNotUsedAsValues: 'remove',
         paths: { a: ['b'] },
@@ -92,6 +93,7 @@ test("the options ts-jest's stand-in reads are picked from a config", () => {
     esModuleInterop: true,
     alwaysStrict: false,
     strict: true,
+    strictNullChecks: false,
     preserveValueImports: true,
     importsNotUsedAsValues: 'remove',
   })

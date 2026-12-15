@@ -61,7 +61,15 @@ export function standInOxcOptions(route: StandInRoute, emit: EmitOptions): Trans
     },
     ...(define ? {} : { assumptions: { setPublicClassFields: true } }),
     ...(emit.experimentalDecorators === true
-      ? { decorator: { legacy: true, emitDecoratorMetadata: emit.emitDecoratorMetadata === true } }
+      ? {
+          decorator: {
+            legacy: true,
+            emitDecoratorMetadata: emit.emitDecoratorMetadata === true,
+            ...(emit.strictNullChecks === undefined
+              ? {}
+              : { strictNullChecks: emit.strictNullChecks }),
+          },
+        }
       : {}),
   }
 }

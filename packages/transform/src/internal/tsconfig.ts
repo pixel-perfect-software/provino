@@ -20,6 +20,7 @@ export interface EmitOptions {
   readonly esModuleInterop?: boolean
   readonly alwaysStrict?: boolean
   readonly strict?: boolean
+  readonly strictNullChecks?: boolean
   readonly preserveValueImports?: boolean
   readonly importsNotUsedAsValues?: string
 }
@@ -38,6 +39,7 @@ const KEYS: readonly (keyof EmitOptions)[] = [
   'esModuleInterop',
   'alwaysStrict',
   'strict',
+  'strictNullChecks',
   'preserveValueImports',
   'importsNotUsedAsValues',
 ]

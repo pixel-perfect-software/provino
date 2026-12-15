@@ -28,7 +28,10 @@ export interface StandInInput {
 /** A rule Provino runs itself, with the options its files are transformed by. */
 export interface StandInRule {
   readonly kind: 'stand-in'
-  /** The compiler options that change emit, with `extends` and the inline object applied. */
+  /**
+   * The compiler options that change emit, with `extends` and the inline object applied and
+   * `strictNullChecks` resolved to its computed value (it decides decorator metadata).
+   */
   readonly emit: EmitOptions
   /** Whether `allowJs` is on: with it off ts-jest returns JS files unchanged (compiler L286-291). */
   readonly allowJs: boolean
@@ -60,6 +63,12 @@ function majorOf(version: string): number {
 function alwaysStrictOf(emit: EmitOptions, typescriptMajor: number): boolean {
   if (typescriptMajor >= 6) return emit.alwaysStrict !== false
   return emit.alwaysStrict ?? emit.strict === true
+}
+
+/** TypeScript's computed `strictNullChecks`: the option, else `strict` (on by default from 6). */
+function strictNullChecksOf(emit: EmitOptions, typescriptMajor: number): boolean {
+  if (emit.strictNullChecks !== undefined) return emit.strictNullChecks
+  return typescriptMajor >= 6 ? emit.strict !== false : emit.strict === true
 }
 
 /** Whether any group of ts-jest's `astTransformers` holds a transformer (config-set L334-387). */
@@ -132,7 +141,7 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
     inputs.value('tsconfig', JSON.stringify(inline))
     tsconfig = mergeInlineOptions(tsconfig, inline)
   }
-  const emit = pickEmitOptions(tsconfig.compilerOptions)
+  const picked = pickEmitOptions(tsconfig.compilerOptions)
 
   // The compiler's version decides two defaults (TypeScript 6 turned both on).
   const compilerName = packageNameOf('typescript')
@@ -141,6 +150,10 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
   if (compiler === null) return keep('typescript cannot be found')
   inputs.value('typescript', compiler.version)
   const typescriptMajor = majorOf(compiler.version)
+  const emit: EmitOptions = {
+    ...picked,
+    strictNullChecks: strictNullChecksOf(picked, typescriptMajor),
+  }
 
   // compiler L138-147 forces `module: CommonJS`, where TypeScript 5's `esModuleInterop` default is
   // off and only an explicit true counts; TypeScript 6's default is on (typescript.js 6.0.3, the
@@ -162,7 +175,7 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
     kind: 'stand-in',
     emit,
     allowJs: emit.allowJs === true,
-    alwaysStrict: alwaysStrictOf(emit, typescriptMajor),
+    alwaysStrict: alwaysStrictOf(picked, typescriptMajor),
     keep: typeof stringify === 'string' && stringify !== '' ? [stringify] : [],
     digest: inputs.digest(),
   }

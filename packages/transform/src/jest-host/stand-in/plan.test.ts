@@ -299,6 +299,23 @@ describe('what a stand-in plan holds', () => {
     ).toBe(false)
   })
 
+  test('strictNullChecks: the option, else strict on TypeScript 5, else on from 6 unless strict is false', () => {
+    const config = (compilerOptions: Record<string, JsonValue>): Record<string, string> => ({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { esModuleInterop: true, ...compilerOptions },
+      }),
+    })
+    expect(standIn({ files: config({}) }).emit.strictNullChecks).toBe(false)
+    expect(standIn({ files: config({ strict: true }) }).emit.strictNullChecks).toBe(true)
+    expect(
+      standIn({ files: config({ strict: true, strictNullChecks: false }) }).emit.strictNullChecks,
+    ).toBe(false)
+    expect(standIn({ files: config({}), tsVersion: '6.0.3' }).emit.strictNullChecks).toBe(true)
+    expect(
+      standIn({ files: config({ strict: false }), tsVersion: '6.0.3' }).emit.strictNullChecks,
+    ).toBe(false)
+  })
+
   test('the digest moves with a tsconfig in the chain, an option, and the TypeScript version', () => {
     const tree = trees.make()
     const digest = (setup: Setup = {}): string => standIn({ ...setup, tree }).digest

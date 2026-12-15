@@ -103,6 +103,16 @@ describe('decorators and imports', () => {
     ).toEqual({ legacy: true, emitDecoratorMetadata: true })
   })
 
+  test('strictNullChecks reaches the decorator metadata, and defaults on', () => {
+    const decorated = { experimentalDecorators: true, emitDecoratorMetadata: true }
+    expect(options({ ...decorated, strictNullChecks: false }).decorator).toMatchObject({
+      strictNullChecks: false,
+    })
+    expect(options({ ...decorated, strictNullChecks: true }).decorator).toMatchObject({
+      strictNullChecks: true,
+    })
+  })
+
   test('without experimentalDecorators there is no decorator option', () => {
     expect(options({ emitDecoratorMetadata: true }).decorator).toBeUndefined()
   })
