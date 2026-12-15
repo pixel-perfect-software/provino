@@ -42,13 +42,13 @@ export function runnerOfProfile(profile: FixtureProfile): FixtureRunner {
   return profile === 'jest' ? 'jest' : 'vitest'
 }
 
+/** How Jest transforms a fixture's TypeScript when it is not the recorder's own transformer. */
+export type JestTypeScript = 'babel' | 'ts-jest'
+
 /**
  * A fixture's `fixture.json`.
  * @public
  */
-/** How Jest transforms a fixture's TypeScript when it is not the recorder's own transformer. */
-export type JestTypeScript = 'babel' | 'ts-jest'
-
 export interface FixtureManifest {
   /** What behaviour the fixture pins down. */
   readonly description: string
@@ -1726,19 +1726,17 @@ function parseJestTypeScript(
         path: source,
       },
     )
-  if (jestTypeScript !== 'ts-jest') {
-    return parseRunnerFlag(
-      'jest',
-      jestTypeScript,
-      'babel',
-      'jestTypeScript',
-      'HARNESS_FIXTURE_BAD_JEST_TYPESCRIPT',
-      '"ts-jest" for ts-jest, or leave it out for the recorder\'s transformer',
-      runners,
-      source,
-    )
-  }
-  if (!runners.includes('jest')) throw bad('is set but "runners" does not list "jest"')
+  const kind = parseRunnerFlag(
+    'jest',
+    jestTypeScript,
+    jestTypeScript === 'ts-jest' ? 'ts-jest' : 'babel',
+    'jestTypeScript',
+    'HARNESS_FIXTURE_BAD_JEST_TYPESCRIPT',
+    '"ts-jest" for ts-jest, or leave it out for the recorder\'s transformer',
+    runners,
+    source,
+  )
+  if (kind === 'babel') return kind
   if (parsed.jestEsm !== undefined || parsed.jestTransformJs !== undefined) {
     throw bad('is "ts-jest", which takes neither "jestEsm" nor "jestTransformJs"')
   }
