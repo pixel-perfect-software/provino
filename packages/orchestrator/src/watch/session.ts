@@ -22,6 +22,7 @@ import {
   type RunProjectOptions,
   runProjectsOn,
 } from '../run.ts'
+import type { TransformServices } from '../transform-service/services.ts'
 import { messageOf } from '../util.ts'
 import { type CoalesceClock, createCoalescer, type WatchEvent } from './coalesce.ts'
 import { changedProvided } from './provided.ts'
@@ -127,6 +128,17 @@ export interface WatchSession {
   close(): Promise<void>
 }
 
+/** What a change to ends the transform services: what resolution and the transformers' packages read. */
+const DEPENDENCY_FILES: ReadonlySet<string> = new Set([
+  'package.json',
+  'pnpm-lock.yaml',
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'yarn.lock',
+  'bun.lock',
+  'bun.lockb',
+])
+
 /**
  * Starts a watch session over `projects`: the pool and the change source are made now (the
  * watcher walks the roots), no worker starts until a run asks for one.
@@ -158,7 +170,14 @@ export async function createWatchSession(
   const kind: PoolKind = inBand
     ? 'inline'
     : (options.pool?.kind ?? first.policy.orchestrator.pool.default)
-  const { factory, poolOptions, exitWritesData } = poolSettings(options, kind)
+  // The session's transform services (D305): started by the first run that has a project with
+  // transformers, kept for the session's life, restarted after a package or lockfile change.
+  const transformServices: { current: TransformServices | undefined } = { current: undefined }
+  const { factory, poolOptions, exitWritesData } = poolSettings(
+    options,
+    kind,
+    () => transformServices.current,
+  )
   const stale = createStaleModules()
   const depsTables = new Map<number, DepsTable>()
   const coverageMaps = new Map<number, KnownMaps>()
@@ -354,6 +373,7 @@ export async function createWatchSession(
       inherited.delete(workerId)
       return stale.take(workerId)
     },
+    transformServices,
     stopWorkers: () => pool.retire(() => true),
     retireProjects: (identities) => pool.retire((_key, served) => overlaps(served, identities)),
     onProvided: (values) => {
@@ -396,6 +416,16 @@ export async function createWatchSession(
     stale.changed(batch.map((event) => event.path))
     const which = retirementFor(batch)
     if (which !== undefined) void pool.retire(which)
+    // The services drop what they remember about files; a change to what resolution reads (a
+    // `package.json`, a lockfile) ends them, and the next run starts new ones (its workers are new
+    // too: the pool retires every worker on such a change).
+    if (batch.some((event) => DEPENDENCY_FILES.has(basename(event.path)))) {
+      const old = transformServices.current
+      transformServices.current = undefined
+      void old?.close()
+    } else {
+      transformServices.current?.forget(batch.map((event) => event.path))
+    }
     const made = [...indexes.values()]
     void serialized(async () => {
       for (const entry of made) {
@@ -494,6 +524,8 @@ export async function createWatchSession(
         } finally {
           // Whatever the change source did, no worker outlives the session.
           await pool.close()
+          await transformServices.current?.close()
+          transformServices.current = undefined
         }
         await applied
         for (const made of indexes.values()) {

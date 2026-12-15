@@ -1,7 +1,7 @@
 // A forked worker that makes blocking transform-service requests over its extra stdio pipe (fd 4):
 // the parent sends `{ requests }` over IPC, the child answers each in turn on its main thread and
 // sends back the replies and how many reads came back `EAGAIN` (a non-blocking descriptor).
-import { createPipeClient, nodePipeIo, type PipeIo } from '../../src/worker/transform-client.ts'
+import { createPipeClient, nodePipeIo, type PipeIo } from './transform-client.ts'
 
 let again = 0
 const io: PipeIo = {

@@ -30,6 +30,11 @@
       "types": "./dist/worker/bootstrap.d.ts",
       "import": "./dist/worker/bootstrap.js"
     },
+    "./transform-service": {
+      "provino-source": "./src/transform-service/thread.ts",
+      "types": "./dist/transform-service/thread.d.ts",
+      "import": "./dist/transform-service/thread.js"
+    },
     "./worker/main": {
       "provino-source": "./src/worker/main.ts",
       "types": "./dist/worker/main.d.ts",

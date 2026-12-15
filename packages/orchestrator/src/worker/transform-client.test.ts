@@ -73,7 +73,7 @@ describe('createPortClient', () => {
     const signal = createChannelSignal()
     startService(port2, signal)
     const thread = new Worker(
-      fileURLToPath(new URL('../../test/fixtures/transform-client-thread.ts', import.meta.url)),
+      fileURLToPath(new URL('./test-transform-client-thread.ts', import.meta.url)),
       {
         // sliceMs is a minute: only the exit's notify can end the wait in time.
         workerData: {

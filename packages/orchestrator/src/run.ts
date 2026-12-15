@@ -88,9 +88,16 @@ import {
   snapshotsFailRun,
 } from './snapshot-members.ts'
 import { mergeTimings, readTimings, TIMINGS_FILE_NAME, writeTimings } from './timings.ts'
+import type { TransformServiceReport, TransformServices } from './transform-service/services.ts'
 import { transportFor } from './transport/for-kind.ts'
-import { describeExit } from './transport/shared.ts'
-import { BATCH, mapInBatches, messageOf, passesWithNoTests } from './util.ts'
+import { describeExit, type TransformChannelSource } from './transport/shared.ts'
+import {
+  BATCH,
+  mapInBatches,
+  messageOf,
+  passesWithNoTests,
+  type TransformClientFor,
+} from './util.ts'
 
 /** `orchestrator.inBand` that never puts a run in band by itself. */
 const NO_AUTOMATIC_IN_BAND = { single: false, fastFileCount: 0, slowMs: 0 } as const
@@ -341,6 +348,12 @@ export interface RunProjectOptions {
    * map, moved back to the sources, is `RunSummary.coverage` before `run:end`.
    */
   readonly coverage?: RunCoverageHooks
+  /**
+   * Called once when the run ends, with what each transform service did (a test reads it). The
+   * services have not been closed yet.
+   * @internal
+   */
+  readonly onTransformServices?: (report: readonly TransformServiceReport[]) => void
   /**
    * Collect each file and report what its tests would do, running none (Jest's `--collectTests`):
    * no global setup or teardown runs, no hook or test body runs, no snapshot is written, and the
@@ -703,6 +716,12 @@ export interface RunHost {
    * the session replaces a project's workers when its values differ.
    */
   readonly onProvided: (provided: ReadonlyMap<string, Readonly<Record<string, unknown>>>) => void
+  /**
+   * The session's transform services: the first run that has a project with transformers starts
+   * them, the later runs reuse them, and a change to a `package.json` or a lockfile empties it (the
+   * session closes the old ones), so the next run starts new ones.
+   */
+  readonly transformServices: { current: TransformServices | undefined }
 }
 
 /**
@@ -720,6 +739,7 @@ export type RunPoolDeps = Omit<PoolDeps, 'transport'>
 export function poolSettings(
   options: Pick<RunProjectOptions, 'pool' | 'entry' | 'stdout' | 'stderr'>,
   kind: PoolKind,
+  transformServices?: () => TransformChannelSource | undefined,
 ): {
   readonly factory: TransportFactory
   readonly poolOptions: PoolOptions
@@ -740,6 +760,7 @@ export function poolSettings(
     // runs after the pool is made, and what it sets must reach the workers.
     ...(options.pool?.workerEnv === undefined ? {} : { workerEnv: options.pool.workerEnv }),
     ...(options.pool?.heapLimitMb === undefined ? {} : { memoryLimitMb: options.pool.heapLimitMb }),
+    ...(transformServices === undefined ? {} : { transformServices }),
   })
   // The transport can cap the workers, whatever is asked for: an inline pool runs one.
   const maxWorkers = Math.min(
@@ -989,6 +1010,11 @@ export async function runProjectsOn(
   const startedAt = performance.now()
   const stderr = options.stderr ?? process.stderr
   const unhandled: SerializedError[] = []
+  /** The run's transform services, once started; a session's, or this run's own. */
+  let services: TransformServices | undefined = host?.transformServices.current
+  /** Whether this run made `services` and ends them. */
+  let ownServices = false
+  const transformClientFor: TransformClientFor = (config) => services?.clientFor(config)
   /** Global setup, once it has run (T9.15): its teardown comes after the run, whatever ends it. */
   let globalSetup: GlobalSetupRun | undefined
   /** The run ended in an error, so a failing teardown must not replace it. */
@@ -1004,9 +1030,49 @@ export async function runProjectsOn(
   function makePool(poolKind: PoolKind): Pool {
     const deps = poolDeps(poolKind)
     if (host !== undefined) return host.attach(deps)
-    const { factory, poolOptions, exitWritesData } = poolSettings(options, poolKind)
+    const { factory, poolOptions, exitWritesData } = poolSettings(options, poolKind, () => services)
     poolWorkers = poolOptions.maxWorkers
     return createPool(poolOptions, { ...deps, transport: () => factory, exitWritesData })
+  }
+
+  /**
+   * Starts the run's transform services (D305): one for each distinct transform setup among the
+   * projects with a file to run, before global setup and before any worker. A session's services,
+   * once made, are kept: the run only gives them its files to walk.
+   */
+  async function startServices(entries: readonly QueuedFile[]): Promise<void> {
+    const serviceMembers = members.map((member) => ({
+      name: member.identity,
+      rootDir: member.project.rootDir,
+      config: {
+        loader: member.project.config.loader,
+        setupFiles: member.project.config.setupFiles,
+        setupFilesAfterEnv: member.project.config.setupFilesAfterEnv,
+        coverage: member.project.config.coverage,
+      },
+      files: entries.filter((entry) => entry.member === member).map((entry) => entry.file.path),
+    }))
+    const wanted = serviceMembers.some(
+      (member) =>
+        (member.config.loader.transform?.rules.length ?? 0) > 0 && member.files.length > 0,
+    )
+    if (!wanted) return
+    const { serviceSpecsFor, startTransformServices } = await import(
+      './transform-service/services.ts'
+    )
+    const specs = serviceSpecsFor(serviceMembers)
+    if (specs.length === 0) return
+    if (services !== undefined) {
+      services.enqueue(new Map(specs.map((spec) => [spec.key, spec.priority])))
+      return
+    }
+    services = await startTransformServices(specs, {
+      entry: import.meta.resolve('@provino/orchestrator/transform-service'),
+      stderr,
+      onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
+    })
+    if (host === undefined) ownServices = true
+    else host.transformServices.current = services
   }
 
   /** The project of this run with `identity`, if it has one. */
@@ -1693,6 +1759,11 @@ export async function runProjectsOn(
     // project with no file to run has no setup (Jest's `allTests` only holds projects with tests).
     // A run that was interrupted before this point sets nothing up: the pool never starts a file,
     // and the run ends with the signal's reason, as it would one moment later.
+    // D305: each distinct transform setup gets one service, ahead of global setup and of every
+    // worker, that loads the transformers once and prefetches in the queue's order.
+    if (signal?.aborted !== true && options.collectOnly !== true) {
+      await startServices(planned.queue)
+    }
     if (signal?.aborted !== true && options.collectOnly !== true) {
       // When the queue is one sequencer's order over every project, the hooks follow it as it is.
       const hookOrder = planned.oneOrder
@@ -1702,6 +1773,7 @@ export async function runProjectsOn(
         hooks: options.globalSetup,
         signal,
         forceSignal: options.forceSignal,
+        transformClientFor,
       })
     }
     for (const member of members) {
@@ -1772,7 +1844,11 @@ export async function runProjectsOn(
           discovered.length === 0
             ? []
             : [
-                prepareObsoleteSnapshotCleanup(member.project, member.snapshots.update).then(
+                prepareObsoleteSnapshotCleanup(
+                  member.project,
+                  member.snapshots.update,
+                  transformClientFor,
+                ).then(
                   (clean) => ({ member, clean }),
                   (error: unknown) => {
                     // `scheduleTests` throws here, before it dispatches `onRunComplete`: the files'
@@ -1834,6 +1910,8 @@ export async function runProjectsOn(
               .filter((entry) => entry.discovered.length > 0)
               .map((entry) => entry.member.project),
             options.coverage,
+            undefined,
+            transformClientFor,
           )
     const summary = summarize(
       cut
@@ -1876,6 +1954,12 @@ export async function runProjectsOn(
       // biome-ignore lint/correctness/noUnsafeFinally: the point: a teardown that fails replaces the summary of a run that ended well, and after a failed run it must not replace that run's own error
       if (!thrown) throw error
       stderr.write(`Provino: global teardown failed: ${messageOf(error)}\n`)
+    } finally {
+      // The services come down last: a global teardown's loader may still ask them.
+      if (services !== undefined && options.onTransformServices !== undefined) {
+        options.onTransformServices(await services.report().catch(() => []))
+      }
+      if (ownServices) await services?.close()
     }
   }
 }

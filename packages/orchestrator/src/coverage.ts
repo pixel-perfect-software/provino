@@ -21,6 +21,7 @@ import type {
 } from '@provino/types'
 import type { RawCoverageStore } from './coverage-store.ts'
 import { crawlFiles } from './discover-rules.ts'
+import { clientOption, type TransformClientFor } from './util.ts'
 
 /**
  * What a run with coverage tells its caller about the files no test loaded.
@@ -140,6 +141,7 @@ export async function finishCoverage(
   projects: readonly CoveredProject[],
   options: RunCoverageHooks = {},
   first: CoveredProject | undefined = projects[0],
+  transformClientFor?: TransformClientFor,
 ): Promise<CoverageSummary> {
   const reporting = await loadCoverageReporting()
   const aggregate = reporting.createCoverageAggregate()
@@ -185,7 +187,14 @@ export async function finishCoverage(
         }
         const own = filters[index]
         if (own !== undefined) {
-          await coverUntested(project, own.all, paths, aggregate.addUntested, untestedFailures)
+          await coverUntested(
+            transformClientFor,
+            project,
+            own.all,
+            paths,
+            aggregate.addUntested,
+            untestedFailures,
+          )
         }
       }
     } finally {
@@ -240,6 +249,7 @@ export async function finishCoverage(
  * own, as Jest prints one and goes on.
  */
 async function coverUntested(
+  transformClientFor: TransformClientFor | undefined,
   project: CoveredProject,
   counted: (path: string) => boolean,
   paths: readonly string[],
@@ -262,6 +272,7 @@ async function coverUntested(
         }),
         shouldInstrument: counted,
       },
+      ...clientOption(transformClientFor?.(project.config.loader)),
     },
   )
   try {

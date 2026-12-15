@@ -13,7 +13,6 @@ import { messagePortLink } from '@provino/rpc'
 import type {
   CoordinatorToWorker,
   TransportFactory,
-  WorkerMain,
   WorkerPort,
   WorkerToCoordinator,
 } from '@provino/types'
@@ -25,6 +24,9 @@ import {
   type TransportOptions,
   teardownTimeoutOf,
 } from './shared.ts'
+
+/** A worker entry as the transports call it: the port, and the transform channels (transport-level). */
+type WorkerMainWithChannels = (port: WorkerPort, channels?: unknown) => void | Promise<void>
 
 /**
  * Options for `inlineTransport`. An inline worker shares this process's stdio, so the `stdout`
@@ -49,6 +51,8 @@ export function inlineTransport(options: InlineTransportOptions): TransportFacto
       )
     }
     const { port1, port2 } = new WorkerMessageChannel()
+    // The worker's channels to the transform services, which the entry reads as its second argument.
+    const channels = options.transformServices?.()?.channels()
     const link = messagePortLink<CoordinatorToWorker, WorkerToCoordinator>(port1)
     const workerPort: WorkerPort = messagePortLink(port2)
     // Settles once the worker's own end has heard the link close (a `close` event, which comes
@@ -61,7 +65,7 @@ export function inlineTransport(options: InlineTransportOptions): TransportFacto
     // Settles when `main` has returned or thrown. A main that throws is like an uncaught error in a
     // fork: print it, then the worker is gone.
     const mainSettled = Promise.resolve()
-      .then(() => (main as WorkerMain)(workerPort))
+      .then(() => (main as WorkerMainWithChannels)(workerPort, channels))
       .catch((error: unknown) => {
         failed = true
         printError(options.stderr ?? process.stderr, error)

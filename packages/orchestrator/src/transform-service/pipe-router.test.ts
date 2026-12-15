@@ -8,9 +8,7 @@ import type { TransformServiceReply, TransformServiceRequest } from '@provino/ty
 import { afterEach, describe, expect, it } from 'provino'
 import { type PipeEndpoint, routeTransformPipe } from './pipe-router.ts'
 
-const child = fileURLToPath(
-  new URL('../../test/fixtures/transform-client-child.ts', import.meta.url),
-)
+const child = fileURLToPath(new URL('../worker/test-transform-client-child.ts', import.meta.url))
 const children: ChildProcess[] = []
 afterEach(() => {
   for (const c of children.splice(0)) c.kill('SIGKILL')

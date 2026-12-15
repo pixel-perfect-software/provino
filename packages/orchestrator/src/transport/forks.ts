@@ -2,6 +2,7 @@
 // serialization so `Map`, `Set`, `BigInt`, `Date` and typed arrays cross, and piped stdio so a
 // crash's last words reach the coordinator. A native fault stays in the child.
 import { fork } from 'node:child_process'
+import type { Duplex } from 'node:stream'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { fileURLToPath } from 'node:url'
 import { childProcessLink } from '@provino/rpc'
@@ -181,20 +182,44 @@ export function forksTransport(options: ForksTransportOptions): TransportFactory
   const limitMb = options.memoryLimitMb ?? flaggedHeapLimitMb(flags)
   const startupNames = Object.keys(options.startupEnv ?? {})
   return createTransport('forks', options, (entry) => {
-    const child = fork(bootstrap, [entry], {
-      serialization: 'advanced',
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      execArgv,
-      env:
-        startupNames.length === 0 && options.workerEnv === undefined
-          ? (options.env ?? process.env)
-          : {
-              ...(options.env ?? process.env),
-              ...options.workerEnv,
-              ...options.startupEnv,
-              ...(startupNames.length === 0 ? {} : { [STARTUP_ENV_NAMES]: startupNames.join(',') }),
-            },
-    })
+    // With transform services a fork gets a fifth stdio pipe (fd 4), which carries its requests.
+    const services = options.transformServices?.()
+    const piped = services !== undefined && services.size > 0
+    const child = fork(
+      bootstrap,
+      piped
+        ? [
+            entry,
+            JSON.stringify({
+              fd: 4,
+              ...(services.hostedDir === undefined ? {} : { hostedDir: services.hostedDir }),
+            }),
+          ]
+        : [entry],
+      {
+        serialization: 'advanced',
+        stdio: piped
+          ? ['ignore', 'pipe', 'pipe', 'ipc', 'pipe']
+          : ['ignore', 'pipe', 'pipe', 'ipc'],
+        execArgv,
+        env:
+          startupNames.length === 0 && options.workerEnv === undefined
+            ? (options.env ?? process.env)
+            : {
+                ...(options.env ?? process.env),
+                ...options.workerEnv,
+                ...options.startupEnv,
+                ...(startupNames.length === 0
+                  ? {}
+                  : { [STARTUP_ENV_NAMES]: startupNames.join(',') }),
+              },
+      },
+    )
+    const pipe = child.stdio[4]
+    if (piped && pipe !== null && pipe !== undefined) {
+      const stop = services.routePipe(pipe as Duplex)
+      child.once('exit', stop)
+    }
     const stderr = forwardStdio(child, options)
     const watch = createStderrWatch()
     child.stderr?.on('data', (chunk: Buffer) => {
