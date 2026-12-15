@@ -527,7 +527,7 @@ export const createPipeline: CreatePipeline = (options) => {
   }
 
   /** The note a file that went back to its transformer leaves, so a warm run skips the attempt. */
-  function fallbackNote(key: string, reason: string): void {
+  function fallbackNote(key: string, filename: string, reason: string): void {
     cache?.set(key, {
       code: '',
       map: null,
@@ -537,7 +537,9 @@ export const createPipeline: CreatePipeline = (options) => {
       hasTopLevelAwait: false,
       hasDynamicImport: false,
       lateDeps: [],
-      diagnostics: [{ severity: 'warning', code: 'PARSE_ERROR', message: FALLBACK + reason }],
+      diagnostics: [
+        { severity: 'warning', code: 'PARSE_ERROR', message: `${FALLBACK}${filename}\t${reason}` },
+      ],
       cacheKey: key,
       fromCache: false,
     })
@@ -590,7 +592,7 @@ export const createPipeline: CreatePipeline = (options) => {
       ...(RAW_TRANSFER ? { experimentalRawTransfer: true } : {}),
     })
     const back = (reason: string): null => {
-      fallbackNote(key, reason)
+      fallbackNote(key, filename, reason)
       return null
     }
     if (parsed.errors.some((error) => String(error.severity) === 'Error')) {
