@@ -1,9 +1,8 @@
 // Oxc imports the helpers a legacy decorator needs from a package no install holds. The pipeline
 // puts them in the file, on every Oxc file and not only a ts-jest stand-in's, so the output runs.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'provino'
+import { createTrees } from './jest-host/key/test-support.ts'
 import { toModuleRunner } from './module-runner.ts'
 import { createPipeline } from './pipeline.ts'
 
@@ -11,17 +10,11 @@ const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
   ...args: string[]
 ) => (...values: unknown[]) => Promise<void>
 
-const roots: string[] = []
-afterAll(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true })
-})
+const trees = createTrees()
+afterAll(trees.cleanup)
 
 function project(compilerOptions: object): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'provino-helpers-')))
-  roots.push(root)
-  mkdirSync(root, { recursive: true })
-  writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions }))
-  return root
+  return trees.make({ 'tsconfig.json': JSON.stringify({ compilerOptions }) }).root
 }
 
 async function run(code: string): Promise<Record<string, unknown>> {

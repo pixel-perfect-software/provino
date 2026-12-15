@@ -1,5 +1,6 @@
 // Guards for one file of a stand-in rule: syntax Oxc can't reproduce the way ts-jest's whole
-// TypeScript program does. A tripped guard sends only that file to ts-jest. Pure over a parsed
+// TypeScript program does. A tripped guard sends only that file to ts-jest. The sections are the
+// namespace, ambient const enum, declaration-only import and decorator metadata guards. Pure over a parsed
 // program and a probe for the two things a single file can't tell (what a relative import's name
 // is, and whether a relative module has only a declaration file).
 import type {
@@ -74,12 +75,19 @@ function isRelative(specifier: string): boolean {
   return specifier.startsWith('.')
 }
 
-// --- G4: namespaces ---
+// --- namespaces ---
 
 function namespaceName(id: Node): string | null {
   if (id.type === 'Identifier') return id.name
   if (id.type === 'TSQualifiedName') return namespaceName(id.left)
   return null
+}
+
+/** The body of a namespace that is not ambient and holds something at run time, else `null`. */
+function valueNamespaceBody(declaration: Statement | null): readonly Statement[] | null {
+  if (declaration?.type !== 'TSModuleDeclaration' || declaration.declare) return null
+  const body = declaration.body
+  return body?.type === 'TSModuleBlock' && isInstantiated(body.body) ? body.body : null
 }
 
 /** Whether a namespace body holds anything that exists at run time. */
@@ -94,11 +102,7 @@ function isInstantiated(statements: readonly Statement[]): boolean {
       case 'ImportDeclaration':
         return false
       case 'TSModuleDeclaration':
-        return (
-          !declaration.declare &&
-          declaration.body?.type === 'TSModuleBlock' &&
-          isInstantiated(declaration.body.body)
-        )
+        return valueNamespaceBody(declaration) !== null
       case 'VariableDeclaration':
       case 'ClassDeclaration':
       case 'FunctionDeclaration':
@@ -125,16 +129,15 @@ function namespaceProblem(statements: readonly Statement[], inNamespace: boolean
       }
     }
     const declaration = declarationOf(statement)
-    if (declaration?.type !== 'TSModuleDeclaration' || declaration.declare) continue
-    const body = declaration.body
-    if (body?.type !== 'TSModuleBlock' || !isInstantiated(body.body)) continue
+    const body = valueNamespaceBody(declaration)
+    if (declaration?.type !== 'TSModuleDeclaration' || body === null) continue
     const name = namespaceName(declaration.id)
     if (name === null) continue
     if (seen.has(name)) {
       return `the namespace ${name} is declared twice and Oxc gives each its own scope`
     }
     seen.add(name)
-    const inner = namespaceProblem(body.body, true)
+    const inner = namespaceProblem(body, true)
     if (inner !== null) return inner
   }
   return null
@@ -156,16 +159,7 @@ function isModuleFile(statements: readonly Statement[]): boolean {
 function namespaceGuard(program: Program): GuardResult {
   const statements = program.body
   if (!isModuleFile(statements)) {
-    const instantiated = statements.some((statement) => {
-      const declaration = declarationOf(statement)
-      return (
-        declaration?.type === 'TSModuleDeclaration' &&
-        !declaration.declare &&
-        declaration.body?.type === 'TSModuleBlock' &&
-        isInstantiated(declaration.body.body)
-      )
-    })
-    if (instantiated) {
+    if (statements.some((statement) => valueNamespaceBody(declarationOf(statement)) !== null)) {
       return trip(
         'namespace',
         'a namespace in a script file merges with other files, which a per-file transform cannot see',
@@ -178,19 +172,18 @@ function namespaceGuard(program: Program): GuardResult {
 
 // --- value use of names ---
 
-/** The names among `names` the program refers to in a value position (types and `declare` skipped). */
-function valueUses(program: Program, names: ReadonlySet<string>): Set<string> {
-  const used = new Set<string>()
-  if (names.size === 0) return used
+/** The first of `names` the program refers to in a value position (types and `declare` skipped). */
+function firstValueUse(program: Program, names: ReadonlySet<string>): string | undefined {
+  if (names.size === 0) return undefined
   const bindings = new Map<string, ImportBinding>()
   for (const name of names) bindings.set(name, { index: 0, imported: null })
   for (const reference of walkProgram(program, bindings, { typescript: true }).references) {
-    if (isImportReference(reference)) used.add(reference.name)
+    if (isImportReference(reference)) return reference.name
   }
-  return used
+  return undefined
 }
 
-// --- G7 ---
+// --- ambient and imported const enums ---
 
 /** The ambient const enums of a file: names read in the file, and names a module declares. */
 interface AmbientEnums {
@@ -281,14 +274,17 @@ function constEnumImportGuard(
   const isEnum = (specifier: string, name: string): boolean =>
     ambient.modules.get(specifier)?.has(name) === true ||
     (!ambient.modules.has(specifier) && probe.classify(specifier, name) === 'const-enum')
-  for (const local of valueUses(program, new Set(named.keys()))) {
-    const target = named.get(local)
-    if (target !== undefined && isEnum(target.specifier, target.imported)) {
-      return trip(
-        'const-enum-import',
-        `${local} is a const enum of ${target.specifier}, which TypeScript inlines and Oxc imports`,
-      )
-    }
+  const enums = new Set<string>()
+  for (const [local, target] of named) {
+    if (isEnum(target.specifier, target.imported)) enums.add(local)
+  }
+  const used = firstValueUse(program, enums)
+  const target = used === undefined ? undefined : named.get(used)
+  if (used !== undefined && target !== undefined) {
+    return trip(
+      'const-enum-import',
+      `${used} is a const enum of ${target.specifier}, which TypeScript inlines and Oxc imports`,
+    )
   }
   if (namespaces.size === 0) return PASS
   let result: GuardResult = PASS
@@ -342,19 +338,12 @@ function decoratorOrderGuard(program: Program): GuardResult {
   return result
 }
 
-// --- G8 ---
+// --- declaration-only imports ---
 
 function declarationOnlyGuard(program: Program, probe: GuardProbe): GuardResult {
-  const verdicts = new Map<string, boolean>()
-  const only = (specifier: string): boolean => {
-    if (!isRelative(specifier) && !probe.project(specifier)) return false
-    let known = verdicts.get(specifier)
-    if (known === undefined) {
-      known = probe.declarationOnly(specifier)
-      verdicts.set(specifier, known)
-    }
-    return known
-  }
+  // The probe memoises each specifier's answer.
+  const only = (specifier: string): boolean =>
+    (isRelative(specifier) || probe.project(specifier)) && probe.declarationOnly(specifier)
   const locals = new Map<string, string>()
   for (const statement of program.body) {
     if (statement.type === 'ExportAllDeclaration' && statement.exportKind !== 'type') {
@@ -384,17 +373,15 @@ function declarationOnlyGuard(program: Program, probe: GuardProbe): GuardResult 
       }
     }
   }
-  const used = valueUses(program, new Set(locals.keys()))
-  for (const name of used) {
-    return trip(
-      'declaration-only-import',
-      `${name} is used as a value but ${locals.get(name)} has only a declaration file`,
-    )
-  }
-  return PASS
+  const used = firstValueUse(program, new Set(locals.keys()))
+  if (used === undefined) return PASS
+  return trip(
+    'declaration-only-import',
+    `${used} is used as a value but ${locals.get(used)} has only a declaration file`,
+  )
 }
 
-// --- G5: decorator metadata ---
+// --- decorator metadata ---
 
 /** An imported name: where it came from, and what it was called there (`null` for a namespace). */
 interface ImportedName {
@@ -614,19 +601,9 @@ function metadataProblem(type: TSType, names: FileNames, probe: GuardProbe): str
       return metadataProblem(type.typeAnnotation, names, probe)
     case 'TSUnionType':
     case 'TSIntersectionType': {
-      for (const member of type.types) {
-        const inner = unwrap(member)
-        if (
-          inner.type === 'TSTypeReference' ||
-          inner.type === 'TSUnionType' ||
-          inner.type === 'TSIntersectionType'
-        ) {
-          if (inner.type === 'TSTypeReference' || containsReference(inner)) {
-            return 'a union or intersection holds a type reference, which TypeScript serializes by what it resolves to'
-          }
-        }
-      }
-      return null
+      return type.types.some(containsReference)
+        ? 'a union or intersection holds a type reference, which TypeScript serializes by what it resolves to'
+        : null
     }
     case 'TSTypeReference': {
       const parts = namePath(type.typeName)
@@ -828,10 +805,11 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
   const namespaces = namespaceGuard(program)
   if (!namespaces.ok) return namespaces
   const ambient = ambientConstEnums(program.body)
-  for (const name of valueUses(program, ambient.names)) {
+  const ambientUse = firstValueUse(program, ambient.names)
+  if (ambientUse !== undefined) {
     return trip(
       'declare-const-enum',
-      `the ambient const enum ${name} is used as a value, which TypeScript inlines and Oxc leaves`,
+      `the ambient const enum ${ambientUse} is used as a value, which TypeScript inlines and Oxc leaves`,
     )
   }
   const constEnumImport = constEnumImportGuard(program, emit, probe, ambient)
@@ -842,5 +820,7 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
     const order = decoratorOrderGuard(program)
     if (!order.ok) return order
   }
-  return legacy && emit.emitDecoratorMetadata === true ? metadataGuard(program, probe) : PASS
+  return decorated && legacy && emit.emitDecoratorMetadata === true
+    ? metadataGuard(program, probe)
+    : PASS
 }

@@ -1,22 +1,24 @@
 // Whether a ts-jest rule can run through Provino's own pipeline, decided once per rule from what
 // ts-jest 29.4.15 would do with its options and tsconfig. Every row names the source line it was
-// read from (`legacy/config/config-set.js` is `config-set`, `legacy/ts-jest-transformer.js` is
-// `transformer`, `legacy/compiler/ts-compiler.js` is `compiler`). Pure over a `KeyContext`.
+// read from (`config-set` is `legacy/config/config-set.js`, `compiler` is
+// `legacy/compiler/ts-compiler.js`; the transformer's file is named in full). Pure over a `KeyContext`.
 import type { JsonValue, SerializedTransform } from '@provino/types'
 import { type EmitOptions, pickEmitOptions } from '../../internal/tsconfig.ts'
 import { createInputList, isDeclined, type KeyContext, type PackageRef } from '../key/context.ts'
-import { asRecord } from '../key/recipe.ts'
+import { asRecord, configCwd, rootDirOf } from '../key/recipe.ts'
 import { inLine } from '../key/recognize.ts'
 import { readTsJestSetup, tsJestRecipe } from '../key/ts-jest.ts'
 import type { TsconfigInfo } from '../key/tsconfig-chain.ts'
-import type { TsJestMode } from './opt-out.ts'
+import { readTsJestMode } from './opt-out.ts'
 
-/** What a rule needs to be planned: the rule, the project's config and the recognised package. */
+/**
+ * What a rule needs to be planned: the rule, the project's config and the recognised package. The
+ * project's own choice (`provino.tsJest`) is read from the nearest package.json above its `rootDir`.
+ */
 export interface StandInInput {
   readonly rule: SerializedTransform
   readonly config: Readonly<Record<string, JsonValue>>
   readonly pkg: PackageRef
-  readonly mode: TsJestMode
 }
 
 /** A rule Provino runs itself, with the options its files are transformed by. */
@@ -27,14 +29,12 @@ export interface StandInRule {
    * `strictNullChecks` resolved to its computed value (it decides decorator metadata).
    */
   readonly emit: EmitOptions
-  /** Whether `allowJs` is on: with it off ts-jest returns JS files unchanged (compiler L286-291). */
-  readonly allowJs: boolean
   /** Whether TypeScript's `alwaysStrict` is on, so a script file gets `"use strict"`. */
   readonly alwaysStrict: boolean
   /** Whether `moduleDetection` is `force`, which makes every non-declaration file a module. */
   readonly moduleDetectionForce: boolean
-  /** `stringifyContentPathRegex` patterns: a matching file is ts-jest's (transformer L170-180). */
-  readonly keep: readonly string[]
+  /** `stringifyContentPathRegex` patterns: a matching file is ts-jest's (ts-jest-transformer.js L170-180). */
+  readonly stringifyPatterns: readonly string[]
   /** A hash of every input read, for the host's fingerprint. */
   readonly digest: string
   /** The tsconfig the options came from, for the import closure of a file whose key needs it. */
@@ -85,7 +85,10 @@ function hasAstTransformers(value: unknown): boolean {
  */
 export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandInPlan {
   const { pkg } = input
-  if (input.mode === 'run') return keep('the project sets "provino": { "tsJest": "run" }')
+  // A key that can't be read keeps ts-jest too: the CLI reports it before a run.
+  const mode = readTsJestMode(rootDirOf(input.config, configCwd(input.config, ctx)), ctx.readText)
+  if (!mode.ok) return keep(mode.message)
+  if (mode.mode === 'run') return keep('the project sets "provino": { "tsJest": "run" }')
   // The release lines whose source was read (the cache key's recipe has the same list).
   if (!tsJestRecipe.versions.some((line) => inLine(pkg.version, line))) {
     return keep(`ts-jest ${pkg.version}: that version's source was not read`)
@@ -108,7 +111,7 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
   if (options.compiler !== undefined && options.compiler !== 'typescript') {
     return keep(`the compiler ${String(options.compiler)} may carry plugins`)
   }
-  // transformer L226-242: `TS_JEST_HOOKS` names a file ts-jest runs.
+  // ts-jest-transformer.js L226-242: `TS_JEST_HOOKS` names a file ts-jest runs.
   const hooks = inputs.env('TS_JEST_HOOKS')
   if (hooks !== undefined && hooks !== '') return keep('TS_JEST_HOOKS names a hooks file')
   // config-set L388-395: a string pattern; anything else can't be read from a serialized option.
@@ -117,7 +120,8 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
     return keep('stringifyContentPathRegex is not a pattern string')
   }
   inputs.value('ts-jest', pkg.version)
-  inputs.value('options', JSON.stringify([options.tsconfig ?? null, stringify ?? null]))
+  // The tsconfig, inline or by path, is already an input of the setup.
+  inputs.value('stringifyContentPathRegex', JSON.stringify(stringify ?? null))
   const picked = pickEmitOptions(tsconfig.compilerOptions)
   const typescriptMajor = majorOf(setup.compilerVersion)
   const typescriptMinor = Number(/^\d+\.(\d+)/.exec(setup.compilerVersion)?.[1] ?? 0)
@@ -153,10 +157,9 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
   return {
     kind: 'stand-in',
     emit,
-    allowJs: emit.allowJs === true,
     alwaysStrict: alwaysStrictOf(picked, typescriptMajor),
     moduleDetectionForce: picked.moduleDetection?.toLowerCase() === 'force',
-    keep: typeof stringify === 'string' && stringify !== '' ? [stringify] : [],
+    stringifyPatterns: typeof stringify === 'string' && stringify !== '' ? [stringify] : [],
     digest: inputs.digest(),
     tsconfig,
   }

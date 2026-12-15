@@ -1,7 +1,8 @@
-// The project's choice to keep ts-jest: the `provino.tsJest` key of the nearest package.json at or
-// above a project's rootDir. Pure over a read function, so the Jest config reader validates the key
-// with the same code the transformer host reads it with.
-import { dirname, join } from 'node:path'
+// Whether a project keeps ts-jest: the `provino.tsJest` key of the nearest package.json at or
+// above a project's rootDir. Pure over a read function. `provino`'s `jest-command.ts` validates the
+// key with this code before a run, and the transformer host's plan reads it with the same code.
+import { join } from 'node:path'
+import { ancestors } from '../key/context.ts'
 
 /**
  * What a project asks of a ts-jest rule: `native` (the default) runs its TypeScript through
@@ -11,13 +12,12 @@ import { dirname, join } from 'node:path'
 export type TsJestMode = 'native' | 'run'
 
 /**
- * The key's value as read: the mode and the package.json it came from (`null` when no
- * package.json was found), or the reason the key is invalid.
+ * The key's value as read: the mode, or the message that says why the key is invalid.
  * @public
  */
 export type TsJestModeResult =
-  | { readonly ok: true; readonly mode: TsJestMode; readonly source: string | null }
-  | { readonly ok: false; readonly path: string; readonly message: string }
+  | { readonly ok: true; readonly mode: TsJestMode }
+  | { readonly ok: false; readonly message: string }
 
 /** The key as a user writes it, for messages. */
 const KEY = '"provino": { "tsJest": "native" | "run" }'
@@ -32,12 +32,12 @@ export function readTsJestMode(
   rootDir: string,
   read: (path: string) => string | null,
 ): TsJestModeResult {
-  for (let dir = rootDir; ; dir = dirname(dir)) {
+  for (const dir of ancestors(rootDir)) {
     const path = join(dir, 'package.json')
     const text = read(path)
     if (text !== null) return fromManifest(path, text)
-    if (dirname(dir) === dir) return { ok: true, mode: 'native', source: null }
   }
+  return { ok: true, mode: 'native' }
 }
 
 function fromManifest(path: string, text: string): TsJestModeResult {
@@ -45,21 +45,20 @@ function fromManifest(path: string, text: string): TsJestModeResult {
   try {
     parsed = JSON.parse(text)
   } catch {
-    return { ok: true, mode: 'native', source: path }
+    return { ok: true, mode: 'native' }
   }
   if (typeof parsed !== 'object' || parsed === null || !('provino' in parsed)) {
-    return { ok: true, mode: 'native', source: path }
+    return { ok: true, mode: 'native' }
   }
   const section: unknown = parsed.provino
   if (typeof section !== 'object' || section === null || Array.isArray(section)) {
-    return { ok: false, path, message: `${path}: "provino" must be an object like ${KEY}` }
+    return { ok: false, message: `${path}: "provino" must be an object like ${KEY}` }
   }
-  if (!('tsJest' in section)) return { ok: true, mode: 'native', source: path }
+  if (!('tsJest' in section)) return { ok: true, mode: 'native' }
   const value: unknown = section.tsJest
-  if (value === 'native' || value === 'run') return { ok: true, mode: value, source: path }
+  if (value === 'native' || value === 'run') return { ok: true, mode: value }
   return {
     ok: false,
-    path,
     message: `${path}: ${KEY} cannot be ${JSON.stringify(value) ?? 'undefined'}`,
   }
 }

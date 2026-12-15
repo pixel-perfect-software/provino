@@ -44,7 +44,7 @@ function langOf(path: string): 'ts' | 'tsx' | 'js' | 'jsx' {
 }
 
 /** What a module exports that the guards read: kinds by name, the default's, and its re-exports. */
-interface Surface {
+export interface Surface {
   readonly kinds: ReadonlyMap<string, ImportedDeclaration>
   readonly defaultKind: ImportedDeclaration
   /** `export { local as exported } from 'specifier'`, by exported name. */
@@ -83,13 +83,11 @@ function surfaceOfProgram(program: Program): Surface {
   return { kinds: settledKinds(notes), defaultKind, reExports }
 }
 
-// What a module's text declares depends on the text alone, so it outlives a probe.
-const SURFACE_MEMO_LIMIT = 20_000
-const surfaces = new Map<string, Surface>()
+/** What a module declares, by path: the table a rule keeps for its probes, which a `forget` drops. */
+export type SurfaceTable = Map<string, Surface>
 
-function surfaceOf(path: string, text: string): Surface {
-  const hash = hashParts([langOf(path), text])
-  const known = surfaces.get(hash)
+function surfaceOf(table: SurfaceTable, path: string, text: string): Surface {
+  const known = table.get(path)
   if (known !== undefined) return known
   let surface = UNREADABLE
   try {
@@ -98,37 +96,57 @@ function surfaceOf(path: string, text: string): Surface {
   } catch {
     // An unreadable module answers `unknown`.
   }
-  if (surfaces.size >= SURFACE_MEMO_LIMIT) {
-    const oldest = surfaces.keys().next()
-    if (!oldest.done) surfaces.delete(oldest.value)
-  }
-  surfaces.set(hash, surface)
+  table.set(path, surface)
   return surface
 }
 
 /**
  * A probe for the guards of one file. Results are memoised per module, so one file's guards read
  * each target once. `tsconfig` is the rule's: its `paths`, `baseUrl` and `moduleSuffixes`.
+ * `surfaces` holds what each module declares; a rule passes the same table to every probe it
+ * makes, and the host's `forget` makes a new rule state (and so a new table).
  */
 export function createGuardProbe(
   ctx: KeyContext,
   filename: string,
   tsconfig: TsconfigInfo | null = null,
+  surfaces: SurfaceTable = new Map(),
 ): StandInProbe {
   const suffixes = moduleSuffixesOf(tsconfig?.compilerOptions ?? {})
+  const bases = new Map<string, readonly string[]>()
+  const candidates = new Map<string, readonly string[]>()
   const found = new Map<string, readonly string[]>()
+
+  /** The paths a specifier names before TypeScript's extension swaps: none for a package. */
+  function basesOf(specifier: string, from: string): readonly string[] {
+    const memo = `${from}\0${specifier}`
+    let known = bases.get(memo)
+    if (known === undefined) {
+      known = isRelative(specifier)
+        ? [resolve(dirname(from), specifier)]
+        : pathBases(tsconfig, specifier, from).bases
+      bases.set(memo, known)
+    }
+    return known
+  }
+
+  /** The files a specifier could be, in TypeScript's order, whether or not they exist. */
+  function candidatesOf(specifier: string, from: string): readonly string[] {
+    const memo = `${from}\0${specifier}`
+    let known = candidates.get(memo)
+    if (known === undefined) {
+      known = basesOf(specifier, from).flatMap((base) => moduleCandidates(ctx, base, suffixes))
+      candidates.set(memo, known)
+    }
+    return known
+  }
 
   /** The existing files a specifier could be, in TypeScript's order. */
   function filesOf(specifier: string, from: string): readonly string[] {
     const memo = `${from}\0${specifier}`
     let files = found.get(memo)
     if (files === undefined) {
-      const bases = isRelative(specifier)
-        ? [resolve(dirname(from), specifier)]
-        : pathBases(tsconfig, specifier, from).bases
-      files = bases
-        .flatMap((base) => moduleCandidates(ctx, base, suffixes))
-        .filter((path) => ctx.readText(path) !== null)
+      files = candidatesOf(specifier, from).filter((path) => ctx.isFile(path))
       found.set(memo, files)
     }
     return files
@@ -137,7 +155,7 @@ export function createGuardProbe(
   function kindIn(path: string, name: string, depth: number): ImportedDeclaration {
     const text = ctx.readText(path)
     if (text === null) return 'unknown'
-    const surface = surfaceOf(path, text)
+    const surface = surfaceOf(surfaces, path, text)
     if (name === 'default') return surface.defaultKind
     const own = surface.kinds.get(name)
     if (own !== undefined) return own
@@ -151,7 +169,7 @@ export function createGuardProbe(
   const reads = (source: string): string => {
     const parts: string[] = []
     const read = (specifier: string, from: string, depth: number): void => {
-      if (!isRelative(specifier) && pathBases(tsconfig, specifier, from).bases.length === 0) return
+      if (basesOf(specifier, from).length === 0) return
       const files = filesOf(specifier, from)
       parts.push(`${depth}:${specifier}`, ...files)
       const first = files[0]
@@ -175,12 +193,17 @@ export function createGuardProbe(
     },
     project(specifier) {
       if (isRelative(specifier)) return true
-      const { bases, matchedPaths } = pathBases(tsconfig, specifier, filename)
-      return matchedPaths || (bases.length > 0 && filesOf(specifier, filename).length > 0)
+      const { bases: named, matchedPaths } = pathBases(tsconfig, specifier, filename)
+      return matchedPaths || (named.length > 0 && filesOf(specifier, filename).length > 0)
     },
     declarationOnly(specifier) {
-      const files = filesOf(specifier, filename)
-      return files.length > 0 && files.every(isDeclarationFile)
+      let declaration = false
+      for (const path of candidatesOf(specifier, filename)) {
+        if (!ctx.isFile(path)) continue
+        if (!isDeclarationFile(path)) return false
+        declaration = true
+      }
+      return declaration
     },
     reads,
   }

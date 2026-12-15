@@ -4,17 +4,31 @@ import type { JsonValue } from '@provino/types'
 import { afterAll, describe, expect, test } from 'provino'
 import { createKeyContext } from '../key/context.ts'
 import { createTrees, fakePackages, type Tree } from '../key/test-support.ts'
-import type { TsJestMode } from './opt-out.ts'
 import { planTsJestStandIn, type StandInPlan } from './plan.ts'
 
 const trees = createTrees()
 afterAll(trees.cleanup)
 
+/** The tsconfig of a project whose compiler options are `compilerOptions`, with `esModuleInterop` on. */
+function config(compilerOptions: Record<string, JsonValue> = {}): Record<string, string> {
+  return {
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { esModuleInterop: true, ...compilerOptions },
+    }),
+  }
+}
+
+/** The default tsconfig: `esModuleInterop` on, which ts-jest's CommonJS emit needs. */
+const INTEROP = config()
+
 interface Setup {
   readonly files?: Record<string, string>
+  /** The installed packages (name to version); the default is ts-jest and TypeScript. */
+  readonly packages?: Record<string, string>
+  /** Leave out the default tsconfig, so the project has none. */
+  readonly noTsconfig?: boolean
   readonly options?: JsonValue
   readonly config?: Record<string, JsonValue>
-  readonly mode?: TsJestMode
   readonly tsVersion?: string
   readonly tsJestVersion?: string
   readonly env?: Record<string, string | undefined>
@@ -24,11 +38,13 @@ interface Setup {
 
 function planFor(setup: Setup = {}): { plan: StandInPlan; tree: Tree } {
   const files = {
-    ...fakePackages({
-      'ts-jest': setup.tsJestVersion ?? '29.4.15',
-      typescript: setup.tsVersion ?? '5.9.3',
-    }),
-    'tsconfig.json': JSON.stringify({ compilerOptions: { esModuleInterop: true } }),
+    ...fakePackages(
+      setup.packages ?? {
+        'ts-jest': setup.tsJestVersion ?? '29.4.15',
+        typescript: setup.tsVersion ?? '5.9.3',
+      },
+    ),
+    ...(setup.noTsconfig === true ? {} : INTEROP),
     ...setup.files,
   }
   const tree = setup.tree ?? trees.make()
@@ -48,7 +64,6 @@ function planFor(setup: Setup = {}): { plan: StandInPlan; tree: Tree } {
         version: setup.tsJestVersion ?? '29.4.15',
         dir: tree.path('node_modules/ts-jest'),
       },
-      mode: setup.mode ?? 'native',
     },
     ctx,
   )
@@ -67,8 +82,18 @@ function standIn(setup: Setup = {}): Extract<StandInPlan, { kind: 'stand-in' }> 
   return plan
 }
 
+/** A tsconfig that leaves `esModuleInterop` unset. */
+const unset: Record<string, string> = { 'tsconfig.json': JSON.stringify({ compilerOptions: {} }) }
+
 describe('rule-level triggers keep ts-jest', () => {
-  test('the opt-out key', () => keeps({ mode: 'run' }, /provino.*tsJest/))
+  test('the opt-out key, and a value of it that cannot be read', () => {
+    const key = (value: string): Record<string, string> => ({
+      'package.json': `{"provino":{"tsJest":"${value}"}}`,
+    })
+    keeps({ files: key('run') }, /provino.*tsJest/)
+    keeps({ files: key('always') }, /"always"/)
+    expect(standIn({ files: key('native') }).kind).toBe('stand-in')
+  })
 
   test('a version outside the recognised range', () => {
     keeps({ tsJestVersion: '29.4.16' }, /version/)
@@ -121,35 +146,16 @@ describe('rule-level triggers keep ts-jest', () => {
   })
 
   test('a missing typescript package', () => {
-    const tree = trees.make({ ...fakePackages({ 'ts-jest': '29.4.15' }) })
-    const ctx = createKeyContext({ cwd: tree.root, env: {}, nodeVersion: 'v26.0.0' })
-    const result = planTsJestStandIn(
-      {
-        rule: {
-          pattern: '.',
-          transformer: { module: tree.path('x'), export: 'default' },
-          options: {},
-        },
-        config: { rootDir: tree.root, cwd: tree.root },
-        pkg: { name: 'ts-jest', version: '29.4.15', dir: tree.path('node_modules/ts-jest') },
-        mode: 'native',
-      },
-      ctx,
-    )
-    expect(result.kind).toBe('keep')
+    keeps({ packages: fakePackages({ 'ts-jest': '29.4.15' }) }, /typescript.*cannot be found/)
   })
 
   test('esModuleInterop off keeps ts-jest, and so does unset on TypeScript 5', () => {
-    const off = JSON.stringify({ compilerOptions: { esModuleInterop: false } })
-    keeps({ files: { 'tsconfig.json': off } }, /esModuleInterop/)
-    const unset = JSON.stringify({ compilerOptions: {} })
-    keeps({ files: { 'tsconfig.json': unset } }, /esModuleInterop/)
-    keeps({ files: { 'tsconfig.json': unset }, tsVersion: '5.9.3' }, /esModuleInterop/)
+    keeps({ files: config({ esModuleInterop: false }) }, /esModuleInterop/)
+    keeps({ files: unset }, /esModuleInterop/)
   })
 
   test('esModuleInterop unset is on from TypeScript 6 (its default)', () => {
-    const unset = JSON.stringify({ compilerOptions: {} })
-    expect(standIn({ files: { 'tsconfig.json': unset }, tsVersion: '6.0.3' }).kind).toBe('stand-in')
+    expect(standIn({ files: unset, tsVersion: '6.0.3' }).kind).toBe('stand-in')
   })
 
   test('esModuleInterop set in a tsconfig the first extends, and inline, counts', () => {
@@ -160,54 +166,31 @@ describe('rule-level triggers keep ts-jest', () => {
       },
     })
     expect(plan.emit.esModuleInterop).toBe(true)
-    const none = JSON.stringify({ compilerOptions: {} })
-    expect(
-      standIn({
-        files: { 'tsconfig.json': none },
-        options: { tsconfig: { esModuleInterop: true } },
-      }).kind,
-    ).toBe('stand-in')
+    expect(standIn({ files: unset, options: { tsconfig: { esModuleInterop: true } } }).kind).toBe(
+      'stand-in',
+    )
   })
 
   test('jsx preserve and react-native', () => {
     for (const jsx of ['preserve', 'react-native', 'Preserve']) {
-      keeps(
-        {
-          files: {
-            'tsconfig.json': JSON.stringify({ compilerOptions: { esModuleInterop: true, jsx } }),
-          },
-        },
-        /jsx/,
-      )
+      keeps({ files: config({ jsx }) }, /jsx/)
     }
   })
 
   test('importsNotUsedAsValues preserve and error, not remove', () => {
     for (const value of ['preserve', 'error']) {
-      keeps(
-        {
-          files: {
-            'tsconfig.json': JSON.stringify({
-              compilerOptions: { esModuleInterop: true, importsNotUsedAsValues: value },
-            }),
-          },
-        },
-        /importsNotUsedAsValues/,
-      )
+      keeps({ files: config({ importsNotUsedAsValues: value }) }, /importsNotUsedAsValues/)
     }
-    const remove = JSON.stringify({
-      compilerOptions: { esModuleInterop: true, importsNotUsedAsValues: 'remove' },
-    })
-    expect(standIn({ files: { 'tsconfig.json': remove } }).kind).toBe('stand-in')
+    expect(standIn({ files: config({ importsNotUsedAsValues: 'remove' }) }).kind).toBe('stand-in')
   })
 })
 
 describe('what a stand-in plan holds', () => {
   test('stringifyContentPathRegex becomes the files kept for ts-jest', () => {
-    expect(standIn({ options: { stringifyContentPathRegex: '\\.html$' } }).keep).toEqual([
-      '\\.html$',
-    ])
-    expect(standIn().keep).toEqual([])
+    expect(
+      standIn({ options: { stringifyContentPathRegex: '\\.html$' } }).stringifyPatterns,
+    ).toEqual(['\\.html$'])
+    expect(standIn().stringifyPatterns).toEqual([])
   })
 
   test('a stringifyContentPathRegex that is not a string cannot be decided', () => {
@@ -225,7 +208,7 @@ describe('what a stand-in plan holds', () => {
       options: { useESM: true, isolatedModules: true, diagnostics: { ignoreCodes: [1] } },
     })
     expect(noisy.emit).toEqual({ ...plain.emit, isolatedModules: true })
-    expect(noisy.allowJs).toBe(plain.allowJs)
+    expect(noisy.emit.allowJs).toBe(plain.emit.allowJs)
     expect(noisy.alwaysStrict).toBe(plain.alwaysStrict)
   })
 
@@ -257,36 +240,16 @@ describe('what a stand-in plan holds', () => {
   })
 
   test('a project with no tsconfig and an inline esModuleInterop is planned from the inline options', () => {
-    const tree = trees.make({ ...fakePackages({ 'ts-jest': '29.4.15', typescript: '5.9.3' }) })
-    const ctx = createKeyContext({ cwd: tree.root, env: {}, nodeVersion: 'v26.0.0' })
-    const plan = planTsJestStandIn(
-      {
-        rule: {
-          pattern: '.',
-          transformer: { module: tree.path('x'), export: 'default' },
-          options: { tsconfig: { esModuleInterop: true } },
-        },
-        config: { rootDir: tree.root, cwd: tree.root },
-        pkg: { name: 'ts-jest', version: '29.4.15', dir: tree.path('node_modules/ts-jest') },
-        mode: 'native',
-      },
-      ctx,
-    )
-    expect(plan.kind).toBe('stand-in')
+    const plan = standIn({ noTsconfig: true, options: { tsconfig: { esModuleInterop: true } } })
+    expect(plan.emit.esModuleInterop).toBe(true)
   })
 
   test('allowJs follows the config', () => {
-    expect(standIn().allowJs).toBe(false)
-    const on = JSON.stringify({ compilerOptions: { esModuleInterop: true, allowJs: true } })
-    expect(standIn({ files: { 'tsconfig.json': on } }).allowJs).toBe(true)
+    expect(standIn().emit.allowJs).not.toBe(true)
+    expect(standIn({ files: config({ allowJs: true }) }).emit.allowJs).toBe(true)
   })
 
   test('alwaysStrict: set, implied by strict on TypeScript 5, always on from 6 unless false', () => {
-    const config = (compilerOptions: Record<string, JsonValue>): Record<string, string> => ({
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: { esModuleInterop: true, ...compilerOptions },
-      }),
-    })
     expect(standIn({ files: config({}) }).alwaysStrict).toBe(false)
     expect(standIn({ files: config({ strict: true }) }).alwaysStrict).toBe(true)
     expect(standIn({ files: config({ alwaysStrict: true }) }).alwaysStrict).toBe(true)
@@ -300,11 +263,6 @@ describe('what a stand-in plan holds', () => {
   })
 
   test('strictNullChecks: the option, else strict on TypeScript 5, else on from 6 unless strict is false', () => {
-    const config = (compilerOptions: Record<string, JsonValue>): Record<string, string> => ({
-      'tsconfig.json': JSON.stringify({
-        compilerOptions: { esModuleInterop: true, ...compilerOptions },
-      }),
-    })
     expect(standIn({ files: config({}) }).emit.strictNullChecks).toBe(false)
     expect(standIn({ files: config({ strict: true }) }).emit.strictNullChecks).toBe(true)
     expect(
@@ -321,8 +279,7 @@ describe('what a stand-in plan holds', () => {
     const digest = (setup: Setup = {}): string => standIn({ ...setup, tree }).digest
     const base = digest()
     expect(digest()).toBe(base)
-    const strict = JSON.stringify({ compilerOptions: { esModuleInterop: true, strict: true } })
-    expect(digest({ files: { 'tsconfig.json': strict } })).not.toBe(base)
+    expect(digest({ files: config({ strict: true }) })).not.toBe(base)
     expect(digest({ options: { tsconfig: { jsx: 'react' } } })).not.toBe(base)
     expect(digest({ tsVersion: '6.0.3' })).not.toBe(digest({ tsVersion: '5.9.3' }))
   })
@@ -357,14 +314,8 @@ describe('deprecated option names', () => {
 })
 
 describe('compiler options read from the compiler version', () => {
-  const tsconfig = (compilerOptions: object): Record<string, string> => ({
-    'tsconfig.json': JSON.stringify({
-      compilerOptions: { esModuleInterop: true, ...compilerOptions },
-    }),
-  })
-
   test('preserveValueImports counts below TypeScript 5.5 only (TS5102 removed it)', () => {
-    const files = tsconfig({ preserveValueImports: true, isolatedModules: true })
+    const files = config({ preserveValueImports: true, isolatedModules: true })
     expect(standIn({ files, tsVersion: '5.4.5' }).emit.preserveValueImports).toBe(true)
     for (const tsVersion of ['5.5.0', '5.9.3', '6.0.3']) {
       expect(standIn({ files, tsVersion }).emit.preserveValueImports).toBeUndefined()
@@ -373,17 +324,13 @@ describe('compiler options read from the compiler version', () => {
 
   test('moduleDetection force is read, in any case', () => {
     expect(standIn().moduleDetectionForce).toBe(false)
-    expect(standIn({ files: tsconfig({ moduleDetection: 'force' }) }).moduleDetectionForce).toBe(
-      true,
-    )
-    expect(standIn({ files: tsconfig({ moduleDetection: 'auto' }) }).moduleDetectionForce).toBe(
-      false,
-    )
+    expect(standIn({ files: config({ moduleDetection: 'force' }) }).moduleDetectionForce).toBe(true)
+    expect(standIn({ files: config({ moduleDetection: 'auto' }) }).moduleDetectionForce).toBe(false)
   })
 
   test('reactNamespace and the const enum options reach the emit options', () => {
     const { emit } = standIn({
-      files: tsconfig({ jsx: 'react', reactNamespace: 'Preact', preserveConstEnums: true }),
+      files: config({ jsx: 'react', reactNamespace: 'Preact', preserveConstEnums: true }),
     })
     expect(emit).toMatchObject({ reactNamespace: 'Preact', preserveConstEnums: true })
   })

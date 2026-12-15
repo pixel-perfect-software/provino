@@ -1,8 +1,7 @@
 // A ts-jest rule Provino runs itself: the project's TypeScript goes through the Oxc pipeline, the
 // real ts-jest and TypeScript are never loaded, and only a file a guard rejects, or a rule that
 // needs ts-jest, reaches it. The host here is the real one over the real ts-jest 29.4.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { CoverageInstrumenter, JsonValue, TransformRecord } from '@provino/types'
@@ -10,15 +9,14 @@ import { afterAll, describe, expect, it } from 'provino'
 import ts from 'typescript'
 import { blockPolicy } from './hoist/test-policies.ts'
 import { createJestHost, type HostStats, type JestHost, type StandIn } from './jest-host/index.ts'
+import { createTrees } from './jest-host/key/test-support.ts'
 import { standInEmitsStrict } from './jest-host/stand-in/index.ts'
 import { createPipeline } from './pipeline.ts'
 
 const TS_JEST = fileURLToPath(import.meta.resolve('ts-jest'))
 
-const roots: string[] = []
-afterAll(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true })
-})
+const trees = createTrees()
+afterAll(trees.cleanup)
 
 const BASE = { module: 'commonjs', target: 'es2022', esModuleInterop: true, strict: true }
 
@@ -38,17 +36,10 @@ interface Project {
 }
 
 function tree(setup: Setup): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'provino-stand-in-')))
-  roots.push(root)
-  writeFileSync(
-    join(root, 'tsconfig.json'),
-    JSON.stringify({ compilerOptions: setup.tsconfig ?? BASE }),
-  )
-  for (const [path, text] of Object.entries(setup.files ?? {})) {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    writeFileSync(join(root, path), text)
-  }
-  return root
+  return trees.make({
+    'tsconfig.json': JSON.stringify({ compilerOptions: setup.tsconfig ?? BASE }),
+    ...setup.files,
+  }).root
 }
 
 async function project(
@@ -276,7 +267,7 @@ describe('the cache around a stand-in file', () => {
     const cacheDir = join(tree({}), '.cache')
     const source =
       "import { C } from './c'\nfunction d(...a: unknown[]) {}\nexport class S { @d k!: C }\n"
-    let classified = 0
+    let checked = 0
     const counting = (host: JestHost): JestHost => ({
       ...host,
       standInFor(filename) {
@@ -284,15 +275,10 @@ describe('the cache around a stand-in file', () => {
         if (standIn === null) return null
         const wrapped: StandIn = {
           ...standIn,
-          probe(from) {
-            const probe = standIn.probe(from)
-            return {
-              ...probe,
-              classify(specifier, name) {
-                classified++
-                return probe.classify(specifier, name)
-              },
-            }
+          // The guards are the only reader of what an import declares.
+          check(program, from) {
+            checked++
+            return standIn.check(program, from)
           },
         }
         return wrapped
@@ -301,14 +287,14 @@ describe('the cache around a stand-in file', () => {
     const root = tree({ tsconfig, files })
     const cold = await project({ tsconfig, cacheDir }, root, counting)
     cold.transform('s.ts', source)
-    expect(classified).toBe(1)
+    expect(checked).toBe(1)
     const warm = await project({ tsconfig, cacheDir }, root, counting)
     expect(warm.transform('s.ts', source).fromCache).toBe(true)
-    expect(classified).toBe(1)
+    expect(checked).toBe(1)
     writeFileSync(join(root, 'c.ts'), 'export enum C { A }\n')
     const changed = await project({ tsconfig, cacheDir }, root, counting)
     changed.transform('s.ts', source)
-    expect(classified).toBe(2)
+    expect(checked).toBe(2)
     expect(changed.stats.loads).toBe(1)
   })
 })

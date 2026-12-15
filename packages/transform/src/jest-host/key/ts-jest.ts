@@ -150,7 +150,7 @@ export function readTsJestSetup(
     if (isDeclined(read)) return read
     tsconfig = read
   }
-  const inline = typeof tsconfigOption === 'object' ? asRecord(tsconfigOption) : null
+  const inline = asRecord(tsconfigOption)
   if (inline !== null) {
     if ('extends' in inline) return declined('an inline tsconfig with extends')
     inputs.value('tsconfig', stableJson(tsconfigOption))
@@ -289,7 +289,7 @@ export const tsJestRecipe: TransformerRecipe = {
   name: 'ts-jest',
   // 29.4.15 is the newest release whose source was read.
   versions: [{ from: [29, 4, 0], below: [29, 4, 16] }],
-  // The constructor sets `process.env.TS_JEST = '1'` (transformer L50), replayed at host creation.
+  // The constructor sets `process.env.TS_JEST = '1'` (ts-jest-transformer.js L50), replayed at host creation.
   loadEffects: { env: { TS_JEST: '1' } },
   base,
 }

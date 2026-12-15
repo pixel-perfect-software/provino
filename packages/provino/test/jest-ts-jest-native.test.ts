@@ -7,14 +7,16 @@ import assert from 'node:assert/strict'
 import { mkdir, readdir, rm, symlink } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { afterAll, describe, it } from 'provino'
+import { afterAll, beforeAll, describe, it } from 'provino'
 import type { Json } from './mask.ts'
 import { FIXTURES, loadFixture } from './recorded.ts'
 import {
+  assertMatchesGolden,
   type CachedTransform,
   linkEnvironments,
   packageDir,
   provinoOn,
+  RESULTS,
   type RecordedRun,
   runFixture,
   WORK,
@@ -22,7 +24,6 @@ import {
 
 const PARENT = join(WORK, 'jest-ts-jest-native')
 const TS_JEST = createRequire(join(FIXTURES, 'x.js')).resolve('ts-jest')
-const RESULTS = '.harness-out/jest.json'
 
 const rule = '^.+\\.[cm]?[tj]sx?$'
 const config = { transform: { [rule]: [TS_JEST, { tsconfig: '<rootDir>/tsconfig.json' }] } }
@@ -44,6 +45,8 @@ async function linkTypeScript(): Promise<void> {
     await symlink(packageDir(name), target)
   }
 }
+
+beforeAll(linkTypeScript)
 
 afterAll(async () => {
   await rm(PARENT, { recursive: true, force: true })
@@ -178,7 +181,6 @@ describe('ts-jest rule run by Provino, against Jest 30.5.2 with ts-jest 29.4.15'
   for (const [name, routes] of Object.entries(SAME)) {
     const id = `ts-jest/${name}`
     it(`${id}: Jest's results`, async () => {
-      await linkTypeScript()
       const run = await provinoOn(id, { parent: PARENT, config })
       assert.deepEqual(routesOf(run.transforms), routes, `${id}: where each file ran`)
       sameButColumns(id, run, routes)
@@ -205,81 +207,109 @@ function outcomeOf(results: Json | null | undefined): FileOutcome {
   return { status: String(file.status), message: String(file.message), tests }
 }
 
-/** Runs a fixture and reads both sides: the golden's and Provino's exit code and file outcome. */
-async function bothSides(name: string) {
+/** What a declared difference reads of a results document: the file's status and tests. */
+function seen(
+  results: unknown,
+  pattern: RegExp,
+): { status: string; tests: FileOutcome['tests']; matches: boolean } {
+  const outcome = outcomeOf(results as Json)
+  return { status: outcome.status, tests: outcome.tests, matches: pattern.test(outcome.message) }
+}
+
+/** Runs a fixture on Provino, with the routes its files took held to `DECLARED`. */
+async function declaredRun(name: string): Promise<RecordedRun> {
   const id = `ts-jest/${name}`
-  await linkTypeScript()
   const run = await provinoOn(id, { parent: PARENT, config })
-  const observed = run.fixture.golden.observed
-  return {
-    golden: { code: observed?.exitCode, ...outcomeOf(observed?.json?.[RESULTS]) },
-    provino: { code: run.code, ...outcomeOf(run.json[RESULTS]) },
-    routes: routesOf(run.transforms),
-  }
+  assert.deepEqual(routesOf(run.transforms), DECLARED[name], `${id}: where each file ran`)
+  return run
 }
 
 describe('the declared differences from ts-jest, each by its id', () => {
+  const results = `json:${RESULTS}`
+
   it('DV260: a type error fails the file under ts-jest and is not reported by Provino', async () => {
-    const { golden, provino, routes } = await bothSides('type-error')
-    assert.deepEqual(routes, DECLARED['type-error'])
-    assert.equal(golden.code, 1)
-    assert.equal(golden.status, 'failed')
-    assert.match(golden.message, /TS2322/)
-    assert.deepEqual(golden.tests, [])
-    assert.equal(provino.code, 0)
-    assert.equal(provino.status, 'passed')
-    assert.doesNotMatch(provino.message, /TS2322/)
-    assert.deepEqual(provino.tests, [['never runs', 'passed']])
+    const run = await declaredRun('type-error')
+    const view = (capture: unknown) => seen(capture, /TS2322/)
+    assertMatchesGolden('ts-jest/type-error', run, {
+      declared: {
+        exitCode: { golden: 1, provino: 0, reason: 'ts-jest type-checks, Provino does not' },
+        [results]: {
+          golden: { status: 'failed', tests: [], matches: true },
+          provino: { status: 'passed', tests: [['never runs', 'passed']], matches: false },
+          reason: 'the diagnostic fails the file under ts-jest only',
+          view,
+        },
+      },
+    })
   })
 
   it('DV261: a read in an import cycle sees undefined under ts-jest and the dead zone under Provino', async () => {
-    const { golden, provino, routes } = await bothSides('cycle-tdz')
-    assert.deepEqual(routes, DECLARED['cycle-tdz'])
-    assert.equal(golden.code, 0)
-    assert.deepEqual(golden.tests, [
-      ['a cyclic read during evaluation sees the unset export', 'passed'],
-    ])
-    assert.equal(provino.code, 1)
-    assert.equal(provino.status, 'failed')
-    assert.match(provino.message, /Cannot access 'value' before initialization/)
-    assert.deepEqual(provino.tests, [])
+    const run = await declaredRun('cycle-tdz')
+    const view = (capture: unknown) => seen(capture, /Cannot access 'value' before initialization/)
+    assertMatchesGolden('ts-jest/cycle-tdz', run, {
+      declared: {
+        exitCode: { golden: 0, provino: 1, reason: 'the cyclic read fails the file under Provino' },
+        [results]: {
+          golden: {
+            status: 'passed',
+            tests: [['a cyclic read during evaluation sees the unset export', 'passed']],
+            matches: false,
+          },
+          provino: { status: 'failed', tests: [], matches: true },
+          reason: 'CommonJS reads undefined; the module form meets the dead zone',
+          view,
+        },
+      },
+    })
   })
 
   it('DV267: jest.spyOn on a CommonJS namespace import throws under ts-jest and works under Provino', async () => {
-    const { golden, provino, routes } = await bothSides('interop')
-    assert.deepEqual(routes, DECLARED.interop)
+    const run = await declaredRun('interop')
     const title = 'jest.spyOn on a CommonJS namespace import throws'
-    assert.equal(golden.code, 0)
-    assert.deepEqual(
-      golden.tests.find(([name]) => name === title),
-      [title, 'passed'],
-    )
-    assert.equal(provino.code, 1)
-    assert.deepEqual(
-      provino.tests.find(([name]) => name === title),
-      [title, 'failed'],
-    )
-    assert.match(provino.message, /did not throw/)
+    const view = (capture: unknown) => {
+      const { tests, matches } = seen(capture, /did not throw/)
+      return { title: tests.find(([name]) => name === title), matches }
+    }
+    assertMatchesGolden('ts-jest/interop', run, {
+      declared: {
+        exitCode: {
+          golden: 0,
+          provino: 1,
+          reason: 'the spy works, so the test that expects a throw fails',
+        },
+        [results]: {
+          golden: { title: [title, 'passed'], matches: false },
+          provino: { title: [title, 'failed'], matches: true },
+          reason: 'a namespace import is a frozen object under ts-jest and a live one here',
+          view,
+        },
+      },
+    })
     // The other five tests of the file agree.
+    const golden = outcomeOf(run.fixture.golden.observed?.json?.[RESULTS])
+    const ours = outcomeOf(run.json[RESULTS])
     assert.deepEqual(
-      provino.tests.filter(([name]) => name !== title),
+      ours.tests.filter(([name]) => name !== title),
       golden.tests.filter(([name]) => name !== title),
     )
   })
 
   it('DV265: a mock factory is checked by neither, so one reading a name declared below it runs', async () => {
-    const { golden, provino, routes } = await bothSides('hoist-factory-scope')
-    assert.deepEqual(routes, DECLARED['hoist-factory-scope'])
-    assert.deepEqual(provino, golden)
-    assert.equal(provino.code, 0)
-    assert.deepEqual(provino.tests, [['the factory reads a function declared below it', 'passed']])
+    const run = await declaredRun('hoist-factory-scope')
+    // Held by hand: the results also differ by the DV146 column, which no pin here declares.
+    const golden = run.fixture.golden.observed
+    assert.equal(run.code, golden?.exitCode)
+    assert.deepEqual(outcomeOf(run.json[RESULTS]), outcomeOf(golden?.json?.[RESULTS]))
+    assert.equal(run.code, 0)
+    assert.deepEqual(outcomeOf(run.json[RESULTS]).tests, [
+      ['the factory reads a function declared below it', 'passed'],
+    ])
   })
 })
 
 describe('the opt-out key in the nearest package.json', () => {
   async function withManifest(text: string) {
     const fixture = await loadFixture('ts-jest/type-error')
-    await linkTypeScript()
     return runFixture(
       {
         ...fixture,

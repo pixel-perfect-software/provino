@@ -7,16 +7,12 @@ function files(tree: Readonly<Record<string, string>>): (path: string) => string
 
 describe('readTsJestMode', () => {
   test('a project with no package.json runs the native path', () => {
-    expect(readTsJestMode('/work/app', files({}))).toEqual({
-      ok: true,
-      mode: 'native',
-      source: null,
-    })
+    expect(readTsJestMode('/work/app', files({}))).toEqual({ ok: true, mode: 'native' })
   })
 
   test('a package.json without the key runs the native path', () => {
     const result = readTsJestMode('/work/app', files({ '/work/app/package.json': '{"name":"a"}' }))
-    expect(result).toEqual({ ok: true, mode: 'native', source: '/work/app/package.json' })
+    expect(result).toEqual({ ok: true, mode: 'native' })
   })
 
   test('"run" asks for ts-jest and "native" is the default spelled out', () => {
@@ -24,12 +20,12 @@ describe('readTsJestMode', () => {
       '/work/app',
       files({ '/work/app/package.json': '{"provino":{"tsJest":"run"}}' }),
     )
-    expect(run).toEqual({ ok: true, mode: 'run', source: '/work/app/package.json' })
+    expect(run).toEqual({ ok: true, mode: 'run' })
     const native = readTsJestMode(
       '/work/app',
       files({ '/work/app/package.json': '{"provino":{"tsJest":"native"}}' }),
     )
-    expect(native).toEqual({ ok: true, mode: 'native', source: '/work/app/package.json' })
+    expect(native).toEqual({ ok: true, mode: 'native' })
   })
 
   test('the nearest package.json at or above rootDir decides, and a nearer one without the key wins', () => {
@@ -37,16 +33,8 @@ describe('readTsJestMode', () => {
       '/work/package.json': '{"provino":{"tsJest":"run"}}',
       '/work/app/package.json': '{"name":"app"}',
     })
-    expect(readTsJestMode('/work/app/src', read)).toEqual({
-      ok: true,
-      mode: 'native',
-      source: '/work/app/package.json',
-    })
-    expect(readTsJestMode('/work/other', read)).toEqual({
-      ok: true,
-      mode: 'run',
-      source: '/work/package.json',
-    })
+    expect(readTsJestMode('/work/app/src', read)).toEqual({ ok: true, mode: 'native' })
+    expect(readTsJestMode('/work/other', read)).toEqual({ ok: true, mode: 'run' })
   })
 
   test('another value for tsJest is an error naming the file and the key', () => {
@@ -56,7 +44,7 @@ describe('readTsJestMode', () => {
     )
     expect(result.ok).toBe(false)
     if (result.ok) return
-    expect(result.path).toBe('/work/app/package.json')
+    expect(result.message).toContain('/work/app/package.json')
     expect(result.message).toContain('"provino": { "tsJest"')
     expect(result.message).toContain('"always"')
   })
@@ -73,7 +61,7 @@ describe('readTsJestMode', () => {
       '/work/app',
       files({ '/work/app/package.json': '{"provino":{"other":1}}' }),
     )
-    expect(result).toEqual({ ok: true, mode: 'native', source: '/work/app/package.json' })
+    expect(result).toEqual({ ok: true, mode: 'native' })
   })
 
   test('a package.json that is not JSON is left to whoever reads it, and counts as no key', () => {
@@ -81,6 +69,6 @@ describe('readTsJestMode', () => {
       '/work/app',
       files({ '/work/app/package.json': '{ not json' }),
     )
-    expect(result).toEqual({ ok: true, mode: 'native', source: '/work/app/package.json' })
+    expect(result).toEqual({ ok: true, mode: 'native' })
   })
 })

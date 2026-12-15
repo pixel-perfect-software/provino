@@ -1,24 +1,16 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterAll, describe, expect, it, test } from 'provino'
 import { createKeyContext } from '../key/context.ts'
+import { createTrees } from '../key/test-support.ts'
 import type { TsconfigInfo } from '../key/tsconfig-chain.ts'
 import { createGuardProbe } from './probe.ts'
 
-const roots: string[] = []
-afterAll(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true })
-})
+const trees = createTrees()
+afterAll(trees.cleanup)
 
 function treeOf(files: Readonly<Record<string, string>>): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'provino-probe-')))
-  roots.push(root)
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    writeFileSync(join(root, path), text)
-  }
-  return root
+  return trees.make(files).root
 }
 
 function probeOver(files: Readonly<Record<string, string>>, tsconfig: TsconfigInfo | null = null) {

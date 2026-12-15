@@ -4,6 +4,7 @@
 // add development information, whether `strictNullChecks` is set for decorator metadata, and which
 // imports are kept.
 import type { JsxOptions, TransformOptions } from 'oxc-transform'
+import type { BlankOptions } from '../blank.ts'
 import type { EmitOptions } from './tsconfig.ts'
 
 /** The language and source type a file was routed to. */
@@ -91,5 +92,23 @@ export function oxcEmitOptions(input: OxcEmitInput): TransformOptions {
           },
         }
       : {}),
+  }
+}
+
+/**
+ * The in-place strip's options for a file: what Oxc's transform would rewrite, so the strip leaves
+ * it to Oxc. `onlyRemoveTypeImports` and `defineFields` are the caller's, as for `oxcEmitOptions`.
+ */
+export function blankOptions(
+  emit: EmitOptions,
+  defineFields: boolean,
+  onlyRemoveTypeImports: boolean,
+  sourceType: OxcRoute['sourceType'],
+): BlankOptions {
+  return {
+    onlyRemoveTypeImports,
+    legacyDecorators: emit.experimentalDecorators === true,
+    defineClassFields: defineFields,
+    sourceType: sourceType === 'commonjs' ? 'commonjs' : 'module',
   }
 }

@@ -2,7 +2,7 @@
 // working directory and the Node version. Every key function is pure over a `KeyContext`, so a
 // test (or a service that computes keys outside a worker) passes its own, and nothing here needs a
 // loaded transformer.
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { createResolver } from '@provino/resolver'
@@ -25,6 +25,8 @@ export interface KeyContext {
   /** The text of a file, or `null` when it isn't there. */
   readText(path: string): string | null
   exists(path: string): boolean
+  /** Whether `path` is a file (not a directory). */
+  isFile(path: string): boolean
   realpath(path: string): string
   /** The package `name` as Node's `node_modules` walk finds it from `fromDir`, or `null`. */
   packageNamed(name: string, fromDir: string): PackageRef | null
@@ -167,6 +169,7 @@ export function createKeyContext(
 ): KeyContext {
   const texts = new Map<string, string | null>()
   const present = new Map<string, boolean>()
+  const files = new Map<string, boolean>()
   const real = new Map<string, string>()
   const named = new Map<string, PackageRef | null>()
   const nearest = new Map<string, PackageRef | null>()
@@ -192,6 +195,19 @@ export function createKeyContext(
     if (found === undefined) {
       found = existsSync(path)
       present.set(path, found)
+    }
+    return found
+  }
+
+  function isFile(path: string): boolean {
+    let found = files.get(path)
+    if (found === undefined) {
+      try {
+        found = statSync(path).isFile()
+      } catch {
+        found = false
+      }
+      files.set(path, found)
     }
     return found
   }
@@ -276,6 +292,7 @@ export function createKeyContext(
   return {
     readText,
     exists,
+    isFile,
     realpath,
     packageNamed,
     nearestPackage,
@@ -289,6 +306,7 @@ export function createKeyContext(
     forget() {
       texts.clear()
       present.clear()
+      files.clear()
       real.clear()
       named.clear()
       nearest.clear()

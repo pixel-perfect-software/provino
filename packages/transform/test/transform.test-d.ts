@@ -174,7 +174,6 @@ expectTypeOf(readTsJestMode('/app', () => null)).toEqualTypeOf<TsJestModeResult>
 declare const modeResult: TsJestModeResult
 if (modeResult.ok) {
   expectTypeOf(modeResult.mode).toEqualTypeOf<TsJestMode>()
-  expectTypeOf(modeResult.source).toEqualTypeOf<string | null>()
   // @ts-expect-error a valid result carries no message
   modeResult.message
 } else {

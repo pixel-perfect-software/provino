@@ -113,15 +113,18 @@ interface ItemList {
 }
 
 /**
- * Strips the TypeScript in `source` in place (D116), or says why it can't.
+ * Strips the TypeScript in `source` in place (D116), or says why it can't. `alreadyParsed` is a
+ * parse of `source` as a `.ts` file of `options.sourceType` the caller already has.
  * @internal
  */
 export function blankTypeScript(
   filename: string,
   source: string,
   options: BlankOptions,
+  alreadyParsed?: ParseResult,
 ): BlankResult {
-  const parsed = parseSync(filename, source, { ...PARSE, sourceType: options.sourceType })
+  const parsed =
+    alreadyParsed ?? parseSync(filename, source, { ...PARSE, sourceType: options.sourceType })
   // The Oxc transform reports the file's errors as it does today.
   if (parsed.errors.length > 0) return { ok: false, reason: 'the file has parse errors', parsed }
   try {
