@@ -25,6 +25,7 @@ import {
   type FixtureRunner,
   isJestConfigFile,
   type JestFixtureConfig,
+  type JestTypeScript,
   type MockCleanup,
   readFixture,
   runnerOfProfile,
@@ -528,7 +529,7 @@ export async function installPackages(fixture: Fixture, workDir: string): Promis
   }
 }
 
-function jestTypeScriptOption(fixture: Fixture): { jestTypeScript?: 'babel' } {
+function jestTypeScriptOption(fixture: Fixture): { jestTypeScript?: JestTypeScript } {
   const { jestTypeScript } = fixture.manifest
   return jestTypeScript === undefined ? {} : { jestTypeScript }
 }

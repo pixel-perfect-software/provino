@@ -250,6 +250,25 @@ test("jestTypeScript 'babel' is babel-jest with preset-typescript, no stripping 
   }
 })
 
+test("jestTypeScript 'ts-jest' is ts-jest on every script file, with the fixture's tsconfig", () => {
+  const config = jestConfig('/work/x', '/t.ts', '/s.ts', { jestTypeScript: 'ts-jest' })
+  const entries = Object.entries(config.transform)
+  assert.equal(entries.length, 1)
+  const [[pattern, entry]] = entries as [[string, unknown]]
+  const claims = new RegExp(pattern)
+  for (const file of ['a.ts', 'a.tsx', 'a.mts', 'a.cts', 'a.js', 'a.jsx', 'a.mjs', 'a.cjs']) {
+    assert.ok(claims.test(file), file)
+  }
+  for (const file of ['a.json', 'a.css', 'a.d.txt']) assert.ok(!claims.test(file), file)
+  assert.ok(Array.isArray(entry), 'a [path, options] entry')
+  const [transformer, options] = entry as unknown as readonly [
+    string,
+    Readonly<Record<string, unknown>>,
+  ]
+  assert.match(transformer, /[/\\]ts-jest[/\\]/)
+  assert.deepEqual(options, { tsconfig: '<rootDir>/tsconfig.json' })
+})
+
 test('a fixture jestConfig reaches Jest as roots under <rootDir> and the patterns as given', () => {
   const config = jestConfig('/work/x', '/t.ts', '/s.ts', {
     jestConfig: { roots: ['one', 'a/two'], unmockedModulePathPatterns: ['keep'] },

@@ -6,6 +6,7 @@ import {
   type FixtureProfile,
   GOLDENS_DIR,
   type JestFixtureConfig,
+  type JestTypeScript,
   type MockCleanup,
 } from '../fixture.ts'
 
@@ -78,7 +79,7 @@ export interface RunnerConfigOptions {
   /** The fixture's `jestEsm`: Jest's transformer also turns `import` into `require`. */
   readonly jestEsm?: true
   /** The fixture's `jestTypeScript`: Jest's documented TypeScript setup in place of the recorder's. */
-  readonly jestTypeScript?: 'babel'
+  readonly jestTypeScript?: JestTypeScript
   /** The fixture's `jestTransformJs`: Jest's transformer also takes `.js`, `.cjs` and `.mjs` files. */
   readonly jestTransformJs?: true
   /** The fixture's `jestConfig`: Jest's `roots` and `unmockedModulePathPatterns`. */
@@ -218,7 +219,10 @@ export interface JestConfigFile {
   readonly transform: Readonly<
     Record<
       string,
-      string | readonly [string, { readonly jestEsm: true }] | readonly [string, BabelJestOptions]
+      | string
+      | readonly [string, { readonly jestEsm: true }]
+      | readonly [string, BabelJestOptions]
+      | readonly [string, { readonly tsconfig: string }]
     >
   >
   readonly setupFiles: readonly string[]
@@ -245,6 +249,7 @@ export interface BabelJestOptions {
 // Resolved from this file, so they are found from a work directory under `.record/` too.
 const BABEL_JEST = createRequire(import.meta.url).resolve('babel-jest')
 const PRESET_TYPESCRIPT = createRequire(import.meta.url).resolve('@babel/preset-typescript')
+const TS_JEST = createRequire(import.meta.url).resolve('ts-jest')
 const MODULES_COMMONJS = createRequire(import.meta.url).resolve(
   '@babel/plugin-transform-modules-commonjs',
 )
@@ -266,6 +271,12 @@ function babelTypeScript(options: RunnerConfigOptions): readonly [string, BabelJ
 }
 
 /**
+ * `jestTypeScript: "ts-jest"`: ts-jest takes every script file (as a project that names it for
+ * `[tj]sx?` does), with the fixture's own `tsconfig.json`.
+ */
+const TS_JEST_PATTERN = '^.+\\.[cm]?[tj]sx?$'
+
+/**
  * Jest runs `*.test.ts` except `*.vitest.test.ts`. Types are stripped by the harness transformer,
  * which hands the result to `babel-jest`, unless the fixture asks for Jest's documented setup
  * (`jestTypeScript`). `setupFile` is the trace setup (`traceSetupSource`).
@@ -278,14 +289,17 @@ export function jestConfig(
 ): JestConfigFile {
   const base: JestConfigFile = {
     rootDir: workDir,
-    transform: {
-      [options.jestTransformJs === true ? '\\.[cm]?[jt]s$' : '\\.[cm]?ts$']:
-        options.jestTypeScript === 'babel'
-          ? babelTypeScript(options)
-          : options.jestEsm === true
-            ? [transformerPath, { jestEsm: true }]
-            : transformerPath,
-    },
+    transform:
+      options.jestTypeScript === 'ts-jest'
+        ? { [TS_JEST_PATTERN]: [TS_JEST, { tsconfig: '<rootDir>/tsconfig.json' }] }
+        : {
+            [options.jestTransformJs === true ? '\\.[cm]?[jt]s$' : '\\.[cm]?ts$']:
+              options.jestTypeScript === 'babel'
+                ? babelTypeScript(options)
+                : options.jestEsm === true
+                  ? [transformerPath, { jestEsm: true }]
+                  : transformerPath,
+          },
     setupFiles: setupFilesOf(setupFile, options),
     testMatch: ['<rootDir>/**/*.test.ts'],
     testPathIgnorePatterns: ['/node_modules/', `/${GOLDENS_DIR}/`, '\\.vitest\\.test\\.ts$'],
