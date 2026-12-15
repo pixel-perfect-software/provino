@@ -1,0 +1,249 @@
+// The worker's blocking clients of the transform service. A worker's `require` is synchronous, so a
+// request has to be answered before it returns: a thread (or the inline worker) waits on a shared
+// integer with `Atomics.wait`, a fork reads its extra pipe with `readSync`. Either way "the service is
+// gone" is an answer (`unavailable`), never a hang.
+import { readSync, writeSync } from 'node:fs'
+import { type MessagePort, receiveMessageOnPort } from 'node:worker_threads'
+import type {
+  TransformServiceClient,
+  TransformServiceReply,
+  TransformServiceRequest,
+} from '@provino/types'
+
+// The frame format is the coordinator's `transform-service/frame.ts` (a 4-byte big-endian length, then
+// UTF-8 JSON). The worker entry may not import the coordinator's, so this is the worker's small copy;
+// `pipe-router.test.ts` runs the two against each other over a real fork.
+function encodeFrame(value: unknown): Buffer {
+  const body = Buffer.from(JSON.stringify(value), 'utf8')
+  const frame = Buffer.allocUnsafe(4 + body.length)
+  frame.writeUInt32BE(body.length, 0)
+  body.copy(frame, 4)
+  return frame
+}
+
+/** Collects bytes until one whole frame is there; returns its message, or `undefined` for more. */
+function createFrameReader(): { push(chunk: Uint8Array): unknown } {
+  let held: Buffer = Buffer.alloc(0)
+  return {
+    push(chunk) {
+      held = Buffer.concat([held, chunk])
+      if (held.length < 4) return undefined
+      const end = 4 + held.readUInt32BE(0)
+      if (held.length < end) return undefined
+      const message: unknown = JSON.parse(held.toString('utf8', 4, end))
+      held = held.subarray(end)
+      return message
+    },
+  }
+}
+
+/** The signal's states: nothing waiting, a reply is queued on the port, the service is gone. */
+const IDLE = 0
+const REPLIED = 1
+const GONE = 2
+
+/** How long a wait lasts before it looks at the signal again. */
+const SLICE_MS = 1000
+
+const unavailable = (reason: string): TransformServiceReply => ({ kind: 'unavailable', reason })
+
+/**
+ * Makes the shared integer of a port channel: one slot, shared by both ends.
+ * @internal
+ */
+export function createChannelSignal(): Int32Array {
+  return new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
+}
+
+/**
+ * The service's end: the reply is on the port, wake the worker.
+ * @internal
+ */
+export function signalReply(signal: Int32Array): void {
+  Atomics.store(signal, 0, REPLIED)
+  Atomics.notify(signal, 0)
+}
+
+/**
+ * The coordinator's end: the service has exited. Wakes a waiting worker, and every later request
+ * is `unavailable` at once.
+ * @internal
+ */
+export function signalGone(signal: Int32Array): void {
+  Atomics.store(signal, 0, GONE)
+  Atomics.notify(signal, 0)
+}
+
+/**
+ * Options of {@link createPortClient}.
+ * @internal
+ */
+export interface PortClientOptions {
+  /** The worker's end of the channel; the reply is read from it with `receiveMessageOnPort`. */
+  readonly port: MessagePort
+  /** The integer both ends share, from {@link createChannelSignal}. */
+  readonly signal: Int32Array
+  /** The length of one wait, for a test; default 1 s. */
+  readonly sliceMs?: number
+}
+
+/**
+ * A client whose requests return the reply itself: the worker waits.
+ * @internal
+ */
+export interface BlockingTransformClient extends TransformServiceClient {
+  request(request: TransformServiceRequest): TransformServiceReply
+}
+
+/**
+ * A client over a `MessagePort` and a shared integer, for a worker thread or the inline worker.
+ * @internal
+ */
+export function createPortClient(options: PortClientOptions): BlockingTransformClient {
+  const { port, signal } = options
+  const sliceMs = options.sliceMs ?? SLICE_MS
+  return {
+    request(request) {
+      if (Atomics.load(signal, 0) === GONE) return unavailable('the transform service has exited')
+      // A reply left from an earlier request that was given up is dropped.
+      Atomics.compareExchange(signal, 0, REPLIED, IDLE)
+      while (receiveMessageOnPort(port) !== undefined) {}
+      port.postMessage(request)
+      if (request.kind === 'forget') return { kind: 'done' }
+      for (;;) {
+        const state = Atomics.load(signal, 0)
+        if (state === GONE) return unavailable('the transform service has exited')
+        if (state === REPLIED) {
+          const received = receiveMessageOnPort(port)
+          Atomics.compareExchange(signal, 0, REPLIED, IDLE)
+          return isReply(received?.message)
+            ? received.message
+            : unavailable('the transform service sent no usable reply')
+        }
+        Atomics.wait(signal, 0, IDLE, sliceMs)
+      }
+    },
+  }
+}
+
+function isReply(value: unknown): value is TransformServiceReply {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as { kind?: unknown }).kind === 'string'
+  )
+}
+
+/**
+ * The calls a pipe client makes, so a test can stand in for one: Node's own by default.
+ * @internal
+ */
+export interface PipeIo {
+  /** Reads into `into`; returns the byte count, 0 at end of file, and throws `EAGAIN` when empty. */
+  read(fd: number, into: Buffer): number
+  /** Writes `length` bytes of `from` at `offset`; returns how many went, and throws `EAGAIN` when full. */
+  write(fd: number, from: Buffer, offset: number, length: number): number
+  /** Waits for `ms` without the event loop. */
+  sleep(ms: number): void
+}
+
+/**
+ * Node's own calls: `readSync`, `writeSync` and an `Atomics.wait` on a private buffer.
+ * @internal
+ */
+export const nodePipeIo: PipeIo = {
+  read: (fd, into) => readSync(fd, into, 0, into.length, null),
+  write: (fd, from, offset, length) => writeSync(fd, from, offset, length),
+  sleep(ms) {
+    Atomics.wait(sleeper, 0, 0, ms)
+  },
+}
+const sleeper = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT))
+
+/** How long a non-blocking descriptor is left alone before it is tried again. */
+const EAGAIN_BACKOFF_MS = 1
+const READ_CHUNK_BYTES = 64 * 1024
+
+const isAgain = (error: unknown): boolean =>
+  (error as NodeJS.ErrnoException | null)?.code === 'EAGAIN'
+
+/**
+ * Options of {@link createPipeClient}.
+ * @internal
+ */
+export interface PipeClientOptions {
+  /** The descriptor of the extra stdio pipe. */
+  readonly fd: number
+  readonly io?: PipeIo
+}
+
+/**
+ * A client over a fork's extra stdio pipe: length-prefixed frames, written and read with blocking
+ * calls. It is correct whether or not the descriptor is in blocking mode: an `EAGAIN` waits 1 ms and
+ * tries again. End of file, or any other error, means the coordinator is gone and ends the
+ * channel for good.
+ * @internal
+ */
+export function createPipeClient(options: PipeClientOptions): BlockingTransformClient {
+  const { fd } = options
+  const io = options.io ?? nodePipeIo
+  const reader = createFrameReader()
+  const chunk = Buffer.allocUnsafe(READ_CHUNK_BYTES)
+  let gone: string | null = null
+
+  function writeAll(frame: Buffer): void {
+    let offset = 0
+    while (offset < frame.length) {
+      try {
+        offset += io.write(fd, frame, offset, frame.length - offset)
+      } catch (error) {
+        if (!isAgain(error)) throw error
+        io.sleep(EAGAIN_BACKOFF_MS)
+      }
+    }
+  }
+
+  function readReply(): TransformServiceReply {
+    for (;;) {
+      let count: number
+      try {
+        count = io.read(fd, chunk)
+      } catch (error) {
+        if (isAgain(error)) {
+          io.sleep(EAGAIN_BACKOFF_MS)
+          continue
+        }
+        // Some platforms report the closed end as an error instead of 0 bytes.
+        if ((error as NodeJS.ErrnoException | null)?.code === 'EOF') return endOfChannel()
+        throw error
+      }
+      if (count === 0) return endOfChannel()
+      const message = reader.push(chunk.subarray(0, count))
+      if (message !== undefined) {
+        return isReply(message)
+          ? message
+          : unavailable('the transform service sent no usable reply')
+      }
+    }
+  }
+
+  function endOfChannel(): TransformServiceReply {
+    return unavailable('the transform service closed the channel')
+  }
+
+  return {
+    request(request: TransformServiceRequest) {
+      if (gone !== null) return unavailable(gone)
+      try {
+        writeAll(encodeFrame(request))
+        if (request.kind === 'forget') return { kind: 'done' }
+        const reply = readReply()
+        if (reply.kind === 'unavailable') gone = reply.reason
+        return reply
+      } catch (error) {
+        gone = `the transform service channel failed (${error instanceof Error ? error.message : String(error)})`
+        return unavailable(gone)
+      }
+    },
+  }
+}
