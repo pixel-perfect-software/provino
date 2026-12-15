@@ -3,10 +3,17 @@
 // `legacy/ts-jest-transformer.js` L251-268; the config-set's `cacheSuffix` is
 // `legacy/config/config-set.js` L400-414. Each input below names where it is read.
 import { isAbsolute, join, resolve } from 'node:path'
-import type { TransformRequest } from '@provino/types'
+import type { SerializedTransform, TransformRequest } from '@provino/types'
 import { stableJson } from '../../cache/fingerprint.ts'
 import { babelDiscovery, createBabelFileKeyer, recordBabelBase } from './babel-config.ts'
-import { createInputList, type Declined, declined, isDeclined, type KeyContext } from './context.ts'
+import {
+  createInputList,
+  type Declined,
+  declined,
+  type InputList,
+  isDeclined,
+  type KeyContext,
+} from './context.ts'
 import { createImportGraph } from './import-graph.ts'
 import { isScriptFile, scanJsConfig, scanLocalFile } from './js-config-scan.ts'
 import { parseLenientJson } from './jsonc.ts'
@@ -54,23 +61,71 @@ function astTransformerEntries(value: unknown): string[] {
   return out.sort()
 }
 
-function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
+/** What the key and the stand-in plan both read first: the options, the compiler and the tsconfig. */
+export interface TsJestSetup {
+  readonly cwd: string
+  readonly rootDir: string
+  /** The rule's options over `globals['ts-jest']` (config-set L81-97). */
+  readonly options: Readonly<Record<string, unknown>>
+  readonly tsconfig: TsconfigInfo
+  /** The compiler's own version, as the package that was found says. */
+  readonly compilerVersion: string
+}
+
+// utils/backports.js: each name below is rewritten into its current option before the config-set
+// reads it, so an option read here would mean something else there.
+const DEPRECATED_OPTIONS = [
+  'typeCheck',
+  'tsConfigFile',
+  'tsConfig',
+  'enableTsDiagnostics',
+  'useBabelrc',
+  'skipBabel',
+] as const
+const DEPRECATED_GLOBALS = ['__TS_CONFIG__', '__TRANSFORM_HTML__'] as const
+
+/** The deprecated names `config.globals` holds, which ts-jest rewrites (utils/backports.js). */
+export function deprecatedNames(config: Readonly<Record<string, unknown>>): string[] {
+  const globals = asRecord(config.globals)
+  if (globals === null) return []
+  const own = asRecord(globals['ts-jest']) ?? {}
+  return [
+    ...DEPRECATED_GLOBALS.filter((name) => name in globals).map((name) => `globals.${name}`),
+    ...DEPRECATED_OPTIONS.filter((name) => name in own).map((name) => `globals.ts-jest.${name}`),
+  ]
+}
+
+/** The rule's options over `globals['ts-jest']` (L81-97: the transformer's options win). */
+export function tsJestOptions(
+  rule: SerializedTransform,
+  config: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const globalOptions = asRecord(asRecord(config.globals)?.['ts-jest']) ?? {}
+  return { ...globalOptions, ...(asRecord(rule.options) ?? {}) }
+}
+
+/**
+ * Reads what both the cache key and the stand-in plan start from, into `inputs`: the options, the
+ * compiler (`typescript` unless the `compiler` option names another), and the tsconfig with its
+ * `extends` chain and an inline object over it. A deprecated option name, a config that can't be
+ * read and a compiler that can't be found decline.
+ */
+export function readTsJestSetup(
+  input: Pick<RecipeInput, 'rule' | 'config' | 'pkg'>,
+  ctx: KeyContext,
+  inputs: InputList,
+): TsJestSetup | Declined {
   const { rule, config, pkg } = input
   // L198-199: `cwd` is Jest's, `rootDir` is the project's else `cwd`.
   const cwd = configCwd(config, ctx)
   const rootDir = rootDirOf(config, cwd)
-  // L81-97: the transformer's options are merged over `globals['ts-jest']`.
-  const globalOptions = asRecord(asRecord(config.globals)?.['ts-jest']) ?? {}
-  const options = { ...globalOptions, ...(asRecord(rule.options) ?? {}) }
-  // L99-103: the project config without `cacheDirectory`, and `cacheSuffix`.
-  const inputs = startInputs(input, ctx, rootDir, {
-    config: stableJson(
-      Object.fromEntries(Object.entries(config).filter(([key]) => key !== 'cacheDirectory')),
-    ),
-  })
-  inputs.file(join(pkg.dir, DIGEST_FILE))
+  const deprecated = deprecatedNames(config)
+  if (deprecated.length > 0) {
+    return declined(`${deprecated.join(', ')}: ts-jest rewrites deprecated option names`)
+  }
+  const options = tsJestOptions(rule, config)
 
-  // L203: the compiler module, `typescript` unless the `compiler` option names another.
+  // L203: the compiler module.
   const compilerSpecifier = typeof options.compiler === 'string' ? options.compiler : 'typescript'
   const compiler =
     ctx.packageNamed(packageNameOf(compilerSpecifier), pkg.dir) ??
@@ -101,6 +156,23 @@ function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
     inputs.value('tsconfig', stableJson(tsconfigOption))
     tsconfig = mergeInlineOptions(tsconfig, inline)
   }
+  return { cwd, rootDir, options, tsconfig, compilerVersion: compiler.version }
+}
+
+function base(input: RecipeInput, ctx: KeyContext): KeyBase | Declined {
+  const { config, pkg } = input
+  // L99-103: the project config without `cacheDirectory`, and `cacheSuffix`.
+  const rootDir = rootDirOf(config, configCwd(config, ctx))
+  const inputs = startInputs(input, ctx, rootDir, {
+    config: stableJson(
+      Object.fromEntries(Object.entries(config).filter(([key]) => key !== 'cacheDirectory')),
+    ),
+  })
+  inputs.file(join(pkg.dir, DIGEST_FILE))
+
+  const setup = readTsJestSetup(input, ctx, inputs)
+  if (isDeclined(setup)) return setup
+  const { cwd, options, tsconfig } = setup
 
   // L216-228: `isolatedModules` is the option, else the tsconfig's after `extends`.
   const isolatedModules =

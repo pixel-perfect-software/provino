@@ -1,5 +1,6 @@
 import { transformSync } from 'oxc-transform'
 import { describe, expect, test } from 'provino'
+import ts from 'typescript'
 import type { EmitOptions } from '../../internal/tsconfig.ts'
 import { standInDefinesFields, standInOxcOptions } from './emit.ts'
 
@@ -94,16 +95,18 @@ describe('jsx', () => {
 
 describe('decorators and imports', () => {
   test('experimentalDecorators is the legacy form, with metadata on request', () => {
+    // `strictNullChecks` is always passed: Oxc's own default (on) is not tsc's without `strict`.
     expect(options({ experimentalDecorators: true }).decorator).toEqual({
       legacy: true,
       emitDecoratorMetadata: false,
+      strictNullChecks: false,
     })
     expect(
       options({ experimentalDecorators: true, emitDecoratorMetadata: true }).decorator,
-    ).toEqual({ legacy: true, emitDecoratorMetadata: true })
+    ).toEqual({ legacy: true, emitDecoratorMetadata: true, strictNullChecks: false })
   })
 
-  test('strictNullChecks reaches the decorator metadata, and defaults on', () => {
+  test('strictNullChecks always reaches the decorator metadata: the option, else strict, else off', () => {
     const decorated = { experimentalDecorators: true, emitDecoratorMetadata: true }
     expect(options({ ...decorated, strictNullChecks: false }).decorator).toMatchObject({
       strictNullChecks: false,
@@ -111,6 +114,41 @@ describe('decorators and imports', () => {
     expect(options({ ...decorated, strictNullChecks: true }).decorator).toMatchObject({
       strictNullChecks: true,
     })
+    expect(options({ ...decorated, strict: true }).decorator).toMatchObject({
+      strictNullChecks: true,
+    })
+    expect(
+      options({ ...decorated, strict: true, strictNullChecks: false }).decorator,
+    ).toMatchObject({ strictNullChecks: false })
+    // Oxc's own default is on, tsc's is off without strict: never leave it to the default.
+    expect(options(decorated).decorator).toMatchObject({ strictNullChecks: false })
+  })
+
+  test('the metadata of a nullable type is the one tsc writes, with strictNullChecks on and off', () => {
+    const source =
+      'declare const d: PropertyDecorator\nexport class A { @d x!: string | undefined }\n'
+    for (const strict of [true, false]) {
+      const oxc = transformSync(
+        'a.ts',
+        source,
+        options({
+          experimentalDecorators: true,
+          emitDecoratorMetadata: true,
+          strictNullChecks: strict,
+        }),
+      ).code
+      const tsc = ts.transpileModule(source, {
+        compilerOptions: {
+          experimentalDecorators: true,
+          emitDecoratorMetadata: true,
+          strictNullChecks: strict,
+          target: ts.ScriptTarget.ESNext,
+          module: ts.ModuleKind.ESNext,
+        },
+      }).outputText
+      const metadata = (code: string): string | undefined => /design:type", (\w+)/.exec(code)?.[1]
+      expect(metadata(oxc)).toBe(metadata(tsc))
+    }
   })
 
   test('without experimentalDecorators there is no decorator option', () => {
@@ -135,5 +173,43 @@ describe('decorators and imports', () => {
   test('options that change no emit are left out', () => {
     const emit: EmitOptions = { esModuleInterop: true, strict: true, allowJs: true }
     expect(options(emit)).toEqual(options({}))
+  })
+})
+
+describe('reactNamespace', () => {
+  const emit = (compilerOptions: ts.CompilerOptions, oxc: EmitOptions): [string, string] => {
+    const source = 'export const a = <div>x</div>\nexport const b = <>y</>\n'
+    return [
+      transformSync('a.tsx', source, options(oxc, TSX)).code,
+      ts.transpileModule(source, {
+        fileName: 'a.tsx',
+        compilerOptions: {
+          jsx: ts.JsxEmit.React,
+          target: ts.ScriptTarget.ESNext,
+          module: ts.ModuleKind.ESNext,
+          ...compilerOptions,
+        },
+      }).outputText,
+    ]
+  }
+
+  test('names the object of the default factory and fragment, as tsc does', () => {
+    const [oxc, tsc] = emit(
+      { reactNamespace: 'Preact' },
+      { jsx: 'react', reactNamespace: 'Preact' },
+    )
+    expect(tsc).toContain('Preact.createElement("div"')
+    expect(tsc).toContain('Preact.createElement(Preact.Fragment')
+    expect(oxc).toContain('Preact.createElement("div"')
+    expect(oxc).toContain('Preact.createElement(Preact.Fragment')
+  })
+
+  test('a jsxFactory and jsxFragmentFactory win over it', () => {
+    const [oxc] = emit(
+      {},
+      { jsx: 'react', reactNamespace: 'Preact', jsxFactory: 'h', jsxFragmentFactory: 'Frag' },
+    )
+    expect(oxc).toContain('h("div"')
+    expect(oxc).toContain('h(Frag')
   })
 })

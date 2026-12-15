@@ -68,3 +68,34 @@ describe('decorator helpers through the pipeline', () => {
     expect(exports.log).toEqual(['Box'])
   })
 })
+
+describe('class fields on the general path', () => {
+  const emit = (compilerOptions: object): string => {
+    const root = project(compilerOptions)
+    const pipeline = createPipeline({
+      root,
+      typescript: 'oxc',
+      tsconfig: 'auto',
+      hoist: null,
+      cache: false,
+    })
+    return pipeline.transform({
+      filename: join(root, 'a.ts'),
+      source: 'export class A { x: number = 1 }\n',
+      role: 'source',
+      consumer: 'import',
+      instrument: false,
+    }).code
+  }
+
+  it('assigns the fields of an ES6, ES5 and ES2015 to ES2021 target, as TypeScript does', () => {
+    for (const target of ['es6', 'ES6', 'es5', 'es2015', 'es2021']) {
+      expect(emit({ target })).toMatch(/this\.x = 1/)
+    }
+  })
+
+  it('defines the fields of an ES2022 target and of none', () => {
+    expect(emit({ target: 'es2022' })).not.toMatch(/this\.x = 1/)
+    expect(emit({})).not.toMatch(/this\.x = 1/)
+  })
+})

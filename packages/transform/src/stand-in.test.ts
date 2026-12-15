@@ -7,8 +7,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { CoverageInstrumenter, JsonValue, TransformRecord } from '@provino/types'
 import { afterAll, describe, expect, it } from 'provino'
+import ts from 'typescript'
 import { blockPolicy } from './hoist/test-policies.ts'
 import { createJestHost, type HostStats, type JestHost, type StandIn } from './jest-host/index.ts'
+import { standInEmitsStrict } from './jest-host/stand-in/index.ts'
 import { createPipeline } from './pipeline.ts'
 
 const TS_JEST = fileURLToPath(import.meta.resolve('ts-jest'))
@@ -308,5 +310,98 @@ describe('the cache around a stand-in file', () => {
     changed.transform('s.ts', source)
     expect(classified).toBe(2)
     expect(changed.stats.loads).toBe(1)
+  })
+})
+
+describe('the strict directive follows how TypeScript reads the file', () => {
+  const script = 'const a: number = 1\n'
+  /** What TypeScript's own program emits for one file of a project with these options. */
+  const tsc = (fileName: string, compilerOptions: ts.CompilerOptions): string => {
+    const root = tree({ files: { [fileName]: script } })
+    const program = ts.createProgram([join(root, fileName)], {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      ...compilerOptions,
+    })
+    let text = ''
+    program.emit(undefined, (_name, output) => {
+      text = output
+    })
+    return text
+  }
+  const LOOSE = { module: 'commonjs', target: 'es2022', esModuleInterop: true }
+
+  it('adds it to every file under moduleDetection force, as tsc does', async () => {
+    expect(tsc('script.ts', { moduleDetection: ts.ModuleDetectionKind.Force })).toMatch(
+      /^"use strict"/,
+    )
+    expect(tsc('script.ts', {})).not.toMatch(/^"use strict"/)
+    const forced = await project({ tsconfig: { ...LOOSE, moduleDetection: 'force' } })
+    expect(forced.transform('script.ts', script).code.startsWith('"use strict";')).toBe(true)
+    const auto = await project({ tsconfig: LOOSE })
+    expect(auto.transform('script.ts', script).code).not.toContain('use strict')
+  })
+
+  it('adds it to a .cts file whatever it holds, as tsc does', () => {
+    expect(tsc('script.cts', {})).toMatch(/^"use strict"/)
+    expect(
+      standInEmitsStrict({ alwaysStrict: false, moduleDetectionForce: false }, 'x/script.cts'),
+    ).toBe(true)
+    expect(
+      standInEmitsStrict({ alwaysStrict: false, moduleDetectionForce: false }, 'x/script.ts'),
+    ).toBe(false)
+  })
+})
+
+describe('the key covers what the guards read in other files', () => {
+  const importer = "import { v } from './consts'\nexport const x = v\n"
+
+  it('misses when a source file appears beside the declaration file it was kept for', async () => {
+    const cacheDir = join(tree({}), '.cache')
+    const root = tree({ files: { 'consts.d.ts': 'export declare const v: number\n' } })
+    const before = await project({ cacheDir }, root)
+    before.transform('a.ts', importer)
+    // Nothing to run: ts-jest takes it.
+    expect(before.stats.loads).toBe(1)
+
+    writeFileSync(join(root, 'consts.ts'), 'export const v = 1\n')
+    const after = await project({ cacheDir }, root)
+    const record = after.transform('a.ts', importer)
+    expect(record.fromCache).toBe(false)
+    expect(after.stats.loads).toBe(0)
+    expect(record.format).toBe('esm')
+  })
+
+  it('misses when the source file goes, leaving only the declaration file', async () => {
+    const cacheDir = join(tree({}), '.cache')
+    const root = tree({
+      files: {
+        'consts.ts': 'export const v = 1\n',
+        'consts.d.ts': 'export declare const v: number\n',
+      },
+    })
+    const before = await project({ cacheDir }, root)
+    before.transform('a.ts', importer)
+    expect(before.stats.loads).toBe(0)
+
+    rmSync(join(root, 'consts.ts'))
+    const after = await project({ cacheDir }, root)
+    const record = after.transform('a.ts', importer)
+    expect(record.fromCache).toBe(false)
+    expect(after.stats.loads).toBe(1)
+  })
+
+  it('misses when an imported const enum stops being one, for a file with no decorators', async () => {
+    const cacheDir = join(tree({}), '.cache')
+    const root = tree({ files: { 'consts.ts': 'export const enum E { A = 1 }\n' } })
+    const use = "import { E } from './consts'\nexport const x = E.A\n"
+    const before = await project({ cacheDir }, root)
+    before.transform('a.ts', use)
+    expect(before.stats.loads).toBe(1)
+
+    writeFileSync(join(root, 'consts.ts'), 'export enum E { A = 1 }\n')
+    const after = await project({ cacheDir }, root)
+    expect(after.transform('a.ts', use).fromCache).toBe(false)
+    expect(after.stats.loads).toBe(0)
   })
 })

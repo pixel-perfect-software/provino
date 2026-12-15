@@ -5,16 +5,10 @@
 import type { JsonValue, SerializedTransform } from '@provino/types'
 import { type EmitOptions, pickEmitOptions } from '../../internal/tsconfig.ts'
 import { createInputList, isDeclined, type KeyContext, type PackageRef } from '../key/context.ts'
-import { asRecord, configCwd, fromConfigCwd, packageNameOf, rootDirOf } from '../key/recipe.ts'
+import { asRecord } from '../key/recipe.ts'
 import { inLine } from '../key/recognize.ts'
-import { tsJestRecipe } from '../key/ts-jest.ts'
-import {
-  emptyTsconfig,
-  findTsconfig,
-  mergeInlineOptions,
-  readTsconfig,
-  type TsconfigInfo,
-} from '../key/tsconfig-chain.ts'
+import { readTsJestSetup, tsJestRecipe } from '../key/ts-jest.ts'
+import type { TsconfigInfo } from '../key/tsconfig-chain.ts'
 import type { TsJestMode } from './opt-out.ts'
 
 /** What a rule needs to be planned: the rule, the project's config and the recognised package. */
@@ -37,6 +31,8 @@ export interface StandInRule {
   readonly allowJs: boolean
   /** Whether TypeScript's `alwaysStrict` is on, so a script file gets `"use strict"`. */
   readonly alwaysStrict: boolean
+  /** Whether `moduleDetection` is `force`, which makes every non-declaration file a module. */
+  readonly moduleDetectionForce: boolean
   /** `stringifyContentPathRegex` patterns: a matching file is ts-jest's (transformer L170-180). */
   readonly keep: readonly string[]
   /** A hash of every input read, for the host's fingerprint. */
@@ -88,17 +84,19 @@ function hasAstTransformers(value: unknown): boolean {
  * for ts-jest; anything else is a `stand-in`.
  */
 export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandInPlan {
-  const { rule, config, pkg } = input
+  const { pkg } = input
   if (input.mode === 'run') return keep('the project sets "provino": { "tsJest": "run" }')
   // The release lines whose source was read (the cache key's recipe has the same list).
   if (!tsJestRecipe.versions.some((line) => inLine(pkg.version, line))) {
     return keep(`ts-jest ${pkg.version}: that version's source was not read`)
   }
-  const cwd = configCwd(config, ctx)
-  const rootDir = rootDirOf(config, cwd)
-  // config-set L81-97 (via the transformer): the rule's options over `globals['ts-jest']`.
-  const globalOptions = asRecord(asRecord(config.globals)?.['ts-jest']) ?? {}
-  const options = { ...globalOptions, ...(asRecord(rule.options) ?? {}) }
+  const inputs = createInputList(ctx)
+  // The options, the compiler and the tsconfig are read as the cache key reads them, so the two
+  // never disagree about which config a file compiles under. A deprecated option name declines
+  // there: ts-jest rewrites it before it reads the options.
+  const setup = readTsJestSetup(input, ctx, inputs)
+  if (isDeclined(setup)) return keep(setup.declined)
+  const { options, tsconfig } = setup
 
   // config-set L250-285: `babelConfig` runs babel-jest after TypeScript.
   if (options.babelConfig) return keep('babelConfig runs Babel after TypeScript')
@@ -110,7 +108,6 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
   if (options.compiler !== undefined && options.compiler !== 'typescript') {
     return keep(`the compiler ${String(options.compiler)} may carry plugins`)
   }
-  const inputs = createInputList(ctx)
   // transformer L226-242: `TS_JEST_HOOKS` names a file ts-jest runs.
   const hooks = inputs.env('TS_JEST_HOOKS')
   if (hooks !== undefined && hooks !== '') return keep('TS_JEST_HOOKS names a hooks file')
@@ -121,39 +118,19 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
   }
   inputs.value('ts-jest', pkg.version)
   inputs.value('options', JSON.stringify([options.tsconfig ?? null, stringify ?? null]))
-
-  // config-set L320-322 and L509-533: a `tsconfig` path names the config, anything else finds the
-  // nearest `tsconfig.json` from `rootDir`; an inline object is merged over it (L528-531).
-  const tsconfigOption = options.tsconfig
-  const tsconfigPath =
-    typeof tsconfigOption === 'string'
-      ? fromConfigCwd(tsconfigOption, rootDir, cwd)
-      : findTsconfig(ctx, rootDir, inputs)
-  let tsconfig: TsconfigInfo
-  if (tsconfigPath === null) {
-    tsconfig = emptyTsconfig(rootDir)
-  } else {
-    const read = readTsconfig(ctx, tsconfigPath, inputs)
-    if (isDeclined(read)) return keep(read.declined)
-    tsconfig = read
-  }
-  const inline = typeof tsconfigOption === 'object' ? asRecord(tsconfigOption) : null
-  if (inline !== null) {
-    if ('extends' in inline) return keep('an inline tsconfig with extends')
-    inputs.value('tsconfig', JSON.stringify(inline))
-    tsconfig = mergeInlineOptions(tsconfig, inline)
-  }
   const picked = pickEmitOptions(tsconfig.compilerOptions)
-
-  // The compiler's version decides two defaults (TypeScript 6 turned both on).
-  const compilerName = packageNameOf('typescript')
-  const compiler =
-    ctx.packageNamed(compilerName, pkg.dir) ?? ctx.packageNamed(compilerName, rootDir)
-  if (compiler === null) return keep('typescript cannot be found')
-  inputs.value('typescript', compiler.version)
-  const typescriptMajor = majorOf(compiler.version)
+  const typescriptMajor = majorOf(setup.compilerVersion)
+  const typescriptMinor = Number(/^\d+\.(\d+)/.exec(setup.compilerVersion)?.[1] ?? 0)
+  // TypeScript 5.5 removed `preserveValueImports` (TS5102): it is ignored at emit from there on.
+  const { preserveValueImports, ...rest } = picked
+  const removedPreserve = typescriptMajor > 5 || (typescriptMajor === 5 && typescriptMinor >= 5)
+  // ts-jest's own `isolatedModules` option (config-set L216-228) wins over the tsconfig's.
+  const isolatedModules =
+    typeof options.isolatedModules === 'boolean' ? options.isolatedModules : picked.isolatedModules
   const emit: EmitOptions = {
-    ...picked,
+    ...rest,
+    ...(isolatedModules === undefined ? {} : { isolatedModules }),
+    ...(removedPreserve || preserveValueImports === undefined ? {} : { preserveValueImports }),
     strictNullChecks: strictNullChecksOf(picked, typescriptMajor),
   }
 
@@ -178,6 +155,7 @@ export function planTsJestStandIn(input: StandInInput, ctx: KeyContext): StandIn
     emit,
     allowJs: emit.allowJs === true,
     alwaysStrict: alwaysStrictOf(picked, typescriptMajor),
+    moduleDetectionForce: picked.moduleDetection?.toLowerCase() === 'force',
     keep: typeof stringify === 'string' && stringify !== '' ? [stringify] : [],
     digest: inputs.digest(),
     tsconfig,

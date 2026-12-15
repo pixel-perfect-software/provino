@@ -15,13 +15,24 @@ import { walk } from 'oxc-walker'
 import type { EmitOptions } from '../../internal/tsconfig.ts'
 import { type ImportBinding, isImportReference, walkProgram } from '../../runner/analyse.ts'
 
-/** What a relative import's name declares in the module it comes from. */
-export type ImportedDeclaration = 'class' | 'interface' | 'enum' | 'alias' | 'unknown'
+/** What a project import's name declares in the module it comes from. */
+export type ImportedDeclaration =
+  | 'class'
+  | 'interface'
+  | 'enum'
+  | 'const-enum'
+  | 'alias'
+  | 'unknown'
 
 /** The reads a guard can't make from one file; the host wires them to the import graph. */
 export interface GuardProbe {
-  /** What `name` is in the module `specifier` (a relative one) names; `unknown` when it can't be read. */
+  /** What `name` is in the module `specifier` (a project file) names; `unknown` when it can't be read. */
   classify(specifier: string, name: string): ImportedDeclaration
+  /**
+   * Whether `specifier` is a file of the project: a relative one, or a bare one a tsconfig `paths`
+   * pattern (or `baseUrl`) names. Any other bare specifier is a package.
+   */
+  project(specifier: string): boolean
   /** Whether the relative `specifier` resolves only to a declaration file (`.d.ts`). */
   declarationOnly(specifier: string): boolean
 }
@@ -33,6 +44,8 @@ export type StandInGuard =
   | 'export-equals'
   | 'namespace'
   | 'declare-const-enum'
+  | 'const-enum-import'
+  | 'decorator-order'
   | 'declaration-only-import'
   | 'metadata'
 
@@ -179,15 +192,154 @@ function valueUses(program: Program, names: ReadonlySet<string>): Set<string> {
 
 // --- G7 ---
 
-function declareConstEnumNames(statements: readonly Statement[]): Set<string> {
-  const names = new Set<string>()
+/** The ambient const enums of a file: names read in the file, and names a module declares. */
+interface AmbientEnums {
+  /** A global enum's name, or the leftmost namespace an ambient enum sits in (`N` of `N.E.A`). */
+  readonly names: Set<string>
+  /** `declare module 'x'`: the enums it declares, by module specifier. */
+  readonly modules: Map<string, Set<string>>
+}
+
+function addAmbientEnums(
+  statements: readonly Statement[],
+  ambient: boolean,
+  scope: { readonly leftmost: string | null; readonly module: string | null },
+  out: AmbientEnums,
+): void {
   for (const statement of statements) {
     const declaration = declarationOf(statement)
-    if (declaration?.type === 'TSEnumDeclaration' && declaration.const && declaration.declare) {
-      names.add(declaration.id.name)
+    if (declaration?.type === 'TSEnumDeclaration') {
+      if (!declaration.const || !(ambient || declaration.declare)) continue
+      if (scope.module !== null) {
+        const known = out.modules.get(scope.module) ?? new Set<string>()
+        known.add(declaration.id.name)
+        out.modules.set(scope.module, known)
+      } else out.names.add(scope.leftmost ?? declaration.id.name)
+    } else if (declaration?.type === 'TSModuleDeclaration') {
+      const body = declaration.body
+      if (body?.type !== 'TSModuleBlock') continue
+      const inside = ambient || declaration.declare
+      if (declaration.id.type === 'Literal') {
+        addAmbientEnums(
+          body.body,
+          inside,
+          { leftmost: null, module: String(declaration.id.value) },
+          out,
+        )
+      } else if (declaration.kind === 'global') {
+        addAmbientEnums(body.body, inside, { leftmost: null, module: null }, out)
+      } else {
+        const own = namespaceName(declaration.id)
+        addAmbientEnums(
+          body.body,
+          inside,
+          { leftmost: scope.leftmost ?? own, module: scope.module },
+          out,
+        )
+      }
     }
   }
-  return names
+}
+
+function ambientConstEnums(statements: readonly Statement[]): AmbientEnums {
+  const out: AmbientEnums = { names: new Set(), modules: new Map() }
+  addAmbientEnums(statements, false, { leftmost: null, module: null }, out)
+  return out
+}
+
+/**
+ * A relative or project import of a name that is a `const enum` there, read as a value: tsc inlines
+ * it, but ts-jest may compile the exporting file itself (its emit erases the enum), so Oxc's import
+ * would read `undefined`. `preserveConstEnums` and `isolatedModules` keep the enum object, so
+ * neither trips.
+ */
+function constEnumImportGuard(
+  program: Program,
+  emit: EmitOptions,
+  probe: GuardProbe,
+  ambient: AmbientEnums,
+): GuardResult {
+  if (emit.preserveConstEnums === true || emit.isolatedModules === true) return PASS
+  const named = new Map<string, { specifier: string; imported: string }>()
+  const namespaces = new Map<string, string>()
+  for (const statement of program.body) {
+    if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue
+    const specifier = statement.source.value
+    const known = ambient.modules.has(specifier)
+    if (!known && !isRelative(specifier) && !probe.project(specifier)) continue
+    for (const item of statement.specifiers) {
+      if (item.type === 'ImportSpecifier') {
+        if (item.importKind === 'type') continue
+        const imported =
+          item.imported.type === 'Identifier' ? item.imported.name : item.imported.value
+        named.set(item.local.name, { specifier, imported })
+      } else if (item.type === 'ImportDefaultSpecifier') {
+        named.set(item.local.name, { specifier, imported: 'default' })
+      } else namespaces.set(item.local.name, specifier)
+    }
+  }
+  const isEnum = (specifier: string, name: string): boolean =>
+    ambient.modules.get(specifier)?.has(name) === true ||
+    (!ambient.modules.has(specifier) && probe.classify(specifier, name) === 'const-enum')
+  for (const local of valueUses(program, new Set(named.keys()))) {
+    const target = named.get(local)
+    if (target !== undefined && isEnum(target.specifier, target.imported)) {
+      return trip(
+        'const-enum-import',
+        `${local} is a const enum of ${target.specifier}, which TypeScript inlines and Oxc imports`,
+      )
+    }
+  }
+  if (namespaces.size === 0) return PASS
+  let result: GuardResult = PASS
+  walk(program, {
+    enter(node) {
+      if (!result.ok || node.type !== 'MemberExpression') return
+      const { object, property } = node
+      if (object.type !== 'Identifier' || node.computed) return
+      const specifier = namespaces.get(object.name)
+      if (specifier === undefined || property.type !== 'Identifier') return
+      if (isEnum(specifier, property.name)) {
+        result = trip(
+          'const-enum-import',
+          `${object.name}.${property.name} is a const enum of ${specifier}, which TypeScript inlines and Oxc imports`,
+        )
+      }
+    },
+  })
+  return result
+}
+
+// --- decorator order ---
+
+/** A decorated static member before a decorated instance one: tsc applies the instance ones first. */
+function decoratorOrderGuard(program: Program): GuardResult {
+  let result: GuardResult = PASS
+  walk(program, {
+    enter(node) {
+      if (!result.ok || (node.type !== 'ClassDeclaration' && node.type !== 'ClassExpression')) {
+        return
+      }
+      let staticDecorated = false
+      for (const member of node.body.body) {
+        if (member.type !== 'MethodDefinition' && member.type !== 'PropertyDefinition') continue
+        if (member.type === 'MethodDefinition' && member.kind === 'constructor') continue
+        const decorated =
+          hasDecorators(member) ||
+          (member.type === 'MethodDefinition' && member.value.params.some(paramDecorated))
+        if (!decorated) continue
+        if (member.static) staticDecorated = true
+        else if (staticDecorated) {
+          result = trip(
+            'decorator-order',
+            'a decorated static member comes before a decorated instance member: tsc applies the instance ones first, Oxc in source order',
+          )
+          return
+        }
+      }
+    },
+  })
+  return result
 }
 
 // --- G8 ---
@@ -195,7 +347,7 @@ function declareConstEnumNames(statements: readonly Statement[]): Set<string> {
 function declarationOnlyGuard(program: Program, probe: GuardProbe): GuardResult {
   const verdicts = new Map<string, boolean>()
   const only = (specifier: string): boolean => {
-    if (!isRelative(specifier)) return false
+    if (!isRelative(specifier) && !probe.project(specifier)) return false
     let known = verdicts.get(specifier)
     if (known === undefined) {
       known = probe.declarationOnly(specifier)
@@ -251,10 +403,121 @@ interface ImportedName {
   readonly typeOnly: boolean
 }
 
+/** What a namespace declares: each member's kind, and its own members when it is a namespace. */
+type Members = Map<string, { kind: ImportedDeclaration | null; members: Members | null }>
+
 interface FileNames {
   readonly imports: ReadonlyMap<string, ImportedName>
   /** What each type-or-class name declared in the file is. */
   readonly locals: ReadonlyMap<string, ImportedDeclaration>
+  /** The file's namespaces, merged by name. */
+  readonly namespaces: Members
+  /** Every type parameter name the file declares. */
+  readonly typeParameters: ReadonlySet<string>
+}
+
+/** What a name declares, merged: an enum or alias decides, a value beside an interface is unknown. */
+export interface DeclarationNotes {
+  readonly kinds: Map<string, ImportedDeclaration>
+  /** Names declared as a variable or function: a value that is not a class. */
+  readonly values: Set<string>
+}
+
+export function newDeclarationNotes(): DeclarationNotes {
+  return { kinds: new Map(), values: new Set() }
+}
+
+/** Notes what `node` declares, when it declares a class, interface, enum, alias, variable or function. */
+export function noteDeclaration(notes: DeclarationNotes, node: Node): void {
+  const note = (name: string, kind: ImportedDeclaration): void => {
+    const known = notes.kinds.get(name)
+    // An enum or alias can't merge into a class or interface, so it decides; a class beside an
+    // interface of its name is the class.
+    if (
+      known === undefined ||
+      kind === 'enum' ||
+      kind === 'const-enum' ||
+      kind === 'alias' ||
+      (kind === 'class' && known === 'interface')
+    ) {
+      notes.kinds.set(name, kind)
+    }
+  }
+  switch (node.type) {
+    case 'ClassDeclaration':
+      if (node.id !== null) note(node.id.name, 'class')
+      break
+    case 'TSInterfaceDeclaration':
+      note(node.id.name, 'interface')
+      break
+    case 'TSEnumDeclaration':
+      note(node.id.name, node.const ? 'const-enum' : 'enum')
+      break
+    case 'TSTypeAliasDeclaration':
+      note(node.id.name, 'alias')
+      break
+    case 'FunctionDeclaration':
+      if (node.id !== null) notes.values.add(node.id.name)
+      break
+    case 'VariableDeclaration':
+      for (const declarator of node.declarations) {
+        if (declarator.id.type === 'Identifier') notes.values.add(declarator.id.name)
+      }
+      break
+    default:
+  }
+}
+
+/** The kinds the notes settled on: an interface that shares its name with a variable or function is unknown. */
+export function settledKinds(notes: DeclarationNotes): Map<string, ImportedDeclaration> {
+  const kinds = new Map(notes.kinds)
+  for (const [name, kind] of kinds) {
+    if (kind === 'interface' && notes.values.has(name)) kinds.set(name, 'unknown')
+  }
+  return kinds
+}
+
+function membersOf(statements: readonly Statement[], into: Members): void {
+  const notes = newDeclarationNotes()
+  for (const statement of statements) {
+    const declaration = declarationOf(statement)
+    if (declaration === null) continue
+    noteDeclaration(notes, declaration)
+    if (declaration.type === 'TSModuleDeclaration' && declaration.body?.type === 'TSModuleBlock') {
+      namespaceInto(declaration, into)
+    }
+  }
+  for (const [name, kind] of settledKinds(notes)) {
+    const known = into.get(name)
+    into.set(name, { kind, members: known?.members ?? null })
+  }
+}
+
+/** Adds a namespace declaration (`namespace A.B {}` is A holding B) to `into`, merging by name. */
+function namespaceInto(declaration: Node, into: Members): void {
+  if (declaration.type !== 'TSModuleDeclaration' || declaration.id.type === 'Literal') return
+  if (declaration.body?.type !== 'TSModuleBlock') return
+  const path: string[] = []
+  const read = (id: Node): void => {
+    if (id.type === 'TSQualifiedName') {
+      read(id.left)
+      path.push(id.right.name)
+    } else if (id.type === 'Identifier') path.push(id.name)
+  }
+  read(declaration.id)
+  let level = into
+  for (const part of path) {
+    let entry = level.get(part)
+    if (entry === undefined) {
+      entry = { kind: null, members: new Map() }
+      level.set(part, entry)
+    } else if (entry.members === null) {
+      entry = { kind: entry.kind, members: new Map() }
+      level.set(part, entry)
+    }
+    level = entry.members ?? new Map()
+  }
+  membersOf(declaration.body.body, level)
 }
 
 function collectNames(program: Program): FileNames {
@@ -277,45 +540,72 @@ function collectNames(program: Program): FileNames {
       }
     }
   }
-  const locals = new Map<string, ImportedDeclaration>()
-  const note = (name: string, kind: ImportedDeclaration): void => {
-    const known = locals.get(name)
-    // An enum or alias can't merge into a class or interface, so it decides.
-    if (known === undefined || kind === 'enum' || kind === 'alias') locals.set(name, kind)
-  }
+  const notes = newDeclarationNotes()
+  const namespaces: Members = new Map()
+  const typeParameters = new Set<string>()
   walk(program, {
     enter(node) {
-      switch (node.type) {
-        case 'ClassDeclaration':
-          if (node.id !== null) note(node.id.name, 'class')
-          break
-        case 'TSInterfaceDeclaration':
-          note(node.id.name, 'interface')
-          break
-        case 'TSEnumDeclaration':
-          note(node.id.name, 'enum')
-          break
-        case 'TSTypeAliasDeclaration':
-          note(node.id.name, 'alias')
-          break
-        default:
-      }
+      noteDeclaration(notes, node)
+      if (node.type === 'TSTypeParameter') typeParameters.add(node.name.name)
     },
   })
-  return { imports, locals }
+  for (const statement of program.body) {
+    const declaration = declarationOf(statement)
+    if (declaration?.type === 'TSModuleDeclaration') namespaceInto(declaration, namespaces)
+  }
+  return { imports, locals: settledKinds(notes), namespaces, typeParameters }
 }
 
-function leftmost(name: Node): string | null {
-  if (name.type === 'Identifier') return name.name
-  if (name.type === 'TSQualifiedName') return leftmost(name.left)
+/** The names of a type reference, left to right, or `null` for a form with no plain name. */
+function namePath(name: Node): string[] | null {
+  if (name.type === 'Identifier') return [name.name]
+  if (name.type === 'TSQualifiedName') {
+    const left = namePath(name.left)
+    return left === null ? null : [...left, name.right.name]
+  }
   return null
 }
 
-function rightmost(name: Node): string | null {
-  if (name.type === 'Identifier') return name.name
-  if (name.type === 'TSQualifiedName') return name.right.name
-  return null
-}
+// The global constructors (and the aliases of them) whose metadata TypeScript and Oxc both read as
+// the same name, or as `Object`, whatever else the program declares.
+const NATIVE_TYPES: ReadonlySet<string> = new Set([
+  'String',
+  'Number',
+  'Boolean',
+  'Object',
+  'Array',
+  'ReadonlyArray',
+  'Promise',
+  'Date',
+  'Map',
+  'Set',
+  'WeakMap',
+  'WeakSet',
+  'Function',
+  'Symbol',
+  'BigInt',
+  'Error',
+  'RegExp',
+  'ArrayBuffer',
+  'DataView',
+  'Int8Array',
+  'Uint8Array',
+  'Uint8ClampedArray',
+  'Int16Array',
+  'Uint16Array',
+  'Int32Array',
+  'Uint32Array',
+  'Float32Array',
+  'Float64Array',
+  'BigInt64Array',
+  'BigUint64Array',
+  'Record',
+  'Partial',
+  'Required',
+  'Readonly',
+  'Pick',
+  'Omit',
+])
 
 /** Why Oxc's metadata for `type` may differ from TypeScript's, or `null` when it can't. */
 function metadataProblem(type: TSType, names: FileNames, probe: GuardProbe): string | null {
@@ -339,25 +629,65 @@ function metadataProblem(type: TSType, names: FileNames, probe: GuardProbe): str
       return null
     }
     case 'TSTypeReference': {
-      const first = leftmost(type.typeName)
-      if (first === null) return null
+      const parts = namePath(type.typeName)
+      const first = parts?.[0]
+      if (parts === null || first === undefined) return null
       const imported = names.imports.get(first)
       if (imported !== undefined) {
-        if (imported.typeOnly || !isRelative(imported.specifier)) return null
-        const name =
-          type.typeName.type === 'Identifier' ? imported.imported : rightmost(type.typeName)
+        const project = isRelative(imported.specifier) || probe.project(imported.specifier)
+        if (!project) return null
+        const name = parts.length === 1 ? imported.imported : (parts.at(-1) ?? null)
         if (name === null) return null
-        return importedProblem(first, probe.classify(imported.specifier, name), imported.specifier)
+        return importedProblem(
+          first,
+          probe.classify(imported.specifier, name),
+          imported.specifier,
+          imported.typeOnly,
+        )
       }
-      if (type.typeName.type !== 'Identifier') return null
+      if (parts.length > 1) return qualifiedProblem(parts, names)
       const local = names.locals.get(first)
-      if (local === 'enum' || local === 'alias') {
-        return `${first} is ${local === 'enum' ? 'an enum' : 'a type alias'}, which Oxc serializes as Object`
+      if (local !== undefined) {
+        return local === 'class' || local === 'interface'
+          ? null
+          : `${first} is ${describeKind(local)}, which Oxc serializes as Object`
       }
-      return null
+      if (names.typeParameters.has(first) || NATIVE_TYPES.has(first)) return null
+      return `${first} is neither declared in the file nor imported, so what it names is not known`
     }
     default:
       return null
+  }
+}
+
+/** `Ns.Color`: read through the file's own namespaces, else a problem. */
+function qualifiedProblem(parts: readonly string[], names: FileNames): string | null {
+  let level: Members | null = names.namespaces
+  let found: { kind: ImportedDeclaration | null; members: Members | null } | undefined
+  for (const part of parts) {
+    found = level?.get(part)
+    if (found === undefined) {
+      return `${parts.join('.')} is not a namespace member declared in the file`
+    }
+    level = found.members
+  }
+  const kind = found?.kind ?? null
+  return kind === 'class' || kind === 'interface'
+    ? null
+    : `${parts.join('.')} is ${kind === null ? 'not a class or interface' : describeKind(kind)}`
+}
+
+function describeKind(kind: ImportedDeclaration): string {
+  switch (kind) {
+    case 'enum':
+    case 'const-enum':
+      return 'an enum'
+    case 'alias':
+      return 'a type alias'
+    case 'unknown':
+      return 'not known'
+    default:
+      return `a ${kind}`
   }
 }
 
@@ -378,11 +708,12 @@ function importedProblem(
   local: string,
   kind: ImportedDeclaration,
   specifier: string,
+  typeOnly: boolean,
 ): string | null {
-  if (kind === 'class' || kind === 'interface') return null
-  const what =
-    kind === 'unknown' ? 'cannot be read' : `is ${kind === 'enum' ? 'an enum' : 'a type alias'}`
-  return `${local} from ${specifier} ${what}, so its decorator metadata cannot be known`
+  // A value import of a class carries the class; a type-only import of one is `Function` in tsc.
+  if (kind === 'interface' || (kind === 'class' && !typeOnly)) return null
+  const what = kind === 'unknown' ? 'cannot be read' : `is ${describeKind(kind)}`
+  return `${local} from ${specifier} ${what}${typeOnly ? ' (a type-only import)' : ''}, so its decorator metadata cannot be known`
 }
 
 function annotationOf(param: ParamPattern): TSType | null {
@@ -496,14 +827,20 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
   }
   const namespaces = namespaceGuard(program)
   if (!namespaces.ok) return namespaces
-  const constEnums = declareConstEnumNames(program.body)
-  for (const name of valueUses(program, constEnums)) {
+  const ambient = ambientConstEnums(program.body)
+  for (const name of valueUses(program, ambient.names)) {
     return trip(
       'declare-const-enum',
       `the ambient const enum ${name} is used as a value, which TypeScript inlines and Oxc leaves`,
     )
   }
+  const constEnumImport = constEnumImportGuard(program, emit, probe, ambient)
+  if (!constEnumImport.ok) return constEnumImport
   const declarationOnly = declarationOnlyGuard(program, probe)
   if (!declarationOnly.ok) return declarationOnly
+  if (decorated) {
+    const order = decoratorOrderGuard(program)
+    if (!order.ok) return order
+  }
   return legacy && emit.emitDecoratorMetadata === true ? metadataGuard(program, probe) : PASS
 }

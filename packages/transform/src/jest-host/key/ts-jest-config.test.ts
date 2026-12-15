@@ -242,3 +242,39 @@ describe('ts-jest key: the import closure declines what it cannot place', () => 
     expect(declinedWith(setup.spec)).toContain('customConditions')
   })
 })
+
+describe('ts-jest key: deprecated option names', () => {
+  // utils/backports.js rewrites each into its current option before the config-set reads it, so the
+  // recipe, which reads the options as they are, can't say what ts-jest would do: it declines.
+  const globalsOf = (ts: Record<string, unknown>): Record<string, never> =>
+    ({ globals: { 'ts-jest': ts } }) as never
+
+  for (const name of [
+    'tsConfig',
+    'tsConfigFile',
+    'useBabelrc',
+    'skipBabel',
+    'typeCheck',
+    'enableTsDiagnostics',
+  ]) {
+    test(`globals['ts-jest'].${name} declines`, () => {
+      const { spec } = project()
+      expect(declinedWith({ ...spec, config: globalsOf({ [name]: true }) })).toContain(name)
+    })
+  }
+
+  test('globals.__TS_CONFIG__ and globals.__TRANSFORM_HTML__ decline', () => {
+    const { spec } = project()
+    expect(declinedWith({ ...spec, config: { globals: { __TS_CONFIG__: {} } } })).toContain(
+      '__TS_CONFIG__',
+    )
+    expect(declinedWith({ ...spec, config: { globals: { __TRANSFORM_HTML__: true } } })).toContain(
+      '__TRANSFORM_HTML__',
+    )
+  })
+
+  test('the same names among the rule options are not rewritten, so they do not decline', () => {
+    const { spec } = project()
+    expect(declinedWith({ ...spec, options: { tsConfig: 'x.json', skipBabel: true } })).toBeNull()
+  })
+})

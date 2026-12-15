@@ -15,12 +15,16 @@ interface World {
   readonly declarations?: Readonly<Record<string, ImportedDeclaration>>
   /** Relative specifiers with only a declaration file. */
   readonly declarationOnly?: readonly string[]
+  /** Bare specifiers a tsconfig `paths` pattern makes project files. */
+  readonly project?: readonly string[]
 }
 
 function check(source: string, emit: EmitOptions = {}, world: World = {}): GuardResult {
   const probe: GuardProbe = {
     classify: (specifier, name) => world.declarations?.[`${specifier}:${name}`] ?? 'unknown',
     declarationOnly: (specifier) => world.declarationOnly?.includes(specifier) ?? false,
+    project: (specifier) =>
+      specifier.startsWith('.') || (world.project?.includes(specifier) ?? false),
   }
   const { program } = parseSync('a.ts', source, { lang: 'ts', sourceType: 'module' })
   return standInGuards(program, emit, probe)
@@ -190,6 +194,7 @@ describe('G8 imports from a declaration file', () => {
       {},
       {
         classify: () => 'unknown',
+        project: () => false,
         declarationOnly(specifier) {
           asked.push(specifier)
           return false
@@ -305,9 +310,22 @@ describe('G5 decorator metadata over a type Oxc must guess', () => {
     trips(check(property('ns.En', 'import * as ns from "./k"'), METADATA, world), 'metadata')
   })
 
-  test('a type-only import and a package import stay native', () => {
-    expect(check(property('En', 'import type { En } from "./k"'), METADATA, world).ok).toBe(true)
-    expect(check(property('En', 'import { type En } from "./k"'), METADATA, world).ok).toBe(true)
+  test('a type-only import of a relative module is read like a value import; only an interface is safe', () => {
+    trips(check(property('En', 'import type { En } from "./k"'), METADATA, world), 'metadata')
+    trips(check(property('En', 'import { type En } from "./k"'), METADATA, world), 'metadata')
+    // A class imported only as a type is `Function` in tsc, and Oxc has no value to name.
+    trips(check(property('Klass', 'import type { Klass } from "./k"'), METADATA, world), 'metadata')
+    trips(check(property('Klass', 'import { type Klass } from "./k"'), METADATA, world), 'metadata')
+    expect(check(property('Iface', 'import type { Iface } from "./k"'), METADATA, world).ok).toBe(
+      true,
+    )
+    expect(check(property('Iface', 'import { type Iface } from "./k"'), METADATA, world).ok).toBe(
+      true,
+    )
+  })
+
+  test('a package import stays native', () => {
+    expect(check(property('Dep', 'import type { Dep } from "pkg"'), METADATA, world).ok).toBe(true)
     expect(check(property('Dep', 'import { Dep } from "pkg"'), METADATA, world).ok).toBe(true)
     expect(check(property('ns.Dep', 'import * as ns from "pkg"'), METADATA, world).ok).toBe(true)
   })
@@ -348,6 +366,170 @@ describe('G5 decorator metadata over a type Oxc must guess', () => {
     expect(check(`enum E { A }\n${property('E')}`, LEGACY).ok).toBe(true)
     const off = { experimentalDecorators: true, emitDecoratorMetadata: false }
     expect(check(`enum E { A }\n${property('E')}`, off).ok).toBe(true)
+  })
+})
+
+describe('G5 qualified names, unresolved names and paths', () => {
+  const property = (type: string, before = ''): string =>
+    `${before}\nexport class A { @d x!: ${type} }`
+
+  test('a name through a local namespace is read by what it is there', () => {
+    const decls =
+      'namespace Ns { export enum Color { Red } export class K {} export interface I {} }'
+    trips(check(property('Ns.Color', decls), METADATA), 'metadata')
+    expect(check(property('Ns.K', decls), METADATA).ok).toBe(true)
+    expect(check(property('Ns.I', decls), METADATA).ok).toBe(true)
+    trips(check(property('Ns.Missing', decls), METADATA), 'metadata')
+    trips(check(property('Other.Color', decls), METADATA), 'metadata')
+  })
+
+  test('nested and dotted namespaces are read, and merged blocks are one', () => {
+    const nested = 'namespace A { export namespace B { export enum E { X } } }'
+    trips(check(property('A.B.E', nested), METADATA), 'metadata')
+    const dotted = 'namespace A.B { export class K {} }'
+    expect(check(property('A.B.K', dotted), METADATA).ok).toBe(true)
+    const merged = 'declare namespace A { class K {} }\ndeclare namespace A { enum E { X } }'
+    expect(check(property('A.K', merged), METADATA).ok).toBe(true)
+    trips(check(property('A.E', merged), METADATA), 'metadata')
+  })
+
+  test('a bare name that is neither declared nor imported goes to ts-jest, a built-in or a type parameter does not', () => {
+    trips(check(property('Elsewhere'), METADATA), 'metadata')
+    trips(check(property('Window'), METADATA), 'metadata')
+    expect(check(property('Date'), METADATA).ok).toBe(true)
+    expect(check(property('Promise<number>'), METADATA).ok).toBe(true)
+    expect(check('export class A<T> { @d x!: T }', METADATA).ok).toBe(true)
+  })
+
+  test('a bare import a tsconfig paths pattern names is a project file, read like a relative one', () => {
+    const world: World = {
+      project: ['@app/k'],
+      declarations: { '@app/k:En': 'enum', '@app/k:Klass': 'class' },
+    }
+    trips(check(property('En', 'import { En } from "@app/k"'), METADATA, world), 'metadata')
+    trips(check(property('Gone', 'import { Gone } from "@app/k"'), METADATA, world), 'metadata')
+    expect(check(property('Klass', 'import { Klass } from "@app/k"'), METADATA, world).ok).toBe(
+      true,
+    )
+    // A real package is not read (DV263).
+    expect(check(property('En', 'import { En } from "@app/other"'), METADATA, world).ok).toBe(true)
+  })
+
+  test('an interface that shares its name with a variable or function is not known', () => {
+    trips(check(property('Foo', 'interface Foo {}\nconst Foo = 1'), METADATA), 'metadata')
+    trips(check(property('Foo', 'interface Foo {}\nfunction Foo() {}'), METADATA), 'metadata')
+    trips(
+      check(property('Foo', 'declare const Foo: number\ninterface Foo {}'), METADATA),
+      'metadata',
+    )
+    expect(check(property('Foo', 'interface Foo {}\nclass Foo {}'), METADATA).ok).toBe(true)
+    expect(check(property('Foo', 'interface Foo {}'), METADATA).ok).toBe(true)
+  })
+})
+
+describe('const enums imported from a project module', () => {
+  const world: World = {
+    declarations: { './consts:E': 'const-enum', './consts:Plain': 'enum', './consts:C': 'class' },
+    project: ['@app/consts'],
+  }
+  const use = 'export const x = E.A'
+
+  test('a value use of a const enum import goes to ts-jest', () => {
+    trips(check(`import { E } from "./consts"\n${use}`, {}, world), 'const-enum-import')
+    trips(
+      check(`import { E as F } from "./consts"\nexport const x = F.A`, {}, world),
+      'const-enum-import',
+    )
+    trips(
+      check(`import * as ns from "./consts"\nexport const x = ns.E.A`, {}, world),
+      'const-enum-import',
+    )
+    trips(
+      check(
+        `import { E } from "@app/consts"\n${use}`,
+        {},
+        { ...world, declarations: { '@app/consts:E': 'const-enum' } },
+      ),
+      'const-enum-import',
+    )
+  })
+
+  test('preserveConstEnums and isolatedModules keep the enum object, so they do not trip', () => {
+    const source = `import { E } from "./consts"\n${use}`
+    expect(check(source, { preserveConstEnums: true }, world).ok).toBe(true)
+    expect(check(source, { isolatedModules: true }, world).ok).toBe(true)
+  })
+
+  test('a type use, a plain enum, a class and a package are none', () => {
+    expect(check('import { E } from "./consts"\nexport let x: E', {}, world).ok).toBe(true)
+    expect(check('import type { E } from "./consts"\nexport let x: E', {}, world).ok).toBe(true)
+    expect(check('import { Plain } from "./consts"\nexport const x = Plain.A', {}, world).ok).toBe(
+      true,
+    )
+    expect(check('import { C } from "./consts"\nexport const x = new C()', {}, world).ok).toBe(true)
+    expect(check(`import { E } from "pkg"\n${use}`, {}, world).ok).toBe(true)
+    expect(
+      check(
+        `import { E } from "./consts"\nexport function f(E: { A: number }) { return E.A }`,
+        {},
+        world,
+      ).ok,
+    ).toBe(true)
+  })
+})
+
+describe('G7 const enums in ambient module bodies', () => {
+  test('declare global holds enums read by their own name', () => {
+    trips(
+      check('declare global { const enum E { A = 1 } }\nexport const x = E.A'),
+      'declare-const-enum',
+    )
+    expect(check('declare global { const enum E { A = 1 } }\nexport let x: E').ok).toBe(true)
+  })
+
+  test('declare namespace holds enums read through the namespace name', () => {
+    trips(
+      check('declare namespace N { const enum E { A = 1 } }\nexport const x = N.E.A'),
+      'declare-const-enum',
+    )
+    trips(
+      check(
+        'declare namespace N { namespace M { const enum E { A = 1 } } }\nexport const x = N.M.E.A',
+      ),
+      'declare-const-enum',
+    )
+    trips(
+      check('namespace N { export declare const enum E { A = 1 } }\nexport const x = N.E.A'),
+      'declare-const-enum',
+    )
+    expect(check('declare namespace N { enum E { A } }\nexport const x = N.E.A').ok).toBe(true)
+    expect(check('declare namespace N { const enum E { A = 1 } }\nexport let x: N.E').ok).toBe(true)
+  })
+
+  test("declare module 'x' holds enums read through an import of x", () => {
+    const ambient = "declare module 'x' { export const enum E { A = 1 } }\n"
+    trips(check(`${ambient}import { E } from 'x'\nexport const y = E.A`), 'const-enum-import')
+    expect(check(`${ambient}import { E } from 'x'\nexport let y: E`).ok).toBe(true)
+    expect(check(`${ambient}import { E } from 'y'\nexport const y = E.A`).ok).toBe(true)
+  })
+})
+
+describe('decorated members in tsc order', () => {
+  test('a decorated static member before a decorated instance member goes to ts-jest', () => {
+    trips(check('class A { @d static s() {} @d m() {} }', LEGACY), 'decorator-order')
+    trips(check('class A { @d static s = 1; @d x = 2 }', LEGACY), 'decorator-order')
+    trips(check('class A { @d static s() {} m(@d p: number) {} }', LEGACY), 'decorator-order')
+    trips(
+      check('const B = class { @d static s() {} @d get g() { return 1 } }', LEGACY),
+      'decorator-order',
+    )
+  })
+
+  test('instance first, one kind alone and undecorated members are none', () => {
+    expect(check('class A { @d m() {} @d static s() {} }', LEGACY).ok).toBe(true)
+    expect(check('class A { @d static s() {} @d static t() {} }', LEGACY).ok).toBe(true)
+    expect(check('class A { @d static s() {} m() {} }', LEGACY).ok).toBe(true)
+    expect(check('class A { static s() {} @d m() {} }', LEGACY).ok).toBe(true)
   })
 })
 

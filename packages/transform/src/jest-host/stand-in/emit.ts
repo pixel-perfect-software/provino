@@ -1,43 +1,35 @@
-// The tsconfig-to-Oxc mapping for a ts-jest rule Provino runs itself. It differs from the general
-// path's (`pipeline.ts`) where ts-jest does: an unset `target` is ES2015 (ts-jest's
-// `config-set.js` L432-433), so fields are assigned, and the classic and automatic JSX runtimes
-// add no development helpers unless `react-jsxdev` asks (tsc adds no `__source`/`__self`).
+// The tsconfig-to-Oxc mapping for a ts-jest rule Provino runs itself, over the builder the general
+// path uses (`internal/oxc-options.ts`). It differs where ts-jest does: an unset `target` is ES2015
+// (ts-jest's `config-set.js` L432-433), so fields are assigned, the classic and automatic JSX
+// runtimes add no development helpers unless `react-jsxdev` asks (tsc adds no `__source` or
+// `__self`), and `strictNullChecks` is always set, because Oxc's own default (on) is not tsc's.
 import type { TransformOptions } from 'oxc-transform'
+import {
+  definesClassFields,
+  jsxFromEmit,
+  type OxcRoute,
+  oxcEmitOptions,
+} from '../../internal/oxc-options.ts'
 import type { EmitOptions } from '../../internal/tsconfig.ts'
 
 /** The language and source type the pipeline routed a file to. */
-export interface StandInRoute {
-  readonly lang: NonNullable<TransformOptions['lang']>
-  readonly sourceType: NonNullable<TransformOptions['sourceType']>
-}
+export type StandInRoute = OxcRoute
 
-// Targets before ES2022, where TypeScript's `useDefineForClassFields` defaults to false (ES6 is ES2015).
-const PRE_ES2022 = /^es(?:3|5|6|201[5-9]|202[01])$/i
+/** Whether ts-jest's compile defines class fields: the option, else by `target`, unset meaning ES2015. */
+export function standInDefinesFields(emit: EmitOptions): boolean {
+  return definesClassFields(emit, false)
+}
 
 /**
- * TypeScript's `useDefineForClassFields` as ts-jest runs it: the option, else by `target`, which
- * ts-jest sets to ES2015 when the config has none, so unset means assigned.
+ * Whether TypeScript's CommonJS emit starts `filename` with `"use strict"`: under `alwaysStrict`,
+ * and for a file it reads as a module whatever its syntax (`.cts` always, every
+ * non-declaration file under `moduleDetection: force`).
  */
-export function standInDefinesFields(emit: EmitOptions): boolean {
-  if (emit.useDefineForClassFields !== undefined) return emit.useDefineForClassFields
-  return emit.target !== undefined && !PRE_ES2022.test(emit.target)
-}
-
-function jsxOptions(emit: EmitOptions): NonNullable<TransformOptions['jsx']> {
-  const kind = emit.jsx?.toLowerCase()
-  if (kind === 'react') {
-    return {
-      runtime: 'classic',
-      development: false,
-      ...(emit.jsxFactory === undefined ? {} : { pragma: emit.jsxFactory }),
-      ...(emit.jsxFragmentFactory === undefined ? {} : { pragmaFrag: emit.jsxFragmentFactory }),
-    }
-  }
-  return {
-    runtime: 'automatic',
-    development: kind === 'react-jsxdev',
-    ...(emit.jsxImportSource === undefined ? {} : { importSource: emit.jsxImportSource }),
-  }
+export function standInEmitsStrict(
+  standIn: { readonly alwaysStrict: boolean; readonly moduleDetectionForce: boolean },
+  filename: string,
+): boolean {
+  return standIn.alwaysStrict || standIn.moduleDetectionForce || filename.endsWith('.cts')
 }
 
 /**
@@ -45,31 +37,19 @@ function jsxOptions(emit: EmitOptions): NonNullable<TransformOptions['jsx']> {
  * is read only for the class-field default. `module`, `paths`, `esModuleInterop`, `importHelpers`,
  * source-map options and strictness flags change no emit here (the plan documents each), and
  * `optimizeConstEnums` stays off, so a `const enum` is a runtime object other files can import.
+ * `strictNullChecks` is the option, else `strict`, else off (the plan resolves it per TypeScript
+ * version before it gets here).
  */
 export function standInOxcOptions(route: StandInRoute, emit: EmitOptions): TransformOptions {
-  const define = standInDefinesFields(emit)
-  return {
-    lang: route.lang,
-    sourceType: route.sourceType,
-    target: 'esnext',
-    sourcemap: true,
-    jsx: jsxOptions(emit),
-    typescript: {
-      onlyRemoveTypeImports:
-        emit.verbatimModuleSyntax === true || emit.preserveValueImports === true,
-      ...(define ? {} : { removeClassFieldsWithoutInitializer: true }),
-    },
-    ...(define ? {} : { assumptions: { setPublicClassFields: true } }),
-    ...(emit.experimentalDecorators === true
-      ? {
-          decorator: {
-            legacy: true,
-            emitDecoratorMetadata: emit.emitDecoratorMetadata === true,
-            ...(emit.strictNullChecks === undefined
-              ? {}
-              : { strictNullChecks: emit.strictNullChecks }),
-          },
-        }
-      : {}),
-  }
+  return oxcEmitOptions({
+    route,
+    emit,
+    jsx: jsxFromEmit(emit, {
+      classic: false,
+      automatic: emit.jsx?.toLowerCase() === 'react-jsxdev',
+    }),
+    onlyRemoveTypeImports: emit.verbatimModuleSyntax === true || emit.preserveValueImports === true,
+    defineFields: standInDefinesFields(emit),
+    strictNullChecks: emit.strictNullChecks ?? emit.strict === true,
+  })
 }

@@ -11,6 +11,8 @@ export interface EmitOptions {
   readonly jsxImportSource?: string
   readonly jsxFactory?: string
   readonly jsxFragmentFactory?: string
+  readonly reactNamespace?: string
+  readonly moduleDetection?: string
   readonly experimentalDecorators?: boolean
   readonly emitDecoratorMetadata?: boolean
   readonly verbatimModuleSyntax?: boolean
@@ -22,6 +24,8 @@ export interface EmitOptions {
   readonly strict?: boolean
   readonly strictNullChecks?: boolean
   readonly preserveValueImports?: boolean
+  readonly preserveConstEnums?: boolean
+  readonly isolatedModules?: boolean
   readonly importsNotUsedAsValues?: string
 }
 
@@ -30,6 +34,8 @@ const KEYS: readonly (keyof EmitOptions)[] = [
   'jsxImportSource',
   'jsxFactory',
   'jsxFragmentFactory',
+  'reactNamespace',
+  'moduleDetection',
   'experimentalDecorators',
   'emitDecoratorMetadata',
   'verbatimModuleSyntax',
@@ -41,6 +47,8 @@ const KEYS: readonly (keyof EmitOptions)[] = [
   'strict',
   'strictNullChecks',
   'preserveValueImports',
+  'preserveConstEnums',
+  'isolatedModules',
   'importsNotUsedAsValues',
 ]
 

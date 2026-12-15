@@ -21,16 +21,16 @@ import { ignoreRegExp } from '../ignore-patterns.ts'
 import { toSourceMapV3 } from '../internal/maps.ts'
 import type { EmitOptions } from '../internal/tsconfig.ts'
 import { createKeyContext, type Declined, isDeclined } from './key/context.ts'
-import { createImportGraph, IMPORT_SCANNER_VERSION } from './key/import-graph.ts'
+import { IMPORT_SCANNER_VERSION } from './key/import-graph.ts'
 import { configCwd, type KeyBase, recipeKey, rootDirOf } from './key/recipe.ts'
 import { type Recognised, recognize } from './key/recognize.ts'
 import { invalidTransformer, isRecord, loadRule, loadRuleSync, locationOf } from './load.ts'
 import {
   createGuardProbe,
-  type GuardProbe,
   planTsJestStandIn,
   readTsJestMode,
   type StandInPlan,
+  type StandInProbe,
   type StandInRule,
 } from './stand-in/index.ts'
 
@@ -120,15 +120,12 @@ export interface StandIn {
   readonly allowJs: boolean
   /** Whether a script file starts with `"use strict"`. */
   readonly alwaysStrict: boolean
+  /** Whether `moduleDetection` is `force`, so every non-declaration file is a module. */
+  readonly moduleDetectionForce: boolean
   /** A hash of every input the plan read; part of a file's key. */
   readonly digest: string
   /** The guards' reads across files, for `filename`. */
-  probe(filename: string): GuardProbe
-  /**
-   * A digest of `filename`'s import closure (its text is `source`), or `null` when it can't be
-   * decided. Part of the key of a file whose decorator metadata reads imported declarations.
-   */
-  closure(filename: string, source: string): string | null
+  probe(filename: string): StandInProbe
 }
 
 /**
@@ -314,18 +311,13 @@ export async function createJestHost(
   }
 
   function makeStandIn(plan: StandInRule): StandIn {
-    let graph: ReturnType<typeof createImportGraph> | null = null
     return {
       emit: plan.emit,
       allowJs: plan.allowJs,
       alwaysStrict: plan.alwaysStrict,
+      moduleDetectionForce: plan.moduleDetectionForce,
       digest: plan.digest,
-      probe: (filename) => createGuardProbe(ctx, filename),
-      closure(filename, source) {
-        graph ??= createImportGraph({ ctx, store: importStore, tsconfig: plan.tsconfig })
-        const digest = graph.digest(filename, source)
-        return isDeclined(digest) ? null : digest
-      },
+      probe: (filename) => createGuardProbe(ctx, filename, plan.tsconfig),
     }
   }
 

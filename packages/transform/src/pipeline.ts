@@ -25,6 +25,7 @@ import { inlineHelpers } from './helpers/inline.ts'
 import { hoistMocks } from './hoist/index.ts'
 import { formatOf, moduleFacts } from './internal/imports.ts'
 import { composeMaps, toSourceMapV3 } from './internal/maps.ts'
+import { definesClassFields, jsxFromEmit, oxcEmitOptions } from './internal/oxc-options.ts'
 import { dependencyVersionOf, versionAt } from './internal/package-version.ts'
 import { parseSync } from './internal/parse-sync.ts'
 import { positionOf } from './internal/position.ts'
@@ -37,6 +38,7 @@ import {
 import type { HostedSource, JestHost, StandIn } from './jest-host/index.ts'
 import {
   standInDefinesFields,
+  standInEmitsStrict,
   standInGuards,
   standInOxcOptions,
 } from './jest-host/stand-in/index.ts'
@@ -161,14 +163,6 @@ function ownVersion(): string {
   return versionAt(fileURLToPath(new URL('../package.json', import.meta.url)))
 }
 
-const PRE_ES2022 = /^es(?:3|5|201[5-9]|202[01])$/i
-
-/** TypeScript's `useDefineForClassFields`: its default follows `target` (TS 6+ defaults to the latest). */
-function useDefineForClassFields(emit: EmitOptions): boolean {
-  if (emit.useDefineForClassFields !== undefined) return emit.useDefineForClassFields
-  return emit.target === undefined || !PRE_ES2022.test(emit.target)
-}
-
 function jsxOptions(emit: EmitOptions, override: PipelineJsxOptions | undefined): JsxOptions {
   if (override !== undefined) {
     return {
@@ -177,19 +171,7 @@ function jsxOptions(emit: EmitOptions, override: PipelineJsxOptions | undefined)
       ...(override.importSource === undefined ? {} : { importSource: override.importSource }),
     }
   }
-  if (emit.jsx?.toLowerCase() === 'react') {
-    return {
-      runtime: 'classic',
-      development: true,
-      ...(emit.jsxFactory === undefined ? {} : { pragma: emit.jsxFactory }),
-      ...(emit.jsxFragmentFactory === undefined ? {} : { pragmaFrag: emit.jsxFragmentFactory }),
-    }
-  }
-  return {
-    runtime: 'automatic',
-    development: true,
-    ...(emit.jsxImportSource === undefined ? {} : { importSource: emit.jsxImportSource }),
-  }
+  return jsxFromEmit(emit, { classic: true, automatic: true })
 }
 
 function diagnostic(source: string, error: OxcError): TransformDiagnostic {
@@ -242,23 +224,15 @@ export const createPipeline: CreatePipeline = (options) => {
   }
 
   function oxcOptions(found: Route, emit: EmitOptions): TransformOptions {
-    const define = useDefineForClassFields(emit)
     return {
-      lang: found.lang,
-      sourceType: found.sourceType,
-      target: 'esnext',
-      sourcemap: true,
-      jsx: jsxOptions(emit, options.jsx),
-      typescript: {
+      ...oxcEmitOptions({
+        route: found,
+        emit,
+        jsx: jsxOptions(emit, options.jsx),
         onlyRemoveTypeImports: emit.verbatimModuleSyntax === true,
-        ...(define ? {} : { removeClassFieldsWithoutInitializer: true }),
-      },
-      ...(define ? {} : { assumptions: { setPublicClassFields: true } }),
-      ...(emit.experimentalDecorators === true
-        ? {
-            decorator: { legacy: true, emitDecoratorMetadata: emit.emitDecoratorMetadata === true },
-          }
-        : {}),
+        defineFields: definesClassFields(emit, true),
+        strictNullChecks: undefined,
+      }),
       ...(options.define === undefined ? {} : { define: { ...options.define } }),
     }
   }
@@ -589,10 +563,10 @@ export const createPipeline: CreatePipeline = (options) => {
     }
     const { emit } = standIn
     const { oxc, text: oxcText } = standInOxc(found, standIn)
-    // A file whose decorator metadata reads imported declarations depends on what they declare.
-    const reads = emit.experimentalDecorators === true && emit.emitDecoratorMetadata === true
-    const closure = reads ? standIn.closure(filename, source) : '-'
-    if (closure === null) return null
+    // The guards read what the file's imports declare and whether they resolve to a file at all, so
+    // a key that ignored those would keep a verdict after a file appeared, went or changed kind.
+    const probe = standIn.probe(filename)
+    const probeReads = probe.reads(source)
     const blankMode = found.lang === 'ts' && options.define === undefined && request.instrument
     const key = hashParts([
       fingerprint,
@@ -603,7 +577,7 @@ export const createPipeline: CreatePipeline = (options) => {
       standInHoist?.id ?? 'none',
       oxcText,
       standIn.digest,
-      closure,
+      probeReads,
       blankMode ? 'blank' : 'oxc',
       source,
     ])
@@ -622,7 +596,7 @@ export const createPipeline: CreatePipeline = (options) => {
     if (parsed.errors.some((error) => String(error.severity) === 'Error')) {
       return back('the file does not parse')
     }
-    const verdict = standInGuards(parsed.program, emit, standIn.probe(filename))
+    const verdict = standInGuards(parsed.program, emit, probe)
     if (!verdict.ok) return back(`${verdict.guard}: ${verdict.reason}`)
 
     let code = source
@@ -664,10 +638,11 @@ export const createPipeline: CreatePipeline = (options) => {
     )
     const format =
       found.sourceType === 'commonjs' ? 'cjs' : formatOf(facts, /\.m[jt]s$/.test(filename))
-    // tsc's `alwaysStrict` writes the directive into a script; a module is strict already. It sits
+    // tsc writes the directive into a script under `alwaysStrict` and into a file it reads as a
+    // module (`.cts`, or any file under `moduleDetection: force`); our module form is strict already. It sits
     // on the first line with no break, so every line stays where it was.
     if (
-      standIn.alwaysStrict &&
+      standInEmitsStrict(standIn, filename) &&
       format !== 'esm' &&
       !code.startsWith('#!') &&
       !/^\s*(['"])use strict\1/.test(code)
@@ -756,7 +731,7 @@ export const createPipeline: CreatePipeline = (options) => {
       ? blankTypeScript(filename, source, {
           onlyRemoveTypeImports: config.emit.verbatimModuleSyntax === true,
           legacyDecorators: config.emit.experimentalDecorators === true,
-          defineClassFields: useDefineForClassFields(config.emit),
+          defineClassFields: definesClassFields(config.emit, true),
           sourceType: found.sourceType === 'commonjs' ? 'commonjs' : 'module',
         })
       : null

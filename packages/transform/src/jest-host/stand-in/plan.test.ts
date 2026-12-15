@@ -214,7 +214,7 @@ describe('what a stand-in plan holds', () => {
     keeps({ options: { stringifyContentPathRegex: { source: 'x' } } }, /stringifyContentPathRegex/)
   })
 
-  test('useESM, isolatedModules, diagnostics and tsconfig include and types change nothing', () => {
+  test('useESM, diagnostics and tsconfig include and types change nothing, and isolatedModules is read for const enums only', () => {
     const plain = standIn()
     const tsconfig = JSON.stringify({
       compilerOptions: { esModuleInterop: true, isolatedModules: true, types: ['node'] },
@@ -224,7 +224,7 @@ describe('what a stand-in plan holds', () => {
       files: { 'tsconfig.json': tsconfig },
       options: { useESM: true, isolatedModules: true, diagnostics: { ignoreCodes: [1] } },
     })
-    expect(noisy.emit).toEqual(plain.emit)
+    expect(noisy.emit).toEqual({ ...plain.emit, isolatedModules: true })
     expect(noisy.allowJs).toBe(plain.allowJs)
     expect(noisy.alwaysStrict).toBe(plain.alwaysStrict)
   })
@@ -325,5 +325,66 @@ describe('what a stand-in plan holds', () => {
     expect(digest({ files: { 'tsconfig.json': strict } })).not.toBe(base)
     expect(digest({ options: { tsconfig: { jsx: 'react' } } })).not.toBe(base)
     expect(digest({ tsVersion: '6.0.3' })).not.toBe(digest({ tsVersion: '5.9.3' }))
+  })
+})
+
+describe('deprecated option names', () => {
+  const names: [string, JsonValue][] = [
+    ['tsConfig', '<rootDir>/tsconfig.json'],
+    ['tsConfigFile', '<rootDir>/tsconfig.json'],
+    ['useBabelrc', false],
+    ['skipBabel', true],
+    ['typeCheck', true],
+    ['enableTsDiagnostics', false],
+  ]
+  for (const [name, value] of names) {
+    test(`globals['ts-jest'].${name} keeps ts-jest, which rewrites it before it reads the options`, () => {
+      keeps(
+        { config: { globals: { 'ts-jest': { [name]: value } } } },
+        /globals\.ts-jest\..*deprecated/,
+      )
+    })
+  }
+
+  test('globals.__TS_CONFIG__ and globals.__TRANSFORM_HTML__ keep ts-jest', () => {
+    keeps({ config: { globals: { __TS_CONFIG__: { target: 'es5' } } } }, /__TS_CONFIG__/)
+    keeps({ config: { globals: { __TRANSFORM_HTML__: true } } }, /__TRANSFORM_HTML__/)
+  })
+
+  test('the same names among the rule options are ignored by ts-jest, so they change nothing', () => {
+    expect(standIn({ options: { tsConfig: 'nope.json', useBabelrc: true } }).kind).toBe('stand-in')
+  })
+})
+
+describe('compiler options read from the compiler version', () => {
+  const tsconfig = (compilerOptions: object): Record<string, string> => ({
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: { esModuleInterop: true, ...compilerOptions },
+    }),
+  })
+
+  test('preserveValueImports counts below TypeScript 5.5 only (TS5102 removed it)', () => {
+    const files = tsconfig({ preserveValueImports: true, isolatedModules: true })
+    expect(standIn({ files, tsVersion: '5.4.5' }).emit.preserveValueImports).toBe(true)
+    for (const tsVersion of ['5.5.0', '5.9.3', '6.0.3']) {
+      expect(standIn({ files, tsVersion }).emit.preserveValueImports).toBeUndefined()
+    }
+  })
+
+  test('moduleDetection force is read, in any case', () => {
+    expect(standIn().moduleDetectionForce).toBe(false)
+    expect(standIn({ files: tsconfig({ moduleDetection: 'force' }) }).moduleDetectionForce).toBe(
+      true,
+    )
+    expect(standIn({ files: tsconfig({ moduleDetection: 'auto' }) }).moduleDetectionForce).toBe(
+      false,
+    )
+  })
+
+  test('reactNamespace and the const enum options reach the emit options', () => {
+    const { emit } = standIn({
+      files: tsconfig({ jsx: 'react', reactNamespace: 'Preact', preserveConstEnums: true }),
+    })
+    expect(emit).toMatchObject({ reactNamespace: 'Preact', preserveConstEnums: true })
   })
 })
