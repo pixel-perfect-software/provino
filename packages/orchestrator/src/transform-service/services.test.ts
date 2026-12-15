@@ -342,7 +342,8 @@ describe('serviceSpecsFor', () => {
   })
 
   it('two setups get a service each, and a project with no file or no transform gets none', () => {
-    const none: SerializedLoaderConfig = { ...loaderOf('t.cjs'), transform: undefined }
+    const { transform: _transform, ...bare } = loaderOf('t.cjs')
+    const none: SerializedLoaderConfig = bare
     const specs = serviceSpecsFor([
       member('a', loaderOf('one.cjs'), ['/p/a.test.js']),
       member('b', loaderOf('two.cjs'), ['/p/b.test.js']),

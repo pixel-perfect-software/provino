@@ -101,14 +101,15 @@ process.on('exit', () => {
   for (const { signal } of attached) signalGone(signal)
 })
 
-// The workers' own coverage pieces, from the module they load them from: the service's filter is
-// theirs, and its record probe has the instrumenter's name their pipelines' fingerprints hold.
+// The workers' own coverage pieces: the service's filter is theirs, and its record probe has the
+// instrumenter's name their pipelines' fingerprints hold. Loaded only for an Istanbul run, so a
+// thread of any other run loads no coverage file.
 let coverage: ProjectTransformServiceOptions['coverage']
 if (init.coverage !== undefined && init.coverage.provider === 'istanbul') {
-  const runtime = await import('@provino/coverage/runtime')
-  const { istanbulInstrumenter } = await runtime.loadInstrumenter()
+  const node = await import('@provino/coverage/node')
+  const { istanbulInstrumenter } = await node.loadInstrumenter()
   coverage = {
-    shouldInstrument: runtime.createCoverageFilter(init.coverage),
+    shouldInstrument: node.createCoverageFilter(init.coverage),
     instrumenter: istanbulInstrumenter({ coverageVariable: '__coverage__' }),
   }
 }

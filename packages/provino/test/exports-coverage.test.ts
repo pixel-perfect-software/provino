@@ -39,11 +39,26 @@ function coverageFiles(): readonly string[] {
 
 const COVERAGE_FILES = coverageFiles()
 
+/**
+ * The coverage files only the transform service's thread loads: its entry imports them with a
+ * dynamic `import()`, and nothing else does. A project with no Jest transformer (a native one)
+ * starts no service, so a native run cannot load them.
+ */
+const SERVICE_ONLY: readonly string[] = (() => {
+  const thread = readFileSync(join(DIST, 'worker', 'transform-service.js'), 'utf8')
+  return COVERAGE_FILES.filter((file) => thread.includes(`import("../${file}")`))
+})()
+
 const project = trackedProjects()
 
+// The project has a Jest transformer, so a run starts the transform service: its thread loads
+// the coverage filter itself (the workers and the coordinator get none), which only a project with
+// a transformer reaches. A native project has no transformer, so it cannot load that one file.
 async function builtProject(): Promise<string> {
   const { dir } = await project({
-    'package.json': '{"type":"module","jest":{"testMatch":["**/*.test.js"]}}\n',
+    'package.json':
+      '{"type":"module","jest":{"testMatch":["**/*.test.js"],"transform":{"\\\\.js$":"<rootDir>/identity.cjs"}}}\n',
+    'identity.cjs': 'module.exports = { process: (code) => ({ code }) }\n',
     'a.test.js': "test('one', () => { expect(1 + 1).toBe(2) })\n",
     'b.test.js': "test('two', () => { expect(2 + 2).toBe(4) })\n",
   })
@@ -100,6 +115,13 @@ const covered = (loads: readonly Load[]): readonly Load[] =>
   loads.filter(([, file]) => COVERAGE_FILES.includes(file))
 
 describe('the built package and coverage (T1.10)', () => {
+  test('the coverage files only the service thread loads are the one the thread imports', () => {
+    assert.deepEqual(
+      SERVICE_ONLY.map((file) => file.replace(/\d*\.js$/, '')),
+      ['node'],
+    )
+  })
+
   test('the coverage files are found in the build', () => {
     assert.ok(COVERAGE_FILES.length > 1, COVERAGE_FILES.join(', '))
     for (const file of COVERAGE_FILES) assert.ok(existsSync(join(DIST, file)), file)
@@ -132,7 +154,7 @@ describe('the built package and coverage (T1.10)', () => {
     assert.deepEqual(covered(without), [])
     const loaded = new Set(covered(await nativeDistLoads(['--coverage'])).map(([, file]) => file))
     assert.deepEqual(
-      COVERAGE_FILES.filter((file) => !loaded.has(file)),
+      COVERAGE_FILES.filter((file) => !SERVICE_ONLY.includes(file) && !loaded.has(file)),
       [],
     )
   })
