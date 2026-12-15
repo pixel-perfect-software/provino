@@ -12,6 +12,7 @@ import {
   envDigest,
   type ProjectTransformClient,
 } from '@provino/loader'
+import { createPortClient, newSignal, routeByService, signalGone } from '@provino/rpc'
 import type {
   SerializedCoverageConfig,
   SerializedLoaderConfig,
@@ -20,7 +21,6 @@ import type {
   TransformServiceRequest,
 } from '@provino/types'
 import type { TransformChannelSource, TransformWorkerChannels } from '../transport/shared.ts'
-import { createBlockingPortClient, newSignal, routeByService, signalGone } from './channel.ts'
 import { type PipeEndpoint, routeTransformPipe } from './pipe-router.ts'
 import type {
   ServiceThreadIn,
@@ -387,7 +387,7 @@ export async function startTransformServices(
           const { port1, port2 } = new ChannelPair()
           const signal = newSignal()
           attach(running, port1, signal)
-          clients.set(running.fingerprint, createBlockingPortClient(port2, signal))
+          clients.set(running.fingerprint, createPortClient({ port: port2, signal }))
         }
         coordinator = routeByService(clients)
       }

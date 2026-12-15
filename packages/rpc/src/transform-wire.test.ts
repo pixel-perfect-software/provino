@@ -1,25 +1,83 @@
-// The worker's blocking clients: the port-and-integer one against a real service thread, the pipe
-// one against stand-in calls (the real descriptor is in transform-service/pipe-router.test.ts).
+// The transform service's wire: frames (a 4-byte big-endian length, then that many bytes of UTF-8
+// JSON), the port client against a real service thread, and the pipe client against stand-in calls
+// (the real descriptor is in orchestrator's transform-service/pipe-router.test.ts).
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { type MessagePort, MessageChannel as ThreadChannel, Worker } from 'node:worker_threads'
 import type { TransformServiceReply, TransformServiceRequest } from '@provino/types'
 import { describe, expect, it } from 'provino'
 import {
-  createChannelSignal,
+  createFrameDecoder,
   createPipeClient,
   createPortClient,
+  encodeFrame,
+  FrameError,
+  newSignal,
   type PipeIo,
   signalGone,
-} from './transform-client.ts'
+} from './transform-wire.ts'
 
-/** A frame as the router writes it: a 4-byte big-endian length, then JSON. */
-function frameOf(value: unknown): Buffer {
-  const body = Buffer.from(JSON.stringify(value))
-  const head = Buffer.alloc(4)
-  head.writeUInt32BE(body.length)
-  return Buffer.concat([head, body])
-}
+describe('encodeFrame', () => {
+  it('prefixes the JSON with its byte length', () => {
+    const frame = encodeFrame({ kind: 'forget', service: 'é' })
+    const json = JSON.stringify({ kind: 'forget', service: 'é' })
+    expect(frame.readUInt32BE(0)).toBe(Buffer.byteLength(json))
+    expect(frame.subarray(4).toString('utf8')).toBe(json)
+  })
+})
+
+describe('createFrameDecoder', () => {
+  it('yields nothing for a partial frame and the message once it is whole', () => {
+    const frame = encodeFrame({ kind: 'done' })
+    const decoder = createFrameDecoder()
+    expect(decoder.push(frame.subarray(0, 2))).toEqual([])
+    expect(decoder.push(frame.subarray(2, frame.length - 1))).toEqual([])
+    expect(decoder.push(frame.subarray(frame.length - 1))).toEqual([{ kind: 'done' }])
+    expect(decoder.pending).toBe(0)
+  })
+
+  it('yields several frames from one chunk, in order, and keeps the tail', () => {
+    const a = encodeFrame({ n: 1 })
+    const b = encodeFrame({ n: 2 })
+    const c = encodeFrame({ n: 3 })
+    const decoder = createFrameDecoder()
+    expect(decoder.push(Buffer.concat([a, b, c.subarray(0, 3)]))).toEqual([{ n: 1 }, { n: 2 }])
+    expect(decoder.pending).toBe(3)
+    expect(decoder.push(c.subarray(3))).toEqual([{ n: 3 }])
+  })
+
+  it('splits a multi-byte character across chunks without corrupting it', () => {
+    const frame = encodeFrame({ text: 'é€😀'.repeat(50) })
+    const decoder = createFrameDecoder()
+    const out: unknown[] = []
+    for (let i = 0; i < frame.length; i += 5) out.push(...decoder.push(frame.subarray(i, i + 5)))
+    expect(out).toEqual([{ text: 'é€😀'.repeat(50) }])
+  })
+
+  it('carries a frame larger than 64 KiB across many chunks', () => {
+    const big = 'x'.repeat(300_000)
+    const frame = encodeFrame({ source: big })
+    const decoder = createFrameDecoder()
+    const out: unknown[] = []
+    for (let i = 0; i < frame.length; i += 65_536) {
+      out.push(...decoder.push(frame.subarray(i, i + 65_536)))
+    }
+    expect(out).toEqual([{ source: big }])
+  })
+
+  it('throws a FrameError for a body that is not JSON', () => {
+    const body = Buffer.from('{nope')
+    const header = Buffer.alloc(4)
+    header.writeUInt32BE(body.length)
+    expect(() => createFrameDecoder().push(Buffer.concat([header, body]))).toThrow(FrameError)
+  })
+
+  it('throws a FrameError for a length above the limit before reading the body', () => {
+    const header = Buffer.alloc(4)
+    header.writeUInt32BE(0xffff_ffff)
+    expect(() => createFrameDecoder().push(header)).toThrow(FrameError)
+  })
+})
 
 const key = (filename: string, source: string): TransformServiceRequest => ({
   kind: 'key',
@@ -56,7 +114,7 @@ function startService(port: MessagePort, signal: Int32Array): Worker {
 describe('createPortClient', () => {
   it('blocks the main thread until a service thread replies', async () => {
     const { port1, port2 } = new ThreadChannel()
-    const signal = createChannelSignal()
+    const signal = newSignal()
     const service = startService(port2, signal)
     // The thread is up before the main thread blocks, as a coordinator's services are.
     await once(service, 'online')
@@ -70,10 +128,10 @@ describe('createPortClient', () => {
 
   it('serves a worker thread, and answers unavailable within a slice when the service exits', async () => {
     const { port1, port2 } = new ThreadChannel()
-    const signal = createChannelSignal()
+    const signal = newSignal()
     startService(port2, signal)
     const thread = new Worker(
-      fileURLToPath(new URL('./test-transform-client-thread.ts', import.meta.url)),
+      fileURLToPath(new URL('./test-transform-wire-thread.ts', import.meta.url)),
       {
         // sliceMs is a minute: only the exit's notify can end the wait in time.
         workerData: {
@@ -125,16 +183,16 @@ function fakeIo(reads: (Buffer | string)[], writeLimit = Number.POSITIVE_INFINIT
 
 describe('createPipeClient', () => {
   it('writes a whole frame, backing off on EAGAIN and finishing partial writes', () => {
-    const reply = frameOf({ kind: 'done' })
+    const reply = encodeFrame({ kind: 'done' })
     const { io, written, calls } = fakeIo([reply], 7)
     const client = createPipeClient({ fd: 4, io })
     expect(client.request(key('/a.ts', 'abc'))).toEqual({ kind: 'done' })
-    expect(Buffer.concat(written)).toEqual(frameOf(key('/a.ts', 'abc')))
+    expect(Buffer.concat(written)).toEqual(encodeFrame(key('/a.ts', 'abc')))
     expect(calls.slice(0, 2)).toEqual(['write', 'sleep'])
   })
 
   it('waits out EAGAIN on a read, and joins a reply that arrives in pieces', () => {
-    const reply = frameOf({ kind: 'key', key: 'k' })
+    const reply = encodeFrame({ kind: 'key', key: 'k' })
     const { io, calls } = fakeIo([
       'EAGAIN',
       'EAGAIN',
@@ -176,7 +234,7 @@ describe('createPipeClient', () => {
     expect(createPipeClient({ fd: 4, io: broken }).request(key('/a.ts', '')).kind).toBe(
       'unavailable',
     )
-    const { io } = fakeIo([frameOf({ nope: true })])
+    const { io } = fakeIo([encodeFrame({ nope: true })])
     expect(createPipeClient({ fd: 4, io }).request(key('/a.ts', '')).kind).toBe('unavailable')
   })
 })
@@ -189,8 +247,8 @@ describe('a service that says it is gone, and a thread that stops without saying
 
   it('a service that is unavailable is gone for that service only', () => {
     const { io, written } = fakeIo([
-      frameOf({ kind: 'unavailable', reason: 'the first service exited' }),
-      frameOf({ kind: 'done' }),
+      encodeFrame({ kind: 'unavailable', reason: 'the first service exited' }),
+      encodeFrame({ kind: 'done' }),
     ])
     const client = createPipeClient({ fd: 4, io })
     expect(client.request(asking('one')).kind).toBe('unavailable')
@@ -217,7 +275,7 @@ describe('a service that says it is gone, and a thread that stops without saying
 
   it('a thread that stops beating and never replies is treated as gone after the deadline', async () => {
     const { port1, port2 } = new ThreadChannel()
-    const signal = createChannelSignal()
+    const signal = newSignal()
     // Blocks inside its handler for good: no reply, no exit event the waiter could hear, no beat.
     const stuck = new Worker(
       `const { workerData } = require('node:worker_threads');
@@ -239,7 +297,7 @@ workerData.port.on('message', () => { Atomics.wait(new Int32Array(new SharedArra
 
   it('a thread that beats while it works is waited for, however long the deadline is not', async () => {
     const { port1, port2 } = new ThreadChannel()
-    const signal = createChannelSignal()
+    const signal = newSignal()
     const slow = new Worker(
       `const { workerData } = require('node:worker_threads');
 const { port, signal } = workerData;

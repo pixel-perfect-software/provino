@@ -16,7 +16,6 @@ afterEach(() => {
 
 interface Answer {
   readonly replies: TransformServiceReply[]
-  readonly eagain: number
 }
 
 async function start(): Promise<{ proc: ChildProcess; pipe: Duplex }> {

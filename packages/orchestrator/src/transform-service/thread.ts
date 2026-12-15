@@ -6,13 +6,13 @@
 import { setImmediate as later } from 'node:timers'
 import { type MessagePort, parentPort, workerData } from 'node:worker_threads'
 import { createProjectTransformService, type ProjectTransformServiceOptions } from '@provino/loader'
+import { signalBeat, signalGone, signalReply } from '@provino/rpc'
 import type {
   SerializedCoverageConfig,
   SerializedLoaderConfig,
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
-import { signalBeat, signalGone, signalReply } from './channel.ts'
 
 /**
  * What the coordinator starts the thread with (`workerData`).

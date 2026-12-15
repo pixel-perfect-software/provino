@@ -5,9 +5,9 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
+import { createPortClient } from '@provino/rpc'
 import type { SerializedLoaderConfig } from '@provino/types'
 import { afterAll, describe, expect, it } from 'provino'
-import { createBlockingPortClient, newSignal, signalGone, signalReply } from './channel.ts'
 import {
   type ServiceMember,
   type ServiceSpec,
@@ -122,7 +122,7 @@ describe('the transform services', () => {
       const first = channels?.services[0]
       if (first === undefined) throw new Error('no channel')
       const source = 'module.exports = 2\n'
-      const reply = createBlockingPortClient(first.port, first.signal).request({
+      const reply = createPortClient({ port: first.port, signal: first.signal }).request({
         kind: 'transform',
         service: first.service,
         filename: join(root, 'late.js'),
@@ -151,7 +151,11 @@ describe('the transform services', () => {
     try {
       const first = services.channels()?.services[0]
       if (first === undefined) throw new Error('no channel')
-      const reply = createBlockingPortClient(first.port, first.signal, 50).request({
+      const reply = createPortClient({
+        port: first.port,
+        signal: first.signal,
+        sliceMs: 50,
+      }).request({
         kind: 'transform',
         service: first.service,
         filename: join(root, 'a.test.js'),
@@ -166,7 +170,7 @@ describe('the transform services', () => {
       expect(warnings.length).toBe(1)
       expect(warnings[0]).toMatch(/the transform service for test stopped/)
       // Every later request is answered at once.
-      const again = createBlockingPortClient(first.port, first.signal).request({
+      const again = createPortClient({ port: first.port, signal: first.signal }).request({
         kind: 'forget',
         service: first.service,
         paths: [],
@@ -177,14 +181,6 @@ describe('the transform services', () => {
     }
   })
 
-  it("the signal's states are the worker's: 0 idle, 1 replied, 2 gone", () => {
-    // `worker/transform-client.ts` has the same three values, which the two nodes can't share.
-    const signal = newSignal()
-    signalReply(signal)
-    expect(Atomics.load(signal, 0)).toBe(1)
-    signalGone(signal)
-    expect(Atomics.load(signal, 0)).toBe(2)
-  })
   it('a thread that stops beating without saying so is a service that is gone', async () => {
     const root = writeTree({ 'stuck.cjs': STUCK, 'a.test.js': 'module.exports = 1\n' })
     const services = await startTransformServices([specOf(root, 'stuck.cjs', [])], {
@@ -196,7 +192,12 @@ describe('the transform services', () => {
       const first = services.channels()?.services[0]
       if (first === undefined) throw new Error('no channel')
       // The thread blocks inside the transformer: no reply, no exit event, no beat.
-      const reply = createBlockingPortClient(first.port, first.signal, 20, 400).request({
+      const reply = createPortClient({
+        port: first.port,
+        signal: first.signal,
+        sliceMs: 20,
+        deadlineMs: 400,
+      }).request({
         kind: 'transform',
         service: first.service,
         filename: join(root, 'a.test.js'),
@@ -240,7 +241,7 @@ describe('the transform services', () => {
     if (channel === undefined) throw new Error('no channel')
     await second.close()
     // After both runs ended, the thread writes a line and exits.
-    createBlockingPortClient(channel.port, channel.signal, 50).request({
+    createPortClient({ port: channel.port, signal: channel.signal, sliceMs: 50 }).request({
       kind: 'transform',
       service: channel.service,
       filename: join(root, 'a.test.js'),
@@ -267,7 +268,7 @@ describe('the transform services', () => {
     const asking = (services: Awaited<ReturnType<typeof startTransformServices>>, file: string) => {
       const channel = services.channels()?.services[0]
       if (channel === undefined) throw new Error('no channel')
-      return createBlockingPortClient(channel.port, channel.signal, 50).request({
+      return createPortClient({ port: channel.port, signal: channel.signal, sliceMs: 50 }).request({
         kind: 'transform',
         service: channel.service,
         filename: join(root, file),

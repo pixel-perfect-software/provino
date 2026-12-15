@@ -3,8 +3,8 @@
 // ids; requests are served in order. The main thread never waits here: an endpoint answers through
 // a promise.
 import type { Duplex } from 'node:stream'
+import { createFrameDecoder, encodeFrame } from '@provino/rpc'
 import type { TransformServiceReply, TransformServiceRequest } from '@provino/types'
-import { createFrameDecoder, encodeFrame } from './frame.ts'
 
 /**
  * What a service offers the router: the answer to a request, a promise for it, or `null` for a
