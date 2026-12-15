@@ -18,7 +18,8 @@
       "!**/__recorded__",
       "!packages/harness/corpus",
       "!**/vendor",
-      "!packages/transform/fixtures/vite"
+      "!packages/transform/fixtures/vite",
+      "!packages/harness/fixtures/ts-jest"
     ]
   },
   "formatter": {
