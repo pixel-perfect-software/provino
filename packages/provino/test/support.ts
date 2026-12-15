@@ -705,10 +705,17 @@ export function runBuiltAsync(
   })
 }
 
-/** One process's record from `load-recorder.ts`: its main module (`argv[1]`) and every URL it loaded, in order. */
+/**
+ * One process's record from `load-recorder.ts`: its main module (`argv[1]`) and every URL it loaded,
+ * in order, with the role of the thread that loaded it (`main`, `service` for the transform
+ * service's thread, `thread` for any other).
+ */
 export interface LoadLog {
+  /** The process's pid. */
+  readonly pid: number
   readonly main: string
   readonly urls: readonly string[]
+  readonly loads: readonly { readonly url: string; readonly role: string }[]
 }
 
 /** The records `load-recorder.ts` wrote to `dir` (`PROVINO_LOAD_LOG`), one per process. */
@@ -716,8 +723,13 @@ export function readLoadLogs(dir: string): readonly LoadLog[] {
   return readdirSync(dir).map((file) => {
     const lines = readFileSync(join(dir, file), 'utf8').split('\n').filter(Boolean)
     return {
+      pid: Number.parseInt(file, 10),
       main: lines[0]?.split('\t')[0] ?? '',
       urls: lines.map((line) => line.split('\t')[1] ?? ''),
+      loads: lines.map((line) => {
+        const [, url, role] = line.split('\t')
+        return { url: url ?? '', role: role ?? 'main' }
+      }),
     }
   })
 }
