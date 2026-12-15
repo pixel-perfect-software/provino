@@ -134,11 +134,6 @@ export function fileHead(request: TransformRequest): string[] {
 /** The tag in front of every key Provino makes, so no transformer's own key can equal one. */
 const KEY_PREFIX = 'provino-key-v1:'
 
-/** Whether `key` is one `recipeKey` made. */
-export function isProvinoKey(key: string | null): boolean {
-  return key?.startsWith(KEY_PREFIX) === true
-}
-
 export function recipeKey(
   recipe: TransformerRecipe,
   base: KeyBase,

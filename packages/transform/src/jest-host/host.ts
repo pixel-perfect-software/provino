@@ -1,12 +1,14 @@
-// T3.8: the Jest transformer host. It loads the transformers a project names (Jest's `transform`
+// T3.8: the Jest transformer host. It takes the transformers a project names (Jest's `transform`
 // entries) and calls them as `@jest/transform`'s ScriptTransformer does (jest-transform 30.5,
 // `ScriptTransformer.ts`): the first rule whose pattern matches the file picks the transformer,
 // `transformIgnorePatterns` (joined with `|`) opts a file out, `getCacheKey(Async)` and
-// `process(Async)` get the same options, and the result is `{ code, map }`.
-import { realpathSync } from 'node:fs'
+// `process(Async)` get the same options, and the result is `{ code, map }`. A transformer a recipe
+// knows (`key/`) is required at the first file that misses, with `require`, so its factory must be
+// synchronous; any other is imported when the host is made, and its `getCacheKey` is asked.
 import type {
   JestRawSourceMap,
   JestTransformedSource,
+  JestTransformer,
   JestTransformOptions,
   SerializedTransformConfig,
   SourceMapV3,
@@ -17,18 +19,11 @@ import { createImportStore } from '../cache/import-store.ts'
 import { TransformError } from '../errors.ts'
 import { ignoreRegExp } from '../ignore-patterns.ts'
 import { toSourceMapV3 } from '../internal/maps.ts'
-import { createKeyContext, isDeclined, type KeyContext, type PackageRef } from './key/context.ts'
+import { createKeyContext, type Declined, isDeclined } from './key/context.ts'
 import { IMPORT_SCANNER_VERSION } from './key/import-graph.ts'
-import { type KeyBase, recipeKey, type TransformerRecipe } from './key/recipe.ts'
-import { recognize } from './key/recognize.ts'
-import {
-  invalidTransformer,
-  isRecord,
-  type LoadedRule,
-  loadRule,
-  loadRuleSync,
-  locationOf,
-} from './load.ts'
+import { type KeyBase, recipeKey } from './key/recipe.ts'
+import { type Recognised, recognize } from './key/recognize.ts'
+import { invalidTransformer, isRecord, loadRule, loadRuleSync, locationOf } from './load.ts'
 
 /**
  * What a hosted transformer produced for one file.
@@ -59,7 +54,8 @@ export interface HostedSource {
 }
 
 /**
- * The project's user transformers, loaded.
+ * The project's user transformers: a recognised one is loaded at the first file that misses, any
+ * other when the host was made.
  * @public
  */
 export interface JestHost {
@@ -88,17 +84,16 @@ export interface JestHost {
   readonly fingerprint: string
   /** `SerializedTransformConfig.hoistedMarkers`. */
   readonly hoistedMarkers: readonly string[]
-  /** What the host has done, for tests: how many transformers it has loaded. */
-  readonly stats: HostStats
   /**
-   * Drops what the host remembers about files (their contents, the configs it read, each file's
-   * import closure), after `paths` changed. Watch mode calls it before the next run.
+   * Drops everything the host remembers about files (their contents, the configs it read, each
+   * file's import closure, which rule takes which file), not only the named `paths`: the host
+   * can't tell which of its memos a changed file reaches. Watch mode calls it before the next run.
    */
-  forget?(paths: readonly string[]): void
+  forget(paths: readonly string[]): void
 }
 
 /**
- * What a host did.
+ * What a host did, for the caller that passed one in `CreateJestHostOptions.stats`.
  * @public
  */
 export interface HostStats {
@@ -118,8 +113,8 @@ export interface CreateJestHostOptions {
   readonly wrapLoad?: <T>(load: () => T) => T
   /** The transform cache's directory, where import lists are kept; none, nothing is kept. */
   readonly cacheDir?: string | false
-  /** The reads a key makes. The process's own by default. */
-  readonly keyContext?: KeyContext
+  /** Counts what the host does, for a caller that wants to know (a test). */
+  readonly stats?: HostStats
 }
 
 /** A rule as the host keeps it: a transformer loaded now, or on its first miss. */
@@ -127,14 +122,12 @@ interface RuleState {
   readonly rule: SerializedTransformConfig['rules'][number]
   readonly pattern: RegExp
   readonly path: string
-  readonly options: LoadedRule['options']
   readonly checksMockFactories: boolean
   /** Set for a transformer the host has a recipe for; its keys are made without loading. */
-  readonly recipe: TransformerRecipe | null
-  readonly pkg: PackageRef | null
-  transformer: LoadedRule['transformer'] | null
+  readonly recognised: Recognised | null
+  transformer: JestTransformer | null
   /** `undefined` until first asked, and again after `forget`. */
-  base: KeyBase | { readonly declined: string } | undefined
+  base: KeyBase | Declined | undefined
 }
 
 const INLINE_MAP = /\/\/[#@] sourceMappingURL=data:application\/json[^,]*?(;base64)?,([^\s'"]+)\s*$/
@@ -188,14 +181,6 @@ function mapOf(processed: JestTransformedSource): SourceMapV3 | null {
   return inlineMap(processed.code)
 }
 
-function realpathOf(filename: string): string {
-  try {
-    return realpathSync(filename)
-  } catch {
-    return filename
-  }
-}
-
 function invalidReturn(path: string): TransformError {
   return new TransformError(
     'TRANSFORM_TRANSFORMER_INVALID',
@@ -206,54 +191,44 @@ function invalidReturn(path: string): TransformError {
 /**
  * Makes the host for `config.rules`, in the worker. A transformer the host knows how to key
  * (ts-jest, babel-jest, @swc/jest and esbuild-jest, in the release lines whose source was read) is
- * not loaded here: its cache key is made from the inputs its output depends on, and it is loaded,
- * from its own path, at the first file that misses. Any other transformer is loaded now, from its
- * own path, and its `getCacheKey` is called, as Jest does. `createTransformer` runs once per rule
- * with the rule's options.
+ * not loaded here: its cache key is made from the inputs its output depends on, and it is required,
+ * from its own path, at the first file that misses, so its `createTransformer` must be synchronous.
+ * Any other transformer is imported now, from its own path (its factory may be async), and its
+ * `getCacheKey` is called, as Jest does. `createTransformer` runs once per rule with the rule's
+ * options.
  * @public
  */
 export async function createJestHost(
   config: SerializedTransformConfig,
   options: CreateJestHostOptions = {},
 ): Promise<JestHost> {
-  const ctx = options.keyContext ?? createKeyContext()
+  const ctx = createKeyContext()
   const importStore =
     typeof options.cacheDir === 'string'
       ? createImportStore(options.cacheDir, IMPORT_SCANNER_VERSION)
       : null
   const wrap = options.wrapLoad ?? (<T>(load: () => T): T => load())
-  const stats: HostStats = { loads: 0 }
+  const stats = options.stats
   const rules: RuleState[] = await Promise.all(
     config.rules.map(async (rule): Promise<RuleState> => {
       const path = locationOf(rule.transformer.module)
-      const found = recognize(path, ctx)
-      const common = {
+      const recognised = recognize(path, ctx)
+      // What the transformer's constructor sets as it loads, set now so a lazy load can't be seen.
+      for (const [name, value] of Object.entries(recognised?.recipe.loadEffects?.env ?? {})) {
+        process.env[name] = value
+      }
+      let transformer: JestTransformer | null = null
+      if (recognised === null) {
+        transformer = await loadRule(rule)
+        if (stats !== undefined) stats.loads++
+      }
+      return {
         rule,
         pattern: new RegExp(rule.pattern),
         path,
-        options: rule.options,
         checksMockFactories: rule.checksMockFactories === true,
-      }
-      if (found !== null) {
-        // What the transformer's constructor sets as it loads, set now so a lazy load can't be seen.
-        for (const [name, value] of Object.entries(found.recipe.loadEffects?.env ?? {})) {
-          process.env[name] = value
-        }
-        return {
-          ...common,
-          recipe: found.recipe,
-          pkg: found.pkg,
-          transformer: null,
-          base: undefined,
-        }
-      }
-      const loaded = await loadRule(rule)
-      stats.loads++
-      return {
-        ...common,
-        recipe: null,
-        pkg: null,
-        transformer: loaded.transformer,
+        recognised,
+        transformer,
         base: undefined,
       }
     }),
@@ -266,7 +241,7 @@ export async function createJestHost(
       rules: rules.map((rule) => [
         rule.pattern.source,
         rule.path,
-        rule.options,
+        rule.rule.options,
         rule.checksMockFactories,
       ]),
       ignore: config.ignorePatterns,
@@ -284,7 +259,7 @@ export async function createJestHost(
   function match(filename: string): { rule: RuleState; filename: string } | null {
     let found = matches.get(filename)
     if (found === undefined) {
-      const real = realpathOf(filename)
+      const real = ctx.realpath(filename)
       const rule = ignore?.test(real) === true ? undefined : rules.find((r) => r.pattern.test(real))
       found = rule === undefined ? null : { rule, filename: real }
       matches.set(filename, found)
@@ -302,7 +277,7 @@ export async function createJestHost(
       cacheFS,
       config: config.config as unknown as JestTransformOptions['config'],
       configString,
-      transformerConfig: rule.options,
+      transformerConfig: rule.rule.options,
       instrument,
       supportsDynamicImport: false,
       supportsExportNamespaceFrom: false,
@@ -323,11 +298,10 @@ export async function createJestHost(
   }
 
   /** The transformer of `rule`, loaded now when it hasn't been (a recognised one's first miss). */
-  function loadedOf(rule: RuleState): LoadedRule['transformer'] {
+  function loadedOf(rule: RuleState): JestTransformer {
     if (rule.transformer === null) {
-      const loaded = wrap(() => loadRuleSync(rule.rule))
-      stats.loads++
-      rule.transformer = loaded.transformer
+      rule.transformer = wrap(() => loadRuleSync(rule.rule))
+      if (stats !== undefined) stats.loads++
     }
     return rule.transformer
   }
@@ -337,26 +311,27 @@ export async function createJestHost(
    * input can't be decided: the transformer is then asked, as for any other).
    */
   function ownKey(rule: RuleState, request: TransformRequest): string | null {
-    if (rule.recipe === null || rule.pkg === null) return null
-    rule.base ??= rule.recipe.base(
+    const { recognised } = rule
+    if (recognised === null) return null
+    rule.base ??= recognised.recipe.base(
       {
         rule: rule.rule,
         config: config.config,
         configString,
         modulePath: rule.path,
-        pkg: rule.pkg,
+        pkg: recognised.pkg,
         importStore,
       },
       ctx,
     )
     if (isDeclined(rule.base)) return null
-    const key = recipeKey(rule.recipe, rule.base, request, ctx)
+    const key = recipeKey(recognised.recipe, rule.base, request, ctx)
     return isDeclined(key) ? null : key
   }
 
   function finish(
     rule: RuleState,
-    transformer: LoadedRule['transformer'],
+    transformer: JestTransformer,
     processed: unknown,
     transformerCacheKey: string | null,
   ): HostedSource {
@@ -396,7 +371,6 @@ export async function createJestHost(
     handles,
     fingerprint,
     hoistedMarkers: config.hoistedMarkers,
-    stats,
     cacheKey,
     cacheKeyAsync,
     forget() {

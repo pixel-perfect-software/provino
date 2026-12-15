@@ -6,7 +6,6 @@ import {
   createPipeline,
   createTransformCache,
   type HostedSource,
-  type HostStats,
   type JestHost,
   lockfileHash,
   type ModuleRunnerOutput,
@@ -122,10 +121,12 @@ createPipeline({ ...options, transformers: transformConfig })
 // @ts-expect-error a host is built from a config, not from rules alone
 createJestHost({ rules: [] })
 
-// The host says how many transformers it loaded, and may be told to forget changed files.
-expectTypeOf(host.stats).toEqualTypeOf<HostStats>()
-expectTypeOf<HostStats['loads']>().toEqualTypeOf<number>()
-expectTypeOf(host.forget).toEqualTypeOf<((paths: readonly string[]) => void) | undefined>()
+// A caller that wants to know how many transformers the host loaded passes the counter in, and the
+// host can be told to forget changed files.
+expectTypeOf<NonNullable<CreateJestHostOptions['stats']>['loads']>().toEqualTypeOf<number>()
+expectTypeOf(host.forget).toEqualTypeOf<(paths: readonly string[]) => void>()
+// @ts-expect-error the host no longer exposes its counter
+host.stats
 // @ts-expect-error the load wrapper is a function, not a flag
 createJestHost(transformConfig, { wrapLoad: true })
 // @ts-expect-error the cache directory is a path or false

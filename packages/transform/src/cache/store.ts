@@ -142,6 +142,25 @@ export function writeCacheTag(dir: string): void {
   }
 }
 
+// Distinct per process, so two writers never share a temporary name; the count is per call.
+const WRITER = `${process.pid}.${randomBytes(4).toString('hex')}`
+let writes = 0
+
+/**
+ * Writes `data` to `file` through a temporary file and a rename, so a reader sees all of it or
+ * none. The directory must exist. A failure removes the temporary file and is rethrown.
+ */
+export function writeAtomic(file: string, data: string | Uint8Array): void {
+  const temporary = `${file}.${WRITER}.${writes++}.tmp`
+  try {
+    writeFileSync(temporary, data)
+    renameSync(temporary, file)
+  } catch (error) {
+    rmSync(temporary, { force: true })
+    throw error
+  }
+}
+
 /**
  * Opens the cache in `dir`. Nothing is created until the first `set`.
  * @public
@@ -150,9 +169,6 @@ export function createTransformCache(dir: string): TransformCache {
   const madeDirs = new Set<string>()
   let tagged = false
   let marked = false
-  let counter = 0
-  // Distinct per process and per cache object, so two writers never share a temporary name.
-  const nonce = `${process.pid}.${randomBytes(4).toString('hex')}`
 
   function pathFor(key: string): { readonly shard: string; readonly file: string } {
     const shard = join(dir, key.slice(0, 2))
@@ -234,7 +250,6 @@ export function createTransformCache(dir: string): TransformCache {
     set(key, record) {
       if (record.diagnostics.some((diagnostic) => diagnostic.severity === 'error')) return
       const { shard, file } = pathFor(key)
-      const temporary = `${file}.${nonce}.${counter++}.tmp`
       try {
         if (!madeDirs.has(shard)) {
           mkdirSync(shard, { recursive: true })
@@ -272,8 +287,8 @@ export function createTransformCache(dir: string): TransformCache {
                 },
         }
         // JSON.stringify never writes a raw newline, so the first one ends the header.
-        writeFileSync(
-          temporary,
+        writeAtomic(
+          file,
           Buffer.concat([
             Buffer.from(`${JSON.stringify(header)}\n`),
             code,
@@ -282,7 +297,6 @@ export function createTransformCache(dir: string): TransformCache {
             runnerEdits,
           ]),
         )
-        renameSync(temporary, file)
         if (!marked) {
           writeFileSync(join(dir, WRITTEN_NAME), '')
           marked = true
@@ -290,11 +304,6 @@ export function createTransformCache(dir: string): TransformCache {
       } catch {
         // Best effort. The shard may have been removed by a wipe or a prune: forget it.
         madeDirs.delete(shard)
-        try {
-          rmSync(temporary, { force: true })
-        } catch {
-          // Nothing more to do.
-        }
       }
     },
   }

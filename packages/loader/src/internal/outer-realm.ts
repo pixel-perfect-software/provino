@@ -137,10 +137,7 @@ function keepingHost(host: JestHost): JestHost {
     cacheKeyAsync: (request) => keepingLimitAsync(() => host.cacheKeyAsync(request)),
     fingerprint: host.fingerprint,
     hoistedMarkers: host.hoistedMarkers,
-    stats: host.stats,
-    ...(host.forget === undefined
-      ? {}
-      : { forget: (paths: readonly string[]) => host.forget?.(paths) }),
+    forget: (paths) => host.forget(paths),
   }
 }
 

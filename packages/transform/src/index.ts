@@ -22,7 +22,6 @@ export { ignoreRegExp } from './ignore-patterns.ts'
 export type {
   CreateJestHostOptions,
   HostedSource,
-  HostStats,
   JestHost,
 } from './jest-host/index.ts'
 export { createJestHost } from './jest-host/index.ts'

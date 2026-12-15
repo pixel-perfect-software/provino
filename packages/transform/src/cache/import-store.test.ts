@@ -38,7 +38,7 @@ test('round trips a list of specifiers', () => {
   expect(store.get(HASH)).toEqual(['./a', 'b'])
 })
 
-test('a torn entry, a bad header and another version are misses', () => {
+test('a torn entry, a bad value and another version are misses', () => {
   const dir = tempDir()
   const store = createImportStore(dir, 'scan-1')
   store.set(HASH, ['./a', './b', './c'])
@@ -46,9 +46,11 @@ test('a torn entry, a bad header and another version are misses', () => {
   const whole = readFileSync(path)
   truncateSync(path, whole.length - 3)
   expect(store.get(HASH)).toBeNull()
-  writeFileSync(path, 'not a header\n[]')
+  writeFileSync(path, 'not json')
   expect(store.get(HASH)).toBeNull()
-  writeFileSync(path, `${JSON.stringify({ v: 2, bytes: 2 })}\n[]`)
+  writeFileSync(path, JSON.stringify({ v: 1, scanner: 'scan-1', imports: [] }))
+  expect(store.get(HASH)).toBeNull()
+  writeFileSync(path, JSON.stringify({ v: 2, scanner: 'scan-1', imports: [1] }))
   expect(store.get(HASH)).toBeNull()
 })
 

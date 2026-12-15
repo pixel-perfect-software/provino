@@ -45,7 +45,7 @@ function fakeHost(onCall: () => void): JestHost {
     },
     fingerprint: 'f',
     hoistedMarkers: ['m'],
-    stats: { loads: 0 },
+    forget: () => {},
   }
 }
 
@@ -216,7 +216,7 @@ describe('a transformer loaded lazily, at its first miss', () => {
     expect(Error.prepareStackTrace).toBe(worker)
   })
 
-  it('the host the loader keeps carries the stats and forget of the host it wraps', async () => {
+  it('the host the loader keeps carries the forget of the host it wraps', async () => {
     let forgotten: readonly string[] = []
     const inner: JestHost = {
       ...fakeHost(() => {}),
@@ -225,8 +225,7 @@ describe('a transformer loaded lazily, at its first miss', () => {
       },
     }
     const host = await outsideTestRealm(async () => inner)
-    expect(host.stats).toBe(inner.stats)
-    host.forget?.(['/a.ts'])
+    host.forget(['/a.ts'])
     expect(forgotten).toEqual(['/a.ts'])
   })
 })

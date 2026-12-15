@@ -5,17 +5,8 @@
 // from the first miss.
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { JestTransformer, JsonValue, SerializedTransformConfig } from '@provino/types'
+import type { JestTransformer, SerializedTransformConfig } from '@provino/types'
 import { TransformError } from '../errors.ts'
-
-/** A rule with its transformer loaded. */
-export interface LoadedRule {
-  readonly pattern: RegExp
-  readonly path: string
-  readonly options: JsonValue
-  readonly checksMockFactories: boolean
-  readonly transformer: JestTransformer
-}
 
 type Rule = SerializedTransformConfig['rules'][number]
 
@@ -77,18 +68,8 @@ function hasFactory(loaded: unknown): loaded is { createTransformer(config: unkn
   return hasFunction(loaded, 'createTransformer')
 }
 
-function finish(rule: Rule, path: string, transformer: JestTransformer): LoadedRule {
-  return {
-    pattern: new RegExp(rule.pattern),
-    path,
-    options: rule.options,
-    checksMockFactories: rule.checksMockFactories === true,
-    transformer,
-  }
-}
-
 /** Imports the rule's transformer and creates it; the factory may be async. */
-export async function loadRule(rule: Rule): Promise<LoadedRule> {
+export async function loadRule(rule: Rule): Promise<JestTransformer> {
   const path = locationOf(rule.transformer.module)
   const url = rule.transformer.module.startsWith('file:')
     ? rule.transformer.module
@@ -112,14 +93,14 @@ export async function loadRule(rule: Rule): Promise<LoadedRule> {
       throw factoryFailed(path, cause)
     }
   }
-  return finish(rule, path, checked(loaded, path))
+  return checked(loaded, path)
 }
 
 /**
  * The same, synchronously, through `require`: for a transformer known to be CommonJS with a
  * synchronous factory. A factory that returns a promise is a load failure here.
  */
-export function loadRuleSync(rule: Rule): LoadedRule {
+export function loadRuleSync(rule: Rule): JestTransformer {
   const path = locationOf(rule.transformer.module)
   let required: unknown
   try {
@@ -148,5 +129,5 @@ export function loadRuleSync(rule: Rule): LoadedRule {
       )
     }
   }
-  return finish(rule, path, checked(loaded, path))
+  return checked(loaded, path)
 }

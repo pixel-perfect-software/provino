@@ -269,22 +269,16 @@ export async function buildProjectLoader(
     ),
   )
   const transform = config.transform
+  const realm =
+    options.realm === 'runner'
+      ? { host: inRunnerRealm, load: inRunnerRealmLoad }
+      : { host: outsideTestRealm, load: outsideTestRealmLoad }
   const transformers =
     transform === undefined || transform.rules.length === 0
       ? undefined
-      : options.realm === 'runner'
-        ? await inRunnerRealm(() =>
-            createJestHost(transform, {
-              wrapLoad: inRunnerRealmLoad,
-              cacheDir: config.cacheDir ?? false,
-            }),
-          )
-        : await outsideTestRealm(() =>
-            createJestHost(transform, {
-              wrapLoad: outsideTestRealmLoad,
-              cacheDir: config.cacheDir ?? false,
-            }),
-          )
+      : await realm.host(() =>
+          createJestHost(transform, { wrapLoad: realm.load, cacheDir: config.cacheDir ?? false }),
+        )
   // Name-mapping rules run before the mapper factories, as Jest's `moduleNameMapper` runs first.
   const aliases = config.aliases ?? []
   if (aliases.length > 0) {

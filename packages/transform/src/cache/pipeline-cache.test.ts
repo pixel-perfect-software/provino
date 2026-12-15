@@ -206,7 +206,7 @@ function stubHost(options: StubOptions) {
     },
     fingerprint: options.fingerprint ?? 'fp',
     hoistedMarkers: [],
-    stats: { loads: 0 },
+    forget: () => {},
   }
   function hosted(req: TransformRequest): HostedSource {
     return {

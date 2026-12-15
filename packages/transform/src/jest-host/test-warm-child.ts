@@ -24,6 +24,7 @@ interface Input {
 
 const input: Input = JSON.parse(process.argv[2] ?? '{}')
 const { createJestHost, createPipeline } = await import('../index.ts')
+const stats = { loads: 0 }
 const host = await createJestHost(
   {
     rules: [
@@ -37,7 +38,7 @@ const host = await createJestHost(
     config: input.config,
     hoistedMarkers: [],
   },
-  { cacheDir: input.cacheDir },
+  { cacheDir: input.cacheDir, stats },
 )
 const pipeline = createPipeline({
   root: input.root,
@@ -55,5 +56,5 @@ const record = pipeline.transform({
   instrument: false,
 })
 process.stdout.write(
-  JSON.stringify({ urls, loads: host.stats.loads, fromCache: record.fromCache, code: record.code }),
+  JSON.stringify({ urls, loads: stats.loads, fromCache: record.fromCache, code: record.code }),
 )
