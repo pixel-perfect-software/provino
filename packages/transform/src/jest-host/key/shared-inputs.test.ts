@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'provino'
 import { createKeyContext, isDeclined } from './context.ts'
 import { swcJestRecipe } from './swc-jest.ts'
-import { type KeyCase, keyOf, makeTree, type Tree } from './test-support.ts'
+import { type KeyCase, keyOf, keyString, makeTree, type Tree } from './test-support.ts'
 import { tsJestRecipe } from './ts-jest.ts'
 
 const trees: Tree[] = []
@@ -33,12 +33,6 @@ function swcProject(extra: Record<string, string> = {}): { tree: Tree; spec: Key
       source: 'export const a = 1\n',
     },
   }
-}
-
-function keyString(spec: KeyCase): string {
-  const key = keyOf(spec)
-  if (isDeclined(key)) throw new Error(`declined: ${key.declined}`)
-  return key
 }
 
 describe('the transformer itself', () => {

@@ -2,29 +2,30 @@
 // keys here are computed with nothing loaded. The real transformer loading nothing on a warm hit is
 // `../warm-load.test.ts`.
 import { afterAll, beforeEach, describe, expect, test } from 'provino'
-import { isDeclined } from './context.ts'
-import { BABEL_SUPPORT, type KeyCase, keyOf, makeTree, type Tree } from './test-support.ts'
+import {
+  around,
+  BABEL_SUPPORT,
+  createTrees,
+  declines,
+  fakePackages,
+  type KeyCase,
+  keyString,
+  type Tree,
+} from './test-support.ts'
 import { tsJestRecipe } from './ts-jest.ts'
 
-const trees: Tree[] = []
-afterAll(() => {
-  for (const tree of trees) tree.cleanup()
-})
+const trees = createTrees()
+afterAll(trees.cleanup)
 
 function project(extra: Record<string, string> = {}): { tree: Tree; spec: KeyCase } {
-  const tree = makeTree({
-    'node_modules/ts-jest/package.json': JSON.stringify({ name: 'ts-jest', version: '29.4.15' }),
+  const tree = trees.make({
+    ...fakePackages({ 'ts-jest': '29.4.15', typescript: '5.9.3' }),
     'node_modules/ts-jest/.ts-jest-digest': 'digest-1',
-    'node_modules/typescript/package.json': JSON.stringify({
-      name: 'typescript',
-      version: '5.9.3',
-    }),
     'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true } }),
     'src/a.ts': "import { b } from './b'\nexport const a = b\n",
     'src/b.ts': 'export const b = 1\n',
     ...extra,
   })
-  trees.push(tree)
   return {
     tree,
     spec: {
@@ -35,19 +36,6 @@ function project(extra: Record<string, string> = {}): { tree: Tree; spec: KeyCas
       source: "import { b } from './b'\nexport const a = b\n",
     },
   }
-}
-
-function keyString(spec: KeyCase): string {
-  const key = keyOf(spec)
-  if (isDeclined(key)) throw new Error(`declined: ${key.declined}`)
-  return key
-}
-
-/** The key before and after `change`. */
-function around(spec: KeyCase, change: () => void, after: Partial<KeyCase> = {}): [string, string] {
-  const before = keyString(spec)
-  change()
-  return [before, keyString({ ...spec, ...after })]
 }
 
 describe('ts-jest key', () => {
@@ -199,7 +187,7 @@ describe('ts-jest key', () => {
   })
 
   test('babelConfig without babel-jest installed declines', () => {
-    expect(isDeclined(keyOf({ ...setup.spec, options: { babelConfig: true } }))).toBe(true)
+    expect(declines({ ...setup.spec, options: { babelConfig: true } })).toBe(true)
   })
 
   test('an AST transformer file and its local imports are inputs; a missing one declines', () => {
@@ -222,7 +210,7 @@ describe('ts-jest key', () => {
     const [h1, h2] = around(spec, () => setup.tree.put('ast/helper.js', 'module.exports = 2\n'))
     expect(h2).not.toBe(h1)
     setup.tree.remove('ast/t.js')
-    expect(isDeclined(keyOf(spec))).toBe(true)
+    expect(declines(spec)).toBe(true)
   })
 
   test('TS_JEST_HOOKS and the file it names are inputs; logging variables are not', () => {
@@ -239,13 +227,13 @@ describe('ts-jest key', () => {
 
   test('a tsconfig that does not parse, or sets rootDirs, declines', () => {
     setup.tree.put('tsconfig.json', '{ not json')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
     setup.tree.put('tsconfig.json', JSON.stringify({ compilerOptions: { rootDirs: ['a', 'b'] } }))
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
   })
 
   test('a compiler that is not installed declines', () => {
     setup.tree.remove('node_modules/typescript')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
   })
 })

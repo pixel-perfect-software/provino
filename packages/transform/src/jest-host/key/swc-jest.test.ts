@@ -1,23 +1,22 @@
 import { afterAll, beforeEach, describe, expect, test } from 'provino'
-import { isDeclined } from './context.ts'
 import { swcJestRecipe } from './swc-jest.ts'
-import { type KeyCase, keyOf, makeTree, type Tree } from './test-support.ts'
+import {
+  createTrees,
+  declines,
+  fakePackages,
+  type KeyCase,
+  keyString,
+  type Tree,
+} from './test-support.ts'
 
-const trees: Tree[] = []
-afterAll(() => {
-  for (const tree of trees) tree.cleanup()
-})
+const trees = createTrees()
+afterAll(trees.cleanup)
 
 function project(): { tree: Tree; spec: KeyCase } {
-  const tree = makeTree({
-    'node_modules/@swc/jest/package.json': JSON.stringify({ name: '@swc/jest', version: '0.2.39' }),
-    'node_modules/@swc/core/package.json': JSON.stringify({
-      name: '@swc/core',
-      version: '1.16.22',
-    }),
+  const tree = trees.make({
+    ...fakePackages({ '@swc/jest': '0.2.39', '@swc/core': '1.16.22' }),
     'src/a.ts': 'export const a = 1\n',
   })
-  trees.push(tree)
   return {
     tree,
     spec: {
@@ -28,12 +27,6 @@ function project(): { tree: Tree; spec: KeyCase } {
       source: 'export const a = 1\n',
     },
   }
-}
-
-function keyString(spec: KeyCase): string {
-  const key = keyOf(spec)
-  if (isDeclined(key)) throw new Error(`declined: ${key.declined}`)
-  return key
 }
 
 describe('@swc/jest key', () => {
@@ -83,11 +76,9 @@ describe('@swc/jest key', () => {
 
   test('swc plugins decline, and @swc/core missing declines', () => {
     expect(
-      isDeclined(
-        keyOf({ ...setup.spec, options: { jsc: { experimental: { plugins: [['p', {}]] } } } }),
-      ),
+      declines({ ...setup.spec, options: { jsc: { experimental: { plugins: [['p', {}]] } } } }),
     ).toBe(true)
     setup.tree.remove('node_modules/@swc/core')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
   })
 })

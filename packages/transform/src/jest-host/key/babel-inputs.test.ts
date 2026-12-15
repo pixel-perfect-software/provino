@@ -11,6 +11,7 @@ import {
   BABEL_SUPPORT,
   type KeyCase,
   keyOf,
+  keyString,
   makeTree,
   type Tree,
 } from './test-support.ts'
@@ -55,12 +56,6 @@ function project(extra: Record<string, string> = {}): { tree: Tree; spec: KeyCas
       source: 'export const a = 1\n',
     },
   }
-}
-
-function keyString(spec: KeyCase): string {
-  const key = keyOf(spec)
-  if (isDeclined(key)) throw new Error(`declined: ${key.declined}`)
-  return key
 }
 
 function declinedWith(spec: KeyCase): string | null {

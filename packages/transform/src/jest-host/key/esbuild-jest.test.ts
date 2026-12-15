@@ -1,52 +1,34 @@
 import { afterAll, beforeEach, describe, expect, test } from 'provino'
-import { isDeclined } from './context.ts'
 import { esbuildJestRecipe } from './esbuild-jest.ts'
 import {
   BABEL_ITEMS,
   BABEL_SUPPORT,
+  createTrees,
+  declines,
+  fakePackages,
   type KeyCase,
-  keyOf,
-  makeTree,
+  keyString,
   type Tree,
 } from './test-support.ts'
 
-const trees: Tree[] = []
-afterAll(() => {
-  for (const tree of trees) tree.cleanup()
-})
+const trees = createTrees()
+afterAll(trees.cleanup)
 
 function project(): { tree: Tree; spec: KeyCase } {
-  const tree = makeTree({
+  const tree = trees.make({
     ...BABEL_SUPPORT,
     ...BABEL_ITEMS,
-    'node_modules/babel-preset-jest/package.json': JSON.stringify({
-      name: 'babel-preset-jest',
-      version: '26.6.2',
-    }),
-    'node_modules/babel-plugin-istanbul/package.json': JSON.stringify({
-      name: 'babel-plugin-istanbul',
-      version: '6.0.0',
-    }),
-    'node_modules/@babel/plugin-transform-modules-commonjs/package.json': JSON.stringify({
-      name: '@babel/plugin-transform-modules-commonjs',
-      version: '7.29.0',
-    }),
-    'node_modules/esbuild-jest/package.json': JSON.stringify({
-      name: 'esbuild-jest',
-      version: '0.5.0',
-    }),
-    'node_modules/esbuild/package.json': JSON.stringify({ name: 'esbuild', version: '0.25.0' }),
-    'node_modules/babel-jest/package.json': JSON.stringify({
-      name: 'babel-jest',
-      version: '26.6.3',
-    }),
-    'node_modules/@babel/core/package.json': JSON.stringify({
-      name: '@babel/core',
-      version: '7.29.0',
+    ...fakePackages({
+      'babel-preset-jest': '26.6.2',
+      'babel-plugin-istanbul': '6.0.0',
+      '@babel/plugin-transform-modules-commonjs': '7.29.0',
+      'esbuild-jest': '0.5.0',
+      esbuild: '0.25.0',
+      'babel-jest': '26.6.3',
+      '@babel/core': '7.29.0',
     }),
     'src/a.ts': 'export const a = 1\n',
   })
-  trees.push(tree)
   return {
     tree,
     spec: {
@@ -57,12 +39,6 @@ function project(): { tree: Tree; spec: KeyCase } {
       source: 'export const a = 1\n',
     },
   }
-}
-
-function keyString(spec: KeyCase): string {
-  const key = keyOf(spec)
-  if (isDeclined(key)) throw new Error(`declined: ${key.declined}`)
-  return key
 }
 
 describe('esbuild-jest key', () => {
@@ -119,6 +95,6 @@ describe('esbuild-jest key', () => {
 
   test('esbuild missing declines', () => {
     setup.tree.remove('node_modules/esbuild')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
   })
 })

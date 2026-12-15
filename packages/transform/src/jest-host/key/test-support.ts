@@ -46,20 +46,39 @@ export function makeTree(files: Readonly<Record<string, string>> = {}): Tree {
   return tree
 }
 
+/** A manifest for each `name: version`, as the files of a fake install. */
+export function fakePackages(versions: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(versions).map(([name, version]) => [
+      `node_modules/${name}/package.json`,
+      JSON.stringify({ name, version }),
+    ]),
+  )
+}
+
 /** The manifests of the packages Babel's targets lookup needs, for a tree that runs a Babel recipe. */
-export const BABEL_SUPPORT: Readonly<Record<string, string>> = {
-  'node_modules/@babel/helper-compilation-targets/package.json': JSON.stringify({
-    name: '@babel/helper-compilation-targets',
-    version: '7.29.0',
-  }),
-  'node_modules/browserslist/package.json': JSON.stringify({
-    name: 'browserslist',
-    version: '4.29.5',
-  }),
-  'node_modules/caniuse-lite/package.json': JSON.stringify({
-    name: 'caniuse-lite',
-    version: '1.0.30001819',
-  }),
+export const BABEL_SUPPORT: Readonly<Record<string, string>> = fakePackages({
+  '@babel/helper-compilation-targets': '7.29.0',
+  browserslist: '4.29.5',
+  'caniuse-lite': '1.0.30001819',
+})
+
+/** The trees a test file made, so one `afterAll(trees.cleanup)` removes them. */
+export function createTrees(): {
+  make(files?: Readonly<Record<string, string>>): Tree
+  readonly cleanup: () => void
+} {
+  const made: Tree[] = []
+  return {
+    make(files) {
+      const tree = makeTree(files)
+      made.push(tree)
+      return tree
+    },
+    cleanup() {
+      for (const tree of made) tree.cleanup()
+    },
+  }
 }
 
 /** Babel presets and plugins a fake install holds, by their short names. */
@@ -100,6 +119,7 @@ export interface KeyCase {
 }
 
 /** The key of one file, over a fresh context (so a file edited since the last call is seen). */
+// (`keyString`, `declines`, `around` and `changes` below are the forms a test reads.)
 export function keyOf(spec: KeyCase): string | Declined {
   const ctx =
     spec.ctx ??
@@ -140,4 +160,33 @@ export function keyOf(spec: KeyCase): string | Declined {
     instrument: spec.instrument ?? false,
   } satisfies TransformRequest
   return recipeKey(spec.recipe, base, request, ctx)
+}
+
+/** The key of `spec`; a decline is an error. */
+export function keyString(spec: KeyCase): string {
+  const key = keyOf(spec)
+  if (isDeclined(key)) throw new Error(`declined: ${key.declined}`)
+  return key
+}
+
+/** Whether the recipe declines to key `spec`. */
+export function declines(spec: KeyCase): boolean {
+  return isDeclined(keyOf(spec))
+}
+
+/** The key before and after `change` (`after` overrides the case for the second key). */
+export function around(
+  spec: KeyCase,
+  change: () => void,
+  after: Partial<KeyCase> = {},
+): [string, string] {
+  const before = keyString(spec)
+  change()
+  return [before, keyString({ ...spec, ...after })]
+}
+
+/** Whether `change` changes the key. */
+export function changes(spec: KeyCase, change: () => void, after: Partial<KeyCase> = {}): boolean {
+  const [before, afterKey] = around(spec, change, after)
+  return before !== afterKey
 }

@@ -3,7 +3,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'provino'
 import { isDeclined } from './context.ts'
 import { swcJestRecipe } from './swc-jest.ts'
-import { type KeyCase, keyOf, makeTree, type Tree } from './test-support.ts'
+import { type KeyCase, keyOf, keyString, makeTree, type Tree } from './test-support.ts'
 
 const trees: Tree[] = []
 afterAll(() => {
@@ -35,12 +35,6 @@ function project(): { tree: Tree; spec: KeyCase } {
 function declinedWith(spec: KeyCase): string | null {
   const key = keyOf(spec)
   return isDeclined(key) ? key.declined : null
-}
-
-function keyString(spec: KeyCase): string {
-  const key = keyOf(spec)
-  if (isDeclined(key)) throw new Error(`declined: ${key.declined}`)
-  return key
 }
 
 describe('@swc/jest key: what declines', () => {

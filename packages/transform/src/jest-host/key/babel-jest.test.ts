@@ -2,43 +2,36 @@
 // one test per input, over fake installs.
 import { afterAll, beforeEach, describe, expect, test } from 'provino'
 import { babelJestRecipe } from './babel-jest.ts'
-import { isDeclined } from './context.ts'
 import {
   BABEL_ITEMS,
   BABEL_SUPPORT,
+  changes,
+  createTrees,
+  declines,
+  fakePackages,
   type KeyCase,
   keyOf,
-  makeTree,
+  keyString,
   type Tree,
 } from './test-support.ts'
 
-const trees: Tree[] = []
-afterAll(() => {
-  for (const tree of trees) tree.cleanup()
-})
+const trees = createTrees()
+afterAll(trees.cleanup)
 
 function project(version = '30.5.2'): { tree: Tree; spec: KeyCase } {
-  const tree = makeTree({
+  const tree = trees.make({
     ...BABEL_SUPPORT,
     ...BABEL_ITEMS,
-    'node_modules/babel-jest/package.json': JSON.stringify({ name: 'babel-jest', version }),
-    'node_modules/@babel/core/package.json': JSON.stringify({
-      name: '@babel/core',
-      version: '7.29.0',
-    }),
-    'node_modules/babel-preset-jest/package.json': JSON.stringify({
-      name: 'babel-preset-jest',
-      version,
-    }),
-    'node_modules/babel-plugin-istanbul/package.json': JSON.stringify({
-      name: 'babel-plugin-istanbul',
-      version: '7.0.0',
+    ...fakePackages({
+      'babel-jest': version,
+      '@babel/core': '7.29.0',
+      'babel-preset-jest': version,
+      'babel-plugin-istanbul': '7.0.0',
     }),
     'package.json': JSON.stringify({ name: 'app', version: '1.0.0' }),
     'babel.config.json': '{"presets":["a"]}',
     'src/a.js': 'export const a = 1\n',
   })
-  trees.push(tree)
   return {
     tree,
     spec: {
@@ -49,18 +42,6 @@ function project(version = '30.5.2'): { tree: Tree; spec: KeyCase } {
       source: 'export const a = 1\n',
     },
   }
-}
-
-function keyString(spec: KeyCase): string {
-  const key = keyOf(spec)
-  if (isDeclined(key)) throw new Error(`declined: ${key.declined}`)
-  return key
-}
-
-function changes(spec: KeyCase, change: () => void, after: Partial<KeyCase> = {}): boolean {
-  const before = keyString(spec)
-  change()
-  return keyString({ ...spec, ...after }) !== before
 }
 
 describe('babel-jest key', () => {
@@ -140,11 +121,11 @@ describe('babel-jest key', () => {
 
   test('a JS config that reads the environment dynamically declines', () => {
     setup.tree.put('babel.config.cjs', 'module.exports = (api) => ({ x: process.env[api.name] })\n')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
     setup.tree.put('babel.config.cjs', 'module.exports = { env: { ...process.env } }\n')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
     setup.tree.put('babel.config.cjs', 'module.exports = require(name)\n')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
   })
 
   test('a JS config is followed into the local files it requires and the paths it names', () => {
@@ -159,7 +140,7 @@ describe('babel-jest key', () => {
     )
     expect(changes(setup.spec, () => setup.tree.put('data.txt', 'two'))).toBe(true)
     setup.tree.remove('plugin.js')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
   })
 
   test('.babelrc files, .babelignore and the babel key up to the package root are inputs', () => {
@@ -232,13 +213,13 @@ describe('babel-jest key', () => {
     }
     expect(keyString({ ...setup.spec, env: { BROWSERSLIST_DISABLE_CACHE: '1' } })).toBe(base)
     setup.tree.put('.browserslistrc', 'extends shared-config')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
   })
 
   test('29.7 is recognised and a package that is not installed declines', () => {
     const old = project('29.7.0')
     expect(typeof keyOf(old.spec)).toBe('string')
     setup.tree.remove('node_modules/babel-preset-jest')
-    expect(isDeclined(keyOf(setup.spec))).toBe(true)
+    expect(declines(setup.spec)).toBe(true)
   })
 })

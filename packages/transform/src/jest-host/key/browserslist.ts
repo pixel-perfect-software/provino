@@ -6,7 +6,7 @@
 // run time, so it declines.
 import { join, resolve } from 'node:path'
 import { hashParts, stableJson } from '../../cache/fingerprint.ts'
-import { type Declined, declined, type KeyContext } from './context.ts'
+import { type Declined, declined, isDeclined, type KeyContext } from './context.ts'
 import { createUpwardDigest, type UpwardDigest } from './upward.ts'
 
 export const BROWSERSLIST_ENV_NAMES: readonly string[] = [
@@ -66,7 +66,7 @@ export function createBrowserslistDigest(ctx: KeyContext): UpwardDigest {
       parts.push(text === null ? '-' : hashParts([text]))
     }
     const manifest = manifestPart(ctx, directory)
-    if (typeof manifest !== 'string') return manifest
+    if (isDeclined(manifest)) return manifest
     parts.push(manifest)
     return hashParts(parts)
   })

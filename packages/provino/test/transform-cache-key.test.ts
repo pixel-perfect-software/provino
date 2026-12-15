@@ -6,19 +6,14 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterAll, describe, it } from 'provino'
-import { childEnv, readLoadLogs, scratch, spawnCli } from './support.ts'
+import { describe, it } from 'provino'
+import { childEnv, readLoadLogs, scratch, spawnCli, whenFileEnds } from './support.ts'
 
 const FIXTURE: string = fileURLToPath(
   new URL('../../transform/fixtures/jest-host', import.meta.url),
 )
 // Git-ignored, and inside the repository so the project's `ts-jest` resolves from its root.
 const WORK = join(FIXTURE, '.work')
-
-const dirs: string[] = []
-afterAll(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
-})
 
 function put(dir: string, path: string, text: string): void {
   mkdirSync(join(dir, path, '..'), { recursive: true })
@@ -28,7 +23,7 @@ function put(dir: string, path: string, text: string): void {
 function project(): string {
   mkdirSync(WORK, { recursive: true })
   const dir = mkdtempSync(join(WORK, 'key-'))
-  dirs.push(dir)
+  whenFileEnds(() => rmSync(dir, { recursive: true, force: true }))
   put(dir, 'package.json', '{"type":"commonjs"}\n')
   put(
     dir,
