@@ -595,3 +595,89 @@ describe('premises: what Oxc does with the syntax the guards send away', () => {
     expect(emit('import { T } from "./types"\nexport let x: T').code).not.toContain('./types')
   })
 })
+
+describe('code before an import', () => {
+  test('a statement above the last import goes to ts-jest', () => {
+    trips(check("globalThis.FEATURE_FLAG = true\nimport './reads-flag'"), 'code-before-import')
+    trips(
+      check("import a from './a'\nconsole.log(a)\nimport b from './b'\nb()"),
+      'code-before-import',
+    )
+    trips(check("class A {}\nimport './x'"), 'code-before-import')
+    trips(check("enum E { A }\nimport './x'"), 'code-before-import')
+    trips(check("const x = 1\nimport './x'"), 'code-before-import')
+    trips(check("export default 1\nexport * from './x'"), 'code-before-import')
+    trips(check("setup()\nimport x = require('./x')"), 'code-before-import')
+    trips(check("setup()\nexport { a } from './a'"), 'code-before-import')
+  })
+
+  test('code after the last import, and declarations that run nothing, pass', () => {
+    passes(check("import a from './a'\nglobalThis.X = a"))
+    passes(check("import './a'\nimport './b'\nrun()"))
+    passes(
+      check(
+        "interface I {}\ntype T = number\ndeclare const d: number\ndeclare global {}\nimport './x'",
+      ),
+    )
+    passes(
+      check(
+        "function f() {}\nexport function g() {}\nexport default function h() {}\nimport './x'",
+      ),
+    )
+    passes(check("'use strict'\n;\nimport './x'"))
+    passes(check("namespace N { export interface I {} }\nimport './x'"))
+    passes(
+      check(
+        "import type { T } from './t'\nimport { type U } from './u'\nexport type { V } from './v'\nconst a = 1",
+      ),
+    )
+    passes(check("setup()\nimport type { T } from './t'"))
+  })
+
+  test('the calls ts-jest hoists above the requires do not count', () => {
+    passes(
+      check(
+        "jest.mock('./a')\njest.unmock('./b').deepUnmock('./c')\njest.enableAutomock()\nimport './x'",
+      ),
+    )
+    passes(check("import { jest as j } from '@jest/globals'\nj.mock('./a')\nimport './x'"))
+    passes(check("import * as G from '@jest/globals'\nG.jest.mock('./a')\nimport './x'"))
+    trips(check("jest.doMock('./a')\nimport './x'"), 'code-before-import')
+    trips(check("jest.fn()\nimport './x'"), 'code-before-import')
+    trips(
+      check("import { jest as j } from '@jest/globals'\njest.mock('./a')\nimport './x'"),
+      'code-before-import',
+    )
+  })
+})
+
+describe('function literals in a .each table', () => {
+  test('a function literal anywhere in the table goes to ts-jest', () => {
+    trips(check("test.each([[() => 1]])('%s', () => {})"), 'each-function-literal')
+    trips(check("it.each([[function () {}]])('%s', () => {})"), 'each-function-literal')
+    trips(check("describe.each([{ f: () => 1 }])('$f', () => {})"), 'each-function-literal')
+    trips(check("test.each([{ m() {} }])('$m', () => {})"), 'each-function-literal')
+    trips(check("test.each([{ get g() { return 1 } }])('$g', () => {})"), 'each-function-literal')
+    trips(check("test.each([[[class {}]]])('%s', () => {})"), 'each-function-literal')
+    trips(check("test.only.each([[() => 1]])('%s', () => {})"), 'each-function-literal')
+    trips(check("test.concurrent.skip.each([[() => 1]])('%s', () => {})"), 'each-function-literal')
+    trips(check("describe.each`\n a\n ${() => 1}\n`('%s', () => {})"), 'each-function-literal')
+    trips(
+      check("import { it as t } from '@jest/globals'\nt.each([[() => 1]])('%s', () => {})"),
+      'each-function-literal',
+    )
+    trips(
+      check("import * as G from '@jest/globals'\nG.test.each([[() => 1]])('%s', () => {})"),
+      'each-function-literal',
+    )
+  })
+
+  test('a table without one, a function only in the body, and other .each calls pass', () => {
+    passes(check("test.each([[1, 2], ['a', { b: 3 }]])('%s', (a, b) => {})"))
+    passes(check("const f = () => 1\ntest.each([[f]])('%s', (g) => { g(() => 2) })"))
+    passes(check("describe.each`\n a\n ${1}\n`('%s', () => { it('x', () => {}) })"))
+    passes(check('$.each(list, () => {})'))
+    passes(check('items.each([() => 1])'))
+    passes(check("import { it as t } from 'other'\nt.each([[() => 1]])('%s', () => {})"))
+  })
+})

@@ -1,6 +1,7 @@
 // Guards for one file of a stand-in rule: syntax Oxc can't reproduce the way ts-jest's whole
 // TypeScript program does. A tripped guard sends only that file to ts-jest. The sections are the
-// namespace, ambient const enum, declaration-only import and decorator metadata guards. Pure over a parsed
+// namespace, ambient const enum, declaration-only import, decorator metadata, code-before-import
+// and `.each` function literal guards. Pure over a parsed
 // program and a probe for the two things a single file can't tell (what a relative import's name
 // is, and whether a relative module has only a declaration file).
 import type {
@@ -49,6 +50,8 @@ export type StandInGuard =
   | 'decorator-order'
   | 'declaration-only-import'
   | 'metadata'
+  | 'code-before-import'
+  | 'each-function-literal'
 
 export type GuardResult =
   | { readonly ok: true }
@@ -772,6 +775,261 @@ function metadataGuard(program: Program, probe: GuardProbe): GuardResult {
   return result
 }
 
+// --- code before an import ---
+
+// ts-jest 29.4.15 `dist/transformers/hoist-jest.js` L14: the calls its hoister moves above the
+// requires (the stand-in's hoister moves the same ones).
+const TS_JEST_HOISTED_CALLS: ReadonlySet<string> = new Set([
+  'mock',
+  'unmock',
+  'enableAutomock',
+  'disableAutomock',
+  'deepUnmock',
+])
+
+function nameOf(node: Node): string | null {
+  if (node.type === 'Identifier') return node.name
+  if (node.type === 'Literal' && typeof node.value === 'string') return node.value
+  return null
+}
+
+/** The local names `@jest/globals` binds for the names in `wanted`, and its namespace imports. */
+function jestGlobalsBindings(
+  program: Program,
+  wanted: (imported: string, local: string) => boolean,
+): { readonly names: Set<string>; readonly namespaces: Set<string> } {
+  const names = new Set<string>()
+  const namespaces = new Set<string>()
+  for (const statement of program.body) {
+    if (statement.type !== 'ImportDeclaration' || statement.source.value !== '@jest/globals') {
+      continue
+    }
+    for (const specifier of statement.specifiers) {
+      if (specifier.type === 'ImportNamespaceSpecifier') {
+        namespaces.add(specifier.local.name)
+      } else if (specifier.type === 'ImportSpecifier') {
+        const imported = nameOf(specifier.imported)
+        if (imported !== null && wanted(imported, specifier.local.name)) {
+          names.add(specifier.local.name)
+        }
+      }
+    }
+  }
+  return { names, namespaces }
+}
+
+/** ts-jest's `shouldHoistExpression` (hoist-jest.js L26-L44), over an Oxc expression. */
+function hoistedByTsJest(
+  node: Node,
+  jest: { readonly names: Set<string>; readonly namespaces: Set<string> },
+): boolean {
+  if (node.type !== 'CallExpression') return false
+  const callee = node.callee
+  if (callee.type !== 'MemberExpression' || callee.computed) return false
+  if (callee.property.type !== 'Identifier' || !TS_JEST_HOISTED_CALLS.has(callee.property.name)) {
+    return false
+  }
+  const object = callee.object
+  const imported = jest.names.size > 0 || jest.namespaces.size > 0
+  if (imported) {
+    if (
+      object.type === 'Identifier' &&
+      (jest.names.has(object.name) || jest.namespaces.has(object.name))
+    ) {
+      return true
+    }
+    if (
+      object.type === 'MemberExpression' &&
+      object.object.type === 'Identifier' &&
+      (jest.names.has(object.object.name) || jest.namespaces.has(object.object.name))
+    ) {
+      return true
+    }
+  } else if (object.type === 'Identifier' && object.name === 'jest') {
+    return true
+  }
+  return hoistedByTsJest(object, jest)
+}
+
+/** Whether the statement loads a module at run time (Oxc keeps it as an `import` the file evaluates first). */
+function loadsModule(statement: Statement): boolean {
+  switch (statement.type) {
+    case 'ImportDeclaration':
+      return (
+        statement.importKind !== 'type' &&
+        (statement.specifiers.length === 0 ||
+          statement.specifiers.some(
+            (specifier) => specifier.type !== 'ImportSpecifier' || specifier.importKind !== 'type',
+          ))
+      )
+    case 'ExportAllDeclaration':
+      return statement.exportKind !== 'type'
+    case 'ExportNamedDeclaration':
+      return (
+        statement.source !== null &&
+        statement.exportKind !== 'type' &&
+        (statement.specifiers.length === 0 ||
+          statement.specifiers.some((specifier) => specifier.exportKind !== 'type'))
+      )
+    case 'TSImportEqualsDeclaration':
+      return (
+        statement.importKind !== 'type' &&
+        statement.moduleReference.type === 'TSExternalModuleReference'
+      )
+    default:
+      return false
+  }
+}
+
+/** Whether the statement runs code in the module body, which a CommonJS emit keeps above later requires. */
+function executes(
+  statement: Statement,
+  jest: { readonly names: Set<string>; readonly namespaces: Set<string> },
+): boolean {
+  switch (statement.type) {
+    case 'ImportDeclaration':
+    case 'EmptyStatement':
+    case 'FunctionDeclaration':
+    case 'TSInterfaceDeclaration':
+    case 'TSTypeAliasDeclaration':
+    case 'TSNamespaceExportDeclaration':
+      return false
+    case 'ExpressionStatement':
+      return statement.directive === null && !hoistedByTsJest(statement.expression, jest)
+    case 'ExportAllDeclaration':
+      return false
+    case 'ExportNamedDeclaration':
+      if (statement.declaration === null) return false
+      return executes(statement.declaration, jest)
+    case 'ExportDefaultDeclaration':
+      return !(
+        statement.declaration.type === 'FunctionDeclaration' ||
+        statement.declaration.type === 'TSInterfaceDeclaration' ||
+        statement.declaration.type === 'TSDeclareFunction'
+      )
+    case 'TSModuleDeclaration':
+      return !statement.declare && valueNamespaceBody(statement) !== null
+    case 'TSDeclareFunction':
+      return false
+    case 'ClassDeclaration':
+    case 'VariableDeclaration':
+    case 'TSEnumDeclaration':
+      return statement.declare !== true
+    case 'TSImportEqualsDeclaration':
+      return statement.importKind !== 'type' && !loadsModule(statement)
+    default:
+      return true
+  }
+}
+
+function codeBeforeImportGuard(program: Program): GuardResult {
+  let last = -1
+  program.body.forEach((statement, index) => {
+    if (loadsModule(statement)) last = index
+  })
+  if (last <= 0) return PASS
+  const jest = jestGlobalsBindings(
+    program,
+    (imported, local) => imported === 'jest' || local === 'jest',
+  )
+  for (let index = 0; index < last; index++) {
+    const statement = program.body[index]
+    if (statement !== undefined && executes(statement, jest)) {
+      return trip(
+        'code-before-import',
+        'code runs before an import, which ts-jest emits as a require below it and Oxc evaluates first',
+      )
+    }
+  }
+  return PASS
+}
+
+// --- function literals in a `.each` table ---
+
+const TEST_API_NAMES: ReadonlySet<string> = new Set([
+  'test',
+  'it',
+  'describe',
+  'xit',
+  'xtest',
+  'xdescribe',
+  'fit',
+  'fdescribe',
+])
+
+function eachRootedAtTestApi(
+  node: Node,
+  jest: { readonly names: Set<string>; readonly namespaces: Set<string> },
+): boolean {
+  if (node.type === 'Identifier') return TEST_API_NAMES.has(node.name) || jest.names.has(node.name)
+  if (node.type !== 'MemberExpression' || node.computed) return false
+  if (
+    node.object.type === 'Identifier' &&
+    jest.namespaces.has(node.object.name) &&
+    node.property.type === 'Identifier' &&
+    TEST_API_NAMES.has(node.property.name)
+  ) {
+    return true
+  }
+  return eachRootedAtTestApi(node.object, jest)
+}
+
+function isEachCallee(
+  node: Node,
+  jest: { readonly names: Set<string>; readonly namespaces: Set<string> },
+): boolean {
+  return (
+    node.type === 'MemberExpression' &&
+    !node.computed &&
+    node.property.type === 'Identifier' &&
+    node.property.name === 'each' &&
+    eachRootedAtTestApi(node.object, jest)
+  )
+}
+
+function holdsFunctionLiteral(tables: readonly Node[]): boolean {
+  let found = false
+  for (const table of tables) {
+    walk(table, {
+      enter(node) {
+        if (
+          node.type === 'FunctionExpression' ||
+          node.type === 'ArrowFunctionExpression' ||
+          node.type === 'ClassExpression'
+        ) {
+          found = true
+          this.skip()
+        }
+      },
+    })
+    if (found) return true
+  }
+  return false
+}
+
+function eachFunctionLiteralGuard(program: Program): GuardResult {
+  const jest = jestGlobalsBindings(program, (imported) => TEST_API_NAMES.has(imported))
+  let tripped = false
+  walk(program, {
+    enter(node) {
+      if (tripped) return this.skip()
+      let tables: readonly Node[] | null = null
+      if (node.type === 'CallExpression' && isEachCallee(node.callee, jest)) {
+        tables = node.arguments
+      } else if (node.type === 'TaggedTemplateExpression' && isEachCallee(node.tag, jest)) {
+        tables = node.quasi.expressions
+      }
+      if (tables !== null && holdsFunctionLiteral(tables)) tripped = true
+    },
+  })
+  return tripped
+    ? trip(
+        'each-function-literal',
+        "a .each table holds a function literal, whose source prints as the transformer wrote it and so changes the test's title",
+      )
+    : PASS
+}
+
 /**
  * Whether a stand-in file can go through Oxc. The first guard that trips names itself and why;
  * the file then goes to ts-jest as configured. `emit` is the rule's compiler options.
@@ -802,6 +1060,10 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
       'export =, which Oxc emits as module.exports and a module-runner file has none',
     )
   }
+  const beforeImport = codeBeforeImportGuard(program)
+  if (!beforeImport.ok) return beforeImport
+  const eachLiteral = eachFunctionLiteralGuard(program)
+  if (!eachLiteral.ok) return eachLiteral
   const namespaces = namespaceGuard(program)
   if (!namespaces.ok) return namespaces
   const ambient = ambientConstEnums(program.body)
