@@ -1,0 +1,24 @@
+{
+  "description": "Code above an import: ts-jest emits CommonJS, so a statement above a require runs before that module loads. A test file writes a global and then imports a module that reads it as it loads, and pushes to a list between two imports; the modules themselves have nothing above their imports.",
+  "runners": [
+    "jest"
+  ],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ],\n    \"jsx\": \"react\",\n    \"jsxFactory\": \"h\"\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": [
+      "startTime",
+      "endTime",
+      "duration",
+      "startAt",
+      "start",
+      "end",
+      "runtime"
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "description": "A function literal in a .each table: String(fn) prints the transformer's own output, so a title built from a row holding an arrow or a function expression, and a snapshot keyed by that title, depend on which transformer compiled the file. test.each and describe.each, array and template forms, through %s and $name.",
+  "runners": [
+    "jest"
+  ],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ],\n    \"jsx\": \"react\",\n    \"jsxFactory\": \"h\"\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": ["exitCode", "json:.harness-out/jest.json"],
+    "timeKeys": [
+      "startTime",
+      "endTime",
+      "duration",
+      "startAt",
+      "start",
+      "end",
+      "runtime"
+    ]
+  }
+}

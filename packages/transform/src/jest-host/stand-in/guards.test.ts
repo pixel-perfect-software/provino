@@ -595,3 +595,135 @@ describe('premises: what Oxc does with the syntax the guards send away', () => {
     expect(emit('import { T } from "./types"\nexport let x: T').code).not.toContain('./types')
   })
 })
+
+const VERBATIM: EmitOptions = { verbatimModuleSyntax: true }
+const PRESERVE: EmitOptions = { preserveValueImports: true }
+
+describe('code before an import', () => {
+  test('a statement that runs above the last import goes to ts-jest', () => {
+    for (const source of [
+      "globalThis.FEATURE_FLAG = true\nimport './reads-flag'",
+      "import a from './a'\nconsole.log(a)\nimport b from './b'\nb()",
+      "class A {}\nimport './x'",
+      "enum E { A }\nimport './x'",
+      "const x = 1\nimport './x'",
+      "namespace N { export const a = 1 }\nimport './x'",
+      "export const x = 1\nimport './x'",
+      "export default class {}\nimport './x'",
+      "export default 1\nexport * from './x'",
+      "export enum E { A }\nimport './x'",
+      "setup()\nexport { a } from './a'",
+      "import A = N.B\nimport './x'",
+      "import x = require('./x')\nimport './y'",
+      "export import x = require('./x')\nimport './y'",
+      "setup()\nimport a from './a'\nconsole.log(a)",
+    ]) {
+      trips(check(source), 'code-before-import')
+    }
+  })
+
+  test('code after the last import, and statements that run nothing, pass', () => {
+    for (const source of [
+      "import a from './a'\nglobalThis.X = a",
+      "import './a'\nimport './b'\nrun()",
+      "interface I {}\ntype T = number\ndeclare const d: number\ndeclare global {}\nimport './x'",
+      "declare class C {}\ndeclare enum E { A }\nimport './x'",
+      "namespace N { export interface I {} }\nimport './x'",
+      "function f() {}\nexport function g() {}\nexport default function h() {}\nimport './x'",
+      "'use strict'\n;\nimport './x'",
+      "import type { T } from './t'\nimport { type U } from './u'\nexport type { V } from './v'\nconst a = 1",
+      "setup()\nimport type { T } from './t'",
+      "setup()\nimport x = require('./x')",
+      "setup()\nexport import x = require('./x')",
+      'setup()\nimport A = N.B',
+    ]) {
+      passes(check(source))
+    }
+  })
+
+  test('an import counts only when the compilers keep it', () => {
+    // Used only as a type: both drop it, so nothing is evaluated first.
+    passes(check("setup()\nimport { T } from './t'\nlet x: T"))
+    passes(check("setup()\nimport T from './t'\nlet x: T"))
+    passes(check("setup()\nimport * as T from './t'\nlet x: T.U"))
+    trips(check("setup()\nimport { T } from './t'\nlet x = T"), 'code-before-import')
+    // import { type U } is dropped, or kept as a side-effect import where every import is kept.
+    passes(check("setup()\nimport { type U } from './u'"))
+    trips(check("setup()\nimport { type U } from './u'", VERBATIM), 'code-before-import')
+    trips(check("setup()\nimport { type U } from './u'", PRESERVE), 'code-before-import')
+    trips(check("setup()\nimport { T } from './t'\nlet x: T", VERBATIM), 'code-before-import')
+    passes(check("setup()\nimport type { T } from './t'", VERBATIM))
+  })
+
+  test('the calls ts-jest hoists above the requires do not count', () => {
+    for (const method of ['mock', 'unmock', 'enableAutomock', 'disableAutomock', 'deepUnmock']) {
+      passes(check('jest.' + method + "('./a')\nimport './x'"))
+      passes(
+        check("import { jest as j } from '@jest/globals'\nj." + method + "('./a')\nimport './x'"),
+      )
+      passes(
+        check("import * as G from '@jest/globals'\nG.jest." + method + "('./a')\nimport './x'"),
+      )
+    }
+    passes(check("jest.unmock('./b').deepUnmock('./c')\nimport './x'"))
+    trips(check("jest.doMock('./a')\nimport './x'"), 'code-before-import')
+    trips(check("jest.fn()\nimport './x'"), 'code-before-import')
+    trips(check("jest.mocked.mock('./a')\nimport './x'"), 'code-before-import')
+    trips(
+      check("import { jest as j } from '@jest/globals'\njest.mock('./a')\nimport './x'"),
+      'code-before-import',
+    )
+  })
+})
+
+describe('function literals in a .each table', () => {
+  const ROOTS = ['test', 'it', 'describe', 'xit', 'xtest', 'xdescribe', 'fit', 'fdescribe']
+
+  test('a function literal in the table goes to ts-jest, whatever the root', () => {
+    for (const root of ROOTS) {
+      trips(check(root + ".each([[() => 1]])('%s', () => {})"), 'each-function-literal')
+    }
+    trips(check("test.concurrent.skip.each([[() => 1]])('%s', () => {})"), 'each-function-literal')
+  })
+
+  test('a function literal of any form, or in a template, goes to ts-jest', () => {
+    for (const source of [
+      "it.each([[function () {}]])('%s', () => {})",
+      "describe.each([{ f: () => 1 }])('$f', () => {})",
+      "test.each([{ m() {} }])('$m', () => {})",
+      "test.each([{ get g() { return 1 } }])('$g', () => {})",
+      "test.each([[[class {}]]])('%s', () => {})",
+      "describe.each\`\n a\n ${() => 1}\n\`('%s', () => {})",
+      "import { it as t } from '@jest/globals'\nt.each([[() => 1]])('%s', () => {})",
+      "import * as G from '@jest/globals'\nG.test.each([[() => 1]])('%s', () => {})",
+    ]) {
+      trips(check(source), 'each-function-literal')
+    }
+  })
+
+  test('a table held in a same-file variable is read one hop', () => {
+    for (const declaration of [
+      'const cases = [[() => {}], [function () {}]]',
+      'let cases = [[() => {}]]',
+      'export const cases = [{ f: () => 1 }]',
+    ]) {
+      trips(check(declaration + "\ntest.each(cases)('case %s', () => {})"), 'each-function-literal')
+    }
+  })
+
+  test('a table without a literal, a function only in the body, and other calls pass', () => {
+    for (const source of [
+      "test.each([[1, 2], ['a', { b: 3 }]])('%s', (a, b) => {})",
+      "describe.each\`\n a\n ${1}\n\`('%s', () => { it('x', () => {}) })",
+      // A function named in the table is the declared limit: both compilers print [Function f].
+      "const f = () => 1\ntest.each([[f]])('%s', (g) => { g(() => 2) })",
+      "const f = () => 1\nconst cases = [[f]]\ntest.each(cases)('%s', () => {})",
+      "const cases = [[1]]\ntest.each(cases)('%s', () => {})",
+      "test.each(cases)('%s', () => {})",
+      'items.each([() => 1])',
+      "import { it as t } from 'other'\nt.each([[() => 1]])('%s', () => {})",
+    ]) {
+      passes(check(source))
+    }
+  })
+})
