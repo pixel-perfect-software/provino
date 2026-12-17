@@ -114,6 +114,9 @@ export function targetNames(node: Node | null, into: string[] = []): string[] {
     case 'RestElement':
       targetNames(node.argument, into)
       break
+    case 'TSParameterProperty':
+      targetNames(node.parameter, into)
+      break
     default:
       break
   }

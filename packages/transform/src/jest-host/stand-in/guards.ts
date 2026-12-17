@@ -1,7 +1,7 @@
 // Guards for one file of a stand-in rule: syntax Oxc can't reproduce the way ts-jest's whole
 // TypeScript program does. A tripped guard sends only that file to ts-jest. The sections are the
 // namespace, ambient const enum, declaration-only import, decorator metadata, code-before-import
-// and `.each` function literal guards. Pure over a parsed program and a probe for the two things a
+// and functions-in-a-`.each`-table guards. Pure over a parsed program and a probe for the two things a
 // single file can't tell (what a relative import's name is, and whether a relative module has only
 // a declaration file).
 import type {
@@ -15,8 +15,15 @@ import type {
   TSType,
 } from 'oxc-parser'
 import { walk } from 'oxc-walker'
+import { stringLiteral } from '../../hoist/ast.ts'
 import type { EmitOptions } from '../../internal/tsconfig.ts'
 import { type ImportBinding, isImportReference, walkProgram } from '../../runner/analyse.ts'
+import {
+  indexTables,
+  type TableIndex,
+  titleCanPrintSource,
+  unwrapExpression,
+} from './function-free.ts'
 
 /** What a project import's name declares in the module it comes from. */
 export type ImportedDeclaration =
@@ -53,6 +60,7 @@ export type StandInGuard =
   | 'metadata'
   | 'code-before-import'
   | 'each-function-literal'
+  | 'each-function-reference'
 
 export type GuardResult =
   | { readonly ok: true }
@@ -953,7 +961,7 @@ function codeBeforeImportGuard(
     : PASS
 }
 
-// --- function literals in a `.each` table ---
+// --- functions in a `.each` table ---
 
 const TEST_API_NAMES: ReadonlySet<string> = new Set([
   'test',
@@ -966,20 +974,27 @@ const TEST_API_NAMES: ReadonlySet<string> = new Set([
   'fdescribe',
 ])
 
-/** One `.each` call or tagged template: what it is called on, and the nodes that hold its table. */
+/**
+ * One read of `<root>.each`: a call or a tagged template, with the nodes that hold its table, or
+ * a read that is neither (`const each = test.each`), whose `tables` are `null` because nothing can
+ * be traced from it. `printsSource` is whether a title built from the table can print a function's
+ * source: false for a tagged template, whose titles are `$name` ones.
+ */
 interface EachSite {
   readonly root: Node
-  readonly tables: readonly Node[]
+  readonly tables: readonly Node[] | null
+  readonly printsSource: boolean
 }
 
-/** The object a non-computed `.each` member is read from, else `null`. */
+/** The object a `.each` member (`.each`, `['each']`, optional or not) is read from, else `null`. */
 function eachObject(callee: Node): Node | null {
-  return callee.type === 'MemberExpression' &&
-    !callee.computed &&
-    callee.property.type === 'Identifier' &&
-    callee.property.name === 'each'
-    ? callee.object
-    : null
+  if (callee.type !== 'MemberExpression') return null
+  const name = callee.computed
+    ? stringLiteral(callee.property)
+    : callee.property.type === 'Identifier'
+      ? callee.property.name
+      : null
+  return name === 'each' ? callee.object : null
 }
 
 function eachRootedAtTestApi(node: Node, globals: JestGlobals): boolean {
@@ -997,23 +1012,6 @@ function eachRootedAtTestApi(node: Node, globals: JestGlobals): boolean {
     return true
   }
   return eachRootedAtTestApi(node.object, globals)
-}
-
-/** The initializer of a top-level `const` or `let` named `name`, else `null`. */
-function topLevelInitializer(program: Program, name: string): Node | null {
-  for (const statement of program.body) {
-    const declaration = declarationOf(statement)
-    if (
-      declaration?.type !== 'VariableDeclaration' ||
-      (declaration.kind !== 'const' && declaration.kind !== 'let')
-    ) {
-      continue
-    }
-    for (const declarator of declaration.declarations) {
-      if (declarator.id.type === 'Identifier' && declarator.id.name === name) return declarator.init
-    }
-  }
-  return null
 }
 
 function holdsFunctionLiteral(table: Node): boolean {
@@ -1034,22 +1032,50 @@ function holdsFunctionLiteral(table: Node): boolean {
   return found
 }
 
-function eachFunctionLiteralGuard(
-  program: Program,
-  sites: readonly EachSite[] | null,
-  globals: JestGlobals,
-): GuardResult {
-  for (const { root, tables } of sites ?? []) {
-    if (!eachRootedAtTestApi(root, globals)) continue
-    for (const table of tables) {
-      // A table held in a same-file variable is read one hop; a function named in it is the declared limit.
-      const held = table.type === 'Identifier' ? topLevelInitializer(program, table.name) : null
-      if (holdsFunctionLiteral(held ?? table)) {
+/**
+ * A function literal written in a table, or in the array or object literal a name holds when the
+ * name's only binding is one, prints as the transformer wrote it under any title.
+ */
+function eachFunctionLiteralGuard(sites: readonly EachSite[], index: TableIndex): GuardResult {
+  for (const { tables } of sites) {
+    for (const table of tables ?? []) {
+      let held = table
+      const named = unwrapExpression(table)
+      if (named.type === 'Identifier') {
+        const init = index.initializerOf(named.name)
+        const literal = init === null ? null : unwrapExpression(init)
+        // A name is read only when it holds a literal; a call that makes the table is not read here.
+        if (literal?.type !== 'ArrayExpression' && literal?.type !== 'ObjectExpression') continue
+        held = literal
+      }
+      if (holdsFunctionLiteral(held)) {
         return trip(
           'each-function-literal',
           "a .each table holds a function literal, whose source prints as the transformer wrote it and so changes the test's title",
         )
       }
+    }
+  }
+  return PASS
+}
+
+/**
+ * A title that can print a function's source over a table that isn't provably function-free, and a
+ * read of `.each` that can't be traced at all.
+ */
+function eachFunctionReferenceGuard(sites: readonly EachSite[], index: TableIndex): GuardResult {
+  for (const { tables, printsSource } of sites) {
+    if (tables === null) {
+      return trip(
+        'each-function-reference',
+        'a .each read that is not a call, which may hold a function the title prints as the transformer wrote it',
+      )
+    }
+    if (printsSource && !tables.every((table) => index.functionFree(table))) {
+      return trip(
+        'each-function-reference',
+        "a .each table may hold a function, which its title prints as the transformer wrote it and so changes the test's title",
+      )
     }
   }
   return PASS
@@ -1063,23 +1089,35 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
   let decorated = false
   let accessor = false
   let exportEquals = false
-  let eachSites: EachSite[] | null = null
-  const noteEach = (site: EachSite): void => {
-    if (eachSites === null) eachSites = []
-    eachSites.push(site)
-  }
+  const eachSites: EachSite[] = []
+  // The `.each` members a call or a tag already took, so the others are the reads that can't be traced.
+  const taken = new Set<Node>()
   walk(program, {
-    enter(node) {
+    enter(node, parent) {
       if (hasDecorators(node)) decorated = true
       if (node.type === 'AccessorProperty' || node.type === 'TSAbstractAccessorProperty') {
         accessor = true
       } else if (node.type === 'TSExportAssignment') exportEquals = true
       else if (node.type === 'CallExpression') {
         const root = eachObject(node.callee)
-        if (root !== null) noteEach({ root, tables: node.arguments })
+        if (root !== null) {
+          taken.add(node.callee)
+          const outer = parent?.type === 'CallExpression' && parent.callee === node ? parent : null
+          eachSites.push({
+            root,
+            tables: node.arguments,
+            printsSource: titleCanPrintSource(outer?.arguments[0]),
+          })
+        }
       } else if (node.type === 'TaggedTemplateExpression') {
         const root = eachObject(node.tag)
-        if (root !== null) noteEach({ root, tables: [node.quasi] })
+        if (root !== null) {
+          taken.add(node.tag)
+          eachSites.push({ root, tables: [node.quasi], printsSource: false })
+        }
+      } else if (node.type === 'MemberExpression' && !taken.has(node)) {
+        const root = eachObject(node)
+        if (root !== null) eachSites.push({ root, tables: null, printsSource: true })
       }
     },
   })
@@ -1100,8 +1138,14 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
   const globals = jestGlobalsOf(program)
   const beforeImport = codeBeforeImportGuard(program, emit, globals)
   if (!beforeImport.ok) return beforeImport
-  const eachLiteral = eachFunctionLiteralGuard(program, eachSites, globals)
-  if (!eachLiteral.ok) return eachLiteral
+  const rooted = eachSites.filter((site) => eachRootedAtTestApi(site.root, globals))
+  if (rooted.length > 0) {
+    const index = indexTables(program, new Set(rooted.flatMap((site) => site.tables ?? [])))
+    const eachLiteral = eachFunctionLiteralGuard(rooted, index)
+    if (!eachLiteral.ok) return eachLiteral
+    const eachReference = eachFunctionReferenceGuard(rooted, index)
+    if (!eachReference.ok) return eachReference
+  }
   const namespaces = namespaceGuard(program)
   if (!namespaces.ok) return namespaces
   const ambient = ambientConstEnums(program.body)

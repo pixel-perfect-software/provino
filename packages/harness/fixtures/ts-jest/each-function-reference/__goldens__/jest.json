@@ -1,0 +1,649 @@
+{
+  "schemaVersion": 1,
+  "runner": "jest",
+  "runnerVersion": "30.5.2",
+  "suite": "ts-jest/each-function-reference",
+  "files": [
+    {
+      "file": "literal-table.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "literal-table.test.ts",
+            "path": [
+              "a table of literals: a"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 5,
+            "column": 17
+          }
+        },
+        {
+          "id": {
+            "file": "literal-table.test.ts",
+            "path": [
+              "a table of literals: undefined"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 5,
+            "column": 17
+          }
+        },
+        {
+          "id": {
+            "file": "literal-table.test.ts",
+            "path": [
+              "a table of literals: NaN"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 5,
+            "column": 17
+          }
+        },
+        {
+          "id": {
+            "file": "literal-table.test.ts",
+            "path": [
+              "a table of literals: null"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 5,
+            "column": 17
+          }
+        },
+        {
+          "id": {
+            "file": "literal-table.test.ts",
+            "path": [
+              "a table of literals: { k: -1 }"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 5,
+            "column": 17
+          }
+        },
+        {
+          "id": {
+            "file": "literal-table.test.ts",
+            "path": [
+              "a table of literals: [ 1, 2 ]"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 5,
+            "column": 17
+          }
+        }
+      ]
+    },
+    {
+      "file": "mapped-table.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "mapped-table.test.ts",
+            "path": [
+              "a table made by mapping values that hold a function",
+              "prints 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 18
+          }
+        },
+        {
+          "id": {
+            "file": "mapped-table.test.ts",
+            "path": [
+              "a table made by mapping values that hold a function",
+              "prints a"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 18
+          }
+        },
+        {
+          "id": {
+            "file": "mapped-table.test.ts",
+            "path": [
+              "a table made by mapping values that hold a function",
+              "prints null"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 18
+          }
+        },
+        {
+          "id": {
+            "file": "mapped-table.test.ts",
+            "path": [
+              "a table made by mapping values that hold a function",
+              "prints () => { }"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 18
+          }
+        }
+      ]
+    },
+    {
+      "file": "named-describe.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "named-describe.test.ts",
+            "path": [
+              "prints [Function f]",
+              "calls it for 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 6,
+            "column": 19
+          }
+        }
+      ]
+    },
+    {
+      "file": "named-pretty.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "named-pretty.test.ts",
+            "path": [
+              "prints [Function f]"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 22
+          }
+        },
+        {
+          "id": {
+            "file": "named-pretty.test.ts",
+            "path": [
+              "prints [Function g]"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 22
+          }
+        }
+      ]
+    },
+    {
+      "file": "named-tagged.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "named-tagged.test.ts",
+            "path": [
+              "prints [Function f]"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 2
+          }
+        }
+      ]
+    }
+  ],
+  "snapshots": {
+    "counters": {
+      "added": 0,
+      "matched": 0,
+      "unmatched": 0,
+      "updated": 0,
+      "unchecked": 0,
+      "total": 0,
+      "filesAdded": 0,
+      "filesRemoved": 0,
+      "filesUnmatched": 0,
+      "filesUpdated": 0
+    },
+    "files": []
+  },
+  "runErrors": [],
+  "success": true,
+  "observed": {
+    "exitCode": 0,
+    "json": {
+      ".harness-out/jest.json": {
+        "numFailedTestSuites": 0,
+        "numFailedTests": 0,
+        "numPassedTestSuites": 5,
+        "numPassedTests": 14,
+        "numPendingTestSuites": 0,
+        "numPendingTests": 0,
+        "numRuntimeErrorTestSuites": 0,
+        "numTodoTests": 0,
+        "numTotalTestSuites": 5,
+        "numTotalTests": 14,
+        "openHandles": [],
+        "snapshot": {
+          "added": 0,
+          "didUpdate": false,
+          "failure": false,
+          "filesAdded": 0,
+          "filesRemoved": 0,
+          "filesRemovedList": [],
+          "filesUnmatched": 0,
+          "filesUpdated": 0,
+          "matched": 0,
+          "total": 0,
+          "unchecked": 0,
+          "uncheckedKeysByFile": [],
+          "unmatched": 0,
+          "updated": 0
+        },
+        "startTime": "<time>",
+        "success": true,
+        "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table of literals: a",
+                "invocations": 1,
+                "location": {
+                  "column": 17,
+                  "line": 5
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a table of literals: a",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table of literals: undefined",
+                "invocations": 1,
+                "location": {
+                  "column": 17,
+                  "line": 5
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a table of literals: undefined",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table of literals: NaN",
+                "invocations": 1,
+                "location": {
+                  "column": 17,
+                  "line": 5
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a table of literals: NaN",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table of literals: null",
+                "invocations": 1,
+                "location": {
+                  "column": 17,
+                  "line": 5
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a table of literals: null",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table of literals: { k: -1 }",
+                "invocations": 1,
+                "location": {
+                  "column": 17,
+                  "line": 5
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a table of literals: { k: -1 }",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table of literals: [ 1, 2 ]",
+                "invocations": 1,
+                "location": {
+                  "column": 17,
+                  "line": 5
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "a table of literals: [ 1, 2 ]",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/literal-table.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [
+                  "a table made by mapping values that hold a function"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table made by mapping values that hold a function prints 1",
+                "invocations": 1,
+                "location": {
+                  "column": 18,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints 1",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [
+                  "a table made by mapping values that hold a function"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table made by mapping values that hold a function prints a",
+                "invocations": 1,
+                "location": {
+                  "column": 18,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints a",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [
+                  "a table made by mapping values that hold a function"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table made by mapping values that hold a function prints null",
+                "invocations": 1,
+                "location": {
+                  "column": 18,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints null",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [
+                  "a table made by mapping values that hold a function"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table made by mapping values that hold a function prints () => { }",
+                "invocations": 1,
+                "location": {
+                  "column": 18,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints () => { }",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/mapped-table.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [
+                  "prints [Function f]"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "prints [Function f] calls it for 1",
+                "invocations": 1,
+                "location": {
+                  "column": 19,
+                  "line": 6
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "calls it for 1",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/named-describe.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "prints [Function f]",
+                "invocations": 1,
+                "location": {
+                  "column": 22,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints [Function f]",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "prints [Function g]",
+                "invocations": 1,
+                "location": {
+                  "column": 22,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints [Function g]",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/named-pretty.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "prints [Function f]",
+                "invocations": 1,
+                "location": {
+                  "column": 2,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints [Function f]",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/named-tagged.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          }
+        ],
+        "wasInterrupted": false
+      }
+    }
+  }
+}
