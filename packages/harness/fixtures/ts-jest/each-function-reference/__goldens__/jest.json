@@ -5,165 +5,6 @@
   "suite": "ts-jest/each-function-reference",
   "files": [
     {
-      "file": "each-function-reference.test.ts",
-      "status": "passed",
-      "tests": [
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: 1"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        },
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: 0"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        },
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: "
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        },
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: undefined"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        },
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: null"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        },
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: NaN"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        },
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: () => { }"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        },
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: { foo: 'bar' }"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        },
-        {
-          "id": {
-            "file": "each-function-reference.test.ts",
-            "path": [
-              "a table built by mapping an array that holds a function",
-              "returns true when array contains given value: [ 'foo' ]"
-            ],
-            "dupIndex": 0
-          },
-          "status": "passed",
-          "errors": [],
-          "passingAssertions": 1,
-          "location": {
-            "line": 8,
-            "column": 22
-          }
-        }
-      ]
-    },
-    {
       "file": "literal-table.test.ts",
       "status": "passed",
       "tests": [
@@ -264,6 +105,163 @@
           }
         }
       ]
+    },
+    {
+      "file": "mapped-table.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "mapped-table.test.ts",
+            "path": [
+              "a table made by mapping values that hold a function",
+              "prints 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 18
+          }
+        },
+        {
+          "id": {
+            "file": "mapped-table.test.ts",
+            "path": [
+              "a table made by mapping values that hold a function",
+              "prints a"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 18
+          }
+        },
+        {
+          "id": {
+            "file": "mapped-table.test.ts",
+            "path": [
+              "a table made by mapping values that hold a function",
+              "prints null"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 18
+          }
+        },
+        {
+          "id": {
+            "file": "mapped-table.test.ts",
+            "path": [
+              "a table made by mapping values that hold a function",
+              "prints () => { }"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 18
+          }
+        }
+      ]
+    },
+    {
+      "file": "named-describe.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "named-describe.test.ts",
+            "path": [
+              "prints [Function f]",
+              "calls it for 1"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 6,
+            "column": 19
+          }
+        }
+      ]
+    },
+    {
+      "file": "named-pretty.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "named-pretty.test.ts",
+            "path": [
+              "prints [Function f]"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 22
+          }
+        },
+        {
+          "id": {
+            "file": "named-pretty.test.ts",
+            "path": [
+              "prints [Function g]"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 22
+          }
+        }
+      ]
+    },
+    {
+      "file": "named-tagged.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "named-tagged.test.ts",
+            "path": [
+              "prints [Function f]"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 1,
+          "location": {
+            "line": 8,
+            "column": 2
+          }
+        }
+      ]
     }
   ],
   "snapshots": {
@@ -289,14 +287,14 @@
       ".harness-out/jest.json": {
         "numFailedTestSuites": 0,
         "numFailedTests": 0,
-        "numPassedTestSuites": 2,
-        "numPassedTests": 15,
+        "numPassedTestSuites": 5,
+        "numPassedTests": 14,
         "numPendingTestSuites": 0,
         "numPendingTests": 0,
         "numRuntimeErrorTestSuites": 0,
         "numTodoTests": 0,
-        "numTotalTestSuites": 2,
-        "numTotalTests": 15,
+        "numTotalTestSuites": 5,
+        "numTotalTests": 14,
         "openHandles": [],
         "snapshot": {
           "added": 0,
@@ -317,205 +315,6 @@
         "startTime": "<time>",
         "success": true,
         "testResults": [
-          {
-            "assertionResults": [
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: 1",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: 1",
-                "startAt": "<time>"
-              },
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: 0",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: 0",
-                "startAt": "<time>"
-              },
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: ",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: ",
-                "startAt": "<time>"
-              },
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: undefined",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: undefined",
-                "startAt": "<time>"
-              },
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: null",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: null",
-                "startAt": "<time>"
-              },
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: NaN",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: NaN",
-                "startAt": "<time>"
-              },
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: () => { }",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: () => { }",
-                "startAt": "<time>"
-              },
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: { foo: 'bar' }",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: { foo: 'bar' }",
-                "startAt": "<time>"
-              },
-              {
-                "ancestorTitles": [
-                  "a table built by mapping an array that holds a function"
-                ],
-                "duration": "<time>",
-                "failing": false,
-                "failureDetails": [],
-                "failureMessages": [],
-                "fullName": "a table built by mapping an array that holds a function returns true when array contains given value: [ 'foo' ]",
-                "invocations": 1,
-                "location": {
-                  "column": 22,
-                  "line": 8
-                },
-                "numPassingAsserts": 1,
-                "retryMessages": [],
-                "retryReasons": [],
-                "status": "passed",
-                "title": "returns true when array contains given value: [ 'foo' ]",
-                "startAt": "<time>"
-              }
-            ],
-            "endTime": "<time>",
-            "message": "",
-            "name": "<root>/each-function-reference.test.ts",
-            "startTime": "<time>",
-            "status": "passed",
-            "summary": ""
-          },
           {
             "assertionResults": [
               {
@@ -636,6 +435,208 @@
             "endTime": "<time>",
             "message": "",
             "name": "<root>/literal-table.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [
+                  "a table made by mapping values that hold a function"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table made by mapping values that hold a function prints 1",
+                "invocations": 1,
+                "location": {
+                  "column": 18,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints 1",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [
+                  "a table made by mapping values that hold a function"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table made by mapping values that hold a function prints a",
+                "invocations": 1,
+                "location": {
+                  "column": 18,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints a",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [
+                  "a table made by mapping values that hold a function"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table made by mapping values that hold a function prints null",
+                "invocations": 1,
+                "location": {
+                  "column": 18,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints null",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [
+                  "a table made by mapping values that hold a function"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "a table made by mapping values that hold a function prints () => { }",
+                "invocations": 1,
+                "location": {
+                  "column": 18,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints () => { }",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/mapped-table.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [
+                  "prints [Function f]"
+                ],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "prints [Function f] calls it for 1",
+                "invocations": 1,
+                "location": {
+                  "column": 19,
+                  "line": 6
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "calls it for 1",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/named-describe.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "prints [Function f]",
+                "invocations": 1,
+                "location": {
+                  "column": 22,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints [Function f]",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "prints [Function g]",
+                "invocations": 1,
+                "location": {
+                  "column": 22,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints [Function g]",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/named-pretty.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "prints [Function f]",
+                "invocations": 1,
+                "location": {
+                  "column": 2,
+                  "line": 8
+                },
+                "numPassingAsserts": 1,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "prints [Function f]",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/named-tagged.test.ts",
             "startTime": "<time>",
             "status": "passed",
             "summary": ""

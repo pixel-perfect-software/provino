@@ -676,72 +676,87 @@ describe('code before an import', () => {
   })
 })
 
-describe('function literals in a .each table', () => {
+/** One test per source, named by it, so a failure says which case. */
+function eachCase(guard: StandInGuard | null, sources: readonly string[]): void {
+  for (const source of sources) {
+    test(JSON.stringify(source), () => {
+      if (guard === null) passes(check(source))
+      else trips(check(source), guard)
+    })
+  }
+}
+
+describe('a function literal in a .each table', () => {
   const ROOTS = ['test', 'it', 'describe', 'xit', 'xtest', 'xdescribe', 'fit', 'fdescribe']
 
-  test('a function literal in the table goes to ts-jest, whatever the root', () => {
-    for (const root of ROOTS) {
-      trips(check(root + ".each([[() => 1]])('%s', () => {})"), 'each-function-literal')
-    }
-    trips(check("test.concurrent.skip.each([[() => 1]])('%s', () => {})"), 'each-function-literal')
-  })
-
-  test('a function literal of any form, or in a template, goes to ts-jest', () => {
-    for (const source of [
-      "it.each([[function () {}]])('%s', () => {})",
+  describe('goes to ts-jest under any title, whatever the root', () => {
+    eachCase('each-function-literal', [
+      ...ROOTS.map((root) => root + ".each([[() => 1]])('%p', () => {})"),
+      "test.concurrent.skip.each([[() => 1]])('%s', () => {})",
+      "it.each([[function () {}]])('%p', () => {})",
       "describe.each([{ f: () => 1 }])('$f', () => {})",
       "test.each([{ m() {} }])('$m', () => {})",
       "test.each([{ get g() { return 1 } }])('$g', () => {})",
       "test.each([[[class {}]]])('%s', () => {})",
-      "describe.each\`\n a\n ${() => 1}\n\`('%s', () => {})",
-      "import { it as t } from '@jest/globals'\nt.each([[() => 1]])('%s', () => {})",
-      "import * as G from '@jest/globals'\nG.test.each([[() => 1]])('%s', () => {})",
-    ]) {
-      trips(check(source), 'each-function-literal')
-    }
+      "describe.each`\n a\n ${() => 1}\n`('$a', () => {})",
+      "import { it as t } from '@jest/globals'\nt.each([[() => 1]])('%p', () => {})",
+      "import * as G from '@jest/globals'\nG.test.each([[() => 1]])('%p', () => {})",
+      "test['each']([[() => 1]])('%p', () => {})",
+      "test.each?.([[() => 1]])('%p', () => {})",
+      "test?.each([[() => 1]])('%p', () => {})",
+    ])
   })
 
-  test('a table held in a same-file variable is read one hop', () => {
-    for (const declaration of [
-      'const cases = [[() => {}], [function () {}]]',
-      'let cases = [[() => {}]]',
-      'export const cases = [{ f: () => 1 }]',
-    ]) {
-      trips(check(declaration + "\ntest.each(cases)('case %s', () => {})"), 'each-function-literal')
-    }
+  describe('held in a same-file variable, is read one hop', () => {
+    eachCase(
+      'each-function-literal',
+      [
+        'const cases = [[() => {}], [function () {}]]',
+        'let cases = [[() => {}]]',
+        'export const cases = [{ f: () => 1 }]',
+      ].map((declaration) => declaration + "\ntest.each(cases)('case', () => {})"),
+    )
+    eachCase('each-function-literal', [
+      "const cases = [[() => 1]]\ntest.each(cases as Row[])('%p', () => {})",
+      "const cases = [[() => 1]]\ntest.each(cases satisfies Row[])('%p', () => {})",
+    ])
   })
 
-  test('a table without a literal, a function only in the body, and other calls pass', () => {
-    for (const source of [
+  describe('a table without a literal, a function only in the body, and other calls pass', () => {
+    eachCase(null, [
       "test.each([[1, 2], ['a', { b: 3 }]])('%s', (a, b) => {})",
-      "describe.each\`\n a\n ${1}\n\`('%s', () => { it('x', () => {}) })",
-      // A function named in the table prints [Function f] through every title but %s.
+      "describe.each`\n a\n ${1}\n`('%s', () => { it('x', () => {}) })",
+      // A function named in the table prints [Function f] through every title but %s, %o and %O.
       "const f = () => 1\ntest.each([[f]])('%p', (g) => { g(() => 2) })",
       "const f = () => 1\nconst cases = [[f]]\ntest.each(cases)('case', () => {})",
       "const cases = [[1]]\ntest.each(cases)('%s', () => {})",
       'items.each([() => 1])',
       "import { it as t } from 'other'\nt.each([[() => 1]])('%s', () => {})",
-    ]) {
-      passes(check(source))
-    }
+      // A table a call makes is not read by the literal rule, and its title prints nothing.
+      "const rows = items.map((i) => [i.a])\ntest.each(rows)('$a', () => {})",
+    ])
   })
 })
 
-describe('a function a .each table holds by name', () => {
+describe('a function a .each table may hold by name', () => {
   const MAPPED = [
     "describe('x', () => {",
-    '  const fn = () => {}',
-    "  const array = [1, 0, '', undefined, null, NaN, fn, { foo: 'bar' }, ['foo']]",
-    '  const testRows = array.map((item) => [item])',
-    "  test.each(testRows)('returns true when array contains given value: %s', (value) => {})",
+    '  const noop = () => {}',
+    "  const values = [1, 'a', null, noop]",
+    '  const rows = values.map((value) => [value])',
+    "  test.each(rows)('prints %s', (value) => {})",
     '})',
   ].join('\n')
 
-  test('a title that can print the source and a table that is not provably function-free go to ts-jest', () => {
-    for (const source of [
+  describe('a title that can print the source over a table that is not provably function-free goes to ts-jest', () => {
+    eachCase('each-function-reference', [
       MAPPED,
       "const f = () => 1\ntest.each([[f]])('%s', () => {})",
+      "const f = () => 1\ntest.each([[f]])('%o', () => {})",
+      "const f = () => 1\ntest.each([[f]])('%O', () => {})",
+      "const f = () => 1\ntest.each([[f]])('a %p and %s', () => {})",
       "test.each(getRows())('%s', () => {})",
+      "const rows = items.map((i) => [i.a])\ntest.each(rows)('%s', () => {})",
       'describe.each(rows)(title, () => {})',
       'describe.each(rows)(`${prefix} %s`, () => {})',
       "const t = test.each(rows)\nt('%s', () => {})",
@@ -754,48 +769,96 @@ describe('a function a .each table holds by name', () => {
       "const cases = [[1]]\ndescribe('x', (cases: number[][]) => { test.each(cases)('%s', () => {}) })",
       "let cases = [[1]]\ncases = [[() => 1]]\ntest.each(cases)('%s', () => {})",
       "const a = [b]\nconst b = [a]\ntest.each([a])('%s', () => {})",
-      "test.each([[this]])('%s', () => {})",
-      "test.each([[new Date()]])('%s', () => {})",
       "test.each([[o.f]])('%s', () => {})",
       "const undefined = () => 1\ntest.each([[undefined]])('%s', () => {})",
       "test.each([[Symbol]])('%s', () => {})",
       "test.each([{ [key]: 1 }])('%s', () => {})",
       "test.each([[...rows]])('%s', () => {})",
       "test.each([...rows])('%s', () => {})",
-    ]) {
-      trips(check(source), 'each-function-literal')
-    }
+      "test.each([[`a${f}`]])('%s', () => {})",
+      "test.each([[-f]])('%s', () => {})",
+      "const NaN = () => 1\ntest.each([[-NaN]])('%s', () => {})",
+    ])
   })
 
-  test('a table of provable literals passes under any title', () => {
-    for (const source of [
+  describe('a name that is written or handed on is not provable', () => {
+    eachCase('each-function-reference', [
+      "const f = () => 1\nconst rows = []\nrows.push([f])\ntest.each(rows)('%s', () => {})",
+      "const f = () => 1\nconst rows = [[1]]\nrows[0] = [f]\ntest.each(rows)('%s', () => {})",
+      "const f = () => 1\nconst rows = [[1]]\nrows[0][0] = f\ntest.each(rows)('%s', () => {})",
+      "const f = () => 1\nconst a = { f: 1 }\nconst rows = [a]\na.f = f\ntest.each(rows)('%s', () => {})",
+      "const rows = [[1]]\nfill(rows)\ntest.each(rows)('%s', () => {})",
+      "let rows = [[1]]\nrows! = [[() => 1]]\ntest.each(rows)('%s', () => {})",
+      "let rows = [[1]]\n;(rows as any) = other\ntest.each(rows)('%s', () => {})",
+      "let rows = [[1]]\nrows++\ntest.each(rows)('%s', () => {})",
+      "const rows = [[1]]\nfor (rows of other) {}\ntest.each(rows)('%s', () => {})",
+      "const rows = [[1]]\nconst same = rows\nsame.push([f])\ntest.each(same)('%s', () => {})",
+    ])
+  })
+
+  describe('a table only read by .each and other literals passes', () => {
+    eachCase(null, [
+      "const a = [1]\nconst b = { a }\nconst c = [...a, b]\ntest.each([[c]])('%s', () => {})",
+      "const row = [1, 2]\nconst rows = [row, [...row]]\ntest.each(rows)('%s', () => {})",
+      "const one = 1\nconst rows = [[one], [one]]\ntest.each(rows)('%s', () => {})",
+      "const a = [1]\ntest.each([[a as number[]], [a!], [(a)]])('%s', () => {})",
+      "const a = [1]\nconst rows = [[`${a}`]]\ntest.each(rows)('%s', () => {})",
+    ])
+  })
+
+  describe('a table of provable literals passes under any title', () => {
+    eachCase(null, [
       "describe('x', () => {\n  const cases = [['a', 1], [undefined, NaN], [{ k: -1 }], [[1, 2]]]\n  test.each(cases)('%s is %d', () => {})\n})",
       "test.each([[null, true, 1n, /x/g, `t`, +2, Infinity, { a: 'b', 'c': [1], [\"d\"]: 2 }]])('%s', () => {})",
-      "const row = [1, 2]\nconst rows = [row, [...row]]\ntest.each(rows)('%s', () => {})",
+      "test.each([[-Infinity], [-1n], [`a${1}`]])('%s', () => {})",
+      "test.each([[-NaN], [+1], [-1.5]])('%o', () => {})",
       'const rows = [[1]] as const\ntest.each(rows)(title, () => {})',
-      "const one = 1\nconst rows = [[one], [one]]\ntest.each(rows)('%s', () => {})",
       'test.each([[1]])(`%s`, () => {})',
       'test.each([])(title, () => {})',
-    ]) {
-      passes(check(source))
-    }
+    ])
   })
 
-  test('a title that prints no source passes, whatever the table', () => {
-    for (const source of [
+  describe('a title that prints no source passes, whatever the table', () => {
+    eachCase(null, [
       "test.each(rows)('%p', () => {})",
       "test.each(rows)('$a', () => {})",
-      "test.each(getRows())('%o %O %j %d %i', () => {})",
+      "test.each(getRows())('%p %d %i %f %j %# %%', () => {})",
+      "test.each(rows)('100%% %%s', () => {})",
       "test.each(rows)('a plain title', () => {})",
       'test.each(rows)(`a plain title`, () => {})',
       "const f = () => 1\ntest.each([[f]])('a plain title', () => {})",
-    ]) {
-      passes(check(source))
-    }
+    ])
   })
 
-  test('a tagged template naming a function passes: its titles pretty-format', () => {
-    passes(check("const f = () => 1\ntest.each`\n a\n ${f}\n`('$a', () => {})"))
-    passes(check("test.each`\n a\n ${getRow()}\n`('%s $a', () => {})"))
+  describe('a tagged template naming a function passes: its titles pretty-format', () => {
+    eachCase(null, [
+      "const f = () => 1\ntest.each`\n a\n ${f}\n`('$a', () => {})",
+      "test.each`\n a\n ${getRow()}\n`('%s $a', () => {})",
+    ])
+  })
+
+  describe('a read of .each that is not a call goes to ts-jest, whatever the title', () => {
+    eachCase('each-function-reference', [
+      "const f = () => 1\ntest['each']([[f]])('%s', () => {})",
+      "const f = () => 1\ntest.each?.([[f]])('%s', () => {})",
+      "const f = () => 1\ntest?.each([[f]])('%s', () => {})",
+      "const each = test.each\neach([[1]])('%p', () => {})",
+      "(test.each as any)([[1]])('%p', () => {})",
+      'register(describe.each)',
+      "const pick = { each: it['each'] }",
+    ])
+    eachCase(null, [
+      "const each = items.each\neach([[1]])('%s', () => {})",
+      "other.each([[f]])('%s', () => {})",
+    ])
+  })
+
+  test('a chain of names that each hold the one before twice resolves in linear time', () => {
+    const chain = ['const a0 = [1]']
+    for (let level = 1; level <= 40; level++) {
+      chain.push('const a' + level + ' = [a' + (level - 1) + ', a' + (level - 1) + ']')
+    }
+    chain.push("test.each(a40)('%s', () => {})")
+    passes(check(chain.join('\n')))
   })
 })

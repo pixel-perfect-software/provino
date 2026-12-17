@@ -82,25 +82,39 @@ function withoutColumns(value: unknown, atLocation = false): unknown {
 const JEST_COLUMN = 5
 
 /**
- * The columns of a `.each` test, which are its call and not the `(0, globals_1.test)(…)` paren:
- * the test files of a ts-jest fixture whose columns are not `JEST_COLUMN`, by fixture and file.
- * `jest` is what Jest recorded, in order. `provino` is what Provino's own compile gives, for a file
- * that stayed native.
+ * The columns Jest recorded for a `.each` test file, whose tests sit at their call and not at the
+ * `(0, globals_1.test)(…)` paren: by fixture and file, in order. Provino's own compile keeps the
+ * `.each` call where it is, so a file of this list that ran native has the same columns.
  */
-const EACH_COLUMNS: Readonly<
+const EACH_COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly number[]>>>> = {
+  'ts-jest/each-function-literal': {
+    'each-function-literal.test.ts': [42, 42, 38, 7, 2, 2],
+  },
+  'ts-jest/each-function-reference': {
+    'literal-table.test.ts': [17, 17, 17, 17, 17, 17],
+    'mapped-table.test.ts': [18, 18, 18, 18],
+    'named-describe.test.ts': [19],
+    'named-pretty.test.ts': [22, 22],
+    'named-tagged.test.ts': [2],
+  },
+}
+
+/**
+ * A tagged-template `.each` call: Jest has the test at the line the template closes on (8), Provino's
+ * compile at the line of the template's last interpolation (7), with the same column. Each file's
+ * `line:column` of every test, on both sides, by fixture and file; the rest of the results must
+ * still equal Jest's.
+ */
+const TAGGED_LOCATIONS: Readonly<
   Record<
     string,
     Readonly<
-      Record<string, { readonly jest: readonly number[]; readonly provino?: readonly number[] }>
+      Record<string, { readonly jest: readonly string[]; readonly provino: readonly string[] }>
     >
   >
 > = {
-  'ts-jest/each-function-literal': {
-    'each-function-literal.test.ts': { jest: [42, 42, 38, 7, 2, 2] },
-  },
   'ts-jest/each-function-reference': {
-    'each-function-reference.test.ts': { jest: [22, 22, 22, 22, 22, 22, 22, 22, 22] },
-    'literal-table.test.ts': { jest: [17, 17, 17, 17, 17, 17], provino: [17, 17, 17, 17, 17, 17] },
+    'named-tagged.test.ts': { jest: ['8:2'], provino: ['7:2'] },
   },
 }
 
@@ -127,13 +141,53 @@ function routesOf(transforms: readonly CachedTransform[]): Routes {
   return { native: [...native].sort(), tsJest: [...tsJest].sort() }
 }
 
-/** Every `location.column` of each test file in a results document, by the file's name. */
-function columnsByFile(results: Json | null | undefined): Map<string, unknown[]> {
-  const byFile = new Map<string, unknown[]>()
+/** The document with each test's `location` removed from the files named, which a declared difference pins apart. */
+function withoutLocations(value: unknown, files: ReadonlySet<string>): unknown {
+  if (files.size === 0 || typeof value !== 'object' || value === null) return value
+  const results: unknown = Reflect.get(value, 'testResults')
+  if (!Array.isArray(results)) return value
+  return {
+    ...value,
+    testResults: results.map((file: Record<string, unknown>) => {
+      const name = String(file.name)
+      const tests: unknown = file.assertionResults
+      if (!files.has(name.slice(name.lastIndexOf('/') + 1)) || !Array.isArray(tests)) return file
+      return {
+        ...file,
+        assertionResults: tests.map((test: Record<string, unknown>) => ({
+          ...test,
+          location: null,
+        })),
+      }
+    }),
+  }
+}
+
+/** The `testResults` of a results document: one entry per test file. */
+function testFilesOf(results: Json | null | undefined): Json[] {
   assert.ok(typeof results === 'object' && results !== null && !Array.isArray(results))
   const files = Reflect.get(results, 'testResults')
   assert.ok(Array.isArray(files))
-  for (const file of files as Json[]) {
+  return files as Json[]
+}
+
+/** The `line:column` of every test of one file in a results document. */
+function linesOf(results: Json | null | undefined, file: string): string[] {
+  const entry = testFilesOf(results).find((candidate) => {
+    const name = String((candidate as Record<string, Json>).name)
+    return name.slice(name.lastIndexOf('/') + 1) === file
+  }) as Record<string, Json> | undefined
+  assert.ok(entry !== undefined, `${file}: not in the results`)
+  return (entry.assertionResults as Record<string, Json>[]).map((test) => {
+    const location = test.location as Record<string, Json>
+    return `${location.line}:${location.column}`
+  })
+}
+
+/** Every `location.column` of each test file in a results document, by the file's name. */
+function columnsByFile(results: Json | null | undefined): Map<string, unknown[]> {
+  const byFile = new Map<string, unknown[]>()
+  for (const file of testFilesOf(results)) {
     assert.ok(typeof file === 'object' && file !== null && !Array.isArray(file))
     const name = String(Reflect.get(file, 'name'))
     byFile.set(name.slice(name.lastIndexOf('/') + 1), columns(file))
@@ -151,9 +205,10 @@ function columnsByFile(results: Json | null | undefined): Map<string, unknown[]>
 function sameButColumns(id: string, run: RecordedRun, routes: Routes): void {
   const golden = run.fixture.golden.observed?.json?.[RESULTS]
   const ours = run.json[RESULTS]
+  const tagged = new Set(Object.keys(TAGGED_LOCATIONS[id] ?? {}))
   assert.deepEqual(
-    withoutColumns(ours),
-    withoutColumns(golden),
+    withoutLocations(withoutColumns(ours), tagged),
+    withoutLocations(withoutColumns(golden), tagged),
     `${id}: results differ from Jest's`,
   )
   const theirs = columnsByFile(golden)
@@ -168,23 +223,26 @@ function sameButColumns(id: string, run: RecordedRun, routes: Routes): void {
     const declared = EACH_COLUMNS[id]?.[file]
     assert.deepEqual(
       jest,
-      declared?.jest ?? jest.map(() => JEST_COLUMN),
+      declared ?? jest.map(() => JEST_COLUMN),
       `${where}: the recorded columns`,
     )
     const own = mine.get(file) ?? []
-    if (!native) {
-      // ts-jest compiled the test file, so every location is Jest's own, column included.
+    const pinned = TAGGED_LOCATIONS[id]?.[file]
+    if (pinned !== undefined) {
+      assert.ok(native, `${where}: a pinned tagged template runs native`)
+      assert.deepEqual(linesOf(golden, file), pinned.jest, `${where}: Jest's location`)
+      assert.deepEqual(linesOf(ours, file), pinned.provino, `${where}: Provino's location`)
+      assert.deepEqual(own, jest, `${where}: the column is Jest's`)
+    } else if (!native || declared !== undefined) {
+      // ts-jest compiled the test file, or Provino kept the `.each` call where Jest has it.
       assert.deepEqual(own, jest, `${where}: columns differ from Jest's`)
     } else {
       assert.deepEqual(
         own,
-        declared?.provino ?? jest.map(() => 1),
+        jest.map(() => 1),
         `${where}: DV146: Provino's columns`,
       )
-      // A declared native column list that is Jest's own (the `.each` call) has no DV146 gap.
-      if (declared?.provino === undefined) {
-        assert.notDeepEqual(own, jest, `${where}: DV146: the two agree`)
-      }
+      assert.notDeepEqual(own, jest, `${where}: DV146: the two agree`)
     }
   }
   assert.equal(run.code, run.fixture.golden.observed?.exitCode, `${id}: exit code`)
@@ -215,8 +273,13 @@ const SAME: Readonly<Record<string, Routes>> = {
   },
   'each-function-literal': { native: ['lib.ts'], tsJest: ['each-function-literal.test.ts'] },
   'each-function-reference': {
-    native: ['literal-table.test.ts'],
-    tsJest: ['each-function-reference.test.ts'],
+    native: [
+      'literal-table.test.ts',
+      'named-describe.test.ts',
+      'named-pretty.test.ts',
+      'named-tagged.test.ts',
+    ],
+    tsJest: ['mapped-table.test.ts'],
   },
   'esmoduleinterop-off': { native: [], tsJest: [NAMELESS, 'esmoduleinterop-off.test.ts'] },
   'export-equals': { native: ['export-equals.test.ts'], tsJest: ['thing.ts'] },
@@ -261,8 +324,8 @@ interface FileOutcome {
 /** The one test file's status, message and each test's status in a results document. */
 function outcomeOf(results: Json | null | undefined): FileOutcome {
   assert.ok(typeof results === 'object' && results !== null && !Array.isArray(results))
-  const files = Reflect.get(results, 'testResults')
-  assert.ok(Array.isArray(files) && files.length === 1)
+  const files = testFilesOf(results)
+  assert.ok(files.length === 1)
   const [file] = files as Record<string, Json>[]
   assert.ok(file !== undefined)
   const tests = (file.assertionResults as Record<string, Json>[]).map(
