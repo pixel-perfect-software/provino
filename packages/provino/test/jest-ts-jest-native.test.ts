@@ -96,6 +96,7 @@ const EACH_COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly num
     'named-describe.test.ts': [19],
     'named-pretty.test.ts': [22, 22],
     'named-tagged.test.ts': [2],
+    'positional-columns.test.ts': [12, 12],
   },
 }
 
@@ -278,6 +279,7 @@ const SAME: Readonly<Record<string, Routes>> = {
       'named-describe.test.ts',
       'named-pretty.test.ts',
       'named-tagged.test.ts',
+      'positional-columns.test.ts',
     ],
     tsJest: ['mapped-table.test.ts'],
   },

@@ -693,6 +693,8 @@ describe('a function literal in a .each table', () => {
     eachCase('each-function-literal', [
       ...ROOTS.map((root) => root + ".each([[() => 1]])('%p', () => {})"),
       "test.concurrent.skip.each([[() => 1]])('%s', () => {})",
+      "test.each([['a', () => 1]])('%d', () => {})",
+      "test.each([['a', () => 1]])('%s', () => {})",
       "it.each([[function () {}]])('%p', () => {})",
       "describe.each([{ f: () => 1 }])('$f', () => {})",
       "test.each([{ m() {} }])('$m', () => {})",
@@ -754,7 +756,7 @@ describe('a function a .each table may hold by name', () => {
       "const f = () => 1\ntest.each([[f]])('%s', () => {})",
       "const f = () => 1\ntest.each([[f]])('%o', () => {})",
       "const f = () => 1\ntest.each([[f]])('%O', () => {})",
-      "const f = () => 1\ntest.each([[f]])('a %p and %s', () => {})",
+      "const f = () => 1\ntest.each([[1, f]])('a %p and %s', () => {})",
       "test.each(getRows())('%s', () => {})",
       "const rows = items.map((i) => [i.a])\ntest.each(rows)('%s', () => {})",
       'describe.each(rows)(title, () => {})',
@@ -794,6 +796,46 @@ describe('a function a .each table may hold by name', () => {
       "const rows = [[1]]\nfor (rows of other) {}\ntest.each(rows)('%s', () => {})",
       "const rows = [[1]]\nconst same = rows\nsame.push([f])\ntest.each(same)('%s', () => {})",
     ])
+  })
+
+  describe('only the columns a %s, %o or %O prints must be function-free', () => {
+    const FN = 'function helper() {}\n'
+    describe('a function named where nothing prints it passes', () => {
+      eachCase(null, [
+        FN + "test.each([['first', helper], ['second', helper]] as const)('runs %s', () => {})",
+        FN +
+          "test.each([['first', { a: 1 }], ['second', helper]])('handles the shape (%s)', () => {})",
+        FN + "test.each([['a', helper]])('%s: %d', () => {})",
+        FN + "test.each([['a', helper]])('%s: %p', () => {})",
+        FN + "test.each([['a', 1, helper]])('%s %d', () => {})",
+        FN + "test.each([['a', helper]])('%# %s', () => {})",
+        FN + "test.each([['a', helper]])('%$ %s', () => {})",
+        FN + "test.each([['a', helper]])('%%s %s', () => {})",
+        FN + "const rows = [['a', helper]] as const\ntest.each(rows)('%s', () => {})",
+        FN + "test.each([['a', helper]])(`%s`, () => {})",
+      ])
+    })
+
+    describe('a function named in a column a %s, %o or %O prints goes to ts-jest', () => {
+      eachCase('each-function-reference', [
+        FN + "test.each([[helper, 'a']])('%s', () => {})",
+        FN + "test.each([['a', helper]])('%d %s', () => {})",
+        FN + "test.each([['a', helper]])('%p %o', () => {})",
+        FN + "test.each([['a', helper]])('%s %O', () => {})",
+        FN + "test.each([['a', helper]])('%# %%s %s %s', () => {})",
+        FN + "test.each([[helper]])('%s', () => {})",
+        FN + "test.each([helper, 1])('%s', () => {})",
+        FN + "test.each([{ a: 1 }, helper])('%s', () => {})",
+        FN + "const row = ['a', helper]\ntest.each([row])('%d %s', () => {})",
+        FN + "test.each([['a', helper]])('%c %s', () => {})",
+        FN + "test.each([['a', helper]])('%# %# %d %s', () => {})",
+        FN + "test.each([['a', ...rest]])('%s', () => {})",
+        FN + "test.each([['a', helper]])(title, () => {})",
+        FN + "test.each([['a', helper]])(`%s ${suffix}`, () => {})",
+        FN + "test.each([['a', helper], rowB])('%s', () => {})",
+        FN + "test.each([['a', helper], [1]])('%s', () => {})".replace("'%s'", "'%d %s'"),
+      ])
+    })
   })
 
   describe('a table only read by .each and other literals passes', () => {

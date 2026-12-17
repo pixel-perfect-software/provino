@@ -261,6 +261,35 @@ export function indexTables(program: Program, tables: ReadonlySet<Node>): TableI
 /** The specifiers that print nothing a transformer wrote: `%p`, `%d`, `%i`, `%f`, `%j`, `%#`, `%%`. */
 const QUIET_SPECIFIERS: ReadonlySet<string> = new Set(['p', 'd', 'i', 'f', 'j', '#', '%'])
 
+// jest-each 30.5.2, build/index.js (the file's own line numbers): `formatTitle` L141-148 starts
+// from the title with `%%` set aside and the first `%#` and first `%$` replaced by the row index
+// (`interpolateTitleIndexAndNumber`, L152; they take no row value), then reduces over the row's values:
+// each value fills the first placeholder `SUPPORTED_PLACEHOLDERS` (L117, `%[#Odfijops]`) still in the
+// title, `%p` and `%j` through jest-each's own formatters (L145-146) and the rest through
+// `util.format` (L147); a value with no placeholder left changes nothing (L144). A table whose rows
+// are all arrays is used as it is, else each row is wrapped as a one-value row (`normaliseTable`,
+// L137-139).
+const PLACEHOLDER = /%[#Odfijops]/g
+
+/**
+ * The placeholder letters of a `.each` title in the order its row values fill them, or `null` when
+ * the title can't be read that way: it isn't a string or an expression-free template, it holds a
+ * `%c` (which `util.format` fills with a value and prints nothing) or a second `%#` (which no
+ * value index replaces and `util.format` would not read as a placeholder).
+ */
+export function titlePlaceholders(title: Node | undefined): readonly string[] | null {
+  if (title === undefined) return null
+  const node = unwrapExpression(title)
+  let text = stringLiteral(node)
+  if (text === null && node.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    text = node.quasis.map((quasi) => quasi.value.cooked ?? quasi.value.raw).join('')
+  }
+  if (text === null) return null
+  const rest = text.replaceAll('%%', '').replace('%#', '').replace('%$', '')
+  if (rest.includes('%c') || rest.includes('%#')) return null
+  return (rest.match(PLACEHOLDER) ?? []).map((placeholder) => placeholder.slice(1))
+}
+
 /**
  * Whether a `.each` title can print a function's source. A format specifier outside the quiet set
  * (`%s`, and `%o` and `%O`, which show properties that differ between an arrow and a function

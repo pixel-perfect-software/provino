@@ -22,6 +22,7 @@ import {
   indexTables,
   type TableIndex,
   titleCanPrintSource,
+  titlePlaceholders,
   unwrapExpression,
 } from './function-free.ts'
 
@@ -984,6 +985,8 @@ interface EachSite {
   readonly root: Node
   readonly tables: readonly Node[] | null
   readonly printsSource: boolean
+  /** The title the call is given, when it is called at once (`test.each(table)(title, …)`). */
+  readonly title: Node | undefined
 }
 
 /** The object a `.each` member (`.each`, `['each']`, optional or not) is read from, else `null`. */
@@ -1059,19 +1062,79 @@ function eachFunctionLiteralGuard(sites: readonly EachSite[], index: TableIndex)
   return PASS
 }
 
+/** A value a row can hold that is certainly not an array, so jest-each reads the row as one value. */
+function isSingleValue(row: Node): boolean {
+  const value = unwrapExpression(row)
+  return (
+    value.type === 'Literal' ||
+    value.type === 'TemplateLiteral' ||
+    value.type === 'ObjectExpression' ||
+    value.type === 'UnaryExpression'
+  )
+}
+
+/**
+ * Whether the values a literal title prints are provably function-free, judged column by column:
+ * a value is printed only when a `%s`, `%o` or `%O` is the placeholder it fills. `null` when the
+ * read doesn't apply (a title that isn't literal, a table that isn't a provable array literal, a
+ * row that is a name, a call or holds a spread), so the whole table is judged instead.
+ */
+function printedValuesFunctionFree(site: EachSite, index: TableIndex): boolean | null {
+  const [table] = site.tables ?? []
+  if (table === undefined || site.tables?.length !== 1) return null
+  const placeholders = titlePlaceholders(site.title)
+  if (placeholders === null) return null
+  let literal = unwrapExpression(table)
+  if (literal.type === 'Identifier') {
+    const init = index.initializerOf(literal.name)
+    if (init === null) return null
+    literal = unwrapExpression(init)
+  }
+  if (literal.type !== 'ArrayExpression') return null
+  const rows: Node[] = []
+  for (const element of literal.elements) {
+    if (element === null || element.type === 'SpreadElement') return null
+    const row = unwrapExpression(element)
+    if (
+      row.type === 'ArrayExpression' &&
+      row.elements.some((value) => value?.type === 'SpreadElement')
+    ) {
+      return null
+    }
+    rows.push(row)
+  }
+  const asTable = rows.every((row) => row.type === 'ArrayExpression')
+  if (!asTable && !rows.every(isSingleValue)) return null
+  const printing = placeholders.map((letter) => letter === 's' || letter === 'o' || letter === 'O')
+  for (const row of rows) {
+    const values: readonly (Node | null)[] =
+      row.type === 'ArrayExpression' && asTable ? row.elements : [row]
+    for (const [column, value] of values.entries()) {
+      if (value === null || printing[column] !== true) continue
+      if (!index.functionFree(value)) return false
+    }
+  }
+  return true
+}
+
 /**
  * A title that can print a function's source over a table that isn't provably function-free, and a
- * read of `.each` that can't be traced at all.
+ * read of `.each` that can't be traced at all. A literal title over a literal table only reads the
+ * columns its `%s`, `%o` and `%O` fill.
  */
 function eachFunctionReferenceGuard(sites: readonly EachSite[], index: TableIndex): GuardResult {
-  for (const { tables, printsSource } of sites) {
+  for (const site of sites) {
+    const { tables } = site
     if (tables === null) {
       return trip(
         'each-function-reference',
         'a .each read that is not a call, which may hold a function the title prints as the transformer wrote it',
       )
     }
-    if (printsSource && !tables.every((table) => index.functionFree(table))) {
+    if (!site.printsSource) continue
+    const positional = printedValuesFunctionFree(site, index)
+    if (positional === true) continue
+    if (positional === false || !tables.every((table) => index.functionFree(table))) {
       return trip(
         'each-function-reference',
         "a .each table may hold a function, which its title prints as the transformer wrote it and so changes the test's title",
@@ -1107,17 +1170,19 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
             root,
             tables: node.arguments,
             printsSource: titleCanPrintSource(outer?.arguments[0]),
+            title: outer?.arguments[0],
           })
         }
       } else if (node.type === 'TaggedTemplateExpression') {
         const root = eachObject(node.tag)
         if (root !== null) {
           taken.add(node.tag)
-          eachSites.push({ root, tables: [node.quasi], printsSource: false })
+          eachSites.push({ root, tables: [node.quasi], printsSource: false, title: undefined })
         }
       } else if (node.type === 'MemberExpression' && !taken.has(node)) {
         const root = eachObject(node)
-        if (root !== null) eachSites.push({ root, tables: null, printsSource: true })
+        if (root !== null)
+          eachSites.push({ root, tables: null, printsSource: true, title: undefined })
       }
     },
   })
