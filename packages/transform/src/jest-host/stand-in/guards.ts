@@ -966,10 +966,16 @@ const TEST_API_NAMES: ReadonlySet<string> = new Set([
   'fdescribe',
 ])
 
-/** One `.each` call or tagged template: what it is called on, and the nodes that hold its table. */
+/**
+ * One `.each` call or tagged template: what it is called on, and the nodes that hold its table.
+ * `call` is false for a tagged template, whose titles are `$name` ones. For a call, `title` is the
+ * first argument of the call that takes the title, `undefined` when that call can't be found.
+ */
 interface EachSite {
   readonly root: Node
   readonly tables: readonly Node[]
+  readonly call: boolean
+  readonly title: Node | undefined
 }
 
 /** The object a non-computed `.each` member is read from, else `null`. */
@@ -999,21 +1005,220 @@ function eachRootedAtTestApi(node: Node, globals: JestGlobals): boolean {
   return eachRootedAtTestApi(node.object, globals)
 }
 
-/** The initializer of a top-level `const` or `let` named `name`, else `null`. */
-function topLevelInitializer(program: Program, name: string): Node | null {
-  for (const statement of program.body) {
-    const declaration = declarationOf(statement)
-    if (
-      declaration?.type !== 'VariableDeclaration' ||
-      (declaration.kind !== 'const' && declaration.kind !== 'let')
-    ) {
-      continue
-    }
-    for (const declarator of declaration.declarations) {
-      if (declarator.id.type === 'Identifier' && declarator.id.name === name) return declarator.init
-    }
+/** What a file declares under one name: how many times it is bound or written, and the first initializer. */
+interface Binding {
+  count: number
+  /** The initializer of the first binding when it is a `const` or `let` declarator of the name, else `null`. */
+  init: Node | null
+}
+
+/** Every name the file binds or assigns, in any scope. */
+type Bindings = ReadonlyMap<string, Binding>
+
+/** The names a binding or assignment pattern introduces. */
+function patternNames(pattern: Node | null, out: string[]): void {
+  if (pattern === null) return
+  switch (pattern.type) {
+    case 'Identifier':
+      out.push(pattern.name)
+      break
+    case 'ObjectPattern':
+      for (const property of pattern.properties) {
+        patternNames(property.type === 'RestElement' ? property.argument : property.value, out)
+      }
+      break
+    case 'ArrayPattern':
+      for (const element of pattern.elements) patternNames(element, out)
+      break
+    case 'AssignmentPattern':
+      patternNames(pattern.left, out)
+      break
+    case 'RestElement':
+      patternNames(pattern.argument, out)
+      break
+    case 'TSParameterProperty':
+      patternNames(pattern.parameter, out)
+      break
+    default:
   }
-  return null
+}
+
+/**
+ * The index a `.each` table is resolved through: every binding of every name in the file (a
+ * declaration, a parameter, an import, a catch clause) and every assignment to one, so a name that
+ * is bound or written more than once, or by anything but a `const` or `let` declarator, has no
+ * single initializer. Built only when a `.each` site asks.
+ */
+function bindingsOf(program: Program): Bindings {
+  const bindings = new Map<string, Binding>()
+  const declare = (name: string, init: Node | null): void => {
+    const known = bindings.get(name)
+    if (known === undefined) bindings.set(name, { count: 1, init })
+    else known.count++
+  }
+  const declareAll = (pattern: Node | null): void => {
+    const names: string[] = []
+    patternNames(pattern, names)
+    for (const name of names) declare(name, null)
+  }
+  walk(program, {
+    enter(node) {
+      switch (node.type) {
+        case 'VariableDeclaration':
+          for (const declarator of node.declarations) {
+            if (declarator.id.type === 'Identifier') {
+              declare(declarator.id.name, node.kind === 'var' ? null : declarator.init)
+            } else declareAll(declarator.id)
+          }
+          break
+        case 'FunctionDeclaration':
+        case 'FunctionExpression':
+        case 'TSDeclareFunction':
+        case 'ArrowFunctionExpression':
+          if ('id' in node && node.id !== null) declare(node.id.name, null)
+          for (const param of node.params) declareAll(param)
+          break
+        case 'ClassDeclaration':
+        case 'ClassExpression':
+          if (node.id !== null) declare(node.id.name, null)
+          break
+        case 'ImportDeclaration':
+          for (const specifier of node.specifiers) declare(specifier.local.name, null)
+          break
+        case 'CatchClause':
+          declareAll(node.param)
+          break
+        case 'TSEnumDeclaration':
+        case 'TSImportEqualsDeclaration':
+          declare(node.id.name, null)
+          break
+        case 'TSModuleDeclaration':
+          if (node.id.type === 'Identifier') declare(node.id.name, null)
+          break
+        case 'AssignmentExpression':
+          declareAll(node.left)
+          break
+        case 'ForInStatement':
+        case 'ForOfStatement':
+          if (node.left.type !== 'VariableDeclaration') declareAll(node.left)
+          break
+        default:
+      }
+    },
+  })
+  return bindings
+}
+
+/** The initializer of the `const` or `let` a name is declared by, when it is the name's only binding. */
+function singleInitializer(bindings: Bindings, name: string): Node | null {
+  const binding = bindings.get(name)
+  return binding !== undefined && binding.count === 1 ? binding.init : null
+}
+
+const UNDEFINED_LIKE: ReadonlySet<string> = new Set(['undefined', 'NaN', 'Infinity'])
+
+/** What a table is resolved through: the lazily built index, and the names being resolved. */
+interface TableScope {
+  readonly bindings: () => Bindings
+  readonly resolving: Set<string>
+}
+
+/** The node without a TypeScript wrapper (`as`, `satisfies`, `!`, a parenthesis) around it. */
+function unwrapExpression(node: Node): Node {
+  let current = node
+  while (
+    current.type === 'TSAsExpression' ||
+    current.type === 'TSSatisfiesExpression' ||
+    current.type === 'TSNonNullExpression' ||
+    current.type === 'TSTypeAssertion' ||
+    current.type === 'ParenthesizedExpression'
+  ) {
+    current = current.expression
+  }
+  return current
+}
+
+/** Runs `check` on what a name's single `const` or `let` holds; a name met again while it resolves has none. */
+function throughName(scope: TableScope, name: string, check: (init: Node) => boolean): boolean {
+  const init = singleInitializer(scope.bindings(), name)
+  if (init === null || scope.resolving.has(name)) return false
+  scope.resolving.add(name)
+  try {
+    return check(init)
+  } finally {
+    scope.resolving.delete(name)
+  }
+}
+
+/** Whether every element of a provable array is provable. A spread must be of a provable array. */
+function arrayFunctionFree(node: Node, scope: TableScope): boolean {
+  const inner = unwrapExpression(node)
+  if (inner.type === 'Identifier') {
+    return throughName(scope, inner.name, (init) => arrayFunctionFree(init, scope))
+  }
+  return (
+    inner.type === 'ArrayExpression' &&
+    inner.elements.every(
+      (element) =>
+        element === null ||
+        (element.type === 'SpreadElement'
+          ? arrayFunctionFree(element.argument, scope)
+          : functionFree(element, scope)),
+    )
+  )
+}
+
+/**
+ * Whether a value is provably neither a function nor a class: a primitive or regex literal, a
+ * signed number, `undefined`, `NaN` or `Infinity` the file doesn't bind, an array or plain object of
+ * such values, or a name whose only binding is a `const` or `let` holding one. A call, a member
+ * read, `new`, a parameter, an import, a declaration and an unbound global are not provable.
+ */
+function functionFree(node: Node, scope: TableScope): boolean {
+  const value = unwrapExpression(node)
+  switch (value.type) {
+    case 'Literal':
+      return true
+    case 'TemplateLiteral':
+      return value.expressions.length === 0
+    case 'UnaryExpression':
+      return (
+        (value.operator === '-' || value.operator === '+') &&
+        value.argument.type === 'Literal' &&
+        typeof value.argument.value === 'number'
+      )
+    case 'Identifier':
+      return scope.bindings().has(value.name)
+        ? throughName(scope, value.name, (init) => functionFree(init, scope))
+        : UNDEFINED_LIKE.has(value.name)
+    case 'ArrayExpression':
+      return arrayFunctionFree(value, scope)
+    case 'ObjectExpression':
+      return value.properties.every(
+        (property) =>
+          property.type === 'Property' &&
+          property.kind === 'init' &&
+          !property.method &&
+          (!property.computed || property.key.type === 'Literal') &&
+          functionFree(property.value, scope),
+      )
+    default:
+      return false
+  }
+}
+
+/**
+ * Whether a `.each` title can print a function's source: a `%s` in a string (or a template with no
+ * expression), a title that isn't one of those, or none that can be found. `%p`, `%o`, `%j`, `%d`
+ * and `$name` print `[Function name]` or no source under both compilers.
+ */
+function titleCanPrintSource(title: Node | undefined): boolean {
+  if (title === undefined) return true
+  if (title.type === 'Literal' && typeof title.value === 'string') return title.value.includes('%s')
+  if (title.type === 'TemplateLiteral' && title.expressions.length === 0) {
+    return title.quasis.some((quasi) => (quasi.value.cooked ?? quasi.value.raw).includes('%s'))
+  }
+  return true
 }
 
 function holdsFunctionLiteral(table: Node): boolean {
@@ -1039,17 +1244,34 @@ function eachFunctionLiteralGuard(
   sites: readonly EachSite[] | null,
   globals: JestGlobals,
 ): GuardResult {
-  for (const { root, tables } of sites ?? []) {
+  let bindings: Bindings | null = null
+  const scope: TableScope = {
+    bindings: () => (bindings ??= bindingsOf(program)),
+    resolving: new Set(),
+  }
+  for (const { root, tables, call, title } of sites ?? []) {
     if (!eachRootedAtTestApi(root, globals)) continue
     for (const table of tables) {
-      // A table held in a same-file variable is read one hop; a function named in it is the declared limit.
-      const held = table.type === 'Identifier' ? topLevelInitializer(program, table.name) : null
+      // A table named by a variable is read one hop, to the initializer of its only binding.
+      const held =
+        table.type === 'Identifier' ? singleInitializer(scope.bindings(), table.name) : null
       if (holdsFunctionLiteral(held ?? table)) {
         return trip(
           'each-function-literal',
           "a .each table holds a function literal, whose source prints as the transformer wrote it and so changes the test's title",
         )
       }
+    }
+    // A tagged template's titles are `$name` ones, which pretty-format a function under both compilers.
+    if (
+      call &&
+      titleCanPrintSource(title) &&
+      !tables.every((table) => functionFree(table, scope))
+    ) {
+      return trip(
+        'each-function-literal',
+        "a .each table may hold a function, which a %s title prints as the transformer wrote it and so changes the test's title",
+      )
     }
   }
   return PASS
@@ -1069,17 +1291,20 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
     eachSites.push(site)
   }
   walk(program, {
-    enter(node) {
+    enter(node, parent) {
       if (hasDecorators(node)) decorated = true
       if (node.type === 'AccessorProperty' || node.type === 'TSAbstractAccessorProperty') {
         accessor = true
       } else if (node.type === 'TSExportAssignment') exportEquals = true
       else if (node.type === 'CallExpression') {
         const root = eachObject(node.callee)
-        if (root !== null) noteEach({ root, tables: node.arguments })
+        if (root !== null) {
+          const outer = parent?.type === 'CallExpression' && parent.callee === node ? parent : null
+          noteEach({ root, tables: node.arguments, call: true, title: outer?.arguments[0] })
+        }
       } else if (node.type === 'TaggedTemplateExpression') {
         const root = eachObject(node.tag)
-        if (root !== null) noteEach({ root, tables: [node.quasi] })
+        if (root !== null) noteEach({ root, tables: [node.quasi], call: false, title: undefined })
       }
     },
   })
