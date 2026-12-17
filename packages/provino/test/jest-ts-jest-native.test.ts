@@ -81,6 +81,14 @@ function withoutColumns(value: unknown, atLocation = false): unknown {
 /** Where Jest puts a test's location under ts-jest: the paren of `(0, globals_1.test)(…)` (DV146). */
 const JEST_COLUMN = 5
 
+/**
+ * The recorded column of a `.each` test, which is its call and not the `(0, globals_1.test)(…)`
+ * paren: the one fixture of a test file ts-jest compiles whose columns are not `JEST_COLUMN`.
+ */
+const EACH_COLUMNS: Readonly<Record<string, readonly number[]>> = {
+  'ts-jest/each-function-literal': [42, 42, 38, 7, 2, 2],
+}
+
 /** Where a file of the fixture ran, by the files its transform cache holds. */
 interface Routes {
   /** Files Provino compiled itself. */
@@ -114,11 +122,6 @@ function routesOf(transforms: readonly CachedTransform[]): Routes {
 function sameButColumns(id: string, run: RecordedRun, routes: Routes): void {
   const golden = run.fixture.golden.observed?.json?.[RESULTS]
   const ours = run.json[RESULTS]
-  assert.deepEqual(
-    withoutColumns(ours),
-    withoutColumns(golden),
-    `${id}: results differ from Jest's`,
-  )
   const theirs = columns(golden)
   const mine = columns(ours)
   assert.equal(mine.length, theirs.length)
@@ -127,9 +130,16 @@ function sameButColumns(id: string, run: RecordedRun, routes: Routes): void {
   const native = routes.native.includes(testFile)
   assert.ok(native || routes.tsJest.includes(testFile), `${id}: ${testFile} ran through neither`)
   if (!native) {
-    // ts-jest compiled the test file, so every location is Jest's own (a `.each` test's is its call).
+    // ts-jest compiled the test file, so every location is Jest's own, column included.
     assert.deepEqual(ours, golden, `${id}: results differ from Jest's, columns included`)
+    const expected = EACH_COLUMNS[id] ?? theirs.map(() => JEST_COLUMN)
+    assert.deepEqual(theirs, expected, `${id}: the recorded columns`)
   } else {
+    assert.deepEqual(
+      withoutColumns(ours),
+      withoutColumns(golden),
+      `${id}: results differ from Jest's`,
+    )
     for (const [index, column] of mine.entries()) {
       assert.equal(theirs[index], JEST_COLUMN, `${id}: Jest's column`)
       assert.equal(column, 1, `${id}: DV146: Provino's column`)
@@ -142,8 +152,9 @@ function sameButColumns(id: string, run: RecordedRun, routes: Routes): void {
 /**
  * Per fixture, which files Provino compiled and which went back to ts-jest: by a guard (a const
  * enum imported as a value, decorator metadata over an enum, `export =`, a merged namespace, a
- * standard decorator, code above an import, a function literal in a `.each` table) or because the whole rule is kept (`esModuleInterop` off) or the file is
- * ts-jest's own to stringify. A run where ts-jest handled everything fails the native rows.
+ * standard decorator, code above an import, a function literal in a `.each` table), because the
+ * whole rule is kept (`esModuleInterop` off), or because the file is ts-jest's own to stringify.
+ * A run where ts-jest handled everything fails the native rows.
  */
 const SAME: Readonly<Record<string, Routes>> = {
   'allowjs-off': { native: ['allowjs-off.test.ts', 'dep.ts'], tsJest: [] },
