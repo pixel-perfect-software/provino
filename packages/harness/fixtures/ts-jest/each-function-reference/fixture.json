@@ -1,0 +1,27 @@
+{
+  "description": "A function a .each table holds by name: a table built by mapping an array that holds a function prints that function's source through a %s title, which differs between compilers, so a title built from a row and a snapshot keyed by it depend on which transformer compiled the file. A second test file holds a table of literals only, whose titles agree.",
+  "runners": [
+    "jest"
+  ],
+  "jestTypeScript": "ts-jest",
+  "files": {
+    "jest": {
+      "tsconfig.json": "{\n  \"compilerOptions\": {\n    \"esModuleInterop\": true,\n    \"strict\": true,\n    \"lib\": [\n      \"es2022\"\n    ],\n    \"types\": [\n      \"node\"\n    ],\n    \"jsx\": \"react\",\n    \"jsxFactory\": \"h\"\n  }\n}\n"
+    }
+  },
+  "run": {
+    "capture": [
+      "exitCode",
+      "json:.harness-out/jest.json"
+    ],
+    "timeKeys": [
+      "startTime",
+      "endTime",
+      "duration",
+      "startAt",
+      "start",
+      "end",
+      "runtime"
+    ]
+  }
+}

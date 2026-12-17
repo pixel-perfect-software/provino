@@ -82,11 +82,26 @@ function withoutColumns(value: unknown, atLocation = false): unknown {
 const JEST_COLUMN = 5
 
 /**
- * The recorded column of a `.each` test, which is its call and not the `(0, globals_1.test)(…)`
- * paren: the one fixture of a test file ts-jest compiles whose columns are not `JEST_COLUMN`.
+ * The columns of a `.each` test, which are its call and not the `(0, globals_1.test)(…)` paren:
+ * the test files of a ts-jest fixture whose columns are not `JEST_COLUMN`, by fixture and file.
+ * `jest` is what Jest recorded, in order. `provino` is what Provino's own compile gives, for a file
+ * that stayed native.
  */
-const EACH_COLUMNS: Readonly<Record<string, readonly number[]>> = {
-  'ts-jest/each-function-literal': [42, 42, 38, 7, 2, 2],
+const EACH_COLUMNS: Readonly<
+  Record<
+    string,
+    Readonly<
+      Record<string, { readonly jest: readonly number[]; readonly provino?: readonly number[] }>
+    >
+  >
+> = {
+  'ts-jest/each-function-literal': {
+    'each-function-literal.test.ts': { jest: [42, 42, 38, 7, 2, 2] },
+  },
+  'ts-jest/each-function-reference': {
+    'each-function-reference.test.ts': { jest: [22, 22, 22, 22, 22, 22, 22, 22, 22] },
+    'literal-table.test.ts': { jest: [17, 17, 17, 17, 17, 17], provino: [17, 17, 17, 17, 17, 17] },
+  },
 }
 
 /** Where a file of the fixture ran, by the files its transform cache holds. */
@@ -112,38 +127,64 @@ function routesOf(transforms: readonly CachedTransform[]): Routes {
   return { native: [...native].sort(), tsJest: [...tsJest].sort() }
 }
 
+/** Every `location.column` of each test file in a results document, by the file's name. */
+function columnsByFile(results: Json | null | undefined): Map<string, unknown[]> {
+  const byFile = new Map<string, unknown[]>()
+  assert.ok(typeof results === 'object' && results !== null && !Array.isArray(results))
+  const files = Reflect.get(results, 'testResults')
+  assert.ok(Array.isArray(files))
+  for (const file of files as Json[]) {
+    assert.ok(typeof file === 'object' && file !== null && !Array.isArray(file))
+    const name = String(Reflect.get(file, 'name'))
+    byFile.set(name.slice(name.lastIndexOf('/') + 1), columns(file))
+  }
+  return byFile
+}
+
 /**
- * Holds every capture to the golden's, but for the one column every test of a file that imports
- * `test` from `@jest/globals` has (DV146): Jest's call position under ts-jest's
+ * Holds every capture to the golden's, but for the one column every test of a native file that
+ * imports `test` from `@jest/globals` has (DV146): Jest's call position under ts-jest's
  * `(0, globals_1.test)(…)` emit is the call's paren, column 5; Provino's own compile leaves the
  * call where it is, the callee's start, column 1; a test file that went back to ts-jest agrees
- * with Jest. Each column is asserted exactly, so the difference is declared and not skipped.
+ * with Jest. Each column is asserted exactly per file, so the difference is declared and not skipped.
  */
 function sameButColumns(id: string, run: RecordedRun, routes: Routes): void {
   const golden = run.fixture.golden.observed?.json?.[RESULTS]
   const ours = run.json[RESULTS]
-  const theirs = columns(golden)
-  const mine = columns(ours)
-  assert.equal(mine.length, theirs.length)
-  assert.ok(theirs.length > 0, `${id}: the recording has no test location`)
-  const testFile = `${id.slice('ts-jest/'.length)}.test.ts`
-  const native = routes.native.includes(testFile)
-  assert.ok(native || routes.tsJest.includes(testFile), `${id}: ${testFile} ran through neither`)
-  if (!native) {
-    // ts-jest compiled the test file, so every location is Jest's own, column included.
-    assert.deepEqual(ours, golden, `${id}: results differ from Jest's, columns included`)
-    const expected = EACH_COLUMNS[id] ?? theirs.map(() => JEST_COLUMN)
-    assert.deepEqual(theirs, expected, `${id}: the recorded columns`)
-  } else {
+  assert.deepEqual(
+    withoutColumns(ours),
+    withoutColumns(golden),
+    `${id}: results differ from Jest's`,
+  )
+  const theirs = columnsByFile(golden)
+  const mine = columnsByFile(ours)
+  assert.ok(theirs.size > 0, `${id}: the recording has no test file`)
+  assert.deepEqual([...mine.keys()], [...theirs.keys()], `${id}: the test files`)
+  for (const [file, jest] of theirs) {
+    const where = `${id}/${file}`
+    const native = routes.native.includes(file)
+    assert.ok(native || routes.tsJest.includes(file), `${where}: ran through neither`)
+    assert.ok(jest.length > 0, `${where}: the recording has no test location`)
+    const declared = EACH_COLUMNS[id]?.[file]
     assert.deepEqual(
-      withoutColumns(ours),
-      withoutColumns(golden),
-      `${id}: results differ from Jest's`,
+      jest,
+      declared?.jest ?? jest.map(() => JEST_COLUMN),
+      `${where}: the recorded columns`,
     )
-    for (const [index, column] of mine.entries()) {
-      assert.equal(theirs[index], JEST_COLUMN, `${id}: Jest's column`)
-      assert.equal(column, 1, `${id}: DV146: Provino's column`)
-      assert.notEqual(column, theirs[index], `${id}: DV146: the two agree`)
+    const own = mine.get(file) ?? []
+    if (!native) {
+      // ts-jest compiled the test file, so every location is Jest's own, column included.
+      assert.deepEqual(own, jest, `${where}: columns differ from Jest's`)
+    } else {
+      assert.deepEqual(
+        own,
+        declared?.provino ?? jest.map(() => 1),
+        `${where}: DV146: Provino's columns`,
+      )
+      // A declared native column list that is Jest's own (the `.each` call) has no DV146 gap.
+      if (declared?.provino === undefined) {
+        assert.notDeepEqual(own, jest, `${where}: DV146: the two agree`)
+      }
     }
   }
   assert.equal(run.code, run.fixture.golden.observed?.exitCode, `${id}: exit code`)
@@ -173,6 +214,10 @@ const SAME: Readonly<Record<string, Routes>> = {
     tsJest: ['service.ts'],
   },
   'each-function-literal': { native: ['lib.ts'], tsJest: ['each-function-literal.test.ts'] },
+  'each-function-reference': {
+    native: ['literal-table.test.ts'],
+    tsJest: ['each-function-reference.test.ts'],
+  },
   'esmoduleinterop-off': { native: [], tsJest: [NAMELESS, 'esmoduleinterop-off.test.ts'] },
   'export-equals': { native: ['export-equals.test.ts'], tsJest: ['thing.ts'] },
   'namespace-merge': { native: ['namespace-merge.test.ts'], tsJest: ['merged.ts'] },
