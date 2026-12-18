@@ -43,7 +43,7 @@ describe('a recognised transformer', () => {
     })
     expect(keyReply).toMatchObject({ kind: 'key' })
     const key = keyReply !== null && 'key' in keyReply ? keyReply.key : null
-    expect(service.serve(transformRequest(testFile, source, key))).toEqual({ kind: 'done' })
+    expect(service.serve(transformRequest(testFile, source, key))).toMatchObject({ kind: 'done' })
     const asked = transformRequest(testFile, source, key)
     const entry = createHostedStore(hosted).get(hostedKeyFor(service.fingerprint, asked))
     expect(entry?.code).toContain('_getJestObj')
@@ -73,8 +73,10 @@ describe('a recognised transformer', () => {
       hostedDir: temp(),
     })
     const first = service.serve(transformRequest(testFile, source, null))
-    expect(first).toEqual({ kind: 'done' })
-    expect(service.serve(transformRequest(testFile, `${source}\n`, null))).toEqual({ kind: 'done' })
+    expect(first).toMatchObject({ kind: 'done' })
+    expect(service.serve(transformRequest(testFile, `${source}\n`, null))).toMatchObject({
+      kind: 'done',
+    })
   })
 })
 
@@ -139,7 +141,7 @@ describe('an unknown transformer', () => {
     expect(new Special('x').name).toBe('Special')
     for (const [body, reply] of cases) {
       const service = await createHostService(config(transformer('', body)), { hostedDir: temp() })
-      expect(service.serve(transformRequest(file, 'a', null))).toEqual(reply)
+      expect(service.serve(transformRequest(file, 'a', null))).toMatchObject(reply as object)
     }
   })
 
@@ -157,8 +159,8 @@ describe('an unknown transformer', () => {
     const path = transformer('Error.prepareStackTrace = (e) => String(e)')
     const service = await createHostService(config(path), { hostedDir: temp() })
     expect(service.serve({ kind: 'ready', service: 'x' })).toMatchObject({ kind: 'ready' })
-    expect(service.serve(transformRequest(file, 'a', null))).toEqual({ kind: 'done' })
-    expect(service.serve(transformRequest(file, 'b', null))).toEqual({ kind: 'done' })
+    expect(service.serve(transformRequest(file, 'a', null))).toMatchObject({ kind: 'done' })
+    expect(service.serve(transformRequest(file, 'b', null))).toMatchObject({ kind: 'done' })
   })
 
   test('a formatter written at a transform demotes the rule: nothing is published, and every later request runs in the worker', async () => {
@@ -168,9 +170,9 @@ describe('an unknown transformer', () => {
       'Error.prepareStackTrace = (e) => String(e); return { code: "module.exports = 2" }',
     )
     const service = await createHostService(config(path), { hostedDir: hosted })
-    expect(service.serve(transformRequest(file, 'a', null))).toEqual({ kind: 'run-here' })
+    expect(service.serve(transformRequest(file, 'a', null))).toMatchObject({ kind: 'run-here' })
     expect(service.stats.transforms).toBe(1)
-    expect(service.serve(transformRequest(file, 'b', null))).toEqual({ kind: 'run-here' })
+    expect(service.serve(transformRequest(file, 'b', null))).toMatchObject({ kind: 'run-here' })
     expect(
       service.serve({
         kind: 'key',
@@ -180,7 +182,7 @@ describe('an unknown transformer', () => {
         instrument: false,
         mode: 'sync',
       }),
-    ).toEqual({ kind: 'run-here' })
+    ).toMatchObject({ kind: 'run-here' })
     // The second request never reached the transformer.
     expect(service.stats.transforms).toBe(1)
     expect(
@@ -199,5 +201,25 @@ describe('an unknown transformer', () => {
   test('forget reaches the host and has no reply', async () => {
     const service = await createHostService(config(transformer('')), { hostedDir: temp() })
     expect(service.serve({ kind: 'forget', service: 'x', paths: [file] })).toBeNull()
+  })
+})
+
+describe('the time the service spent', () => {
+  test('a key and a transform reply carry workMs', async () => {
+    const service = await createHostService(configFor(babel.module, babel.options), {
+      hostedDir: temp(),
+    })
+    const keyed = service.serve({
+      kind: 'key',
+      service: 'x',
+      filename: testFile,
+      source,
+      instrument: false,
+      mode: 'sync',
+    })
+    expect(keyed).toMatchObject({ kind: 'key' })
+    expect(typeof (keyed as { workMs?: number }).workMs).toBe('number')
+    const made = service.serve(transformRequest(testFile, source, null))
+    expect(typeof (made as { workMs?: number }).workMs).toBe('number')
   })
 })

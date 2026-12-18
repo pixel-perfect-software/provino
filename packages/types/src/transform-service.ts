@@ -82,7 +82,10 @@ export type TransformServiceLoad =
   | TransformServiceLoadFailure
 
 /**
- * A reply from the service.
+ * A reply from the service. A reply to a `key` or `transform` request carries `workMs`: the
+ * milliseconds the service spent on that request, from starting it to answering. A worker takes it
+ * from the time the request took to learn how long the request waited. A peer that sends none is
+ * tolerated, and its replies count as no wait.
  * @public
  */
 export type TransformServiceReply =
@@ -95,15 +98,16 @@ export type TransformServiceReply =
        */
       readonly envDelta: { readonly [name: string]: string | null }
     }
-  | { readonly kind: 'key'; readonly key: string | null }
+  | { readonly kind: 'key'; readonly key: string | null; readonly workMs?: number }
   /** The result is in the hosted store. */
-  | { readonly kind: 'done' }
+  | { readonly kind: 'done'; readonly workMs?: number }
   /** The transformer threw. `isError` is false for a thrown string or other non-error. */
   | {
       readonly kind: 'threw'
       readonly isError: boolean
       readonly name: string | null
       readonly message: string
+      readonly workMs?: number
     }
   /** A failure with a code of its own (an invalid transformer or return value). */
   | {
@@ -113,14 +117,15 @@ export type TransformServiceReply =
         | 'TRANSFORM_TRANSFORMER_INVALID'
         | 'TRANSFORM_UNSUPPORTED_FILE'
       readonly message: string
+      readonly workMs?: number
     }
   /** The rule's transformer must run in the worker's own realm: load and call it there. */
-  | { readonly kind: 'run-here' }
+  | { readonly kind: 'run-here'; readonly workMs?: number }
   /**
    * The worker transforms this one file itself, and goes on asking the service for the others: the
    * service's environment differs from the worker's, or it could not store what it made.
    */
-  | { readonly kind: 'local' }
+  | { readonly kind: 'local'; readonly workMs?: number }
   /** The service is gone or broke the protocol: every later request goes to the worker's own host. */
   | { readonly kind: 'unavailable'; readonly reason: string }
 

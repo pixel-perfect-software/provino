@@ -127,7 +127,7 @@ describe('the transform services', () => {
         key: null,
         mode: 'sync',
       })
-      expect(reply).toEqual({ kind: 'done' })
+      expect(reply).toMatchObject({ kind: 'done' })
       const after = await services.report()
       expect(after[0]?.onDemand).toBe(1)
       expect(warnings).toEqual([])
@@ -276,7 +276,7 @@ describe('the transform services', () => {
     }
     const spec = specOf(root, 'node_modules/versioned/index.cjs', [])
     const first = await startTransformServices([spec], options)
-    expect(asking(first, 'a.test.js')).toEqual({ kind: 'done' })
+    expect(asking(first, 'a.test.js')).toMatchObject({ kind: 'done' })
     expect(seen()).toBe('1.0.0')
     await first.close()
     // The package is upgraded between two runs of one process.
@@ -285,7 +285,7 @@ describe('the transform services', () => {
       '{"name":"versioned","version":"2.0.0"}',
     )
     const second = await startTransformServices([spec], options)
-    expect(asking(second, 'b.test.js')).toEqual({ kind: 'done' })
+    expect(asking(second, 'b.test.js')).toMatchObject({ kind: 'done' })
     expect(seen()).toBe('2.0.0')
     await second.close()
   })

@@ -168,6 +168,12 @@ export async function createHostService(
     return true
   }
 
+  /** `reply` with the time the service spent since `started`, for the worker to tell its wait. */
+  function withWork(reply: TransformServiceReply, started: number): TransformServiceReply {
+    if (reply.kind === 'ready' || reply.kind === 'unavailable') return reply
+    return { ...reply, workMs: performance.now() - started }
+  }
+
   function key(request: Extract<TransformServiceRequest, { kind: 'key' }>) {
     const index = ruleOf(request.filename)
     if (typeof index !== 'number') return index
@@ -252,8 +258,16 @@ export async function createHostService(
           return null
         case 'key':
         case 'transform': {
-          if (failed !== undefined && !failed.ok) return failure(failed.error)
-          return request.kind === 'key' ? key(request) : transform(request)
+          const started = performance.now()
+          const reply =
+            failed !== undefined && !failed.ok
+              ? failure(failed.error)
+              : request.kind === 'key'
+                ? key(request)
+                : transform(request)
+          return reply instanceof Promise
+            ? reply.then((settled) => withWork(settled, started))
+            : withWork(reply, started)
         }
       }
     },

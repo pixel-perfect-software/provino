@@ -1,6 +1,10 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SerializedTransformConfig, TransformServiceRequest } from '@provino/types'
+import type {
+  SerializedTransformConfig,
+  TransformServiceClient,
+  TransformServiceRequest,
+} from '@provino/types'
 import { afterAll, describe, expect, test } from 'provino'
 import { createJestHost, type HostStats } from './index.ts'
 import { createRemoteJestHost } from './remote-host.ts'
@@ -212,10 +216,10 @@ describe('a service that cannot serve one file', () => {
       key: 'k:3',
       mode: 'sync' as const,
     }
-    expect(service.serve({ ...base, env: 'the-digest-of-another-environment' })).toEqual({
+    expect(service.serve({ ...base, env: 'the-digest-of-another-environment' })).toMatchObject({
       kind: 'local',
     })
-    expect(service.serve({ ...base, kind: 'transform' })).toEqual({ kind: 'done' })
+    expect(service.serve({ ...base, kind: 'transform' })).toMatchObject({ kind: 'done' })
     const asked = service.serve({
       kind: 'key',
       service: service.fingerprint,
@@ -225,7 +229,7 @@ describe('a service that cannot serve one file', () => {
       mode: 'sync',
       env: 'the-digest-of-another-environment',
     })
-    expect(asked).toEqual({ kind: 'local' })
+    expect(asked).toMatchObject({ kind: 'local' })
   })
 
   test("the worker's requests carry the digest of the environment its keys read", async () => {
@@ -321,5 +325,104 @@ describe('a service that cannot serve one file', () => {
     expect(stats.loads).toBe(1)
     const request = requestFor(file, 'abc')
     expect(host.transform(request, host.cacheKey(request)).code).toBe('module.exports = 5')
+  })
+})
+
+describe('a worker queued on the service', () => {
+  const jsFile = join(fixture, 'src/plain.js')
+  const cjsFile = join(fixture, 'src/plain.cjs')
+  const body =
+    'module.exports = { getCacheKey: (s) => "k:" + s.length, process(source) { return { code: "module.exports = " + source.length } } }'
+
+  /** Two rules (`.js` and `.cjs`) over transformers the service loads, with a clock the client moves. */
+  async function queued(options: { budget?: number; wall: number; work: number }) {
+    const dir = temp()
+    const first = writeTransformer(dir, 'one.cjs', body)
+    const second = writeTransformer(dir, 'two.cjs', body)
+    const config = configFor(first, {}, '\\.js$')
+    const both: SerializedTransformConfig = {
+      ...config,
+      rules: [
+        ...config.rules,
+        {
+          ...config.rules[0]!,
+          pattern: '\\.cjs$',
+          transformer: { module: second, export: 'default' },
+        },
+      ],
+    }
+    const hostedDir = temp()
+    const service = await createHostService(both, { hostedDir })
+    const clock = { now: 0 }
+    const log: TransformServiceRequest[] = []
+    const client: TransformServiceClient = {
+      request(request) {
+        log.push(request)
+        const reply = service.serve(request) ?? { kind: 'done' as const }
+        if ((request.kind !== 'key' && request.kind !== 'transform') || reply instanceof Promise) {
+          return reply
+        }
+        clock.now += options.wall
+        return reply.kind === 'ready' || reply.kind === 'unavailable'
+          ? reply
+          : { ...reply, workMs: options.work }
+      },
+    }
+    const stats: HostStats = { loads: 0 }
+    const host = await createRemoteJestHost(both, {
+      client,
+      hostedDir,
+      stats,
+      now: () => clock.now,
+      ...(options.budget === undefined ? {} : { queueBudgetMs: options.budget }),
+    })
+    const keys = () => log.filter((entry) => entry.kind === 'key').length
+    return { host, stats, keys }
+  }
+
+  test('a rule whose summed waits pass the budget loads the transformer once and goes local', async () => {
+    const { host, stats, keys } = await queued({ budget: 100, wall: 80, work: 0 })
+    expect(host.cacheKey(requestFor(jsFile, 'a'))).toBe('k:1')
+    expect(host.cacheKey(requestFor(jsFile, 'ab'))).toBe('k:2')
+    expect(keys()).toBe(2)
+    expect(stats.loads).toBe(0)
+    expect(host.cacheKey(requestFor(jsFile, 'abc'))).toBe('k:3')
+    expect(host.cacheKey(requestFor(jsFile, 'abcd'))).toBe('k:4')
+    expect(host.transform(requestFor(jsFile, 'abcd'), 'k:4').code).toBe('module.exports = 4')
+    expect(keys()).toBe(2)
+    expect(stats.loads).toBe(1)
+  })
+
+  test('waits under the budget stay remote', async () => {
+    const { host, stats, keys } = await queued({ budget: 100, wall: 40, work: 0 })
+    host.cacheKey(requestFor(jsFile, 'a'))
+    host.cacheKey(requestFor(jsFile, 'ab'))
+    host.cacheKey(requestFor(jsFile, 'abc'))
+    expect(keys()).toBe(2 + 1)
+    expect(stats.loads).toBe(0)
+  })
+
+  test('long service work with no wait stays remote', async () => {
+    const { host, stats, keys } = await queued({ budget: 100, wall: 500, work: 500 })
+    for (const text of ['a', 'ab', 'abc', 'abcd']) host.cacheKey(requestFor(jsFile, text))
+    expect(keys()).toBe(4)
+    expect(stats.loads).toBe(0)
+  })
+
+  test('with no budget a worker never goes local', async () => {
+    const { host, stats, keys } = await queued({ wall: 5000, work: 0 })
+    for (const text of ['a', 'ab', 'abc', 'abcd']) host.cacheKey(requestFor(jsFile, text))
+    expect(keys()).toBe(4)
+    expect(stats.loads).toBe(0)
+  })
+
+  test('the demotion is per rule', async () => {
+    const { host, stats, keys } = await queued({ budget: 100, wall: 150, work: 0 })
+    host.cacheKey(requestFor(jsFile, 'a'))
+    host.cacheKey(requestFor(jsFile, 'ab'))
+    expect(keys()).toBe(1)
+    expect(host.cacheKey(requestFor(cjsFile, 'abc'))).toBe('k:3')
+    expect(keys()).toBe(2)
+    expect(stats.loads).toBe(1)
   })
 })
