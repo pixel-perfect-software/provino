@@ -1,6 +1,11 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { SerializedTransformConfig, TransformServiceRequest } from '@provino/types'
+import type {
+  SerializedTransformConfig,
+  TransformServiceClient,
+  TransformServiceReply,
+  TransformServiceRequest,
+} from '@provino/types'
 import { afterAll, describe, expect, test } from 'provino'
 import { createJestHost, type HostStats } from './index.ts'
 import { createRemoteJestHost } from './remote-host.ts'
@@ -212,10 +217,10 @@ describe('a service that cannot serve one file', () => {
       key: 'k:3',
       mode: 'sync' as const,
     }
-    expect(service.serve({ ...base, env: 'the-digest-of-another-environment' })).toEqual({
+    expect(service.serve({ ...base, env: 'the-digest-of-another-environment' })).toMatchObject({
       kind: 'local',
     })
-    expect(service.serve({ ...base, kind: 'transform' })).toEqual({ kind: 'done' })
+    expect(service.serve({ ...base, kind: 'transform' })).toMatchObject({ kind: 'done' })
     const asked = service.serve({
       kind: 'key',
       service: service.fingerprint,
@@ -225,7 +230,7 @@ describe('a service that cannot serve one file', () => {
       mode: 'sync',
       env: 'the-digest-of-another-environment',
     })
-    expect(asked).toEqual({ kind: 'local' })
+    expect(asked).toMatchObject({ kind: 'local' })
   })
 
   test("the worker's requests carry the digest of the environment its keys read", async () => {
@@ -321,5 +326,141 @@ describe('a service that cannot serve one file', () => {
     expect(stats.loads).toBe(1)
     const request = requestFor(file, 'abc')
     expect(host.transform(request, host.cacheKey(request)).code).toBe('module.exports = 5')
+  })
+})
+
+describe('a worker queued on the service', () => {
+  const jsFile = join(fixture, 'src/plain.js')
+  const cjsFile = join(fixture, 'src/plain.cjs')
+  const body =
+    'module.exports = { getCacheKey: (s) => "k:" + s.length, process(source) { return { code: "module.exports = " + source.length } } }'
+
+  /**
+   * A `.js` rule (and a `.cjs` one with `second`) over transformers the service loads, with a clock
+   * the client moves. A synchronous request takes `next.wall` ms and reports `next.work` ms of work;
+   * an asynchronous one is held until `release`.
+   */
+  async function queued(options: { budget?: number; second?: boolean } = {}) {
+    const dir = temp()
+    const first = writeTransformer(dir, 'one.cjs', body)
+    const config = configFor(first, {}, '\\.js$')
+    const both: SerializedTransformConfig = options.second
+      ? {
+          ...config,
+          rules: [
+            ...config.rules,
+            {
+              ...config.rules[0]!,
+              pattern: '\\.cjs$',
+              transformer: { module: writeTransformer(dir, 'two.cjs', body), export: 'default' },
+            },
+          ],
+        }
+      : config
+    const hostedDir = temp()
+    const service = await createHostService(both, { hostedDir })
+    const clock = { now: 0 }
+    const next = { wall: 0.5, work: 0 }
+    const held: (() => void)[] = []
+    const log: TransformServiceRequest[] = []
+    const stamped = (reply: TransformServiceReply): TransformServiceReply =>
+      reply.kind === 'ready' || reply.kind === 'unavailable'
+        ? reply
+        : { ...reply, workMs: next.work }
+    const client: TransformServiceClient = {
+      request(request) {
+        log.push(request)
+        const reply = service.serve(request) ?? { kind: 'done' as const }
+        if (request.kind !== 'key' && request.kind !== 'transform') return reply
+        if (request.mode === 'async') {
+          const done = Promise.resolve(reply).then(stamped)
+          return new Promise((resolve) => held.push(() => void done.then(resolve)))
+        }
+        if (reply instanceof Promise) return reply
+        clock.now += next.wall
+        return stamped(reply)
+      },
+    }
+    const stats: HostStats = { loads: 0 }
+    const host = await createRemoteJestHost(both, {
+      client,
+      hostedDir,
+      stats,
+      now: () => clock.now,
+      ...(options.budget === undefined ? {} : { queueBudgetMs: options.budget }),
+    })
+    const keys = () => log.filter((entry) => entry.kind === 'key').length
+    let count = 0
+    /** A synchronous key request that takes `wall` ms with `work` of them the service's. */
+    function ask(wall: number, work = 0, file = jsFile): string | null {
+      next.wall = wall
+      next.work = work
+      count++
+      return host.cacheKey(requestFor(file, 'a'.repeat(count)))
+    }
+    function release(at: number): void {
+      clock.now = at
+      for (const resolve of held.splice(0)) resolve()
+    }
+    return { host, stats, keys, ask, release, clock, nextSource: () => 'a'.repeat(++count) }
+  }
+
+  const rows: [name: string, budget: number | undefined, wall: number, work: number][] = [
+    ['waits under the budget stay remote', 100, 20.5, 0],
+    ['long service work with no wait stays remote', 100, 500.5, 500],
+    ['with no budget a worker never goes local', undefined, 5000.5, 0],
+  ]
+  for (const [name, budget, wall, work] of rows) {
+    test(name, async () => {
+      const { ask, stats, keys } = await queued(budget === undefined ? {} : { budget })
+      ask(0.5)
+      for (let i = 0; i < 4; i++) ask(wall, work)
+      expect(keys()).toBe(5)
+      expect(stats.loads).toBe(0)
+    })
+  }
+
+  test('a rule whose waits over the transport floor pass the budget goes local after three', async () => {
+    const { ask, stats, keys } = await queued({ budget: 100 })
+    ask(0.5)
+    ask(40.5)
+    ask(40.5)
+    expect(stats.loads).toBe(0)
+    expect(ask(40.5)).toBe('k:4')
+    expect(keys()).toBe(4)
+    expect(ask(0.5)).toBe('k:5')
+    expect(keys()).toBe(4)
+    expect(stats.loads).toBe(1)
+  })
+
+  test('a fixed transport cost is not queueing', async () => {
+    const { ask, stats, keys } = await queued({ budget: 100 })
+    for (let i = 0; i < 1000; i++) ask(0.5)
+    expect(keys()).toBe(1000)
+    expect(stats.loads).toBe(0)
+  })
+
+  test('requests in flight together count their shared wait once', async () => {
+    const { host, ask, stats, keys, release, nextSource } = await queued({ budget: 100 })
+    ask(0.5)
+    const pending: Promise<string | null>[] = []
+    for (let i = 0; i < 20; i++) pending.push(host.cacheKeyAsync(requestFor(jsFile, nextSource())))
+    release(6)
+    await Promise.all(pending)
+    ask(0.5)
+    expect(keys()).toBe(22)
+    expect(stats.loads).toBe(0)
+  })
+
+  test('the demotion is per rule', async () => {
+    const { ask, stats, keys } = await queued({ budget: 100, second: true })
+    ask(0.5)
+    ask(150.5)
+    expect(keys()).toBe(2)
+    ask(0.5)
+    expect(keys()).toBe(2)
+    expect(ask(0.5, 0, cjsFile)).toBe('k:4')
+    expect(keys()).toBe(3)
+    expect(stats.loads).toBe(1)
   })
 })

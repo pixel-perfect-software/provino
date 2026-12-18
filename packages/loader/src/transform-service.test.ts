@@ -158,7 +158,7 @@ describe('the prefetch walk', () => {
       key: `k:${file}`,
       mode: 'sync',
     })
-    expect(reply).toEqual({ kind: 'done' })
+    expect(reply).toMatchObject({ kind: 'done' })
     expect(counters().order).toEqual(['leaf.js'])
     drain(() => service?.step() ?? false)
     expect(counters().order.filter((name) => name === 'leaf.js')).toHaveLength(1)

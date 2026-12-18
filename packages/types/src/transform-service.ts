@@ -82,10 +82,13 @@ export type TransformServiceLoad =
   | TransformServiceLoadFailure
 
 /**
- * A reply from the service.
+ * A reply from the service. A reply to a `key` or `transform` request carries `workMs`: the
+ * milliseconds the service spent on that request, from starting it to answering. A worker takes it
+ * from the time the request took to learn how long the request waited. A peer that sends none is
+ * tolerated, and its replies count as no wait.
  * @public
  */
-export type TransformServiceReply =
+export type TransformServiceReply = (
   | {
       readonly kind: 'ready'
       readonly loads: readonly TransformServiceLoad[]
@@ -123,6 +126,7 @@ export type TransformServiceReply =
   | { readonly kind: 'local' }
   /** The service is gone or broke the protocol: every later request goes to the worker's own host. */
   | { readonly kind: 'unavailable'; readonly reason: string }
+) & { readonly workMs?: number }
 
 /**
  * What a worker's remote host asks the service through. A real client blocks until the reply (the
