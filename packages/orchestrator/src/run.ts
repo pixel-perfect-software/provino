@@ -75,6 +75,7 @@ import { resolveLocations, selectFiles } from './select.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import { checkShard, listHashOf, type ShardSpec, shardFiles } from './shard.ts'
 import {
+  firstFileCostMs,
   keyStartCostMs,
   nextHistory,
   pairsColdStart,
@@ -507,8 +508,8 @@ interface QueuedFile {
   readonly timingsPath: string
   /**
    * How long the file is predicted to take, in ms (D301): `predictedTime` of its history (its warm
-   * time, else a usable duration: not from a partial run, not failed), else its time in the timings
-   * file; none without either.
+   * time, else a usable duration less what a first file adds when the key's start cost is known:
+   * not from a partial run, not failed), else its time in the timings file; none without either.
    */
   readonly predictedMs?: number
   /** Its history's warm time, in ms (D301): what its time as a worker's first file pairs with. */
@@ -1739,7 +1740,15 @@ export async function runProjectsOn(
       kind === 'inline' || options.fileOrder !== undefined
         ? undefined
         : (keyId: string): number | null => startCostCache?.startCost(keyId)?.coldMs ?? null
-    const planned = planQueue(found, runRoot, keys, timings, options.fileOrder, coldStartOf)
+    const planned = planQueue(
+      found,
+      runRoot,
+      keys,
+      timings,
+      options.fileOrder,
+      coldStartOf,
+      (keyId) => firstFileCostMs(startCostCache?.startCost(keyId)),
+    )
     queue = qualifyDuplicatePaths(planned.queue)
     // D301: with history, the pool starts only the workers the predicted work needs (the in-band
     // choice above came first, and is the policy's alone). A session's pool is its own and plans none;
@@ -2191,6 +2200,7 @@ function addQueueEntries(
   keys: ReadonlyMap<string, WorkerKey>,
   timings: TimingsFile | undefined,
   coldStartOf: ((keyId: string) => number | null) | undefined,
+  firstFileCostOf: (keyId: string) => number | undefined,
   learning: Set<string>,
 ): void {
   const { project, cache, cacheProject } = member
@@ -2213,7 +2223,7 @@ function addQueueEntries(
     // What the pool plans and grows by: its warm time, else a time that is the file's whole time
     // (not from a partial run, not of a failed file), else the timings file's (D301).
     const { history } = input
-    const predictedMs = predictedTime(history, timings?.files[runPath])
+    const predictedMs = predictedTime(history, timings?.files[runPath], firstFileCostOf(keyId))
     const warmMs = history?.warmMs
     block.inputs.push(input)
     block.entries.set(entryKey(input), {
@@ -2269,6 +2279,7 @@ function planQueue(
   timings: TimingsFile | undefined,
   fileOrder: RunProjectOptions['fileOrder'],
   coldStartOf: ((keyId: string) => number | null) | undefined,
+  firstFileCostOf: (keyId: string) => number | undefined,
 ): {
   readonly queue: QueuedFile[]
   readonly oneOrder: boolean
@@ -2307,6 +2318,7 @@ function planQueue(
       keys[index] ?? new Map(),
       timings,
       coldStartOf,
+      firstFileCostOf,
       learning,
     )
   }

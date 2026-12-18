@@ -406,13 +406,15 @@ export function keyStartCostMs(
 /**
  * A file's predicted time, in ms, for the plan and the growth: its warm time when it has one (or
  * its latest usable duration, when that is smaller: a stale warm time heals), else its latest
- * usable duration (not failed, not partial; an upper bound, as it may hold a cold start), else
- * `timingMs`, else `undefined`.
+ * usable duration (not failed, not partial) less `firstFileMs` (never below 0: with no warm time
+ * the duration may be a worker's first file's, which holds its cold start; without `firstFileMs`
+ * it is an upper bound), else `timingMs`, else `undefined`.
  * @internal
  */
 export function predictedTime(
   history: FileHistory | undefined,
   timingMs: number | undefined,
+  firstFileMs?: number,
 ): number | undefined {
   const usable =
     history !== undefined && !history.failed && history.partial !== true
@@ -420,7 +422,19 @@ export function predictedTime(
       : undefined
   const warmMs = history?.warmMs
   if (warmMs !== undefined) return usable === undefined ? warmMs : Math.min(warmMs, usable)
-  return usable ?? timingMs
+  if (usable === undefined) return timingMs
+  // No warm time: the duration may be a worker's first file's, which holds the cold start.
+  return isMs(firstFileMs) ? Math.max(0, usable - firstFileMs) : usable
+}
+
+/**
+ * What to take off a file's recorded time when it has no warm time (`predictedTime`'s
+ * `firstFileMs`): the key's recorded cold start when there is one, else its spawn to ready; none
+ * with neither (the time stays as recorded, an upper bound).
+ * @internal
+ */
+export function firstFileCostMs(recorded: StartCost | undefined): number | undefined {
+  return recorded?.coldMs ?? recorded?.readyMs
 }
 
 /**

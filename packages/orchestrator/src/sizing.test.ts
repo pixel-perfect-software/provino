@@ -3,6 +3,7 @@ import { describe, expect, it } from 'provino'
 import {
   busyWorkers,
   coldStartSample,
+  firstFileCostMs,
   initialWorkers,
   insertSorted,
   isMs,
@@ -263,6 +264,15 @@ describe('initialWorkers', () => {
   })
 })
 
+describe('firstFileCostMs', () => {
+  it('is the recorded cold start, else the spawn to ready, else none', () => {
+    expect(firstFileCostMs({ readyMs: 100, coldMs: 40 })).toBe(40)
+    expect(firstFileCostMs({ readyMs: 100, coldMs: 0 })).toBe(0)
+    expect(firstFileCostMs({ readyMs: 100 })).toBe(100)
+    expect(firstFileCostMs(undefined)).toBe(undefined)
+  })
+})
+
 describe('predictedWork', () => {
   it('sums the known durations and takes the longest', () => {
     expect(predictedWork([100, 300, 200])).toEqual({ total: 600, longest: 300 })
@@ -358,6 +368,11 @@ describe('paired start costs', () => {
     expect(predictedTime({ ...at, durationMs: 706, warmMs: 6 }, undefined)).toBe(6)
     expect(predictedTime({ ...at, durationMs: 4, warmMs: 6 }, undefined)).toBe(4)
     expect(predictedTime({ ...at, durationMs: 706 }, 9)).toBe(706)
+    // No warm time: the duration may be a first file's, so the key's cost comes off it.
+    expect(predictedTime({ ...at, durationMs: 150 }, 9, 100)).toBe(50)
+    expect(predictedTime({ ...at, durationMs: 50 }, 9, 100)).toBe(0)
+    expect(predictedTime({ ...at, durationMs: 706, warmMs: 6 }, undefined, 100)).toBe(6)
+    expect(predictedTime(undefined, 9, 100)).toBe(9)
     expect(predictedTime({ ...at, failed: true, durationMs: 706, warmMs: 6 }, undefined)).toBe(6)
     expect(predictedTime({ ...at, failed: true, durationMs: 706 }, 9)).toBe(9)
     expect(predictedTime(undefined, undefined)).toBe(undefined)
