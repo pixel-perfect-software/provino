@@ -677,6 +677,19 @@ describe('code before an import', () => {
 })
 
 /** One test per source, named by it, so a failure says which case. */
+function namedCases(
+  guard: StandInGuard | null,
+  cases: Readonly<Record<string, string>>,
+  prefix = '',
+): void {
+  for (const [name, source] of Object.entries(cases)) {
+    test(name, () => {
+      if (guard === null) passes(check(prefix + source))
+      else trips(check(prefix + source), guard)
+    })
+  }
+}
+
 function eachCase(guard: StandInGuard | null, sources: readonly string[]): void {
   for (const source of sources) {
     test(JSON.stringify(source), () => {
@@ -693,6 +706,7 @@ describe('a function literal in a .each table', () => {
     eachCase('each-function-literal', [
       ...ROOTS.map((root) => root + ".each([[() => 1]])('%p', () => {})"),
       "test.concurrent.skip.each([[() => 1]])('%s', () => {})",
+      "test.each([['a', () => 1]])('%d', () => {})",
       "it.each([[function () {}]])('%p', () => {})",
       "describe.each([{ f: () => 1 }])('$f', () => {})",
       "test.each([{ m() {} }])('$m', () => {})",
@@ -754,7 +768,7 @@ describe('a function a .each table may hold by name', () => {
       "const f = () => 1\ntest.each([[f]])('%s', () => {})",
       "const f = () => 1\ntest.each([[f]])('%o', () => {})",
       "const f = () => 1\ntest.each([[f]])('%O', () => {})",
-      "const f = () => 1\ntest.each([[f]])('a %p and %s', () => {})",
+      "const f = () => 1\ntest.each([[1, f]])('a %p and %s', () => {})",
       "test.each(getRows())('%s', () => {})",
       "const rows = items.map((i) => [i.a])\ntest.each(rows)('%s', () => {})",
       'describe.each(rows)(title, () => {})',
@@ -794,6 +808,107 @@ describe('a function a .each table may hold by name', () => {
       "const rows = [[1]]\nfor (rows of other) {}\ntest.each(rows)('%s', () => {})",
       "const rows = [[1]]\nconst same = rows\nsame.push([f])\ntest.each(same)('%s', () => {})",
     ])
+  })
+
+  describe('only the columns a %s, %o or %O prints must be function-free', () => {
+    const FN = 'function helper() {}\n'
+    const withFn = (sources: readonly string[]): string[] => sources.map((source) => FN + source)
+
+    describe('a function named where nothing prints it passes', () => {
+      eachCase(
+        null,
+        withFn([
+          "test.each([['first', helper], ['second', helper]] as const)('runs %s', () => {})",
+          "test.each([['first', { a: 1 }], ['second', helper]])('handles the shape (%s)', () => {})",
+          "test.each([['a', helper]])('%s: %d', () => {})",
+          "test.each([['a', helper]])('%s: %p', () => {})",
+          "test.each([['a', 1, helper]])('%s %d', () => {})",
+          "test.each([['a', helper]])('%# %s', () => {})",
+          "test.each([['a', helper]])('%$ %s', () => {})",
+          "test.each([['a', helper]])('%%s %s', () => {})",
+          "const rows = [['a', helper]] as const\ntest.each(rows)('%s', () => {})",
+          "test.each([['a', helper]])(`%s`, () => {})",
+        ]),
+      )
+      namedCases(
+        null,
+        {
+          'a single-value row, the object past the last placeholder':
+            "test.each([{ cb: helper }])('%d %s', () => {})",
+          'a string in a %o column': "test.each([['text', helper]])('%o %p', () => {})",
+          'a string in a %O column': "test.each([['text', helper]])('%O %p', () => {})",
+          'a function in a %j column': "test.each([[helper, 'a']])('%j %s', () => {})",
+          'a function in a %p column': "test.each([[helper, 'a']])('%p %s', () => {})",
+        },
+        FN,
+      )
+    })
+
+    describe('a function named in a column a %s, %o or %O prints goes to ts-jest', () => {
+      eachCase(
+        'each-function-reference',
+        withFn([
+          "test.each([[helper, 'a']])('%s', () => {})",
+          "test.each([['a', helper]])('%d %s', () => {})",
+          "test.each([['a', helper]])('%p %o', () => {})",
+          "test.each([['a', helper]])('%s %O', () => {})",
+          "test.each([['a', helper]])('%# %%s %s %s', () => {})",
+          "test.each([[helper]])('%s', () => {})",
+          "test.each([helper, 1])('%s', () => {})",
+          "test.each([{ a: 1 }, helper])('%s', () => {})",
+          "const row = ['a', helper]\ntest.each([row])('%d %s', () => {})",
+          "test.each([['a', helper]])('%c %s', () => {})",
+          "test.each([['a', helper]])('%# %# %d %s', () => {})",
+          "test.each([['a', ...rest]])('%s', () => {})",
+          "test.each([['a', helper]])(title, () => {})",
+          "test.each([['a', helper]])(`%s ${suffix}`, () => {})",
+          "test.each([['a', helper], rowB])('%s', () => {})",
+          "test.each([['a', helper], [1]])('%d %s', () => {})",
+        ]),
+      )
+    })
+
+    describe('a value that can put a placeholder into the title sends the whole table back', () => {
+      namedCases(
+        'each-function-reference',
+        {
+          'an object holding %s fills %p, and the next value fills the new %s':
+            "test.each([[{ a: '%s' }, helper]])('%p %d', () => {})",
+          'a regex holding %s': "test.each([[/%s/, helper]])('%p %d', () => {})",
+          'an array holding %s': "test.each([[['%s'], helper]])('%p %d', () => {})",
+          'an object key holding %s': "test.each([[{ '%s': 1 }, helper]])('%p %d', () => {})",
+          'a template holding %s': "test.each([[{ a: `%s` }, helper]])('%p %d', () => {})",
+          'a name holding such an object':
+            "const obj = { a: '%s' }\ntest.each([[obj, helper]])('%p %d', () => {})",
+          'a title that prints nothing of its own':
+            "test.each([[{ a: '%s' }, helper]])('%p %p', () => {})",
+          'a value that cannot be read': "test.each([[make(), helper]])('%p %d', () => {})",
+        },
+        FN,
+      )
+      namedCases(
+        null,
+        {
+          'an object holding no %': "test.each([[{ a: 'plain' }, helper]])('%p %d', () => {})",
+          'a string holding %, which jest-each sets aside':
+            "test.each([['100%s', helper]])('%p %d', () => {})",
+          'a quiet title over a table nothing can be read from':
+            "test.each(rows)('%p %p', () => {})",
+        },
+        FN,
+      )
+    })
+
+    describe('a row with a hole fills the placeholders of the values before it', () => {
+      namedCases(
+        'each-function-reference',
+        {
+          'a value after a hole fills an earlier placeholder':
+            "test.each([[1, , helper]])('%d %s', () => {})",
+        },
+        FN,
+      )
+    })
   })
 
   describe('a table only read by .each and other literals passes', () => {

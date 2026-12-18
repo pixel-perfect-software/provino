@@ -91,11 +91,13 @@ const EACH_COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly num
     'each-function-literal.test.ts': [42, 42, 38, 7, 2, 2],
   },
   'ts-jest/each-function-reference': {
+    'function-in-quiet-column.test.ts': [12, 12, 12],
     'literal-table.test.ts': [17, 17, 17, 17, 17, 17],
     'mapped-table.test.ts': [18, 18, 18, 18],
     'named-describe.test.ts': [19],
     'named-pretty.test.ts': [22, 22],
     'named-tagged.test.ts': [2],
+    'positional-columns.test.ts': [12, 12],
   },
 }
 
@@ -251,7 +253,8 @@ function sameButColumns(id: string, run: RecordedRun, routes: Routes): void {
 /**
  * Per fixture, which files Provino compiled and which went back to ts-jest: by a guard (a const
  * enum imported as a value, decorator metadata over an enum, `export =`, a merged namespace, a
- * standard decorator, code above an import, a function literal in a `.each` table), because the
+ * standard decorator, code above an import, a function literal in a `.each` table, a title that can
+ * print a function's source over a table that may hold one), because the
  * whole rule is kept (`esModuleInterop` off), or because the file is ts-jest's own to stringify.
  * A run where ts-jest handled everything fails the native rows.
  */
@@ -274,10 +277,12 @@ const SAME: Readonly<Record<string, Routes>> = {
   'each-function-literal': { native: ['lib.ts'], tsJest: ['each-function-literal.test.ts'] },
   'each-function-reference': {
     native: [
+      'function-in-quiet-column.test.ts',
       'literal-table.test.ts',
       'named-describe.test.ts',
       'named-pretty.test.ts',
       'named-tagged.test.ts',
+      'positional-columns.test.ts',
     ],
     tsJest: ['mapped-table.test.ts'],
   },

@@ -19,7 +19,9 @@ import { stringLiteral } from '../../hoist/ast.ts'
 import type { EmitOptions } from '../../internal/tsconfig.ts'
 import { type ImportBinding, isImportReference, walkProgram } from '../../runner/analyse.ts'
 import {
+  canInjectPlaceholder,
   indexTables,
+  printedValues,
   type TableIndex,
   titleCanPrintSource,
   unwrapExpression,
@@ -984,6 +986,8 @@ interface EachSite {
   readonly root: Node
   readonly tables: readonly Node[] | null
   readonly printsSource: boolean
+  /** The title the call is given, when it is called at once (`test.each(table)(title, …)`). */
+  readonly title: Node | undefined
 }
 
 /** The object a `.each` member (`.each`, `['each']`, optional or not) is read from, else `null`. */
@@ -1061,17 +1065,22 @@ function eachFunctionLiteralGuard(sites: readonly EachSite[], index: TableIndex)
 
 /**
  * A title that can print a function's source over a table that isn't provably function-free, and a
- * read of `.each` that can't be traced at all.
+ * read of `.each` that can't be traced at all. A literal title over a literal table only reads the
+ * columns its `%s`, `%o` and `%O` fill, unless a value that fills a placeholder can inject another.
  */
 function eachFunctionReferenceGuard(sites: readonly EachSite[], index: TableIndex): GuardResult {
-  for (const { tables, printsSource } of sites) {
+  for (const site of sites) {
+    const { tables } = site
     if (tables === null) {
       return trip(
         'each-function-reference',
         'a .each read that is not a call, which may hold a function the title prints as the transformer wrote it',
       )
     }
-    if (printsSource && !tables.every((table) => index.functionFree(table))) {
+    // A title that prints nothing of its own prints after all when a filled value can inject.
+    if (!site.printsSource && !canInjectPlaceholder(site.title, tables, index)) continue
+    const printed = printedValues(site.title, tables, index)
+    if (!(printed ?? tables).every((node) => index.functionFree(node))) {
       return trip(
         'each-function-reference',
         "a .each table may hold a function, which its title prints as the transformer wrote it and so changes the test's title",
@@ -1107,17 +1116,19 @@ export function standInGuards(program: Program, emit: EmitOptions, probe: GuardP
             root,
             tables: node.arguments,
             printsSource: titleCanPrintSource(outer?.arguments[0]),
+            title: outer?.arguments[0],
           })
         }
       } else if (node.type === 'TaggedTemplateExpression') {
         const root = eachObject(node.tag)
         if (root !== null) {
           taken.add(node.tag)
-          eachSites.push({ root, tables: [node.quasi], printsSource: false })
+          eachSites.push({ root, tables: [node.quasi], printsSource: false, title: undefined })
         }
       } else if (node.type === 'MemberExpression' && !taken.has(node)) {
         const root = eachObject(node)
-        if (root !== null) eachSites.push({ root, tables: null, printsSource: true })
+        if (root !== null)
+          eachSites.push({ root, tables: null, printsSource: true, title: undefined })
       }
     },
   })
