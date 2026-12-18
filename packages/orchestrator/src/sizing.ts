@@ -1,5 +1,5 @@
-// How many workers a run starts (D301): pure rules over numbers, read by `pool.ts` (the ramp, its
-// growth, the start costs it measures), `run.ts` (the plan, the predicted times, the warm times it
+// How many workers a run starts (D301): pure rules over numbers, read by `pool.ts` (the cold start,
+// a session's ramp, growth, the start costs it measures), `run.ts` (the plan, the predicted times, the warm times it
 // records), `sequencer.ts` (the order by warm time and the file moved first to pair), `cache.ts`
 // (a key's recorded start cost) and the model `sizing-model.ts`. The clock reads and the counting
 // of workers stay in the pool.
@@ -13,6 +13,9 @@ const TOLERANCE_FRACTION = 0.05
 
 /** The same tolerance as a floor in ms, for short runs where 5% is noise. */
 const TOLERANCE_FLOOR_MS = 100
+
+/** Workers a watch session's run starts with, before the ramp adds any. */
+const RAMP_START = 2
 
 /**
  * Whether `value` is a time in ms: a finite number of at least 0.
@@ -66,8 +69,8 @@ function predictedWall(workers: number, total: number, longest: number, startCos
  * The worker count for a run whose files have history: the smallest `w` in 1..`maxWorkers` whose
  * predicted wall `startCost + max(longest, total / w)` is within max(5%, 100 ms) of the best.
  * `total` and `longest` are the files' predicted times in ms, `startCost` what starting a worker
- * costs on this machine in ms. `undefined` (the pool ramps) when there is nothing to plan from: no
- * work, or a total or longest that is not a finite number (a corrupt or overflowing history). A cap
+ * costs on this machine in ms. `undefined` (the key is unplanned: it cold-starts, or ramps in a
+ * watch session) when there is nothing to plan from: no work, or a total or longest that is not a finite number (a corrupt or overflowing history). A cap
  * of 1 gives 1, and an unknown (not finite or negative) start cost gives the cap.
  * @internal
  */
@@ -93,7 +96,8 @@ export function plannedWorkers(input: {
 /**
  * The plan of each worker key, from its own files' predicted times (`predictedMs`, `undefined` for
  * a file with no usable history) and its own start cost (`startCostOf`), each within `maxWorkers`,
- * the cap the keys share. A key with no start cost or nothing to plan from is left out: it ramps.
+ * the cap the keys share. A key with no start cost or nothing to plan from is left out: it is
+ * unplanned.
  * A key in `learning` (`learnsColdStart`) plans one worker more, so the file the order moved
  * first to pair with its warm time doesn't push a long file off a first worker.
  * @internal
@@ -127,7 +131,7 @@ export function plannedPerKey(
 }
 
 /**
- * The ramp's one-more rule: whether the waiting work per live worker (`backlogMs / live`) is over
+ * The one-more rule for an unplanned key: whether the waiting work per live worker (`backlogMs / live`) is over
  * what starting a worker costs (`startCostMs`; not a finite number: unknown, so no). With no live
  * worker it starts one. The pool asks only when a file waits and no worker of its key is idle or
  * starting, below the cap.
@@ -145,14 +149,17 @@ export function shouldStartAnother(input: {
 }
 
 /**
- * The workers a run with nothing to plan from starts with: `min(files, maxWorkers)`, as Jest does.
- * A cold run has no history, so waiting for the backlog to grow the pool leaves cores idle early
- * on; a small run still pays only for the workers it can use. The ramp's one-more rule can add
- * workers later, up to the cap, when files turn out longer than the pool had.
+ * The workers an unplanned key starts with. A run with no history cold-starts: `min(files,
+ * maxWorkers)`, as Jest does, since waiting for the backlog to grow the pool leaves cores idle
+ * early on; a small run still pays only for the workers it can use. A watch session's run
+ * (`ramp`) keeps the ramp's start instead, `min(files, 2, maxWorkers)`: its workers are warm and a
+ * rerun is small. The one-more rule can add workers later, up to the cap, when files turn out
+ * longer than the pool had.
  * @internal
  */
-export function initialWorkers(files: number, maxWorkers: number): number {
-  return Math.max(0, Math.min(files, Math.floor(maxWorkers)))
+export function initialWorkers(files: number, maxWorkers: number, ramp: boolean): number {
+  const cap = Math.floor(maxWorkers)
+  return Math.max(0, Math.min(files, ramp ? RAMP_START : cap, cap))
 }
 
 /**
@@ -399,13 +406,15 @@ export function keyStartCostMs(
 /**
  * A file's predicted time, in ms, for the plan and the growth: its warm time when it has one (or
  * its latest usable duration, when that is smaller: a stale warm time heals), else its latest
- * usable duration (not failed, not partial; an upper bound, as it may hold a cold start), else
- * `timingMs`, else `undefined`.
+ * usable duration (not failed, not partial) less `firstFileMs` (never below 0: with no warm time
+ * the duration may be a worker's first file's, which holds its cold start; without `firstFileMs`
+ * it is an upper bound), else `timingMs`, else `undefined`.
  * @internal
  */
 export function predictedTime(
   history: FileHistory | undefined,
   timingMs: number | undefined,
+  firstFileMs?: number,
 ): number | undefined {
   const usable =
     history !== undefined && !history.failed && history.partial !== true
@@ -413,7 +422,19 @@ export function predictedTime(
       : undefined
   const warmMs = history?.warmMs
   if (warmMs !== undefined) return usable === undefined ? warmMs : Math.min(warmMs, usable)
-  return usable ?? timingMs
+  if (usable === undefined) return timingMs
+  // No warm time: the duration may be a worker's first file's, which holds the cold start.
+  return isMs(firstFileMs) ? Math.max(0, usable - firstFileMs) : usable
+}
+
+/**
+ * What to take off a file's recorded time when it has no warm time (`predictedTime`'s
+ * `firstFileMs`): the key's recorded cold start when there is one, else its spawn to ready; none
+ * with neither (the time stays as recorded, an upper bound).
+ * @internal
+ */
+export function firstFileCostMs(recorded: StartCost | undefined): number | undefined {
+  return recorded?.coldMs ?? recorded?.readyMs
 }
 
 /**
@@ -508,6 +529,10 @@ export type StartDecision =
  * the key starting, when `shouldStartAnother` (no plan; the file time is `medianFileMs`, else
  * `warmLongestMs`) or `outgrown` says so. A no with none starting says when `outgrown` would
  * say yes (`msUntilOutgrown`).
+ *
+ * An unplanned key that is not in a session (`ramp` false) cold-starts and leaves one slot for each
+ * of the `others` (keys with waiting files and no worker alive or starting): its start is
+ * `min(files, maxWorkers - others)`, never below 1, and it takes none of those slots later.
  * @internal
  */
 export function startDecision(input: {
@@ -520,12 +545,21 @@ export function startDecision(input: {
   readonly warmLongestMs: number
   readonly medianFileMs: number | undefined
   readonly startCostMs: number
+  /** A watch session's run: an unplanned key ramps from two, and the start leaves no slot for another key. */
+  readonly ramp: boolean
+  /** The other keys with files waiting and no worker alive or starting. */
+  readonly others: number
 }): StartDecision {
   const { live, starting, waiting, planned, busy, startCostMs } = input
   if (live + starting === 0) return { start: true }
-  const before = planned ?? initialWorkers(waiting + live + starting, input.maxWorkers)
+  const cap = Math.max(1, Math.floor(input.maxWorkers))
+  const left = input.ramp ? 0 : Math.min(input.others, cap - 1)
+  const before =
+    planned ?? initialWorkers(waiting + live + starting, Math.max(1, cap - left), input.ramp)
   if (live + starting < before) return { start: true }
   if (starting > 0) return { start: false }
+  // The slots left for keys with no worker are not grown into.
+  if (planned === undefined && live + starting + left >= cap) return { start: false }
   if (planned === undefined) {
     // Before a file other than a worker's first has ended, a file is taken to last at least as
     // long as the one of its key a worker past its first file has been on longest.

@@ -75,6 +75,7 @@ import { resolveLocations, selectFiles } from './select.ts'
 import { createHistorySequencer } from './sequencer.ts'
 import { checkShard, listHashOf, type ShardSpec, shardFiles } from './shard.ts'
 import {
+  firstFileCostMs,
   keyStartCostMs,
   nextHistory,
   pairsColdStart,
@@ -507,8 +508,8 @@ interface QueuedFile {
   readonly timingsPath: string
   /**
    * How long the file is predicted to take, in ms (D301): `predictedTime` of its history (its warm
-   * time, else a usable duration: not from a partial run, not failed), else its time in the timings
-   * file; none without either.
+   * time, else a usable duration less what a first file adds when the key's start cost is known:
+   * not from a partial run, not failed), else its time in the timings file; none without either.
    */
   readonly predictedMs?: number
   /** Its history's warm time, in ms (D301): what its time as a worker's first file pairs with. */
@@ -1172,6 +1173,8 @@ export async function runProjectsOn(
       // transport that shares the process). The start costs are the machine's, kept in one cache
       // per run: the first project's.
       sizing: {
+        // A session's runs are small reruns on warm workers: its unplanned keys ramp from two.
+        ramp: host !== undefined,
         planned: (keyId) => plannedCounts.get(keyId),
         startCost: (keyId) => startCostCache?.startCost(keyId),
         // Recorded as it comes, before the run's cache write (a watch session's runs too).
@@ -1187,7 +1190,7 @@ export async function runProjectsOn(
   let poolWorkers: number | undefined
   /**
    * The worker count the run's history plans per worker key id (D301), once the files are known;
-   * a key with none ramps, as every key does until then and in a watch session.
+   * a key with none is unplanned, as every key is until then and in a watch session.
    */
   let plannedCounts: ReadonlyMap<string, number> = new Map()
   /** Where the run's start costs are read and recorded: the first project's results cache. */
@@ -1737,10 +1740,18 @@ export async function runProjectsOn(
       kind === 'inline' || options.fileOrder !== undefined
         ? undefined
         : (keyId: string): number | null => startCostCache?.startCost(keyId)?.coldMs ?? null
-    const planned = planQueue(found, runRoot, keys, timings, options.fileOrder, coldStartOf)
+    const planned = planQueue(
+      found,
+      runRoot,
+      keys,
+      timings,
+      options.fileOrder,
+      coldStartOf,
+      (keyId) => firstFileCostMs(startCostCache?.startCost(keyId)),
+    )
     queue = qualifyDuplicatePaths(planned.queue)
     // D301: with history, the pool starts only the workers the predicted work needs (the in-band
-    // choice above came first, and is the policy's alone). A session's pool is its own and ramps;
+    // choice above came first, and is the policy's alone). A session's pool is its own and plans none;
     // a pool of one worker has nothing to plan. A key still learning its cold start plans one more.
     if (poolWorkers !== undefined && poolWorkers > 1) {
       plannedCounts = plannedPerKey(
@@ -2189,6 +2200,7 @@ function addQueueEntries(
   keys: ReadonlyMap<string, WorkerKey>,
   timings: TimingsFile | undefined,
   coldStartOf: ((keyId: string) => number | null) | undefined,
+  firstFileCostOf: (keyId: string) => number | undefined,
   learning: Set<string>,
 ): void {
   const { project, cache, cacheProject } = member
@@ -2211,7 +2223,7 @@ function addQueueEntries(
     // What the pool plans and grows by: its warm time, else a time that is the file's whole time
     // (not from a partial run, not of a failed file), else the timings file's (D301).
     const { history } = input
-    const predictedMs = predictedTime(history, timings?.files[runPath])
+    const predictedMs = predictedTime(history, timings?.files[runPath], firstFileCostOf(keyId))
     const warmMs = history?.warmMs
     block.inputs.push(input)
     block.entries.set(entryKey(input), {
@@ -2267,6 +2279,7 @@ function planQueue(
   timings: TimingsFile | undefined,
   fileOrder: RunProjectOptions['fileOrder'],
   coldStartOf: ((keyId: string) => number | null) | undefined,
+  firstFileCostOf: (keyId: string) => number | undefined,
 ): {
   readonly queue: QueuedFile[]
   readonly oneOrder: boolean
@@ -2305,6 +2318,7 @@ function planQueue(
       keys[index] ?? new Map(),
       timings,
       coldStartOf,
+      firstFileCostOf,
       learning,
     )
   }

@@ -27,15 +27,18 @@ import {
   type PoolDeps,
 } from './pool.ts'
 import type { StartCostSample } from './sizing.ts'
-import { predictedTime } from './sizing.ts'
+import { firstFileCostMs, predictedTime } from './sizing.ts'
 import {
   cloneState,
   coldStartScenario,
   emptyState,
+  type ModelFile,
   type ModelKey,
   type ModelRun,
+  type ModelScenario,
   recordedOf,
   runModel,
+  shortFiles,
 } from './sizing-model.ts'
 
 /** How a fake worker treats a file, by its name. */
@@ -1100,6 +1103,30 @@ describe('sizing the pool to the work (D301)', () => {
     assert.deepEqual(one.f.started, [1])
   })
 
+  it('a session’s run with no planned count starts two workers, not the cap', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(sim, 9, { startMs: 1000, fileMs: () => 10 }, { ramp: true })
+    await wall(sim, pool, files(9))
+    assert.deepEqual(f.started, [1, 2])
+  })
+
+  it('leaves a worker for a key with files waiting and none alive, however long the first key’s queue', async () => {
+    const sim = simClock()
+    const { pool, f } = simPool(sim, 8, { startMs: 300, fileMs: () => 60_000 })
+    const queued = [
+      ...files(20).map((file) => pool.run(request(file))),
+      ...files(5).map((file) => pool.run(request(`other-${file}`, { key: otherKey }))),
+    ]
+    await sim.run(sim.sleep(500))
+    const keyOf = new Map(f.inits.map((init) => [init.workerId, workerKeyId(init.key)]))
+    const startedFor = (k: WorkerKey): number =>
+      f.started.filter((id) => keyOf.get(id) === workerKeyId(k)).length
+    assert.equal(startedFor(key), 7)
+    assert.equal(startedFor(otherKey), 1)
+    await pool.close()
+    await Promise.all(queued)
+  })
+
   it('caps the ramp at maxWorkers', async () => {
     const sim = simClock()
     const { pool, f } = simPool(sim, 3, { startMs: 1, fileMs: () => 100 })
@@ -1121,18 +1148,18 @@ describe('sizing the pool to the work (D301)', () => {
     assert.equal(f.started.length, 6)
   })
 
-  it('a cold ramp of long files ends within 10% of starting maxWorkers at once', async () => {
+  it('a session’s ramp over long files ends within 10% of starting maxWorkers at once', async () => {
     const work = { startMs: 300, fileMs: () => 60_000 }
     const eagerSim = simClock()
     const eager = simPool(eagerSim, 7, work, 'none')
     const best = await wall(eagerSim, eager.pool, files(14))
     const sim = simClock()
-    const ramp = simPool(sim, 7, work)
+    const ramp = simPool(sim, 7, work, { ramp: true })
     const took = await wall(sim, ramp.pool, files(14))
     assert.ok(took <= best * 1.1, `the ramp took ${took} ms, starting 7 at once ${best} ms`)
   })
 
-  it('a cold ramp of long files then many short ones ends within 10% of starting maxWorkers at once', async () => {
+  it('a session’s ramp over long files then many short ones ends within 10% of starting maxWorkers at once', async () => {
     const names = [...files(5).map((n) => `long-${n}`), ...files(200).map((n) => `short-${n}`)]
     const work = {
       startMs: 300,
@@ -1141,7 +1168,7 @@ describe('sizing the pool to the work (D301)', () => {
     const eagerSim = simClock()
     const best = await wall(eagerSim, simPool(eagerSim, 7, work, 'none').pool, names)
     const sim = simClock()
-    const took = await wall(sim, simPool(sim, 7, work).pool, names)
+    const took = await wall(sim, simPool(sim, 7, work, { ramp: true }).pool, names)
     assert.ok(took <= best * 1.1, `the ramp took ${took} ms, starting 7 at once ${best} ms`)
   })
 
@@ -1252,16 +1279,33 @@ describe('sizing the pool to the work (D301)', () => {
     assert.deepEqual(samples, [{ readyMs: 100 }])
   })
 
+  /** Six long files and a hundred and fifty short ones under a cold start of 700 ms, a cap of 8. */
+  function longFilesScenario(): ModelScenario {
+    const long: ModelFile[] = [8000, 6000, 5000, 4000, 3000, 2500].map((warmMs, index) => ({
+      path: `long${index}.test.ts`,
+      keyId: 'k2',
+      warmMs,
+      sizeBytes: warmMs * 40,
+    }))
+    return {
+      keys: [{ keyId: 'k2', readyMs: 150, coldMs: 700 }],
+      files: [...long, ...shortFiles('k2', 'b', 150, 302, 20, 2, 120)],
+      maxWorkers: 8,
+    }
+  }
+
   /**
-   * The model's scenario (a) after `runsBefore` runs: that next run's history, start cost, order and
+   * The model's scenario (default: (a)) after `runsBefore` runs: that next run's history, start cost, order and
    * plan, fed to the real pool over fake workers that take the model's times. Returns the model's
    * spawn times and wall and the pool's.
    */
-  async function replay(runsBefore: number): Promise<{
+  async function replay(
+    runsBefore: number,
+    scenario: ModelScenario = coldStartScenario(),
+  ): Promise<{
     readonly model: { readonly spawns: readonly number[]; readonly wall: number }
     readonly pool: { readonly spawns: readonly number[]; readonly wall: number }
   }> {
-    const scenario = coldStartScenario()
     const modelKey = scenario.keys[0] as ModelKey
     const state = emptyState()
     const run: ModelRun = {
@@ -1306,7 +1350,7 @@ describe('sizing the pool to the work (D301)', () => {
     })
     const outcomes = modelled.order.map((path) => {
       const history = before.history.get(path)
-      const expectedMs = predictedTime(history, undefined)
+      const expectedMs = predictedTime(history, undefined, firstFileCostMs(recorded))
       return pool.run(
         request(path, {
           ...(expectedMs === undefined ? {} : { expectedMs }),
@@ -1337,8 +1381,8 @@ describe('sizing the pool to the work (D301)', () => {
   })
 
   it("the real pool on the simulated clock keeps the model's schedule: workers added by growth", async () => {
-    // The second warm run, with the cold start learned: the plan's workers at once, then growth.
-    const { model, pool } = await replay(2)
+    // Long files and a cold start, on the second warm run: the plan's workers at once, then growth.
+    const { model, pool } = await replay(2, longFilesScenario())
     assert.ok(
       model.spawns.some((at) => at > 0),
       `growth fired in the model: ${model.spawns.join(',')}`,

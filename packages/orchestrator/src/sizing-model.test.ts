@@ -166,12 +166,10 @@ describe('a per-worker cold start (a)', () => {
     }
   })
 
-  it('a per-worker cold start: from the third warm run every worker but at most one starts at once', () => {
+  it('a per-worker cold start: from the third warm run every worker starts at once', () => {
     const paired = runs('a', 'paired')
     for (const run of WARM_LATE) {
-      expect(trace(paired, run).spawns.filter((spawn) => spawn.at > 0).length).toBeLessThanOrEqual(
-        1,
-      )
+      expect(trace(paired, run).spawns.filter((spawn) => spawn.at > 0)).toEqual([])
     }
   })
 
@@ -315,6 +313,51 @@ describe('the cold run (e)', () => {
   })
 })
 
+describe('a cold run with two keys (f)', () => {
+  it('leaves a worker for the key behind the first one’s long queue', () => {
+    const keys: ModelKey[] = [
+      { keyId: 'kA', readyMs: READY_MS, coldMs: 0 },
+      { keyId: 'kB', readyMs: READY_MS, coldMs: 0 },
+    ]
+    const files = [
+      ...shortFiles('kA', 'a', 20, 11, 500, 400, 600),
+      ...shortFiles('kB', 'b', 5, 12, 500, 400, 600),
+    ]
+    const t = runModel(emptyState(), {
+      rules: 'paired',
+      keys,
+      files,
+      maxWorkers: 8,
+      overheadMs: OVERHEAD_MS,
+    })
+    const atOnce = t.spawns.filter((spawn) => spawn.at === 0)
+    expect(atOnce.filter((spawn) => spawn.keyId === 'kA')).toHaveLength(7)
+    expect(atOnce.filter((spawn) => spawn.keyId === 'kB')).toHaveLength(1)
+  })
+})
+
+describe('a full-width cold run (e)', () => {
+  it('does not inflate the next plan with the first files’ cold start', () => {
+    const scenario: Scenario = {
+      keys: [{ keyId: 'k4', readyMs: 100, coldMs: 140 }],
+      files: shortFiles('k4', 't', 10, 21, 10, 10, 10),
+      maxWorkers: 4,
+    }
+    const state = emptyState()
+    const base: ModelRun = {
+      rules: 'paired',
+      keys: scenario.keys,
+      files: scenario.files,
+      maxWorkers: scenario.maxWorkers,
+      overheadMs: 0,
+    }
+    const cold = runModel(state, base)
+    expect(cold.spawns).toHaveLength(4)
+    const second = runModel(state, base)
+    expect(second.plan.get('k4') as number).toBeLessThan(4)
+  })
+})
+
 describe('two keys under one cap (f)', () => {
   it("two keys under one cap learn their own start costs (cap accounting only: the model frees a stopping worker's place at once)", () => {
     const paired = runs('f', 'paired')
@@ -358,17 +401,26 @@ describe('a watch session (g)', () => {
       expect(state.costs.get('k1')?.cold ?? []).toEqual(
         Array.from({ length: Math.min(paired, 5) }, () => coldKey.coldMs),
       )
-      // A run where some worker paired a first file with a warm time keeps S in the band; one
-      // where none did (the cold run started the whole pool, so the longest files all ran first)
-      // may keep S = R. S is never below R.
-      const s = t.startCost.get('k1')
-      if (run >= 2) {
-        if (cold.length > 0) expect(inBand(s, READY_MS, 700)).toBe(true)
-        else expect(s as number).toBeGreaterThanOrEqual(READY_MS - 1)
-      }
+      if (run >= 2) expect(inBand(t.startCost.get('k1'), READY_MS, 700)).toBe(true)
     }
-    // Starting the whole pool leaves the longest files as first files, so this scenario may
-    // pair none; the checks above hold for every sample there is.
+    expect(paired).toBeGreaterThan(0)
+  })
+
+  it('a session’s runs start two workers, not the cap, even for the first run', () => {
+    const state = emptyState()
+    const scenario = scenarioA()
+    for (let run = 0; run < 3; run++) {
+      const t = runModel(state, {
+        rules: 'paired',
+        keys: scenario.keys,
+        files: scenario.files.slice(0, 9),
+        maxWorkers: scenario.maxWorkers,
+        overheadMs: OVERHEAD_MS,
+        session: true,
+      })
+      if (run > 0) expect(t.spawns.filter((spawn) => spawn.at === 0).length).toBe(0)
+      else expect(t.spawns.filter((spawn) => spawn.at === 0)).toHaveLength(2)
+    }
   })
 })
 

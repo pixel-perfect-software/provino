@@ -896,13 +896,14 @@ describe('worker sizing (D301)', () => {
     assert.ok(second.pids.length < 4, `${second.pids.length} workers for ten tiny files`)
   })
 
-  it('starts exactly the planned one worker where the ramp would start two', async () => {
+  it('starts exactly the planned one worker, where the history-free run started the whole cap', async () => {
     const p = await makeProject(tenFiles((n) => passing(String(n))))
     const dir = join(p.dir, 'cache')
     const cold = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
-    assert.ok(
-      cold.pids.length >= 2,
-      `the history-free run starts the cap, not one (${cold.pids.length})`,
+    assert.equal(
+      cold.pids.length,
+      4,
+      'the history-free run starts the cap: ten files, four workers',
     )
     // Ten tiny files and a start of ten seconds: one worker is the plan.
     await seedStartCost(dir, 10_000)
@@ -924,7 +925,7 @@ describe('worker sizing (D301)', () => {
     await seedStartCost(dir, 10_000)
     const whole = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
     assert.equal(whole.summary.reason, 'passed')
-    assert.ok(whole.pids.length >= 2, `${whole.pids.length} workers: it planned from the -t run`)
+    assert.equal(whole.pids.length, 4, 'no plan from the -t run: the cap starts at once')
     await seedStartCost(dir, 10_000)
     const next = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
     assert.equal(next.pids.length, 1, 'the whole run’s history plans')
@@ -938,7 +939,7 @@ describe('worker sizing (D301)', () => {
     await seedStartCost(dir, 10_000)
     const next = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
     assert.equal(next.summary.reason, 'failed')
-    assert.ok(next.pids.length >= 2, `${next.pids.length} workers: it planned from failed files`)
+    assert.equal(next.pids.length, 4, 'no plan from failed files: the cap starts at once')
   })
 
   it('keeps the start costs of a run of several projects in the first project’s cache', async () => {

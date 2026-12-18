@@ -16,6 +16,7 @@ import {
   type BusyWorker,
   busyWorkers,
   coldStartSample,
+  firstFileCostMs,
   insertSorted,
   isMs,
   keyColdStartMs,
@@ -44,7 +45,11 @@ export interface ModelCosts {
 }
 
 // The start cost and growth rules of cb2bef03, frozen here so the main-vs-paired comparison
-// outlives them, with the two-worker ramp start they had (the pool now starts its cap).
+// outlives them, with the two-worker start they had (an unplanned key now cold-starts its cap
+// outside a session).
+/** The workers main's rules start an unplanned key with: frozen. */
+const MAIN_RAMP_START = 2
+
 /** main's growth: every busy worker on its file longer than S, or one past its prediction by S. */
 function mainOutgrown(busy: readonly BusyWorker[], startCostMs: number): boolean {
   if (busy.length === 0 || !isMs(startCostMs)) return false
@@ -84,7 +89,11 @@ const MAIN_RULES: {
     const { live, starting, waiting, planned, busy, startCostMs } = input
     if (live + starting === 0) return { start: true }
     const before =
-      planned ?? Math.max(0, Math.min(waiting + live + starting, 2, Math.floor(input.maxWorkers)))
+      planned ??
+      Math.max(
+        0,
+        Math.min(waiting + live + starting, MAIN_RAMP_START, Math.floor(input.maxWorkers)),
+      )
     if (live + starting < before) return { start: true }
     if (starting > 0) return { start: false }
     if (planned === undefined) {
@@ -312,7 +321,9 @@ function orderOf(
 /** The predicted time of `file` as the run reads it: paired's `predictedTime`, or main's usable duration. */
 function predictedOf(state: ModelState, file: ModelFile, rules: Rules): number | undefined {
   const history = state.history.get(file.path)
-  if (rules === 'paired') return predictedTime(history, undefined)
+  if (rules === 'paired') {
+    return predictedTime(history, undefined, firstFileCostMs(recordedOf(state, file.keyId)))
+  }
   return history !== undefined && !history.failed && history.partial !== true
     ? history.durationMs
     : undefined
@@ -445,7 +456,15 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
       rules === 'paired' ? coldOf(keyId) : undefined,
     )
     const decide = rules === 'main' ? MAIN_RULES.startDecision : startDecision
+    const others = [...waitingByKey.keys()].filter(
+      (other) =>
+        other !== keyId &&
+        (keySpawning.get(other) ?? 0) === 0 &&
+        ![...pool.slots].some((slot) => usableSlot(slot) && slot.keyId === other),
+    ).length
     const decision = decide({
+      ramp: run.session === true,
+      others: plan.has(keyId) ? 0 : others,
       live,
       starting: keySpawning.get(keyId) ?? 0,
       waiting: waitingByKey.get(keyId) ?? 0,
@@ -644,8 +663,9 @@ export function runModel(state: ModelState, run: ModelRun): ModelTrace {
     const warmMs = rules === 'paired' && run.partial !== true ? history?.warmMs : undefined
     waiters.push({ file, keyId: file.keyId, expectedMs, warmMs })
     waitingByKey.set(file.keyId, (waitingByKey.get(file.keyId) ?? 0) + 1)
-    pump()
   }
+  // The pool decides once the turn's requests are all waiting.
+  pump()
   if (run.session !== true) {
     draining = true
     pump()

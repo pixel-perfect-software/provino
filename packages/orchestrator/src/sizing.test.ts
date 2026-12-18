@@ -3,6 +3,7 @@ import { describe, expect, it } from 'provino'
 import {
   busyWorkers,
   coldStartSample,
+  firstFileCostMs,
   initialWorkers,
   insertSorted,
   isMs,
@@ -246,13 +247,29 @@ describe('sorted lists', () => {
 })
 
 describe('initialWorkers', () => {
-  it('is min(files, maxWorkers)', () => {
-    expect(initialWorkers(40, 11)).toBe(11)
-    expect(initialWorkers(3, 11)).toBe(3)
-    expect(initialWorkers(1, 11)).toBe(1)
-    expect(initialWorkers(5, 1)).toBe(1)
-    expect(initialWorkers(5, 0)).toBe(0)
-    expect(initialWorkers(0, 4)).toBe(0)
+  it('is min(files, maxWorkers) for a cold start', () => {
+    expect(initialWorkers(40, 11, false)).toBe(11)
+    expect(initialWorkers(3, 11, false)).toBe(3)
+    expect(initialWorkers(1, 11, false)).toBe(1)
+    expect(initialWorkers(5, 1, false)).toBe(1)
+    expect(initialWorkers(5, 0, false)).toBe(0)
+    expect(initialWorkers(0, 4, false)).toBe(0)
+  })
+
+  it('is min(files, 2, maxWorkers) for a session’s ramp', () => {
+    expect(initialWorkers(79, 11, true)).toBe(2)
+    expect(initialWorkers(1, 11, true)).toBe(1)
+    expect(initialWorkers(5, 1, true)).toBe(1)
+    expect(initialWorkers(0, 4, true)).toBe(0)
+  })
+})
+
+describe('firstFileCostMs', () => {
+  it('is the recorded cold start, else the spawn to ready, else none', () => {
+    expect(firstFileCostMs({ readyMs: 100, coldMs: 40 })).toBe(40)
+    expect(firstFileCostMs({ readyMs: 100, coldMs: 0 })).toBe(0)
+    expect(firstFileCostMs({ readyMs: 100 })).toBe(100)
+    expect(firstFileCostMs(undefined)).toBe(undefined)
   })
 })
 
@@ -351,6 +368,11 @@ describe('paired start costs', () => {
     expect(predictedTime({ ...at, durationMs: 706, warmMs: 6 }, undefined)).toBe(6)
     expect(predictedTime({ ...at, durationMs: 4, warmMs: 6 }, undefined)).toBe(4)
     expect(predictedTime({ ...at, durationMs: 706 }, 9)).toBe(706)
+    // No warm time: the duration may be a first file's, so the key's cost comes off it.
+    expect(predictedTime({ ...at, durationMs: 150 }, 9, 100)).toBe(50)
+    expect(predictedTime({ ...at, durationMs: 50 }, 9, 100)).toBe(0)
+    expect(predictedTime({ ...at, durationMs: 706, warmMs: 6 }, undefined, 100)).toBe(6)
+    expect(predictedTime(undefined, 9, 100)).toBe(9)
     expect(predictedTime({ ...at, failed: true, durationMs: 706, warmMs: 6 }, undefined)).toBe(6)
     expect(predictedTime({ ...at, failed: true, durationMs: 706 }, 9)).toBe(9)
     expect(predictedTime(undefined, undefined)).toBe(undefined)
@@ -391,17 +413,45 @@ describe('startDecision', () => {
     starting: 0,
     waiting: 5,
     planned: undefined,
-    maxWorkers: 2,
+    maxWorkers: 8,
     busy: [],
     warmLongestMs: 0,
     medianFileMs: undefined,
     startCostMs: 100,
+    ramp: true,
+    others: 0,
   }
 
   it('starts one for a key with none, and up to the plan or the ramp start', () => {
     expect(startDecision({ ...base, live: 0 })).toEqual({ start: true })
     expect(startDecision({ ...base, live: 1 })).toEqual({ start: true })
     expect(startDecision({ ...base, planned: 3 })).toEqual({ start: true })
+    expect(startDecision({ ...base, startCostMs: 1000 })).toEqual({
+      start: false,
+      recheckInMs: undefined,
+    })
+  })
+
+  it('a cold start takes the cap, less a slot for each other key with no worker', () => {
+    const cold = { ...base, ramp: false, live: 2, waiting: 18 }
+    expect(startDecision({ ...cold, startCostMs: 1000 })).toEqual({ start: true })
+    const nearCap = { ...cold, live: 7, startCostMs: 1000 }
+    expect(startDecision(nearCap)).toEqual({ start: true })
+    expect(startDecision({ ...nearCap, others: 1 })).toEqual({ start: false })
+    expect(startDecision({ ...cold, live: 6, others: 1, startCostMs: 1000 })).toEqual({
+      start: true,
+    })
+    // Never below 1, and a key with none alive or starting starts one whatever the others.
+    expect(startDecision({ ...cold, live: 1, others: 9, startCostMs: 1000 })).toEqual({
+      start: false,
+    })
+    expect(startDecision({ ...cold, live: 0, starting: 0, others: 9 })).toEqual({ start: true })
+  })
+
+  it('a cold start leaves the slots for other keys alone when it would grow', () => {
+    const grown = { ...base, ramp: false, live: 7, waiting: 40, medianFileMs: 500 }
+    expect(startDecision(grown)).toEqual({ start: true })
+    expect(startDecision({ ...grown, others: 1 })).toEqual({ start: false })
   })
 
   it('holds without touching the re-check while one of the key is starting', () => {
