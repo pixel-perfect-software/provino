@@ -900,7 +900,10 @@ describe('worker sizing (D301)', () => {
     const p = await makeProject(tenFiles((n) => passing(String(n))))
     const dir = join(p.dir, 'cache')
     const cold = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })
-    assert.ok(cold.pids.length >= 2, `the history-free run ramps from two (${cold.pids.length})`)
+    assert.ok(
+      cold.pids.length >= 2,
+      `the history-free run starts the cap, not one (${cold.pids.length})`,
+    )
     // Ten tiny files and a start of ten seconds: one worker is the plan.
     await seedStartCost(dir, 10_000)
     const planned = await run(runtimeProject(p.dir), { cache: createResultsCache(dir), pool })

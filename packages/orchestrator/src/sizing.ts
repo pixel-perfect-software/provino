@@ -14,9 +14,6 @@ const TOLERANCE_FRACTION = 0.05
 /** The same tolerance as a floor in ms, for short runs where 5% is noise. */
 const TOLERANCE_FLOOR_MS = 100
 
-/** Workers a run with no history starts with, before the ramp adds any. */
-const RAMP_START = 2
-
 /**
  * Whether `value` is a time in ms: a finite number of at least 0.
  * @internal
@@ -148,12 +145,14 @@ export function shouldStartAnother(input: {
 }
 
 /**
- * The workers a run with no history starts with: `min(files, 2, maxWorkers)`, so a small run never
- * pays for a worker it won't use and the ramp can grow from there.
+ * The workers a run with nothing to plan from starts with: `min(files, maxWorkers)`, as Jest does.
+ * A cold run has no history, so waiting for the backlog to grow the pool leaves cores idle early
+ * on; a small run still pays only for the workers it can use. The ramp's one-more rule can add
+ * workers later, up to the cap, when files turn out longer than the pool had.
  * @internal
  */
 export function initialWorkers(files: number, maxWorkers: number): number {
-  return Math.max(0, Math.min(files, RAMP_START, Math.floor(maxWorkers)))
+  return Math.max(0, Math.min(files, Math.floor(maxWorkers)))
 }
 
 /**

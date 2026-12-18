@@ -16,7 +16,6 @@ import {
   type BusyWorker,
   busyWorkers,
   coldStartSample,
-  initialWorkers,
   insertSorted,
   isMs,
   keyColdStartMs,
@@ -45,7 +44,7 @@ export interface ModelCosts {
 }
 
 // The start cost and growth rules of cb2bef03, frozen here so the main-vs-paired comparison
-// outlives them.
+// outlives them, with the two-worker ramp start they had (the pool now starts its cap).
 /** main's growth: every busy worker on its file longer than S, or one past its prediction by S. */
 function mainOutgrown(busy: readonly BusyWorker[], startCostMs: number): boolean {
   if (busy.length === 0 || !isMs(startCostMs)) return false
@@ -84,7 +83,8 @@ const MAIN_RULES: {
   startDecision(input) {
     const { live, starting, waiting, planned, busy, startCostMs } = input
     if (live + starting === 0) return { start: true }
-    const before = planned ?? initialWorkers(waiting + live + starting, input.maxWorkers)
+    const before =
+      planned ?? Math.max(0, Math.min(waiting + live + starting, 2, Math.floor(input.maxWorkers)))
     if (live + starting < before) return { start: true }
     if (starting > 0) return { start: false }
     if (planned === undefined) {

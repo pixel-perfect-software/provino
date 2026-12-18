@@ -246,10 +246,12 @@ describe('sorted lists', () => {
 })
 
 describe('initialWorkers', () => {
-  it('is min(files, 2, maxWorkers)', () => {
-    expect(initialWorkers(79, 11)).toBe(2)
+  it('is min(files, maxWorkers)', () => {
+    expect(initialWorkers(40, 11)).toBe(11)
+    expect(initialWorkers(3, 11)).toBe(3)
     expect(initialWorkers(1, 11)).toBe(1)
     expect(initialWorkers(5, 1)).toBe(1)
+    expect(initialWorkers(5, 0)).toBe(0)
     expect(initialWorkers(0, 4)).toBe(0)
   })
 })
@@ -389,7 +391,7 @@ describe('startDecision', () => {
     starting: 0,
     waiting: 5,
     planned: undefined,
-    maxWorkers: 8,
+    maxWorkers: 2,
     busy: [],
     warmLongestMs: 0,
     medianFileMs: undefined,

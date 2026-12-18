@@ -70,7 +70,7 @@ export type PoolErrorKind = 'worker-lost' | 'other'
  * waiting file always gets a worker: a key with none alive or starting starts one.
  *
  * Per worker key, the pool starts workers up to the key's planned count (`planned`), or, with no
- * plan, two (the ramp), then one more only when a file of the key waits and no worker of it is
+ * plan, `min(files, maxWorkers)` at once (the ramp), then one more only when a file of the key waits and no worker of it is
  * idle or starting, and either the waiting work per live worker is over the key's start cost (the
  * ramp: the waiting files times the median time of the files that were not a worker's first, or,
  * before one has ended, the longest such a file of the key has been running; a first file carries
@@ -465,7 +465,7 @@ export function workerExitOf(error: unknown): WorkerExit | undefined {
  * and the next file goes to another one.
  *
  * With `deps.sizing`, fewer than `maxWorkers` may start: a planned count per worker key, else a
- * ramp from two, and either grows while the waiting work outweighs what starting a worker costs or
+ * ramp that starts the cap at once, and either grows while the waiting work outweighs what starting a worker costs or
  * the busy workers have outgrown their count (`PoolSizing`).
  *
  * A file still running `fileTimeoutMs` after it was sent has its worker killed; its outcome is

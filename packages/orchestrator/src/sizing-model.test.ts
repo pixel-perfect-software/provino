@@ -300,13 +300,15 @@ describe('files that wait on each other (d)', () => {
 })
 
 describe('the cold run (e)', () => {
-  it("a cold run with no history is main's schedule step for step", () => {
+  it('a cold run with no history starts the cap at once, where main ramps from two', () => {
     for (const name of ['a', 'b', 'c'] as const) {
+      const scenario = name === 'a' ? scenarioA() : scenarioB(name === 'b' ? 0 : 700)
       const paired = trace(runs(name, 'paired'), 0)
       const main = trace(runs(name, 'main'), 0)
-      expect(paired.spawns).toEqual(main.spawns)
-      expect(paired.starts).toEqual(main.starts)
-      expect(paired.wall).toBe(main.wall)
+      const atOnce = Math.min(scenario.files.length, scenario.maxWorkers)
+      expect(paired.spawns.filter((spawn) => spawn.at === 0)).toHaveLength(atOnce)
+      expect(main.spawns.filter((spawn) => spawn.at === 0)).toHaveLength(2)
+      expect(paired.wall).toBeLessThanOrEqual(main.wall)
     }
   })
 })

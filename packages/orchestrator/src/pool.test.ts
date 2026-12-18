@@ -1081,19 +1081,23 @@ describe('sizing the pool to the work (D301)', () => {
     assert.equal(startedFor(otherKey), 3)
   })
 
-  it('ramps from 2 with no planned count, and adds none while the backlog is under the start cost', async () => {
+  it('starts the cap at once with no planned count, not 2 and then more', async () => {
     const sim = simClock()
     const { pool, f } = simPool(sim, 8, { startMs: 1000, fileMs: () => 10 })
     await wall(sim, pool, files(20))
-    assert.deepEqual(f.started, [1, 2])
+    assert.deepEqual(f.started, [1, 2, 3, 4, 5, 6, 7, 8])
+    assert.equal(f.peak(), 8)
   })
 
-  it('grows the ramp past 2 while the backlog per worker is over the start cost, up to maxWorkers', async () => {
+  it('starts one worker per file when fewer files than the cap wait with no planned count', async () => {
     const sim = simClock()
-    const { pool, f } = simPool(sim, 8, { startMs: 1, fileMs: () => 100 })
-    await wall(sim, pool, files(40))
-    assert.ok(f.started.length > 2, `${f.started.length} workers started`)
-    assert.ok(f.peak() <= 8)
+    const three = simPool(sim, 8, { startMs: 1000, fileMs: () => 10 })
+    await wall(sim, three.pool, files(3))
+    assert.deepEqual(three.f.started, [1, 2, 3])
+    const sim1 = simClock()
+    const one = simPool(sim1, 8, { startMs: 1000, fileMs: () => 10 })
+    await wall(sim1, one.pool, files(1))
+    assert.deepEqual(one.f.started, [1])
   })
 
   it('caps the ramp at maxWorkers', async () => {
@@ -1183,10 +1187,13 @@ describe('sizing the pool to the work (D301)', () => {
       const f = fake(() => 'ok', undefined, { sim, startMs: 300, fileMs: () => 60_000 })
       const pool = createPool(
         options(4),
-        deps(f, { signal: controller.signal, sizing: { now: sim.now, timers: own.timers } }),
+        deps(f, {
+          signal: controller.signal,
+          sizing: { now: sim.now, timers: own.timers, planned: () => 2 },
+        }),
       )
       const queued = files(12).map((file) => pool.run(request(file)))
-      // Into the run: two workers ready at 300 ms and busy on long files, the ramp holding with a
+      // Into the run: two planned workers ready at 300 ms and busy on long files, the pool holding with a
       // re-check set for when both have been busy longer than the start cost.
       await sim.run(sim.sleep(450))
       assert.ok(own.held.size > 0, `${end}: the ramp set a re-check`)
@@ -1330,8 +1337,8 @@ describe('sizing the pool to the work (D301)', () => {
   })
 
   it("the real pool on the simulated clock keeps the model's schedule: workers added by growth", async () => {
-    // The first warm run, still learning the cold start: the plan's workers at once, then growth.
-    const { model, pool } = await replay(1)
+    // The second warm run, with the cold start learned: the plan's workers at once, then growth.
+    const { model, pool } = await replay(2)
     assert.ok(
       model.spawns.some((at) => at > 0),
       `growth fired in the model: ${model.spawns.join(',')}`,

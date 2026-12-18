@@ -1,6 +1,6 @@
 // D301: the pool starts only the workers a run's predicted work needs, with --maxWorkers the cap.
-// One project of twenty tiny files at --maxWorkers=8: the first run has no history and ramps from
-// two, which tiny files never outgrow; the second plans from the file times and the start cost the first recorded, and starts fewer than
+// One project of twenty tiny files at --maxWorkers=8: the first run has no history and starts all
+// eight at once, as Jest does; the second plans from the file times and the start cost the first recorded, and starts fewer than
 // eight worker processes. Every test passes both times. The ramp's exact count depends on timing, so
 // it is held on a fake clock in the orchestrator's pool.test.ts, not here.
 import assert from 'node:assert/strict'
@@ -31,7 +31,7 @@ describe('provino run: workers sized to the work', () => {
       return new Set(pids)
     }
     // The no-history ramp's count is timing-dependent (a cold first file on a slow runner can add a
-    // worker), so it is not asserted here: pool.test.ts holds "ramps from 2" on a fake clock.
+    // worker), so it is not asserted here: pool.test.ts holds "starts the cap at once" on a fake clock.
     await pidsOfRun()
     const cache = JSON.parse(
       await readFile(project.path('node_modules/.cache/provino/results.json'), 'utf8'),
