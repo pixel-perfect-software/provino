@@ -12,7 +12,6 @@ import {
   type ExecProcess,
   type ExecRequest,
   evaluateKillCheck,
-  floorShare,
   formatKillCheck,
   type Interval,
   ISOLATION_SUITE,
@@ -234,9 +233,8 @@ expectTypeOf<KillCheckVerdict['outcome']>().toEqualTypeOf<'GO' | 'NO-GO'>()
 expectTypeOf<IsolationCheck['cache']>().toEqualTypeOf<'warm' | 'cold'>()
 expectTypeOf<SpeedCheck['target']>().toEqualTypeOf<number>()
 expectTypeOf<SpeedCheck['targetMet']>().toEqualTypeOf<boolean | undefined>()
-expectTypeOf(floorShare).returns.toEqualTypeOf<
-  { readonly floorRatio: number; readonly overCount?: true } | undefined
->()
+expectTypeOf<KillCriterion['warmTargetRatio']>().toEqualTypeOf<number>()
+expectTypeOf<KillCriterion['coldTargetRatio']>().toEqualTypeOf<number>()
 evaluateKillCheck({
   record: killRecord,
   suites: R6_SUITES,

@@ -1,22 +1,6 @@
 import type { BenchFloor, BenchFloorReading } from '@provino/types'
 import { describe, expect, it } from 'provino'
-import { floorShare, suiteFloor } from './bar.ts'
-
-describe('floorShare', () => {
-  it("is the floor over Jest's wall, and says nothing without both", () => {
-    expect(floorShare(70, 100)).toEqual({ floorRatio: 0.7 })
-    expect(floorShare(100, 100)).toEqual({ floorRatio: 1 })
-    expect(floorShare(undefined, 100)).toBeUndefined()
-    expect(floorShare(50, undefined)).toBeUndefined()
-    expect(floorShare(50, 0)).toBeUndefined()
-    expect(floorShare(Number.NaN, 100)).toBeUndefined()
-    expect(floorShare(-1, 100)).toBeUndefined()
-  })
-
-  it("marks a floor above Jest's whole wall as an over-count", () => {
-    expect(floorShare(101, 100)).toEqual({ floorRatio: 1.01, overCount: true })
-  })
-})
+import { suiteFloor } from './bar.ts'
 
 const reading = (runner: string, floorMs: number): BenchFloorReading => ({
   runner,

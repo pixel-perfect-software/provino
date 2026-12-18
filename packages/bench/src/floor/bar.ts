@@ -1,32 +1,8 @@
-// A corpus suite's floor as the verdict reads it from a record, and its share of Jest's wall. Pure.
+// A corpus suite's floor as the verdict reads it from a record. Pure.
 import type { BenchFloor, BenchFloorReading, BenchRecord } from '@provino/types'
 
 function usable(value: number): boolean {
   return Number.isFinite(value) && value >= 0
-}
-
-/**
- * A suite's floor over Jest's CI upper bound of the wall, for the floor line, which is information
- * only and moves no bar. `overCount` is set when the floor is above Jest's whole wall: a file can't
- * wait longer than the run it is in, so that floor is an over-count. Without a usable floor and
- * Jest bound it returns `undefined`.
- * @public
- */
-export function floorShare(
-  floorMs: number | undefined,
-  jestCiHighMs: number | undefined,
-): { readonly floorRatio: number; readonly overCount?: true } | undefined {
-  if (
-    floorMs === undefined ||
-    jestCiHighMs === undefined ||
-    !usable(floorMs) ||
-    !usable(jestCiHighMs) ||
-    jestCiHighMs === 0
-  ) {
-    return undefined
-  }
-  const floorRatio = floorMs / jestCiHighMs
-  return floorMs > jestCiHighMs ? { floorRatio, overCount: true } : { floorRatio }
 }
 
 /**

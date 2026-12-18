@@ -13,6 +13,7 @@ import {
   parityOf,
   pinnedRecordJson,
   scratch,
+  speedRow,
   TUNED,
 } from './internal/test-helpers.ts'
 import { makeRepo } from './internal/test-repo.ts'
@@ -326,13 +327,13 @@ function withParity(bench: Setup, read: (suite: string) => Promise<StatusParity>
   return reads
 }
 
-test('kill-check --dry-run runs Jest for every subject, reads no parity, and is GO at ratio 1.000, the limit', async (t) => {
+test('kill-check --dry-run runs Jest for every subject, reads no parity, and is NO-GO at ratio 1.000, whatever the ratios', async (t) => {
   const bench = await setup(t, { onRun: fixedWall })
   const reads = withParity(bench, async () => parityOf(1, 1))
-  assert.equal(await bench.run(['kill-check', '--dry-run', '--out', bench.out]), 0)
+  assert.equal(await bench.run(['kill-check', '--dry-run', '--out', bench.out]), 1)
   const stdout = bench.stdout.join('\n')
-  assert.match(stdout, /VERDICT: GO/)
-  assert.doesNotMatch(stdout, /NO-GO/)
+  assert.match(stdout, /VERDICT: NO-GO, PROVISIONAL \(local\), DRY RUN/)
+  assert.match(stdout, /NO-GO: dry run: Jest stood in for Provino/)
   assert.match(stdout, /1\.000/)
   assert.doesNotMatch(stdout, /PENDING/)
   assert.match(stdout, /PROVISIONAL \(local\)/)
@@ -400,7 +401,7 @@ test("kill-check stores each corpus suite's floor in the record, and prints it a
 
 test('kill-check names its default record for a dry run apart from a real one', async (t) => {
   const bench = await setup(t, { onRun: fixedWall })
-  assert.equal(await bench.run(['kill-check', '--dry-run']), 0)
+  assert.equal(await bench.run(['kill-check', '--dry-run']), 1)
   const names = await readdir(join(bench.dir, 'results'))
   assert.equal(names.length, 1)
   assert.match(names[0] ?? '', /-kill-check-dry-run-[0-9a-f]{7}\.json$/)
@@ -411,21 +412,15 @@ test('kill-check measures Provino at realm, and at registry and none for isolati
   const reads = withParity(bench, async () => parityOf(4000, 4000))
   assert.equal(await bench.run(['kill-check', '--out', bench.out]), 0)
   const stdout = bench.stdout.join('\n')
-  assert.match(
-    stdout,
-    /app-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
-  )
+  assert.match(stdout, speedRow('app-500', '100.0% (4000/4000)', '0.200', '0.200'))
   assert.match(stdout, /isolation app-500 registry\/none warm: median ratio 1\.333/)
-  assert.match(
-    stdout,
-    /mock-heavy-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
-  )
-  assert.match(
-    stdout,
-    /swr +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
-  )
+  assert.match(stdout, speedRow('mock-heavy-500', '100.0% (4000/4000)', '0.200', '0.200'))
+  assert.match(stdout, speedRow('swr', '100.0% (100/100)', '0.200', '0.200'))
   assert.match(stdout, /VERDICT: GO, PROVISIONAL \(local\)/)
-  assert.match(stdout, /all 7 suites measured, but only a pinned run decides GO/)
+  assert.match(
+    stdout,
+    /all 7 suites measured, but the verdict is provisional unless the record is pinned\. A release GO is decided outside this tool/,
+  )
   assert.match(stdout, /app-500 provino:jest \(none\)\/jest cold: median ratio 0\.150/)
   assert.deepEqual(reads, ['app-500', 'mock-heavy-500'])
   assert.equal(bench.calls.length, ALL_CALLS)
@@ -587,7 +582,7 @@ test('kill-check that cannot place its record still prints the verdict, then dum
   assert.equal(await bench.run(['kill-check', '--dry-run', '--out', bench.out]), 1)
   const stderr = bench.stderr.join('\n')
   assert.match(stderr, /BENCH_OUT_WRITE_FAILED/)
-  assert.match(bench.stdout.join('\n'), /VERDICT: GO/)
+  assert.match(bench.stdout.join('\n'), /VERDICT: NO-GO/)
   assert.ok(!bench.stdout.some((line) => line.includes('] wrote ')), 'nothing was written')
   const printed = bench.stderr.find((line) => line.startsWith('{'))
   assert.equal((JSON.parse(printed ?? 'null') as BenchRecord).schemaVersion, 1)
