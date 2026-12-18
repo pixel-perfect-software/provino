@@ -16,7 +16,6 @@ import {
   type BusyWorker,
   busyWorkers,
   coldStartSample,
-  firstFileCostMs,
   insertSorted,
   isMs,
   keyColdStartMs,
@@ -322,7 +321,7 @@ function orderOf(
 function predictedOf(state: ModelState, file: ModelFile, rules: Rules): number | undefined {
   const history = state.history.get(file.path)
   if (rules === 'paired') {
-    return predictedTime(history, undefined, firstFileCostMs(recordedOf(state, file.keyId)))
+    return predictedTime(history, undefined)
   }
   return history !== undefined && !history.failed && history.partial !== true
     ? history.durationMs

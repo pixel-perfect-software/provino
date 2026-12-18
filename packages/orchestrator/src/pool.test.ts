@@ -27,18 +27,15 @@ import {
   type PoolDeps,
 } from './pool.ts'
 import type { StartCostSample } from './sizing.ts'
-import { firstFileCostMs, predictedTime } from './sizing.ts'
+import { predictedTime } from './sizing.ts'
 import {
   cloneState,
   coldStartScenario,
   emptyState,
-  type ModelFile,
   type ModelKey,
   type ModelRun,
-  type ModelScenario,
   recordedOf,
   runModel,
-  shortFiles,
 } from './sizing-model.ts'
 
 /** How a fake worker treats a file, by its name. */
@@ -1279,33 +1276,16 @@ describe('sizing the pool to the work (D301)', () => {
     assert.deepEqual(samples, [{ readyMs: 100 }])
   })
 
-  /** Six long files and a hundred and fifty short ones under a cold start of 700 ms, a cap of 8. */
-  function longFilesScenario(): ModelScenario {
-    const long: ModelFile[] = [8000, 6000, 5000, 4000, 3000, 2500].map((warmMs, index) => ({
-      path: `long${index}.test.ts`,
-      keyId: 'k2',
-      warmMs,
-      sizeBytes: warmMs * 40,
-    }))
-    return {
-      keys: [{ keyId: 'k2', readyMs: 150, coldMs: 700 }],
-      files: [...long, ...shortFiles('k2', 'b', 150, 302, 20, 2, 120)],
-      maxWorkers: 8,
-    }
-  }
-
   /**
-   * The model's scenario (default: (a)) after `runsBefore` runs: that next run's history, start cost, order and
+   * The model's scenario (a) after `runsBefore` runs: that next run's history, start cost, order and
    * plan, fed to the real pool over fake workers that take the model's times. Returns the model's
    * spawn times and wall and the pool's.
    */
-  async function replay(
-    runsBefore: number,
-    scenario: ModelScenario = coldStartScenario(),
-  ): Promise<{
+  async function replay(runsBefore: number): Promise<{
     readonly model: { readonly spawns: readonly number[]; readonly wall: number }
     readonly pool: { readonly spawns: readonly number[]; readonly wall: number }
   }> {
+    const scenario = coldStartScenario()
     const modelKey = scenario.keys[0] as ModelKey
     const state = emptyState()
     const run: ModelRun = {
@@ -1350,7 +1330,7 @@ describe('sizing the pool to the work (D301)', () => {
     })
     const outcomes = modelled.order.map((path) => {
       const history = before.history.get(path)
-      const expectedMs = predictedTime(history, undefined, firstFileCostMs(recorded))
+      const expectedMs = predictedTime(history, undefined)
       return pool.run(
         request(path, {
           ...(expectedMs === undefined ? {} : { expectedMs }),
@@ -1381,8 +1361,9 @@ describe('sizing the pool to the work (D301)', () => {
   })
 
   it("the real pool on the simulated clock keeps the model's schedule: workers added by growth", async () => {
-    // Long files and a cold start, on the second warm run: the plan's workers at once, then growth.
-    const { model, pool } = await replay(2, longFilesScenario())
+    // The second warm run, with the cold start learned: the plan's workers at once, then growth.
+    // (The first warm run no longer grows: the cold run before it started the whole cap.)
+    const { model, pool } = await replay(2)
     assert.ok(
       model.spawns.some((at) => at > 0),
       `growth fired in the model: ${model.spawns.join(',')}`,
