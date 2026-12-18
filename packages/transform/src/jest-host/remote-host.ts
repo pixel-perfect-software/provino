@@ -1,8 +1,9 @@
 // The worker's side of the transform service: a `JestHost` that makes keys itself where it can (a
 // recognised transformer's key needs no load) and asks the service to run the transformer, reading
 // the result from the hosted store. It loads no transformer and calls none, unless the service says
-// to (`run-here`), is gone (`unavailable`) or keeps it waiting past a budget: the host then does what `createJestHost` does, once,
-// through `wrapLoad`, for the rest of the run.
+// to (`run-here`), is gone (`unavailable`) or keeps it waiting past a budget: the host then does
+// what `createJestHost` does, once, through `wrapLoad`, for the rest of the run.
+import { performance } from 'node:perf_hooks'
 import type {
   JestTransformer,
   SerializedTransformConfig,
@@ -43,7 +44,8 @@ export interface RemoteJestHostOptions extends Pick<CreateJestHostOptions, 'wrap
    * How long, in milliseconds, a rule's requests may wait on the service in all before the host
    * takes the rule over and loads its transformer itself for the rest of the run, as it does when
    * the service says `run-here`. A wait is the time a request took beyond the work the service did
-   * for it. None (the default) never takes a rule over for waiting: a worker whose process may not
+   * for it and the smallest transport cost seen so far, and time already counted for another
+   * request in flight is not counted again. None (the default) never takes a rule over for waiting: a worker whose process may not
    * load the transformer a second time leaves it out.
    */
   readonly queueBudgetMs?: number
@@ -113,6 +115,10 @@ export async function createRemoteJestHost(
   const queued = new Map<number, number>()
   const budget = options.queueBudgetMs
   const now = options.now ?? (() => performance.now())
+  // The smallest `wall − workMs` seen: the fixed cost of a round trip, which is not queueing.
+  let floor = Number.POSITIVE_INFINITY
+  // The end of the time already counted as waiting, so requests in flight together count it once.
+  let creditedUntil = Number.NEGATIVE_INFINITY
   let gone = false
   let local: AssembledHost | null = null
 
@@ -169,16 +175,42 @@ export async function createRemoteJestHost(
   }
 
   /**
-   * Adds the wait of a request for `rule` that began at `startedAt` (its wall time less the work the
-   * service says it did) and demotes the rule once the waits pass the budget. The reply in hand is
-   * still used; the rule's next call is the first one made here.
+   * Adds the wait of a request for `rule` that began at `startedAt` and demotes the rule once its
+   * waits pass the budget. A wait is the round trip less the work the service says it did and less
+   * the floor (the smallest such figure so far), and only time no other reply has been credited
+   * for counts. The reply in hand is still used; the rule's next call is the first one made here.
    */
-  function accountFor(rule: KeyedRule, startedAt: number, reply: TransformServiceReply): void {
-    if (budget === undefined || !('workMs' in reply) || reply.workMs === undefined) return
-    const waited = Math.max(0, now() - startedAt - reply.workMs)
-    const total = (queued.get(rule.index) ?? 0) + waited
+  function account(rule: KeyedRule, startedAt: number, reply: TransformServiceReply): void {
+    if (budget === undefined || reply.workMs === undefined) return
+    const end = now()
+    const raw = Math.max(0, end - startedAt - reply.workMs)
+    floor = Math.min(floor, raw)
+    const credit = Math.min(raw - floor, Math.max(0, end - Math.max(startedAt, creditedUntil)))
+    creditedUntil = Math.max(creditedUntil, end)
+    const total = (queued.get(rule.index) ?? 0) + credit
     queued.set(rule.index, total)
     if (total > budget) demoted.add(rule.index)
+  }
+
+  /** `ask`, timed for the rule's queue budget (the clock is read only when there is one). */
+  function askFor(rule: KeyedRule, request: TransformServiceRequest): TransformServiceReply {
+    if (budget === undefined) return ask(request)
+    const startedAt = now()
+    const reply = ask(request)
+    account(rule, startedAt, reply)
+    return reply
+  }
+
+  /** `askFor` for an asynchronous call. */
+  async function askForAsync(
+    rule: KeyedRule,
+    request: TransformServiceRequest,
+  ): Promise<TransformServiceReply> {
+    if (budget === undefined) return await client.request(request)
+    const startedAt = now()
+    const reply = await client.request(request)
+    account(rule, startedAt, reply)
+    return reply
   }
 
   function ask(request: TransformServiceRequest): TransformServiceReply {
@@ -300,10 +332,7 @@ export async function createRemoteJestHost(
       const own = keyer.ownKey(rule, request)
       if (own !== null) return own
       if (!isLocal(rule)) {
-        const startedAt = now()
-        const reply = ask(keyRequest(request, 'sync'))
-        accountFor(rule, startedAt, reply)
-        const found = afterKey(reply, rule)
+        const found = afterKey(askFor(rule, keyRequest(request, 'sync')), rule)
         if (found !== undefined) return found
       }
       return localHost().cacheKey(request)
@@ -313,10 +342,7 @@ export async function createRemoteJestHost(
       const own = keyer.ownKey(rule, request)
       if (own !== null) return own
       if (!isLocal(rule)) {
-        const startedAt = now()
-        const reply = await client.request(keyRequest(request, 'async'))
-        accountFor(rule, startedAt, reply)
-        const found = afterKey(reply, rule)
+        const found = afterKey(await askForAsync(rule, keyRequest(request, 'async')), rule)
         if (found !== undefined) return found
       }
       return await localHost().cacheKeyAsync(request)
@@ -327,10 +353,11 @@ export async function createRemoteJestHost(
         const entryKey = entryKeyOf(request, key, 'sync')
         const hit = store.get(entryKey)
         if (hit !== undefined) return hostedSource(hit, rule)
-        const startedAt = now()
-        const reply = ask(transformRequest(request, key, 'sync'))
-        accountFor(rule, startedAt, reply)
-        const made = afterTransform(reply, entryKey, rule)
+        const made = afterTransform(
+          askFor(rule, transformRequest(request, key, 'sync')),
+          entryKey,
+          rule,
+        )
         if (made !== null) return made
       }
       return localHost().transform(request, key)
@@ -341,10 +368,11 @@ export async function createRemoteJestHost(
         const entryKey = entryKeyOf(request, key, 'async')
         const hit = store.get(entryKey)
         if (hit !== undefined) return hostedSource(hit, rule)
-        const startedAt = now()
-        const reply = await client.request(transformRequest(request, key, 'async'))
-        accountFor(rule, startedAt, reply)
-        const made = afterTransform(reply, entryKey, rule)
+        const made = afterTransform(
+          await askForAsync(rule, transformRequest(request, key, 'async')),
+          entryKey,
+          rule,
+        )
         if (made !== null) return made
       }
       return await localHost().transformAsync(request, key)

@@ -25,9 +25,8 @@ export interface TransformChannels {
  * The wait a forked worker puts up with, summed per rule, before it transforms that rule's files
  * itself. A fork is a process of its own, so a second load of a transformer there is safe; a thread
  * is not (a native transformer can crash when a second thread loads it after the first exited).
- * @internal
  */
-export const FORK_QUEUE_BUDGET_MS = 100
+const FORK_QUEUE_BUDGET_MS = 100
 
 /**
  * The client for what the transport handed `main`: `undefined` when it handed none (no service runs,

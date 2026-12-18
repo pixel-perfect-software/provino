@@ -222,4 +222,30 @@ describe('the time the service spent', () => {
     const made = service.serve(transformRequest(testFile, source, null))
     expect(typeof (made as { workMs?: number }).workMs).toBe('number')
   })
+
+  test('is measured on the real clock, not a global a test file replaced', async () => {
+    const service = await createHostService(configFor(babel.module, babel.options), {
+      hostedDir: temp(),
+    })
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'performance')
+    let ticks = 0
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      value: { now: () => (ticks += 1000) },
+    })
+    try {
+      const keyed = service.serve({
+        kind: 'key',
+        service: 'x',
+        filename: testFile,
+        source,
+        instrument: false,
+        mode: 'sync',
+      })
+      expect(ticks).toBe(0)
+      expect((keyed as { workMs?: number }).workMs).toBeLessThan(1000)
+    } finally {
+      if (real !== undefined) Object.defineProperty(globalThis, 'performance', real)
+    }
+  })
 })

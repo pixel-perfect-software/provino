@@ -88,7 +88,7 @@ export type TransformServiceLoad =
  * tolerated, and its replies count as no wait.
  * @public
  */
-export type TransformServiceReply =
+export type TransformServiceReply = (
   | {
       readonly kind: 'ready'
       readonly loads: readonly TransformServiceLoad[]
@@ -98,16 +98,15 @@ export type TransformServiceReply =
        */
       readonly envDelta: { readonly [name: string]: string | null }
     }
-  | { readonly kind: 'key'; readonly key: string | null; readonly workMs?: number }
+  | { readonly kind: 'key'; readonly key: string | null }
   /** The result is in the hosted store. */
-  | { readonly kind: 'done'; readonly workMs?: number }
+  | { readonly kind: 'done' }
   /** The transformer threw. `isError` is false for a thrown string or other non-error. */
   | {
       readonly kind: 'threw'
       readonly isError: boolean
       readonly name: string | null
       readonly message: string
-      readonly workMs?: number
     }
   /** A failure with a code of its own (an invalid transformer or return value). */
   | {
@@ -117,17 +116,17 @@ export type TransformServiceReply =
         | 'TRANSFORM_TRANSFORMER_INVALID'
         | 'TRANSFORM_UNSUPPORTED_FILE'
       readonly message: string
-      readonly workMs?: number
     }
   /** The rule's transformer must run in the worker's own realm: load and call it there. */
-  | { readonly kind: 'run-here'; readonly workMs?: number }
+  | { readonly kind: 'run-here' }
   /**
    * The worker transforms this one file itself, and goes on asking the service for the others: the
    * service's environment differs from the worker's, or it could not store what it made.
    */
-  | { readonly kind: 'local'; readonly workMs?: number }
+  | { readonly kind: 'local' }
   /** The service is gone or broke the protocol: every later request goes to the worker's own host. */
   | { readonly kind: 'unavailable'; readonly reason: string }
+) & { readonly workMs?: number }
 
 /**
  * What a worker's remote host asks the service through. A real client blocks until the reply (the
