@@ -512,7 +512,7 @@ export async function measureCorpusSuite(
       onRun: context.onRun,
     })
     // Untimed, after every timed run and before the tree is released. It never throws: a run that
-    // fails is a reading with a problem, which leaves the suite D5's bars.
+    // fails is a reading with a problem, which leaves the suite's floor line without a number.
     // The run is in band, so it takes about as many times the timed runs' timeout as the reading
     // divides the work by: one timed run's wall is the whole suite across the cores.
     const slots = availableParallelism()

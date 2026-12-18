@@ -371,6 +371,26 @@ export function parityOf(
 }
 
 /**
+ * The kill-check table row of `suite` as a pattern: its parity, then each cache state's ratio
+ * (identical samples, so its CI is the ratio itself), `<=1.00` pass and the target.
+ * @internal
+ */
+export function speedRow(
+  suite: string,
+  parity: string,
+  warm: string,
+  cold: string,
+  targets: { readonly warm?: string; readonly cold?: string } = {},
+): RegExp {
+  const esc = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const cell = (ratio: string, target: string): string =>
+    `${esc(ratio)} \\(${esc(ratio)}-${esc(ratio)}\\) +<=1\\.00 pass +${esc(target)}`
+  return new RegExp(
+    `${esc(suite)} +${esc(parity)} +${cell(warm, targets.warm ?? '0.50: met')} +${cell(cold, targets.cold ?? '0.80: met')}`,
+  )
+}
+
+/**
  * A fixed test machine with these runner versions.
  * @internal
  */

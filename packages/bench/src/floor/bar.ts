@@ -1,46 +1,8 @@
-// The bar a corpus suite is held to once its floor is known, and the floor as the verdict reads it
-// from a record. Pure.
+// A corpus suite's floor as the verdict reads it from a record. Pure.
 import type { BenchFloor, BenchFloorReading, BenchRecord } from '@provino/types'
-
-// The kill criterion's limit is relaxed only to "no slower than Jest", never past it.
-const FLOOR_MAX_RATIO = 1.0
 
 function usable(value: number): boolean {
   return Number.isFinite(value) && value >= 0
-}
-
-/**
- * The bar a suite is held to: the kill criterion's `limit`, or 1.00 ("no slower than Jest") when
- * the suite's floor, over Jest's CI upper bound, is above `limit` (strictly: at the limit keeps it).
- * It never returns a limit below the criterion's. Without a usable floor and Jest bound it returns
- * the criterion's. A floor above Jest's whole wall (`overCount`) is not used either: a file can't
- * wait longer than the run it is in, so that floor is an over-count.
- * @public
- */
-export function chooseBar(
-  limit: number,
-  floorMs: number | undefined,
-  jestCiHighMs: number | undefined,
-): {
-  readonly limit: number
-  readonly bar: 'd5' | 'floor'
-  readonly floorRatio?: number
-  readonly overCount?: true
-} {
-  if (
-    floorMs === undefined ||
-    jestCiHighMs === undefined ||
-    !usable(floorMs) ||
-    !usable(jestCiHighMs) ||
-    jestCiHighMs === 0
-  ) {
-    return { limit, bar: 'd5' }
-  }
-  const floorRatio = floorMs / jestCiHighMs
-  if (floorMs > jestCiHighMs) return { limit, bar: 'd5', floorRatio, overCount: true }
-  return floorRatio > limit
-    ? { limit: Math.max(limit, FLOOR_MAX_RATIO), bar: 'floor', floorRatio }
-    : { limit, bar: 'd5', floorRatio }
 }
 
 /**

@@ -1,6 +1,6 @@
 # The pinned bench machine
 
-How to set up a Linux machine so that a benchmark number can be labelled `pinned`, the label that decides the go/no-go bar and the only one that appears publicly. Every number from `provino-bench` carries a label ([the rules](../.claude/rules/benchmarks.md)); `pinned` means the protocol ran on a quiet, fixed-clock machine, inside a container with no network, on cores nothing else uses. The bench reads each condition from the machine, records it, and refuses the label when one doesn't hold, so nothing here is taken on trust.
+How to set up a Linux machine so that a benchmark number can be labelled `pinned`, the strictest label. It exists and the bench can record it, but the 1.0 release is not decided on it. Every number from `provino-bench` carries a label ([the rules](../.claude/rules/benchmarks.md)); `pinned` means the protocol ran on a quiet, fixed-clock machine, inside a container with no network, on cores nothing else uses. The bench reads each condition from the machine, records it, and refuses the label when one doesn't hold, so nothing here is taken on trust.
 
 Nothing about the machine is assumed: its CPU, core count and OS are detected and written into every record. The examples use an 8-core host with cores 2 to 5 for the bench; replace them with your own.
 

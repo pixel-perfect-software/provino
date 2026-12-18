@@ -1,7 +1,7 @@
 // The floor pass of a corpus suite: one untimed, in-band run of each subject in the held tree with
 // the probe preloaded, and the readings its events and Jest-format report give. It runs through the
 // same `ExecProcess` seam as the timed runs and never throws: a run that fails is a reading with a
-// `problem`, which leaves the suite D5's bars.
+// `problem`, which leaves the suite's floor line without a number.
 
 import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'

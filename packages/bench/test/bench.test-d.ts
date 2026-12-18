@@ -8,7 +8,6 @@ import {
   type CacheDir,
   type CacheKind,
   type CliCommand,
-  chooseBar,
   type ExecOutcome,
   type ExecProcess,
   type ExecRequest,
@@ -232,13 +231,10 @@ expectTypeOf(R6_SUITES).toEqualTypeOf<readonly KillCheckSuite[]>()
 expectTypeOf(ISOLATION_SUITE).toEqualTypeOf<string>()
 expectTypeOf<KillCheckVerdict['outcome']>().toEqualTypeOf<'GO' | 'NO-GO'>()
 expectTypeOf<IsolationCheck['cache']>().toEqualTypeOf<'warm' | 'cold'>()
-expectTypeOf<SpeedCheck['bar']>().toEqualTypeOf<'d5' | 'floor'>()
-expectTypeOf(chooseBar).returns.toEqualTypeOf<{
-  readonly limit: number
-  readonly bar: 'd5' | 'floor'
-  readonly floorRatio?: number
-  readonly overCount?: true
-}>()
+expectTypeOf<SpeedCheck['target']>().toEqualTypeOf<number>()
+expectTypeOf<SpeedCheck['targetMet']>().toEqualTypeOf<boolean | undefined>()
+expectTypeOf<KillCriterion['warmTargetRatio']>().toEqualTypeOf<number>()
+expectTypeOf<KillCriterion['coldTargetRatio']>().toEqualTypeOf<number>()
 evaluateKillCheck({
   record: killRecord,
   suites: R6_SUITES,
