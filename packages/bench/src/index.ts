@@ -3,7 +3,7 @@ export type { CliCommand } from './cli-args.ts'
 export { readRunRef } from './environment.ts'
 export { BenchError, type BenchErrorCode } from './errors.ts'
 export type { ExecOutcome, ExecProcess, ExecRequest } from './exec.ts'
-export { chooseBar, type SuiteFloorRead } from './floor/bar.ts'
+export { floorShare, type SuiteFloorRead } from './floor/bar.ts'
 export {
   evaluateKillCheck,
   formatKillCheck,

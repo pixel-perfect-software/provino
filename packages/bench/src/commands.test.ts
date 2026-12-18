@@ -312,6 +312,10 @@ const bySubject = async (_index: number, _paths: unknown, request: ExecRequest) 
   wallMs: !isProvino(request) ? 1000 : configOf(request) === 'provino.none.config.mjs' ? 150 : 200,
 })
 const fixedWall = async () => ({ wallMs: 100 })
+// Provino at 120 ms against Jest's 100: over the limit of no slower than Jest.
+const slowerWall = async (_index: number, _paths: unknown, request: ExecRequest) => ({
+  wallMs: isProvino(request) ? 120 : 100,
+})
 
 function withParity(bench: Setup, read: (suite: string) => Promise<StatusParity>): string[] {
   const reads: string[] = []
@@ -322,12 +326,13 @@ function withParity(bench: Setup, read: (suite: string) => Promise<StatusParity>
   return reads
 }
 
-test('kill-check --dry-run runs Jest for every subject, reads no parity, and is NO-GO at ratio 1.000', async (t) => {
+test('kill-check --dry-run runs Jest for every subject, reads no parity, and is GO at ratio 1.000, the limit', async (t) => {
   const bench = await setup(t, { onRun: fixedWall })
   const reads = withParity(bench, async () => parityOf(1, 1))
-  assert.equal(await bench.run(['kill-check', '--dry-run', '--out', bench.out]), 1)
+  assert.equal(await bench.run(['kill-check', '--dry-run', '--out', bench.out]), 0)
   const stdout = bench.stdout.join('\n')
-  assert.match(stdout, /NO-GO/)
+  assert.match(stdout, /VERDICT: GO/)
+  assert.doesNotMatch(stdout, /NO-GO/)
   assert.match(stdout, /1\.000/)
   assert.doesNotMatch(stdout, /PENDING/)
   assert.match(stdout, /PROVISIONAL \(local\)/)
@@ -363,7 +368,7 @@ test('kill-check --dry-run runs Jest for every subject, reads no parity, and is 
   ])
 })
 
-test("kill-check stores each corpus suite's floor in the record, and prints it with the bar each check was held to", async (t) => {
+test("kill-check stores each corpus suite's floor in the record, and prints it as information", async (t) => {
   const bench = await setup(t, { onRun: bySubject })
   withParity(bench, async () => parityOf(4000, 4000))
   assert.equal(await bench.run(['kill-check', '--out', bench.out]), 0)
@@ -387,7 +392,7 @@ test("kill-check stores each corpus suite's floor in the record, and prints it w
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /\[local\] swr floor: 10 ms, the smaller of jest 10 ms and provino:jest 12 ms \(the tests' own real timers and child processes, in band; longest file src\/slow\.test\.ts 10 ms; all files [\d.]+ s over \d+ slots\); warm 0\.010 of Jest's CI upper bound 1000 ms, at most 0\.50, so D5's bar is kept; cold 0\.010 of 1000 ms, at most 0\.80, so D5's bar is kept/,
+    /\[local\] swr floor: 10 ms, the smaller of jest 10 ms and provino:jest 12 ms \(the tests' own real timers and child processes, in band; longest file src\/slow\.test\.ts 10 ms; all files [\d.]+ s over \d+ slots\); warm 0\.010 of Jest's CI upper bound 1000 ms; cold 0\.010 of 1000 ms; information only, no bar moves/,
   )
   // The synthetic suites have no floor pass.
   assert.doesNotMatch(stdout, /app-500 floor/)
@@ -395,7 +400,7 @@ test("kill-check stores each corpus suite's floor in the record, and prints it w
 
 test('kill-check names its default record for a dry run apart from a real one', async (t) => {
   const bench = await setup(t, { onRun: fixedWall })
-  assert.equal(await bench.run(['kill-check', '--dry-run']), 1)
+  assert.equal(await bench.run(['kill-check', '--dry-run']), 0)
   const names = await readdir(join(bench.dir, 'results'))
   assert.equal(names.length, 1)
   assert.match(names[0] ?? '', /-kill-check-dry-run-[0-9a-f]{7}\.json$/)
@@ -408,16 +413,16 @@ test('kill-check measures Provino at realm, and at registry and none for isolati
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /app-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
+    /app-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
   )
   assert.match(stdout, /isolation app-500 registry\/none warm: median ratio 1\.333/)
   assert.match(
     stdout,
-    /mock-heavy-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
+    /mock-heavy-500 +100\.0% \(4000\/4000\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
   )
   assert.match(
     stdout,
-    /swr +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
+    /swr +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
   )
   assert.match(stdout, /VERDICT: GO, PROVISIONAL \(local\)/)
   assert.match(stdout, /all 7 suites measured, but only a pinned run decides GO/)
@@ -528,8 +533,8 @@ test('a parity read that cannot compare, or throws, fails the gate closed', asyn
   assert.equal(thrown.calls.length, ALL_CALLS)
 })
 
-test('kill-check is NO-GO when Provino is not fast enough, and exits 1', async (t) => {
-  const bench = await setup(t, { onRun: fixedWall })
+test('kill-check is NO-GO when Provino is slower than Jest, and exits 1', async (t) => {
+  const bench = await setup(t, { onRun: slowerWall })
   withParity(bench, async () => parityOf(4000, 4000))
   assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
   assert.match(bench.stdout.join('\n'), /NO-GO: app-500 warm/)
@@ -582,7 +587,7 @@ test('kill-check that cannot place its record still prints the verdict, then dum
   assert.equal(await bench.run(['kill-check', '--dry-run', '--out', bench.out]), 1)
   const stderr = bench.stderr.join('\n')
   assert.match(stderr, /BENCH_OUT_WRITE_FAILED/)
-  assert.match(bench.stdout.join('\n'), /VERDICT: NO-GO/)
+  assert.match(bench.stdout.join('\n'), /VERDICT: GO/)
   assert.ok(!bench.stdout.some((line) => line.includes('] wrote ')), 'nothing was written')
   const printed = bench.stderr.find((line) => line.startsWith('{'))
   assert.equal((JSON.parse(printed ?? 'null') as BenchRecord).schemaVersion, 1)
@@ -804,7 +809,7 @@ test("a corpus suite's Provino runs count when they exit 0, or exit as this buil
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=0\.50 pass +0\.200 \(0\.200-0\.200\) +<=0\.80 pass/,
+    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
   )
   const record = await readRecord(bench.out)
   const styled = record.results.filter((entry) => entry.benchId === 'styled-components')

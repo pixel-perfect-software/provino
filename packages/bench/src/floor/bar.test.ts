@@ -1,39 +1,20 @@
 import type { BenchFloor, BenchFloorReading } from '@provino/types'
 import { describe, expect, it } from 'provino'
-import { chooseBar, suiteFloor } from './bar.ts'
+import { floorShare, suiteFloor } from './bar.ts'
 
-describe('chooseBar', () => {
-  it("only ever returns the kill criterion's limit or 1.00, never below it", () => {
-    const floors = [undefined, Number.NaN, -1, 0, 1, 49, 50, 51, 79, 80, 81, 100, 1000]
-    const walls = [undefined, Number.NaN, 0, -5, 1, 100, 1000]
-    for (const limit of [0.5, 0.8]) {
-      for (const floor of floors) {
-        for (const wall of walls) {
-          const bar = chooseBar(limit, floor, wall)
-          expect(bar.limit === limit || bar.limit === 1, `${limit} ${floor} ${wall}`).toBe(true)
-          expect(bar.limit).toBeGreaterThanOrEqual(limit)
-          if (bar.bar === 'floor') {
-            expect(floor !== undefined && wall !== undefined && floor / wall > limit).toBe(true)
-            // A floor above the whole run's wall is an over-count, never a reason to relax.
-            expect(floor !== undefined && wall !== undefined && floor <= wall).toBe(true)
-          }
-        }
-      }
-    }
-    expect(chooseBar(0.5, 70, 100)).toEqual({ limit: 1, bar: 'floor', floorRatio: 0.7 })
-    expect(chooseBar(0.5, 50, 100)).toEqual({ limit: 0.5, bar: 'd5', floorRatio: 0.5 })
-    expect(chooseBar(0.5, undefined, 100)).toEqual({ limit: 0.5, bar: 'd5' })
-    expect(chooseBar(0.5, 100, 100)).toEqual({ limit: 1, bar: 'floor', floorRatio: 1 })
+describe('floorShare', () => {
+  it("is the floor over Jest's wall, and says nothing without both", () => {
+    expect(floorShare(70, 100)).toEqual({ floorRatio: 0.7 })
+    expect(floorShare(100, 100)).toEqual({ floorRatio: 1 })
+    expect(floorShare(undefined, 100)).toBeUndefined()
+    expect(floorShare(50, undefined)).toBeUndefined()
+    expect(floorShare(50, 0)).toBeUndefined()
+    expect(floorShare(Number.NaN, 100)).toBeUndefined()
+    expect(floorShare(-1, 100)).toBeUndefined()
   })
 
-  it("keeps the kill criterion's bar and says so when the floor is above Jest's whole wall", () => {
-    // A file can't wait longer than the run it is in, so this floor is an over-count.
-    expect(chooseBar(0.5, 101, 100)).toEqual({
-      limit: 0.5,
-      bar: 'd5',
-      floorRatio: 1.01,
-      overCount: true,
-    })
+  it("marks a floor above Jest's whole wall as an over-count", () => {
+    expect(floorShare(101, 100)).toEqual({ floorRatio: 1.01, overCount: true })
   })
 })
 

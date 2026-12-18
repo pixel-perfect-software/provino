@@ -29,11 +29,12 @@ Provino aims to be faster through the way it's built, without giving up isolatio
 ## The bar
 
 Provino's go/no-go line, on the reference suites:
-- at most half of Jest's time on a warm run;
-- at most 80% of it on a cold run;
+- no slower than Jest on every suite, warm and cold;
 - at least 90% of tests getting the same result as Jest.
 
-That bar is a target, not a result. Results will come from benchmarks on pinned hardware, which are pending; numbers from a developer's laptop are signals, not results.
+Beside that line, each suite is also reported against a target of half of Jest's time warm and 80% cold. The target never decides the verdict.
+
+The line is judged by two full runs on a quiet machine, on different days, that reach the same verdict. Numbers from a developer's laptop in between are signals, not results.
 
 ## After the bar
 

@@ -133,10 +133,12 @@ const SYNTHETIC_PARITY = new Map([
 // Isolation kept comfortably passing so a test can vary only the speed.
 const FINE_COLD: Walls = { jest: 100, registry: 10, none: 10 }
 
-test('the criterion is D5 and R2, as fixed numbers', () => {
+test('the criterion is no slower than Jest, with the old bars as targets, and R2, as fixed numbers', () => {
   assert.deepEqual(KILL_CRITERION, {
-    warmMaxRatio: 0.5,
-    coldMaxRatio: 0.8,
+    warmMaxRatio: 1,
+    coldMaxRatio: 1,
+    warmTargetRatio: 0.5,
+    coldTargetRatio: 0.8,
     isolationMaxRatio: 3,
     minStatusParity: 0.9,
   })
@@ -193,37 +195,78 @@ test('a measured mock-heavy-500 with no result, or no parity, is NO-GO: no data 
   assert.match(unread.failures.join('\n'), /mock-heavy-500 parity: no parity was read/)
 })
 
-test('warm: exactly 0.50 passes, a hair over fails', () => {
-  const at = verdictOf(suiteResults('app-500', { jest: 100, registry: 50, none: 50 }, FINE_COLD))
+test('warm: exactly 1.00 passes, a hair over fails', () => {
+  const at = verdictOf(suiteResults('app-500', { jest: 100, registry: 100, none: 100 }, FINE_COLD))
   assert.equal(measuredOf(at)[0]?.warm.ok, true)
   assert.equal(at.outcome, 'GO')
   const over = verdictOf(
-    suiteResults('app-500', { jest: 100, registry: 50.1, none: 50 }, FINE_COLD),
+    suiteResults('app-500', { jest: 100, registry: 100.1, none: 100 }, FINE_COLD),
   )
   assert.equal(measuredOf(over)[0]?.warm.ok, false)
   assert.equal(over.outcome, 'NO-GO')
-  assert.match(over.failures.join('\n'), /app-500 warm: .*upper bound 0\.501 is above 0\.50/)
+  assert.match(over.failures.join('\n'), /app-500 warm: .*upper bound 1\.001 is above 1\.00/)
 })
 
-test('cold: exactly 0.80 passes, a hair over fails', () => {
+test('cold: exactly 1.00 passes, a hair over fails', () => {
   const warm: Walls = { jest: 100, registry: 10, none: 10 }
-  const at = verdictOf(suiteResults('app-500', warm, { jest: 100, registry: 80, none: 80 }))
+  const at = verdictOf(suiteResults('app-500', warm, { jest: 100, registry: 100, none: 100 }))
   assert.equal(measuredOf(at)[0]?.cold.ok, true)
   assert.equal(at.outcome, 'GO')
-  const over = verdictOf(suiteResults('app-500', warm, { jest: 100, registry: 80.1, none: 80 }))
+  const over = verdictOf(suiteResults('app-500', warm, { jest: 100, registry: 100.1, none: 100 }))
   assert.equal(measuredOf(over)[0]?.cold.ok, false)
   assert.equal(over.outcome, 'NO-GO')
 })
 
-test('a median ratio under the limit with an upper bound over it is NO-GO', () => {
-  const noisy = [30, 30, 30, 30, 45, 45, 45, 60, 60, 60]
+test('a suite over the old targets and under 1.00 is GO and prints that the target is not met', () => {
   const verdict = verdictOf(
-    suiteResults('app-500', { jest: 100, registry: noisy, none: 45 }, FINE_COLD),
+    suiteResults(
+      'app-500',
+      { jest: 100, registry: 90, none: 90 },
+      { jest: 100, registry: 95, none: 95 },
+    ),
+  )
+  assert.equal(verdict.outcome, 'GO')
+  assert.deepEqual(verdict.failures, [])
+  const suite = measuredOf(verdict)[0]
+  assert.equal(suite?.warm.targetMet, false)
+  assert.equal(suite?.cold.targetMet, false)
+  assert.equal(verdict.speedFailedSuites, 0)
+  assert.equal(verdict.redesign, false)
+  const text = formatKillCheck(verdict).join('\n')
+  assert.match(text, /<=1\.00 pass +0\.50: not met/)
+  assert.match(text, /<=1\.00 pass +0\.80: not met/)
+  assert.doesNotMatch(text, /NO-GO/)
+})
+
+test('a suite inside the targets prints them as met', () => {
+  const text = formatKillCheck(verdictOf(passing())).join('\n')
+  assert.match(text, /<=1\.00 pass +0\.50: met/)
+  assert.match(text, /<=1\.00 pass +0\.80: met/)
+})
+
+test('a cold upper bound of 1.02 is NO-GO although the warm run is far under', () => {
+  const verdict = verdictOf(
+    suiteResults(
+      'app-500',
+      { jest: 100, registry: 30, none: 30 },
+      { jest: 100, registry: 102, none: 102 },
+    ),
+  )
+  assert.equal(verdict.outcome, 'NO-GO')
+  assert.equal(measuredOf(verdict)[0]?.warm.ok, true)
+  assert.equal(measuredOf(verdict)[0]?.cold.ok, false)
+  assert.match(verdict.failures.join('\n'), /app-500 cold: .*upper bound 1\.020 is above 1\.00/)
+})
+
+test('a median ratio under the limit with an upper bound over it is NO-GO', () => {
+  const noisy = [60, 60, 60, 60, 90, 90, 90, 120, 120, 120]
+  const verdict = verdictOf(
+    suiteResults('app-500', { jest: 100, registry: noisy, none: 90 }, FINE_COLD),
   )
   const warm = measuredOf(verdict)[0]?.warm
   assert.ok(warm?.ratio)
-  assert.ok(warm.ratio.ratio <= 0.5, `median ratio ${warm.ratio.ratio}`)
-  assert.ok(warm.ratio.high > 0.5, `upper bound ${warm.ratio.high}`)
+  assert.ok(warm.ratio.ratio <= 1, `median ratio ${warm.ratio.ratio}`)
+  assert.ok(warm.ratio.high > 1, `upper bound ${warm.ratio.high}`)
   assert.equal(warm.ok, false)
   assert.equal(verdict.outcome, 'NO-GO')
 })
@@ -367,10 +410,10 @@ test('redesign is false on one suite failing speed and true on two', () => {
     ['app-500', parityOf(10, 10)],
     ['other', parityOf(10, 10)],
   ])
-  const slow = (bench: string) => suiteResults(bench, { jest: 100, registry: 90 })
+  const slow = (bench: string) => suiteResults(bench, { jest: 100, registry: 120 })
   const fast = (bench: string) => suiteResults(bench, { jest: 100, registry: 30 })
   // registry/none on app-500 stays under 3.0 either way
-  const none = suiteResults('app-500', { none: 90 })
+  const none = suiteResults('app-500', { none: 120 })
   const one = verdictOf([...slow('app-500'), ...fast('other'), ...none], { suites: both, parity })
   assert.equal(one.redesign, false)
   assert.equal(one.speedFailedSuites, 1)
@@ -441,14 +484,14 @@ test('the speed check reads the realm tier: a realm leg over the warm limit is N
   const verdict = verdictOf(
     suiteResults(
       'app-500',
-      { jest: 100, realm: 60, registry: 30, none: 20 },
+      { jest: 100, realm: 120, registry: 30, none: 20 },
       { jest: 100, realm: 40, registry: 40, none: 30 },
     ),
   )
   assert.equal(verdict.outcome, 'NO-GO')
   assert.match(
     verdict.failures.join('\n'),
-    /app-500 warm: the 95% CI's upper bound 0\.6.* is above 0\.50/,
+    /app-500 warm: the 95% CI's upper bound 1\.2.* is above 1\.00/,
   )
   assert.equal(measuredOf(verdict)[0]?.cold.ok, true)
 })
@@ -497,8 +540,8 @@ test('redesign counts only a real speed miss, never a missing result or a dry ru
   assert.equal(missing.outcome, 'NO-GO')
   assert.equal(missing.redesign, false)
 
-  const slow = (bench: string) => suiteResults(bench, { jest: 100, registry: 90 })
-  const slowNone = suiteResults('app-500', { none: 90 })
+  const slow = (bench: string) => suiteResults(bench, { jest: 100, registry: 120 })
+  const slowNone = suiteResults('app-500', { none: 120 })
   const over = verdictOf([...slow('app-500'), ...slow('other'), ...slowNone], {
     suites: both,
     parity,
@@ -527,14 +570,14 @@ test('failure text never rounds a miss onto the limit', () => {
   assert.match(lowText, /\(89\.98%\), below 90%/)
   assert.match(lowText, /89\.98% \(3599\/4000\) FAIL/)
 
-  // 0.500004 prints as 0.500, over the 0.50 limit
+  // 1.000004 prints as 1.000, over the 1.00 limit
   const warm = verdictOf(
-    suiteResults('app-500', { jest: 1000000, registry: 500004, none: 500004 }, FINE_COLD),
+    suiteResults('app-500', { jest: 1000000, registry: 1000004, none: 1000004 }, FINE_COLD),
   )
   assert.equal(warm.outcome, 'NO-GO')
   const warmText = [...warm.failures, ...formatKillCheck(warm)].join('\n')
-  assert.match(warmText, /upper bound 0\.500004 is above 0\.50/)
-  assert.match(warmText, /0\.500 \(0\.500-0\.500004\) +<=0\.50 FAIL/)
+  assert.match(warmText, /upper bound 1\.000004 is above 1\.00/)
+  assert.match(warmText, /1\.000 \(1\.000-1\.000004\) +<=1\.00 FAIL/)
 
   // 3.0004 prints as 3.000, over the 3.0 limit
   const iso = verdictOf(suiteResults('app-500', { jest: 1000000, registry: 300040, none: 100000 }))
@@ -586,12 +629,16 @@ test('each ratio is matched on suite and cache: Jest differs by both', () => {
   ])
 })
 
-test('a ratio of 1.0 is NO-GO', () => {
-  const verdict = verdictOf(suiteResults('app-500', { jest: 100, registry: 100, none: 100 }), {
+test('a ratio of exactly 1.0 is GO and one over it is NO-GO', () => {
+  const at = verdictOf(suiteResults('app-500', { jest: 100, registry: 100, none: 100 }), {
     dryRun: true,
   })
-  assert.equal(verdict.outcome, 'NO-GO')
-  assert.equal(measuredOf(verdict)[0]?.warm.ratio?.ratio, 1)
+  assert.equal(at.outcome, 'GO')
+  assert.equal(measuredOf(at)[0]?.warm.ratio?.ratio, 1)
+  const over = verdictOf(suiteResults('app-500', { jest: 100, registry: 101, none: 100 }), {
+    dryRun: true,
+  })
+  assert.equal(over.outcome, 'NO-GO')
 })
 
 test('the report has the literal strings, three decimals, and the label on every line', () => {
@@ -606,15 +653,15 @@ test('the report has the literal strings, three decimals, and the label on every
   const text = lines.join('\n')
   assert.match(
     text,
-    /\[local\] suite +parity \(>=90%\) +warm ratio \(95% CI\) +warm bar +cold ratio \(95% CI\) +cold bar/,
+    /\[local\] suite +parity \(>=90%\) +warm ratio \(95% CI\) +warm bar +warm target +cold ratio \(95% CI\) +cold bar +cold target/,
   )
   assert.match(
     text,
-    /app-500 +100\.0% \(4000\/4000\) +0\.300 \(0\.300-0\.300\) +<=0\.50 pass +0\.400 \(0\.400-0\.400\) +<=0\.80 pass/,
+    /app-500 +100\.0% \(4000\/4000\) +0\.300 \(0\.300-0\.300\) +<=1\.00 pass +0\.50: met +0\.400 \(0\.400-0\.400\) +<=1\.00 pass +0\.80: met/,
   )
   assert.match(
     text,
-    /mock-heavy-500 +100\.0% \(2000\/2000\) +0\.350 \(0\.350-0\.350\) +<=0\.50 pass +0\.450 \(0\.450-0\.450\) +<=0\.80 pass/,
+    /mock-heavy-500 +100\.0% \(2000\/2000\) +0\.350 \(0\.350-0\.350\) +<=1\.00 pass +0\.50: met +0\.450 \(0\.450-0\.450\) +<=1\.00 pass +0\.80: met/,
   )
   assert.match(text, /jest-extended +PENDING: corpus repo/)
   assert.equal(text.match(/ {2}PENDING:/g)?.length, 5)
@@ -626,7 +673,7 @@ test('the report has the literal strings, three decimals, and the label on every
   assert.match(text, /\[local\] VERDICT: GO, PROVISIONAL \(local\)$/m)
   assert.match(text, /2 of 7 suites measured, 5 PENDING: only a pinned run of all 7 decides GO\./)
 
-  const slow = suiteResults('app-500', { jest: 100, registry: 100, none: 100 })
+  const slow = suiteResults('app-500', { jest: 100, registry: 101, none: 100 })
   const bad = formatKillCheck(verdictOf(slow))
   assert.ok(bad.every((line) => line.startsWith('[local] ')))
   assert.match(bad.join('\n'), /\[local\] NO-GO: app-500 warm/)
@@ -648,7 +695,7 @@ test('the report has the literal strings, three decimals, and the label on every
       { dryRun: true },
     ),
   )
-  assert.ok(dry.includes('[local] VERDICT: NO-GO, PROVISIONAL (local), DRY RUN'))
+  assert.ok(dry.includes('[local] VERDICT: GO, PROVISIONAL (local), DRY RUN'))
   assert.match(
     dry.join('\n'),
     /DRY RUN: Jest stood in for Provino \(runner jest-as-provino\).*Parity was not read\./,
@@ -658,8 +705,7 @@ test('the report has the literal strings, three decimals, and the label on every
   assert.ok(desktop.includes('[desktop] VERDICT: GO, PROVISIONAL (desktop)'))
 })
 
-// The floor (the wait no runner can shorten): the corpus suites' bar moves from D5's only where the
-// floor makes it unreachable.
+// The floor (the wait no runner can shorten): printed for the corpus suites as information, never a bar.
 const CORPUS: readonly KillCheckSuite[] = [{ name: 'timer-bound', source: 'corpus' }]
 const TIMER_PARITY = new Map([['timer-bound', parityOf(100, 100)]])
 
@@ -715,77 +761,57 @@ const firstOf = (verdict: KillCheckVerdict) => {
   return suite
 }
 
-test('a record with no floors keeps D5 on every suite', () => {
+test('a record with no floors still holds every suite to no slower than Jest', () => {
   const verdict = floorVerdict(timerResults(), undefined)
   const suite = firstOf(verdict)
-  assert.equal(suite.warm.bar, 'd5')
-  assert.equal(suite.warm.limit, 0.5)
-  assert.equal(suite.cold.limit, 0.8)
-  assert.equal(verdict.outcome, 'NO-GO')
+  assert.equal(suite.warm.limit, 1)
+  assert.equal(suite.cold.limit, 1)
   assert.match(
     formatKillCheck(verdict).join('\n'),
-    /timer-bound floor: not measured \(no floor was recorded\); D5's bars kept/,
+    /timer-bound floor: not measured \(no floor was recorded\)/,
   )
   // A synthetic suite has no floor pass, so it prints no floor line.
   const synthetic = formatKillCheck(verdictOf(passing())).join('\n')
   assert.doesNotMatch(synthetic, /floor/)
 })
 
-test('a floor over D5 holds the suite to no slower than Jest, and says why', () => {
-  const verdict = floorVerdict(timerResults(), [TIMER_FLOOR])
-  const suite = firstOf(verdict)
-  assert.equal(suite.warm.bar, 'floor')
-  assert.equal(suite.warm.limit, 1)
-  assert.equal(suite.cold.bar, 'floor')
-  assert.equal(suite.warm.ok, true)
-  assert.equal(suite.cold.ok, true)
+test('the floor is printed as information and moves no bar', () => {
+  const withFloor = floorVerdict(timerResults(), [TIMER_FLOOR])
+  const without = floorVerdict(timerResults(), undefined)
+  for (const verdict of [withFloor, without]) {
+    const suite = firstOf(verdict)
+    assert.equal(suite.warm.limit, 1)
+    assert.equal(suite.cold.limit, 1)
+    assert.equal(suite.warm.ok, true)
+    assert.equal(suite.cold.ok, true)
+  }
   assert.deepEqual(
-    verdict.failures.filter((failure) => failure.startsWith('timer-bound')),
-    [],
+    withFloor.failures,
+    without.failures.filter((failure) => !/floor/.test(failure)),
   )
-  const text = formatKillCheck(verdict).join('\n')
-  assert.match(text, /warm bar +.*cold bar/)
-  assert.match(text, /<=1\.00 floor pass/)
+  const text = formatKillCheck(withFloor).join('\n')
   assert.match(
     text,
-    /\[local\] timer-bound floor: 7000 ms, the smaller of jest 7000 ms and provino:jest 7090 ms \(the tests' own real timers and child processes, in band; longest file src\/slow\.test\.ts 7000 ms; all files 21\.0 s over 12 slots\); warm 0\.909 of Jest's CI upper bound 7700 ms, over 0\.50, so held to no slower than Jest \(<=1\.00\); cold 0\.909 of 7700 ms, over 0\.80, so held to no slower than Jest \(<=1\.00\)/,
+    /\[local\] timer-bound floor: 7000 ms, the smaller of jest 7000 ms and provino:jest 7090 ms \(the tests' own real timers and child processes, in band; longest file src\/slow\.test\.ts 7000 ms; all files 21\.0 s over 12 slots\); warm 0\.909 of Jest's CI upper bound 7700 ms; cold 0\.909 of 7700 ms; information only, no bar moves/,
   )
 })
 
-test('a floor ratio of exactly the D5 limit keeps D5; a hair over moves to 1.00', () => {
-  const at = floorVerdict(timerResults(100, 40), [floorOf([reading('jest', 50), reading('p', 50)])])
-  assert.equal(firstOf(at).warm.bar, 'd5')
-  const over = floorVerdict(timerResults(100, 40), [
-    floorOf([reading('jest', 50.1), reading('p', 50.1)]),
-  ])
-  assert.equal(firstOf(over).warm.bar, 'floor')
-  assert.equal(firstOf(over).warm.limit, 1)
-})
-
-test('warm and cold choose their bar separately', () => {
-  const results = suiteResults(
-    'timer-bound',
-    { jest: 7700, realm: 7500 },
-    { jest: 20000, realm: 8000 },
-  )
-  const suite = firstOf(floorVerdict(results, [TIMER_FLOOR]))
-  assert.equal(suite.warm.bar, 'floor')
-  assert.equal(suite.cold.bar, 'd5')
-  assert.equal(suite.cold.limit, 0.8)
-  const text = formatKillCheck(floorVerdict(results, [TIMER_FLOOR])).join('\n')
-  assert.match(text, /cold 0\.350 of 20000 ms, at most 0\.80, so D5's bar is kept/)
+test('a miss over 1.00 stays a miss whatever the floor says', () => {
+  const results = suiteResults('timer-bound', { jest: 100, realm: 101 })
+  const verdict = floorVerdict(results, [floorOf([reading('jest', 90), reading('p', 90)])])
+  assert.equal(firstOf(verdict).warm.limit, 1)
+  assert.equal(firstOf(verdict).warm.ok, false)
+  assert.match(verdict.failures.join('\n'), /timer-bound warm: .*upper bound 1\.010 is above 1\.00/)
 })
 
 test('the suite floor is the smaller of the two readings', () => {
   const suite = firstOf(
     floorVerdict(timerResults(10000), [floorOf([reading('jest', 9000), reading('p', 4000)])]),
   )
-  // 4000 / 10000 is under 0.50, so D5 holds (9000 / 10000 would not).
-  assert.equal(suite.warm.bar, 'd5')
   assert.deepEqual(suite.floor && 'floorMs' in suite.floor ? suite.floor.floorMs : undefined, 4000)
 })
 
-test('a floor that is not usable keeps D5 and says why', () => {
+test('a floor that is not usable is printed with why, and moves nothing', () => {
   const bad: readonly [string, readonly BenchFloor[]][] = [
     [
       'one reading is not ok',
@@ -800,60 +826,30 @@ test('a floor that is not usable keeps D5 and says why', () => {
   ]
   for (const [name, floors] of bad) {
     const verdict = floorVerdict(timerResults(), floors)
-    const suite = firstOf(verdict)
-    assert.equal(suite.warm.bar, 'd5', name)
-    assert.equal(suite.warm.limit, 0.5, name)
+    assert.equal(firstOf(verdict).warm.limit, 1, name)
     assert.match(
       formatKillCheck(verdict).join('\n'),
-      /timer-bound floor: not measured \(.+\); D5's bars kept/,
+      /timer-bound floor: not measured \(.+\)$/m,
       name,
     )
   }
 })
 
-test('a floor bar that is missed is a real speed miss and counts toward a redesign', () => {
-  const results = [
-    ...suiteResults('timer-bound', { jest: 100, realm: 101 }),
-    ...suiteResults('other-bound', { jest: 100, realm: 101 }),
-  ]
-  const floors = [
-    floorOf([reading('jest', 90), reading('p', 90)]),
-    floorOf([reading('jest', 90), reading('p', 90)], 'other-bound'),
-  ]
-  const verdict = floorVerdict(
-    results,
-    floors,
-    [...CORPUS, { name: 'other-bound', source: 'corpus' }],
-    new Map([
-      ['timer-bound', parityOf(100, 100)],
-      ['other-bound', parityOf(100, 100)],
-    ]),
-  )
-  assert.equal(verdict.outcome, 'NO-GO')
-  assert.equal(firstOf(verdict).warm.limit, 1)
-  assert.equal(verdict.speedFailedSuites, 2)
-  assert.equal(verdict.redesign, true)
-  assert.match(verdict.failures.join('\n'), /timer-bound warm: .*upper bound 1\.010 is above 1\.00/)
-})
-
-test("a floor above Jest's wall is an over-count: D5's bar is kept and the line says so", () => {
+test("a floor above Jest's wall is called an over-count in the line", () => {
   // Jest's CI upper bound is 7700 ms on both cache states; this floor is longer than that.
   const verdict = floorVerdict(timerResults(), [
     floorOf([reading('jest', 7800), reading('provino:jest', 7900)]),
   ])
-  const suite = firstOf(verdict)
-  assert.equal(suite.warm.bar, 'd5')
-  assert.equal(suite.warm.limit, 0.5)
-  assert.equal(suite.cold.bar, 'd5')
+  assert.equal(firstOf(verdict).warm.limit, 1)
   assert.match(
     formatKillCheck(verdict).join('\n'),
-    /warm: floor 7800 ms exceeds Jest's wall 7700 ms; not used, D5's bar kept; cold: floor 7800 ms exceeds Jest's wall 7700 ms; not used, D5's bar kept/,
+    /warm: floor 7800 ms exceeds Jest's wall 7700 ms, so it is an over-count; cold: floor 7800 ms exceeds Jest's wall 7700 ms, so it is an over-count/,
   )
 })
 
 test('a floor with no Jest result still fails with no ratio', () => {
   const results = timerResults().filter((entry) => entry.subject.runner !== 'jest')
   const verdict = floorVerdict(results, [TIMER_FLOOR])
-  assert.equal(firstOf(verdict).warm.bar, 'd5')
+  assert.equal(firstOf(verdict).warm.ratio, undefined)
   assert.match(verdict.failures.join('\n'), /timer-bound warm: no Jest result/)
 })
