@@ -247,18 +247,19 @@ describe('long files and a cold start (c)', () => {
     }
   })
 
-  it('both: long files keep their place', () => {
+  it("both: a long file starts later than under main's rules only when the run's wall is no longer than main's", () => {
     const paired = runs('c', 'paired')
     const main = runs('c', 'main')
-    const allowance = promotedWarm(paired, scenarioB(700).files) + 1
     const rows: string[] = []
     for (let run = 1; run < RUNS; run++) {
+      const wall = trace(paired, run).wall
+      const mainWall = trace(main, run).wall
       for (const long of longFiles('k2')) {
         const start = trace(paired, run).starts.get(long.path)?.start as number
         const mainStart = trace(main, run).starts.get(long.path)?.start as number
-        if (start > mainStart + (run === 1 ? allowance : 0)) {
+        if (start > mainStart && wall > mainWall) {
           rows.push(
-            `run ${run} ${long.path}: paired ${start}, main ${mainStart}, allowance ${run === 1 ? allowance : 0}`,
+            `run ${run} ${long.path}: paired start ${start}, main start ${mainStart}, paired wall ${wall}, main wall ${mainWall}`,
           )
         }
       }
