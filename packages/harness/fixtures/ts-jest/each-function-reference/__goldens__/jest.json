@@ -5,6 +5,60 @@
   "suite": "ts-jest/each-function-reference",
   "files": [
     {
+      "file": "function-in-quiet-column.test.ts",
+      "status": "passed",
+      "tests": [
+        {
+          "id": {
+            "file": "function-in-quiet-column.test.ts",
+            "path": [
+              "0 [Function helperA] one"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 15,
+            "column": 12
+          }
+        },
+        {
+          "id": {
+            "file": "function-in-quiet-column.test.ts",
+            "path": [
+              "1 [Function helperB] two"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 15,
+            "column": 12
+          }
+        },
+        {
+          "id": {
+            "file": "function-in-quiet-column.test.ts",
+            "path": [
+              "2 [Function arrow] three"
+            ],
+            "dupIndex": 0
+          },
+          "status": "passed",
+          "errors": [],
+          "passingAssertions": 2,
+          "location": {
+            "line": 15,
+            "column": 12
+          }
+        }
+      ]
+    },
+    {
       "file": "literal-table.test.ts",
       "status": "passed",
       "tests": [
@@ -325,14 +379,14 @@
       ".harness-out/jest.json": {
         "numFailedTestSuites": 0,
         "numFailedTests": 0,
-        "numPassedTestSuites": 6,
-        "numPassedTests": 16,
+        "numPassedTestSuites": 7,
+        "numPassedTests": 19,
         "numPendingTestSuites": 0,
         "numPendingTests": 0,
         "numRuntimeErrorTestSuites": 0,
         "numTodoTests": 0,
-        "numTotalTestSuites": 6,
-        "numTotalTests": 16,
+        "numTotalTestSuites": 7,
+        "numTotalTests": 19,
         "openHandles": [],
         "snapshot": {
           "added": 0,
@@ -353,6 +407,73 @@
         "startTime": "<time>",
         "success": true,
         "testResults": [
+          {
+            "assertionResults": [
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "0 [Function helperA] one",
+                "invocations": 1,
+                "location": {
+                  "column": 12,
+                  "line": 15
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "0 [Function helperA] one",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "1 [Function helperB] two",
+                "invocations": 1,
+                "location": {
+                  "column": 12,
+                  "line": 15
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "1 [Function helperB] two",
+                "startAt": "<time>"
+              },
+              {
+                "ancestorTitles": [],
+                "duration": "<time>",
+                "failing": false,
+                "failureDetails": [],
+                "failureMessages": [],
+                "fullName": "2 [Function arrow] three",
+                "invocations": 1,
+                "location": {
+                  "column": 12,
+                  "line": 15
+                },
+                "numPassingAsserts": 2,
+                "retryMessages": [],
+                "retryReasons": [],
+                "status": "passed",
+                "title": "2 [Function arrow] three",
+                "startAt": "<time>"
+              }
+            ],
+            "endTime": "<time>",
+            "message": "",
+            "name": "<root>/function-in-quiet-column.test.ts",
+            "startTime": "<time>",
+            "status": "passed",
+            "summary": ""
+          },
           {
             "assertionResults": [
               {

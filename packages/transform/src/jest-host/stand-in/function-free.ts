@@ -4,7 +4,7 @@
 // program.
 import type { Node, Program } from 'oxc-parser'
 import { walk } from 'oxc-walker'
-import { reassignedNames, stringLiteral, targetNames } from '../../hoist/ast.ts'
+import { isLiteral, reassignedNames, stringLiteral, targetNames } from '../../hoist/ast.ts'
 
 const UNDEFINED_LIKE: ReadonlySet<string> = new Set(['undefined', 'NaN', 'Infinity'])
 const NUMBER_LIKE: ReadonlySet<string> = new Set(['NaN', 'Infinity'])
@@ -46,10 +46,13 @@ export function unwrapExpression(node: Node): Node {
 /** What the file's names are, and which values a table can be shown to hold no function in. */
 export interface TableIndex {
   /**
-   * The initializer of the `const` or `let` a name is declared by, when that is its only binding
-   * and nothing writes or hands the name on; else `null`.
+   * The initializer of the `const` or `let` a name is declared by, or the function declaration
+   * that declares it, when that is its only binding and nothing writes or hands the name on; else
+   * `null`.
    */
   initializerOf(name: string): Node | null
+  /** Whether the file binds the name in any scope. */
+  isBound(name: string): boolean
   /**
    * Whether a value is provably neither a function nor a class: a primitive or regex literal, a
    * signed number, `undefined`, `NaN` or `Infinity` the file doesn't bind, a template of such
@@ -63,6 +66,7 @@ export interface TableIndex {
 /** The state `indexTables` builds on first use: every name's single initializer, or `null`. */
 function bindingsOf(program: Program, tables: ReadonlySet<Node>): Map<string, Node | null> {
   const bindings = new Map<string, Node | null>()
+  // Only the parents `escapes` reads: of a wrapper, a spread and a property.
   const parentOf = new Map<Node, Node | null>()
   const escaped = new Set<string>()
   const declare = (name: string, init: Node | null): void => {
@@ -76,6 +80,7 @@ function bindingsOf(program: Program, tables: ReadonlySet<Node>): Map<string, No
     if (parent === null) return false
     switch (parent.type) {
       case 'VariableDeclarator':
+      case 'FunctionDeclaration':
         if (parent.id === node) return false
         break
       case 'MemberExpression':
@@ -135,7 +140,9 @@ function bindingsOf(program: Program, tables: ReadonlySet<Node>): Map<string, No
         this.skip()
         return
       }
-      parentOf.set(node, parent)
+      if (isWrapper(node) || node.type === 'SpreadElement' || node.type === 'Property') {
+        parentOf.set(node, parent)
+      }
       switch (node.type) {
         case 'VariableDeclaration':
           for (const declarator of node.declarations) {
@@ -148,7 +155,9 @@ function bindingsOf(program: Program, tables: ReadonlySet<Node>): Map<string, No
         case 'FunctionExpression':
         case 'TSDeclareFunction':
         case 'ArrowFunctionExpression':
-          if ('id' in node && node.id !== null) declare(node.id.name, null)
+          if ('id' in node && node.id !== null) {
+            declare(node.id.name, node.type === 'FunctionDeclaration' ? node : null)
+          }
           for (const param of node.params) declareAll(param)
           break
         case 'ClassDeclaration':
@@ -254,6 +263,7 @@ export function indexTables(program: Program, tables: ReadonlySet<Node>): TableI
 
   return {
     initializerOf: (name) => known().get(name) ?? null,
+    isBound: (name) => known().has(name),
     functionFree,
   }
 }
@@ -261,15 +271,31 @@ export function indexTables(program: Program, tables: ReadonlySet<Node>): TableI
 /** The specifiers that print nothing a transformer wrote: `%p`, `%d`, `%i`, `%f`, `%j`, `%#`, `%%`. */
 const QUIET_SPECIFIERS: ReadonlySet<string> = new Set(['p', 'd', 'i', 'f', 'j', '#', '%'])
 
+/** Whether a placeholder letter can print a function's source: `%s`, `%o` and `%O`. */
+function printsSource(letter: string): boolean {
+  return !QUIET_SPECIFIERS.has(letter)
+}
+
 // jest-each 30.5.2, build/index.js (the file's own line numbers): `formatTitle` L141-148 starts
 // from the title with `%%` set aside and the first `%#` and first `%$` replaced by the row index
 // (`interpolateTitleIndexAndNumber`, L152; they take no row value), then reduces over the row's values:
 // each value fills the first placeholder `SUPPORTED_PLACEHOLDERS` (L117, `%[#Odfijops]`) still in the
 // title, `%p` and `%j` through jest-each's own formatters (L145-146) and the rest through
-// `util.format` (L147); a value with no placeholder left changes nothing (L144). A table whose rows
-// are all arrays is used as it is, else each row is wrapped as a one-value row (`normaliseTable`,
-// L137-139).
+// `util.format` (L147); a value with no placeholder left changes nothing (L144). The title is read
+// again after each fill, and only a string value has its `%` set aside (`normalisePlaceholderValue`,
+// L149): any other value that prints a `%` puts a new placeholder into the title for the next value.
+// `reduce` skips the holes of a sparse row, so a value after a hole fills an earlier placeholder.
 const PLACEHOLDER = /%[#Odfijops]/g
+
+/** The text of a title that is a string or an expression-free template, else `null`. */
+function literalTitleText(title: Node | undefined): string | null {
+  if (title === undefined) return null
+  const node = unwrapExpression(title)
+  const text = stringLiteral(node)
+  if (text !== null) return text
+  if (node.type !== 'TemplateLiteral' || node.expressions.length > 0) return null
+  return node.quasis.map((quasi) => quasi.value.cooked ?? quasi.value.raw).join('')
+}
 
 /**
  * The placeholder letters of a `.each` title in the order its row values fill them, or `null` when
@@ -278,12 +304,7 @@ const PLACEHOLDER = /%[#Odfijops]/g
  * value index replaces and `util.format` would not read as a placeholder).
  */
 export function titlePlaceholders(title: Node | undefined): readonly string[] | null {
-  if (title === undefined) return null
-  const node = unwrapExpression(title)
-  let text = stringLiteral(node)
-  if (text === null && node.type === 'TemplateLiteral' && node.expressions.length === 0) {
-    text = node.quasis.map((quasi) => quasi.value.cooked ?? quasi.value.raw).join('')
-  }
+  const text = literalTitleText(title)
   if (text === null) return null
   const rest = text.replaceAll('%%', '').replace('%#', '').replace('%$', '')
   if (rest.includes('%c') || rest.includes('%#')) return null
@@ -298,18 +319,191 @@ export function titlePlaceholders(title: Node | undefined): readonly string[] | 
  * or no source under both compilers.
  */
 export function titleCanPrintSource(title: Node | undefined): boolean {
-  if (title === undefined) return true
-  const node = unwrapExpression(title)
-  let text = stringLiteral(node)
-  if (text === null && node.type === 'TemplateLiteral' && node.expressions.length === 0) {
-    text = node.quasis.map((quasi) => quasi.value.cooked ?? quasi.value.raw).join('')
-  }
+  const text = literalTitleText(title)
   if (text === null) return true
   for (let at = text.indexOf('%'); at >= 0; at = text.indexOf('%', at + 1)) {
     const next = text[at + 1]
     if (next === undefined) break
-    if (!QUIET_SPECIFIERS.has(next)) return true
+    if (printsSource(next)) return true
     at++
   }
   return false
+}
+
+function isFunctionNode(node: Node): boolean {
+  return (
+    node.type === 'FunctionDeclaration' ||
+    node.type === 'FunctionExpression' ||
+    node.type === 'ArrowFunctionExpression'
+  )
+}
+
+/**
+ * Whether a value could put a placeholder into a title when it fills one. Only a string has its
+ * `%` set aside; any other value is printed as it is, so an object, array, template or regex that
+ * holds a `%` in a string, key, template quasi or regex source can. A primitive literal, a
+ * function the file names and a name that holds one of those cannot; a value that can't be read
+ * can. `nested` is whether the value is printed inside another.
+ */
+function canInject(
+  node: Node,
+  index: TableIndex,
+  nested: boolean,
+  resolving: Set<string>,
+): boolean {
+  const value = unwrapExpression(node)
+  switch (value.type) {
+    case 'Literal':
+      if ('regex' in value && value.regex) return value.regex.pattern.includes('%')
+      return nested && typeof value.value === 'string' && value.value.includes('%')
+    case 'TemplateLiteral':
+      return (
+        value.quasis.some(
+          (quasi) => quasi.value.raw.includes('%') || (quasi.value.cooked ?? '').includes('%'),
+        ) || value.expressions.some((expression) => canInject(expression, index, true, resolving))
+      )
+    case 'UnaryExpression': {
+      if (value.operator !== '-' && value.operator !== '+') return true
+      const operand = unwrapExpression(value.argument)
+      if (operand.type === 'Literal') {
+        return typeof operand.value !== 'number' && typeof operand.value !== 'bigint'
+      }
+      return !(
+        operand.type === 'Identifier' &&
+        NUMBER_LIKE.has(operand.name) &&
+        !index.isBound(operand.name)
+      )
+    }
+    case 'Identifier': {
+      if (!index.isBound(value.name)) return !UNDEFINED_LIKE.has(value.name)
+      const init = index.initializerOf(value.name)
+      if (init === null) return true
+      if (isFunctionNode(unwrapExpression(init))) return false
+      if (resolving.has(value.name)) return true
+      resolving.add(value.name)
+      try {
+        return canInject(init, index, nested, resolving)
+      } finally {
+        resolving.delete(value.name)
+      }
+    }
+    case 'ArrayExpression':
+      return value.elements.some(
+        (element) =>
+          element !== null &&
+          canInject(
+            element.type === 'SpreadElement' ? element.argument : element,
+            index,
+            true,
+            resolving,
+          ),
+      )
+    case 'ObjectExpression':
+      return value.properties.some((property) => {
+        if (property.type === 'SpreadElement') {
+          return canInject(property.argument, index, true, resolving)
+        }
+        if (property.kind !== 'init' || property.method) return true
+        const key = property.key
+        if (key.type === 'Literal') {
+          if (typeof key.value === 'string' && key.value.includes('%')) return true
+        } else if (property.computed || key.type !== 'Identifier') return true
+        return canInject(property.value, index, true, resolving)
+      })
+    case 'ArrowFunctionExpression':
+    case 'FunctionExpression':
+      return false
+    default:
+      return true
+  }
+}
+
+/** A row value and the placeholder letter it fills. */
+interface Fill {
+  readonly value: Node
+  readonly letter: string
+}
+
+/**
+ * Which row value fills which placeholder, when the title and the table are both written out:
+ * the title is literal, the table is one array literal (or a name whose only binding is one) of
+ * rows with no spread and no hole, and the rows are all arrays or all single values. `null`
+ * otherwise.
+ */
+function placeholderFills(
+  title: Node | undefined,
+  tables: readonly Node[],
+  index: TableIndex,
+): readonly Fill[] | null {
+  const [table] = tables
+  if (table === undefined || tables.length !== 1) return null
+  const placeholders = titlePlaceholders(title)
+  if (placeholders === null) return null
+  let literal = unwrapExpression(table)
+  if (literal.type === 'Identifier') {
+    const init = index.initializerOf(literal.name)
+    if (init === null) return null
+    literal = unwrapExpression(init)
+  }
+  if (literal.type !== 'ArrayExpression') return null
+  const rows: Node[] = []
+  for (const element of literal.elements) {
+    if (element === null || element.type === 'SpreadElement') return null
+    const row = unwrapExpression(element)
+    if (
+      row.type === 'ArrayExpression' &&
+      row.elements.some((value) => value === null || value.type === 'SpreadElement')
+    ) {
+      return null
+    }
+    rows.push(row)
+  }
+  // jest-each, build/index.js L138-140: a table whose rows are all arrays is used as it is, else
+  // each row is one value (`normaliseTable`, `colToRow`). A row that is certainly no array is a
+  // literal, a template, an object or a unary expression.
+  const asTable = rows.every((row) => row.type === 'ArrayExpression')
+  if (!asTable && !rows.every(isSingleValue)) return null
+  const fills: Fill[] = []
+  for (const row of rows) {
+    const values: readonly (Node | null)[] = row.type === 'ArrayExpression' ? row.elements : [row]
+    for (const [column, value] of values.entries()) {
+      const letter = placeholders[column]
+      if (value !== null && letter !== undefined) fills.push({ value, letter })
+    }
+  }
+  return fills
+}
+
+function isSingleValue(row: Node): boolean {
+  return isLiteral(row) || row.type === 'ObjectExpression' || row.type === 'UnaryExpression'
+}
+
+/**
+ * The values a literal title prints: the nodes that fill a `%s`, `%o` or `%O`, when the title
+ * and the table are written out and no filled value can inject a placeholder. `null` when the table
+ * can't be mapped to the title, or a value that fills a placeholder can inject one: the whole table
+ * is judged then.
+ */
+export function printedValues(
+  title: Node | undefined,
+  tables: readonly Node[],
+  index: TableIndex,
+): readonly Node[] | null {
+  const fills = placeholderFills(title, tables, index)
+  if (fills === null) return null
+  if (fills.some(({ value }) => canInject(value, index, false, new Set()))) return null
+  return fills.filter(({ letter }) => printsSource(letter)).map(({ value }) => value)
+}
+
+/**
+ * Whether a title and table that are both written out hold a value that fills a placeholder and
+ * can put a new one into the title, so a title that prints nothing of its own may print after all.
+ */
+export function canInjectPlaceholder(
+  title: Node | undefined,
+  tables: readonly Node[],
+  index: TableIndex,
+): boolean {
+  const fills = placeholderFills(title, tables, index)
+  return fills?.some(({ value }) => canInject(value, index, false, new Set())) ?? false
 }
