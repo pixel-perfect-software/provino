@@ -1071,6 +1071,7 @@ export async function runProjectsOn(
       stderr,
       onWarning: (message) => stderr.write(`Provino: warning: ${message}\n`),
       ...(options.pool?.workerEnv === undefined ? {} : { env: options.pool.workerEnv }),
+      maxWorkers: poolWorkers ?? options.pool?.maxWorkers ?? defaultMaxWorkers(),
     })
   }
 

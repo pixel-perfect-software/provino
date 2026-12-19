@@ -37,6 +37,11 @@ export interface HostServiceOptions {
   readonly hostedDir: string
   /** Where import lists are kept, as for `createJestHost`; none, nothing is kept. */
   readonly cacheDir?: string | false
+  /**
+   * Called when a transform demotes a rule (by its index), so other threads of the same setup can
+   * demote it too.
+   */
+  readonly onDemote?: (rule: number) => void
 }
 
 /** @internal */
@@ -67,6 +72,11 @@ export interface HostService {
   serve(
     request: TransformServiceRequest,
   ): TransformServiceReply | Promise<TransformServiceReply> | null
+  /**
+   * Demotes rules by their index, as another thread of the same setup did: every later request
+   * for one is answered `run-here`.
+   */
+  demote(rules: readonly number[]): void
 }
 
 type ErrorCode = Extract<TransformServiceReply, { kind: 'error' }>['code']
@@ -164,7 +174,10 @@ export async function createHostService(
   function demoteIfWrote(wrote: () => boolean, index: number): boolean {
     if (!wrote()) return false
     if (keyer.rules[index]?.recognised?.recipe.transformWrites !== undefined) return false
-    demoted.add(index)
+    if (!demoted.has(index)) {
+      demoted.add(index)
+      options.onDemote?.(index)
+    }
     return true
   }
 
@@ -242,6 +255,9 @@ export async function createHostService(
     takes(filename) {
       const index = ruleIndexOf(filename)
       return index !== null && !demoted.has(index) && keyer.standInFor(filename) === null
+    },
+    demote(rules) {
+      for (const rule of rules) demoted.add(rule)
     },
     serve(request) {
       switch (request.kind) {
