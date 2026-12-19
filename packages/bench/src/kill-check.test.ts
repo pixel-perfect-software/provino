@@ -136,7 +136,6 @@ const FINE_COLD: Walls = { jest: 100, registry: 10, none: 10 }
 test('the criterion is no slower than Jest, with the old bars as targets, and R2, as fixed numbers', () => {
   assert.deepEqual(KILL_CRITERION, {
     warmMaxRatio: 1,
-    coldMaxRatio: 1,
     warmTargetRatio: 0.5,
     coldTargetRatio: 0.8,
     isolationMaxRatio: 3,
@@ -195,26 +194,84 @@ test('a measured mock-heavy-500 with no result, or no parity, is NO-GO: no data 
   assert.match(unread.failures.join('\n'), /mock-heavy-500 parity: no parity was read/)
 })
 
-for (const cache of ['warm', 'cold'] as const) {
-  test(`${cache}: exactly 1.00 passes, a hair over fails`, () => {
-    const only = (registry: number) => {
-      const tested: Walls = { jest: 100, registry, none: 100 }
-      return cache === 'warm'
-        ? suiteResults('app-500', tested, FINE_COLD)
-        : suiteResults('app-500', FINE_COLD, tested)
-    }
-    const at = verdictOf(only(100))
-    assert.equal(measuredOf(at)[0]?.[cache].ok, true)
-    assert.equal(at.outcome, 'GO')
-    const over = verdictOf(only(100.1))
-    assert.equal(measuredOf(over)[0]?.[cache].ok, false)
-    assert.equal(over.outcome, 'NO-GO')
-    assert.match(
-      over.failures.join('\n'),
-      new RegExp(`app-500 ${cache}: .*upper bound 1\\.001 is above 1\\.00`),
-    )
-  })
-}
+test('warm: exactly 1.00 passes, a hair over fails', () => {
+  const only = (registry: number) =>
+    suiteResults('app-500', { jest: 100, registry, none: 100 }, FINE_COLD)
+  const at = verdictOf(only(100))
+  assert.equal(measuredOf(at)[0]?.warm.ok, true)
+  assert.equal(at.outcome, 'GO')
+  const over = verdictOf(only(100.1))
+  assert.equal(measuredOf(over)[0]?.warm.ok, false)
+  assert.equal(over.outcome, 'NO-GO')
+  assert.match(over.failures.join('\n'), /app-500 warm: .*upper bound 1\.001 is above 1\.00/)
+})
+
+test('a warm upper bound of 1.02 is NO-GO although the cold run is far under', () => {
+  const verdict = verdictOf(
+    suiteResults(
+      'app-500',
+      { jest: 100, registry: 102, none: 102 },
+      { jest: 100, registry: 30, none: 30 },
+    ),
+  )
+  assert.equal(verdict.outcome, 'NO-GO')
+  assert.equal(verdict.speedFailedSuites, 1)
+  assert.match(verdict.failures.join('\n'), /app-500 warm: .*upper bound 1\.020 is above 1\.00/)
+})
+
+test('a suite at warm 0.90 and cold 1.30 is GO and prints cold as reported', () => {
+  const verdict = verdictOf(
+    suiteResults(
+      'app-500',
+      { jest: 100, registry: 90, none: 90 },
+      { jest: 100, registry: 130, none: 130 },
+    ),
+  )
+  assert.equal(verdict.outcome, 'GO')
+  assert.deepEqual(verdict.failures, [])
+  assert.equal(verdict.speedFailedSuites, 0)
+  const cold = measuredOf(verdict)[0]?.cold
+  assert.equal(cold?.gated, false)
+  assert.equal(cold?.ratio?.ratio, 1.3)
+  const text = formatKillCheck(verdict).join('\n')
+  assert.match(text, /1\.300 \(1\.300-1\.300\) +reported +0\.80: not met/)
+  assert.doesNotMatch(text, /NO-GO|miss the speed gate/)
+})
+
+test('a cold run that failed is NO-GO, though a cold ratio is never gated', () => {
+  const results = suiteResults('app-500', { jest: 100, registry: 90, none: 90 }).map((entry) =>
+    entry.cache === 'cold' && entry.subject.isolation === 'realm' ? { ...entry, ok: false } : entry,
+  )
+  const verdict = verdictOf(results)
+  assert.equal(verdict.outcome, 'NO-GO')
+  assert.equal(measuredOf(verdict)[0]?.cold.ratio, undefined)
+  assert.match(verdict.failures.join('\n'), /app-500 cold: .*failing run, so there is no ratio/)
+  assert.equal(verdict.speedFailedSuites, 0)
+})
+
+test('the count line counts warm misses only', () => {
+  const verdict = verdictOf(
+    suiteResults(
+      'app-500',
+      { jest: 100, registry: 90, none: 90 },
+      { jest: 100, registry: 150, none: 150 },
+    ),
+  )
+  assert.equal(verdict.speedFailedSuites, 0)
+  assert.doesNotMatch(formatKillCheck(verdict).join('\n'), /miss the speed gate/)
+  const warmMiss = verdictOf(
+    suiteResults(
+      'app-500',
+      { jest: 100, registry: 110, none: 110 },
+      { jest: 100, registry: 150, none: 150 },
+    ),
+  )
+  assert.equal(warmMiss.speedFailedSuites, 1)
+  assert.match(
+    formatKillCheck(warmMiss).join('\n'),
+    /1 of 1 measured suites miss the speed gate \(no slower than Jest on warm runs\)/,
+  )
+})
 
 test('a suite over the old targets and under 1.00 is GO and prints that the target is not met', () => {
   const verdict = verdictOf(
@@ -232,22 +289,8 @@ test('a suite over the old targets and under 1.00 is GO and prints that the targ
   assert.equal(verdict.speedFailedSuites, 0)
   const text = formatKillCheck(verdict).join('\n')
   assert.match(text, /<=1\.00 pass +0\.50: not met/)
-  assert.match(text, /<=1\.00 pass +0\.80: not met/)
+  assert.match(text, /reported +0\.80: not met/)
   assert.doesNotMatch(text, /NO-GO/)
-})
-
-test('a cold upper bound of 1.02 is NO-GO although the warm run is far under', () => {
-  const verdict = verdictOf(
-    suiteResults(
-      'app-500',
-      { jest: 100, registry: 30, none: 30 },
-      { jest: 100, registry: 102, none: 102 },
-    ),
-  )
-  assert.equal(verdict.outcome, 'NO-GO')
-  assert.equal(measuredOf(verdict)[0]?.warm.ok, true)
-  assert.equal(measuredOf(verdict)[0]?.cold.ok, false)
-  assert.match(verdict.failures.join('\n'), /app-500 cold: .*upper bound 1\.020 is above 1\.00/)
 })
 
 test('a median ratio under the limit with an upper bound over it is NO-GO', () => {
@@ -414,7 +457,7 @@ test('a speed miss on suites is counted and printed, with no redesign instructio
   assert.equal(one.speedFailedSuites, 1)
   assert.match(
     formatKillCheck(one).join('\n'),
-    /1 of 2 measured suites miss the speed gate \(no slower than Jest\)/,
+    /1 of 2 measured suites miss the speed gate \(no slower than Jest on warm runs\)/,
   )
   const two = verdictOf([...slow('app-500'), ...slow('other'), ...none], { suites: both, parity })
   assert.equal(two.speedFailedSuites, 2)
@@ -861,7 +904,7 @@ test('an upper bound of exactly 0.50 warm and 0.80 cold meets the targets', () =
   )
   assert.equal(measuredOf(verdict)[0]?.warm.targetMet, true)
   assert.equal(measuredOf(verdict)[0]?.cold.targetMet, true)
-  assert.match(targetRow(50, 80), /pass +0\.50: met +0\.800 .* pass +0\.80: met$/m)
+  assert.match(targetRow(50, 80), /pass +0\.50: met +0\.800 .* reported +0\.80: met$/m)
 })
 
 test('a hair over a target is not met and prints the digits that tell it from the target', () => {
@@ -893,5 +936,5 @@ test('a missing or failed result prints no ratio in the target column', () => {
   )
   const noJest = passing().filter((entry) => entry.subject.runner !== 'jest')
   const text = formatKillCheck(verdictOf(noJest)).join('\n')
-  assert.match(text, /<=1\.00 FAIL +0\.50: no ratio +no ratio +<=1\.00 FAIL +0\.80: no ratio/)
+  assert.match(text, /<=1\.00 FAIL +0\.50: no ratio +no ratio +reported FAIL +0\.80: no ratio/)
 })

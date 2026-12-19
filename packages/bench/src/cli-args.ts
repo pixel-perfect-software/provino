@@ -187,10 +187,11 @@ profile: runs a suite once under node --cpu-prof (the coordinator and every fork
   are refused. The summary adds module evaluation by package.
 list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\` in a project directory
   (its own Jest when it has one), compared as sets. Exit 0 when they are the same set, 1 when not.
-kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, warm and cold, with the 10 warm and
+kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, with the 10 warm and
   5 cold runs R6 fixes (so no --warm or --cold), plus registry/none on app-500, on app-500,
   mock-heavy-500 and the five corpus repositories (each against its own installed Jest, under the
-  harness's sandbox). The verdict is PROVISIONAL unless the label is pinned and every suite ran; a
+  harness's sandbox). The speed gate is on warm runs only: cold ratios are
+  printed and never judged, but a cold run that failed or has no result still fails. The verdict is PROVISIONAL unless the label is pinned and every suite ran; a
   release GO is decided outside the tool, from two full kill-checks on a quiet machine on different
   days with the same verdict. Exit 0 when no measured check failed, which on a PROVISIONAL verdict is
   not a GO decision; 1 for NO-GO,

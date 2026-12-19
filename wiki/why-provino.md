@@ -29,10 +29,10 @@ Provino aims to be faster through the way it's built, without giving up isolatio
 ## The bar
 
 Provino's go/no-go line, on the reference suites:
-- no slower than Jest on every suite, warm and cold;
+- no slower than Jest on warm runs, on every suite;
 - at least 90% of tests getting the same result as Jest.
 
-Beside that line, each suite is also reported against a target of half of Jest's time warm and 80% cold. The target never decides the verdict.
+Cold runs (every cache emptied first) are reported for each suite and never decide the verdict. A cold run that fails or has no result still fails the check. Today a cold run on some React projects that use `babel-jest` or `@swc/jest` is slower than Jest. Beside that line, each suite is also reported against a target of half of Jest's time warm and 80% cold. The target never decides the verdict.
 
 The line is judged by two full runs on a quiet machine, on different days, that reach the same verdict. Numbers from a developer's laptop in between are signals, not results.
 

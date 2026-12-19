@@ -383,10 +383,10 @@ export function speedRow(
   targets: { readonly warm?: string; readonly cold?: string } = {},
 ): RegExp {
   const esc = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const cell = (ratio: string, target: string): string =>
-    `${esc(ratio)} \\(${esc(ratio)}-${esc(ratio)}\\) +<=1\\.00 pass +${esc(target)}`
+  const cell = (ratio: string, bar: string, target: string): string =>
+    `${esc(ratio)} \\(${esc(ratio)}-${esc(ratio)}\\) +${bar} +${esc(target)}`
   return new RegExp(
-    `${esc(suite)} +${esc(parity)} +${cell(warm, targets.warm ?? '0.50: met')} +${cell(cold, targets.cold ?? '0.80: met')}`,
+    `${esc(suite)} +${esc(parity)} +${cell(warm, '<=1\\.00 pass', targets.warm ?? '0.50: met')} +${cell(cold, 'reported', targets.cold ?? '0.80: met')}`,
   )
 }
 

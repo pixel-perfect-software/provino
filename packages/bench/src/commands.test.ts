@@ -804,7 +804,7 @@ test("a corpus suite's Provino runs count when they exit 0, or exit as this buil
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
+    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +reported +0\.80: met/,
   )
   const record = await readRecord(bench.out)
   const styled = record.results.filter((entry) => entry.benchId === 'styled-components')
