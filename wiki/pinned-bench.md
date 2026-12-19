@@ -147,7 +147,7 @@ It measures all seven R6 suites: the two generated ones, and the five corpus rep
 
 A corpus suite's Provino runs count when they exit 0, or when they exit as the stored candidate run of the same build did with the same failed and total test counts in their summary line: styled-components' one declared failing test makes every Provino run exit 1, and those runs count at that exit with matching counts. A run that fails for any other reason (any suite) keeps the last 200 lines of its output in a `.log` file beside the record, named `<record>.<suite>.<runner>-<tier>.<phase>-<n>.log`, and its progress line names it.
 
-The verdict is the R6 gate's, unchanged: it is provisional unless the label is `pinned` and every suite ran. The record goes to the volume (`podman volume inspect provino-bench-results` shows where, or run `podman run --rm -v provino-bench-results:/r --entrypoint cat provino-bench /r/<file>`).
+The verdict is the kill-check's own (the speed gate is on warm runs; cold speed ratios are reported): it is provisional unless the label is `pinned` and every suite ran. The record goes to the volume (`podman volume inspect provino-bench-results` shows where, or run `podman run --rm -v provino-bench-results:/r --entrypoint cat provino-bench /r/<file>`).
 
 ## Troubleshooting
 

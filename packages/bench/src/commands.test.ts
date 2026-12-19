@@ -804,7 +804,7 @@ test("a corpus suite's Provino runs count when they exit 0, or exit as this buil
   const stdout = bench.stdout.join('\n')
   assert.match(
     stdout,
-    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.80: met/,
+    /styled-components +100\.0% \(100\/100\) +0\.200 \(0\.200-0\.200\) +<=1\.00 pass +0\.50: met +0\.200 \(0\.200-0\.200\) +reported +0\.80: met/,
   )
   const record = await readRecord(bench.out)
   const styled = record.results.filter((entry) => entry.benchId === 'styled-components')
@@ -903,6 +903,51 @@ test('a timed run that exits as the stored run did but dies before its summary, 
     'run.styled-components.provino-jest-realm.warm-2.log',
     'run.swr.provino-jest-realm.cold-3.log',
   ])
+})
+
+// swr's Provino runs in order: the warm-up, 10 warm runs, then 5 cold runs (calls 12 to 16).
+const swrProvinoCalls = (bench: Setup): number =>
+  bench.calls.filter((call) => isProvino(call) && corpusSuiteOf(call) === 'swr').length
+
+test('a suite slower than Jest only cold is still a provisional GO, exit 0, and the verdict says how many are', async (t) => {
+  const bench = await setup(t, {
+    onRun: async (index, paths, request) => {
+      const own = await bySubject(index, paths, request)
+      const cold =
+        isProvino(request) && corpusSuiteOf(request) === 'swr' && swrProvinoCalls(bench) >= 12
+      return cold ? { ...own, wallMs: 1500 } : own
+    },
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 0)
+  const stdout = bench.stdout.join('\n')
+  assert.match(
+    stdout,
+    speedRow('swr', '100.0% (100/100)', '0.200', '1.500', { cold: '0.80: not met' }),
+  )
+  assert.match(
+    stdout,
+    /\] 1 of 7 measured suites are slower than Jest cold \(reported, not gated\)/,
+  )
+  assert.match(stdout, /VERDICT: GO, PROVISIONAL \(local\)/)
+  assert.doesNotMatch(stdout, /NO-GO|miss the speed gate/)
+})
+
+test('a cold run that fails is NO-GO and exit 1, though a cold ratio never gates', async (t) => {
+  const bench = await setup(t, {
+    onRun: async (index, paths, request) => {
+      const own = await bySubject(index, paths, request)
+      const failing =
+        isProvino(request) && corpusSuiteOf(request) === 'swr' && swrProvinoCalls(bench) === 14
+      return failing ? { ...own, exitCode: 1 } : own
+    },
+  })
+  withParity(bench, async () => parityOf(4000, 4000))
+  assert.equal(await bench.run(['kill-check', '--out', bench.out]), 1)
+  const stdout = bench.stdout.join('\n')
+  assert.match(stdout, /NO-GO: swr cold: .*failing run, so there is no ratio/)
+  assert.match(stdout, /swr .* reported FAIL /)
+  assert.match(stdout, /VERDICT: NO-GO/)
 })
 
 test("a corpus read that leaves out more of the reference's tests than R2's cap fails parity, however well the rest matches", async (t) => {
