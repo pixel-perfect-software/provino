@@ -1,8 +1,9 @@
 // The kill-check's gate: Track 12 R6, as a pure function of a `BenchRecord` and the parity reads.
 //
 // This code is final (build-plan brief 12): later bundles grow its inputs (more suites run), never
-// its rules. The criterion is DECISIONS D310 and is never edited to pass. The verdict it prints is
-// provisional unless the record is `pinned`; whether a release is GO is decided outside the tool.
+// its rules. The criterion is DECISIONS D310 and is never edited to pass. (The cold bar was dropped
+// by decision, D310 as amended, not to pass a run.) The verdict it prints is provisional unless the
+// record is `pinned`; whether a release is GO is decided outside the tool.
 //
 // The record `provino-bench kill-check` writes is exactly a `BenchRecord`. It carries no verdict and
 // no parity field: the speed and isolation verdict is a pure function of `record.results` (so
@@ -130,7 +131,7 @@ export interface SpeedCheck extends LimitCheck {
 }
 
 /**
- * The part of a check every limit has.
+ * The part of a check every limit has. `ok` ignores `limit` when the check is not gated.
  * @public
  */
 export interface LimitCheck {
@@ -283,9 +284,6 @@ function gate(
   }
 }
 
-const targetOf = (cache: Cache): number =>
-  cache === 'warm' ? KILL_CRITERION.warmTargetRatio : KILL_CRITERION.coldTargetRatio
-
 // The number a speed check and its target hold to their limits: the CI's upper bound, not the
 // median, so exactly at a limit passes.
 const upperBound = (ratio: RatioInterval): number => ratio.high
@@ -294,7 +292,7 @@ function speed(record: BenchRecord, suite: string, cache: Cache): SpeedCheck {
   const jest = find(record, suite, cache, 'baseline')
   const jestCiHighMs = jest?.ok === true ? jest.wall.ciHighMs : undefined
   const limit = KILL_CRITERION.warmMaxRatio
-  const target = targetOf(cache)
+  const target = cache === 'warm' ? KILL_CRITERION.warmTargetRatio : KILL_CRITERION.coldTargetRatio
   const gated = cache === 'warm'
   const measured = gate(
     record,
@@ -302,20 +300,18 @@ function speed(record: BenchRecord, suite: string, cache: Cache): SpeedCheck {
     { role: 'candidate', name: 'Provino realm' },
     { role: 'baseline', name: 'Jest' },
     limit,
-    upperBound,
+    // A cold ratio is information: held to nothing, so with a ratio it passes; with none it fails.
+    gated ? upperBound : () => 0,
     (high, ratio) =>
       `the 95% CI's upper bound ${high} is above ${limit.toFixed(2)} (median ratio ${ratio.ratio.toFixed(3)})`,
   )
-  // A cold ratio is information: with a ratio the check holds, whatever the ratio; with none it fails.
-  const checked: LimitCheck =
-    gated || measured.ratio === undefined ? measured : { limit, ok: true, ratio: measured.ratio }
   return {
     cache,
     gated,
     target,
-    ...(checked.ratio === undefined ? {} : { targetMet: upperBound(checked.ratio) <= target }),
+    ...(measured.ratio === undefined ? {} : { targetMet: upperBound(measured.ratio) <= target }),
     ...(jestCiHighMs === undefined ? {} : { jestCiHighMs }),
-    ...checked,
+    ...measured,
   }
 }
 
@@ -436,13 +432,11 @@ export function evaluateKillCheck(input: {
   const failures: string[] = []
   let speedFailedSuites = 0
   for (const verdict of measured) {
-    // Only a measured warm ratio over its limit is a speed miss: no result or a failing run timed nothing.
-    if (verdict.warm.ratio !== undefined && !verdict.warm.ok) speedFailedSuites += 1
-    failures.push(
-      ...[verdict.warm, verdict.cold].flatMap((check) =>
-        check.reason === undefined ? [] : [check.reason],
-      ),
-    )
+    const checks = [verdict.warm, verdict.cold]
+    // Only a measured ratio over its limit is a speed miss: no result or a failing run timed nothing.
+    // A cold ratio is never over its limit, so only warm counts.
+    if (checks.some((check) => check.ratio !== undefined && !check.ok)) speedFailedSuites += 1
+    failures.push(...checks.flatMap((check) => (check.reason === undefined ? [] : [check.reason])))
     if (verdict.parity.reason !== undefined) failures.push(verdict.parity.reason)
   }
   for (const check of isolationChecks) {
@@ -474,8 +468,10 @@ function ratioCell(check: SpeedCheck): string {
   return formatRatio(ratio, 'cell', { high: shown(ratio.high, check.limit, check.ok) })
 }
 
-// A check's limit and whether it held: the speed cell's bar and the isolation line's.
-function barText(check: LimitCheck, digits: number): string {
+// A check's limit and whether it held: the speed cell's bar and the isolation line's. A check that
+// is not gated has no bar to show: it reads `reported`, or `reported FAIL` with no ratio.
+function barText(check: LimitCheck & { readonly gated?: boolean }, digits: number): string {
+  if (check.gated === false) return check.ok ? 'reported' : 'reported FAIL'
   return `<=${check.limit.toFixed(digits)} ${check.ok ? 'pass' : 'FAIL'}`
 }
 
@@ -527,9 +523,10 @@ function parityCell(parity: ParityCheck): string {
 /**
  * The gate's report, as lines that each start with the record's label in brackets: the per-suite
  * table (parity, then the warm and cold ratios with their CIs, each beside its bar and its target,
- * which is information and never part of the verdict; the cold bar reads `reported`), a PENDING line for each suite that
- * can't run yet, the registry/none lines, one line per failed check, and the verdict. Ratios
- * print to three decimals.
+ * which is information and never part of the verdict; the cold bar reads `reported`), a PENDING
+ * line for each suite that can't run yet, the registry/none lines, one line per failed check, the
+ * count of suites slower than Jest cold (information only) and the verdict. Ratios print to three
+ * decimals.
  * @public
  */
 export function formatKillCheck(verdict: KillCheckVerdict): readonly string[] {
@@ -554,7 +551,7 @@ export function formatKillCheck(verdict: KillCheckVerdict): readonly string[] {
       barText(suite.warm, 2),
       targetCell(suite.warm),
       ratioCell(suite.cold),
-      suite.cold.ok ? 'reported' : 'reported FAIL',
+      barText(suite.cold, 2),
       targetCell(suite.cold),
     ]),
   ]
@@ -584,6 +581,12 @@ export function formatKillCheck(verdict: KillCheckVerdict): readonly string[] {
   if (verdict.speedFailedSuites > 0) {
     out.push(
       `${tag} ${verdict.speedFailedSuites} of ${measured.length} measured suites miss the speed gate (no slower than Jest on warm runs)`,
+    )
+  }
+  const coldSlower = measured.filter(({ cold }) => (cold.ratio?.ratio ?? 0) > 1).length
+  if (coldSlower > 0) {
+    out.push(
+      `${tag} ${coldSlower} of ${measured.length} measured suites are slower than Jest cold (reported, not gated)`,
     )
   }
   if (verdict.dryRun) {

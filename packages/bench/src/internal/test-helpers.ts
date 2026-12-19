@@ -372,7 +372,8 @@ export function parityOf(
 
 /**
  * The kill-check table row of `suite` as a pattern: its parity, then each cache state's ratio
- * (identical samples, so its CI is the ratio itself), `<=1.00` pass and the target.
+ * (identical samples, so its CI is the ratio itself) with its bar (`<=1.00` pass warm, `reported`
+ * cold) and the target.
  * @internal
  */
 export function speedRow(

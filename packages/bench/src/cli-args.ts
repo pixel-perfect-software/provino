@@ -190,10 +190,11 @@ list-tests: U2. Jest's --listTests --json and \`provino jest --listTests --json\
 kill-check: Track 12 R6 on the R6 suite set: Provino against Jest, with the 10 warm and
   5 cold runs R6 fixes (so no --warm or --cold), plus registry/none on app-500, on app-500,
   mock-heavy-500 and the five corpus repositories (each against its own installed Jest, under the
-  harness's sandbox). The speed gate is on warm runs only: cold ratios are
-  printed and never judged, but a cold run that failed or has no result still fails. The verdict is PROVISIONAL unless the label is pinned and every suite ran; a
-  release GO is decided outside the tool, from two full kill-checks on a quiet machine on different
-  days with the same verdict. Exit 0 when no measured check failed, which on a PROVISIONAL verdict is
+  harness's sandbox). The speed gate is on warm runs only: cold speed ratios
+  (Provino ÷ Jest) are printed and never judged, but a cold run that failed or has no result still
+  fails. The verdict is PROVISIONAL unless the label is pinned and every suite ran; a release GO is
+  decided outside the tool, from two full kill-checks on a quiet machine on different days with the
+  same verdict. Exit 0 when no measured check failed, which on a PROVISIONAL verdict is
   not a GO decision; 1 for NO-GO,
   or when no verdict was reached (a refusal or a failure: it prints an error and no VERDICT line).
   --dry-run runs Jest in Provino's place, so every ratio is about 1.0 and the verdict is NO-GO; it
