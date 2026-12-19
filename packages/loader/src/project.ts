@@ -224,11 +224,6 @@ export interface ProjectTransformClient {
   readonly hostedDir?: string
   /** Called once, with the reason, when the service is gone and the loader has taken over. */
   readonly onUnavailable?: (reason: string) => void
-  /**
-   * Once a rule's requests have waited this many ms on the service in all, the worker loads that
-   * rule's transformer itself. Left out, it never does.
-   */
-  readonly queueBudgetMs?: number
 }
 
 /**
@@ -399,10 +394,13 @@ export async function buildProjectLoader(
                 cacheDir: config.cacheDir ?? false,
               })
             : createRemoteJestHost(transform, {
-                ...remote,
+                client: remote.client,
                 hostedDir,
                 wrapLoad: realm.load,
                 cacheDir: config.cacheDir ?? false,
+                ...(remote.onUnavailable === undefined
+                  ? {}
+                  : { onUnavailable: remote.onUnavailable }),
               }),
         )
   // The lexer's WebAssembly build starts here, once per worker, where an `await` is free (B13d Gap 9).
