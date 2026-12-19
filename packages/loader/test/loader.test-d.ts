@@ -144,6 +144,17 @@ expectTypeOf(createProjectTransformService).returns.toEqualTypeOf<
 >()
 // @ts-expect-error the walk needs the files in the order they will be asked for
 void createProjectTransformService('/repo', loaderConfig, { hostedDir: '/cache' })
+// A service of a pool that only answers requests, and hears of its demotions.
+void createProjectTransformService('/repo', loaderConfig, {
+  hostedDir: '/cache',
+  priority: [],
+  prefetch: false,
+  onDemote: (rule: number) => void rule,
+})
+declare const projectService: ProjectTransformService
+expectTypeOf(projectService.demote).parameters.toEqualTypeOf<[rules: readonly number[]]>()
+// @ts-expect-error a rule is named by its index
+projectService.demote(['babel-jest'])
 // Where what a loader loads runs: a worker's environment loader is the test's realm.
 void createCoordinatorLoader('/repo', loaderConfig, modulePolicy, { realm: 'test' })
 // @ts-expect-error a realm is 'test' or 'runner'

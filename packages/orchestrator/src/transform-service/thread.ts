@@ -1,7 +1,8 @@
 // The transform service's thread (D305): loads one project's transformers, once, and answers the
 // workers' requests on the ports the coordinator attaches. A worker's request is always answered
 // before the next piece of prefetch work: `step` runs from `setImmediate`, so a message that arrived
-// meanwhile is served first.
+// meanwhile is served first. A setup may have several such threads (D314, `pool.ts`): the first
+// walks ahead of the workers, the others only answer what the pool sends them.
 
 import { setImmediate as later } from 'node:timers'
 import { type MessagePort, parentPort, workerData } from 'node:worker_threads'
@@ -13,6 +14,7 @@ import type {
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
+import type { PoolMessage } from './pool.ts'
 
 /**
  * What the coordinator starts the thread with (`workerData`).
@@ -24,6 +26,8 @@ export interface ServiceThreadInit {
   readonly hostedDir: string
   readonly priority: readonly string[]
   readonly coverage?: SerializedCoverageConfig
+  /** `false` for a thread that only answers the pool: it walks nothing ahead of the workers. */
+  readonly prefetch?: boolean
 }
 
 /**
@@ -58,10 +62,22 @@ export type ServiceThreadIn =
       readonly kind: 'attach'
       readonly port: MessagePort
       readonly signal: Int32Array
+      /**
+       * The pool's channel: it also carries the setup's demotions both ways, in order with the
+       * requests, so a demotion this thread makes is told before the reply that made it.
+       */
+      readonly dispatch?: boolean
     }
   | { readonly kind: 'enqueue'; readonly roots: readonly string[] }
-  | { readonly kind: 'forget'; readonly paths: readonly string[] }
   | { readonly kind: 'stats'; readonly id: number }
+
+/**
+ * What the thread sends on the pool's channel: a reply, or rules its transforms demoted.
+ * @internal
+ */
+export type DispatchOut =
+  | TransformServiceReply
+  | { readonly kind: 'demoted'; readonly rules: readonly number[] }
 const port = parentPort
 if (port === null) throw new TypeError('The transform service must run in a worker thread')
 const init = workerData as ServiceThreadInit
@@ -85,6 +101,8 @@ for (const stream of [process.stdout, process.stderr]) {
 }
 
 const attached: { readonly port: MessagePort; readonly signal: Int32Array }[] = []
+/** The pool's channel, once attached: where this thread's demotions go. */
+let dispatch: MessagePort | undefined
 // A waiter that blocks its own event loop (an inline worker, the coordinator's loaders) can't hear
 // this thread exit, so the thread says it lives: a counter in each channel's shared integers, bumped
 // by a timer while idle and at every step and request. A transformer call holds the thread (and the
@@ -120,6 +138,11 @@ try {
     hostedDir: init.hostedDir,
     priority: init.priority,
     ...(coverage === undefined ? {} : { coverage }),
+    ...(init.prefetch === false ? { prefetch: false } : {}),
+    onDemote(rule) {
+      const out: DispatchOut = { kind: 'demoted', rules: [rule] }
+      dispatch?.postMessage(out)
+    },
   })
 } catch (error) {
   const out: ServiceThreadOut = {
@@ -139,8 +162,9 @@ const ready: ServiceThreadOut = { kind: 'ready', fingerprint: running.fingerprin
 port.postMessage(ready)
 
 let scheduled = false
+const walks = init.prefetch !== false
 function schedule(): void {
-  if (scheduled) return
+  if (scheduled || !walks) return
   scheduled = true
   later(() => {
     scheduled = false
@@ -188,8 +212,13 @@ port.on('message', (message: ServiceThreadIn) => {
     case 'attach': {
       const { port: channel, signal } = message
       attached.push({ port: channel, signal })
+      if (message.dispatch === true) dispatch = channel
       signalBeat(signal)
-      channel.on('message', (request: TransformServiceRequest) => {
+      channel.on('message', (request: PoolMessage) => {
+        if (request.kind === 'demote') {
+          running.demote(request.rules)
+          return
+        }
         answer(channel, signal, request)
         schedule()
       })
@@ -198,9 +227,6 @@ port.on('message', (message: ServiceThreadIn) => {
     case 'enqueue':
       running.enqueue(message.roots)
       schedule()
-      return
-    case 'forget':
-      running.serve({ kind: 'forget', service: running.fingerprint, paths: message.paths })
       return
     case 'stats': {
       const out: ServiceThreadOut = {

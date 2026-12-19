@@ -1,7 +1,16 @@
 // The run's transform services (D305): a thread per setup that prefetches in the queue's order,
 // answers a worker's request first, and, when it ends, says so once and answers every waiter
 // `unavailable`.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -86,6 +95,25 @@ const path = require('node:path')
 const version = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version
 module.exports = { process: (source) => {
   fs.writeFileSync(path.join(__dirname, 'seen.txt'), version)
+  return { code: source }
+} }
+`
+
+// In a service thread: notes that it started a file, then blocks until the test writes `release`,
+// then notes that it finished.
+const BLOCKING = `
+const fs = require('node:fs')
+const path = require('node:path')
+const { isMainThread } = require('node:worker_threads')
+const marks = path.join(__dirname, 'marks')
+module.exports = { process: (source, file) => {
+  if (!isMainThread) {
+    const name = path.basename(file)
+    fs.writeFileSync(path.join(marks, 'started-' + name), '')
+    const pause = new Int32Array(new SharedArrayBuffer(4))
+    while (!fs.existsSync(path.join(__dirname, 'release'))) Atomics.wait(pause, 0, 0, 5)
+    fs.writeFileSync(path.join(marks, 'finished-' + name), '')
+  }
   return { code: source }
 } }
 `
@@ -288,6 +316,52 @@ describe('the transform services', () => {
     expect(asking(second, 'b.test.js')).toEqual({ kind: 'done' })
     expect(seen()).toBe('2.0.0')
     await second.close()
+  })
+
+  it('requests queued behind a busy thread start a second one, and the two serve at once', async () => {
+    const root = writeTree({ 'blocking.cjs': BLOCKING, 'marks/.keep': '' })
+    // Six workers: a pool of two threads.
+    const services = await startTransformServices([specOf(root, 'blocking.cjs', [])], {
+      entry,
+      stderr: process.stderr,
+      onWarning: () => {},
+      maxWorkers: 6,
+    })
+    try {
+      const service = services.channels()?.services[0]?.service
+      if (service === undefined) throw new Error('no service')
+      const replies = ['a', 'b', 'c'].map((name) =>
+        services.serve({
+          kind: 'transform',
+          service,
+          filename: join(root, `${name}.test.js`),
+          source: `module.exports = '${name}'\n`,
+          instrument: false,
+          key: null,
+          mode: 'sync',
+        }),
+      )
+      const marks = (): string[] => readdirSync(join(root, 'marks'))
+      const started = (): number => marks().filter((name) => name.startsWith('started-')).length
+      // The second thread starts and loads the transformer; nothing is released until both run.
+      for (let i = 0; i < 3000 && started() < 2; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      expect(started()).toBe(2)
+      expect(marks().filter((name) => name.startsWith('finished-'))).toEqual([])
+      writeFileSync(join(root, 'release'), '')
+      expect(await Promise.all(replies)).toEqual([
+        { kind: 'done' },
+        { kind: 'done' },
+        { kind: 'done' },
+      ])
+      expect(existsSync(join(root, 'marks', 'finished-c.test.js'))).toBe(true)
+      const [report] = await services.report()
+      expect(report?.threads).toBe(2)
+      expect(report?.transforms).toBe(3)
+    } finally {
+      await services.close()
+    }
   })
 
   it('ensure starts what a later run needs, and says how many it started', async () => {
