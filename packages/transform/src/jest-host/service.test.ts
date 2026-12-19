@@ -196,26 +196,6 @@ describe('an unknown transformer', () => {
     ).toBeUndefined()
   })
 
-  test('a demotion is reported once, and a rule demoted from outside answers run-here', async () => {
-    const path = transformer(
-      '',
-      'Error.prepareStackTrace = (e) => String(e); return { code: "module.exports = 2" }',
-    )
-    const reported: number[] = []
-    const writes = await createHostService(config(path), {
-      hostedDir: temp(),
-      onDemote: (rule) => reported.push(rule),
-    })
-    expect(writes.serve(transformRequest(file, 'a', null))).toEqual({ kind: 'run-here' })
-    expect(writes.serve(transformRequest(file, 'b', null))).toEqual({ kind: 'run-here' })
-    expect(reported).toEqual([0])
-    // Another service of the same setup hears of it before its own transform runs.
-    const other = await createHostService(config(path), { hostedDir: temp() })
-    other.demote([0])
-    expect(other.serve(transformRequest(file, 'c', null))).toEqual({ kind: 'run-here' })
-    expect(other.stats.transforms).toBe(0)
-  })
-
   test('forget reaches the host and has no reply', async () => {
     const service = await createHostService(config(transformer('')), { hostedDir: temp() })
     expect(service.serve({ kind: 'forget', service: 'x', paths: [file] })).toBeNull()

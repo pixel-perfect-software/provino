@@ -165,38 +165,6 @@ describe('the prefetch walk', () => {
     expect(service?.stats.onDemand).toBe(1)
   })
 
-  test('a service with no prefetch walks nothing, and a demoted rule answers run-here', async () => {
-    const root = writeTree(TREE)
-    const cacheDir = join(root, '.cache')
-    const service = await createProjectTransformService(root, config(root, cacheDir), {
-      hostedDir: cacheDir,
-      priority: [join(root, 'a.test.js')],
-      prefetch: false,
-    })
-    if (service === null) throw new Error('no service')
-    expect(service.step()).toBe(false)
-    const file = join(root, 'shared.js')
-    const asked = {
-      kind: 'transform',
-      service: service.fingerprint,
-      filename: file,
-      source: "require('./leaf')",
-      instrument: false,
-      key: `k:${file}`,
-      mode: 'sync',
-    } as const
-    expect(service.serve(asked)).toEqual({ kind: 'done' })
-    // What it made is not followed: `leaf.js` is never made.
-    service.enqueue([join(root, 'b.test.js')])
-    drain(() => service.step())
-    expect(counters().order).toEqual(['shared.js'])
-    service.demote([0])
-    expect(service.serve({ ...asked, filename: join(root, 'leaf.js') })).toEqual({
-      kind: 'run-here',
-    })
-    expect(service.takes(join(root, 'leaf.js'))).toBe(false)
-  })
-
   test('a module a stand-in compiles, or no rule takes, is not taken', async () => {
     const root = writeTree(TREE)
     const cacheDir = join(root, '.cache')

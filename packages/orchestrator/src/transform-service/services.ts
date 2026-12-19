@@ -1,25 +1,18 @@
-// The transform services of a run (D305): a pool of threads in this process per distinct transform
-// setup (D314: one to start, more while transforms queue, `pool.ts`), each thread loading the
-// project's transformers once and transforming for every worker. This file starts them, gives each
-// worker its channels (a port and a shared integer to the setup's first thread for a thread or the
-// inline worker, a routed pipe through the pool for a fork), tells the run when one stops, and ends
-// them.
+// The transform services of a run (D305): one thread in this process per distinct transform setup,
+// each loading the project's transformers once and transforming for every worker. This file starts
+// them, gives each worker its channels (a port and a shared integer for a thread or the inline
+// worker, a routed pipe for a fork), tells the run when one stops, and ends them.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
-import {
-  MessageChannel as ChannelPair,
-  type MessagePort,
-  Worker,
-  type WorkerOptions,
-} from 'node:worker_threads'
+import { MessageChannel as ChannelPair, type MessagePort, Worker } from 'node:worker_threads'
 import {
   describeProjectTransformSetup,
   envDigest,
   type ProjectTransformClient,
 } from '@provino/loader'
-import { createPortClient, newSignal, routeByService, signalGone, unavailable } from '@provino/rpc'
+import { createPortClient, newSignal, routeByService, signalGone } from '@provino/rpc'
 import type {
   SerializedLoaderConfig,
   TransformServiceClient,
@@ -27,15 +20,7 @@ import type {
   TransformServiceRequest,
 } from '@provino/types'
 import type { TransformChannelSource, TransformWorkerChannels } from '../transport/shared.ts'
-import { routeTransformPipe } from './pipe-router.ts'
-import {
-  createServicePool,
-  type DispatchOut,
-  type PoolThread,
-  type PoolThreadEvents,
-  poolCapFor,
-  type ServicePool,
-} from './pool.ts'
+import { type PipeEndpoint, routeTransformPipe } from './pipe-router.ts'
 import type { ServiceSpec } from './specs.ts'
 import type {
   ServiceThreadIn,
@@ -61,13 +46,6 @@ export interface TransformServicesOptions {
    * variables have the values it started under.
    */
   readonly env?: Readonly<Record<string, string>>
-  /**
-   * The run's workers: a setup's pool grows to a third of them in threads, at least one. Default 1,
-   * one thread per setup.
-   */
-  readonly maxWorkers?: number
-  /** Makes a thread's `Worker`, for a test that watches it; default `new Worker`. */
-  readonly createWorker?: (entry: URL, options: WorkerOptions) => Worker
 }
 
 /**
@@ -77,8 +55,6 @@ export interface TransformServicesOptions {
 export interface TransformServiceReport extends ServiceThreadStats {
   readonly label: string
   readonly fingerprint: string
-  /** How many threads the setup has started. */
-  readonly threads: number
 }
 
 /**
@@ -94,15 +70,8 @@ export interface TransformServices extends TransformChannelSource {
    * they wait. `undefined` for a project with no transform rules.
    */
   clientFor(config: SerializedLoaderConfig): ProjectTransformClient | undefined
-  /** The files changed: every thread of every service drops what it remembers about files. */
+  /** The files changed: every service drops what it remembers about files. */
   forget(paths: readonly string[]): void
-  /**
-   * The answer to `request` from the setup its `service` names, on whichever of its threads is
-   * idle first: the path a fork's pipe takes. `null` for a `forget`, which reaches every thread.
-   */
-  serve(
-    request: TransformServiceRequest,
-  ): TransformServiceReply | Promise<TransformServiceReply> | null
   /**
    * Makes sure each of `specs` has a service that matches what is on disk and in the environment now
    * (a watch run's), starts the ones that don't (a setup a first run had no file for, a setup whose
@@ -120,40 +89,32 @@ export interface TransformServices extends TransformChannelSource {
   close(): Promise<void>
 }
 
-/** A thread of a setup's pool. */
-interface ServiceThread {
-  readonly worker: Worker
-  readonly statsWaiters: Map<number, (stats: ServiceThreadStats) => void>
-}
-
 interface Running {
   readonly spec: ServiceSpec
-  /** The setup's first thread: it walks ahead of the workers and holds their direct channels. */
-  readonly primary: ServiceThread
-  /** Every thread of the setup, the first included; none is ever closed. */
-  readonly threads: ServiceThread[]
-  /** Where each request is sent: an idle thread, or a new one while requests queue. */
-  readonly pool: ServicePool
+  readonly worker: Worker
   readonly fingerprint: string
   /** The key this thread is kept under: its setup, its directory, what its keys read and its environment. */
   readonly keptKey: string
   readonly signals: Set<Int32Array>
+  /** Replies waiting for a fork's pipe, answered `unavailable` if the service stops first. */
+  readonly pending: Set<(reply: TransformServiceReply) => void>
   /** Who hears of this thread's stop: the run that has it now (a later run may take it over). */
   readonly owner: { options: TransformServicesOptions; closing: boolean }
   stopped: boolean
+  statsWaiters: Map<number, (stats: ServiceThreadStats) => void>
 }
 
 /**
- * The setups this process has started threads for, by setup, directory, dependency generation, what
- * the setup's keys read and the environment those variables have. A run that ends leaves its threads
- * running (unref'd, so they never hold the process): a native addon a transformer loads
- * (`@swc/core`) crashes when the thread that loaded it first exits and another thread then loads
- * it, so a thread that may have loaded one is never closed while the process lives. A process that
- * runs more than once (a watch session, a test that calls `run()`, a library caller) takes the
- * threads it has when the setup is as it was; a setup whose lockfile, `package.json`, transformer
- * versions, configuration files or environment changed gets new ones beside the old, which are told
- * to stop walking and are never asked again. A thread ends with the process, or when its
- * transformer exits it.
+ * The threads this process has started, by setup, directory, dependency generation, what the setup's
+ * keys read and the environment those variables have. A run that ends leaves its threads running
+ * (unref'd, so they never hold the process): a native addon a transformer loads (`@swc/core`)
+ * crashes when the thread that loaded it first exits and another thread then loads it, so a thread
+ * that may have loaded one is never closed while the process lives. A process that runs more than
+ * once (a watch session, a test that calls `run()`, a library caller) takes the thread it has when
+ * the setup is as it was; a setup whose lockfile, `package.json`, transformer versions,
+ * configuration files or environment changed gets a new thread beside the old one, which is told to
+ * stop walking and is never asked again. A thread ends with the process, or when its transformer
+ * exits it.
  */
 const kept = new Map<string, Running>()
 
@@ -168,92 +129,7 @@ function hostedDirWithoutCache(): string {
   return processHostedDir
 }
 
-const NO_STATS: ServiceThreadStats = { loads: 0, transforms: 0, prefetched: 0, onDemand: 0 }
-
-interface ThreadHandlers {
-  ready(fingerprint: string): void
-  none(): void
-  stopped(reason: string): void
-  /** Whether an error the thread throws is still the run's to hear. */
-  hears(): boolean
-}
-
-/** Starts one thread of a setup. Its own output is the run's stderr, where a worker's goes. */
-function spawnThread(
-  owner: Running['owner'],
-  init: ServiceThreadInit,
-  env: Readonly<Record<string, string | undefined>>,
-  on: ThreadHandlers,
-): ServiceThread {
-  const { entry, createWorker = (url, options) => new Worker(url, options) } = owner.options
-  const worker = createWorker(typeof entry === 'string' ? new URL(entry) : entry, {
-    workerData: init,
-    env: { ...env },
-  })
-  const thread: ServiceThread = { worker, statsWaiters: new Map() }
-  worker.on('error', (error: Error) => {
-    if (on.hears()) owner.options.stderr.write(`${error.stack ?? error.message}\n`)
-  })
-  worker.once('exit', (code) => {
-    for (const waiter of thread.statsWaiters.values()) waiter(NO_STATS)
-    thread.statsWaiters.clear()
-    on.stopped(`exit code ${code}`)
-  })
-  worker.on('message', (message: ServiceThreadOut) => {
-    switch (message.kind) {
-      case 'ready':
-        on.ready(message.fingerprint)
-        return
-      case 'none':
-        on.none()
-        return
-      case 'failed':
-        owner.options.stderr.write(
-          `Provino: the transform service could not start: ${message.message}\n`,
-        )
-        return
-      case 'output':
-        // A transformer's own output is the run's stderr, where a worker's goes.
-        if (!owner.closing) owner.options.stderr.write(message.text)
-        return
-      case 'stats':
-        thread.statsWaiters.get(message.id)?.(message.stats)
-        thread.statsWaiters.delete(message.id)
-        return
-    }
-  })
-  return thread
-}
-
-/**
- * A new channel to `thread`: the thread gets one end, the caller the other (`unref`'d: a port that
- * is waited on with `Atomics` or read at will never holds the process). With `dispatch` it is the
- * pool's channel, whose replies and demotions go to those events.
- */
-function attachChannel(
-  thread: ServiceThread,
-  signals: Set<Int32Array>,
-  dispatch?: PoolThreadEvents,
-): { readonly port: MessagePort; readonly signal: Int32Array } {
-  const { port1, port2 } = new ChannelPair()
-  const signal = newSignal()
-  signals.add(signal)
-  const attach: ServiceThreadIn = {
-    kind: 'attach',
-    port: port1,
-    signal,
-    ...(dispatch === undefined ? {} : { dispatch: true }),
-  }
-  thread.worker.postMessage(attach, [port1])
-  if (dispatch !== undefined) {
-    port2.on('message', (out: DispatchOut) => {
-      if (out.kind === 'demoted') dispatch.demoted(out.rules)
-      else dispatch.reply(out.id, out.reply)
-    })
-  }
-  port2.unref()
-  return { port: port2, signal }
-}
+const unavailable = (reason: string): TransformServiceReply => ({ kind: 'unavailable', reason })
 
 function startOne(
   spec: ServiceSpec,
@@ -261,8 +137,8 @@ function startOne(
   keptKey: string,
   env: Readonly<Record<string, string | undefined>>,
   owner: Running['owner'],
-  cap: number,
 ): Promise<Running | null> {
+  const { options } = owner
   const init: ServiceThreadInit = {
     root: spec.root,
     config: spec.config,
@@ -270,24 +146,23 @@ function startOne(
     priority: spec.priority,
     ...(spec.coverage === undefined ? {} : { coverage: spec.coverage }),
   }
-  // Another thread of the setup answers only what the pool sends it.
-  const extra: ServiceThreadInit = { ...init, priority: [], prefetch: false }
+  const worker = new Worker(
+    typeof options.entry === 'string' ? new URL(options.entry) : options.entry,
+    { workerData: init, env: { ...env } },
+  )
+  // A transformer's own output is the run's stderr, where a worker's goes.
   return new Promise((resolve) => {
     let running: Running | undefined
     let settled = false
-    const settle = (value: Running | null): void => {
-      if (settled) return
-      settled = true
-      resolve(value)
-    }
-    // Any thread of the setup that stops stops the setup: its waiters are answered `unavailable`
-    // and the workers transform on their own.
     const stop = (reason: string): void => {
       if (running !== undefined) {
-        if (running.stopped) return
         running.stopped = true
         for (const signal of running.signals) signalGone(signal)
-        running.pool.stop(reason)
+        for (const answer of running.pending) answer(unavailable(reason))
+        running.pending.clear()
+        for (const waiter of running.statsWaiters.values()) {
+          waiter({ loads: 0, transforms: 0, prefetched: 0, onDemand: 0 })
+        }
       }
       if (kept.get(keptKey) === running) kept.delete(keptKey)
       if (!owner.closing) {
@@ -295,54 +170,48 @@ function startOne(
           `the transform service for ${spec.label} stopped (${reason}); workers transform on their own for this run.`,
         )
       }
-      settle(null)
+      if (!settled) {
+        settled = true
+        resolve(null)
+      }
     }
-    const hears = (): boolean => !settled || running?.stopped === false
-    const primary = spawnThread(owner, init, env, {
-      ready(fingerprint) {
-        const signals = new Set<Int32Array>()
-        const threads: ServiceThread[] = [primary]
-        const toPool = (thread: ServiceThread, events: PoolThreadEvents): PoolThread => {
-          const { port } = attachChannel(thread, signals, events)
-          return { send: (message) => port.postMessage(message) }
-        }
-        const pool = createServicePool({
-          cap,
-          // The first thread is ready now: its `ready` is what started the pool.
-          first: (events) => toPool(primary, events),
-          start(events) {
-            const thread = spawnThread(owner, extra, env, {
-              ready: () => events.ready(),
-              none: () => stop('another thread of the setup found no transform rules'),
-              stopped: stop,
-              hears,
-            })
-            // Never held for its load: a thread still loading when the run ends must not keep the
-            // process alive.
-            thread.worker.unref()
-            threads.push(thread)
-            return toPool(thread, events)
-          },
-        })
+    worker.on('error', (error: Error) => {
+      if (!settled || running?.stopped === false)
+        owner.options.stderr.write(`${error.stack ?? error.message}\n`)
+    })
+    worker.once('exit', (code) => stop(`exit code ${code}`))
+    worker.on('message', (message: ServiceThreadOut) => {
+      if (message.kind === 'ready') {
         running = {
           spec,
-          primary,
-          threads,
-          pool,
-          fingerprint,
+          worker,
+          fingerprint: message.fingerprint,
           keptKey,
-          signals,
+          signals: new Set(),
+          pending: new Set(),
           owner,
           stopped: false,
+          statsWaiters: new Map(),
         }
+        settled = true
         kept.set(keptKey, running)
         // A thread outlives the run that started it and never holds the process.
-        primary.worker.unref()
-        settle(running)
-      },
-      none: () => settle(null),
-      stopped: stop,
-      hears,
+        worker.unref()
+        resolve(running)
+      } else if (message.kind === 'none') {
+        settled = true
+        resolve(null)
+      } else if (message.kind === 'failed') {
+        owner.options.stderr.write(
+          `Provino: the transform service could not start: ${message.message}\n`,
+        )
+      } else if (message.kind === 'output') {
+        // A transformer's own output is the run's stderr, where a worker's goes.
+        if (!owner.closing) owner.options.stderr.write(message.text)
+      } else if (message.kind === 'stats') {
+        running?.statsWaiters.get(message.id)?.(message.stats)
+        running?.statsWaiters.delete(message.id)
+      }
     })
   })
 }
@@ -357,7 +226,6 @@ export async function startTransformServices(
   options: TransformServicesOptions,
 ): Promise<TransformServices> {
   const owner: Running['owner'] = { options, closing: false }
-  const cap = poolCapFor(options.maxWorkers ?? 1)
   // What a worker's environment holds: this process's, under what the pool adds.
   const env: Readonly<Record<string, string | undefined>> = { ...process.env, ...options.env }
   // Where the hosted entries go when the project has no transform cache (`--no-cache`).
@@ -384,7 +252,7 @@ export async function startTransformServices(
     for (const other of kept.values()) {
       if (other.spec.key === spec.key && other.keptKey !== keptKey && !other.stopped) {
         const stop: ServiceThreadIn = { kind: 'enqueue', roots: [] }
-        other.primary.worker.postMessage(stop)
+        other.worker.postMessage(stop)
       }
     }
     if (known !== undefined && !known.stopped) {
@@ -392,12 +260,11 @@ export async function startTransformServices(
       // that has it now hears of its output and its stop.
       known.owner.options = options
       known.owner.closing = false
-      known.pool.cap = cap
       const message: ServiceThreadIn = { kind: 'enqueue', roots: spec.priority }
-      known.primary.worker.postMessage(message)
+      known.worker.postMessage(message)
       return { running: known, reused: true }
     }
-    return { running: await startOne(spec, hostedDir, keptKey, env, owner, cap), reused: false }
+    return { running: await startOne(spec, hostedDir, keptKey, env, owner), reused: false }
   }
 
   const services = new Map<string, Running>()
@@ -413,27 +280,57 @@ export async function startTransformServices(
   const live = (): Running[] => [...services.values()].filter((running) => !running.stopped)
   let nextStatsId = 0
 
-  /** A new channel to the first thread of `running`. */
+  /**
+   * A new channel to `running`: the thread gets one end, the caller the other (`unref`'d: a port
+   * that is waited on with `Atomics` or read at will never holds the process).
+   */
   function openChannel(running: Running): {
     readonly port: MessagePort
     readonly signal: Int32Array
   } {
-    const channel = attachChannel(running.primary, running.signals)
-    if (running.stopped) signalGone(channel.signal)
-    return channel
+    const { port1, port2 } = new ChannelPair()
+    const signal = newSignal()
+    running.signals.add(signal)
+    if (running.stopped) signalGone(signal)
+    const message: ServiceThreadIn = { kind: 'attach', port: port1, signal }
+    running.worker.postMessage(message, [port1])
+    port2.unref()
+    return { port: port2, signal }
+  }
+
+  /** A fork's end of one service: requests over a port the thread answers, one in flight at a time. */
+  function pipeEndpoint(running: Running): { endpoint: PipeEndpoint; close(): void } {
+    const { port: port2 } = openChannel(running)
+    const waiting: ((reply: TransformServiceReply) => void)[] = []
+    port2.on('message', (reply: TransformServiceReply) => {
+      const next = waiting.shift()
+      if (next !== undefined) {
+        running.pending.delete(next)
+        next(reply)
+      }
+    })
+    port2.unref()
+    return {
+      endpoint: {
+        serve(request: TransformServiceRequest) {
+          if (running.stopped) return unavailable('the transform service has exited')
+          if (request.kind === 'forget') {
+            port2.postMessage(request)
+            return null
+          }
+          return new Promise<TransformServiceReply>((resolve) => {
+            waiting.push(resolve)
+            running.pending.add(resolve)
+            port2.postMessage(request)
+          })
+        },
+      },
+      close: () => port2.close(),
+    }
   }
 
   const noCacheDir = temp
   let coordinator: TransformServiceClient | undefined
-  function serve(
-    request: TransformServiceRequest,
-  ): TransformServiceReply | Promise<TransformServiceReply> | null {
-    const running = services.get(request.service)
-    if (running === undefined) {
-      return unavailable(`no transform service is running for ${request.service}`)
-    }
-    return running.pool.serve(request)
-  }
   return {
     get size() {
       return live().length
@@ -450,12 +347,26 @@ export async function startTransformServices(
       }
     },
     routePipe(stream: Duplex): () => void {
-      return routeTransformPipe({
+      const ends = new Map<string, ReturnType<typeof pipeEndpoint>>()
+      const stop = routeTransformPipe({
         stream,
-        endpoint: (service) => services.get(service)?.pool,
+        endpoint: (service) => {
+          const running = services.get(service)
+          if (running === undefined) return undefined
+          let end = ends.get(service)
+          if (end === undefined) {
+            end = pipeEndpoint(running)
+            ends.set(service, end)
+          }
+          return end.endpoint
+        },
       })
+      return () => {
+        stop()
+        for (const end of ends.values()) end.close()
+        ends.clear()
+      }
     },
-    serve,
     get hostedDir() {
       return noCacheDir
     },
@@ -472,7 +383,8 @@ export async function startTransformServices(
     },
     forget(paths) {
       for (const running of live()) {
-        running.pool.forget(paths)
+        const message: ServiceThreadIn = { kind: 'forget', paths }
+        running.worker.postMessage(message)
       }
     },
     async ensure(wanted) {
@@ -491,32 +403,20 @@ export async function startTransformServices(
       return started
     },
     async report() {
-      const statsOf = (thread: ServiceThread): Promise<ServiceThreadStats> =>
-        new Promise((resolve) => {
-          const id = nextStatsId++
-          thread.worker.ref()
-          thread.statsWaiters.set(id, (stats) => {
-            thread.worker.unref()
-            resolve(stats)
-          })
-          const message: ServiceThreadIn = { kind: 'stats', id }
-          thread.worker.postMessage(message)
-        })
       return await Promise.all(
-        live().map(async (running): Promise<TransformServiceReport> => {
-          const each = await Promise.all(running.threads.map(statsOf))
-          const sum = (key: keyof ServiceThreadStats): number =>
-            each.reduce((total, stats) => total + stats[key], 0)
-          return {
-            label: running.spec.label,
-            fingerprint: running.fingerprint,
-            threads: running.pool.size,
-            loads: sum('loads'),
-            transforms: sum('transforms'),
-            prefetched: sum('prefetched'),
-            onDemand: sum('onDemand'),
-          }
-        }),
+        live().map(
+          (running) =>
+            new Promise<TransformServiceReport>((resolve) => {
+              const id = nextStatsId++
+              running.worker.ref()
+              running.statsWaiters.set(id, (stats) => {
+                running.worker.unref()
+                resolve({ label: running.spec.label, fingerprint: running.fingerprint, ...stats })
+              })
+              const message: ServiceThreadIn = { kind: 'stats', id }
+              running.worker.postMessage(message)
+            }),
+        ),
       )
     },
     close() {
