@@ -43,17 +43,6 @@ export interface ProjectTransformServiceOptions {
     /** The instrumenter the workers' pipelines have: its name is in their fingerprint. */
     readonly instrumenter?: CoverageInstrumenter
   }
-  /**
-   * Whether the service walks ahead of the workers from `priority` and from what it made (default
-   * `true`). A service that only answers requests (another thread of the same setup) walks
-   * nothing and keeps nothing to follow.
-   */
-  readonly prefetch?: boolean
-  /**
-   * Called with a rule's index when a transform demotes it (the transform wrote a stack formatter,
-   * so the rule's files must be made in the worker), for other threads of the same setup.
-   */
-  readonly onDemote?: (rule: number) => void
 }
 
 /**
@@ -84,11 +73,6 @@ export interface ProjectTransformService {
   enqueue(roots: readonly string[]): void
   /** Does one module's prefetch work. Returns whether more is queued. */
   step(): boolean
-  /**
-   * Demotes rules by their index, as another thread of the same setup did: every later request
-   * for one is answered `run-here`, and the walk skips their files.
-   */
-  demote(rules: readonly number[]): void
 }
 
 type TransformRequestOf = Extract<TransformServiceRequest, { kind: 'transform' }>
@@ -193,9 +177,7 @@ export async function createProjectTransformService(
   const core: HostService = await createHostService(transform, {
     hostedDir: options.hostedDir,
     cacheDir: config.cacheDir ?? false,
-    ...(options.onDemote === undefined ? {} : { onDemote: options.onDemote }),
   })
-  const prefetch = options.prefetch !== false
   const fingerprint = core.fingerprint
   // A file a worker already has the pipeline record of is never asked for: with the hosted entries
   // pruned beside a surviving record, transforming it here would load a transformer on a warm run.
@@ -307,7 +289,7 @@ export async function createProjectTransformService(
     if (deps !== undefined) follow(file, item.queue, item.depth, deps)
   }
 
-  if (prefetch) load(options.priority)
+  load(options.priority)
 
   const stats: ProjectServiceStats = {
     get loads() {
@@ -353,7 +335,6 @@ export async function createProjectTransformService(
       if (
         request.kind === 'transform' &&
         request.mode === 'sync' &&
-        prefetch &&
         reply !== null &&
         !isThenable(reply) &&
         reply.kind === 'done'
@@ -363,10 +344,7 @@ export async function createProjectTransformService(
       }
       return reply
     },
-    enqueue(roots) {
-      if (prefetch) load(roots)
-    },
-    demote: (rules) => core.demote(rules),
+    enqueue: load,
     step() {
       // A worker's request was answered before this runs; its files are followed now.
       const request = followLater.shift()
