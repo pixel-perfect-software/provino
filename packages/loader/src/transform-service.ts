@@ -51,7 +51,7 @@ export interface ProjectTransformServiceOptions {
   readonly prefetch?: boolean
   /**
    * Called with a rule's index when a transform demotes it (the transform wrote a stack formatter,
-   * so the rule's files must be made in the worker), for the other services of the same setup.
+   * so the rule's files must be made in the worker), for other threads of the same setup.
    */
   readonly onDemote?: (rule: number) => void
 }
@@ -85,7 +85,7 @@ export interface ProjectTransformService {
   /** Does one module's prefetch work. Returns whether more is queued. */
   step(): boolean
   /**
-   * Demotes rules by their index, as another service of the same setup did: every later request
+   * Demotes rules by their index, as another thread of the same setup did: every later request
    * for one is answered `run-here`, and the walk skips their files.
    */
   demote(rules: readonly number[]): void

@@ -14,7 +14,7 @@ import type {
   TransformServiceReply,
   TransformServiceRequest,
 } from '@provino/types'
-import type { PoolMessage } from './pool.ts'
+import type { DispatchOut, PoolMessage } from './pool.ts'
 
 /**
  * What the coordinator starts the thread with (`workerData`).
@@ -63,21 +63,16 @@ export type ServiceThreadIn =
       readonly port: MessagePort
       readonly signal: Int32Array
       /**
-       * The pool's channel: it also carries the setup's demotions both ways, in order with the
-       * requests, so a demotion this thread makes is told before the reply that made it.
+       * The pool's channel: its requests carry ids (a thread answers up to two at once, and a
+       * promise may settle out of order), and it also carries the setup's demotions both ways, in
+       * order with the requests, so a demotion this thread makes is told before the reply that made
+       * it.
        */
       readonly dispatch?: boolean
     }
   | { readonly kind: 'enqueue'; readonly roots: readonly string[] }
   | { readonly kind: 'stats'; readonly id: number }
 
-/**
- * What the thread sends on the pool's channel: a reply, or rules its transforms demoted.
- * @internal
- */
-export type DispatchOut =
-  | TransformServiceReply
-  | { readonly kind: 'demoted'; readonly rules: readonly number[] }
 const port = parentPort
 if (port === null) throw new TypeError('The transform service must run in a worker thread')
 const init = workerData as ServiceThreadInit
@@ -103,6 +98,12 @@ for (const stream of [process.stdout, process.stderr]) {
 const attached: { readonly port: MessagePort; readonly signal: Int32Array }[] = []
 /** The pool's channel, once attached: where this thread's demotions go. */
 let dispatch: MessagePort | undefined
+/** Rules demoted before the pool's channel was attached (the first thread's walk starts first). */
+const demotedEarly: number[] = []
+function tellDemoted(rules: readonly number[]): void {
+  const out: DispatchOut = { kind: 'demoted', rules }
+  dispatch?.postMessage(out)
+}
 // A waiter that blocks its own event loop (an inline worker, the coordinator's loaders) can't hear
 // this thread exit, so the thread says it lives: a counter in each channel's shared integers, bumped
 // by a timer while idle and at every step and request. A transformer call holds the thread (and the
@@ -140,8 +141,8 @@ try {
     ...(coverage === undefined ? {} : { coverage }),
     ...(init.prefetch === false ? { prefetch: false } : {}),
     onDemote(rule) {
-      const out: DispatchOut = { kind: 'demoted', rules: [rule] }
-      dispatch?.postMessage(out)
+      if (dispatch === undefined) demotedEarly.push(rule)
+      else tellDemoted([rule])
     },
   })
 } catch (error) {
@@ -184,10 +185,14 @@ const gone = (error: unknown): TransformServiceReply => ({
   reason: `the transform service failed (${error instanceof Error ? error.message : String(error)})`,
 })
 
-function answer(to: MessagePort, signal: Int32Array, request: TransformServiceRequest): void {
+function answer(
+  signal: Int32Array,
+  request: TransformServiceRequest,
+  post: (reply: TransformServiceReply) => void,
+): void {
   beat()
   const send = (reply: TransformServiceReply): void => {
-    to.postMessage(reply)
+    post(reply)
     signalReply(signal)
   }
   let result: ReturnType<typeof running.serve>
@@ -212,15 +217,36 @@ port.on('message', (message: ServiceThreadIn) => {
     case 'attach': {
       const { port: channel, signal } = message
       attached.push({ port: channel, signal })
-      if (message.dispatch === true) dispatch = channel
       signalBeat(signal)
-      channel.on('message', (request: PoolMessage) => {
-        if (request.kind === 'demote') {
-          running.demote(request.rules)
-          return
+      if (message.dispatch !== true) {
+        channel.on('message', (request: TransformServiceRequest) => {
+          answer(signal, request, (reply) => channel.postMessage(reply))
+          schedule()
+        })
+        return
+      }
+      dispatch = channel
+      if (demotedEarly.length > 0) tellDemoted(demotedEarly.splice(0))
+      channel.on('message', (sent: PoolMessage) => {
+        switch (sent.kind) {
+          case 'demote':
+            running.demote(sent.rules)
+            return
+          case 'forget':
+            answer(
+              signal,
+              { kind: 'forget', service: running.fingerprint, paths: sent.paths },
+              () => {},
+            )
+            return
+          case 'request':
+            answer(signal, sent.request, (reply) => {
+              const out: DispatchOut = { kind: 'reply', id: sent.id, reply }
+              channel.postMessage(out)
+            })
+            schedule()
+            return
         }
-        answer(channel, signal, request)
-        schedule()
       })
       return
     }

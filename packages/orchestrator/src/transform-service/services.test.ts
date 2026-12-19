@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
+import { Worker } from 'node:worker_threads'
 import { createPortClient } from '@provino/rpc'
 import type { SerializedLoaderConfig } from '@provino/types'
 import { afterAll, describe, expect, it } from 'provino'
@@ -117,6 +118,31 @@ module.exports = { process: (source, file) => {
   return { code: source }
 } }
 `
+
+// In a service thread: notes each file it is called for and writes a stack formatter (which
+// demotes its rule); its first call waits until the test writes `release-d`.
+const DEMOTING = `
+const fs = require('node:fs')
+const path = require('node:path')
+const { isMainThread } = require('node:worker_threads')
+const marks = path.join(__dirname, 'marks')
+let first = true
+module.exports = { process: (source, file) => {
+  if (!isMainThread) {
+    fs.writeFileSync(path.join(marks, 'called-' + path.basename(file)), '')
+    const pause = new Int32Array(new SharedArrayBuffer(4))
+    while (first && !fs.existsSync(path.join(__dirname, 'release-d'))) Atomics.wait(pause, 0, 0, 5)
+    first = false
+    Error.prepareStackTrace = (error) => String(error)
+  }
+  return { code: source }
+} }
+`
+
+/** Waits, in 10 ms steps up to 30 s, until `done` holds. */
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 3000 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10))
+}
 
 const entry = import.meta.resolve('@provino/orchestrator/transform-service')
 
@@ -359,6 +385,116 @@ describe('the transform services', () => {
       const [report] = await services.report()
       expect(report?.threads).toBe(2)
       expect(report?.transforms).toBe(3)
+    } finally {
+      await services.close()
+    }
+  })
+
+  it('a rule the first thread demotes before the pool attaches reaches a thread started later', async () => {
+    const root = writeTree({
+      'demoting.cjs': DEMOTING,
+      'blocking.cjs': BLOCKING,
+      'marks/.keep': '',
+      'd0.js': 'module.exports = 0\n',
+    })
+    const base = specOf(root, 'demoting.cjs', [join(root, 'd0.js')])
+    const transform = base.config.transform
+    if (transform === undefined) throw new Error('no transform')
+    const rule = (pattern: string, module: string) => ({
+      pattern,
+      transformer: { module: join(root, module), export: 'default' },
+      options: {},
+    })
+    const spec: ServiceSpec = {
+      ...base,
+      config: {
+        ...base.config,
+        transform: {
+          ...transform,
+          rules: [rule('/d[^/]*\\.js$', 'demoting.cjs'), rule('/b[^/]*\\.js$', 'blocking.cjs')],
+        },
+      },
+    }
+    // The first thread's walk is inside `d0.js` while the coordinator attaches the pool's channel.
+    const services = await startTransformServices([spec], {
+      entry,
+      stderr: process.stderr,
+      onWarning: () => {},
+      maxWorkers: 6,
+    })
+    try {
+      const service = services.channels()?.services[0]?.service
+      if (service === undefined) throw new Error('no service')
+      writeFileSync(join(root, 'release-d'), '')
+      const marks = (): string[] => readdirSync(join(root, 'marks'))
+      await until(() => marks().includes('called-d0.js'))
+      const ask = (name: string) =>
+        services.serve({
+          kind: 'transform',
+          service,
+          filename: join(root, name),
+          source: 'module.exports = 1\n',
+          instrument: false,
+          key: null,
+          mode: 'sync',
+        })
+      // Two blocking files hold the first thread; `d1.js` waits and starts a second thread.
+      const held = [ask('b1.js'), ask('b2.js')]
+      await until(() => marks().includes('started-b1.js'))
+      expect(await ask('d1.js')).toEqual({ kind: 'run-here' })
+      // The second thread knew the rule was demoted: it never called the transformer.
+      expect(marks().filter((name) => name.startsWith('called-'))).toEqual(['called-d0.js'])
+      writeFileSync(join(root, 'release'), '')
+      await Promise.all(held)
+      const [report] = await services.report()
+      expect(report?.threads).toBe(2)
+    } finally {
+      await services.close()
+    }
+  })
+
+  it("a thread the pool adds is unref'd as it is spawned, the first only once it is ready", async () => {
+    const root = writeTree({ 'blocking.cjs': BLOCKING, 'marks/.keep': '' })
+    const unrefAtSpawn: boolean[] = []
+    const services = await startTransformServices([specOf(root, 'blocking.cjs', [])], {
+      entry,
+      stderr: process.stderr,
+      onWarning: () => {},
+      maxWorkers: 6,
+      createWorker(url, options) {
+        const worker = new Worker(url, options)
+        let unrefd = false
+        const unref = worker.unref.bind(worker)
+        worker.unref = () => {
+          unrefd = true
+          unref()
+        }
+        const index = unrefAtSpawn.push(false) - 1
+        // Read once the spawning code has run to its end, before any message from the thread.
+        queueMicrotask(() => {
+          unrefAtSpawn[index] = unrefd
+        })
+        return worker
+      },
+    })
+    try {
+      const service = services.channels()?.services[0]?.service
+      if (service === undefined) throw new Error('no service')
+      const replies = ['a', 'b', 'c'].map((name) =>
+        services.serve({
+          kind: 'transform',
+          service,
+          filename: join(root, `${name}.test.js`),
+          source: `module.exports = '${name}'\n`,
+          instrument: false,
+          key: null,
+          mode: 'sync',
+        }),
+      )
+      await Promise.resolve()
+      expect(unrefAtSpawn).toEqual([false, true])
+      writeFileSync(join(root, 'release'), '')
+      await Promise.all(replies)
     } finally {
       await services.close()
     }

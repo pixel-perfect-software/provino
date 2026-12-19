@@ -38,8 +38,8 @@ export interface HostServiceOptions {
   /** Where import lists are kept, as for `createJestHost`; none, nothing is kept. */
   readonly cacheDir?: string | false
   /**
-   * Called when a transform demotes a rule (by its index), so the other services of the same setup
-   * can demote it too.
+   * Called when a transform demotes a rule (by its index), so other threads of the same setup can
+   * demote it too.
    */
   readonly onDemote?: (rule: number) => void
 }
@@ -73,7 +73,7 @@ export interface HostService {
     request: TransformServiceRequest,
   ): TransformServiceReply | Promise<TransformServiceReply> | null
   /**
-   * Demotes rules by their index, as another service of the same setup did: every later request
+   * Demotes rules by their index, as another thread of the same setup did: every later request
    * for one is answered `run-here`.
    */
   demote(rules: readonly number[]): void

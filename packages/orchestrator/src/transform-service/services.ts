@@ -1,5 +1,5 @@
 // The transform services of a run (D305): a pool of threads in this process per distinct transform
-// setup (D314: one to start, more while requests queue, `pool.ts`), each thread loading the
+// setup (D314: one to start, more while transforms queue, `pool.ts`), each thread loading the
 // project's transformers once and transforming for every worker. This file starts them, gives each
 // worker its channels (a port and a shared integer to the setup's first thread for a thread or the
 // inline worker, a routed pipe through the pool for a fork), tells the run when one stops, and ends
@@ -8,13 +8,18 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
-import { MessageChannel as ChannelPair, type MessagePort, Worker } from 'node:worker_threads'
+import {
+  MessageChannel as ChannelPair,
+  type MessagePort,
+  Worker,
+  type WorkerOptions,
+} from 'node:worker_threads'
 import {
   describeProjectTransformSetup,
   envDigest,
   type ProjectTransformClient,
 } from '@provino/loader'
-import { createPortClient, newSignal, routeByService, signalGone } from '@provino/rpc'
+import { createPortClient, newSignal, routeByService, signalGone, unavailable } from '@provino/rpc'
 import type {
   SerializedLoaderConfig,
   TransformServiceClient,
@@ -25,6 +30,7 @@ import type { TransformChannelSource, TransformWorkerChannels } from '../transpo
 import { routeTransformPipe } from './pipe-router.ts'
 import {
   createServicePool,
+  type DispatchOut,
   type PoolThread,
   type PoolThreadEvents,
   poolCapFor,
@@ -32,7 +38,6 @@ import {
 } from './pool.ts'
 import type { ServiceSpec } from './specs.ts'
 import type {
-  DispatchOut,
   ServiceThreadIn,
   ServiceThreadInit,
   ServiceThreadOut,
@@ -61,6 +66,8 @@ export interface TransformServicesOptions {
    * one thread per setup.
    */
   readonly maxWorkers?: number
+  /** Makes a thread's `Worker`, for a test that watches it; default `new Worker`. */
+  readonly createWorker?: (entry: URL, options: WorkerOptions) => Worker
 }
 
 /**
@@ -161,7 +168,6 @@ function hostedDirWithoutCache(): string {
   return processHostedDir
 }
 
-const unavailable = (reason: string): TransformServiceReply => ({ kind: 'unavailable', reason })
 const NO_STATS: ServiceThreadStats = { loads: 0, transforms: 0, prefetched: 0, onDemand: 0 }
 
 interface ThreadHandlers {
@@ -179,8 +185,8 @@ function spawnThread(
   env: Readonly<Record<string, string | undefined>>,
   on: ThreadHandlers,
 ): ServiceThread {
-  const { entry } = owner.options
-  const worker = new Worker(typeof entry === 'string' ? new URL(entry) : entry, {
+  const { entry, createWorker = (url, options) => new Worker(url, options) } = owner.options
+  const worker = createWorker(typeof entry === 'string' ? new URL(entry) : entry, {
     workerData: init,
     env: { ...env },
   })
@@ -220,25 +226,33 @@ function spawnThread(
 }
 
 /**
- * The pool's channel to one thread: requests and demotions out, replies and demotions back, in
- * order on one port.
+ * A new channel to `thread`: the thread gets one end, the caller the other (`unref`'d: a port that
+ * is waited on with `Atomics` or read at will never holds the process). With `dispatch` it is the
+ * pool's channel, whose replies and demotions go to those events.
  */
-function dispatchChannel(
-  signals: Set<Int32Array>,
+function attachChannel(
   thread: ServiceThread,
-  events: PoolThreadEvents,
-): PoolThread {
+  signals: Set<Int32Array>,
+  dispatch?: PoolThreadEvents,
+): { readonly port: MessagePort; readonly signal: Int32Array } {
   const { port1, port2 } = new ChannelPair()
   const signal = newSignal()
   signals.add(signal)
-  const attach: ServiceThreadIn = { kind: 'attach', port: port1, signal, dispatch: true }
+  const attach: ServiceThreadIn = {
+    kind: 'attach',
+    port: port1,
+    signal,
+    ...(dispatch === undefined ? {} : { dispatch: true }),
+  }
   thread.worker.postMessage(attach, [port1])
-  port2.on('message', (out: DispatchOut) => {
-    if (out.kind === 'demoted') events.demoted(out.rules)
-    else events.reply(out)
-  })
+  if (dispatch !== undefined) {
+    port2.on('message', (out: DispatchOut) => {
+      if (out.kind === 'demoted') dispatch.demoted(out.rules)
+      else dispatch.reply(out.id, out.reply)
+    })
+  }
   port2.unref()
-  return { send: (message) => port2.postMessage(message) }
+  return { port: port2, signal }
 }
 
 function startOne(
@@ -288,28 +302,26 @@ function startOne(
       ready(fingerprint) {
         const signals = new Set<Int32Array>()
         const threads: ServiceThread[] = [primary]
-        let first = true
+        const toPool = (thread: ServiceThread, events: PoolThreadEvents): PoolThread => {
+          const { port } = attachChannel(thread, signals, events)
+          return { send: (message) => port.postMessage(message) }
+        }
         const pool = createServicePool({
           cap,
+          // The first thread is ready now: its `ready` is what started the pool.
+          first: (events) => toPool(primary, events),
           start(events) {
-            if (first) {
-              // The first thread is ready now: its `ready` is what started the pool.
-              first = false
-              const channel = dispatchChannel(signals, primary, events)
-              events.ready()
-              return channel
-            }
             const thread = spawnThread(owner, extra, env, {
-              ready() {
-                thread.worker.unref()
-                events.ready()
-              },
+              ready: () => events.ready(),
               none: () => stop('another thread of the setup found no transform rules'),
               stopped: stop,
               hears,
             })
+            // Never held for its load: a thread still loading when the run ends must not keep the
+            // process alive.
+            thread.worker.unref()
             threads.push(thread)
-            return dispatchChannel(signals, thread, events)
+            return toPool(thread, events)
           },
         })
         running = {
@@ -401,22 +413,14 @@ export async function startTransformServices(
   const live = (): Running[] => [...services.values()].filter((running) => !running.stopped)
   let nextStatsId = 0
 
-  /**
-   * A new channel to `running`: the thread gets one end, the caller the other (`unref`'d: a port
-   * that is waited on with `Atomics` or read at will never holds the process).
-   */
+  /** A new channel to the first thread of `running`. */
   function openChannel(running: Running): {
     readonly port: MessagePort
     readonly signal: Int32Array
   } {
-    const { port1, port2 } = new ChannelPair()
-    const signal = newSignal()
-    running.signals.add(signal)
-    if (running.stopped) signalGone(signal)
-    const message: ServiceThreadIn = { kind: 'attach', port: port1, signal }
-    running.primary.worker.postMessage(message, [port1])
-    port2.unref()
-    return { port: port2, signal }
+    const channel = attachChannel(running.primary, running.signals)
+    if (running.stopped) signalGone(channel.signal)
+    return channel
   }
 
   const noCacheDir = temp
@@ -448,7 +452,7 @@ export async function startTransformServices(
     routePipe(stream: Duplex): () => void {
       return routeTransformPipe({
         stream,
-        endpoint: (service) => (services.has(service) ? { serve } : undefined),
+        endpoint: (service) => services.get(service)?.pool,
       })
     },
     serve,
@@ -468,7 +472,7 @@ export async function startTransformServices(
     },
     forget(paths) {
       for (const running of live()) {
-        running.pool.serve({ kind: 'forget', service: running.fingerprint, paths })
+        running.pool.forget(paths)
       }
     },
     async ensure(wanted) {
