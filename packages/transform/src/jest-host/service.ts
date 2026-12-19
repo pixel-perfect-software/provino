@@ -7,7 +7,6 @@
 // it is there. A rule whose transformer writes `Error.prepareStackTrace` while it transforms is
 // demoted: in Jest that formatter reaches the file's errors, which only a transformer run in the
 // worker's own realm reproduces, so every request for the rule is answered `run-here`.
-import { performance } from 'node:perf_hooks'
 import type {
   JestTransformer,
   SerializedTransformConfig,
@@ -169,19 +168,6 @@ export async function createHostService(
     return true
   }
 
-  /**
-   * `reply` with the time the service spent since `started` (to 0.01 ms), for the worker to tell
-   * its wait. The field goes onto the reply in place; `ready` and `unavailable` carry none.
-   */
-  function withWork(
-    reply: TransformServiceReply | Promise<TransformServiceReply>,
-    started: number,
-  ): TransformServiceReply | Promise<TransformServiceReply> {
-    if (reply instanceof Promise) return reply.then((settled) => withWork(settled, started))
-    if (reply.kind === 'ready' || reply.kind === 'unavailable') return reply
-    return Object.assign(reply, { workMs: Math.round((performance.now() - started) * 100) / 100 })
-  }
-
   function key(request: Extract<TransformServiceRequest, { kind: 'key' }>) {
     const index = ruleOf(request.filename)
     if (typeof index !== 'number') return index
@@ -266,14 +252,8 @@ export async function createHostService(
           return null
         case 'key':
         case 'transform': {
-          const started = performance.now()
-          const reply =
-            failed !== undefined && !failed.ok
-              ? failure(failed.error)
-              : request.kind === 'key'
-                ? key(request)
-                : transform(request)
-          return withWork(reply, started)
+          if (failed !== undefined && !failed.ok) return failure(failed.error)
+          return request.kind === 'key' ? key(request) : transform(request)
         }
       }
     },

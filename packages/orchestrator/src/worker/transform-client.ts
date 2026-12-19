@@ -14,19 +14,7 @@ export interface TransformChannels {
   readonly client: TransformServiceClient
   /** Where the services put what they make when the project has no transform cache. */
   readonly hostedDir?: string
-  /**
-   * Set for a fork only: how long a rule's requests may wait on the service in all before the
-   * worker loads that rule's transformer itself. A thread or inline worker has none.
-   */
-  readonly queueBudgetMs?: number
 }
-
-/**
- * The wait a forked worker puts up with, summed per rule, before it transforms that rule's files
- * itself. A fork is a process of its own, so a second load of a transformer there is safe; a thread
- * is not (a native transformer can crash when a second thread loads it after the first exited).
- */
-const FORK_QUEUE_BUDGET_MS = 100
 
 /**
  * The client for what the transport handed `main`: `undefined` when it handed none (no service runs,
@@ -43,11 +31,7 @@ export function transformChannelsFrom(channels: unknown): TransformChannels | un
   }
   const hosted = typeof given.hostedDir === 'string' ? { hostedDir: given.hostedDir } : {}
   if (typeof given.fd === 'number') {
-    return {
-      client: createPipeClient({ fd: given.fd }),
-      queueBudgetMs: FORK_QUEUE_BUDGET_MS,
-      ...hosted,
-    }
+    return { client: createPipeClient({ fd: given.fd }), ...hosted }
   }
   if (!Array.isArray(given.services)) return undefined
   const clients = new Map<string, TransformServiceClient>()
