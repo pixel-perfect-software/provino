@@ -569,6 +569,8 @@ Don't use it with `provino/globals`, which types the Jest dialect's globals: the
 
 `provino run --watch` (or `provino --watch`) runs every file, then reruns the files a change reaches. A change to the root `package.json`, a lockfile, a `tsconfig`, a setup file or the config file reruns every file; `--watchAll` reruns every file on any change. A change to the config file loads it again and says so on stderr. If it no longer loads, the error is shown and the last good config keeps running.
 
+At 1.0, a rerun on a large project starts later after a save than Provino's target of 150 ms from the save to the first test file starting; making it faster is planned after 1.0.
+
 On a terminal, keys control the session:
 
 | Key | What it does |

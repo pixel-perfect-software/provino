@@ -239,6 +239,8 @@ On POSIX systems a write to a terminal is synchronous: the run waits until the t
 
 The footer is erased and the cursor shown again when the run ends, when a signal ends it and when the process exits.
 
+At 1.0, the live view costs a little more time and CPU on a large run than Provino's target of 2% over the plain `agent` reporter; reducing it is planned after 1.0. Naming a plain reporter (`--reporter default`) prints its text instead of the live view.
+
 ## The HTML report
 
 `--reporters html` (or `reporters: ['html']`) under `provino jest`, and `--reporter html` under `provino run`, write one file when the run ends. It holds the whole run. The page's location and `outputFile` option are stable; its markup, embedded data and script are not promised and any release may change them, so do not parse it. It is not a server, and it fetches nothing: its content policy is `default-src 'none'`, and the page's own script runs only because its hash is in that policy. Open it from disk, attach it to a CI job or send it to a teammate.

@@ -17,14 +17,14 @@
 
 A Provino project has a `provino.config.ts` and tests that `import { describe, it, expect, fn } from 'provino'`. The matchers, mocks, module mocks, fake timers, snapshots and lazy variables are Provino's own, and nothing from Jest or Vitest is installed or loaded. That is the fast path: a worker starts with less to load, and Provino is built not to redo work for every test file. Already on Jest? `provino jest` runs the suite as it is, so it keeps running while you move it to native. [Why Provino →](wiki/why-provino.md) · [Provino-native projects →](wiki/native.md)
 
-<!-- capture: a real native run (a two-file project with a provino.config.ts and one snapshot), the final screen once the live footer is gone; taken with --reporter provino, since a pipe gets the default reporter -->
+<!-- capture: a real native run on a terminal (a two-file project with a provino.config.ts and one snapshot), the final screen once the live footer is gone -->
 ```console
 $ pnpm exec provino
-✅ src/checkout.test.ts · 1 test · 9ms
-✅ src/cart.test.ts · 3 tests · 11ms
+✅ src/checkout.test.ts · 1 test · 13ms
+✅ src/cart.test.ts · 3 tests · 14ms
 
-🎉 4 tests passed in 2 files · 115ms
-🐢 slowest: src/cart.test.ts 11ms · src/checkout.test.ts 9ms
+🎉 4 tests passed in 2 files · 140ms
+🐢 slowest: src/cart.test.ts 14ms · src/checkout.test.ts 13ms
 snapshots: 1 passed
 ```
 

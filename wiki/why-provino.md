@@ -34,7 +34,7 @@ Provino's go/no-go line, on the reference suites:
 
 Beside that line, each suite is also reported against a target of half of Jest's time warm and 80% cold. The target never decides the verdict.
 
-Cold runs (every cache emptied first) are reported for each suite and never decide the verdict. A cold run that fails or has no result still fails the check. At 1.0, a cold run (no cache, as in a fresh CI job) on some large React projects that use `babel-jest` or `@swc/jest` is slower than Jest; closing that gap is planned after 1.0.
+Cold runs (every cache emptied first) are reported for each suite and never decide the verdict. A cold run that fails or has no result still fails the check. At 1.0, a cold run (no cache, as in a fresh CI job) on some large React projects that use `babel-jest` or `@swc/jest` is slower than Jest; closing that gap is planned after 1.0. Two of Provino's own targets are not met at 1.0 either, and both are planned after it: in watch mode, a rerun on a large project starts later after a save than the target of 150 ms ([watch mode](native.md#watch-mode)), and the live view on a terminal costs a little more time and CPU than the target of 2% over the plain reporters ([a slow terminal](output.md#a-slow-terminal)).
 
 The line is judged by two full runs on a quiet machine, on different days, that reach the same verdict. Numbers from a developer's laptop in between are signals, not results.
 
