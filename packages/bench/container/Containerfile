@@ -6,8 +6,8 @@
 #   podman build -f packages/bench/container/Containerfile -t provino-bench .
 #
 # `container.test.ts` holds NODE_VERSION and PNPM_VERSION to mise.toml, and keeps npm out of the build.
-ARG NODE_VERSION=26.14.0
-ARG PNPM_VERSION=12.25.1
+ARG NODE_VERSION=26.15.0
+ARG PNPM_VERSION=12.29.0
 # Node 26 no longer ships Corepack, and the corpus installs every repository through `corepack <pm>@<v>`
 # (packages/harness/src/corpus/install.ts). It comes from its own GitHub release, held to this checksum
 # (the release asset's sha256); bump both together.
