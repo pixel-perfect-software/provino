@@ -1,5 +1,92 @@
 # @provino/orchestrator
 
+## 1.0.0-rc.0
+
+### Minor Changes
+
+- 8e66090: A bail checked after each test (the native policy's `bail`, and the Vitest dialect's) now stops the files that are running when the count is reached, not only the queued ones. Each running file is cancelled: its running test's body is given up and its signal aborted, and that test and every test left in the file end skipped with the new `skipReason: 'cancelled'` (a test that already failed keeps its failure, and no retry or repeat starts). Hooks, teardowns and callbacks still run. The file then ends as usual and is reported with what it ran, so the totals, the json report and the exit code agree. A test that loops synchronously can't hear the cancel and runs to its end. Jest's bail, checked after each file, is unchanged. A file that was about to start when the count was reached is not sent at all. New: `RunFileOptions.signal` in `@provino/core` (a file's cancel, from the moment `runFile` is called) and `Pool.cancelRunning(reason)` in `@provino/orchestrator`.
+- b167971: Add the `blob` reporter and `--merge-reports [dir]`. A run (each shard of a `--shard i/n` run) writes its whole result, and its raw coverage, to `blob-report/` with `--reporter blob` (`--reporters=blob` under `provino jest`; `--blob-dir` names another directory). `--merge-reports` runs no test: it plays the shards' blobs through the chosen reporters as one run, writes the merged coverage reports and checks the thresholds, and exits as one unsharded run would. It refuses a set that is missing a shard, mixes Provino versions or runs (each blob records the checkout's commit, a hash of the whole run's file list and, when set, `PROVINO_BLOB_RUN_ID`), or holds a cut-off or malformed file, and a merge with coverage off of blobs that hold coverage. `--shard`, `--timings`, `--update-timings` and `--watch` are refused beside `--merge-reports` under `provino run`, `provino jest` and `run()`. `RunInfo.shard` is now set on a sharded run (with `listHash`), so the `provino` reporter's status line on a sharded run now reads `… files · shard i/n`. The blob reporter and the merge are `@provino/reporters/blob`, loaded only when used. A coverage take handed to `RunCoverageHooks.onTake` now carries a V8 module's code only the first time the run saw it.
+- 347b726: `--coverage`, `--collectTests` and `--detectOpenHandles` now work with `--watch` and `--watchAll` under `provino jest` as in Jest 30.5.2: each run collects and reports its own coverage (with `--watch`, the changed files and what their tests import) or lists its tests without running them, and `--detectOpenHandles` runs the files in band and prints no handle report, as Jest does under watch. `--coverage` and `--detectOpenHandles` (and a config's `coverage.enabled`) work under `provino run --watch`: a run of every file reports every file the coverage `include` globs match, a rerun of the files a change reached reports and checks its thresholds against the files its tests loaded, and each run prints the handles it left open.
+
+### Patch Changes
+
+- d6f000d: A project's Jest transformers now load once a run, in a thread of the coordinator that transforms for every worker and reads ahead in the order the files will run, instead of once in every worker. A service that stops makes the workers transform on their own, with one warning line.
+- f447b25: Under `provino jest`, a project's own `testEnvironment` (a path under the root, in the config or in a `@jest-environment` docblock) is now loaded through the project's transform, as Jest loads it: the environment and the project files it requires may use TypeScript, Flow or JSX that only the transform handles. Before, it was imported as it is, so an environment that required such a file failed every test file of the project with a SyntaxError, even files whose docblock picked another environment. An environment from `node_modules`, or one written as an `.mjs` file, still loads as it is, so its stack frames are its own lines. Under `coverageProvider: 'v8'`, what the environment runs of a project file counts for no test, as under Jest. An environment's `prepare` gets a second argument, `EnvironmentPrepareContext`, whose `importProjectModule` does this.
+- 088dffb: A Jest environment class (`jest-environment-jsdom`, `jest-fixed-jsdom`, a project's own) now runs a test file only in a vm context of its own, as Jest runs it, which is how `provino jest` runs every file. A `provino.config` with `dialect: 'jest'` that sets `isolation` to `none` or `registry` can no longer put one on the worker's global: a file with any `@jest-environment` docblock (`node` included, which resolves to `jest-environment-node`'s class) fails with `ORCH_BAD_ENVIRONMENT`, naming the file, the environment and the tier, and a project that names one at those tiers is refused when its config loads (`CONFIG_UNSUPPORTED`). A `runner: 'jest-light-runner'` project now ignores a `@jest-environment` docblock, as that runner does, so the file runs in the worker's Node global. `provino jest` on Jest's own runner, and native and Vitest projects, run as before.
+  
+  `@provino/env-shared` drops the `populateGlobal` options and the helpers only the removed Jest adapter path used (`selfReferences`, `selfReferenceAccessors`, `nodeInternalKeys`, `ownKeysOnly`, `replaceableAccessors`, `keepStatics`, `callerFileName`, `linkWindowImpl`, `linkWindowIdentity`).
+- c38ab86: `provino jest` follows a project's `haste.defaultPlatform` and `haste.platforms` as Jest does: a specifier without an extension tries every module file extension with the default platform (`Button.ios.ts`), then with `native` when `platforms` lists it, then the plain file. A React Native preset's shim that re-exports its platform file (`Platform.js` requiring `./Platform`) now reaches `Platform.ios.js` instead of itself, and a package under `node_modules` that the transform takes follows the same order. A project without platforms resolves as before.
+- e6d8b83: `provino jest` now honours a Jest config's `runner: 'jest-light-runner'` (and `'jest-light-runner/child-process'`): each test file is imported with Node's own `import()`, as that runner does, so packages resolve with Node's conditions and interop, a package's `"type"` decides its module format, an ES-only package with top-level await loads, test titles built from a function's source keep its text, and no test or hook times out, not even one given its own timeout (the global `jest` has no `setTimeout` there, as in that runner). Setup files run once per worker, a setup file whose default export is a function has it called, hooks a setup file registers are dropped, a snapshot serializer a setup file adds applies to every test file, and a setup file that throws fails its test file while the next file sets the worker up again, as that runner does; a watch run starts such a project's workers fresh (with `--detectOpenHandles` too; with `-i` the files run in Provino's own process, as that runner runs them in Jest's), and the shared-state warning of isolation `none` stays quiet for it. Any other custom `runner` now fails with an error that names it, for a project that runs (one left out by `--selectProjects` or `--ignoreProjects` is not checked, and `--listTests` lists its files), instead of being ignored, and the Jest config keys Provino reads but does not apply yet (`automock`, `resetModules`, `unmockedModulePathPatterns`, `errorOnDeprecated`, `sandboxInjectedGlobals`, `runtime`, a non-circus `testRunner`) now warn when a project sets them.
+- 0414817: `provino jest` runs a `runner: 'jest-light-runner'` project closer to that runner. A test file's `process` is the worker's own, so an environment variable a test sets (an empty `FORCE_COLOR`) reaches Node's own colour detection. A `test.todo` runs as an empty test, with the `beforeEach` and `afterEach` hooks around it, and is reported passed. A `describe.skip` is one skipped result named after the describe, in `--json` and in the totals, however many tests it holds. And a test's console output and stream writes go straight to the process's stdout and stderr, with no console block from the reporter. Projects on Jest's own runner, and native and Vitest projects, are unchanged.
+- dda2d14: Under `provino jest`, a project's own stack walk meets none of Provino's frames below its code, as it meets none of Jest's once it drops `node_modules/jest*`: a dev warning that appends the first frame it keeps ("called from …") no longer names a frame of the runner. That holds for a Provino installed from the registry, linked or vendored. The worker's `Error.stackTraceLimit` is 100, as Jest's is. Two new policy keys carry it, `ModulePolicy.stackRunnerFrames` and `OrchestratorPolicy.stackTraceLimit`; native and Vitest runs keep every frame and the process's own limit. An inline snapshot written through a custom matcher still lands where Jest writes it.
+- 60ccaed: Under `provino jest`, a snapshot of a test whose name holds a line break (`\n`, `\r\n` or `\r`, from a template literal, a `test.each` row or a hint) has the key Jest 30 writes, with each break escaped, so a `.snap` written by Jest is read as Jest reads it. Before, the key held the break as it was: every such snapshot in a Jest `.snap` was reported obsolete, and the test wrote a new one, or failed with "New snapshot was not written" under `--ci`. Reading a stored key back to its test's name, which decides whether a skipped test's snapshots are obsolete, is now Jest's too. A new policy key, `SnapshotPolicy.keyToTestName`, carries that reading beside `key`; native and Vitest `.snap` keys are unchanged.
+- b34eee9: Under `provino jest`, the first line of an error's stack is `<name>: <message>`, as Jest writes it: `new Error('').stack` starts `Error: ` (it was `Error`), an error whose `name` was emptied reads `Error: <message>`, and Node's own coded errors no longer carry `[ERR_X]` after their name. A new policy key carries it, `ModulePolicy.stackHeader`; native and Vitest runs keep Node's header.
+- c334a43: Under `provino jest`, `jest.setTimeout(ms)` also writes `globalThis[Symbol.for('TEST_TIMEOUT_SYMBOL')]`, and each file's global carries jest-circus's state object under its own `JEST_STATE_SYMBOL` with `testTimeout` from the config, as Jest does. A library that reads the timeout from there (a property-testing integration) finds it instead of warning and keeping the default.
+- 1ed4b05: `provino jest` sets `process.env.JEST_WORKER_ID` in every test file, as Jest does: `'1'` for a run in band, and for a pool the worker's number from 1 to the worker count, kept while the worker lives and taken again by the worker that replaces it. A project that detects a Jest host by this variable (a React Native styling library warns without it) no longer sees a missing one. `provino run` and the Vitest dialect set nothing.
+- d941885: An assertion that lands after its test has ended (an unawaited `.resolves`/`.rejects` that settles later, or an assertion in a timer or callback the test left behind) now counts in the test running when it lands under `provino jest` and the Vitest dialect, as Jest 30.5.2 and Vitest 5.0.5 count it: that test's passing count, a failure held back for it (`expect.soft`, a matcher's `dontThrow()`), and `expect.assertions(n)`/`expect.hasAssertions()` called then all apply to it, and so does an assertion from a timer a `beforeAll`, a describe body or the module scope left. One that lands between tests reaches the next test to end under `provino jest`. With several concurrent tests running it stays in its own test, so concurrent tests never count each other's. A test's `onTestFinished` and `onTestFailed` callbacks are still its own: a soft failure there fails it. A native project keeps such an assertion out of every count. New: `ExpectPolicy.lateAssertionCounts` (`'drop' | 'running-test'`) in `@provino/types`; `Runtime.onAttemptEnd` in `@provino/core`; `StateSource.begin`, `end` and `live` and the `AttemptRun` type in `@provino/expect`.
+- f6b6be1: `provino jest` runs Jest's legacy fake timers. `legacyFakeTimers: true`, in the `fakeTimers` config (with or without `enableGlobally`) or in `jest.useFakeTimers({ legacyFakeTimers: true })`, installs Jest 30.5's legacy implementation: the timer functions are mock functions, `jest.runAllImmediates` runs the immediates, and the members legacy timers lack throw Jest's errors. With `resetMocks`, legacy timers enabled for every test are installed again after each reset, as Jest does, and `jest.setTimerTickMode` under them throws Jest's TypeError whatever it is given. The implementation loads only when a project asks for it. A file transformed while fake timers are installed no longer schedules a timer on them.
+- e9f7148: A Node immediate a `provino jest` file leaves pending now runs after its environment's teardown, as in Jest, instead of before it. The unused `perFileModules` field of the environment teardown report is gone.
+- 7d72050: A config's `execArgv` no longer stops a threads run when Provino itself was started with a V8 flag (`node --max-old-space-size=4096 …`). A worker thread refuses V8 and process-wide flags in an explicit list, and the list a thread is given starts with the coordinator's own flags; those the thread refuses are now left out of it, with a value written as the next token (`--title provino`), since they already apply to every thread of the process. A V8 flag in the config's own `execArgv` still fails the thread's start.
+- Updated dependencies [c3a230c]
+- Updated dependencies [8495983]
+- Updated dependencies [542f3f4]
+- Updated dependencies [2158688]
+- Updated dependencies [d6f000d]
+- Updated dependencies [d6f000d]
+- Updated dependencies [8e66090]
+- Updated dependencies [2928bc3]
+- Updated dependencies [4f3139c]
+- Updated dependencies [b167971]
+- Updated dependencies [f447b25]
+- Updated dependencies [f27aa18]
+- Updated dependencies [28f6ca2]
+- Updated dependencies [017bf4a]
+- Updated dependencies [525ed98]
+- Updated dependencies [088dffb]
+- Updated dependencies [c38ab86]
+- Updated dependencies [e6d8b83]
+- Updated dependencies [0414817]
+- Updated dependencies [dda2d14]
+- Updated dependencies [60ccaed]
+- Updated dependencies [84a4a4a]
+- Updated dependencies [b34eee9]
+- Updated dependencies [c334a43]
+- Updated dependencies [1ed4b05]
+- Updated dependencies [d642848]
+- Updated dependencies [d941885]
+- Updated dependencies [f6b6be1]
+- Updated dependencies [40e2b69]
+- Updated dependencies [79e68c8]
+- Updated dependencies [be61d22]
+- Updated dependencies [2e1736b]
+- Updated dependencies [d4b4cc2]
+- Updated dependencies [d4b4cc2]
+- Updated dependencies [111164d]
+- Updated dependencies [0104a9b]
+- Updated dependencies [e9f7148]
+- Updated dependencies [efa4b06]
+- Updated dependencies [5ff51fb]
+- Updated dependencies [7869515]
+- Updated dependencies [c5cebc5]
+- Updated dependencies [6890dab]
+- Updated dependencies [d6f000d]
+- Updated dependencies [3711e5d]
+- Updated dependencies [845fc0f]
+- Updated dependencies [a06ba3c]
+- Updated dependencies [e07ddb8]
+  - @provino/config@1.0.0-rc.0
+  - @provino/types@1.0.0-rc.0
+  - @provino/lazy@1.0.0-rc.0
+  - @provino/core@1.0.0-rc.0
+  - @provino/policy@1.0.0-rc.0
+  - @provino/loader@1.0.0-rc.0
+  - @provino/coverage@1.0.0-rc.0
+  - @provino/expect@1.0.0-rc.0
+  - @provino/snapshot@1.0.0-rc.0
+  - @provino/timers@1.0.0-rc.0
+  - @provino/mock@1.0.0-rc.0
+  - @provino/rpc@1.0.0-rc.0
+
 ## 0.1.0
 
 ### Minor Changes

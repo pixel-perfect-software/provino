@@ -1,5 +1,137 @@
 # @provino/dialect-vitest
 
+## 1.0.0-rc.0
+
+### Minor Changes
+
+- 8495983: Settle the reporters, `run()` options and `provino run` flags ahead of 1.0 (D235). Breaking for 0.x users, each with its migration:
+  
+  - The `json` reporter name is gone from `provino run` and `run()`, which refuse it with a usage error naming the one to use: write `normalized-json` (`--reporter normalized-json`, `['normalized-json', { outputFile }]`). `provino jest --json` is unchanged.
+  - `jsonReporter` is removed from `provino/reporters`: use `normalizedJsonReporter`.
+  - `colour` is `color` everywhere it is an option or a field: `DetectOptions.color`, `OutputEnvironment.color`, `TextReporterOptions.color` and `RunRequest.color`; rename the key.
+  - The `Style` alias is removed: use `TextStyle` (now exported from `provino/reporters`).
+  - The `DefaultReporterOptions` alias is removed: use `TextReporterOptions`.
+  - The env-var map type `Environment` of `provino/reporters` is renamed `EnvVars`; rename the import.
+  - `junitReporter` and `normalizedJsonReporter` of `provino/reporters` no longer take `now`, and `normalizedJsonReporter` no longer takes `env`, `ci` or `unhandledErrors`: drop them; the reporters read the clock, the machine and `CI` themselves.
+  - The built-in reporters of `provino/reporters` no longer take `report` (the policy slice) or the Jest-text hooks (`consoleTrace`, `failureText`, `fileNotes`, `snapshotSummary`, `closingLine`, `failureSummaryThreshold`, `seed`, `snapshotsAlways`, `summary`, `verbose`, `verboseRun`): drop them; the reporters use the neutral `report` slice.
+  - `RunOptions.views` is removed from `run()`: name `['provino', { tree: true, map: true }]` in `reporters` (`--tree` and `--map` on the command line are unchanged).
+  - `RunOptions.stdout` is a `NodeJS.WritableStream`, as `stderr` is: pass a stream, such as `process.stdout` or a `Writable`.
+  
+  Added, not breaking: `provino run` takes `--reporters` as `--reporter`, and `--updateTimings`, `--mergeReports` and `--blobDir` as the kebab-case flags.
+
+### Patch Changes
+
+- e6d8b83: `provino jest` now honours a Jest config's `runner: 'jest-light-runner'` (and `'jest-light-runner/child-process'`): each test file is imported with Node's own `import()`, as that runner does, so packages resolve with Node's conditions and interop, a package's `"type"` decides its module format, an ES-only package with top-level await loads, test titles built from a function's source keep its text, and no test or hook times out, not even one given its own timeout (the global `jest` has no `setTimeout` there, as in that runner). Setup files run once per worker, a setup file whose default export is a function has it called, hooks a setup file registers are dropped, a snapshot serializer a setup file adds applies to every test file, and a setup file that throws fails its test file while the next file sets the worker up again, as that runner does; a watch run starts such a project's workers fresh (with `--detectOpenHandles` too; with `-i` the files run in Provino's own process, as that runner runs them in Jest's), and the shared-state warning of isolation `none` stays quiet for it. Any other custom `runner` now fails with an error that names it, for a project that runs (one left out by `--selectProjects` or `--ignoreProjects` is not checked, and `--listTests` lists its files), instead of being ignored, and the Jest config keys Provino reads but does not apply yet (`automock`, `resetModules`, `unmockedModulePathPatterns`, `errorOnDeprecated`, `sandboxInjectedGlobals`, `runtime`, a non-circus `testRunner`) now warn when a project sets them.
+- 0414817: `provino jest` runs a `runner: 'jest-light-runner'` project closer to that runner. A test file's `process` is the worker's own, so an environment variable a test sets (an empty `FORCE_COLOR`) reaches Node's own colour detection. A `test.todo` runs as an empty test, with the `beforeEach` and `afterEach` hooks around it, and is reported passed. A `describe.skip` is one skipped result named after the describe, in `--json` and in the totals, however many tests it holds. And a test's console output and stream writes go straight to the process's stdout and stderr, with no console block from the reporter. Projects on Jest's own runner, and native and Vitest projects, are unchanged.
+- dda2d14: Under `provino jest`, a project's own stack walk meets none of Provino's frames below its code, as it meets none of Jest's once it drops `node_modules/jest*`: a dev warning that appends the first frame it keeps ("called from …") no longer names a frame of the runner. That holds for a Provino installed from the registry, linked or vendored. The worker's `Error.stackTraceLimit` is 100, as Jest's is. Two new policy keys carry it, `ModulePolicy.stackRunnerFrames` and `OrchestratorPolicy.stackTraceLimit`; native and Vitest runs keep every frame and the process's own limit. An inline snapshot written through a custom matcher still lands where Jest writes it.
+- b34eee9: Under `provino jest`, the first line of an error's stack is `<name>: <message>`, as Jest writes it: `new Error('').stack` starts `Error: ` (it was `Error`), an error whose `name` was emptied reads `Error: <message>`, and Node's own coded errors no longer carry `[ERR_X]` after their name. A new policy key carries it, `ModulePolicy.stackHeader`; native and Vitest runs keep Node's header.
+- 1ed4b05: `provino jest` sets `process.env.JEST_WORKER_ID` in every test file, as Jest does: `'1'` for a run in band, and for a pool the worker's number from 1 to the worker count, kept while the worker lives and taken again by the worker that replaces it. A project that detects a Jest host by this variable (a React Native styling library warns without it) no longer sees a missing one. `provino run` and the Vitest dialect set nothing.
+- d941885: An assertion that lands after its test has ended (an unawaited `.resolves`/`.rejects` that settles later, or an assertion in a timer or callback the test left behind) now counts in the test running when it lands under `provino jest` and the Vitest dialect, as Jest 30.5.2 and Vitest 5.0.5 count it: that test's passing count, a failure held back for it (`expect.soft`, a matcher's `dontThrow()`), and `expect.assertions(n)`/`expect.hasAssertions()` called then all apply to it, and so does an assertion from a timer a `beforeAll`, a describe body or the module scope left. One that lands between tests reaches the next test to end under `provino jest`. With several concurrent tests running it stays in its own test, so concurrent tests never count each other's. A test's `onTestFinished` and `onTestFailed` callbacks are still its own: a soft failure there fails it. A native project keeps such an assertion out of every count. New: `ExpectPolicy.lateAssertionCounts` (`'drop' | 'running-test'`) in `@provino/types`; `Runtime.onAttemptEnd` in `@provino/core`; `StateSource.begin`, `end` and `live` and the `AttemptRun` type in `@provino/expect`.
+- f6b6be1: `provino jest` runs Jest's legacy fake timers. `legacyFakeTimers: true`, in the `fakeTimers` config (with or without `enableGlobally`) or in `jest.useFakeTimers({ legacyFakeTimers: true })`, installs Jest 30.5's legacy implementation: the timer functions are mock functions, `jest.runAllImmediates` runs the immediates, and the members legacy timers lack throw Jest's errors. With `resetMocks`, legacy timers enabled for every test are installed again after each reset, as Jest does, and `jest.setTimerTickMode` under them throws Jest's TypeError whatever it is given. The implementation loads only when a project asks for it. A file transformed while fake timers are installed no longer schedules a timer on them.
+- c1db1cb: `ModulePolicy.moduleRequire` makes a CommonJS module's `module.require` its own `require` ('own' for Jest and native projects, 'none' for Vitest), so a package that reads Node's timers through `module.require` no longer falls back to `MessageChannel` under `provino jest`.
+- efa4b06: `provino jest` runs each test file in a vm context of its own, as jest-environment-node does, so a test's `require('vm')` is Node's own and code a project runs through `vm.runInThisContext` reaches the worker's main context. There is no opt-out: no Jest config key or flag selects another tier, and a project on jest-light-runner still runs at isolation `none`. Native and Vitest projects run as before. The `vmThisContext` key is removed from the `provino/node` module policy, since nothing builds an outer context any more. A custom Jest environment with no `getVmContext` fails only its own file, with Jest's text.
+- 5ff51fb: `require.resolve` of a builtin answers the name as written (`fs` stays `fs`, `node:fs` stays `node:fs`), as Node and Jest do. Under `provino jest`, `require('module')` is a class extending Node's `Module` whose `createRequire` loads through the test file's module registry (a module it loads is the one the file's own `require` gives, and a mock applies through it), and `require.resolve.paths` answers as Jest's does: `null` for a builtin, the file's directory for a relative name, else each directory up from the file's with each of `moduleDirectories`. A new `ModulePolicy.moduleBuiltin` key selects the class; native and Vitest projects keep Node's own `module`.
+- Updated dependencies [75d2f1a]
+- Updated dependencies [c3a230c]
+- Updated dependencies [8495983]
+- Updated dependencies [542f3f4]
+- Updated dependencies [2158688]
+- Updated dependencies [6d0d01b]
+- Updated dependencies [d6f000d]
+- Updated dependencies [8e66090]
+- Updated dependencies [b167971]
+- Updated dependencies [0d9fc87]
+- Updated dependencies [d4b4cc2]
+- Updated dependencies [b299362]
+- Updated dependencies [d9248b8]
+- Updated dependencies [f447b25]
+- Updated dependencies [f27aa18]
+- Updated dependencies [a83116d]
+- Updated dependencies [28f6ca2]
+- Updated dependencies [017bf4a]
+- Updated dependencies [525ed98]
+- Updated dependencies [6188b70]
+- Updated dependencies [7a10015]
+- Updated dependencies [764e6f6]
+- Updated dependencies [7c79824]
+- Updated dependencies [9f09d11]
+- Updated dependencies [088dffb]
+- Updated dependencies [59820bb]
+- Updated dependencies [c38ab86]
+- Updated dependencies [e6d8b83]
+- Updated dependencies [0414817]
+- Updated dependencies [c59f445]
+- Updated dependencies [54b91fe]
+- Updated dependencies [45149ce]
+- Updated dependencies [5343a78]
+- Updated dependencies [dda2d14]
+- Updated dependencies [7b10df4]
+- Updated dependencies [60ccaed]
+- Updated dependencies [84a4a4a]
+- Updated dependencies [b34eee9]
+- Updated dependencies [6149a00]
+- Updated dependencies [c334a43]
+- Updated dependencies [f482712]
+- Updated dependencies [8cd99e6]
+- Updated dependencies [fd02c36]
+- Updated dependencies [1ed4b05]
+- Updated dependencies [d642848]
+- Updated dependencies [324fbca]
+- Updated dependencies [b37885d]
+- Updated dependencies [d941885]
+- Updated dependencies [729879e]
+- Updated dependencies [a07b4c7]
+- Updated dependencies [f6b6be1]
+- Updated dependencies [2d829fb]
+- Updated dependencies [f615f9d]
+- Updated dependencies [baf03d3]
+- Updated dependencies [40e2b69]
+- Updated dependencies [c1db1cb]
+- Updated dependencies [f5fc4a1]
+- Updated dependencies [a811ff7]
+- Updated dependencies [d7cbb59]
+- Updated dependencies [7a2f2c4]
+- Updated dependencies [7ffaa5e]
+- Updated dependencies [79e68c8]
+- Updated dependencies [dbd0cfa]
+- Updated dependencies
+- Updated dependencies [90dd521]
+- Updated dependencies [d4b4cc2]
+- Updated dependencies [2e1736b]
+- Updated dependencies [d4b4cc2]
+- Updated dependencies [111164d]
+- Updated dependencies [0104a9b]
+- Updated dependencies [e9f7148]
+- Updated dependencies [efa4b06]
+- Updated dependencies [d4b4cc2]
+- Updated dependencies [f2d2716]
+- Updated dependencies [d67cc33]
+- Updated dependencies [5ff51fb]
+- Updated dependencies [c2d6f4f]
+- Updated dependencies [2b0dbcd]
+- Updated dependencies [aace0bf]
+- Updated dependencies [f60d7e3]
+- Updated dependencies [7869515]
+- Updated dependencies [471bfef]
+- Updated dependencies [902c60b]
+- Updated dependencies [c5cebc5]
+- Updated dependencies [3cafc58]
+- Updated dependencies [d960092]
+- Updated dependencies [7d72050]
+- Updated dependencies [6890dab]
+- Updated dependencies [fd5e7d0]
+- Updated dependencies [32cbe7c]
+- Updated dependencies [3711e5d]
+- Updated dependencies [fc01ea3]
+- Updated dependencies [fab9643]
+- Updated dependencies [a06ba3c]
+- Updated dependencies [e07ddb8]
+- Updated dependencies [fce20e4]
+- Updated dependencies [347b726]
+- Updated dependencies [cb2bef0]
+- Updated dependencies [99651f1]
+  - provino@1.0.0-rc.0
+
 ## 0.1.0
 
 ### Minor Changes

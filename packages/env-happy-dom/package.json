@@ -1,6 +1,6 @@
 {
   "name": "@provino/env-happy-dom",
-  "version": "0.1.0-rc.17",
+  "version": "1.0.0-rc.0",
   "description": "Provino's own happy-dom test environment: a fresh GlobalWindow per file, put on the worker's global and removed exactly afterwards.",
   "homepage": "https://github.com/pixel-perfect-software/provino#readme",
   "bugs": {
