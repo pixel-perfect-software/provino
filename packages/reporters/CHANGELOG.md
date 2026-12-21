@@ -1,5 +1,63 @@
 # @provino/reporters
 
+## 1.0.0-rc.0
+
+### Minor Changes
+
+- 8495983: Settle the reporters, `run()` options and `provino run` flags ahead of 1.0 (D235). Breaking for 0.x users, each with its migration:
+  
+  - The `json` reporter name is gone from `provino run` and `run()`, which refuse it with a usage error naming the one to use: write `normalized-json` (`--reporter normalized-json`, `['normalized-json', { outputFile }]`). `provino jest --json` is unchanged.
+  - `jsonReporter` is removed from `provino/reporters`: use `normalizedJsonReporter`.
+  - `colour` is `color` everywhere it is an option or a field: `DetectOptions.color`, `OutputEnvironment.color`, `TextReporterOptions.color` and `RunRequest.color`; rename the key.
+  - The `Style` alias is removed: use `TextStyle` (now exported from `provino/reporters`).
+  - The `DefaultReporterOptions` alias is removed: use `TextReporterOptions`.
+  - The env-var map type `Environment` of `provino/reporters` is renamed `EnvVars`; rename the import.
+  - `junitReporter` and `normalizedJsonReporter` of `provino/reporters` no longer take `now`, and `normalizedJsonReporter` no longer takes `env`, `ci` or `unhandledErrors`: drop them; the reporters read the clock, the machine and `CI` themselves.
+  - The built-in reporters of `provino/reporters` no longer take `report` (the policy slice) or the Jest-text hooks (`consoleTrace`, `failureText`, `fileNotes`, `snapshotSummary`, `closingLine`, `failureSummaryThreshold`, `seed`, `snapshotsAlways`, `summary`, `verbose`, `verboseRun`): drop them; the reporters use the neutral `report` slice.
+  - `RunOptions.views` is removed from `run()`: name `['provino', { tree: true, map: true }]` in `reporters` (`--tree` and `--map` on the command line are unchanged).
+  - `RunOptions.stdout` is a `NodeJS.WritableStream`, as `stderr` is: pass a stream, such as `process.stdout` or a `Writable`.
+  
+  Added, not breaking: `provino run` takes `--reporters` as `--reporter`, and `--updateTimings`, `--mergeReports` and `--blobDir` as the kebab-case flags.
+- b167971: Add the `blob` reporter and `--merge-reports [dir]`. A run (each shard of a `--shard i/n` run) writes its whole result, and its raw coverage, to `blob-report/` with `--reporter blob` (`--reporters=blob` under `provino jest`; `--blob-dir` names another directory). `--merge-reports` runs no test: it plays the shards' blobs through the chosen reporters as one run, writes the merged coverage reports and checks the thresholds, and exits as one unsharded run would. It refuses a set that is missing a shard, mixes Provino versions or runs (each blob records the checkout's commit, a hash of the whole run's file list and, when set, `PROVINO_BLOB_RUN_ID`), or holds a cut-off or malformed file, and a merge with coverage off of blobs that hold coverage. `--shard`, `--timings`, `--update-timings` and `--watch` are refused beside `--merge-reports` under `provino run`, `provino jest` and `run()`. `RunInfo.shard` is now set on a sharded run (with `listHash`), so the `provino` reporter's status line on a sharded run now reads `… files · shard i/n`. The blob reporter and the merge are `@provino/reporters/blob`, loaded only when used. A coverage take handed to `RunCoverageHooks.onTake` now carries a V8 module's code only the first time the run saw it.
+
+### Patch Changes
+
+- 0414817: `provino jest` runs a `runner: 'jest-light-runner'` project closer to that runner. A test file's `process` is the worker's own, so an environment variable a test sets (an empty `FORCE_COLOR`) reaches Node's own colour detection. A `test.todo` runs as an empty test, with the `beforeEach` and `afterEach` hooks around it, and is reported passed. A `describe.skip` is one skipped result named after the describe, in `--json` and in the totals, however many tests it holds. And a test's console output and stream writes go straight to the process's stdout and stderr, with no console block from the reporter. Projects on Jest's own runner, and native and Vitest projects, are unchanged.
+- Updated dependencies [c3a230c]
+- Updated dependencies [8495983]
+- Updated dependencies [542f3f4]
+- Updated dependencies [2158688]
+- Updated dependencies [8e66090]
+- Updated dependencies [2928bc3]
+- Updated dependencies [4f3139c]
+- Updated dependencies [b167971]
+- Updated dependencies [f447b25]
+- Updated dependencies [f27aa18]
+- Updated dependencies [017bf4a]
+- Updated dependencies [525ed98]
+- Updated dependencies [088dffb]
+- Updated dependencies [c38ab86]
+- Updated dependencies [e6d8b83]
+- Updated dependencies [0414817]
+- Updated dependencies [dda2d14]
+- Updated dependencies [60ccaed]
+- Updated dependencies [84a4a4a]
+- Updated dependencies [b34eee9]
+- Updated dependencies [c334a43]
+- Updated dependencies [1ed4b05]
+- Updated dependencies [d642848]
+- Updated dependencies [d941885]
+- Updated dependencies [f6b6be1]
+- Updated dependencies [be61d22]
+- Updated dependencies [e9f7148]
+- Updated dependencies [efa4b06]
+- Updated dependencies [5ff51fb]
+- Updated dependencies [7869515]
+- Updated dependencies [6890dab]
+- Updated dependencies [d6f000d]
+- Updated dependencies [845fc0f]
+  - @provino/types@1.0.0-rc.0
+
 ## 0.1.0
 
 ### Minor Changes

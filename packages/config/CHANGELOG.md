@@ -1,5 +1,81 @@
 # @provino/config
 
+## 1.0.0-rc.0
+
+### Minor Changes
+
+- c3a230c: Narrow the API that semver promises ahead of 1.0. Breaking for 0.x users:
+  
+  - `provino/jest` and `provino/vitest` are removed. A config names the Jest dialect with `dialect: 'jest'` and never needs the dialect value; for the name to type-check, bring the add-on's declarations into the program with `import type {} from '@provino/dialect-jest'`.
+  - The `dialects` config key is removed, and a config that sets it now fails with `CONFIG_UNKNOWN_KEY`. Use `dialect: 'jest'` instead.
+  - `provino/environment`: `defineEnvironment` and the authoring types (`Environment`, `EnvironmentInstance`, `EnvironmentSetupContext`, `EnvironmentRealm`, `EnvironmentScope`, `EnvironmentTeardownReport`, `Pragmas`, `ProcessObject`, `WindowIntrinsics`) are no longer exported: a config can't name a custom environment yet.
+  - `@provino/dialect-jest`'s `/node`, `/results`, `/runtime`, `/affected`, `/global-setup` and `/inline-snapshots` subpaths move to `/internal/*`. They are what `provino` loads from the add-on, with no API promise; import from the package root only.
+  - `@provino/types`, `@provino/env-node`, `@provino/env-jsdom`, `@provino/env-happy-dom` and `@provino/dialect-vitest` no longer promise a stable API (`@provino/dialect-vitest` is experimental until the Vitest dialect lands). Import the types a config or reporter needs from `provino/config` (now also `ConfigCoverage`, `ConfigResolve`, `ConfigTimeouts`, `CoverageReporterName`, `IsolationTier`, `MetricThresholds`, `PoolKind`), `provino/environment` and `provino/reporters` (now also `ReporterEvents`, `ReporterHandlers`, `RunInfo`, `RunSummary`, `RunEndReason`, `FileInfo`, `FileResult`, `FileTask`, `SuiteTask`, `TestTask`, `RuntimeEventOf`, `CoverageSummary`, `SerializedError` and the types they reach). `FileInfo`, `RunInfo`, `CoverageSummary` and `CoverageTotals` are now `@public` (their members `FileInfo.expectedMs` and `RunInfo.workers` stay `@beta`).
+  - `dialect: 'vitest'` is not available from a config until the Vitest dialect lands after 1.0: `provino vitest` refuses meanwhile, and `@provino/dialect-vitest` is experimental.
+- 542f3f4: Freeze `provino`'s root, config and environment entries and the Jest dialect's root entry ahead of 1.0. Breaking for 0.x users:
+  
+  - `ProvinoWorkerApiError` is removed. Every test-API export of `provino` (`describe`, `expect`, `fn` …) used where no worker installed the API now throws `ProvinoApiError` (exported from `provino` with `ProvinoApiErrorCode`), with the codes `PROVINO_NO_WORKER_API` and `PROVINO_NATIVE_ONLY`; the lazy exports (`lazy`, the shared examples) throw `LazyError` `LAZY_NO_RUNTIME` there, as before. Catch `ProvinoApiError` and read `code`.
+  - `ProvinoApiError` takes `(code, message, options?)`, as every Provino error does. Construct it with the code first.
+  - `WorkerApi` is removed. Type the globals with `SuiteApi`, `TestApi`, `FixtureTestApi`, `ProvinoExpect` and `ProvinoApi['beforeAll']` (all exported from `provino`).
+  - `evaluatedLazies` is removed from `provino`: it took a run handle nothing public gives out. A reporter reads a failed test's lazy values from `TaskResult.lazies`.
+  - `provino/config`: `ConfigError`, `ConfigErrorCode`, `ConfigIssue` and `formatConfigIssue` are removed; nothing public throws them (`provino run` and `run()` print a config error and exit 2). Read the exit code instead.
+  - `provino/config`: `plugins`, `alsoServe`, `PluginRegistry` and `PluginKeys` are removed (a config that sets `plugins` or `alsoServe` still fails with a config error). Drop the keys.
+  - `provino/config`: `IsolationTier` no longer has `'realm'`, and a `realm` tier, whether the config names it or the policy's default gives it, now fails as the config loads (exit 2) instead of in each worker. Use `'none'`, `'registry'` or `'process'`.
+  - `provino/config`: `environment` is `BuiltinEnvironmentName` (`'node' | 'jsdom' | 'happy-dom'`), the only names a config resolves. Use one of the three.
+  - A config function now gets `command: 'watch'` under `provino run --watch`, for the top-level config and every project's own config file (it was always `'run'`). Branch on it if your config should differ in watch mode.
+  - `provino/environment` exports only `BuiltinEnvironmentName`, `EnvironmentOptionsMap`, `JsdomEnvironmentOptions` and `HappyDomEnvironmentOptions`: `nodeEnvironment`, `jsdomEnvironment`, `happyDomEnvironment` and the three environment errors (`NodeEnvironmentError`, `JsdomEnvironmentError`, `HappyDomEnvironmentError`, with their code types) are removed. Name an environment by its string in a config.
+  - The `jsdom` option of `JsdomEnvironmentOptions` and the `settings` option of `HappyDomEnvironmentOptions` take JSON values only, as a config's `environmentOptions` always did. Pass JSON there.
+  - `@provino/dialect-jest`'s root entry holds only `JestDialectOptions` and the registration that makes `dialect: 'jest'` type-check. `jestDialect`, `jestPolicy`, `jestExpectPolicy`, `jestHoistPolicy` and `jestMockPolicy` moved to `@provino/dialect-jest/internal/dialect`, which carries no semver promise. Name the dialect with `dialect: 'jest'` in a config instead of importing its value.
+- 3711e5d: A `provino.config.ts` (or `.mts`, `.cts`) that Node's type stripping can't take, such as one with an `enum`, a namespace with values or a parameter property, now loads through Provino's own Oxc transform, as do the local `.ts` files it imports. On Node 22.15 to 22.17, which don't strip types, every TypeScript config takes that path. A config Node strips loads as before, and `load.ts` itself loads Oxc only for the fallback. A config's top-level code never runs twice: when Node refuses a helper that the running config requires or imports dynamically, the load fails with a message that says so, instead of retrying.
+
+### Patch Changes
+
+- 088dffb: A Jest environment class (`jest-environment-jsdom`, `jest-fixed-jsdom`, a project's own) now runs a test file only in a vm context of its own, as Jest runs it, which is how `provino jest` runs every file. A `provino.config` with `dialect: 'jest'` that sets `isolation` to `none` or `registry` can no longer put one on the worker's global: a file with any `@jest-environment` docblock (`node` included, which resolves to `jest-environment-node`'s class) fails with `ORCH_BAD_ENVIRONMENT`, naming the file, the environment and the tier, and a project that names one at those tiers is refused when its config loads (`CONFIG_UNSUPPORTED`). A `runner: 'jest-light-runner'` project now ignores a `@jest-environment` docblock, as that runner does, so the file runs in the worker's Node global. `provino jest` on Jest's own runner, and native and Vitest projects, run as before.
+  
+  `@provino/env-shared` drops the `populateGlobal` options and the helpers only the removed Jest adapter path used (`selfReferences`, `selfReferenceAccessors`, `nodeInternalKeys`, `ownKeysOnly`, `replaceableAccessors`, `keepStatics`, `callerFileName`, `linkWindowImpl`, `linkWindowIdentity`).
+- c38ab86: `provino jest` follows a project's `haste.defaultPlatform` and `haste.platforms` as Jest does: a specifier without an extension tries every module file extension with the default platform (`Button.ios.ts`), then with `native` when `platforms` lists it, then the plain file. A React Native preset's shim that re-exports its platform file (`Platform.js` requiring `./Platform`) now reaches `Platform.ios.js` instead of itself, and a package under `node_modules` that the transform takes follows the same order. A project without platforms resolves as before.
+- Updated dependencies [c3a230c]
+- Updated dependencies [8495983]
+- Updated dependencies [542f3f4]
+- Updated dependencies [2158688]
+- Updated dependencies [d6f000d]
+- Updated dependencies [d6f000d]
+- Updated dependencies [8e66090]
+- Updated dependencies [2928bc3]
+- Updated dependencies [4f3139c]
+- Updated dependencies [b167971]
+- Updated dependencies [f447b25]
+- Updated dependencies [f27aa18]
+- Updated dependencies [017bf4a]
+- Updated dependencies [525ed98]
+- Updated dependencies [088dffb]
+- Updated dependencies [c38ab86]
+- Updated dependencies [e6d8b83]
+- Updated dependencies [0414817]
+- Updated dependencies [dda2d14]
+- Updated dependencies [60ccaed]
+- Updated dependencies [84a4a4a]
+- Updated dependencies [b34eee9]
+- Updated dependencies [c334a43]
+- Updated dependencies [1ed4b05]
+- Updated dependencies [d642848]
+- Updated dependencies [d941885]
+- Updated dependencies [f6b6be1]
+- Updated dependencies [be61d22]
+- Updated dependencies [e9f7148]
+- Updated dependencies [efa4b06]
+- Updated dependencies [5ff51fb]
+- Updated dependencies [7869515]
+- Updated dependencies [6890dab]
+- Updated dependencies [d6f000d]
+- Updated dependencies [fc01ea3]
+- Updated dependencies [fab9643]
+- Updated dependencies [845fc0f]
+  - @provino/types@1.0.0-rc.0
+  - @provino/policy@1.0.0-rc.0
+  - @provino/transform@1.0.0-rc.0
+  - @provino/resolver@1.0.0-rc.0
+
 ## 0.1.0
 
 ### Patch Changes

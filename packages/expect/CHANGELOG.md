@@ -1,5 +1,50 @@
 # @provino/expect
 
+## 1.0.0-rc.0
+
+### Patch Changes
+
+- dda2d14: Under `provino jest`, a project's own stack walk meets none of Provino's frames below its code, as it meets none of Jest's once it drops `node_modules/jest*`: a dev warning that appends the first frame it keeps ("called from …") no longer names a frame of the runner. That holds for a Provino installed from the registry, linked or vendored. The worker's `Error.stackTraceLimit` is 100, as Jest's is. Two new policy keys carry it, `ModulePolicy.stackRunnerFrames` and `OrchestratorPolicy.stackTraceLimit`; native and Vitest runs keep every frame and the process's own limit. An inline snapshot written through a custom matcher still lands where Jest writes it.
+- 60ccaed: Under `provino jest`, a snapshot of a test whose name holds a line break (`\n`, `\r\n` or `\r`, from a template literal, a `test.each` row or a hint) has the key Jest 30 writes, with each break escaped, so a `.snap` written by Jest is read as Jest reads it. Before, the key held the break as it was: every such snapshot in a Jest `.snap` was reported obsolete, and the test wrote a new one, or failed with "New snapshot was not written" under `--ci`. Reading a stored key back to its test's name, which decides whether a skipped test's snapshots are obsolete, is now Jest's too. A new policy key, `SnapshotPolicy.keyToTestName`, carries that reading beside `key`; native and Vitest `.snap` keys are unchanged.
+- d941885: An assertion that lands after its test has ended (an unawaited `.resolves`/`.rejects` that settles later, or an assertion in a timer or callback the test left behind) now counts in the test running when it lands under `provino jest` and the Vitest dialect, as Jest 30.5.2 and Vitest 5.0.5 count it: that test's passing count, a failure held back for it (`expect.soft`, a matcher's `dontThrow()`), and `expect.assertions(n)`/`expect.hasAssertions()` called then all apply to it, and so does an assertion from a timer a `beforeAll`, a describe body or the module scope left. One that lands between tests reaches the next test to end under `provino jest`. With several concurrent tests running it stays in its own test, so concurrent tests never count each other's. A test's `onTestFinished` and `onTestFailed` callbacks are still its own: a soft failure there fails it. A native project keeps such an assertion out of every count. New: `ExpectPolicy.lateAssertionCounts` (`'drop' | 'running-test'`) in `@provino/types`; `Runtime.onAttemptEnd` in `@provino/core`; `StateSource.begin`, `end` and `live` and the `AttemptRun` type in `@provino/expect`.
+- 2e1736b: Under `provino jest`, `expect(error).toEqual(new Error('…'))` in a test file at the `realm` tier now compares equal when the two errors have the same message, whatever extra own properties one has, as in Jest. Provino failed it before.
+- d4b4cc2: Under `provino jest`, a failed assertion's error is a `JestAssertionError`, as Jest's is, where it was a `MatcherResultError` (its `constructor.name`, which `console.log` of the error prints). In a file run at the `realm` tier, that error and its `matcherResult`, `expect`, `test`, `describe` and the rest of the test API, the asymmetric matchers and `expect.getState()` are the file's own built-ins' instances, so `error instanceof Error` and `expect instanceof Function` hold in the test as in Jest. Native and Vitest projects are unchanged.
+- Updated dependencies [c3a230c]
+- Updated dependencies [8495983]
+- Updated dependencies [542f3f4]
+- Updated dependencies [2158688]
+- Updated dependencies [8e66090]
+- Updated dependencies [2928bc3]
+- Updated dependencies [4f3139c]
+- Updated dependencies [b167971]
+- Updated dependencies [f447b25]
+- Updated dependencies [f27aa18]
+- Updated dependencies [017bf4a]
+- Updated dependencies [525ed98]
+- Updated dependencies [088dffb]
+- Updated dependencies [c38ab86]
+- Updated dependencies [e6d8b83]
+- Updated dependencies [0414817]
+- Updated dependencies [dda2d14]
+- Updated dependencies [60ccaed]
+- Updated dependencies [84a4a4a]
+- Updated dependencies [b34eee9]
+- Updated dependencies [c334a43]
+- Updated dependencies [1ed4b05]
+- Updated dependencies [d642848]
+- Updated dependencies [d941885]
+- Updated dependencies [f6b6be1]
+- Updated dependencies [be61d22]
+- Updated dependencies [e9f7148]
+- Updated dependencies [efa4b06]
+- Updated dependencies [5ff51fb]
+- Updated dependencies [7869515]
+- Updated dependencies [6890dab]
+- Updated dependencies [d6f000d]
+- Updated dependencies [845fc0f]
+  - @provino/types@1.0.0-rc.0
+  - @provino/snapshot@1.0.0-rc.0
+
 ## 0.1.0
 
 ### Minor Changes

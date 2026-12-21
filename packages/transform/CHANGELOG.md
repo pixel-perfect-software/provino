@@ -1,5 +1,55 @@
 # @provino/transform
 
+## 1.0.0-rc.0
+
+### Patch Changes
+
+- d6f000d: The loader can read a project's Jest transformers' output through a transform service instead of loading them in each worker, and builds the service's project side (the resolver and the prefetch walk).
+- d6f000d: A project's Jest transformers now load once a run, in a thread of the coordinator that transforms for every worker and reads ahead in the order the files will run, instead of once in every worker. A service that stops makes the workers transform on their own, with one warning line.
+- 017bf4a: `import()` that the loader's source rewrite can't see now loads its module. An `import()` with a computed specifier (`import(url)`, a template with a substitution) counts as a dynamic import, so a CommonJS file takes the rewrite and a file whose only module syntax is such a call runs in module form. Under `--experimental-vm-modules`, a module whose code names `import` and `eval` or `Function` is compiled with an import callback, so an `import()` inside `eval` or `new Function` loads through the module registry of the test file whose code made the call (a call a file leaves behind uses that file's registry, never a later file's), where it failed with `ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING`. The module it returns holds the exports' values as of each `import()`, not live bindings. `TransformRecord` gains `hasDynamicImport`, and the transform cache's entry format moves to version 3 (older entries read as misses).
+- f6b6be1: `provino jest` runs Jest's legacy fake timers. `legacyFakeTimers: true`, in the `fakeTimers` config (with or without `enableGlobally`) or in `jest.useFakeTimers({ legacyFakeTimers: true })`, installs Jest 30.5's legacy implementation: the timer functions are mock functions, `jest.runAllImmediates` runs the immediates, and the members legacy timers lack throw Jest's errors. With `resetMocks`, legacy timers enabled for every test are installed again after each reset, as Jest does, and `jest.setTimerTickMode` under them throws Jest's TypeError whatever it is given. The implementation loads only when a project asks for it. A file transformed while fake timers are installed no longer schedules a timer on them.
+- 6890dab: For ts-jest (29.4), babel-jest (29.7 and 30.5), @swc/jest (0.2.39 and later 0.2 releases) and esbuild-jest (0.5.0), Provino now makes a file's transform cache key itself, from the inputs the transformer's output depends on, so a warm run never loads the project's transformer: ts-jest's TypeScript compiler is not built, and babel-jest, @swc/jest and esbuild-jest are not required. The key covers the file, the transformer's options and the Jest config, the versions of the transformer and of what it drives, the environment variables it reads, its config files (the tsconfig and its `extends` chain, Babel's root and relative configs and browserslist's, `.swcrc`, a JavaScript config read for its local requires, relative paths and `process.env` names), and, for ts-jest without `isolatedModules`, the import closure of the file, so an edit to a type-only file two imports away still misses. An input Provino can't decide (a config that reads `process.env` by a computed name, a missing file, a release line it hasn't read) makes it load the transformer and call its own `getCacheKey`, as before; any other transformer is loaded and called as before. The transformer is loaded at the first file that misses. Entries made by earlier releases are not read again and age out of the cache. Watch mode drops what the key read when a file changes (`ModuleTransformer.forget`).
+- d6f000d: The parts of a transform service that runs a project's Jest transformer once for a whole run: the messages between a worker and the service (`TransformServiceRequest`, `TransformServiceReply`, `TransformServiceClient`), the service's core and a worker-side host that asks it (`createHostService`, `createRemoteJestHost`), and a hosted store in the transform cache directory that holds what the service made. Nothing starts a service yet, so a run behaves as before.
+- fc01ea3: A ts-jest file whose code runs above another import, whose `.each` table holds a function literal, or whose `.each` title (`%s`, `%o`, `%O`) prints a function the table may hold in one of those columns, now goes back to ts-jest.
+- fab9643: Run a ts-jest project's TypeScript and JavaScript through Provino's own Oxc pipeline by default, so ts-jest and TypeScript are never loaded for it. The tsconfig options ts-jest would have used decide the output; a rule that needs ts-jest (Babel after TypeScript, AST transformers, another compiler, hooks, raw JSX, `esModuleInterop` off), and any one file Oxc can't reproduce (standard decorators, `export =` beside imports, merged namespaces, ambient const enums, decorator metadata over an imported enum or alias), still go to ts-jest, which loads once at the first such file. Type errors are no longer reported for the files Provino compiles. `"provino": { "tsJest": "run" }` in the nearest `package.json` keeps ts-jest for the whole project; any other value is a config error.
+  
+  Legacy decorators no longer import a helper package that no install holds: the helpers are written into the compiled file, for every project that uses `experimentalDecorators`.
+- Updated dependencies [c3a230c]
+- Updated dependencies [8495983]
+- Updated dependencies [542f3f4]
+- Updated dependencies [2158688]
+- Updated dependencies [8e66090]
+- Updated dependencies [2928bc3]
+- Updated dependencies [4f3139c]
+- Updated dependencies [b167971]
+- Updated dependencies [f447b25]
+- Updated dependencies [f27aa18]
+- Updated dependencies [017bf4a]
+- Updated dependencies [525ed98]
+- Updated dependencies [088dffb]
+- Updated dependencies [c38ab86]
+- Updated dependencies [e6d8b83]
+- Updated dependencies [0414817]
+- Updated dependencies [dda2d14]
+- Updated dependencies [60ccaed]
+- Updated dependencies [84a4a4a]
+- Updated dependencies [b34eee9]
+- Updated dependencies [c334a43]
+- Updated dependencies [1ed4b05]
+- Updated dependencies [d642848]
+- Updated dependencies [d941885]
+- Updated dependencies [f6b6be1]
+- Updated dependencies [be61d22]
+- Updated dependencies [e9f7148]
+- Updated dependencies [efa4b06]
+- Updated dependencies [5ff51fb]
+- Updated dependencies [7869515]
+- Updated dependencies [6890dab]
+- Updated dependencies [d6f000d]
+- Updated dependencies [845fc0f]
+  - @provino/types@1.0.0-rc.0
+  - @provino/resolver@1.0.0-rc.0
+
 ## 0.1.0
 
 ### Minor Changes
