@@ -22,12 +22,7 @@ export interface LifecycleRef {
  * @public
  */
 export type LifecycleHookKind =
-  | 'beforeAll'
-  | 'beforeEach'
-  | 'afterEach'
-  | 'afterAll'
-  | 'aroundAll'
-  | 'aroundEach'
+  'beforeAll' | 'beforeEach' | 'afterEach' | 'afterAll' | 'aroundAll' | 'aroundEach'
 
 /**
  * A hook the file declared, as the events name it: the same object `define-hook`, `hook-start` and

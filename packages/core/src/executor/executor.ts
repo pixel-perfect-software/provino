@@ -281,8 +281,7 @@ type Group = { readonly concurrent: boolean; readonly nodes: ReadonlyArray<Suite
 
 /** How a user call ended. */
 type CallResult =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: unknown }
+  { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: unknown }
 
 const PASSED: CallResult = { ok: true, value: undefined }
 

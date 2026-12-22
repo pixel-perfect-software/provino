@@ -234,8 +234,7 @@ export interface ProvinoConfigInput extends ProjectConfig {
  * @public
  */
 export type ProvinoConfig =
-  | ProvinoConfigInput
-  | ((env: ConfigEnv) => ProvinoConfigInput | Promise<ProvinoConfigInput>)
+  ProvinoConfigInput | ((env: ConfigEnv) => ProvinoConfigInput | Promise<ProvinoConfigInput>)
 
 /**
  * The native runtime (D185, D186): what a project with no dialect gets in place of a dialect's

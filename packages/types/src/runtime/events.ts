@@ -12,12 +12,7 @@ import type { SerializedError, SourceLocation, TaskId, TaskNode, TaskResult } fr
  * @public
  */
 export type RuntimeHookKind =
-  | HookKind
-  | 'aroundAll'
-  | 'aroundEach'
-  | 'onTestFinished'
-  | 'onTestFailed'
-  | 'teardown'
+  HookKind | 'aroundAll' | 'aroundEach' | 'onTestFinished' | 'onTestFailed' | 'teardown'
 
 /**
  * Where an unhandled error came from: a stray exception or rejection, a `done` called after the
@@ -27,11 +22,7 @@ export type RuntimeHookKind =
  * @public
  */
 export type UnhandledErrorOrigin =
-  | 'uncaughtException'
-  | 'unhandledRejection'
-  | 'late-done'
-  | 'late-registration'
-  | 'runner'
+  'uncaughtException' | 'unhandledRejection' | 'late-done' | 'late-registration' | 'runner'
 
 /**
  * One runtime event. Every event carries `t` (monotonic ms) and refers to tasks by id only, so

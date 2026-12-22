@@ -33,12 +33,7 @@ export type UserFn = AnyFunction
 
 /** The hooks a suite can declare. */
 export type DeclaredHookKind =
-  | 'beforeAll'
-  | 'beforeEach'
-  | 'afterEach'
-  | 'afterAll'
-  | 'aroundEach'
-  | 'aroundAll'
+  'beforeAll' | 'beforeEach' | 'afterEach' | 'afterAll' | 'aroundEach' | 'aroundAll'
 
 /** The suite hooks: they take file and worker fixtures only (T5.9). */
 export type SuiteHookKind = Extract<DeclaredHookKind, 'beforeAll' | 'afterAll' | 'aroundAll'>

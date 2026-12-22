@@ -362,8 +362,7 @@ function linkedStop(deadline: AbortSignal | undefined): {
 }
 
 type Settled<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: unknown }
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }
 
 function settledOf<T>(promise: Promise<T>): Promise<Settled<T>> {
   return promise.then(

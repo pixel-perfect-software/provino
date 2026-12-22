@@ -238,8 +238,7 @@ const CONFIG = "export default { dialect: 'jest', include: ['tests/**/*.test.js'
 
 /** The files of a project: name → text, or a function of the project's directory that gives them. */
 export type ProjectFiles =
-  | Readonly<Record<string, string>>
-  | ((dir: string) => Readonly<Record<string, string>>)
+  Readonly<Record<string, string>> | ((dir: string) => Readonly<Record<string, string>>)
 
 /**
  * Writes a project into a new temporary directory: `files` (name → text, usually under `tests/`),

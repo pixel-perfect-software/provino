@@ -14,14 +14,7 @@
 
 /** A config's format, as F4 buckets them. */
 export type SampleFormat =
-  | '.js'
-  | '.ts'
-  | '.mjs'
-  | '.mts'
-  | '.cjs'
-  | '.cts'
-  | '.json'
-  | 'package.json'
+  '.js' | '.ts' | '.mjs' | '.mts' | '.cjs' | '.cts' | '.json' | 'package.json'
 
 /** F4's count per format. */
 export const SAMPLE_QUOTAS: Readonly<Record<SampleFormat, number>> = {

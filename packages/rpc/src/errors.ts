@@ -8,10 +8,7 @@ import type { SerializedError } from '@provino/types'
  * @public
  */
 export type RpcErrorCode =
-  | 'RPC_CLOSED'
-  | 'RPC_REMOTE_ERROR'
-  | 'RPC_UNKNOWN_METHOD'
-  | 'RPC_UNCLONABLE'
+  'RPC_CLOSED' | 'RPC_REMOTE_ERROR' | 'RPC_UNKNOWN_METHOD' | 'RPC_UNCLONABLE'
 
 /**
  * Options for an `RpcError`: `cause` as for any error, plus the remote error it reports.

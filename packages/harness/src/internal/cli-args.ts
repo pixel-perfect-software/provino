@@ -141,12 +141,7 @@ export interface CorpusCommand {
  * @internal
  */
 export type HarnessCommand =
-  | RecordCommand
-  | DiffCommand
-  | ConvertCommand
-  | SelfTestCommand
-  | PolicyDiffCommand
-  | CorpusCommand
+  RecordCommand | DiffCommand | ConvertCommand | SelfTestCommand | PolicyDiffCommand | CorpusCommand
 
 /**
  * The usage text.

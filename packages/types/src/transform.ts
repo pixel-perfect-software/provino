@@ -371,8 +371,7 @@ export interface JestAsyncTransformer<Config = unknown>
  * @public
  */
 export type JestTransformer<Config = unknown> =
-  | JestSyncTransformer<Config>
-  | JestAsyncTransformer<Config>
+  JestSyncTransformer<Config> | JestAsyncTransformer<Config>
 
 /**
  * A module exporting `createTransformer` (Jest's transformer factory form).

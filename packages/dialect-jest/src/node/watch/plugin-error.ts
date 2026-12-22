@@ -12,9 +12,7 @@
  * @beta
  */
 export type JestWatchPluginErrorCode =
-  | 'JEST_WATCH_PLUGIN_LOAD'
-  | 'JEST_WATCH_PLUGIN_CONFLICT'
-  | 'JEST_WATCH_PLUGIN_HOOK'
+  'JEST_WATCH_PLUGIN_LOAD' | 'JEST_WATCH_PLUGIN_CONFLICT' | 'JEST_WATCH_PLUGIN_HOOK'
 
 /**
  * A watch plugin that could not be loaded or that conflicts. `message` is what jest-cli prints

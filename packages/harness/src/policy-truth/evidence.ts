@@ -86,11 +86,7 @@ export interface PendingEvidence {
 
 /** One piece of evidence. */
 export type Evidence =
-  | GoldenEvidence
-  | CorpusEvidence
-  | OwnEvidence
-  | InertEvidence
-  | PendingEvidence
+  GoldenEvidence | CorpusEvidence | OwnEvidence | InertEvidence | PendingEvidence
 
 /**
  * The evidence for one dialect's value: one piece, or several that each agree with the value and

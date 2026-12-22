@@ -107,8 +107,7 @@ export async function persistRecord<T>(
 }
 
 type Settled<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: unknown }
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown }
 
 // Runs `fn` and holds its outcome, so a caller can finish what must happen before it rethrows.
 async function settle<T>(fn: () => T): Promise<Settled<Awaited<T>>> {
