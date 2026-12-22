@@ -152,6 +152,9 @@ jobs:
       # dependencies, the release workflow's lint, every tarball (publint, attw, files), the API
       # reports and the changeset gate, knip.
       - run: pnpm hygiene
+      # Installs the packed tarballs in an empty project and runs a suite there: the other jobs load
+      # Provino from source, so only this one meets it in `node_modules`.
+      - run: pnpm smoke:install
 
   suites:
     name: Bench suites (Jest 30.5, Vitest 5.0)

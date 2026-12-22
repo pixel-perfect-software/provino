@@ -182,6 +182,12 @@ export interface LoaderOptions {
    */
   readonly transformPatterns?: readonly string[]
   /**
+   * Whether a file is one of the runner's own (an installed `provino`). At the `realm` tier such a
+   * file is evaluated in the test file's context and never refused as an untransformed ES module
+   * (`require-esm`): a test file imports the test API from it. Absent: no file is.
+   */
+  readonly runnerFile?: (path: string) => boolean
+  /**
    * How many modules inlined for one mocked module before the loader warns (`PROVINO_INLINE_BUDGET`,
    * once per mocked id per worker); it still inlines. Default 400.
    */

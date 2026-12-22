@@ -2467,6 +2467,16 @@ test("transformClaims at the realm tier: a package Jest's default patterns leave
     assert.equal(error.message, `Must use import to load ES Module: ${index}`)
     return true
   })
+  // The runner's own package is never refused: a Jest test file may import the test API from it.
+  const own = loaderFor(
+    root,
+    { ...babel, messages: { 'require-esm': 'Must use import to load ES Module: {path}' } },
+    {
+      transformClaims: JEST_DEFAULT_IGNORE,
+      runnerFile: (path) => dirname(path) === dirname(index),
+    },
+  )
+  assert.equal((await realmImport<{ name: string }>(own)).name, 'esm')
   // With no text for it (neutral, Vitest) the inlined package runs in the file's context.
   const neutral = loaderFor(root, babel, { transformClaims: JEST_DEFAULT_IGNORE })
   assert.equal((await realmImport<{ name: string }>(neutral)).name, 'esm')

@@ -1000,6 +1000,7 @@ export function createRuntimeRunnerOn(options: {
         // (T3.7's `cacheModeFor`: a function restored from it reports no block ranges).
         codeCache: config.coverage === undefined ? 'on' : 'off',
         transformClient: transformClientFor(config),
+        runnerFile: isRunnerFile,
       },
     )
     // A frame in a module the loader ran is reported where it is in the file as written.
