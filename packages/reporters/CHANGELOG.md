@@ -1,5 +1,12 @@
 # @provino/reporters
 
+## 1.0.0-rc.1
+
+### Patch Changes
+
+- Updated dependencies [665f4e8]
+  - @provino/types@1.0.0-rc.1
+
 ## 1.0.0-rc.0
 
 ### Minor Changes

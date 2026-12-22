@@ -1,5 +1,13 @@
 # @provino/timers
 
+## 1.0.0-rc.1
+
+### Patch Changes
+
+- 4f9b02a: `@sinonjs/fake-timers` 15.5.0, the version a new install of Jest 30.5 gets. Fake timers behave as before.
+- Updated dependencies [665f4e8]
+  - @provino/types@1.0.0-rc.1
+
 ## 1.0.0-rc.0
 
 ### Patch Changes

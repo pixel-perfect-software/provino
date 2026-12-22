@@ -1,5 +1,16 @@
 # @provino/config
 
+## 1.0.0-rc.1
+
+### Patch Changes
+
+- Updated dependencies [15e2bf5]
+- Updated dependencies [665f4e8]
+  - @provino/resolver@1.0.0-rc.1
+  - @provino/transform@1.0.0-rc.1
+  - @provino/types@1.0.0-rc.1
+  - @provino/policy@1.0.0-rc.1
+
 ## 1.0.0-rc.0
 
 ### Minor Changes
