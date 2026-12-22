@@ -36,13 +36,7 @@ import {
 
 /** A check of `pnpm hygiene`: the keys of `RUNNERS`, below. */
 export type Section =
-  | 'install-scripts'
-  | 'changeset-config'
-  | 'umbrella-deps'
-  | 'release'
-  | 'packs'
-  | 'knip'
-  | 'api'
+  'install-scripts' | 'changeset-config' | 'umbrella-deps' | 'release' | 'packs' | 'knip' | 'api'
 
 /** What one section found. Empty `problems` means it passed. */
 export interface SectionResult {

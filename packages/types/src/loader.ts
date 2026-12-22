@@ -241,8 +241,7 @@ export interface LoaderOptions {
  * @public
  */
 export type MockDecision =
-  | { readonly mocked: false }
-  | { readonly mocked: true; readonly id: string }
+  { readonly mocked: false } | { readonly mocked: true; readonly id: string }
 
 /**
  * Options for one `ModuleMockRegistry.register` call.

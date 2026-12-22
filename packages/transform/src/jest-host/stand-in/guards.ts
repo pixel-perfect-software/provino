@@ -29,12 +29,7 @@ import {
 
 /** What a project import's name declares in the module it comes from. */
 export type ImportedDeclaration =
-  | 'class'
-  | 'interface'
-  | 'enum'
-  | 'const-enum'
-  | 'alias'
-  | 'unknown'
+  'class' | 'interface' | 'enum' | 'const-enum' | 'alias' | 'unknown'
 
 /** The reads a guard can't make from one file; the host wires them to the import graph. */
 export interface GuardProbe {

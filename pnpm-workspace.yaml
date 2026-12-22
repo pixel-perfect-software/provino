@@ -35,26 +35,27 @@ allowBuilds:
 catalog:
   # D191: the runner of this repo's own suites (`provino-runner/config`, the bin the `test` scripts run).
   # Bumped on purpose, one rc at a time, and never pointed at the checkout.
-  provino-runner: npm:provino@0.1.0-rc.17
+  provino-runner: npm:provino@1.0.0-rc.0
   # The hoist corpus runs Jest's real plugin through Babel (T3.4); the recorder's `jestEsm`
   # fixtures add Babel's CJS output, which a real ESM-syntax Jest project has in some form.
-  "@babel/core": 7.29.7
+  "@babel/core": 7.29.19
   # Inline snapshots under the Jest dialect (B23d B1, D122): the writer reprints the call as
   # jest-snapshot 30.5.2 does, with the versions `.refs/jest`'s lockfile resolves for it. Runtime
   # dependencies of `@provino/dialect-jest` and `provino`, loaded only when a snapshot is written.
-  "@babel/generator": 7.29.8
-  "@babel/plugin-syntax-jsx": 7.29.7
-  "@babel/plugin-syntax-typescript": 7.29.7
-  "@babel/plugin-transform-modules-commonjs": 7.29.7
+  "@babel/generator": 7.29.19
+  "@babel/plugin-syntax-jsx": 7.29.17
+  "@babel/plugin-syntax-typescript": 7.29.17
+  "@babel/plugin-transform-modules-commonjs": 7.29.17
   # The hoist corpus runs Jest's JSX case as upstream's test does.
-  "@babel/preset-react": 7.29.7
+  "@babel/preset-react": 7.29.17
   # T3.8's fixture: babel-jest needs a TypeScript preset to read the test.
-  "@babel/preset-typescript": 7.29.7
+  "@babel/preset-typescript": 7.29.17
   # T1.6: package correctness. attw checks how each pack resolves under every module system.
+  # Held at 0.18.5: 0.18.6 exits 0 under `--profile esm-only` for an entry point no `import` matches.
   "@arethetypeswrong/cli": 0.18.5
-  "@biomejs/biome": 2.6.8
+  "@biomejs/biome": 2.6.11
   # T1.6: changesets 3 version the public packages; `pnpm hygiene` checks a changeset exists.
-  "@changesets/cli": 3.0.3
+  "@changesets/cli": 3.2.0
   # The Jest dialect's expect (B08): the leaves the vendored matchers import, at exactly the
   # versions expect@30.5.2 depends on (DECISIONS D18).
   "@jest/expect-utils": 30.5.2
@@ -67,9 +68,9 @@ catalog:
   # Coverage thresholds (B23b, T8.11): the oracle is `CoverageReporter._checkThreshold` itself, run in-process by `@provino/coverage`'s tests (dev only).
   "@jest/reporters": 30.5.2
   "@jest/test-result": 30.5.2
-  "@sveltejs/vite-plugin-svelte": 7.3.1
+  "@sveltejs/vite-plugin-svelte": 7.3.3
   # The Spike A loader fixture's Jest baseline uses @swc/jest (Track 2, bench-e2e).
-  "@swc/core": 1.16.22
+  "@swc/core": 1.16.30
   "@swc/jest": 0.2.39
   # Type tests only: real Jest transformers must assign to JestTransformer (Track 3, T3.1).
   "@jest/transform": 30.5.2
@@ -85,7 +86,7 @@ catalog:
   # Jest's v8 coverage provider (B23b, T8.12, D109): the merge of V8's ranges across processes, at
   # the version Jest 30.5.2's reporters install.
   "@bcoe/v8-coverage": 0.2.3
-  "@pixel-perfect-software/always-up-to-date": 4.1.1
+  "@pixel-perfect-software/always-up-to-date": 4.2.0
   # The current-test propagation test (Track 5 Spikes B): fake-timer callbacks, as Jest 30.5 installs.
   "@sinonjs/fake-timers": 15.4.0
   "@standard-schema/spec": 1.1.0
@@ -97,11 +98,11 @@ catalog:
   "@types/istanbul-reports": 3.0.4
   "@types/jsdom": 30.0.0
   # Node 22.15 is the floor, so type against the 22.x API.
-  "@types/node": 22.20.5
+  "@types/node": 22.20.8
   # picomatch ships no types (D26).
   "@types/picomatch": 4.0.3
   "@types/sinonjs__fake-timers": 15.0.1
-  "@vitejs/plugin-vue": 6.0.11
+  "@vitejs/plugin-vue": 6.1.1
   # Interop tests only: our asymmetric matchers inside Vitest's expect, and its inside ours (T7.4).
   "@vitest/expect": 5.0.5
   # The hoist corpus's Vitest reference: its real hoister at the pinned version (T3.4).
@@ -109,7 +110,7 @@ catalog:
   # The mock bench's bar: calls within 1.5x of @vitest/spy (T4.3).
   "@vitest/spy": 5.0.5
   # T1.6: the API reports (`@public` / `@beta` / `@internal` tiers, Track 1 §Types and public API).
-  "@microsoft/api-extractor": 7.60.1
+  "@microsoft/api-extractor": 7.61.0
   # The TypeScript 6 API, as tsc6, for tools that need it (dependency-cruiser, API Extractor).
   "@typescript/typescript6": 6.0.2
   # The recorder's Jest transform runs after type stripping (Jest's default transform).
@@ -125,9 +126,9 @@ catalog:
   chai: 6.3.0
   # date-fns, lodash and zod: libraries the generated bench suites import (Track 12 R5).
   date-fns: 4.4.0
-  dependency-cruiser: 18.7.2
+  dependency-cruiser: 18.9.1
   # The Spike A loader fixture's shared node_modules (Track 2): ESM, CJS, ESM + wasm, and expect.
-  es-module-lexer: 3.0.5
+  es-module-lexer: 3.0.6
   expect: 30.5.2
   expect-type: 1.4.0
   jest: 30.5.2
@@ -193,7 +194,7 @@ catalog:
   # The bottom of the `jsdom` peer range (>=26 <32): env-jsdom's userAgent test runs against it too.
   jsdom-26: npm:jsdom@26.1.0
   # The top of the peer range (<32): 31's engines exclude CI's Node 22.15 leg, so the main `jsdom` stays 30.
-  jsdom-31: npm:jsdom@31.0.1
+  jsdom-31: npm:jsdom@31.3.0
   # Coverage data and its merge: the version Jest 30.5.2's reporters install (D109).
   istanbul-lib-coverage: 3.2.2
   # The initial-coverage oracle (B23b, T8.10): what Jest's CoverageReporter runs on untested files.
@@ -204,21 +205,21 @@ catalog:
   istanbul-lib-source-maps: 5.0.6
   istanbul-reports: 3.2.0
   # T1.6: unused files, exports and dependencies.
-  knip: 6.45.1
+  knip: 6.56.0
   # T8.2's second window: happy-dom's `GlobalWindow`, populated and restored by env-shared.
   happy-dom: 21.0.4
   lodash: 4.18.1
   # The hoister's edits and maps (Track 3 R2), and the Spike A loader fixture.
-  magic-string: 1.4.5
+  magic-string: 1.5.0
   # The oracle for the vendored key order in @provino/snapshot (T7.9): same pairs, same order.
   natural-compare: 1.4.0
   # Oxc (Track 3): the resolver, and the transform pipeline with its parser.
   # `@oxc-project/types` moves with oxc-parser: it is oxc-walker's optional peer, and without it
   # oxc-walker takes rolldown's older copy, so its AST types differ from the parser's.
-  "@oxc-project/types": 0.159.0
-  oxc-parser: 0.159.0
-  oxc-resolver: 11.24.2
-  oxc-transform: 0.159.0
+  "@oxc-project/types": 0.163.0
+  oxc-parser: 0.163.0
+  oxc-resolver: 11.25.0
+  oxc-transform: 0.163.0
   # The hoister's AST walk and scope tracking (Track 3 R2).
   oxc-walker: 1.1.1
   # Discovery matches `testMatch` on absolute paths with ordered negation, as Jest's
@@ -227,18 +228,18 @@ catalog:
   pretty-format: 30.5.1
   # Inline snapshots under the Jest dialect (B23d B1, D113): Jest formats the edit with the
   # project's own Prettier 3 when it finds one. Recording and tests only, never a runtime dependency.
-  prettier: 3.10.1
+  prettier: 3.10.3
   # Jest's shuffle (D112): jest-circus 30.5.2's own xoroshiro128+ and uniform int distribution, so a seed gives Jest's order.
   pure-rand: 7.0.1
   # T1.6: package.json `exports` and file-layout lint, run on every `pnpm pack`.
   publint: 0.3.25
-  svelte: 5.57.3
+  svelte: 5.61.0
   # File discovery in the coordinator (B11): include/exclude globs.
   tinyglobby: 0.2.17
   # T3.8's rebuilt fixture runs the real ts-jest 29 (on TypeScript 5.9.3) beside babel-jest and @swc/jest.
   ts-jest: 29.4.15
-  tsdown: 0.23.5
-  turbo: 2.11.11
+  tsdown: 0.23.10
+  turbo: 2.11.14
   typescript: 7.0.2
   # The type-test job also runs on TypeScript 5.9.
   typescript-5.9: npm:typescript@5.9.3
@@ -250,7 +251,7 @@ catalog:
   # Jest 30.5 and Vitest 5.0 are the ground truth every golden records (CLAUDE.md NN2, DECISIONS
   # S3), so `.always-up-to-date.json` holds both families: moving one is a re-record, not an update.
   vitest: 5.0.5
-  vue: 3.5.45
+  vue: 3.5.47
   # libxml2 compiled to WebAssembly (MIT): the JUnit reporter's test validates its output against
   # the vendored Jenkins XSD with it (T9.7), so local runs and CI use one validator and need no
   # system xmllint. A devDependency of @provino/reporters only.
@@ -260,8 +261,8 @@ catalog:
   yaml: 2.9.1
   zod: 4.6.7
 
-# dependency-cruiser loads `typescript` at runtime to parse .ts files, and 18.7 can't use the
-# TypeScript 7 API yet (Track 1 §Spikes). Give it the TypeScript 6 API under that name.
+# dependency-cruiser loads `typescript` at runtime to parse .ts files, and 18.9 reads the
+# TypeScript 7 API only from 7.1 (the catalog has 7.0). Give it the TypeScript 6 API under that name.
 packageExtensions:
   dependency-cruiser@18:
     dependencies:

@@ -4,9 +4,7 @@
  * @public
  */
 export type HappyDomEnvironmentErrorCode =
-  | 'ENV_HAPPY_DOM_NOT_INSTALLED'
-  | 'ENV_HAPPY_DOM_NOT_PREPARED'
-  | 'ENV_HAPPY_DOM_REALM_UNSUPPORTED'
+  'ENV_HAPPY_DOM_NOT_INSTALLED' | 'ENV_HAPPY_DOM_NOT_PREPARED' | 'ENV_HAPPY_DOM_REALM_UNSUPPORTED'
 
 /**
  * An error from the happy-dom environment. A global it cannot restore is not an error:

@@ -23,12 +23,7 @@ export type CloneLeaf =
  * @public
  */
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly JsonValue[]
-  | { readonly [key: string]: JsonValue }
+  string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue }
 
 /** Any class constructor: `structuredClone` can't copy one, even when it has no methods. */
 type AnyConstructor = abstract new (...args: never[]) => unknown

@@ -6,12 +6,7 @@
 // an object keyed by paths under a root (an Istanbul coverage map, in the order its files
 // finished) has its keys sorted; nothing else is canonicalised.
 export type Json =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly Json[]
-  | { readonly [key: string]: Json }
+  string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json }
 
 // A copy of the recorder's `FRAME_RUN` (`packages/harness/src/record.ts`): change both.
 const FRAME_RUN =

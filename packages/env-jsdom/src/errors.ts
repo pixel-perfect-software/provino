@@ -4,9 +4,7 @@
  * @public
  */
 export type JsdomEnvironmentErrorCode =
-  | 'ENV_JSDOM_NOT_INSTALLED'
-  | 'ENV_JSDOM_NOT_PREPARED'
-  | 'ENV_JSDOM_REALM_UNSUPPORTED'
+  'ENV_JSDOM_NOT_INSTALLED' | 'ENV_JSDOM_NOT_PREPARED' | 'ENV_JSDOM_REALM_UNSUPPORTED'
 
 /**
  * An error from the jsdom environment. A global it cannot restore is not an error: `teardown`

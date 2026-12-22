@@ -3,9 +3,7 @@
  * @public
  */
 export type ResolverErrorCode =
-  | 'RESOLVER_OPTION_UNSUPPORTED'
-  | 'RESOLVER_BAD_MAPPER'
-  | 'RESOLVER_CUSTOM_FAILED'
+  'RESOLVER_OPTION_UNSUPPORTED' | 'RESOLVER_BAD_MAPPER' | 'RESOLVER_CUSTOM_FAILED'
 
 /**
  * A resolver error with a stable code.

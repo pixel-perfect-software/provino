@@ -49,7 +49,7 @@
   },
   "scripts": {
     "build": "tsdown --config ../../tooling/packaging/tsdown.config.ts",
-    "test": "node ../../node_modules/provino-runner/dist/cli.js run"
+    "test": "node ../../node_modules/provino-runner/dist/cli.js run && node --test --conditions=provino-source test/nested-worker.test.ts"
   },
   "dependencies": {
     "@provino/config": "workspace:*",

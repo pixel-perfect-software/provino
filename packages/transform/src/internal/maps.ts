@@ -20,7 +20,8 @@ export function toSourceMapV3(map: RawMap): SourceMapV3 {
     version: 3,
     ...(map.file === undefined ? {} : { file: map.file }),
     ...(map.sourceRoot === undefined ? {} : { sourceRoot: map.sourceRoot }),
-    // oxc-transform 0.159 types a missing source as `undefined`; a v3 map writes `null`.
+    // A `RawMap` may hold `undefined` for a missing source, as oxc-transform typed it before 0.163;
+    // a v3 map writes `null`.
     sources: map.sources.map((source) => source ?? null),
     ...(map.sourcesContent === undefined
       ? {}

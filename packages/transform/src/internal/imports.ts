@@ -30,7 +30,7 @@ export function parseModule(
   return parseSync(filename, source, {
     lang,
     sourceType,
-    ...(RAW_TRANSFER ? { experimentalRawTransfer: true } : {}),
+    ...(RAW_TRANSFER ? { rawTransfer: true } : {}),
   })
 }
 

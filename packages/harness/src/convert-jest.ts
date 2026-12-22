@@ -18,8 +18,7 @@ import { finiteNumber, isRecord, prop } from './internal/guards.ts'
 import type { SidecarProjectMark } from './internal/sidecar-format.ts'
 
 type JestFile =
-  | AggregatedResult['testResults'][number]
-  | FormattedTestResults['testResults'][number]
+  AggregatedResult['testResults'][number] | FormattedTestResults['testResults'][number]
 type Allocate = (titles: readonly string[]) => TestIdentity
 type AnyAssertion =
   | AggregatedResult['testResults'][number]['testResults'][number]

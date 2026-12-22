@@ -8,8 +8,7 @@ export type FilterPattern = string | RegExp | readonly (string | RegExp)[]
 
 /** `include` and `exclude`, or the include list alone. */
 export type FilterValue =
-  | FilterPattern
-  | { readonly include?: FilterPattern; readonly exclude?: FilterPattern }
+  FilterPattern | { readonly include?: FilterPattern; readonly exclude?: FilterPattern }
 
 /**
  * A hook's `filter`.

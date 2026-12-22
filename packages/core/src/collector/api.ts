@@ -116,9 +116,7 @@ export type FixtureFunction<V, C extends object> = (
  * @public
  */
 export type FixtureEntry<V, C extends object> =
-  | V
-  | FixtureFunction<V, C>
-  | readonly [V | FixtureFunction<V, C>, FixtureOptions]
+  V | FixtureFunction<V, C> | readonly [V | FixtureFunction<V, C>, FixtureOptions]
 
 /**
  * `test.extend`'s object form for the keys `T`, over the context `C` the test already has.

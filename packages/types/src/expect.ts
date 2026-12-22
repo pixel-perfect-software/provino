@@ -232,11 +232,7 @@ export interface ExpectMessages {
  * @public
  */
 export type PolicyMessageKey =
-  | 'requiredAssertions'
-  | 'unawaited'
-  | 'pollTimeout'
-  | 'pollUnsupported'
-  | 'outsideTest'
+  'requiredAssertions' | 'unawaited' | 'pollTimeout' | 'pollUnsupported' | 'outsideTest'
 
 /**
  * A table's `messages`: every `ExpectMessages` member, those of the engine's own policies optional.

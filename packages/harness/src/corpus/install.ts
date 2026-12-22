@@ -143,7 +143,7 @@ export function installEnv(options: {
     COREPACK_ENABLE_AUTO_PIN: '0',
     // Corepack walks up from the repository to the nearest package.json with a packageManager
     // field, which can be this checkout's own, and refuses a manager that differs. Strict off runs
-    // the manager the manifest pins (corepack 0.36.0 findProjectSpec: `=== '0'` sets transparent).
+    // the manager the manifest pins (corepack 0.37.0 findProjectSpec: `=== '0'` sets transparent).
     COREPACK_ENABLE_STRICT: '0',
     YARN_GLOBAL_FOLDER: path.join(cache, 'yarn-global'),
     YARN_ENABLE_GLOBAL_CACHE: 'false',

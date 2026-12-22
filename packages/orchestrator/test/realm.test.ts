@@ -4,7 +4,9 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { setFlagsFromString } from 'node:v8'
@@ -120,6 +122,26 @@ async function runRealm(
     return { probes, trace, events: run.events, exit: run.exit, jobs }
   } finally {
     Reflect.deleteProperty(globalThis, '__realm')
+  }
+}
+
+/**
+ * Runs `body` with this process's late errors going to the `process` the worker under test listens
+ * on. That is this file's own copy (the runner gives each file one), whose listeners Node never
+ * calls: without this the runner's worker would hear the error in its place.
+ */
+async function hearingLateErrors<T>(body: () => Promise<T>): Promise<T> {
+  const real = createRequire(import.meta.url)('node:process') as NodeJS.Process
+  if (real === process) return body()
+  const outer = real.listeners('uncaughtException')
+  const forward = (error: Error): void => void process.emit('uncaughtException', error)
+  real.removeAllListeners('uncaughtException')
+  real.on('uncaughtException', forward)
+  try {
+    return await body()
+  } finally {
+    real.removeListener('uncaughtException', forward)
+    for (const listener of outer) real.on('uncaughtException', listener)
   }
 }
 
@@ -696,29 +718,31 @@ describe('several projects in one worker at the realm tier', () => {
   })
 
   it("never charges an error that one project's leftover work throws to another project's test", async () => {
-    const { events } = await runRealm(
-      {
-        ...files(),
-        // A's test leaves work behind that throws once B's test lets it go.
-        'a1.test.js': [
-          "test('a', () => {",
-          '  const gate = new Promise((resolve) => { __realm.release = resolve })',
-          "  gate.then(() => { setTimeout(() => { throw new Error('late from a') }) })",
-          '})',
-        ].join('\n'),
-        'b1.test.js': [
-          "test('b', async () => {",
-          '  __realm.release()',
-          '  await new Promise((resolve) => setTimeout(resolve))',
-          '  await new Promise((resolve) => setTimeout(resolve))',
-          '})',
-        ].join('\n'),
-      },
-      undefined,
-      {
-        projects: ab(),
-        jobs: (job) => [job('a', 'a1.test.js'), job('b', 'b1.test.js')],
-      },
+    const { events } = await hearingLateErrors(() =>
+      runRealm(
+        {
+          ...files(),
+          // A's test leaves work behind that throws once B's test lets it go.
+          'a1.test.js': [
+            "test('a', () => {",
+            '  const gate = new Promise((resolve) => { __realm.release = resolve })',
+            "  gate.then(() => { setTimeout(() => { throw new Error('late from a') }) })",
+            '})',
+          ].join('\n'),
+          'b1.test.js': [
+            "test('b', async () => {",
+            '  __realm.release()',
+            '  await new Promise((resolve) => setTimeout(resolve))',
+            '  await new Promise((resolve) => setTimeout(resolve))',
+            '})',
+          ].join('\n'),
+        },
+        undefined,
+        {
+          projects: ab(),
+          jobs: (job) => [job('a', 'a1.test.js'), job('b', 'b1.test.js')],
+        },
+      ),
     )
     const ends = eventsOf(events, 'test-end')
     assert.deepEqual(

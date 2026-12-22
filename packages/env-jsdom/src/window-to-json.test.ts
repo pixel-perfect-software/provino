@@ -14,7 +14,7 @@ import { createDom, type JsdomModule } from './window.ts'
 const versions: readonly (readonly [string, JsdomModule, string | undefined])[] = [
   ['jsdom 26.1.0', jsdom26 as unknown as JsdomModule, undefined],
   ['jsdom 30.x', jsdom30 as unknown as JsdomModule, undefined],
-  ['jsdom 31.0.1', jsdom31 as unknown as JsdomModule, skipReason('jsdom-31')],
+  ['jsdom 31.3.0', jsdom31 as unknown as JsdomModule, skipReason('jsdom-31')],
 ]
 
 type Window = ReturnType<typeof createDom>['window']
@@ -44,7 +44,12 @@ for (const [name, jsdom, skip] of versions) {
       it(`${label} is an Object of the worker's realm once linked`, () => {
         const win = windowOf()
         try {
+          // jsdom has the other geometry interfaces from 31.1.
+          const geometry = name.includes('31')
+            ? ['DOMMatrixReadOnly', 'DOMPointReadOnly', 'DOMQuad']
+            : []
           expect([...linkWindowToJSON(globalThis, win)].sort()).toEqual([
+            ...geometry,
             'DOMRectReadOnly',
             'Performance',
             'URL',

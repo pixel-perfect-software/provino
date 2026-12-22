@@ -15,7 +15,10 @@ export function refusedDefines(define: Readonly<Record<string, string>>): Record
       define: { [key]: replacement },
     })
     const [first] = errors
-    if (first !== undefined) refused[key] = first.message
+    if (first === undefined) continue
+    // Oxc names the value and the key before its reason, as the caller's message does.
+    const lead = `The define value \`${replacement}\` for key \`${key}\` is not a valid expression: `
+    refused[key] = first.message.startsWith(lead) ? first.message.slice(lead.length) : first.message
   }
   return refused
 }

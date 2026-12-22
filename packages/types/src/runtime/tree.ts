@@ -41,13 +41,7 @@ export type TaskState = 'queued' | 'running' | 'pass' | 'fail' | 'skip' | 'todo'
  * @public
  */
 export type SkipReason =
-  | 'modifier'
-  | 'only-filter'
-  | 'name-filter'
-  | 'condition'
-  | 'dynamic'
-  | 'cancelled'
-  | 'unknown'
+  'modifier' | 'only-filter' | 'name-filter' | 'condition' | 'dynamic' | 'cancelled' | 'unknown'
 
 /**
  * The fields every task node has.

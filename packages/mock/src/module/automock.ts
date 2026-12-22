@@ -321,14 +321,7 @@ function functionKeys(
 // ---- the `metadata` shape: jest-mock ----
 
 type MetadataType =
-  | 'function'
-  | 'array'
-  | 'object'
-  | 'constant'
-  | 'collection'
-  | 'regexp'
-  | 'null'
-  | 'undefined'
+  'function' | 'array' | 'object' | 'constant' | 'collection' | 'regexp' | 'null' | 'undefined'
 
 /** jest-mock's `getType` (index.ts L471-L506). `null` means "no metadata": the value is left out. */
 function metadataType(ref: unknown): MetadataType | null {

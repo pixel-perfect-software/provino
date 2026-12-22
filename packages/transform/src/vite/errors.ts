@@ -3,9 +3,7 @@
  * @public
  */
 export type ViteHostErrorCode =
-  | 'VITE_HOOK_UNSUPPORTED'
-  | 'VITE_PLUGIN_FAILED'
-  | 'VITE_HOST_INVALID_OPTIONS'
+  'VITE_HOOK_UNSUPPORTED' | 'VITE_PLUGIN_FAILED' | 'VITE_HOST_INVALID_OPTIONS'
 
 /**
  * A Vite host error with a stable code. `plugin` names the plugin whose hook or context call

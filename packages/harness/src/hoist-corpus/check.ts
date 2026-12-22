@@ -189,8 +189,7 @@ function jestCommonjsOptions(upstream: HoistCase): Record<string, unknown> {
  * recording of the real hoister needs (`jest-recording.ts`).
  */
 export type JestBabelOutput =
-  | { readonly hoisted: string; readonly commonjs: string }
-  | { readonly error: string }
+  { readonly hoisted: string; readonly commonjs: string } | { readonly error: string }
 
 /** Real Babel on the case, now. */
 export function realJestBabel(upstream: HoistCase): JestBabelOutput {

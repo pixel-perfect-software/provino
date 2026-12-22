@@ -39,7 +39,7 @@ Every check runs, then dependency-cruiser does, so one run reports everything.
 - `planted.test.ts` drops `FORCE_COLOR`: it overrides `NO_COLOR` for dependency-cruiser and would colour the output it matches.
 - GritQL regexes match the whole node, and need `(?:…)` groups. A capturing group counts as a variable, and Biome fails with "regex pattern matched 1 variables, but expected 0".
 - dependency-cruiser rejects nested quantifiers like `(?:-[a-z]+)?` as unsafe regexes.
-- dependency-cruiser 18.7 runs on the TypeScript 6 API through `packageExtensions` in `pnpm-workspace.yaml`.
+- dependency-cruiser 18.9 runs on the TypeScript 6 API through `packageExtensions` in `pnpm-workspace.yaml`.
 - `turbo.json` here turns caching off for `test`: the planted tests read root files (`biome.json`, `generated/`, `.dependency-cruiser.json`) and the tools in `node_modules`, none of which are in this package's Turbo inputs.
 
 - **Own tests import `provino` (B27g2, D191).** The manifest's top-level `testOnlyEntry` (`packages/provino/src/index.ts`) is let through by every `boundary-*` rule, and `test-only-entry` keeps it to test files and its own package. It stays after the move to the pinned runner: the root keeps `provino: workspace:*`, so the tests' `import 'provino'` type-checks (and resolves in the cruise) against the checkout's API, while the pinned runner serves its own at run time. The `provino.config.ts` files and `tooling/provino/{base,all.config}.ts` are left out of the cruise (they name the runner, not package code).

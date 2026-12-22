@@ -42,9 +42,7 @@ export {
  * @public
  */
 export type VitestCliErrorCode =
-  | 'VITEST_CLI_INVALID'
-  | 'VITEST_CLI_UNSUPPORTED'
-  | 'VITEST_CLI_UNSUPPORTED_FORM'
+  'VITEST_CLI_INVALID' | 'VITEST_CLI_UNSUPPORTED' | 'VITEST_CLI_UNSUPPORTED_FORM'
 
 /**
  * A Vitest command line Provino can't run. For `VITEST_CLI_INVALID`, `message` is the error Vitest
@@ -68,16 +66,7 @@ export class VitestCliError extends Error {
  * @public
  */
 export type VitestCommandName =
-  | 'run'
-  | 'related'
-  | 'watch'
-  | 'dev'
-  | 'bench'
-  | 'init'
-  | 'doctor'
-  | 'list'
-  | ''
-  | 'complete'
+  'run' | 'related' | 'watch' | 'dev' | 'bench' | 'init' | 'doctor' | 'list' | '' | 'complete'
 
 /**
  * A parsed Vitest command line: `filters` and `options` are `parseCLI`'s `filter` and `options`.
