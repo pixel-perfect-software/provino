@@ -203,7 +203,7 @@ describe('release workflow lint (T10.4, D162, D163)', () => {
       'an action pinned to a branch',
       (t) =>
         t.replace(
-          'pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413',
+          'pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115',
           'pnpm/action-setup@main',
         ),
       /action not pinned to a commit SHA: - uses: pnpm\/action-setup@main/,
@@ -224,7 +224,7 @@ describe('release workflow lint (T10.4, D162, D163)', () => {
     [
       'pnpm/action-setup with its cache on',
       insertAfter(
-        'pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0\n',
+        'pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1\n',
         '        with:\n          cache: true\n',
       ),
       /a cache input/,

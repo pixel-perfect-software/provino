@@ -1,6 +1,6 @@
 # @provino/timers
 
-The neutral fake clock (Track 4, T4.9): one `FakeClock` per environment global over `@sinonjs/fake-timers` 15.4.0, and the timer members of the `jest` and `vi` objects built on it. It takes `TimersPolicy`, never the whole `Policy`, and never asks which runner is active; a dialect supplies every value, including the words (`messages.notFaked`). Its only third-party dependency is `@sinonjs/fake-timers` (exact, through the catalog). B17a's notes are in `docs/plan/bundles/B17.md`.
+The neutral fake clock (Track 4, T4.9): one `FakeClock` per environment global over `@sinonjs/fake-timers` 15.5.0, and the timer members of the `jest` and `vi` objects built on it. It takes `TimersPolicy`, never the whole `Policy`, and never asks which runner is active; a dialect supplies every value, including the words (`messages.notFaked`). Its only third-party dependency is `@sinonjs/fake-timers` (exact, through the catalog). B17a's notes are in `docs/plan/bundles/B17.md`.
 
 ## Map
 

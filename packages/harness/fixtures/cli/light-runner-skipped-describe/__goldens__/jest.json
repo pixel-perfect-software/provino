@@ -136,7 +136,7 @@
                   "outer"
                 ],
                 "failureMessages": [],
-                "fullName": "a skipped describe",
+                "fullName": "outer a skipped describe",
                 "numPassingAsserts": 0,
                 "status": "pending",
                 "title": "a skipped describe"
@@ -147,7 +147,7 @@
                 ],
                 "duration": "<time>",
                 "failureMessages": [],
-                "fullName": "runs",
+                "fullName": "outer runs",
                 "numPassingAsserts": 0,
                 "status": "passed",
                 "title": "runs"

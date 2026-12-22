@@ -1,7 +1,7 @@
 // The public types of @provino/timers: the clock, its configuration and the timer members.
 
 /**
- * A global the clock can replace: the names `@sinonjs/fake-timers` 15.4 takes.
+ * A global the clock can replace: the names `@sinonjs/fake-timers` 15.5 takes.
  * @public
  */
 export type FakeMethod =

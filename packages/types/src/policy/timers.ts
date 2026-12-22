@@ -29,7 +29,7 @@ export interface TimersPolicy {
   // research: track-01 L204
   /**
    * Whether `Temporal` is faked: in the default set, and with `setSystemTime` while timers are real.
-   * Jest: `true` (its @sinonjs/fake-timers 15.4 fakes it). Vitest: `true`. Recorded:
+   * Jest: `true` (its @sinonjs/fake-timers 15.5 fakes it). Vitest: `true`. Recorded:
    * `policy/timers-temporal`, on a Node run with `--harmony-temporal`.
    */
   readonly fakeTemporal: boolean

@@ -1,4 +1,4 @@
-// The fake clock (Track 4, T4.9): one class over `@sinonjs/fake-timers` 15.4 that Jest's
+// The fake clock (Track 4, T4.9): one class over `@sinonjs/fake-timers` 15.5 that Jest's
 // `ModernFakeTimers` and Vitest 5.0's `FakeTimers` are both thin wrappers of. What differs between
 // them is a `TimersPolicy` value: the default set, the option names, the loop limit, what an
 // advance call does while timers are real, what `setSystemTime` does then, whether `next` honours

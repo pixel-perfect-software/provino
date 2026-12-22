@@ -186,7 +186,7 @@ test("jest.setTimeout hands core Jest's reading: 0 and NaN are none, a negative 
   assert.deepEqual(seen, [250, undefined, undefined, 1, undefined])
 })
 
-test('under perCallTimeouts: ignore the global jest has no setTimeout, as jest-light-runner 0.8.2 has none', async (t) => {
+test('under perCallTimeouts: ignore the global jest has no setTimeout, as jest-light-runner 0.8.3 has none', async (t) => {
   const { expect } = setUpJestExpect(t)
   let has: boolean | undefined
   await runRegistered((api) => {

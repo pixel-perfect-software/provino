@@ -2,177 +2,100 @@ packages:
   - packages/*
   - tooling/*
 
-# The add-on dialects name `provino` as a peer (D187) and `provino` lists them as dev dependencies
-# for its own tests, a cycle by design: the build order is Turborepo's (it orders `provino` after
-# them), and `pnpm -r` may take the two in any order.
+# The dialect add-ons name provino as a peer, and provino dev-depends on them.
 ignoreWorkspaceCycles: true
 
-# Install only versions published at least 7 days ago (10080 minutes).
+# 7 days, except our own packages.
 minimumReleaseAge: 10080
-# autd and provino are our own packages, so all their versions skip the wait (DECISIONS D14, D191):
-# each rc installs on the day it ships.
 minimumReleaseAgeExclude:
   - "@pixel-perfect-software/always-up-to-date"
   - provino
-  - "@turbo/darwin-64@2.11.11"
-  - "@turbo/darwin-arm64@2.11.11"
-  - "@turbo/linux-64@2.11.11"
-  - "@turbo/linux-arm64@2.11.11"
-  - "@turbo/windows-64@2.11.11"
-  - "@turbo/windows-arm64@2.11.11"
-  - turbo@2.11.11
 
-# Jest 30's haste map and resolver ship prebuilt native bindings; their install scripts only
-# rebuild from source when a prebuilt binary is missing, so they never run here.
 allowBuilds:
   "@parcel/watcher": false
-  # @swc/core's postinstall only checks that its platform binary installed.
   "@swc/core": false
   unrs-resolver: false
 
-# Exact pins, shared by every package that uses them: reference with "catalog:".
-# Pin the newest version that is at least 7 days old on the day you install it.
 catalog:
-  # D191: the runner of this repo's own suites (`provino-runner/config`, the bin the `test` scripts run).
-  # Bumped on purpose, one rc at a time, and never pointed at the checkout.
+  # Runs our own suites: a published release, never this checkout (D191).
   provino-runner: npm:provino@1.0.0-rc.0
-  # The hoist corpus runs Jest's real plugin through Babel (T3.4); the recorder's `jestEsm`
-  # fixtures add Babel's CJS output, which a real ESM-syntax Jest project has in some form.
   "@babel/core": 7.29.19
-  # Inline snapshots under the Jest dialect (B23d B1, D122): the writer reprints the call as
-  # jest-snapshot 30.5.2 does, with the versions `.refs/jest`'s lockfile resolves for it. Runtime
-  # dependencies of `@provino/dialect-jest` and `provino`, loaded only when a snapshot is written.
   "@babel/generator": 7.29.19
   "@babel/plugin-syntax-jsx": 7.29.17
   "@babel/plugin-syntax-typescript": 7.29.17
   "@babel/plugin-transform-modules-commonjs": 7.29.17
-  # The hoist corpus runs Jest's JSX case as upstream's test does.
   "@babel/preset-react": 7.29.17
-  # T3.8's fixture: babel-jest needs a TypeScript preset to read the test.
   "@babel/preset-typescript": 7.29.17
-  # T1.6: package correctness. attw checks how each pack resolves under every module system.
-  # Held at 0.18.5: 0.18.6 exits 0 under `--profile esm-only` for an entry point no `import` matches.
+  # Held: from 0.18.6, --profile esm-only passes an entry point no `import` matches.
   "@arethetypeswrong/cli": 0.18.5
   "@biomejs/biome": 2.6.11
-  # T1.6: changesets 3 version the public packages; `pnpm hygiene` checks a changeset exists.
   "@changesets/cli": 3.2.0
-  # The Jest dialect's expect (B08): the leaves the vendored matchers import, at exactly the
-  # versions expect@30.5.2 depends on (DECISIONS D18).
   "@jest/expect-utils": 30.5.2
   "@jest/get-type": 30.5.0
-  # Jest 30.5 and Vitest 5.0: subjects of the dev packages (harness, bench), never our runner.
   "@edge-runtime/jest-environment": 4.0.0
-  # Vitest 5.0.5's built-in edge-runtime environment runs over the project's own copy (B25f, D172).
   "@edge-runtime/vm": 5.0.0
   "@jest/globals": 30.5.2
-  # Coverage thresholds (B23b, T8.11): the oracle is `CoverageReporter._checkThreshold` itself, run in-process by `@provino/coverage`'s tests (dev only).
   "@jest/reporters": 30.5.2
   "@jest/test-result": 30.5.2
   "@sveltejs/vite-plugin-svelte": 7.3.3
-  # The Spike A loader fixture's Jest baseline uses @swc/jest (Track 2, bench-e2e).
-  "@swc/core": 1.16.30
+  "@swc/core": 1.16.31
   "@swc/jest": 0.2.39
-  # Type tests only: real Jest transformers must assign to JestTransformer (Track 3, T3.1).
   "@jest/transform": 30.5.2
-  # Coverage's instrumenter (B23b, D110) reads Jest's own `instrumenter` defaults from the schema:
-  # the version Jest 30.5.2's babel-plugin-istanbul installs (D109).
   "@istanbuljs/schema": 0.1.6
-  # Source-map composition in @provino/transform (Track 3 R1), and in @provino/coverage's instrumenter.
   "@jridgewell/remapping": 2.3.5
-  # The hoister's map probes: every moved statement traces back to its line and column (T3.4);
-  # @provino/coverage's instrumenter reads input maps with it.
   "@jridgewell/trace-mapping": 0.3.31
-  # autd: dependency updates (DECISIONS D14); config in .always-up-to-date.json.
-  # Jest's v8 coverage provider (B23b, T8.12, D109): the merge of V8's ranges across processes, at
-  # the version Jest 30.5.2's reporters install.
   "@bcoe/v8-coverage": 0.2.3
   "@pixel-perfect-software/always-up-to-date": 4.2.0
-  # The current-test propagation test (Track 5 Spikes B): fake-timer callbacks, as Jest 30.5 installs.
-  "@sinonjs/fake-timers": 15.4.0
+  "@sinonjs/fake-timers": 15.5.0
   "@standard-schema/spec": 1.1.0
-  # istanbul-lib-coverage ships no types; the version @jest/test-result uses.
   "@types/istanbul-lib-coverage": 2.0.6
-  # The report, source-map and reports libraries ship no types; the versions @jest/reporters uses.
   "@types/istanbul-lib-report": 3.0.3
   "@types/istanbul-lib-source-maps": 4.0.4
   "@types/istanbul-reports": 3.0.4
   "@types/jsdom": 30.0.0
-  # Node 22.15 is the floor, so type against the 22.x API.
+  # Node 22.15 is the floor.
   "@types/node": 22.20.8
-  # picomatch ships no types (D26).
   "@types/picomatch": 4.0.3
   "@types/sinonjs__fake-timers": 15.0.1
   "@vitejs/plugin-vue": 6.1.1
-  # Interop tests only: our asymmetric matchers inside Vitest's expect, and its inside ours (T7.4).
   "@vitest/expect": 5.0.5
-  # The hoist corpus's Vitest reference: its real hoister at the pinned version (T3.4).
   "@vitest/mocker": 5.0.5
-  # The mock bench's bar: calls within 1.5x of @vitest/spy (T4.3).
   "@vitest/spy": 5.0.5
-  # T1.6: the API reports (`@public` / `@beta` / `@internal` tiers, Track 1 §Types and public API).
   "@microsoft/api-extractor": 7.61.0
-  # The TypeScript 6 API, as tsc6, for tools that need it (dependency-cruiser, API Extractor).
   "@typescript/typescript6": 6.0.2
-  # The recorder's Jest transform runs after type stripping (Jest's default transform).
   babel-jest: 30.5.2
-  # The Istanbul instrumenter's oracle (B23b, T8.10): the plugin babel-jest runs under `--coverage`.
   babel-plugin-istanbul: 8.0.0
-  # The hoist corpus's Jest reference: the plugin babel-jest runs (T3.4).
   babel-plugin-jest-hoist: 30.5.0
-  # The preset jest-snapshot 30.5.2 parses a test file with before writing an inline snapshot (D122).
   babel-preset-current-node-syntax: 1.2.0
-  # The Vitest dialect's expect (B25b, D170, D172): Chai at the version `@vitest/expect` 5.0.5
-  # resolves (`.refs/vitest`'s catalog: ^6.3.0), loaded on a failure or a Chai assertion.
   chai: 6.3.0
-  # date-fns, lodash and zod: libraries the generated bench suites import (Track 12 R5).
   date-fns: 4.4.0
   dependency-cruiser: 18.9.1
-  # The Spike A loader fixture's shared node_modules (Track 2): ESM, CJS, ESM + wasm, and expect.
   es-module-lexer: 3.0.6
   expect: 30.5.2
   expect-type: 1.4.0
+  # Jest and Vitest are the recorded ground truth: moving one is a re-record (D77).
   jest: 30.5.2
-  # Jest's own config code, called inside recorded fixtures for the defaults no run shows (D27), by
-  # the Jest dialect's defaults check (T11.2), and as the Jest config reader's oracle (B14b): real
-  # `readConfig` / `readInitialOptions`, in-process. The version `jest@30.5.2` installs.
   jest-config: 30.5.2
-  # The Jest CLI parser's oracle (T11.7, B14c): `buildArgv` and `yargsOptions`, in-process. The
-  # version `jest@30.5.2` installs.
   jest-cli: 30.5.2
-  # jest-matcher-utils, jest-message-util and jest-util: the Jest dialect's expect (D18, above).
   jest-matcher-utils: 30.5.2
   jest-message-util: 30.5.1
-  # The mock bench's second baseline (T4.3), and the Jest dialect's upstream expect tests.
   jest-mock: 30.5.2
-  # A real `print`-style snapshot serializer: the snapshot corpus runs it under both runners (T7.10).
-  # T8.5's smoke: the Jest environment packages the adapter runs with no source change. Two jsdom
-  # lines (jest 30's, and 29.7 through an alias), the fixed-globals subclass, and the edge runtime.
   jest-environment-jsdom: 30.5.2
   jest-environment-jsdom-29: npm:jest-environment-jsdom@29.7.0
   jest-environment-node: 30.5.2
   jest-fixed-jsdom: 0.0.11
-  # B23a, T11.9: the third-party reporters `cli/reporters-twenty` and `provino`'s
-  # `reporters-third-party.test.ts` run beside Jest, named in a Jest config as strings.
-  jest-html-reporters: 3.1.7
+  jest-html-reporters: 4.0.0
   jest-junit: 17.0.0
-  # A Jest `runner` that imports each test file natively, with no vm, registry or transform:
-  # `provino jest` reads it as its light-runner profile, and the `cli/light-runner-*` fixtures
-  # record it beside Jest 30.5.2. Dev only.
-  jest-light-runner: 0.8.2
+  jest-light-runner: 0.8.3
   jest-silent-reporter: 0.6.0
-  # The version `jest@30.5.2` installs: the `ecosystem/custom-snapshot-*` fixtures call its
-  # matchers from a custom matcher, as Jest documents (B23e, D128). Dev only, never ours.
   jest-snapshot: 30.5.2
   jest-sonar-reporter: 2.0.0
   jest-serializer-vue: 3.1.0
   jest-util: 30.5.1
-  # B23e, T11.11 (D124): the ecosystem packages the recorded `ecosystem/*` fixtures and
-  # `provino`'s tests run beside Jest, loaded from the fixture project. Dev only, never ours.
-  # Each is the newest version past `minimumReleaseAge` on 2026-11-14 (confirmed with `pnpm why`).
   "@testing-library/dom": 10.4.2
-  "@testing-library/jest-dom": 7.0.1
+  "@testing-library/jest-dom": 8.0.0
   "@testing-library/react": 16.3.3
-  "@testing-library/user-event": 14.6.8
+  "@testing-library/user-event": 14.6.15
   identity-obj-proxy: 3.0.0
   jest-axe: 11.0.0
   jest-canvas-mock: 2.5.8
@@ -182,87 +105,54 @@ catalog:
   jest-mock-extended: 4.0.2
   jest-styled-components: 7.4.1
   jest-when: 4.0.3
-  msw: 3.0.4
+  msw: 3.0.11
   react: 19.3.1
   react-dom: 19.3.1
-  styled-components: 6.6.0
-  # B23c, D120: the watch goldens' `watchPlugins` (`jest-watch-typeahead/filename` and `/testname`),
-  # loaded from the project as Jest loads them. Its `jest-watcher` is held with Jest's (D77).
+  styled-components: 6.7.0
   jest-watch-typeahead: 3.0.1
-  # jsdom (Track 8's version): the propagation test's DOM rows, later the jsdom environment.
+  # jsdom 31 needs a newer Node than the 22.15 floor; the aliases test both ends of the peer range.
   jsdom: 30.1.3
-  # The bottom of the `jsdom` peer range (>=26 <32): env-jsdom's userAgent test runs against it too.
   jsdom-26: npm:jsdom@26.1.0
-  # The top of the peer range (<32): 31's engines exclude CI's Node 22.15 leg, so the main `jsdom` stays 30.
   jsdom-31: npm:jsdom@31.3.0
-  # Coverage data and its merge: the version Jest 30.5.2's reporters install (D109).
   istanbul-lib-coverage: 3.2.2
-  # The initial-coverage oracle (B23b, T8.10): what Jest's CoverageReporter runs on untested files.
   istanbul-lib-instrument: 6.0.3
-  # Coverage reports (B23b, T8.10, D109): the report context, Istanbul's reporters and the remap of
-  # an instrumented file's input map, at the versions Jest 30.5.2's reporters install.
   istanbul-lib-report: 3.0.1
   istanbul-lib-source-maps: 5.0.6
   istanbul-reports: 3.2.0
-  # T1.6: unused files, exports and dependencies.
   knip: 6.56.0
-  # T8.2's second window: happy-dom's `GlobalWindow`, populated and restored by env-shared.
   happy-dom: 21.0.4
   lodash: 4.18.1
-  # The hoister's edits and maps (Track 3 R2), and the Spike A loader fixture.
   magic-string: 1.5.0
-  # The oracle for the vendored key order in @provino/snapshot (T7.9): same pairs, same order.
   natural-compare: 1.4.0
-  # Oxc (Track 3): the resolver, and the transform pipeline with its parser.
-  # `@oxc-project/types` moves with oxc-parser: it is oxc-walker's optional peer, and without it
-  # oxc-walker takes rolldown's older copy, so its AST types differ from the parser's.
+  # Moves with oxc-parser.
   "@oxc-project/types": 0.163.0
   oxc-parser: 0.163.0
   oxc-resolver: 11.25.0
   oxc-transform: 0.163.0
-  # The hoister's AST walk and scope tracking (Track 3 R2).
   oxc-walker: 1.1.1
-  # Discovery matches `testMatch` on absolute paths with ordered negation, as Jest's
-  # `globsToMatcher` does (DECISIONS D26): a runtime dependency of `@provino/orchestrator`.
   picomatch: 4.0.7
   pretty-format: 30.5.1
-  # Inline snapshots under the Jest dialect (B23d B1, D113): Jest formats the edit with the
-  # project's own Prettier 3 when it finds one. Recording and tests only, never a runtime dependency.
   prettier: 3.10.3
-  # Jest's shuffle (D112): jest-circus 30.5.2's own xoroshiro128+ and uniform int distribution, so a seed gives Jest's order.
+  # jest-circus's major, so a seed gives Jest's order.
   pure-rand: 7.0.1
-  # T1.6: package.json `exports` and file-layout lint, run on every `pnpm pack`.
   publint: 0.3.25
-  svelte: 5.61.0
-  # File discovery in the coordinator (B11): include/exclude globs.
+  svelte: 5.61.1
   tinyglobby: 0.2.17
-  # T3.8's rebuilt fixture runs the real ts-jest 29 (on TypeScript 5.9.3) beside babel-jest and @swc/jest.
   ts-jest: 29.4.15
   tsdown: 0.23.10
   turbo: 2.11.14
   typescript: 7.0.2
-  # The type-test job also runs on TypeScript 5.9.
   typescript-5.9: npm:typescript@5.9.3
-  # Jest's v8 coverage provider (B23b, T8.12, D109): a worker's V8 ranges to Istanbul data, at the
-  # version Jest 30.5.2's reporters install.
   v8-to-istanbul: 9.3.0
   vite-plugin-svgr: 5.2.0
   vite-tsconfig-paths: 6.1.1
-  # Jest 30.5 and Vitest 5.0 are the ground truth every golden records (CLAUDE.md NN2, DECISIONS
-  # S3), so `.always-up-to-date.json` holds both families: moving one is a re-record, not an update.
   vitest: 5.0.5
   vue: 3.5.47
-  # libxml2 compiled to WebAssembly (MIT): the JUnit reporter's test validates its output against
-  # the vendored Jenkins XSD with it (T9.7), so local runs and CI use one validator and need no
-  # system xmllint. A devDependency of @provino/reporters only.
   xmllint-wasm: 5.3.0
-  # The goldens job reads pnpm-lock.yaml with it (`tooling/packaging/src/lockfile-scope.ts`); the
-  # lockfile already resolved 2.9.1 for Vite.
   yaml: 2.9.1
   zod: 4.6.7
 
-# dependency-cruiser loads `typescript` at runtime to parse .ts files, and 18.9 reads the
-# TypeScript 7 API only from 7.1 (the catalog has 7.0). Give it the TypeScript 6 API under that name.
+# dependency-cruiser 18.9 can't use the TypeScript 7.0 API, only 7.1's.
 packageExtensions:
   dependency-cruiser@18:
     dependencies:

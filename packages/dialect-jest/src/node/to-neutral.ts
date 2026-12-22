@@ -130,7 +130,7 @@ const COMPATIBILITY_GAPS =
  * worker's streams and no reporter hears of it (`orchestrator.console: 'pass-through'`). It reads
  * no docblock, so a `@jest-environment` pragma changes nothing and the file runs in the worker's
  * own Node global (`orchestrator.environmentPragmas: []`, `cli/light-runner-docblock`;
- * jest-light-runner 0.8.2's `worker-runner.js` L142-L144 imports the file as it is). It skips
+ * jest-light-runner 0.8.3's `worker-runner.js` L142-L144 imports the file as it is). It skips
  * only a child whose mode is `skip`: a todo runs as jest-circus's empty function between the hooks
  * and passes (`core.collect.todo: 'empty-test'`), and a skipped describe is one pending result under
  * its own name, never walked into (`report.skippedSuite: 'one-result'`). Speed and compat agree

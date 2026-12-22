@@ -667,7 +667,7 @@ function buildGlobals(host: JestGlobalsHost): JestGlobals {
   const isolating: Isolating = new WeakSet()
   const jest: JestObject = sharedMembers<JestObject>(host, isolating, () => jest)
   // A runner that applies no timeout a call names (`core.timeouts.perCall: 'ignore'`, the light
-  // runner's) offers no `jest.setTimeout`: jest-light-runner 0.8.2's global `jest` has none
+  // runner's) offers no `jest.setTimeout`: jest-light-runner 0.8.3's global `jest` has none
   // (`cli/light-runner-explicit-timeout`), so a call is a TypeError there and here.
   if (host.perCallTimeouts === 'ignore') Reflect.deleteProperty(jest, 'setTimeout')
   return {

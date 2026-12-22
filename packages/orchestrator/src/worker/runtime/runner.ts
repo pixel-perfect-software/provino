@@ -1106,7 +1106,7 @@ export function createRuntimeRunnerOn(options: {
 
     // Setup files run inside core's collection, so the hooks they register belong to the file.
     // Under the native engine (`module.engine: 'native'`) they are the worker's instead, as
-    // jest-light-runner 0.8.2's `initialSetup` has them: imported once, while the worker's first
+    // jest-light-runner 0.8.3's `initialSetup` has them: imported once, while the worker's first
     // file starts, outside its collection (a hook one declares is dropped, as circus's
     // `resetState()` before each test file drops it), and a function default export is called and
     // awaited (`cli/light-runner-setup-files`). One that throws fails the file, and the next file

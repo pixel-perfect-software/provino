@@ -314,7 +314,7 @@ export const jestPolicy: PolicyOverrides = {
     // (`policy/timers`); the neutral value throws.
     notFaked: 'warn',
     setSystemTimeWithoutFakes: 'warn-noop',
-    // Faked when the environment has a `Temporal` (@sinonjs/fake-timers 15.4 puts it in `timers`).
+    // Faked when the environment has a `Temporal` (@sinonjs/fake-timers 15.5 puts it in `timers`).
     fakeTemporal: true,
     // `useFakeTimers`, `useRealTimers` and `setTimerTickMode` return `jest`; the rest return nothing.
     facadeReturns: 'lifecycle',
