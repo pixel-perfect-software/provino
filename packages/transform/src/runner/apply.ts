@@ -33,18 +33,16 @@ export class RunnerParseError extends Error {
 
 const RAW_TRANSFER = rawTransferSupported()
 
-type Options = ParserOptions & { experimentalRawTransfer?: boolean }
-
-const OPTIONS: Options = {
+const OPTIONS: ParserOptions = {
   lang: 'jsx',
   sourceType: 'unambiguous',
   preserveParens: false,
   showSemanticErrors: true,
-  ...(RAW_TRANSFER ? { experimentalRawTransfer: true } : {}),
+  ...(RAW_TRANSFER ? { rawTransfer: true } : {}),
 }
 
 /** CommonJS is a function body to Node, so a top-level `return` is legal in it and not in a module. */
-const COMMONJS_OPTIONS: Options = { ...OPTIONS, sourceType: 'commonjs' }
+const COMMONJS_OPTIONS: ParserOptions = { ...OPTIONS, sourceType: 'commonjs' }
 
 const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*$/u
 

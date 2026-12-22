@@ -10,16 +10,14 @@ import { codeFrame } from './diagnostics.ts'
 
 const RAW_TRANSFER = rawTransferSupported()
 
-type Options = ParserOptions & { experimentalRawTransfer?: boolean }
-
 /** The language left to the file's extension: for a file as written (`.ts`, `.tsx`). */
-const AS_WRITTEN: Options = {
+const AS_WRITTEN: ParserOptions = {
   sourceType: 'unambiguous',
   preserveParens: false,
-  ...(RAW_TRANSFER ? { experimentalRawTransfer: true } : {}),
+  ...(RAW_TRANSFER ? { rawTransfer: true } : {}),
 }
 
-const OPTIONS: Options = { ...AS_WRITTEN, lang: 'jsx' }
+const OPTIONS: ParserOptions = { ...AS_WRITTEN, lang: 'jsx' }
 
 export type ParseOutcome =
   | { readonly ok: true; readonly program: Program }

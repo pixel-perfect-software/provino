@@ -64,13 +64,11 @@ export type BlankResult = (
   readonly parsed: ParseResult
 }
 
-type Options = ParserOptions & { experimentalRawTransfer?: boolean }
-
 const RAW_TRANSFER = rawTransferSupported()
 
-const PARSE: Options = {
+const PARSE: ParserOptions = {
   lang: 'ts',
-  ...(RAW_TRANSFER ? { experimentalRawTransfer: true } : {}),
+  ...(RAW_TRANSFER ? { rawTransfer: true } : {}),
 }
 
 /** Thrown inside the walk when the file holds syntax that has runtime meaning. */

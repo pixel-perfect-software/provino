@@ -18,8 +18,8 @@ test('a parse while the global setTimeout and clearTimeout are fakes calls neith
   globalThis.clearTimeout = fakeClearTimeout
   try {
     const parsed = parseSync('a.ts', 'const a: number = 1\nexport { a }\n', {
-      experimentalRawTransfer: true,
-    } as Parameters<typeof parseSync>[2])
+      rawTransfer: true,
+    })
     expect(parsed.errors).toEqual([])
     expect(globalThis.setTimeout).toBe(fakeSetTimeout)
     expect(globalThis.clearTimeout).toBe(fakeClearTimeout)

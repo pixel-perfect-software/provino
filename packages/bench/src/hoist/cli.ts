@@ -40,7 +40,7 @@ function rawTransfer(): string {
         ? Reflect.get(parser, 'rawTransferSupported')
         : undefined
     if (typeof supported !== 'function') return 'unknown (oxc-parser has no rawTransferSupported)'
-    return supported() === true ? 'yes (experimentalRawTransfer)' : 'no (JSON AST)'
+    return supported() === true ? 'yes (rawTransfer)' : 'no (JSON AST)'
   } catch (error) {
     return `unknown (${errorMessage(error)})`
   }
