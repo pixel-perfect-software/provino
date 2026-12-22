@@ -24,7 +24,7 @@ const standIn = [
 ]
 
 test('the V8 flags are the ones Track 12 F7 measured a 0.05% spread with, and no GC task', () => {
-  // The last two are why loader-e2e repeats (marking, then scavenges on Node 22);
+  // The last three are why loader-e2e repeats (marking, scavenges on Node 22, the heap's growth);
   // determinism.test.ts shows what they change.
   assert.deepEqual(V8_FLAGS, [
     '--single-threaded',
@@ -32,6 +32,7 @@ test('the V8 flags are the ones Track 12 F7 measured a 0.05% spread with, and no
     '--predictable',
     '--no-incremental-marking-task',
     '--no-minor-gc-task',
+    '--predictable-gc-schedule',
   ])
 })
 

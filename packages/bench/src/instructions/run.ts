@@ -37,8 +37,14 @@ import type { WorkloadResult } from './workloads.ts'
  *   43448228930: one more `Scavenge (task)` and one fewer `Scavenge (allocation failure)` than the
  *   first run). Node 24 and 26 ran none in that leg; the flag is the same there and keeps it so.
  *
- * With both off, marking and scavenging start only on allocation, so the same input does the same
- * collections. `determinism.test.ts` pins it. Both flags exist in V8 12.4 (Node 22.15), 13.6
+ * - `--predictable-gc-schedule`: after a scavenge V8 doubles the young generation or leaves it, by
+ *   how much survived, and the heap differs by about 0.1 MB from run to run (V8's hash seed is
+ *   random). With oxc-parser 0.163 the `loader-e2e` leg sits at that point: 3 of 60 trials of three
+ *   runs had one that grew where the others did not, and so collected a different number of times.
+ *   The flag fixes the size (0 of 60).
+ *
+ * With these, marking and scavenging start only on allocation, at fixed sizes, so the same input
+ * does the same collections. `determinism.test.ts` pins it. The flags exist in V8 12.4 (Node 22.15), 13.6
  * (Node 24) and 14.6 (Node 26).
  * @public
  */
@@ -48,6 +54,7 @@ export const V8_FLAGS: readonly string[] = [
   '--predictable',
   '--no-incremental-marking-task',
   '--no-minor-gc-task',
+  '--predictable-gc-schedule',
 ]
 
 /**
