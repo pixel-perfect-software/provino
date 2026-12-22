@@ -30,7 +30,7 @@ export const CORPUS: readonly { readonly name: string; readonly version: string 
   { name: 'expect', version: '30.5.2' },
   { name: 'vite', version: '8.4.3' },
   { name: 'pretty-format', version: '30.5.1' },
-  { name: 'tough-cookie', version: '6.0.2' },
+  { name: 'tough-cookie', version: '6.1.1' },
   { name: 'magic-string', version: '1.5.0' },
 ]
 
