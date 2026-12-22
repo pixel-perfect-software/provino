@@ -37,6 +37,13 @@ import type { WorkloadResult } from './workloads.ts'
  *   43448228930: one more `Scavenge (task)` and one fewer `Scavenge (allocation failure)` than the
  *   first run). Node 24 and 26 ran none in that leg; the flag is the same there and keeps it so.
  *
+ * - `--hash-seed=1`, `--random-seed=1` and `--no-rehash-snapshot`: V8 draws a new hash seed for each
+ *   process, which lays its hash tables out differently, so the heap differs by about 0.1 MB from
+ *   run to run. With oxc-parser 0.163 that moved the `loader-e2e` heap across a scavenge's threshold
+ *   (the determinism test failed 3 of 10 times). With the three, 30 of 30 runs on an idle machine had the same heap
+ *   size at every collection. The snapshot is kept from rehashing because a fixed seed does not
+ *   apply to it otherwise.
+ *
  * With both off, marking and scavenging start only on allocation, so the same input does the same
  * collections. `determinism.test.ts` pins it. Both flags exist in V8 12.4 (Node 22.15), 13.6
  * (Node 24) and 14.6 (Node 26).
@@ -48,6 +55,9 @@ export const V8_FLAGS: readonly string[] = [
   '--predictable',
   '--no-incremental-marking-task',
   '--no-minor-gc-task',
+  '--hash-seed=1',
+  '--random-seed=1',
+  '--no-rehash-snapshot',
 ]
 
 /**

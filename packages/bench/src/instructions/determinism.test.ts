@@ -10,6 +10,9 @@
 //     so the same input collected `Scavenge (task)` at a different place in each run (CI run
 //     43448228930, intermittent: one more `Scavenge (task)` and one fewer `Scavenge (allocation
 //     failure)` than the first run). Node 24 and 26 never ran one in this leg.
+// The heap itself is the same too: V8's per-process hash seed is fixed (`--hash-seed`,
+// `--random-seed`, `--no-rehash-snapshot`), since a heap 0.1 MB larger in one run could start one
+// scavenge more or fewer than in the next.
 // And not V8 at all: on Node 22.15 the ES-module loader reads files through libuv's thread pool,
 // and the order the reads finish in moved where collections fell, so `childEnv` pins one thread.
 // This file holds the leg to the same collections in every run, with no collection from any task.
@@ -105,6 +108,12 @@ test('a collection from a task is told apart from one that allocation started, w
 test('the flags leave no delayed task to start or finish a collection', () => {
   assert.ok(V8_FLAGS.includes('--no-incremental-marking-task'))
   assert.ok(V8_FLAGS.includes('--no-minor-gc-task'))
+})
+
+test('the flags fix the hash seed, so the heap is laid out the same way in every run', () => {
+  assert.ok(V8_FLAGS.includes('--hash-seed=1'))
+  assert.ok(V8_FLAGS.includes('--random-seed=1'))
+  assert.ok(V8_FLAGS.includes('--no-rehash-snapshot'))
 })
 
 test('this Node accepts every flag, and under them neither GC task is on', () => {

@@ -23,8 +23,8 @@ const standIn = [
   fileURLToPath(new URL('fixtures/stand-in-valgrind.ts', import.meta.url)),
 ]
 
-test('the V8 flags are the ones Track 12 F7 measured a 0.05% spread with, and no GC task', () => {
-  // The last two are why loader-e2e repeats (marking, then scavenges on Node 22);
+test('the V8 flags are the ones Track 12 F7 measured a 0.05% spread with, no GC task and one hash seed', () => {
+  // The last five are why loader-e2e repeats (marking, scavenges on Node 22, the hash seed);
   // determinism.test.ts shows what they change.
   assert.deepEqual(V8_FLAGS, [
     '--single-threaded',
@@ -32,6 +32,9 @@ test('the V8 flags are the ones Track 12 F7 measured a 0.05% spread with, and no
     '--predictable',
     '--no-incremental-marking-task',
     '--no-minor-gc-task',
+    '--hash-seed=1',
+    '--random-seed=1',
+    '--no-rehash-snapshot',
   ])
 })
 
