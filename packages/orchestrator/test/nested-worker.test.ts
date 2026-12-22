@@ -2,6 +2,7 @@
 // what the process lacks under another runner is planted first, so no check passes on an empty one.
 import assert from 'node:assert/strict'
 import process from 'node:process'
+import { after, describe, it } from 'node:test'
 import { connectWorker, transportFor } from '@provino/orchestrator'
 import { createConsoleCapture, PROCESS_SLOTS } from '@provino/orchestrator/worker'
 import { moduleRef } from '@provino/policy'
@@ -13,7 +14,6 @@ import type {
   WorkerEvent,
   WorkerExit,
 } from '@provino/types'
-import { afterAll, describe, it } from 'provino'
 import {
   Collect,
   eventsOf,
@@ -29,7 +29,7 @@ import {
   trackedProjects,
 } from './support.ts'
 
-const project = trackedProjects(afterAll)
+const project = trackedProjects(after)
 
 const EVENTS = ['uncaughtException', 'unhandledRejection', 'rejectionHandled'] as const
 
