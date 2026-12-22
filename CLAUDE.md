@@ -82,6 +82,8 @@ Follow DECISIONS S2: a `task/<bundle>-<slug>` branch, small commits with `git co
 
 The lead stays in the main checkout and runs each lane as a `build:implementer` with `isolation: "worktree"` that pushes its own `task/` branch and opens a draft PR. The lead removes the lane's worktree once its PR is up; a fix after that goes to a fresh isolated agent that switches to the pushed branch.
 
+**Which model a lane runs on.** `build:implementer` pins Sonnet, so launch it with no `model`. That covers most lanes: a build from an approved brief, a fix whose cause is already traced, a round of review findings, a red CI run, merging `main` into a branch. Pass `model: "opus"` only when the lane itself has to settle something the brief can't: the design of a change to core, the loader or the orchestrator worker, or what correct behavior is when no Jest reference answers it. Name that open question in the brief. If a Sonnet lane fails twice on the same problem, relaunch it on Opus with what both attempts found. `ship:ci-watcher` and `build:verifier` always keep their pinned model. Leave `model` off `review:code-reviewer` too, except where `/review:code` allows Opus.
+
 ## Library docs
 
 Use the Context7 MCP server, when it's available, for current docs (Oxc, tsdown, Node APIs). If a pinned version has moved on since 2026-10-30, note it; don't silently upgrade.
