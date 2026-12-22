@@ -44,7 +44,12 @@ for (const [name, jsdom, skip] of versions) {
       it(`${label} is an Object of the worker's realm once linked`, () => {
         const win = windowOf()
         try {
+          // jsdom has the other geometry interfaces from 31.1.
+          const geometry = name.includes('31')
+            ? ['DOMMatrixReadOnly', 'DOMPointReadOnly', 'DOMQuad']
+            : []
           expect([...linkWindowToJSON(globalThis, win)].sort()).toEqual([
+            ...geometry,
             'DOMRectReadOnly',
             'Performance',
             'URL',

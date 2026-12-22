@@ -21,6 +21,8 @@ type Loose = Record<string, unknown>
 for (const [name, prepared] of versions) {
   const skip = name.includes('31') ? skipReason('jsdom-31') : undefined
   const group = skip === undefined ? describe : describe.skip
+  // jsdom has a `matchMedia` of its own from 31.1.
+  const ownMatchMedia = name.includes('31')
   group(skip === undefined ? name : `${name} (skipped: ${skip})`, () => {
     function windowOf(on: boolean, html = '<!DOCTYPE html>'): DOMWindow {
       const win = createDom(prepared, { html }, console).window
@@ -38,10 +40,10 @@ for (const [name, prepared] of versions) {
         expect(typeof (win as unknown as Loose).ResizeObserver).toBe('function')
       })
 
-      it('matchMedia never matches and keeps the query', () => {
+      it(`matchMedia ${ownMatchMedia ? 'is jsdom’s own' : 'never matches'} and keeps the query`, () => {
         const win = windowOf(true)
         const list = win.matchMedia('(min-width: 1px)')
-        expect(list.matches).toBe(false)
+        expect(list.matches).toBe(ownMatchMedia)
         expect(list.media).toBe('(min-width: 1px)')
         expect(list.onchange).toBeNull()
         list.addListener(() => {})
@@ -151,7 +153,9 @@ for (const [name, prepared] of versions) {
         const win = windowOf(false)
         const el = win.document.createElement('div')
         win.document.body.append(el)
-        expect((win as unknown as Loose).matchMedia).toBeUndefined()
+        expect(typeof (win as unknown as Loose).matchMedia).toBe(
+          ownMatchMedia ? 'function' : 'undefined',
+        )
         expect((win as unknown as Loose).ResizeObserver).toBeUndefined()
         expect((el as unknown as Loose).scrollIntoView).toBeUndefined()
         expect((el as unknown as Loose).animate).toBeUndefined()
