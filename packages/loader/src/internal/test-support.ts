@@ -273,6 +273,7 @@ export interface LoaderOptionsExtra {
     readonly modules?: readonly string[]
   }
   readonly transformClaims?: TransformClaims
+  readonly runnerFile?: (path: string) => boolean
 }
 
 /** The loader options over the tree at `root`: the neutral policy, Oxc, the usual extensions. */
@@ -298,6 +299,7 @@ export function loaderOptionsFor(root: string, extra: LoaderOptionsExtra = {}): 
     policy: { ...neutralPolicy.module, ...extra.policy },
     ...(extra.moduleScope === undefined ? {} : { moduleScope: extra.moduleScope }),
     ...(extra.transformClaims === undefined ? {} : { transformClaims: extra.transformClaims }),
+    ...(extra.runnerFile === undefined ? {} : { runnerFile: extra.runnerFile }),
   }
 }
 

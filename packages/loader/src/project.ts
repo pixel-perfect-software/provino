@@ -252,6 +252,8 @@ export interface ProjectLoaderOptions {
    * what they write.
    */
   readonly realm?: 'test' | 'runner'
+  /** `LoaderOptions.runnerFile`: which files are the runner's own. */
+  readonly runnerFile?: (path: string) => boolean
 }
 
 /**
@@ -449,6 +451,7 @@ export async function buildProjectLoader(
       ? {}
       : { moduleDirectories: config.moduleDirectories }),
     ...(options.uncountedScripts === true ? { uncountedScripts: true } : {}),
+    ...(options.runnerFile === undefined ? {} : { runnerFile: options.runnerFile }),
     ...(moduleHost === undefined ? {} : { moduleHost }),
     ...(options.coverage === undefined
       ? {}

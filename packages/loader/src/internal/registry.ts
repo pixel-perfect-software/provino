@@ -237,16 +237,20 @@ function sharedModuleOf(id: ModuleId, instance: Instance): SharedModule {
  * for any other file, which the worker then remembers (`Records.untransformedRunnable`).
  * jest-runtime evaluates such a file in the test's context as written, as CommonJS, and its
  * `CjsLoader` turns the `SyntaxError` into `Must use import to load ES Module`; the registry would
- * otherwise strip and run it (`cli/transform-node-modules-ignored`).
+ * otherwise strip and run it (`cli/transform-node-modules-ignored`). The runner's own files
+ * (`LoaderOptions.runnerFile`) always run: a test file imports the test API from them.
  */
 function untransformedEsm(state: Records, path: string): RequireEsmError | undefined {
   if (state.untransformedRunnable.has(path)) return undefined
-  const error = requireEsmError(
-    state.options,
-    state.edgeKinds,
-    path,
-    new SyntaxError('Cannot use import statement outside a module'),
-  )
+  const error =
+    state.options.runnerFile?.(path) === true
+      ? undefined
+      : requireEsmError(
+          state.options,
+          state.edgeKinds,
+          path,
+          new SyntaxError('Cannot use import statement outside a module'),
+        )
   if (error === undefined) state.untransformedRunnable.add(path)
   return error
 }
