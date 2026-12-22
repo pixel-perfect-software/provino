@@ -25,12 +25,12 @@ name: Install matrix
 on:
   workflow_dispatch:
     # Which `cell` jobs run (each a JSON array; the defaults are the whole matrix), and whether the
-    # other jobs run too. One cell: `-f os='["ubuntu-24.04"]' -f pm='["yarn-4-pnp"]' -f node='["24"]'
+    # other jobs run too. One cell: `-f os='["ubuntu-26.04"]' -f pm='["yarn-4-pnp"]' -f node='["24"]'
     # -f cells-only=true`.
     inputs:
       os:
         description: JSON array of runner images for the cell jobs
-        default: '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "windows-2025"]'
+        default: '["ubuntu-26.04", "ubuntu-26.04-arm", "macos-26", "windows-2025"]'
       pm:
         description: JSON array of package manager ids for the cell jobs
         default: '["npm-11", "npm-12", "pnpm-12", "yarn-4-nm", "yarn-4-pnp", "bun"]'
@@ -56,7 +56,7 @@ env:
 jobs:
   pack:
     name: Pack provino and write the support files
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -448,7 +448,7 @@ jobs:
     name: node:24-alpine, npm
     if: ${{ !inputs.cells-only }}
     needs: pack
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -488,7 +488,7 @@ jobs:
     name: Case 1, lockfile from linux-x64
     if: ${{ !inputs.cells-only }}
     needs: pack
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -520,7 +520,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        os: [macos-26, windows-2025]
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -552,7 +552,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-26.04, macos-26, windows-2025]
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -583,9 +583,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          - os: ubuntu-26.04
             other-os: darwin
-          - os: macos-15
+          - os: macos-26
             other-os: linux
           - os: windows-2025
             other-os: linux
