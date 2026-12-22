@@ -98,7 +98,10 @@ function assertLightRunnerFields(id: string, run: RecordedRun): void {
     declared: {
       [RESULTS]: {
         view: ASSERTION_KEYS,
-        golden: Array.from({ length: count }, () => LIGHT_RUNNER_KEYS),
+        // It writes no duration for a pending test.
+        golden: testsOf(golden).map(({ status }) =>
+          LIGHT_RUNNER_KEYS.filter((key) => key !== 'duration' || status !== 'pending'),
+        ),
         provino: Array.from({ length: count }, () => ASSERTION_RESULT_KEYS),
         reason:
           "the light runner writes seven fields of an assertion; Provino writes Jest's whole AssertionResult",
@@ -227,19 +230,7 @@ describe('a Jest config with runner: jest-light-runner, against the light runner
 
   it('cli/light-runner-skipped-describe: a skipped describe is one pending result under its own title', async () => {
     const id = 'cli/light-runner-skipped-describe'
-    const run = await provinoOn(id, { parent: PARENT })
-    assertLightRunnerRun(
-      id,
-      run,
-      [
-        { numPassingAsserts: 0, fullName: 'outer a skipped describe' },
-        { numPassingAsserts: 0, fullName: 'outer runs' },
-        { numPassingAsserts: 0, fullName: 'a top-level skipped describe' },
-        { numPassingAsserts: 0, fullName: 'a skipped test' },
-        { numPassingAsserts: 0, fullName: 'an empty skipped describe' },
-      ],
-      "the light runner's fullName is the title alone; Provino's joins the describe names, as Jest's does",
-    )
+    assertLightRunnerFields(id, await provinoOn(id, { parent: PARENT }))
   })
 
   it('cli/light-runner-only-in-skipped-describe: a test.only inside a skipped describe never runs, so it fails nothing', async () => {
