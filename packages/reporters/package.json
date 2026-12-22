@@ -1,6 +1,6 @@
 {
   "name": "@provino/reporters",
-  "version": "1.0.0-rc.0",
+  "version": "1.0.0-rc.1",
   "description": "Provino's reporters: the reporter bus, and the default, verbose, dot, agent, normalized-json, junit, github-actions and html reporters.",
   "homepage": "https://github.com/pixel-perfect-software/provino#readme",
   "bugs": {

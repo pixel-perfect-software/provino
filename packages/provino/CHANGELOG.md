@@ -1,5 +1,13 @@
 # provino
 
+## 1.0.0-rc.1
+
+### Patch Changes
+
+- 4f9b02a: `@sinonjs/fake-timers` 15.5.0, the version a new install of Jest 30.5 gets. Fake timers behave as before.
+- 15e2bf5: Newer versions of the packages Provino runs on: Oxc 0.163.0 (parser and transform), oxc-resolver 11.25.0, magic-string 1.5.0 and es-module-lexer 3.0.6, and, in the Jest add-on, Babel 7.29.19. A run behaves as before.
+- 665f4e8: A test file run by `provino jest` can import the test API from an installed `provino` again (`import { describe, expect, it } from 'provino'`). In 1.0.0-rc.0 it failed with `Must use import to load ES Module`, because each test file's own context refused Provino's package as it refuses any untransformed ES module.
+
 ## 1.0.0-rc.0
 
 ### Major Changes
