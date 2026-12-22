@@ -28,6 +28,9 @@ test('the copy has the worker’s prototype, members and tag, and listeners of i
 })
 
 test('nested values are copies: changing one reaches neither the worker nor the next copy', () => {
+  // Here the worker is itself a file's copy (the runner's), whose read-only objects are accessors
+  // until they are first read; Node's own process has them as values.
+  assert.ok(worker.versions && worker.config)
   const copy = createFileProcess()
   assert.deepEqual(copy.argv, worker.argv)
   copy.argv.push('--added-by-a-test')

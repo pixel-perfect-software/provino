@@ -20,6 +20,12 @@ afterAll(() => {
 /** Node's own builtin, never a copy a runner serves this file. */
 const workerProcess = createRequire(import.meta.url)('node:process') as NodeJS.Process
 
+/**
+ * What the loader's own native `import()` of the builtin gives here. The loader under test is itself
+ * a module of this file, so the runner may serve that import this file's copy, not `workerProcess`.
+ */
+const importedProcess = (await import('node:process')).default
+
 const FILES: Readonly<Record<string, string>> = {
   'required.ts':
     "module.exports = { bare: require('process'), prefixed: require('node:process') }\n",
@@ -153,29 +159,38 @@ describe.each(['node', 'babel'] as const)('interopDefault %s', (interop) => {
     const root = writeTree()
     const one = await loadFile(root, interop, workerProcess, undefined)
     const two = await loadFile(root, interop, workerProcess, undefined)
-    const known = { workerProcess, 'workerProcess.env': workerProcess.env }
+    // `babel` requires the builtin; `node` imports it.
+    const native = interop === 'babel' ? workerProcess : importedProcess
+    const known = { workerProcess }
+    const imported = { native, 'native.env': native.env }
     for (const view of [one, two]) {
       expect(nameOf(view.required.bare, known)).toBe('workerProcess')
       expect(nameOf(view.required.prefixed, known)).toBe('workerProcess')
-      expect(nameOf(view.imported.byDefault, known)).toBe('workerProcess')
-      expect(nameOf(view.imported.env, known)).toBe('workerProcess.env')
+      expect(nameOf(view.imported.byDefault, imported)).toBe('native')
+      expect(nameOf(view.imported.env, imported)).toBe('native.env')
     }
   })
 
   it('a file the worker hands no copy (shared) gets the worker’s process even while a test has stubbed the global one', async () => {
     const stub = fileCopy('stub')
     const view = await loadFile(writeTree(), interop, stub, undefined)
+    // `babel` requires the builtin; `node` imports it.
+    const native = interop === 'babel' ? workerProcess : importedProcess
     const known = {
       stub,
       workerProcess,
+    }
+    const imported = {
+      stub,
+      native,
       'stub.env': stub.env,
-      'workerProcess.env': workerProcess.env,
+      'native.env': native.env,
     }
     expect(nameOf(view.required.bare, known)).toBe('workerProcess')
     expect(nameOf(view.required.prefixed, known)).toBe('workerProcess')
-    expect(nameOf(view.imported.byDefault, known)).toBe('workerProcess')
-    expect(nameOf(view.imported.env, known)).toBe('workerProcess.env')
-    expect(nameOf(view.imported.bare.default, known)).toBe('workerProcess')
+    expect(nameOf(view.imported.byDefault, imported)).toBe('native')
+    expect(nameOf(view.imported.env, imported)).toBe('native.env')
+    expect(nameOf(view.imported.bare.default, imported)).toBe('native')
   })
 
   it('under isolation none a module keeps the copy of the file that evaluated it', async () => {

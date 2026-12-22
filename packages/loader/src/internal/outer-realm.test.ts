@@ -53,14 +53,20 @@ function fakeHost(onCall: () => void): JestHost {
 const transformers = (): string => 'the transformer'
 
 let formatter: PropertyDescriptor | undefined
+let formatterValue: typeof Error.prepareStackTrace | undefined
 let limit: PropertyDescriptor | undefined
 beforeEach(() => {
   formatter = Object.getOwnPropertyDescriptor(Error, 'prepareStackTrace')
+  formatterValue = Error.prepareStackTrace
   limit = Object.getOwnPropertyDescriptor(Error, 'stackTraceLimit')
 })
 afterEach(() => {
   if (formatter === undefined) Reflect.deleteProperty(Error, 'prepareStackTrace')
-  else Object.defineProperty(Error, 'prepareStackTrace', formatter)
+  else {
+    Object.defineProperty(Error, 'prepareStackTrace', formatter)
+    // The worker's formatter is an accessor: its descriptor does not hold the value behind it.
+    Reflect.set(Error, 'prepareStackTrace', formatterValue)
+  }
   if (limit === undefined) Reflect.deleteProperty(Error, 'stackTraceLimit')
   else Object.defineProperty(Error, 'stackTraceLimit', limit)
 })
