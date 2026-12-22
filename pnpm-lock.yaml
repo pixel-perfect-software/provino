@@ -184,8 +184,8 @@ settings:
 catalogs:
   default:
     '@arethetypeswrong/cli':
-      specifier: 0.18.6
-      version: 0.18.6
+      specifier: 0.18.5
+      version: 0.18.5
     '@babel/core':
       specifier: 7.29.19
       version: 7.29.19
@@ -577,7 +577,7 @@ importers:
     devDependencies:
       '@arethetypeswrong/cli':
         specifier: 'catalog:'
-        version: 0.18.6
+        version: 0.18.5
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.6.11
@@ -1858,7 +1858,7 @@ importers:
     devDependencies:
       '@arethetypeswrong/cli':
         specifier: 'catalog:'
-        version: 0.18.6
+        version: 0.18.5
       '@microsoft/api-extractor':
         specifier: 'catalog:'
         version: 7.61.0(@types/node@22.20.8)
@@ -1892,8 +1892,8 @@ packages:
   '@andrewbranch/untar.js@1.0.4':
     resolution: {integrity: sha512-pVXSwPsLuw8IGLo2Di0EaOfsk+ntVvpkk942J/sHYIkwvtKUakEcPh7HBgZ6tuimgzKSEHgCvO4XgQ05DEbwDw==}
 
-  '@arethetypeswrong/cli@0.18.6':
-    resolution: {integrity: sha512-ajZVrYLevYHpVv2Hp5NA9H4Q6JfyWqpFPpFXKYw68pTuzhnI5carm3DXFGku1uoVOJhrK8aPWas8ZSYLzGUvcQ==}
+  '@arethetypeswrong/cli@0.18.5':
+    resolution: {integrity: sha512-gM+8vRsQOD/Uc7EnBedUhkG5OCsDWE4uoak5QvomGpMpaky0Eh41p04nIMgrWb8EOmqZUJGc6zz9hsP6E56R7g==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -7402,7 +7402,7 @@ snapshots:
 
   '@andrewbranch/untar.js@1.0.4': {}
 
-  '@arethetypeswrong/cli@0.18.6':
+  '@arethetypeswrong/cli@0.18.5':
     dependencies:
       '@arethetypeswrong/core': 0.18.5
       chalk: 4.1.2
