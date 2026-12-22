@@ -541,7 +541,7 @@ describe('order and reasons', () => {
   })
 })
 
-// What each guard rests on: Oxc 0.159's output for the syntax, read by running it.
+// What each guard rests on: Oxc 0.163's output for the syntax, read by running it.
 describe('premises: what Oxc does with the syntax the guards send away', () => {
   const emit = (source: string): { code: string; errors: string[] } => {
     const result = transformSync('a.ts', source, {

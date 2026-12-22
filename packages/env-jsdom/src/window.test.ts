@@ -13,7 +13,7 @@ import { createDom, type JsdomModule } from './window.ts'
 const versions: readonly (readonly [string, JsdomModule])[] = [
   ['jsdom 26.1.0', jsdom26 as unknown as JsdomModule],
   ['jsdom 30.x', jsdom30 as unknown as JsdomModule],
-  ['jsdom 31.0.1', jsdom31 as unknown as JsdomModule],
+  ['jsdom 31.3.0', jsdom31 as unknown as JsdomModule],
 ]
 
 /** A server that counts the requests it gets. */

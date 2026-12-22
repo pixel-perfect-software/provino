@@ -31,7 +31,7 @@ export const CORPUS: readonly { readonly name: string; readonly version: string 
   { name: 'vite', version: '8.3.5' },
   { name: 'pretty-format', version: '30.5.1' },
   { name: 'tough-cookie', version: '6.0.2' },
-  { name: 'magic-string', version: '1.4.5' },
+  { name: 'magic-string', version: '1.5.0' },
 ]
 
 /** The research's corpus: 877 files, 8.1 MB, 3,199 edges. */

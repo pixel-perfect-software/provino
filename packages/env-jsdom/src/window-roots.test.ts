@@ -11,7 +11,7 @@ import { skipReason } from './jsdom-versions.ts'
 const versions: readonly (readonly [string, typeof jsdom30])[] = [
   ['jsdom 26.1.0', jsdom26 as unknown as typeof jsdom30],
   ['jsdom 30.x', jsdom30],
-  ['jsdom 31.0.1', jsdom31 as unknown as typeof jsdom30],
+  ['jsdom 31.3.0', jsdom31 as unknown as typeof jsdom30],
 ]
 
 /** Whether `prototype`'s chain reaches `root`. */

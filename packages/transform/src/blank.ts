@@ -214,7 +214,7 @@ function blankProgram(source: string, program: Program, options: BlankOptions): 
         return true
       case 'TSModuleDeclaration':
         if (node.declare || node.kind === 'global' || node.id.type === 'Literal') return true
-        if (node.body !== null && instantiated(node.body.body)) fail('a namespace with values')
+        if (node.body && instantiated(node.body.body)) fail('a namespace with values')
         return true
       case 'TSEnumDeclaration':
         if (node.declare) return true
